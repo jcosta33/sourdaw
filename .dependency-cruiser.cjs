@@ -1,84 +1,54 @@
-/* SPDX-FileCopyrightText: Copyright Sourdaw Ltd. */
+/* SPDX-FileCopyrightText: Copyright the Sourdaw contributors */
 /* SPDX-License-Identifier: Apache-2.0 */
 /** @type {import('dependency-cruiser').IConfiguration} */
 
-// ----------------------------------------------------------------------------
-// `pnpm deps:validate` runs scripts/check-dependency-boundaries.mjs. The script
-// executes every cruise with --no-cache and rejects every error row:
-//   1) this main cruise (value + tagged type-only edges; warnings remain visible)
-//   2) scripts/boundaries/dependency-cruiser.reachability.cjs (causal component → useCases edges)
-//   3) scripts/boundaries/dependency-cruiser.types.cjs (type-only boundary edges)
-//   4) scripts/boundaries/dependency-cruiser.tests.cjs (test-inclusive barrel boundaries)
-//   5) the contract-folder re-export register (static `export … from` rows over
-//      every contract-folder file, compared against its required ledger, so a private
-//      models/repositories/transformers symbol reaches a contract surface only
-//      through a registered publication — dependency edges cannot see re-exports)
-//   6) the module tier register (static module-pair edges checked against
-//      scripts/boundaries/dependency-cruiser.module-tiers.cjs, plus every module-level cycle,
-//      which file-level no-circular cannot see), compared exactly against that
-//      manifest's reasoned allowances instead of a baseline file
-// ----------------------------------------------------------------------------
-// Sourdaw TypeScript module architecture enforcement
+// Dependency validation runs every cruise with --no-cache and rejects
+// any error row while warnings stay visible. It covers value and tagged
+// type-only edges, reachability, type-only boundaries, test-inclusive barrel
+// boundaries, contract re-exports (a private symbol may reach a contract
+// surface only through a registered publication — dependency edges cannot see
+// re-exports), and module tiers (static module-pair edges checked against
+// reasoned allowances rather than a baseline file, plus every module-level
+// cycle that file-level no-circular cannot see).
 //
-// Module boundary model (contract-folder barrels — migration complete):
+// Sourdaw TypeScript module architecture enforcement.
 //
-//   REALIZED STATE: Each module exposes up to four independently-importable
-//   contract surfaces. There is no module-root index.ts (0 exist).
+// A module may expose contract-folder barrels for use cases, stores, events,
+// ports and presentation views, and has no module-root barrel.
+//
+// For example:
 //
 //     import { addTrack }        from '#/modules/Arrangement/useCases';
 //     import { trackStore }      from '#/modules/Arrangement/stores';
 //     import type { FooEvent }   from '#/modules/Arrangement/events';
 //     import { ArrangementView } from '#/modules/Arrangement/presentations/views';
+//     import { configureX }      from '#/modules/Arrangement/ports';
 //
-//   cross-module-index-only accepts ONLY the contract-folder form
-//   (<module>/<contract>/index.ts). The old root-barrel form (<module>/index.ts,
-//   or the bare <module> root) was removed in Tier 1; importing it is
-//   unresolvable and fails (not-to-unresolvable) + tsgo.
-//
-//   Contract-folder barrel rules:
-//     - <contract>/index.ts may only re-export from files in its own folder.
-//     - No root index.ts in any module.
-//     - Same module: use relative paths, never #/modules/<Self>/<contract>.
-//
-//   Private folders (never importable cross-module):
-//     models/, repositories/, services/, validators/, transformers/,
-//     presentations/hooks|stores|context|components|renderers/,
-//     engine/, worklets/, workers/, runtime/, errors/, handlers/.
-//
-// Intra-module dependency direction:
-//   presentations/ → useCases → repositories / stores / validators / services
-//
-// ----------------------------------------------------------------------------
+// Cross-module imports may target only a contract-folder barrel; the old
+// root-barrel form is unresolvable. A contract-folder barrel may re-export
+// only from its own folder. Models, repositories, services, validators,
+// transformers, engine, worklets, workers, runtime, errors, handlers and
+// private presentation internals are never importable cross-module.
+// Dependencies flow from presentation to use cases to repositories, stores,
+// validators and services.
 
-// ------------------------------
-// Regex helpers
-// ------------------------------
 const {
     MODELS_MUST_BE_TITLE_CASE,
     MODULE_ROOT,
+    NO_INTERNAL_BARREL_IMPORT,
     SOURCE_FILE_RE,
     SPEC_FILE_RE,
     STORY_FILE_RE,
     DESKTOP_IPC_ONLY_IN_REPOSITORIES,
 } = require('./scripts/boundaries/dependency-cruiser.shared.cjs');
 
-// Private presentation subfolders
 const PRIVATE_PRESENTATION_FOLDERS =
     '(presentations/hooks/|presentations/stores/|presentations/context/|presentations/components/|presentations/renderers/)';
 
 const MODULE_PRESENTATION_PATH_NOT = ['^src/modules/[^/]+/presentations/'];
 
-// ------------------------------
-// Config
-// ------------------------------
 module.exports = {
     forbidden: [
-        // --------------------------------------------------------------------
-        // The rules for `presentations/stores/`, `presentations/context/` and
-        // `runtime/` match no file today; they guard those folders if a module adds one.
-        // --------------------------------------------------------------------
-        // Circular dependencies
-        // --------------------------------------------------------------------
         // Reports any cycle in the dependency graph, including cycles where one
         // or more edges use `await import(...)`. Dynamic import is NOT a free
         // escape hatch — it changes the static graph shape but the two modules
@@ -95,15 +65,10 @@ module.exports = {
         // handlers) is the only case where `await import()` is structurally
         // unavoidable. For every other cycle, prefer a real fix: extract shared
         // logic into a third file, flip an ownership edge, or emit a
-        // signal/event instead of calling back. See
-        // `.agents/skills/architecture-violations/SKILL.md` rule 1 (fix the
-        // violation properly — never hack around the rules).
+        // signal/event instead of calling back. Fix the violation properly —
+        // never hack around the rules.
         {
             name: 'no-circular',
-            // NOTE: the file-level cycles have all been cleared (`depcruise src`
-            // reports 0 cycles), so this now lands at `error` to lock in the
-            // cleared state. (The previous `warn` premise — ~630 pre-existing
-            // barrel-mediated cycles — is stale and no longer applies.)
             severity: 'error',
             comment:
                 'Circular dependencies cause non-deterministic module-load order ' +
@@ -119,17 +84,14 @@ module.exports = {
             },
         },
 
-        // --------------------------------------------------------------------
-        // Cross-module boundaries
-        // --------------------------------------------------------------------
         {
             name: 'cross-module-index-only',
             severity: 'error',
             comment:
                 'Cross-module imports must target a contract-folder barrel: ' +
                 '<module>/useCases/index.ts, <module>/stores/index.ts, ' +
-                '<module>/events/index.ts, or <module>/presentations/views/index.ts. ' +
-                '' +
+                '<module>/events/index.ts, <module>/ports/index.ts (composition root only, ADR 0075), ' +
+                'or <module>/presentations/views/index.ts. ' +
                 'Direct imports into models/, repositories/, handlers/, or any non-barrel path are forbidden.',
             from: {
                 path: MODULE_ROOT,
@@ -137,9 +99,8 @@ module.exports = {
             to: {
                 path: '^src/modules/',
                 pathNot: [
-                    '^$1$2/', // same module may import its own internals freely
-                    // Only contract-folder barrels are accepted; module-root barrels are not.
-                    '^src/modules/[^/]+/(useCases|events|stores|presentations/views)/index(?:\\.ts)?$',
+                    '^$1$2/',
+                    '^src/modules/[^/]+/(useCases|events|stores|ports|presentations/views)/index(?:\\.ts)?$',
                 ],
             },
         },
@@ -155,7 +116,7 @@ module.exports = {
             },
             to: {
                 path: '^src/modules/',
-                pathNot: '^src/modules/[^/]+/(useCases|events|stores|presentations/views)/index(?:\\.ts)?$',
+                pathNot: '^src/modules/[^/]+/(useCases|events|stores|ports|presentations/views)/index(?:\\.ts)?$',
             },
         },
 
@@ -165,7 +126,7 @@ module.exports = {
             comment:
                 'The architecture checker rejects module-root index.ts files outright. If this config is run ' +
                 'directly, this defense-in-depth rule prevents a reintroduced root barrel from exporting anything ' +
-                'except useCases/, events/, stores/, and presentations/views/ within the same module. ' +
+                'except useCases/, events/, stores/, ports/, and presentations/views/ within the same module. ' +
                 'Importing from handlers/, models/, repositories/, services/, validators/, transformers/, ' +
                 'presentations/hooks/, presentations/components/, presentations/context/, ' +
                 'engine/, runtime/, worklets/, or workers/ is forbidden.',
@@ -174,7 +135,7 @@ module.exports = {
             },
             to: {
                 path: '^$1/',
-                pathNot: ['^$1/(useCases|events|stores|presentations/views)/'],
+                pathNot: ['^$1/(useCases|events|stores|ports|presentations/views)/'],
             },
         },
 
@@ -187,7 +148,7 @@ module.exports = {
                 'Importing from sibling contract folders, models/, repositories/, or other private ' +
                 'folders is forbidden — each barrel has a self-contained scope.',
             from: {
-                path: '^(src/modules/[^/]+)/(useCases|events|stores|presentations/views)/index\\.ts$',
+                path: '^(src/modules/[^/]+)/(useCases|events|stores|ports|presentations/views)/index\\.ts$',
             },
             to: {
                 path: '^$1/',
@@ -203,7 +164,7 @@ module.exports = {
                 'A carrier file beside the barrel re-exporting the same private folders is refused by the static re-export guard in ' +
                 'scripts/check-dependency-boundaries.mjs — dependency edges cannot tell that laundering re-export from a legitimate internal import.',
             from: {
-                path: '^(src/modules/[^/]+)/(useCases|events|stores|presentations/views)/index\\.ts$',
+                path: '^(src/modules/[^/]+)/(useCases|events|stores|ports|presentations/views)/index\\.ts$',
             },
             to: {
                 path: '/(models|repositories|transformers)/',
@@ -221,26 +182,13 @@ module.exports = {
             },
             to: {
                 path: '^src/modules/',
-                pathNot: '^$1$2/', // target path must NOT start with the same module root
-                dependencyTypes: ['local'], // dependency-cruiser marks both relative and tsconfig-alias imports as local
+                pathNot: '^$1$2/',
+                dependencyTypes: ['local'], // dependency-cruiser marks both relative and alias imports as local
                 dependencyTypesNot: ['aliased', 'aliased-tsconfig', 'aliased-tsconfig-paths'],
             },
         },
 
-        {
-            name: 'no-internal-barrel-import',
-            severity: 'error',
-            comment:
-                'Files inside a module must not import any index.ts of their own module: the retired module-root ' +
-                'barrel, a contract-folder barrel, or a nested barrel. Import implementation files directly using ' +
-                'relative paths.',
-            from: {
-                path: '^' + MODULE_ROOT.slice(1),
-            },
-            to: {
-                path: '^$1$2/(?:index|.+/index)\\.ts$',
-            },
-        },
+        NO_INTERNAL_BARREL_IMPORT,
 
         {
             name: 'no-usecase-type-exports-on-index',
@@ -250,7 +198,7 @@ module.exports = {
                 'cruise emits type-only edges (tsPreCompilationDeps: specify), and scripts/boundaries/dependency-cruiser.types.cjs ' +
                 'sources this definition from here by name, so it must stay in this file.',
             from: {
-                path: '^(src/modules/[^/]+)/(index|(useCases|events|stores|presentations/views)/index)\\.ts$',
+                path: '^(src/modules/[^/]+)/(index|(useCases|events|stores|ports|presentations/views)/index)\\.ts$',
             },
             to: {
                 path: '^$1/useCases/',
@@ -258,9 +206,6 @@ module.exports = {
             },
         },
 
-        // --------------------------------------------------------------------
-        // Presentation boundaries
-        // --------------------------------------------------------------------
         {
             name: 'presentation-no-direct-services-validators-transformers',
             severity: 'error',
@@ -304,13 +249,13 @@ module.exports = {
             severity: 'error',
             comment:
                 'Leaf components (module presentations/components and shared src/components) must not ' +
-                'import any module useCases/ (same-module or foreign). Route business operations through ' +
+                'import any module useCases/ or ports/ (same-module or foreign). Route business operations through ' +
                 'hooks or views; pass callbacks into leaves as props.',
             from: {
                 path: `(^${MODULE_ROOT.slice(1)}presentations/components/|^src/components/).+${SOURCE_FILE_RE}`,
             },
             to: {
-                path: 'src/modules/[^/]+/useCases/.+' + SOURCE_FILE_RE,
+                path: 'src/modules/[^/]+/(useCases|ports)/.+' + SOURCE_FILE_RE,
             },
         },
 
@@ -325,7 +270,6 @@ module.exports = {
                 path: `(^${MODULE_ROOT.slice(1)}presentations/components/|^src/components/).+${SOURCE_FILE_RE}`,
             },
             to: {
-                // Any module's business stores (not presentations/stores)
                 path: 'src/modules/[^/]+/stores/.+' + SOURCE_FILE_RE,
             },
         },
@@ -394,9 +338,6 @@ module.exports = {
             },
         },
 
-        // --------------------------------------------------------------------
-        // Business/core boundaries
-        // --------------------------------------------------------------------
         {
             name: 'business-no-presentations',
             severity: 'error',
@@ -436,7 +377,7 @@ module.exports = {
                 path: '^' + MODULE_ROOT.slice(1) + 'repositories/.+' + SOURCE_FILE_RE,
             },
             to: {
-                path: 'src/modules/[^/]+/(useCases|handlers|presentations|events|stores)/.+' + SOURCE_FILE_RE,
+                path: 'src/modules/[^/]+/(useCases|ports|handlers|presentations|events|stores)/.+' + SOURCE_FILE_RE,
                 pathNot: '^$1$2/stores/',
             },
         },
@@ -470,7 +411,7 @@ module.exports = {
             to: {
                 path:
                     'src/modules/[^/]+/' +
-                    '(useCases|repositories|stores|events|handlers|services|validators|transformers|presentations|engine|worklets|workers|runtime)/.+' +
+                    '(useCases|ports|repositories|stores|events|handlers|services|validators|transformers|presentations|engine|worklets|workers|runtime)/.+' +
                     SOURCE_FILE_RE,
             },
         },
@@ -489,7 +430,7 @@ module.exports = {
             to: {
                 path:
                     'src/modules/[^/]+/' +
-                    '(useCases|repositories|stores|handlers|presentations|engine|worklets|workers|runtime|services|validators|transformers)/.+' +
+                    '(useCases|ports|repositories|stores|handlers|presentations|engine|worklets|workers|runtime|services|validators|transformers)/.+' +
                     SOURCE_FILE_RE,
             },
         },
@@ -505,7 +446,7 @@ module.exports = {
             to: {
                 path:
                     'src/modules/[^/]+/' +
-                    '(repositories|useCases|stores|events|handlers|presentations|engine|worklets|workers|runtime)/.+' +
+                    '(repositories|useCases|ports|stores|events|handlers|presentations|engine|worklets|workers|runtime)/.+' +
                     SOURCE_FILE_RE,
             },
         },
@@ -522,7 +463,7 @@ module.exports = {
             to: {
                 path:
                     'src/modules/[^/]+/' +
-                    '(useCases|stores|repositories|events|handlers|presentations|engine|worklets|workers|runtime)/.+' +
+                    '(useCases|ports|stores|repositories|events|handlers|presentations|engine|worklets|workers|runtime)/.+' +
                     SOURCE_FILE_RE,
             },
         },
@@ -539,14 +480,11 @@ module.exports = {
             to: {
                 path:
                     'src/modules/[^/]+/' +
-                    '(useCases|stores|repositories|events|handlers|presentations|engine|worklets|workers|runtime)/.+' +
+                    '(useCases|ports|stores|repositories|events|handlers|presentations|engine|worklets|workers|runtime)/.+' +
                     SOURCE_FILE_RE,
             },
         },
 
-        // --------------------------------------------------------------------
-        // Engine / runtime / worklets / workers
-        // --------------------------------------------------------------------
         {
             name: 'worklets-no-module-runtime-imports',
             severity: 'error',
@@ -558,7 +496,7 @@ module.exports = {
             to: {
                 path:
                     'src/modules/[^/]+/' +
-                    '(useCases|repositories|stores|services|validators|events|handlers|engine|runtime|workers|presentations)/.+' +
+                    '(useCases|ports|repositories|stores|services|validators|events|handlers|engine|runtime|workers|presentations)/.+' +
                     SOURCE_FILE_RE,
             },
         },
@@ -570,7 +508,9 @@ module.exports = {
                 'Use cases, repositories, stores, handlers, and presentations must not import module worklet internals. ' +
                 'The engine-owned AudioWorkletNode is the only application entrypoint for a worklet module.',
             from: {
-                path: '^src/modules/[^/]+/(useCases|repositories|stores|handlers|presentations)/.+' + SOURCE_FILE_RE,
+                path:
+                    '^src/modules/[^/]+/(useCases|ports|repositories|stores|handlers|presentations)/.+' +
+                    SOURCE_FILE_RE,
             },
             to: {
                 path: '^src/modules/[^/]+/worklets/.+' + SOURCE_FILE_RE,
@@ -600,7 +540,7 @@ module.exports = {
             to: {
                 path:
                     'src/modules/[^/]+/' +
-                    '(useCases|repositories|stores|services|validators|events|handlers|engine|runtime|presentations)/.+' +
+                    '(useCases|ports|repositories|stores|services|validators|events|handlers|engine|runtime|presentations)/.+' +
                     SOURCE_FILE_RE,
             },
         },
@@ -614,7 +554,9 @@ module.exports = {
                 'which is a URL reference rather than an import edge, so the worker spawns gate in ' +
                 'scripts/check-dependency-boundaries.mjs checks that every such target lives in a workers/ folder.',
             from: {
-                path: '^src/modules/[^/]+/(useCases|repositories|stores|handlers|presentations)/.+' + SOURCE_FILE_RE,
+                path:
+                    '^src/modules/[^/]+/(useCases|ports|repositories|stores|handlers|presentations)/.+' +
+                    SOURCE_FILE_RE,
             },
             to: {
                 path: '^src/modules/[^/]+/workers/.+' + SOURCE_FILE_RE,
@@ -645,7 +587,7 @@ module.exports = {
                 path: '^src/modules/([^/]+)/engine/.+' + SOURCE_FILE_RE,
             },
             to: {
-                path: '^src/modules/$1/(useCases|handlers|repositories)/.+' + SOURCE_FILE_RE,
+                path: '^src/modules/$1/(useCases|ports|handlers|repositories)/.+' + SOURCE_FILE_RE,
             },
         },
 
@@ -657,52 +599,37 @@ module.exports = {
             to: { path: '^src/modules/PluginHost/useCases/.+' + SOURCE_FILE_RE },
         },
 
-        // --------------------------------------------------------------------
-        // React confinement
-        // --------------------------------------------------------------------
         {
             name: 'react-only-in-presentation',
             severity: 'error',
             comment: 'React belongs only in presentations/. Business and I/O layers must stay React-free.',
             from: {
                 path: '^src/.+',
-                // presentations/ (all module variants) plus legitimate shared-UI
-                // and React-binding infra: src/components|app|routes are shared
-                // UI; src/infra/store holds the useSyncExternalStore hooks and
-                // src/utils/UI holds React UI hooks — all legitimately React.
+                // Presentation code plus legitimate shared UI and React-binding
+                // infrastructure: shared components, app and routes are shared
+                // UI; the store layer holds the useSyncExternalStore hooks and
+                // the UI utility layer holds React UI hooks.
                 pathNot: [
                     ...MODULE_PRESENTATION_PATH_NOT,
                     '^src/components/',
                     '^src/app/',
                     '^src/routes/',
                     '^src/infra/store/',
-                    // DialogService: confirm/prompt/notify React views + hooks,
-                    // relocated from Workspace presentation into the shared kernel
-                    // (ADR 0011 W6.1). React-binding UI infra, like infra/store above.
+                    // DialogService: confirm/prompt/notify React views and hooks,
+                    // React-binding UI infrastructure like the store layer above.
                     '^src/infra/dialogService/',
                     '^src/utils/UI/',
                 ],
             },
             to: {
-                // Resolved-path match: the pnpm store resolves a real `import …
-                // from 'react'` to a path ending in /react/index.js. The old
-                // '^react$|^react/' bare-specifier pattern never matched a
-                // resolved path, so this rule silently never fired.
-                //
-                // We match /react/index PLUS the automatic-runtime entries
-                // react/jsx-runtime and react/jsx-dev-runtime. With tsconfig
-                // `"jsx": "react-jsx"` the TS compiler injects a react/jsx-runtime
-                // import, but only into files that actually contain JSX. Under
-                // tsPreCompilationDeps: 'specify' (main options) the cruise reads
-                // that real TS program, so pure non-React files (e.g.
-                // src/infra/errors/result.ts, src/utils/DOM/createRafBatcher.ts)
-                // no longer carry a synthetic jsx-runtime edge. That closed the 2
-                // false positives that had blocked PR #339's two-pattern, so the
-                // rule now governs the runtime entries too and still lands at
-                // error/0: every genuine React consumer (including any explicit
-                // react/jsx-runtime import) lives in presentation/shared-UI/binding
-                // infra and is exempted via from.pathNot, while a runtime import
-                // from business/IO is now correctly flagged.
+                // Resolved-path match: pnpm resolves a real React import to the
+                // React package's entry, so a bare-specifier pattern never
+                // matches. Match the React entry plus the automatic runtime
+                // entries. The compiler injects a runtime import only into files
+                // that contain JSX, so pure non-React files carry no synthetic
+                // edge. Genuine consumers in presentation, shared UI or binding
+                // infrastructure stay exempted through from.pathNot, while a
+                // runtime import from business or I/O is flagged.
                 path: ['/react/index', 'react/jsx-(?:dev-)?runtime'],
                 dependencyTypes: ['npm'],
             },
@@ -731,14 +658,8 @@ module.exports = {
             },
         },
 
-        // --------------------------------------------------------------------
-        // Desktop IPC confinement
-        // --------------------------------------------------------------------
         DESKTOP_IPC_ONLY_IN_REPOSITORIES,
 
-        // --------------------------------------------------------------------
-        // Helpers purity
-        // --------------------------------------------------------------------
         {
             name: 'helpers-no-module-imports',
             severity: 'error',
@@ -791,9 +712,22 @@ module.exports = {
             },
         },
 
-        // --------------------------------------------------------------------
-        // General hygiene
-        // --------------------------------------------------------------------
+        {
+            name: 'ports-barrel-composition-root-only',
+            severity: 'error',
+            comment:
+                "A module's ports/ barrel exports the fills of its registered ports. Only the composition root " +
+                'fills a port (ADR 0065, ADR 0075), so only src/app and test helpers may import a ports barrel; ' +
+                'any other importer could replace a collaborator the composition root registered.',
+            from: {
+                path: '^src/',
+                pathNot: ['^src/app/', '/__tests__/', '/testing/'],
+            },
+            to: {
+                path: '^src/modules/[^/]+/ports/index(?:\\.ts)?$',
+            },
+        },
+
         MODELS_MUST_BE_TITLE_CASE,
         {
             name: 'not-to-unresolvable',
@@ -841,6 +775,21 @@ module.exports = {
             },
         },
         {
+            name: 'not-to-test-helper',
+            severity: 'error',
+            comment:
+                'Production code must not depend on test helpers under __tests__/ or testing/. Those helpers are ' +
+                'exempt from the ports-barrel and re-export checks, so a production import would let one carry a ' +
+                'registered-port fill onto a contract barrel (ADR 0075).',
+            from: {
+                path: '^src/',
+                pathNot: [SPEC_FILE_RE, '/__tests__/', '/testing/'],
+            },
+            to: {
+                path: '/(__tests__|testing)/',
+            },
+        },
+        {
             name: 'not-to-dev-dep',
             severity: 'error',
             comment:
@@ -849,8 +798,7 @@ module.exports = {
                 path: '^src/',
                 // Test-support files legitimately import dev-only test tooling
                 // (vitest, @testing-library, mocks). They are excluded from the
-                // production bundle, so a dev-dep import there is fine. Without
-                // these exemptions, removing includeOnly surfaces 5 such files.
+                // production bundle, so a dev-dependency import there is fine.
                 pathNot: [SPEC_FILE_RE, '__tests__/', '/testing/', 'setupTests', '\\.mock\\.'],
             },
             to: {
@@ -879,9 +827,9 @@ module.exports = {
         },
         {
             name: 'no-orphans',
-            // Specs are excluded from the main graph, so helpers owned by __tests__
-            // must be excluded as well. Every remaining row is a production orphan
-            // and stays visible until it is integrated or removed.
+            // Tests are excluded from the main graph, so helpers they own must be
+            // excluded as well. Every remaining row is a production orphan and
+            // stays visible until it is integrated or removed.
             severity: 'warn',
             comment:
                 'Module is not imported by anything and is not an entry point (orphan). Likely dead code. ' +
@@ -923,18 +871,13 @@ module.exports = {
         exclude: {
             path: '\\.(spec|test)\\.(ts|tsx|js|jsx|mjs|cjs|mts|cts)$',
         },
-        // includeOnly intentionally removed (Tier 2/3 hardening): scoping the graph
-        // to src/application pruned the leaf node_modules edge, which made the
-        // React/react-dom/desktop-IPC confinement rules silently never match the
-        // pnpm-resolved package path. doNotFollow (below) still prevents traversal
-        // *into* node_modules while keeping the from→package leaf edge visible.
-        // Emit type-only edges (import type / type-position references) into the
-        // main graph and tag them, matching scripts/boundaries/dependency-cruiser.types.cjs. Flipped
-        // from the previous default (transpile-only: type-only edges invisible to
-        // the main cruise). Under 'specify' the main cruise sees the same graph the
-        // types cruise does, so type-only boundary violations can no longer slip
-        // past the main contract set, and type-only consumers keep their importers
-        // from being miscounted as orphans.
+        // Scoping the graph once pruned the leaf node_modules edge, which made
+        // the React/react-dom/desktop-IPC confinement rules silently never match
+        // the pnpm-resolved package path. doNotFollow still prevents traversal
+        // into node_modules while keeping the from→package leaf edge visible.
+        // Emit and tag type-only edges in the main graph so type-only boundary
+        // violations cannot slip past the main contract set and type-only
+        // consumers keep their importers from being miscounted as orphans.
         tsPreCompilationDeps: 'specify',
         moduleSystems: ['cjs', 'es6'],
         enhancedResolveOptions: {

@@ -3,12 +3,14 @@ import { batchStoreUpdates } from '#/infra/store/createStore';
 import { migrateTrimmedClipPassTakes } from '#/modules/Arrangement/useCases';
 import {
     clearRuntimeCachedAudioBuffers,
+    ensureAudioEngineInitialized,
     getAudioContext,
     prepareCachedAudioBuffersFromIdb,
 } from '#/modules/AudioEngine/useCases';
 import { clearUndoHistory, executeAppAction, reconcileSessionUndoForProject } from '#/modules/Command/useCases';
 import {
     captureDurableDocumentWitness,
+    captureProjectRootIdentity,
     compactProject,
     DOC_PREFIX_ROOT,
     getCrdtDoc,
@@ -17,11 +19,15 @@ import {
     startCrdtAutoSave,
 } from '#/modules/CrdtDocument/useCases';
 import { migrateAbsoluteMidiNotes, readLegacyChordTrackMigration } from '#/modules/MIDI/useCases';
+import { ensureTrackStrips, isTransportIdle } from '#/modules/Transport/useCases';
+import { readCommittedLoopStation } from '#/utils/loopStationProjectData';
 
+import { projectOriginalMediaPort } from '../../ports/projectOriginalMediaPort';
 import {
     projectDirectoryBinding,
     type ProjectDirectoryBinding,
 } from '../../repositories/project/projectDirectoryBinding';
+import { setOpenProjectAudioArrivesFromSession } from '../../stores/projectAudioArrival';
 import { projectLoadFailureStore } from '../../stores/projectLoadFailureStore';
 import { projectStore } from '../../stores/projectStore';
 import { getDurableProjectOwnerId } from '../getDurableProjectOwnerId';
@@ -29,8 +35,13 @@ import { reportProjectLoadFailure } from '../reportProjectLoadFailure';
 
 import { setAutoSaveHandle } from './helpers/autoSaveHandle';
 import { collectTrackStateAudioBufferIds } from './helpers/collectTrackStateAudioBufferIds';
-import { loadIncomingProjectSource, type PreparedDirectoryAudio } from './helpers/loadIncomingProjectSource';
+import {
+    type IncomingProjectSourceResult,
+    loadIncomingProjectSource,
+    type PreparedDirectoryAudio,
+} from './helpers/loadIncomingProjectSource';
 import { markProjectDurabilityPending } from './helpers/markProjectDurabilityPending';
+import { migrateLoadedLegacyVcaGroups } from './helpers/migrateLoadedLegacyVcaGroups';
 import {
     type OutgoingProjectDisposition,
     type ReplacedProject,
@@ -41,7 +52,6 @@ import { stopActiveAutoSave } from './helpers/stopActiveAutoSave';
 import { verifyAudioBufferReferences } from './helpers/verifyAudioBufferReferences';
 import { migrateActiveProjectIdentity } from './migrateActiveProjectIdentity';
 import { prepareProjectDirectoryRead, type PreparedProjectDirectoryRead } from './projectDirectoryRead';
-import { projectOriginalMediaPort } from './projectOriginalMediaPort';
 import { readProjectIdentityTransitionDependencies } from './readProjectIdentityTransitionDependencies';
 import { whenProjectIdentityTransitionDependenciesConfigured } from './whenProjectIdentityTransitionDependenciesConfigured';
 
@@ -55,10 +65,39 @@ type LoadProjectInput = {
     outgoingProject?: OutgoingProjectDisposition;
     shouldProceed?: () => boolean;
     shouldContinue?: () => boolean;
+    /** The user canceled a question late in the switch; the open project is intact. */
+    onUserDeclined?: () => void;
 };
 
 type PreparedBuffers =
     PreparedDirectoryAudio | NonNullable<Awaited<ReturnType<typeof prepareCachedAudioBuffersFromIdb>>>;
+
+async function restoreIncomingAudioGraph(
+    directory: PreparedProjectDirectoryRead | undefined,
+    explicit: boolean,
+    incomingRootIdentity: string,
+    isTransactionCurrent: () => boolean
+): Promise<void> {
+    if (!directory || !explicit || directory.audioArrivesFromSession) {
+        return;
+    }
+    const stillOwnsProject = () => isTransactionCurrent() && captureProjectRootIdentity() === incomingRootIdentity;
+
+    try {
+        await ensureAudioEngineInitialized();
+        if (!stillOwnsProject() || !isTransportIdle()) {
+            return;
+        }
+        const result = ensureTrackStrips();
+        if (result.status === 'failed') {
+            logger.warn('[loadProject] Incoming audio graph restoration failed:', result.reason);
+        }
+    } catch (error) {
+        if (stillOwnsProject()) {
+            logger.warn('[loadProject] Incoming audio graph restoration failed:', error);
+        }
+    }
+}
 
 function publishPostSwitchFailure(directory: PreparedProjectDirectoryRead | undefined, loadingSet: boolean): void {
     if (!directory && !loadingSet && !projectStore.value?.loading) {
@@ -100,7 +139,8 @@ async function hydrateLoadedProject({
     onLoadingSet,
 }: HydrateLoadedProjectInput): Promise<boolean> {
     try {
-        if (directory) {
+        // A shared project's cache was cleared before its audio was read from storage.
+        if (directory && !directory.audioArrivesFromSession) {
             await clearRuntimeCachedAudioBuffers({
                 retainedIds: new Set([
                     ...Object.keys(directory.decodedAudioBuffers),
@@ -127,12 +167,14 @@ async function hydrateLoadedProject({
             projectCrdtToStores({ resetProjections: true });
             migrateAbsoluteMidiNotes();
             migrateTrimmedClipPassTakes();
+            migrateLoadedLegacyVcaGroups();
 
             // Buffers that failed to resolve out of IndexedDB are simply absent from
             // the cache — nothing above throws for them. Scan the hydrated track
             // state against the cache so the absence becomes a counted, inspectable
             // record instead of silent playback. Runs after `publish()` and
             // `projectCrdtToStores` so both sides of the comparison are current.
+            setOpenProjectAudioArrivesFromSession(directory?.audioArrivesFromSession === true);
             verifyAudioBufferReferences();
 
             // `getDurableProjectOwnerId()` is not usable here: it demands
@@ -153,6 +195,21 @@ async function hydrateLoadedProject({
             preparedBuffers.cancel();
         }
     }
+}
+
+/**
+ * For a shared project the runtime cache is cleared before the read, not after it: the read
+ * skips a buffer already resident, and a later clear rejects what it prepared from a known source.
+ */
+async function prepareStoredProjectAudio(
+    directory: PreparedProjectDirectoryRead | undefined,
+    bufferIds: string[],
+    shouldContinue: () => boolean
+) {
+    if (directory?.audioArrivesFromSession) {
+        await clearRuntimeCachedAudioBuffers({ retainedIds: bufferIds });
+    }
+    return prepareCachedAudioBuffersFromIdb({ audioContext: getAudioContext(), bufferIds, shouldContinue });
 }
 
 async function persistDirectorySnapshot(
@@ -186,6 +243,14 @@ async function persistDirectorySnapshot(
     return { status: 'persisted', durable };
 }
 
+function collectRootAudioBufferIds(root: { tracks?: unknown; loopStation?: unknown } | undefined): string[] {
+    const bufferIds = new Set(collectTrackStateAudioBufferIds(root?.tracks));
+    for (const slot of readCommittedLoopStation(root?.loopStation).slots) {
+        bufferIds.add(slot.audioBufferId);
+    }
+    return [...bufferIds];
+}
+
 async function runLegacyChordTrackMigration(
     rootDoc: { chordTrack?: unknown } | undefined,
     isCurrent: () => boolean
@@ -213,6 +278,15 @@ async function runLegacyChordTrackMigration(
     return true;
 }
 
+function notifyIncomingSourceDeclined(
+    status: Exclude<IncomingProjectSourceResult['status'], 'ready'>,
+    onUserDeclined: LoadProjectInput['onUserDeclined']
+): void {
+    if (status === 'declined') {
+        onUserDeclined?.();
+    }
+}
+
 export async function loadProject({
     directory: providedDirectory,
     transaction: providedTransaction,
@@ -220,6 +294,7 @@ export async function loadProject({
     outgoingProject,
     shouldProceed,
     shouldContinue = () => true,
+    onUserDeclined,
 }: LoadProjectInput = {}): Promise<boolean> {
     const canContinue = () => shouldContinue() && shouldProceed?.() !== false;
     await whenProjectIdentityTransitionDependenciesConfigured();
@@ -263,10 +338,12 @@ export async function loadProject({
         isTransactionCurrent,
         transaction,
     });
-    if (sourceOutcome.status === 'aborted') {
+    if (sourceOutcome.status !== 'ready') {
+        notifyIncomingSourceDeclined(sourceOutcome.status, onUserDeclined);
         return false;
     }
 
+    const incomingRootIdentity = captureProjectRootIdentity();
     const preparedDirectoryAudio: PreparedDirectoryAudio | null = sourceOutcome.preparedDirectoryAudio;
     const replacedDirectory: ReplacedProject | null = sourceOutcome.replacedDirectory;
     let directoryResetFinalized = false;
@@ -299,15 +376,11 @@ export async function loadProject({
 
     let directoryDurable = true;
     try {
-        const rootDoc = getCrdtDoc<{ chordTrack?: unknown; tracks?: unknown }>(DOC_PREFIX_ROOT);
-        const referencedBufferIds = collectTrackStateAudioBufferIds(rootDoc?.tracks);
+        const rootDoc = getCrdtDoc<{ chordTrack?: unknown; tracks?: unknown; loopStation?: unknown }>(DOC_PREFIX_ROOT);
+        const referencedBufferIds = collectRootAudioBufferIds(rootDoc);
         const preparedBuffers =
             preparedDirectoryAudio ??
-            (await prepareCachedAudioBuffersFromIdb({
-                audioContext: getAudioContext(),
-                bufferIds: referencedBufferIds,
-                shouldContinue: isTransactionCurrent,
-            }));
+            (await prepareStoredProjectAudio(directory, referencedBufferIds, isTransactionCurrent));
         if (!preparedBuffers || !isTransactionCurrent()) {
             if (preparedBuffers && 'cancel' in preparedBuffers) {
                 preparedBuffers.cancel();
@@ -398,6 +471,8 @@ export async function loadProject({
             // instead of asking for the folder again.
             rememberProjectDirectoryRoot(bootBinding.projectId, bootBinding.root);
         }
+
+        void restoreIncomingAudioGraph(directory, explicit, incomingRootIdentity, isTransactionCurrent);
 
         return true;
     } catch (error) {

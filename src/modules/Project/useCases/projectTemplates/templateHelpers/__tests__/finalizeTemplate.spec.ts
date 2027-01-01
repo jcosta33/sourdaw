@@ -33,6 +33,10 @@ vi.mock('#/modules/Arrangement/useCases', async (importOriginal) => ({
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
     return {
+        readSoloWithheldPadIndexes: actual.readSoloWithheldPadIndexes,
+        initializeRetiredCrumbsFromSnapshot: vi.fn(),
+        engineParameterAdmissionRegistry: actual.engineParameterAdmissionRegistry,
+        setTrackVcaMultiplier: vi.fn(),
         isNativeProgrammeOutputOwned: () => false,
         requestNativeLiveClipMove: vi.fn(),
         resolveStoredControllerHosting: actual.resolveStoredControllerHosting,
@@ -59,6 +63,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         isDrumDevice: actual.isDrumDevice,
         resolveDrumKitBy: actual.resolveDrumKitBy,
         resolveDrumKitOutputGain: actual.resolveDrumKitOutputGain,
+        resolveDrumKitVoice: actual.resolveDrumKitVoice,
         resolveLiveNoteControls: actual.resolveLiveNoteControls,
         resolveNoteReceivingInstrument: actual.resolveNoteReceivingInstrument,
         openCachedAudioBufferHold: vi.fn(() => {
@@ -103,6 +108,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         getCompensationDelay: vi.fn(),
         getDefaultBendRangeSemitones: vi.fn(),
         getDeviceChainTailSeconds: vi.fn(),
+        getFrozenTrackPrintedLatency: vi.fn(() => 0),
         getFactoryDrumKitByIndex: vi.fn(),
         getRuntimeGraphRevision: vi.fn(),
         getTrackStrip: vi.fn(),
@@ -219,7 +225,10 @@ describe('finalizeTemplate', () => {
             devices: [{ deviceId: 'levain-1', status: 'failed', stage: 'content' }],
         });
         await vi.waitFor(() =>
-            expect(mocks.notifyUser).toHaveBeenCalledWith(expect.stringContaining('levain-1'), 'warning')
+            expect(mocks.notifyUser).toHaveBeenCalledWith(
+                expect.stringContaining('Could not load 1 device.'),
+                'warning'
+            )
         );
     });
 
@@ -239,7 +248,10 @@ describe('finalizeTemplate', () => {
         expect(mocks.setTrackState).toHaveBeenCalledOnce();
         expect(mocks.ensureTrackStrips).toHaveBeenCalledOnce();
         await vi.waitFor(() =>
-            expect(mocks.notifyUser).toHaveBeenCalledWith(expect.stringContaining('levain-1'), 'warning')
+            expect(mocks.notifyUser).toHaveBeenCalledWith(
+                expect.stringContaining('Could not load 1 device.'),
+                'warning'
+            )
         );
     });
 

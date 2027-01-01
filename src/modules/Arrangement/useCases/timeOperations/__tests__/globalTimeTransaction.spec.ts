@@ -69,6 +69,7 @@ vi.mock('../../../stores/markerStore', async (importOriginal) => {
 import { TrackDummy } from '../../../__tests__/TrackDummy';
 import { executeGlobalTimeOperation, UnrecoveredGlobalTimeStateError } from '../executeGlobalTimeOperation';
 import { executeUndoableInsertTime } from '../executeUndoableInsertTime';
+import { prepareGlobalTimeOperationReplayPlan } from '../prepareGlobalTimeOperationReplayPlan';
 import { prepareTimeOperationStateRestore } from '../prepareTimeOperationStateRestore';
 import { setTimeOperationDependencies } from '../timeOperationDependencies';
 import { timeOperationStateCodec } from '../timeOperationStateCodec';
@@ -129,21 +130,14 @@ function createClip(input: {
 
 function createTrack(
     id: string,
-    kind: 'audio' | 'midi' | 'bus' | 'master' | 'folder',
+    kind: 'audio' | 'midi' | 'bus' | 'master' | 'folder' | 'vca',
     clips: ReturnType<typeof createClip>[]
 ) {
     return TrackDummy.create({ id, kind, clips });
 }
 
-function createDormantTrack(id: string, clips: ReturnType<typeof createClip>[]) {
-    const track = TrackDummy.create({ id, kind: 'folder', clips });
-    Object.defineProperty(track, 'kind', {
-        configurable: true,
-        enumerable: true,
-        value: 'vca',
-        writable: true,
-    });
-    return track;
+function createVcaTrack(id: string) {
+    return TrackDummy.create({ id, kind: 'vca', gain: 1, outputId: '', clips: [] });
 }
 
 function setStates(input?: {
@@ -224,21 +218,15 @@ describe('executeGlobalTimeOperation', () => {
         restoreAutomationSnapshot({ lanes: [] });
     });
 
-    it('applies insert geometry, complete owner snapshots, and dormant identity preservation in one batch', () => {
+    it('applies insert geometry, complete owner snapshots, and canonical vca identity preservation in one batch', () => {
         const before = createClip({ id: 'before', startBeat: 0, endBeat: 2 });
         const straddler = createClip({ id: 'straddler', startBeat: 2, endBeat: 6 });
         const after = createClip({ id: 'after', startBeat: 5, endBeat: 7 });
-        const dormantClip = createClip({
-            id: 'dormant',
-            trackId: 'vca-1',
-            startBeat: 5,
-            endBeat: 8,
-        });
         const eligibleTrack = createTrack('track-1', 'midi', [before, straddler, after]);
         eligibleTrack.pan = -0;
-        const dormantTrack = createDormantTrack('vca-1', [dormantClip]);
+        const vcaTrack = createVcaTrack('vca-1');
         setStates({
-            tracks: [eligibleTrack, dormantTrack],
+            tracks: [eligibleTrack, vcaTrack],
             markers: [
                 { id: 'before-marker', beat: 3, name: 'Before', color: '' },
                 { id: 'after-marker', beat: 5, name: 'After', color: '' },
@@ -268,8 +256,8 @@ describe('executeGlobalTimeOperation', () => {
             { ...straddler, endBeat: 8 },
             { ...after, startBeat: 7, endBeat: 9 },
         ]);
-        expect(nextState.tracks[1]).toBe(dormantTrack);
-        expect(nextState.tracks[1]!.clips[0]).toBe(dormantClip);
+        expect(nextState.tracks[1]).toBe(vcaTrack);
+        expect(nextState.tracks[1]!.clips).toEqual([]);
         expect(nextState.selectedTrackId).toBe('track-1');
         expect(nextState.ghostClips).toEqual([
             createClip({ id: 'ghost-1', trackId: 'ghost-track', startBeat: 0, endBeat: 1 }),
@@ -291,7 +279,7 @@ describe('executeGlobalTimeOperation', () => {
                 {
                     trackId: 'vca-1',
                     eligible: false,
-                    clipIds: ['dormant'],
+                    clipIds: [],
                 },
             ],
             removedClipIds: [],
@@ -312,7 +300,7 @@ describe('executeGlobalTimeOperation', () => {
                 {
                     trackId: 'vca-1',
                     eligible: false,
-                    clips: [{ clipId: 'dormant', startBeat: 5, endBeat: 8 }],
+                    clips: [],
                 },
             ],
         });
@@ -352,6 +340,42 @@ describe('executeGlobalTimeOperation', () => {
         expect(replacementMarkers).toEqual(capturedMarkerState);
         expect(Object.is(expectedTrackState?.tracks[0]?.pan, -0)).toBe(true);
         expect(Object.is(replacementTrackState?.tracks[0]?.pan, -0)).toBe(true);
+    });
+
+    it('prepares a delete replay plan without writing project state', () => {
+        const span = createClip({ id: 'span', startBeat: 0, endBeat: 10 });
+        setStates({
+            tracks: [createTrack('track-1', 'midi', [span])],
+            markers: [{ id: 'marker', beat: 4, name: 'Marker', color: '' }],
+        });
+        const dependencies = registerDependencies();
+        vi.spyOn(crypto, 'randomUUID').mockReturnValue('77777777-7777-4777-8777-777777777777');
+        const beforeTrack = structuredClone(mocks.trackState.value);
+        const beforeMarker = structuredClone(mocks.markerState.value);
+
+        const plan = prepareGlobalTimeOperationReplayPlan({ type: 'delete', startBeat: 2, endBeat: 6 });
+
+        expect(plan).toEqual({
+            version: 1,
+            operation: { type: 'delete', startBeat: 2, endBeat: 6 },
+            clips: [
+                {
+                    role: 'delete-right',
+                    sourceTrackId: 'track-1',
+                    sourceClipId: 'span',
+                    targetClipId: 'clip-dt-77777777-7777-4777-8777-777777777777',
+                },
+            ],
+            midi: { version: 1, notes: [] },
+        });
+        expect(mocks.trackState.value).toEqual(beforeTrack);
+        expect(mocks.markerState.value).toEqual(beforeMarker);
+        expect(mocks.writeDepths).toEqual([]);
+        expect(mocks.setTrackState).not.toHaveBeenCalled();
+        expect(mocks.setMarkerState).not.toHaveBeenCalled();
+        expect(dependencies.automation.apply).not.toHaveBeenCalled();
+        expect(dependencies.transport.apply).not.toHaveBeenCalled();
+        expect(dependencies.midi.apply).not.toHaveBeenCalled();
     });
 
     it('rejects exact redo after a marker changes post-undo', () => {
@@ -485,19 +509,19 @@ describe('executeGlobalTimeOperation', () => {
                 role: 'delete-right',
                 sourceTrackId: 'track-1',
                 sourceClipId: 'span',
-                targetClipId: 'clip-dt-11111111',
+                targetClipId: 'clip-dt-11111111-1111-4111-8111-111111111111',
             },
             {
                 role: 'delete-discard',
                 sourceTrackId: 'track-1',
                 sourceClipId: 'left',
-                targetClipId: 'clip-dt-discard-22222222',
+                targetClipId: 'clip-dt-discard-22222222-2222-4222-8222-222222222222',
             },
             {
                 role: 'delete-right',
                 sourceTrackId: 'track-1',
                 sourceClipId: 'right',
-                targetClipId: 'clip-dt-33333333',
+                targetClipId: 'clip-dt-33333333-3333-4333-8333-333333333333',
             },
         ]);
         expect(dependencies.prepareMidiGlobalTimeTransaction).toHaveBeenCalledWith(
@@ -509,24 +533,24 @@ describe('executeGlobalTimeOperation', () => {
                     splits: [
                         {
                             sourceClipId: 'span',
-                            newClipId: 'clip-dt-11111111',
+                            newClipId: 'clip-dt-11111111-1111-4111-8111-111111111111',
                             splitBeat: 7,
                             discardBeforeBeat: 3,
                         },
                         {
                             sourceClipId: 'left',
-                            newClipId: 'clip-dt-discard-22222222',
+                            newClipId: 'clip-dt-discard-22222222-2222-4222-8222-222222222222',
                             splitBeat: 1,
                             discardBeforeBeat: 1,
                         },
                         {
                             sourceClipId: 'right',
-                            newClipId: 'clip-dt-33333333',
+                            newClipId: 'clip-dt-33333333-3333-4333-8333-333333333333',
                             splitBeat: 2,
                             discardBeforeBeat: 2,
                         },
                     ],
-                    removeClipIds: ['inside', 'clip-dt-discard-22222222', 'right'],
+                    removeClipIds: ['inside', 'clip-dt-discard-22222222-2222-4222-8222-222222222222', 'right'],
                 },
             })
         );
@@ -549,15 +573,9 @@ describe('executeGlobalTimeOperation', () => {
         const inside = createClip({ id: 'inside', startBeat: 4, endBeat: 6 });
         const partial = createClip({ id: 'partial', startBeat: 3, endBeat: 5 });
         const after = createClip({ id: 'after', startBeat: 8, endBeat: 10 });
-        const dormant = createClip({
-            id: 'dormant',
-            trackId: 'vca-1',
-            startBeat: 4,
-            endBeat: 6,
-        });
-        const dormantTrack = createDormantTrack('vca-1', [dormant]);
+        const vcaTrack = createVcaTrack('vca-1');
         setStates({
-            tracks: [createTrack('track-1', 'midi', [inside, partial, after]), dormantTrack],
+            tracks: [createTrack('track-1', 'midi', [inside, partial, after]), vcaTrack],
             markers: [{ id: 'marker', beat: 8, name: 'Marker', color: '' }],
         });
         vi.spyOn(crypto, 'randomUUID').mockReturnValue('44444444-4444-4444-8444-444444444444');
@@ -575,14 +593,14 @@ describe('executeGlobalTimeOperation', () => {
             'after',
             'clip-dup-44444444-4444-4444-8444-444444444444',
         ]);
-        expect(nextState.tracks[1]).toBe(dormantTrack);
+        expect(nextState.tracks[1]).toBe(vcaTrack);
         expect(dependencies.prepareAutomationTimeOperation).toHaveBeenCalledWith(
             expect.objectContaining({
                 operation: { type: 'insert', atBeat: 6, durationBeats: 2 },
             })
         );
         expect(dependencies.prepareTimelineMapTimeOperation).toHaveBeenCalledWith({
-            operation: { type: 'insert', atBeat: 6, durationBeats: 2 },
+            operation: { type: 'duplicate', startBeat: 4, endBeat: 6 },
         });
         expect(dependencies.prepareMidiGlobalTimeTransaction).toHaveBeenCalledWith(
             expect.objectContaining({

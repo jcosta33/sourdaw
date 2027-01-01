@@ -44,12 +44,14 @@ class MockResizeObserver {
 
 describe('timeline minimap height contract', () => {
     it.each([
-        { input: Number.NaN, expected: 28 },
-        { input: Number.POSITIVE_INFINITY, expected: 28 },
-        { input: 12, expected: 28 },
+        { input: Number.NaN, expected: 18 },
+        { input: Number.POSITIVE_INFINITY, expected: 18 },
+        { input: 12, expected: 18 },
+        { input: 28, expected: 18 },
+        { input: 29, expected: 29 },
         { input: 51.6, expected: 52 },
         { input: 220, expected: 160 },
-    ])('normalizes $input to $expected CSS pixels', ({ input, expected }) => {
+    ])('shows a height of $input at $expected CSS pixels', ({ input, expected }) => {
         global.ResizeObserver = MockResizeObserver;
 
         const { container } = render(createElement(TimelineMinimap, { height: input }));

@@ -113,6 +113,7 @@ const audioContextStub = {
 };
 
 const grandBouleControls = {
+    ready: true,
     noteOn: vi.fn(),
     noteOff: vi.fn(),
     noteExpression: vi.fn(),
@@ -136,6 +137,7 @@ const grandBouleControls = {
 };
 
 const levainControls = {
+    ready: true,
     noteOn: vi.fn(),
     noteOff: vi.fn(),
     noteExpression: vi.fn(),
@@ -172,7 +174,14 @@ vi.mock('#/modules/CrdtDocument/useCases', async (importOriginal) => {
 vi.mock('#/modules/Arrangement/stores', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/Arrangement/stores')>();
     return {
+        findActiveVcaTrack: vi.fn(),
+        getHeldClips: actual.getHeldClips,
         sanitizeTrackSnapshot: actual.sanitizeTrackSnapshot,
+        readSoloWithheldPadTrackIds: () => new Set<string>(),
+        readSoloPadWithholding: () => ({
+            withheldPadTrackIds: new Set<string>(),
+            withheldPadHostTrackIds: new Set<string>(),
+        }),
         isFrozenTrackRefusingRecording: actual.isFrozenTrackRefusingRecording,
         addWarpMarker: actual.addWarpMarker,
         readMusicalRange: actual.readMusicalRange,
@@ -183,7 +192,6 @@ vi.mock('#/modules/Arrangement/stores', async (importOriginal) => {
         deriveVcaMultiplier: actual.deriveVcaMultiplier,
         getGainEnvelopeSeries: actual.getGainEnvelopeSeries,
         getStoredWarpState: actual.getStoredWarpState,
-        getVcaGroupsState: actual.getVcaGroupsState,
         getWarpState: actual.getWarpState,
         setWarpState: actual.setWarpState,
         shouldCreateLiveTrackStrip: actual.shouldCreateLiveTrackStrip,
@@ -261,6 +269,11 @@ vi.mock('#/modules/Automation/useCases', async (importOriginal) => {
     };
 });
 vi.mock('#/modules/Arrangement/useCases', () => ({
+    acceptsExternalPluginAutomationParameter: vi.fn(),
+    clampDeviceParameterValue: vi.fn(),
+    clampExternalPluginAutomationValue: vi.fn(),
+    getAutomationDeviceDescriptor: vi.fn(),
+    isDeviceParameterAutomatable: vi.fn(),
     captureRecordingCommitRetirement: () => {
         throw new Error('This playback fixture must not admit a recording commit');
     },
@@ -291,6 +304,9 @@ vi.mock('#/modules/Arrangement/useCases', () => ({
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
     return {
+        engineParameterAdmissionRegistry: actual.engineParameterAdmissionRegistry,
+        readSoloWithheldPadIndexes: actual.readSoloWithheldPadIndexes,
+        isBuiltinSynthDevice: actual.isBuiltinSynthDevice,
         findPadOutputHost: actual.findPadOutputHost,
         hostsStoredControllers: actual.hostsStoredControllers,
         readStoredControllerDefault: actual.readStoredControllerDefault,
@@ -302,6 +318,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         isBypassedNoteReceiver: actual.isBypassedNoteReceiver,
         resolveDrumKitBy: actual.resolveDrumKitBy,
         resolveDrumKitOutputGain: actual.resolveDrumKitOutputGain,
+        resolveDrumKitVoice: actual.resolveDrumKitVoice,
         resolveLiveNoteControls: actual.resolveLiveNoteControls,
         resolveNoteReceivingInstrument: actual.resolveNoteReceivingInstrument,
         builtinSynthVoice: { read: () => synthVoices },
@@ -381,11 +398,13 @@ const synthVoices = vi.hoisted(() => ({
 vi.mock('#/modules/PluginHost/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/PluginHost/useCases')>();
     return {
+        captureExternalPluginAttachment: () => null,
         compileFaustDSP: actual.compileFaustDSP,
         createFaustNode: actual.createFaustNode,
         forgetRetiredPluginInstances: actual.forgetRetiredPluginInstances,
         getFaustModuleLatencyMs: actual.getFaustModuleLatencyMs,
         isFaustModule: actual.isFaustModule,
+        findScannedPluginForDevice: actual.findScannedPluginForDevice,
         markExternalPluginEngineAttached: actual.markExternalPluginEngineAttached,
         readExternalPluginStatesBeforeEngineRetire: actual.readExternalPluginStatesBeforeEngineRetire,
         registerBuiltinFaustDSP: actual.registerBuiltinFaustDSP,

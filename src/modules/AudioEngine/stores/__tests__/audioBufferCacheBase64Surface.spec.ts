@@ -9,15 +9,14 @@ import { flushIndexedDbTasks, installFakeAudioIndexedDb } from './fakeAudioBuffe
 import { installTestAudioBufferConstructor } from './preparedAudioBufferTestSupport';
 
 /**
- * AC-5 census. Base64 PCM may be produced by exactly one member of the audio
- * buffer cache — the one the explicit, user-initiated `.sourdaw` export runs
- * through — and by no other. Every base64 producer in this module funnels
- * through `btoa`, so counting `btoa` calls detects the encoder wherever it is
- * reached from.
+ * Base64 PCM may be produced by exactly one member of the audio buffer cache —
+ * the one the explicit, user-initiated project export runs through — and by no
+ * other. Every base64 producer in this module funnels through `btoa`, so
+ * counting `btoa` calls detects the encoder wherever it is reached from.
  *
  * The population is `Object.keys(audioBufferCache)` — the same object
  * production imports — not a hand-written list, so a new member that encodes
- * cannot be added without either classifying it here or reding the census.
+ * cannot be added without either classifying it here or editing the census.
  */
 
 /** Members allowed to produce base64, with the reason. */
@@ -79,6 +78,11 @@ const ENCODED_PCM = encodeFloat32(PCM);
 function buildInvocations(): Record<string, () => unknown> {
     return {
         get: () => audioBufferCache.get('pcm'),
+        subscribe: () => {
+            const unsubscribe = audioBufferCache.subscribe(() => undefined);
+            audioBufferCache.set('pcm-heard', makeAudioBuffer([PCM]));
+            unsubscribe();
+        },
         readRuntimeMaterialPublication: () => {
             const buffer = audioBufferCache.get('pcm');
             if (!buffer) {
@@ -118,6 +122,16 @@ function buildInvocations(): Record<string, () => unknown> {
                 disposition: 'discard',
             }),
         getWaveformPeaks: () => audioBufferCache.getWaveformPeaks('pcm', 4),
+        peekWaveformPeaks: () => audioBufferCache.peekWaveformPeaks('pcm', 4),
+        captureBuffersForExport: () => audioBufferCache.captureBuffersForExport(['pcm']),
+        openExport: async () => {
+            const opened = audioBufferCache.openExport(['pcm']);
+            try {
+                return await opened.exportBuffers();
+            } finally {
+                opened.release();
+            }
+        },
         restoreFromIdb: () => audioBufferCache.restoreFromIdb({ context: makeContext() }),
         prepareFromIdb: () => audioBufferCache.prepareFromIdb({ context: makeContext() }),
         readTransitionRevision: () => audioBufferCache.readTransitionRevision(),
@@ -196,9 +210,9 @@ describe('audioBufferCache base64 surface (AC-5)', () => {
         expect(encodingMembers).toEqual([]);
     });
 
-    // Presence pin for the assertion above (ADR 0015 rule 4): the probe really
-    // does see the encoder when the encoder runs, and the export surface really
-    // does still produce base64 that decodes back to the exact PCM.
+    // Presence pin for the assertion above: the probe really does see the
+    // encoder when the encoder runs, and the export surface really does still
+    // produce base64 that decodes back to the exact PCM.
     it('still produces decodable base64 from the export surface, and the probe sees it', async () => {
         audioBufferCache.set('pcm', makeAudioBuffer([PCM]));
         await flushIndexedDbTasks(4);

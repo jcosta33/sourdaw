@@ -14,6 +14,16 @@ const DELAY_TAIL = {
     defaultLoopSeconds: 0.25,
 } as const;
 
+const PHYSICAL_MODEL_STRING_TAIL = {
+    kind: 'mappedFeedbackLoop',
+    feedbackParameterId: 'damping',
+    defaultFeedbackControlValue: 0.5,
+    feedbackAtZero: 0.99,
+    feedbackPerUnit: -0.15,
+    maxFeedback: 0.99,
+    loopSeconds: 4098 / 44100,
+} as const;
+
 describe('estimateRenderTailSeconds', () => {
     it('returns 0 when no device declares a tail', () => {
         const result = estimateRenderTailSeconds([
@@ -165,6 +175,24 @@ describe('estimateRenderTailSeconds', () => {
         // Same loop length and feedback as the millisecond case, so the unit
         // conversion has to land on the same tail rather than 1000x it.
         expect(result.seconds).toBeCloseTo(4.983, 3);
+    });
+
+    it('maps a linear feedback control over the declared loop into a tail', () => {
+        const result = estimateRenderTailSeconds([
+            {
+                devices: [
+                    {
+                        type: 'faust-physical-model-string',
+                        parameterValues: { damping: 0.2 },
+                        bypassed: false,
+                        tail: PHYSICAL_MODEL_STRING_TAIL,
+                    },
+                ],
+            },
+        ]);
+
+        // feedback = 0.99 - 0.15 * 0.2 = 0.96, one loop = 4098 / 44100 s.
+        expect(result.seconds).toBeCloseTo(15.7245, 3);
     });
 
     it('clamps feedback to the declared maximum so a runaway loop stays finite', () => {
@@ -321,5 +349,40 @@ describe('estimateRenderTailSeconds', () => {
 
         expect(result.seconds).toBe(MAX_AUTO_TAIL_SECONDS);
         expect(result.clamped).toBe(true);
+    });
+
+    it('includes non-zero output and send route delays along each path', () => {
+        const result = estimateRenderTailSeconds([
+            {
+                id: 'track-r',
+                outputId: 'master',
+                outputDelaySeconds: 0.25,
+                sends: [{ busId: 'bus-fx', delaySeconds: 0.1 }],
+                devices: [
+                    {
+                        type: 'builtin-reverb',
+                        parameterValues: { 'rev-decay': 1 },
+                        bypassed: false,
+                        tail: { kind: 'decaySeconds', parameterId: 'rev-decay', defaultSeconds: 1 },
+                    },
+                ],
+            },
+            {
+                id: 'bus-fx',
+                outputId: 'master',
+                sends: [],
+                devices: [
+                    {
+                        type: 'builtin-reverb',
+                        parameterValues: { 'rev-decay': 0.5 },
+                        bypassed: false,
+                        tail: { kind: 'decaySeconds', parameterId: 'rev-decay', defaultSeconds: 0.5 },
+                    },
+                ],
+            },
+        ]);
+
+        // Output path: 1.0 + 0.25 = 1.25 s; send path: 1.0 + 0.1 + 0.5 = 1.6 s.
+        expect(result.seconds).toBeCloseTo(1.6, 6);
     });
 });

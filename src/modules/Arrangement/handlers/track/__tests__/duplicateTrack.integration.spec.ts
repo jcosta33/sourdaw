@@ -26,9 +26,14 @@ vi.mock('#/modules/PluginHost/useCases', async (importOriginal) => ({
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
     return {
+        readSoloWithheldPadIndexes: actual.readSoloWithheldPadIndexes,
+        initializeRetiredCrumbsFromSnapshot: vi.fn(),
+        engineParameterAdmissionRegistry: actual.engineParameterAdmissionRegistry,
         isNativeProgrammeOutputOwned: () => false,
+        setTrackVcaMultiplier: vi.fn(),
         requestNativeLiveClipMove: vi.fn(),
         AudioEngineToken: {},
+        captureLiveClapAuxReturnRemoval: vi.fn(() => null),
         clearParkedNativeClapAuxReturn: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
         resolveStoredControllerHosting: actual.resolveStoredControllerHosting,
         engineSampleRateOf: vi.fn((): number | null => null),
@@ -91,6 +96,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         getCompensationDelay: vi.fn(),
         getDefaultBendRangeSemitones: vi.fn(),
         getDeviceChainTailSeconds: vi.fn(),
+        getFrozenTrackPrintedLatency: vi.fn(() => 0),
         getEngineState: vi.fn(),
         getFactoryDrumKitByIndex: vi.fn(),
         getMasterAnalyser: vi.fn(() => null),
@@ -134,6 +140,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         isDrumDevice: actual.isDrumDevice,
         resolveDrumKitBy: actual.resolveDrumKitBy,
         resolveDrumKitOutputGain: actual.resolveDrumKitOutputGain,
+        resolveDrumKitVoice: actual.resolveDrumKitVoice,
         resolveLiveNoteControls: actual.resolveLiveNoteControls,
         resolveNoteReceivingInstrument: actual.resolveNoteReceivingInstrument,
     };
@@ -141,13 +148,12 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
-import { trackStore } from '#/modules/Arrangement/stores';
-import { getArrangementHandlers } from '#/modules/Arrangement/useCases';
 import { automationStore } from '#/modules/Automation/stores';
 import { clearHandlerRegistry, macroStore, registerHandlerMap } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
     executeAppAction,
+    executeAppActionBatch,
     redo,
     resetActionReplayAuthority,
     setActionHistoryMetadataPort,
@@ -163,9 +169,12 @@ import { LEGACY_MIDI_PROBABILITY_SEED, midiStore } from '#/modules/MIDI/stores';
 
 import { ClipDummy } from '../../../__tests__/ClipDummy';
 import { TrackDummy } from '../../../__tests__/TrackDummy';
+import { trackStore } from '../../../stores/trackStore';
 import { ArrangementEventBus, setArrangementEventBus } from '../../../useCases/arrangementEventBus';
 import { setDeviceStateCopiers } from '../../../useCases/device/deviceStateCopiers';
+import { getArrangementHandlers } from '../../../useCases/getArrangementHandlers';
 import { hostedPluginProjectIdentity } from '../../../useCases/hostedPluginProjectIdentity';
+import { toggleVariationLanes } from '../../../useCases/toggleTrackState/toggleVariationLanes';
 import { handleDuplicateTrack } from '../duplicateTrack';
 
 beforeEach(() => {
@@ -312,6 +321,36 @@ describe('handleDuplicateTrack atomic integration', () => {
         expect(trackStore.value!.tracks.map((track) => track.id)).toEqual(['track-1']);
     });
 
+    it('rejects duplicateTrack in a multi-action batch even when the prefix would free its destination', async () => {
+        const originalTarget = TrackDummy.create({
+            id: 'track-a',
+            name: 'Original A',
+            kind: 'audio',
+            activeAlternativeId: 'alt-track-a',
+            alternatives: [{ id: 'alt-track-a', name: 'Alternative 1', clips: [] }],
+        });
+        const source = sourceTrack();
+        trackStore.set({ tracks: [source, originalTarget], selectedTrackId: 'track-1', ghostClips: [] });
+
+        const result = await executeAppActionBatch(
+            [
+                { type: 'removeTrack', payload: { trackId: 'track-a' } },
+                { type: 'duplicateTrack', payload: { trackId: 'track-1', targetTrackId: 'track-a' } },
+            ],
+            {
+                groupId: 'duplicate-to-removed-destination',
+                groupLabel: 'Remove then duplicate track',
+                requireCompensation: true,
+            }
+        );
+
+        expect(result).toMatchObject({
+            status: 'rejected',
+            reason: 'Action must execute as a singleton batch: duplicateTrack',
+        });
+        expect(trackStore.value!.tracks).toEqual([source, originalTarget]);
+    });
+
     it('redoes the exact copy it undid, so a second undo removes it again', async () => {
         trackStore.set({ tracks: [sourceTrack()], selectedTrackId: 'track-1', ghostClips: [] });
         await duplicateTrack();
@@ -370,6 +409,15 @@ describe('handleDuplicateTrack atomic integration', () => {
 
         expect(trackStore.value!.tracks.map((track) => track.id)).toContain(copy.id);
         expect(automationStore.value!.lanes.find((lane) => lane.id === clonedLaneId)!.points).toEqual(divergedPoints);
+    });
+
+    it('undoes the duplicate after its variation lanes were shown', async () => {
+        await duplicateTrack();
+        toggleVariationLanes(copyTrack().id);
+
+        await expect(undo()).resolves.toEqual({ headConsumed: true });
+
+        expect(trackStore.value!.tracks.map((track) => track.id)).toEqual(['track-1']);
     });
 
     it('still refuses undo after the copy track entity diverges', async () => {

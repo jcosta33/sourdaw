@@ -1,15 +1,14 @@
 /**
- * Channel-mode decoding for incoming Control Change traffic (audit MD-7, MD-8).
+ * Channel-mode decoding for incoming Control Change traffic.
  *
- * Two things ride the same CC byte stream and neither was decoded before:
+ * Two things ride the same CC byte stream:
  *
  *  • **High-resolution (14-bit) controllers.** Controllers 0–31 carry the MSB
  *    of a value whose LSB arrives on controller `n + 32`. Treating every CC as
- *    7-bit collapses a 16384-step controller to 128 steps (MD-7).
+ *    7-bit collapses a 16384-step controller to 128 steps.
  *  • **Registered Parameters (RPN).** Controllers 101/100 select a parameter
  *    number and 6/38/96/97 write it. RPN 0 is Pitch Bend Sensitivity — the
- *    controller telling us what its own bend range is, which we previously
- *    ignored in favour of a hard-coded ±2 / ±48 (MD-8).
+ *    controller telling us what its own bend range is.
  *
  * The two overlap on purpose: Data Entry is controllers 6/38, which is itself
  * an MSB/LSB pair inside the 0–31 / 32–63 range. Parameter selection therefore
@@ -20,38 +19,45 @@
  * mutable per-channel holder lives in the repository layer.
  */
 
+import {
+    CC_DATA_DECREMENT,
+    CC_DATA_ENTRY_LSB,
+    CC_DATA_ENTRY_MSB,
+    CC_DATA_INCREMENT,
+    CC_NRPN_LSB,
+    CC_NRPN_MSB,
+    CC_RESET_ALL_CONTROLLERS,
+    CC_RPN_LSB,
+    CC_RPN_MSB,
+    FIRST_CHANNEL_MODE_CONTROLLER,
+} from '#/utils/midiControllerNumbers';
 import { HIGH_RESOLUTION_MAX } from '#/utils/midiData';
-import { CC_SOSTENUTO_PEDAL, CC_SUSTAIN_PEDAL, CC_UNA_CORDA_PEDAL } from '#/utils/pianoPedalController';
+import { HELD_PEDAL_CONTROLLERS } from '#/utils/pianoPedalController';
 
-/** Lowest controller number that carries the MSB of a 14-bit pair. */
 export const HIGH_RESOLUTION_MSB_MIN = 0;
-/** Highest controller number that carries the MSB of a 14-bit pair. */
 export const HIGH_RESOLUTION_MSB_MAX = 31;
-/** Distance from a 14-bit controller's MSB number to its LSB number. */
 export const HIGH_RESOLUTION_LSB_OFFSET = 32;
 
-export const CC_DATA_ENTRY_MSB = 6;
-export const CC_DATA_ENTRY_LSB = 38;
-export const CC_DATA_INCREMENT = 96;
-export const CC_DATA_DECREMENT = 97;
-export const CC_NRPN_LSB = 98;
-export const CC_NRPN_MSB = 99;
-export const CC_RPN_LSB = 100;
-export const CC_RPN_MSB = 101;
+export {
+    CC_DATA_DECREMENT,
+    CC_DATA_ENTRY_LSB,
+    CC_DATA_ENTRY_MSB,
+    CC_DATA_INCREMENT,
+    CC_NRPN_LSB,
+    CC_NRPN_MSB,
+    CC_RESET_ALL_CONTROLLERS,
+    CC_RPN_LSB,
+    CC_RPN_MSB,
+};
 
 /**
  * Channel-mode messages (MIDI 1.0 Table 3). They share the Control Change
  * status byte but are not controllers: they address the channel itself.
  */
-export const CC_ALL_SOUND_OFF = 120;
-export const CC_RESET_ALL_CONTROLLERS = 121;
+export const CC_ALL_SOUND_OFF = FIRST_CHANNEL_MODE_CONTROLLER;
 export const CC_ALL_NOTES_OFF = 123;
 
-/**
- * The pedals whose held position is state rather than an event: a pedal pressed
- * before a take begins is still down when it does, and nothing else will say so.
- */
-export const HELD_PEDAL_CONTROLLERS: readonly number[] = [CC_SUSTAIN_PEDAL, CC_SOSTENUTO_PEDAL, CC_UNA_CORDA_PEDAL];
+export { HELD_PEDAL_CONTROLLERS };
 
 /** RPN 0 — Pitch Bend Sensitivity: MSB is semitones, LSB is cents. */
 export const RPN_PITCH_BEND_SENSITIVITY = 0;
@@ -66,17 +72,14 @@ export const PARAMETER_NUMBER_NULL = 0x3fff;
 /** Bend range of a non-MPE channel that has never sent RPN 0 (MIDI 1.0 default). */
 export const STANDARD_BEND_RANGE_SEMITONES = 2;
 
-/** Widest bend range RPN 0's semitone byte can express. */
 export const MAX_BEND_RANGE_SEMITONES = 127;
 
 /**
- * Full-scale value of a 14-bit controller pair. The number lives in
- * `#/utils/midiData` so every 14-bit conversion shares one definition;
- * re-exported here because it belongs to this model's vocabulary.
+ * Full-scale value of a 14-bit controller pair, defined once for every 14-bit
+ * conversion and re-exported here because it belongs to this model's vocabulary.
  */
 export { HIGH_RESOLUTION_MAX };
 
-/** Full-scale value of a single 7-bit controller byte. */
 export const SEVEN_BIT_MAX = 127;
 
 /** MPE lower-zone master channel (zero-based), where zone-wide RPN 0 lands. */
@@ -88,7 +91,6 @@ export const MPE_FIRST_MEMBER_CHANNEL = 1;
 /** Which parameter bank the last 98/99/100/101 selected. */
 export type SelectedParameterKind = 'rpn' | 'nrpn';
 
-/** One MIDI channel's decoded controller state. */
 export type MidiChannelControllerState = {
     /**
      * Latched high-resolution pairs, keyed by MSB controller number. `lsb`
@@ -97,15 +99,12 @@ export type MidiChannelControllerState = {
      * full scale, not 16256/16383).
      */
     highResolution: Map<number, { msb: number; lsb: number | undefined }>;
-    /** Bank the last parameter-select CC chose. */
     selectedParameterKind: SelectedParameterKind | null;
     /** Selected parameter number MSB (controller 101 for RPN, 99 for NRPN). */
     selectedParameterMsb: number;
     /** Selected parameter number LSB (controller 100 for RPN, 98 for NRPN). */
     selectedParameterLsb: number;
-    /** Last Data Entry MSB written to the selected parameter. */
     dataEntryMsb: number;
-    /** Last Data Entry LSB written to the selected parameter. */
     dataEntryLsb: number;
     /**
      * Pitch-bend sensitivity in semitones as this channel declared it via
@@ -127,12 +126,10 @@ export function createMidiChannelControllerState(): MidiChannelControllerState {
     };
 }
 
-/** True for a controller number that carries the MSB half of a 14-bit pair. */
 export function isHighResolutionMsbCc(cc: number): boolean {
     return cc >= HIGH_RESOLUTION_MSB_MIN && cc <= HIGH_RESOLUTION_MSB_MAX;
 }
 
-/** True for a controller number that carries the LSB half of a 14-bit pair. */
 export function isHighResolutionLsbCc(cc: number): boolean {
     return (
         cc >= HIGH_RESOLUTION_MSB_MIN + HIGH_RESOLUTION_LSB_OFFSET &&
@@ -140,37 +137,30 @@ export function isHighResolutionLsbCc(cc: number): boolean {
     );
 }
 
-/** The MSB controller number an LSB controller number refines. */
 export function highResolutionMsbCcFor(lsbCc: number): number {
     return lsbCc - HIGH_RESOLUTION_LSB_OFFSET;
 }
 
-/** True for the four controllers that exist only to select a parameter number. */
 export function isParameterSelectCc(cc: number): boolean {
     return cc === CC_NRPN_LSB || cc === CC_NRPN_MSB || cc === CC_RPN_LSB || cc === CC_RPN_MSB;
 }
 
-/** True for a pedal whose held position the live input's pedal state keeps. */
 export function isHeldPedalCc(cc: number): boolean {
     return HELD_PEDAL_CONTROLLERS.includes(cc);
 }
 
-/** True for a controller number below the channel-mode range (0..119). */
 export function isControllerCc(cc: number): boolean {
     return cc >= 0 && cc < CC_ALL_SOUND_OFF;
 }
 
-/** True for the four controllers that write the selected parameter's value. */
 export function isDataEntryCc(cc: number): boolean {
     return cc === CC_DATA_ENTRY_MSB || cc === CC_DATA_ENTRY_LSB || cc === CC_DATA_INCREMENT || cc === CC_DATA_DECREMENT;
 }
 
-/** Assemble a 14-bit controller value from its two 7-bit halves. */
 export function combineHighResolution(msb: number, lsb: number): number {
     return ((clampSevenBit(msb) << 7) | clampSevenBit(lsb)) & HIGH_RESOLUTION_MAX;
 }
 
-/** Clamp a byte to the 0..127 range a MIDI data byte can legally hold. */
 export function clampSevenBit(value: number): number {
     if (!Number.isFinite(value)) {
         return 0;
@@ -193,7 +183,6 @@ export function getSelectedParameterNumber(state: MidiChannelControllerState): n
     return number;
 }
 
-/** True when this channel's selected parameter is RPN 0, Pitch Bend Sensitivity. */
 export function isPitchBendSensitivitySelected(state: MidiChannelControllerState): boolean {
     if (state.selectedParameterKind !== 'rpn') {
         return false;

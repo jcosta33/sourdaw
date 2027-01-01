@@ -48,7 +48,7 @@ vi.mock('../../../stores/chatStore', () => ({
     updateChatMessage: mocks.updateChatMessage,
 }));
 
-vi.mock('../../agentReference/createStemImportConfirmationResourceLease', () => ({
+vi.mock('../../stemImport/createStemImportConfirmationResourceLease', () => ({
     createStemImportConfirmationResourceLease: mocks.createResourceLease,
 }));
 

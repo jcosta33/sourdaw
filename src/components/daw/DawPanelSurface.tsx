@@ -1,19 +1,23 @@
-import { type CSSProperties, type HTMLAttributes, type ReactElement, type ReactNode } from 'react';
+import { type CSSProperties, type HTMLAttributes, type ReactElement, type ReactNode, type Ref } from 'react';
 
 import { Stack } from '#/components/layout';
 import { cn } from '#/utils/Styles/cn';
+
+/** The `daw-panel-surface` utility draws a 1px border, so its content starts this far inside the plate. */
+export const DAW_PANEL_SURFACE_BORDER_WIDTH = 1;
 
 type DawPanelSurfaceProps = HTMLAttributes<HTMLDivElement> & {
     as?: 'div' | 'aside';
     tone?: 'base' | 'dock' | 'tray';
     style?: CSSProperties;
     children: ReactNode;
+    ref?: Ref<HTMLDivElement>;
 };
 
 const TONE_CLASS_NAMES: Record<NonNullable<DawPanelSurfaceProps['tone']>, string> = {
     base: 'h-full bg-surface-base',
-    dock: 'border-t border-border-soft bg-surface-base shadow-elevation-inset',
-    tray: 'contain-strict border-l border-border-hairline bg-surface-tray shadow-[inset_1px_0_0_rgba(255,255,255,0.02),inset_0_1px_0_rgba(255,255,255,0.04)]',
+    dock: 'daw-panel-surface rounded-lg',
+    tray: 'contain-strict border-l border-border-hairline bg-surface-tray',
 };
 
 export const DawPanelSurface = ({

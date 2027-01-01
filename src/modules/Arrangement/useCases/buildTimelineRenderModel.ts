@@ -11,6 +11,7 @@ import {
     transportStore,
 } from '#/modules/Transport/stores';
 import { getTimeSignatureAtBeat } from '#/modules/Transport/useCases';
+import { shiftLoopOrigin } from '#/utils/clipLoopOrigin';
 
 import {
     type TimelineRenderModel,
@@ -23,19 +24,26 @@ import { getAlternativeClips } from '../models/TrackAlternativeClips';
 import { activeRecordingRef } from '../stores/activeRecordingRef';
 import { clipDragPreviewRef } from '../stores/clipDragPreviewRef';
 import { clipSelectionStore } from '../stores/clipSelectionStore';
-import { inlineMidiNotePreviewRef } from '../stores/inlineMidiNotePreviewRef';
 import { takeLaneStore } from '../stores/takeLaneStore';
 import { getTimelineTrackHeightMode, getTimelineTrackHeightScale } from '../stores/timelineTrackHeightPreference';
 import { timelineViewStore } from '../stores/timelineViewStore';
 import { trackStore } from '../stores/trackStore';
+import { warpStateStore } from '../stores/warpStates';
 import { getVisibleTimelineTracks } from '../transformers/getVisibleTimelineTracks';
 
+import { applyInlineMidiNotePreview } from './applyInlineMidiNotePreview';
 import { audioProgrammePart } from './audioProgrammePart';
 import { captureWaveformTimeline } from './captureWaveformTimeline';
+import { type readAudioClipDuplicatePreview } from './clip/readAudioClipDuplicatePreview';
+import { relocateAudioSourceTimeFields } from './clip/relocateAudioSourceTimeFields';
 import { prepareAudioClipSlip } from './clipEditing/prepareAudioClipSlip';
+import { hasAudibleCompProgramme } from './comping/hasAudibleCompProgramme';
 import { resolveCompingProgramme } from './comping/resolveCompingProgramme';
+import { playsDrumNotes } from './playsDrumNotes';
 import { projectInlineAutomationLanes } from './projectInlineAutomationLanes';
+import { projectMidiNotes } from './projectMidiNotes';
 import { readInlineAutomationSnapshot } from './readInlineAutomationSnapshot';
+import { readSilentTrackIds } from './readSilentTrackIds';
 import { readShowHiddenTracks } from './timelineEditing/readShowHiddenTracks';
 
 function defaultViewportWidth(): number {
@@ -51,6 +59,8 @@ function defaultViewportWidth(): number {
 // model).
 type OverlayClipHandle = {
     clip: { endBeat: number; startBeat: number };
+    /** The cloned track whose array holds the clip. */
+    track: TrackRenderModel;
     minEnd: number;
 };
 const recordingOverlayCache: {
@@ -91,15 +101,17 @@ function applyRecordingOverlay(cachedModel: TimelineRenderModel, recClips: reado
             if (!hasRecClip) {
                 return track;
             }
-            const clonedClips = track.clips.map((clip) => {
+            // Made before its clips: each handle holds the track that will hold them.
+            const clonedTrack: TrackRenderModel = { ...track, clips: [] };
+            clonedTrack.clips = track.clips.map((clip) => {
                 if (!recIds.has(clip.id)) {
                     return clip;
                 }
                 const cloned = { ...clip, endBeat: Math.max(clip.startBeat, liveEnd), audioProgramme: undefined };
-                handles.push({ clip: cloned, minEnd: clip.startBeat });
+                handles.push({ clip: cloned, track: clonedTrack, minEnd: clip.startBeat });
                 return cloned;
             });
-            return { ...track, clips: clonedClips };
+            return clonedTrack;
         });
 
         recordingOverlayCache.sourceModel = cachedModel;
@@ -112,7 +124,12 @@ function applyRecordingOverlay(cachedModel: TimelineRenderModel, recClips: reado
         // those clip objects are owned by this cache — they were never
         // returned to the shared cachedModel.
         for (const handle of recordingOverlayCache.handles) {
-            handle.clip.endBeat = Math.max(handle.minEnd, liveEnd);
+            const endBeat = Math.max(handle.minEnd, liveEnd);
+            if (endBeat !== handle.clip.endBeat) {
+                handle.clip.endBeat = endBeat;
+                // The renderers keep what they derive from a clip array for as long as it is the same one.
+                handle.track.clips = handle.track.clips.slice();
+            }
         }
     }
 
@@ -131,9 +148,12 @@ const renderCache: {
     timeSig: unknown;
     tempoMap: unknown;
     takeLane: unknown;
+    warpStates: unknown;
     automation: unknown;
     automationSubLanes: unknown;
     showHiddenTracks: boolean | null;
+    silentTrackIds: ReadonlySet<string> | null;
+    pendingAudioClip: ReturnType<typeof readAudioClipDuplicatePreview>;
 } = {
     model: null,
     track: null,
@@ -145,9 +165,12 @@ const renderCache: {
     timeSig: null,
     tempoMap: null,
     takeLane: null,
+    warpStates: null,
     automation: null,
     automationSubLanes: null,
     showHiddenTracks: null,
+    silentTrackIds: null,
+    pendingAudioClip: null,
 };
 
 // The cached render model consumes one render-affecting transport field
@@ -162,78 +185,39 @@ function renderAffectingTransport(transport: { tempo: number } | null | undefine
     return transport?.tempo ?? null;
 }
 
-function applyInlineMidiNotePreview(cachedModel: TimelineRenderModel): TimelineRenderModel {
-    const notePreview = inlineMidiNotePreviewRef.current;
-    if (!notePreview) {
-        return cachedModel;
-    }
-
-    let changed = false;
-    const tracks = cachedModel.tracks.map((track) => {
-        let trackChanged = false;
-        const clips = track.clips.map((clip) => {
-            if (clip.id !== notePreview.clipId) {
-                return clip;
-            }
-
-            let noteChanged = false;
-            const midiNotes = clip.midiNotes.map((note) => {
-                if (note.id !== notePreview.noteId) {
-                    return note;
-                }
-                noteChanged = true;
-                return { ...note, pitch: notePreview.pitch, startBeat: notePreview.startBeat };
-            });
-
-            if (!noteChanged) {
-                return clip;
-            }
-
-            changed = true;
-            trackChanged = true;
-            return { ...clip, midiNotes };
-        });
-
-        if (!trackChanged) {
-            return track;
-        }
-
-        return { ...track, clips };
-    });
-
-    if (!changed) {
-        return cachedModel;
-    }
-
-    return { ...cachedModel, tracks, dataDirty: true };
-}
-
 type InlineAutomationSnapshot = ReturnType<typeof readInlineAutomationSnapshot>;
 
-function updateRenderGeometryCache(
-    takeLaneState: typeof takeLaneStore.value,
+function updateRenderInputCache(
     { editing, lanes }: InlineAutomationSnapshot,
     trackHeightMode: Preferences['trackHeight'],
-    showHiddenTracks: boolean
+    showHiddenTracks: boolean,
+    silentTrackIds: ReadonlySet<string>
 ): boolean {
+    const takeLaneState = takeLaneStore.value;
+    const warpStatesState = warpStateStore.value;
     const automationSubLanes = editing?.automationSubLanes ?? null;
     const changed =
         takeLaneState !== renderCache.takeLane ||
+        warpStatesState !== renderCache.warpStates ||
         lanes !== renderCache.automation ||
         automationSubLanes !== renderCache.automationSubLanes ||
         trackHeightMode !== renderCache.trackHeightMode ||
-        showHiddenTracks !== renderCache.showHiddenTracks;
+        showHiddenTracks !== renderCache.showHiddenTracks ||
+        silentTrackIds !== renderCache.silentTrackIds;
     renderCache.takeLane = takeLaneState;
+    renderCache.warpStates = warpStatesState;
     renderCache.automation = lanes;
     renderCache.automationSubLanes = automationSubLanes;
     renderCache.trackHeightMode = trackHeightMode;
     renderCache.showHiddenTracks = showHiddenTracks;
+    renderCache.silentTrackIds = silentTrackIds;
     return changed;
 }
 
 export function buildTimelineRenderModel(
     inlineAutomation?: InlineAutomationSnapshot,
-    trackHeightMode = getTimelineTrackHeightMode()
+    trackHeightMode = getTimelineTrackHeightMode(),
+    pendingAudioClip: ReturnType<typeof readAudioClipDuplicatePreview> = null
 ): TimelineRenderModel {
     const trackState = trackStore.value;
     const viewState = timelineViewStore.value;
@@ -243,9 +227,11 @@ export function buildTimelineRenderModel(
     const timeSigState = timeSignatureMapStore.value;
     const tempoMapState = tempoMapStore.value;
     const takeLaneState = takeLaneStore.value;
+    const warpStatesState = warpStateStore.value;
     const automation = readInlineAutomationSnapshot(inlineAutomation);
     const showHiddenTracks = readShowHiddenTracks();
-    const geometryChanged = updateRenderGeometryCache(takeLaneState, automation, trackHeightMode, showHiddenTracks);
+    const silentTrackIds = readSilentTrackIds(trackState);
+    const inputsChanged = updateRenderInputCache(automation, trackHeightMode, showHiddenTracks, silentTrackIds);
     const transportTempo = renderAffectingTransport(transportState);
 
     const dataChanged =
@@ -257,7 +243,8 @@ export function buildTimelineRenderModel(
         transportTempo !== renderCache.transport ||
         timeSigState !== renderCache.timeSig ||
         tempoMapState !== renderCache.tempoMap ||
-        geometryChanged;
+        pendingAudioClip !== renderCache.pendingAudioClip ||
+        inputsChanged;
 
     if (dataChanged) {
         renderCache.track = trackState;
@@ -267,6 +254,7 @@ export function buildTimelineRenderModel(
         renderCache.transport = transportTempo;
         renderCache.timeSig = timeSigState;
         renderCache.tempoMap = tempoMapState;
+        renderCache.pendingAudioClip = pendingAudioClip;
 
         const timeline = captureWaveformTimeline(
             transportState?.tempo ?? DEFAULT_TEMPO_BPM,
@@ -281,13 +269,12 @@ export function buildTimelineRenderModel(
         const trackHeightScale = getTimelineTrackHeightScale(trackHeightMode);
         const automationRows = projectInlineAutomationLanes(visibleTracks, automation);
         const trackHeightPreview = viewState?.trackHeightPreview;
+        const ghosts = (trackState?.ghostClips ?? []).concat(pendingAudioClip?.clip ?? []);
 
         const mappedTracks: TrackRenderModel[] = visibleTracks.map((track, index) => {
             const baseHeight = getTimelineTrackHeight(track, trackHeightScale, trackHeightPreview);
             const compLane = takeLaneState?.lanes.find((lane) => lane.trackId === track.id);
-            const hasAudibleProgramme =
-                compLane !== undefined &&
-                (compLane.activeCompRegions.length > 0 || (compLane.baseGapAudioSources?.length ?? 0) > 0);
+            const hasAudibleProgramme = hasAudibleCompProgramme(compLane, track.clips);
             const programmeByClip = new Map<string, AudioWaveformProgrammePart[]>();
             if (hasAudibleProgramme) {
                 for (const resolved of resolveCompingProgramme(track.id, track.clips, takeLaneState, timeline)) {
@@ -295,11 +282,12 @@ export function buildTimelineRenderModel(
                         continue;
                     }
                     const parts = programmeByClip.get(resolved.id) ?? [];
-                    parts.push(audioProgrammePart(resolved, timeline));
+                    parts.push(audioProgrammePart(resolved, timeline, warpStatesState?.states[resolved.id]));
                     programmeByClip.set(resolved.id, parts);
                 }
             }
 
+            const drumNotes = playsDrumNotes(trackState?.tracks ?? [], track);
             const mappedClips: ClipRenderModel[] = track.clips.map((clip) => {
                 const notes = midiState?.notesByClipId[clip.id] ?? [];
                 return {
@@ -310,12 +298,8 @@ export function buildTimelineRenderModel(
                     color: clip.color || track.color,
                     type: clip.type,
                     muted: clip.muted,
-                    midiNotes: notes.map((node) => ({
-                        id: node.id,
-                        pitch: node.pitch,
-                        startBeat: node.startBeat,
-                        duration: node.duration,
-                    })),
+                    midiNotes: projectMidiNotes(notes),
+                    drumNotes,
                     audioBufferId: clip.audioBufferId,
                     audioProgramme:
                         clip.type === 'audio' && hasAudibleProgramme ? (programmeByClip.get(clip.id) ?? []) : undefined,
@@ -331,8 +315,13 @@ export function buildTimelineRenderModel(
                     midiOffsetBeats: clip.midiOffsetBeats,
                     stretchRatio: clip.stretchRatio,
                     stretchMode: clip.stretchMode,
+                    warp: clip.type === 'audio' ? warpStatesState?.states[clip.id] : undefined,
                     fadeInBeats: clip.fadeInBeats,
                     fadeOutBeats: clip.fadeOutBeats,
+                    fadeInStartGain: clip.fadeInStartGain,
+                    fadeInEndGain: clip.fadeInEndGain,
+                    fadeOutStartGain: clip.fadeOutStartGain,
+                    fadeOutEndGain: clip.fadeOutEndGain,
                     generating: clip.generating,
                     isGhost: clip.isGhost,
                     isLinkedInstance: clip.isLinkedInstance || !!clip.parentClipId,
@@ -340,9 +329,8 @@ export function buildTimelineRenderModel(
                 };
             });
 
-            // E1: Add ghost clips for this track
-            const ghosts = (trackState?.ghostClips ?? []).filter((gain) => gain.trackId === track.id);
-            for (const ghost of ghosts) {
+            for (const ghost of ghosts.filter((clip) => clip.trackId === track.id)) {
+                const warpClipId = ghost.id === pendingAudioClip?.clip.id ? pendingAudioClip.sourceClipId : ghost.id;
                 mappedClips.push({
                     id: ghost.id,
                     startBeat: ghost.startBeat,
@@ -351,12 +339,8 @@ export function buildTimelineRenderModel(
                     color: ghost.color || '#3b82f6',
                     type: ghost.type,
                     muted: ghost.muted,
-                    midiNotes: (midiState?.notesByClipId[ghost.id] ?? []).map((node) => ({
-                        id: node.id,
-                        pitch: node.pitch,
-                        startBeat: node.startBeat,
-                        duration: node.duration,
-                    })),
+                    midiNotes: projectMidiNotes(midiState?.notesByClipId[ghost.id] ?? []),
+                    drumNotes,
                     audioBufferId: ghost.audioBufferId,
                     loopEnabled: ghost.loopEnabled,
                     loopLength: ghost.loopLength,
@@ -370,8 +354,13 @@ export function buildTimelineRenderModel(
                     midiOffsetBeats: ghost.midiOffsetBeats,
                     stretchRatio: ghost.stretchRatio,
                     stretchMode: ghost.stretchMode,
+                    warp: ghost.type === 'audio' ? warpStatesState?.states[warpClipId] : undefined,
                     fadeInBeats: ghost.fadeInBeats,
                     fadeOutBeats: ghost.fadeOutBeats,
+                    fadeInStartGain: ghost.fadeInStartGain,
+                    fadeInEndGain: ghost.fadeInEndGain,
+                    fadeOutStartGain: ghost.fadeOutStartGain,
+                    fadeOutEndGain: ghost.fadeOutEndGain,
                     isGhost: true,
                 });
             }
@@ -382,7 +371,7 @@ export function buildTimelineRenderModel(
                 index,
                 kind: track.kind,
                 color: track.color,
-                muted: track.muted,
+                muted: silentTrackIds.has(track.id),
                 soloed: track.soloed,
                 height: baseHeight,
                 automationMode: track.automationMode,
@@ -403,12 +392,8 @@ export function buildTimelineRenderModel(
                                       color: clip.color || track.color,
                                       type: clip.type,
                                       muted: clip.muted,
-                                      midiNotes: notes.map((node) => ({
-                                          id: node.id,
-                                          pitch: node.pitch,
-                                          startBeat: node.startBeat,
-                                          duration: node.duration,
-                                      })),
+                                      midiNotes: projectMidiNotes(notes),
+                                      drumNotes,
                                       audioBufferId: clip.audioBufferId,
                                       loopEnabled: clip.loopEnabled,
                                       loopLength: clip.loopLength,
@@ -422,8 +407,13 @@ export function buildTimelineRenderModel(
                                       midiOffsetBeats: clip.midiOffsetBeats,
                                       stretchRatio: clip.stretchRatio,
                                       stretchMode: clip.stretchMode,
+                                      warp: clip.type === 'audio' ? warpStatesState?.states[clip.id] : undefined,
                                       fadeInBeats: clip.fadeInBeats,
                                       fadeOutBeats: clip.fadeOutBeats,
+                                      fadeInStartGain: clip.fadeInStartGain,
+                                      fadeInEndGain: clip.fadeInEndGain,
+                                      fadeOutStartGain: clip.fadeOutStartGain,
+                                      fadeOutEndGain: clip.fadeOutEndGain,
                                       generating: clip.generating,
                                       isGhost: clip.isGhost,
                                       isLinkedInstance: clip.isLinkedInstance || !!clip.parentClipId,
@@ -543,13 +533,16 @@ export function buildTimelineRenderModel(
                                 audioLoopStartSeconds: source.audioLoopStartSeconds,
                                 audioLoopPassEntrySeconds: source.audioLoopPassEntrySeconds,
                                 audioLoopPassOriginBeat: source.audioLoopPassOriginBeat,
-                                audioProgramme: programme.map((part) => audioProgrammePart(part, timeline)),
+                                audioProgramme: programme.map((part) =>
+                                    audioProgrammePart(part, timeline, warpStatesState?.states[part.id])
+                                ),
                             });
                             continue;
                         }
                     }
                     const sameDuration = Math.abs(pos.endBeat - pos.startBeat - (base.endBeat - base.startBeat)) < 1e-9;
                     const shift = sameDuration ? pos.startBeat - base.startBeat : 0;
+                    const relocatedAudioSource = relocateAudioSourceTimeFields(base, shift);
                     const audioProgramme =
                         shift === 0
                             ? base.audioProgramme
@@ -574,8 +567,10 @@ export function buildTimelineRenderModel(
                         audioOffsetSeconds: pos.audioOffsetSeconds ?? base.audioOffsetSeconds,
                         audioLoopStartSeconds: pos.audioLoopStartSeconds ?? base.audioLoopStartSeconds,
                         audioLoopPassEntrySeconds: pos.audioLoopPassEntrySeconds ?? base.audioLoopPassEntrySeconds,
-                        audioLoopPassOriginBeat: pos.audioLoopPassOriginBeat ?? base.audioLoopPassOriginBeat,
-                        loopOriginBeat: pos.loopOriginBeat ?? base.loopOriginBeat,
+                        audioLoopPassOriginBeat:
+                            pos.audioLoopPassOriginBeat ?? relocatedAudioSource.audioLoopPassOriginBeat,
+                        loopOriginBeat:
+                            pos.loopOriginBeat ?? shiftLoopOrigin({ loopOriginBeat: base.loopOriginBeat }, shift),
                         loopLength: pos.loopLength ?? base.loopLength,
                         clipStartTempo: readTempoAtBeat({ beat: pos.startBeat }),
                         midiOffsetBeats: pos.midiOffsetBeats ?? base.midiOffsetBeats,
@@ -583,12 +578,16 @@ export function buildTimelineRenderModel(
                 }
             }
         }
-        for (const clip of track.clips) {
-            if (!preview.positions.has(clip.id)) {
-                clips.push(clip);
-            }
+        const still = track.clips.filter((clip) => !preview.positions.has(clip.id));
+        // A track the drag does not touch keeps its array, and what the renderers derived from it.
+        if (clips.length === 0 && still.length === track.clips.length) {
+            return track;
         }
-        return { ...track, clips };
+        if (clips.length === 0 || still.length === 0) {
+            return { ...track, clips: [...clips, ...still] };
+        }
+        // The clips under the pointer are drawn over the others of their row.
+        return { ...track, clips: [...clips, ...still], drawnClips: [...still, ...clips] };
     });
 
     return { ...cachedModel, tracks: previewTracks, dataDirty: true };

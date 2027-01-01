@@ -54,6 +54,14 @@ describe('createCinematicTemplate', () => {
         vi.clearAllMocks();
     });
 
+    it('marks where the meter changes and changes back', async () => {
+        await createCinematicTemplate();
+        expect(builderMocks.addMarkers).toHaveBeenCalledExactlyOnceWith([
+            { beat: 48, name: '6/8 Bridge' },
+            { beat: 72, name: '4/4 Return' },
+        ]);
+    });
+
     it('restores both target maps once without a musical edit command', async () => {
         await createCinematicTemplate();
         expect(transportMocks.restoreTimelineMapSnapshot).toHaveBeenCalledExactlyOnceWith({

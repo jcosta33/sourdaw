@@ -61,12 +61,15 @@ export const MixAnalysisPanel = (): ReactElement | null => {
     };
 
     return (
-        <DawUtilityPanel className="fixed right-4 bottom-16 z-50 flex max-h-[70vh] w-80 flex-col animate-in slide-in-from-right-5">
+        <DawUtilityPanel
+            className="fixed right-4 bottom-16 z-50 flex max-h-[70vh] w-80 flex-col animate-in slide-in-from-right-5"
+            data-bottom-right-window=""
+        >
             <DawHeaderBand
                 className="rounded-t-lg px-3 py-2"
                 startSlot={<Activity className="size-3.5 text-[var(--color-state-success)]" />}
                 title="Mix Analysis"
-                titleClassName="text-xs font-medium normal-case tracking-normal text-foreground"
+                titleClassName="text-xs font-medium normal-case tracking-normal text-text-name"
                 actions={
                     <Row gap={1}>
                         <Button
@@ -114,7 +117,7 @@ export const MixAnalysisPanel = (): ReactElement | null => {
                         >
                             <Row align="stretch" gap={2}>
                                 <Button
-                                    variant="outline"
+                                    variant="default"
                                     size="xs"
                                     className="flex-1"
                                     onClick={handleRefresh}
@@ -160,7 +163,7 @@ export const MixAnalysisPanel = (): ReactElement | null => {
                             }
                             action={
                                 !state.isAnalyzing ? (
-                                    <Button variant="outline" size="xs" onClick={handleRefresh}>
+                                    <Button variant="default" size="xs" onClick={handleRefresh}>
                                         <RefreshCw className="size-3" />
                                         Analyze Mix
                                     </Button>

@@ -3,32 +3,20 @@
  * seven automation curve shapes (linear / exponential / step / s-curve /
  * stairs / smooth / bezier).
  *
- * The three curve-value evaluators finding AU-1 audited — playback plus the
- * editor readout, the paths whose divergence changes what you hear, bounce, or
- * see under the cursor — evaluate automation through THIS function:
- *  - the live apply path (Transport scheduling → Automation
- *    `interpolateAutomationPointValue` → this evaluator),
- *  - the offline compile path (AudioEngine offlineScheduler
- *    `compileAutomationEvents` → this evaluator), and
- *  - the editor playhead value readout (Arrangement transformers
- *    `interpolateAutomationValue` → this evaluator).
+ * The live apply path (`interpolateAutomationPointValue`), the offline compile
+ * path (`compileAutomationEvents`) and the editor playhead value readout
+ * (`interpolateAutomationValue`) all evaluate automation through THIS function.
  *
- * Audit finding AU-1 (AUDIT-automation.md): these paths previously carried
- * independently hand-maintained copies of this math and had already drifted
- * (documented `stairs` clamping divergence; the editor copy also lacked a
- * `bezier` branch entirely). Collapsing them onto one kernel makes monitor ==
- * bounce == readout by construction. Do not fork this math back into any path;
- * the automation curve-conformance specs guard re-divergence.
+ * Calling one kernel from these paths makes monitor == bounce == readout by
+ * construction. Do not fork this math back into any path.
  *
- * Residual (follow-up): TimelineEditor's `buildCurvePath` still computes the
- * curve as an SVG path (geometry, not a scalar value) for rendering — tracked
- * as an AU-1 residual; reconcile its control-point handling with this kernel.
+ * The editor's `buildCurvePath` draws linear, step, stairs and in-range bezier
+ * segments as SVG geometry and samples THIS function for every other shape.
  *
- * This kernel lives in `src/utils/` because it is the only home both a module
- * `services/` file (live) and a module `repositories/` file (offline) may
- * import under the dependency-boundary rules: a repository may not reach a
- * foreign module's `useCases/` contract barrel (`repositories-no-business`),
- * so a module-owned barrel could not serve the offline consumer.
+ * This kernel lives in shared utils because a live service and a repository
+ * both may import it there, while a repository may not reach a foreign
+ * module's use-case contract barrel — so a module-owned barrel could not
+ * serve the offline consumer.
  *
  * RT-safe: pure, allocation-free, no locks/IO. Safe to call per scheduler tick.
  */
@@ -37,7 +25,7 @@ export type AutomationCurveType = 'linear' | 'exponential' | 'step' | 's-curve' 
 
 /**
  * Minimal structural shape of an automation point the curve math consumes.
- * Deliberately module-agnostic: `src/utils/` may not import module models, and
+ * Deliberately module-agnostic: shared utils may not import module models, and
  * both `Automation` and `AudioEngine` carry their own (wider) point types that
  * structurally satisfy this. Optional `tension`/`stairSteps`/`cp*` are
  * defaulted here so a missing wire field never yields `NaN`.
@@ -52,16 +40,16 @@ export type AutomationCurvePoint = {
     cp2?: { x: number; y: number };
 };
 
-/** `stairs` step count is a bounded integer (2–32); see AutomationPoint docs. */
+/** `stairs` step count is a bounded integer (2–32). */
 const MIN_STAIR_STEPS = 2;
 const MAX_STAIR_STEPS = 32;
 const DEFAULT_STAIR_STEPS = 4;
 
 /**
- * The `stairs` step count as actually applied: an integer clamped to [2,32]
- * (see AutomationPoint docs). The single source of these bounds — the offline
- * event-emission loop samples stair boundaries with the same count, so it
- * imports this rather than re-inlining the arithmetic (AU-1: no second copy).
+ * The `stairs` step count as actually applied: an integer clamped to [2,32].
+ * The single source of these bounds — the offline event-emission loop samples
+ * stair boundaries with the same count, so it imports this rather than
+ * re-inlining the arithmetic.
  */
 export function clampStairSteps(stairSteps: number | undefined): number {
     const truncated = Math.trunc(stairSteps ?? DEFAULT_STAIR_STEPS);
@@ -159,15 +147,13 @@ type EvaluateAutomationCurveInput = {
  * `beat`. `previousPoint`/`nextPoint` are the surrounding lane points, used
  * only by the `smooth` (Catmull-Rom) shape for its interior tangents.
  *
- * Golden semantics (converged from the two former copies, per AU-1):
+ * Semantics:
  *  - zero-width OR reversed segment (`secondPoint.beat <= firstPoint.beat`)
- *    holds `firstPoint.value` (was live-side `===` only → garbage on reversed);
- *  - the segment fraction is clamped to [0,1] (was live-side unclamped);
- *  - `stairs` step count is clamped to an integer in [2,32] (was live-side
- *    raw `stairSteps ?? 4` — the documented drift; 0 / negative / fractional
- *    counts produced `NaN` or off-by-a-step values live vs the offline bounce);
+ *    holds `firstPoint.value`;
+ *  - the segment fraction is clamped to [0,1];
+ *  - `stairs` step count is clamped to an integer in [2,32];
  *  - `exponential` / `s-curve` tension defaults (`?? 0` / `?? 0.5`) apply even
- *    when the wire field is absent (was offline-side `NaN` for absent tension).
+ *    when the wire field is absent.
  */
 export function evaluateAutomationCurve({
     firstPoint,
@@ -229,8 +215,7 @@ export function evaluateAutomationCurve({
         // `s` (fixed-iteration Newton, allocation-free), then evaluate y(s).
         // The cp reads are deliberately inline — this is the per-tick path and
         // the header's allocation-free claim holds here; `resolveBezierControls`
-        // below states the same defaults for edit-time callers, and the kernel
-        // spec pins the two to agreement.
+        // below states the same defaults for edit-time callers.
         const cx1 = firstPoint.cp1?.x ?? DEFAULT_BEZIER_CX1;
         const cx2 = firstPoint.cp2?.x ?? DEFAULT_BEZIER_CX2;
         const cy1 = firstPoint.cp1?.y ?? firstPoint.value;

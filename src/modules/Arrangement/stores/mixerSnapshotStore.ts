@@ -1,11 +1,11 @@
 import { createStore } from '#/infra/store/createStore';
 
-import { type MixerSnapshot } from '../models/MixerSnapshotTypes';
+import { sanitizeMixerSnapshotState, type MixerSnapshotState } from '../models/MixerSnapshotState';
 
-export type MixerSnapshotState = {
-    snapshots: MixerSnapshot[];
-};
+import { createMixerSnapshotAutomergeStorage } from './mixerSnapshotAutomergeStorage';
 
 export const mixerSnapshotStore = createStore<MixerSnapshotState>({
+    storage: createMixerSnapshotAutomergeStorage(),
     initialData: { snapshots: [] },
+    sanitize: sanitizeMixerSnapshotState,
 });

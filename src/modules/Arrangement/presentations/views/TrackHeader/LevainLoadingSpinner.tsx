@@ -29,10 +29,8 @@ export const LevainLoadingSpinner = ({ track }: Props): ReactElement | null => {
     }
 
     return (
-        <Loader2
-            className="size-3 shrink-0 text-[var(--color-accent-amber)] animate-spin"
-            aria-hidden="true"
-            aria-label="Loading Orchestral Samples"
-        />
+        <span role="img" aria-label="Loading Orchestral Samples" title="Loading Orchestral Samples" className="flex">
+            <Loader2 className="size-3 shrink-0 text-[var(--color-accent-amber)] animate-spin" aria-hidden="true" />
+        </span>
     );
 };

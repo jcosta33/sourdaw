@@ -591,6 +591,105 @@ describe('prepareMidiClipGlueState', () => {
                 expect(rangesPlayed(plan)).toEqual([{ beat: 0, rangeSemitones: 12 }]);
             });
 
+            it('keeps distinct bend ranges for an unscoped and a channel-scoped carry on a glued head, and the cut state after', () => {
+                const drawn = { id: 'drawn', value: 4096, beat: 1, channel: 0 };
+                const wheel = { id: 'wheel', value: 8191, beat: 2, channel: 0, channelScoped: true };
+                const later = { id: 'later', value: 2048, beat: 3.5, channel: 0 };
+                mocks.state.value = {
+                    notesByClipId: {},
+                    ccByClipId: { 'source-a': rangeAt('twelve', 1.5, 12) },
+                    pitchBendByClipId: { 'source-a': [drawn, wheel, later] },
+                };
+                const plan = prepareMidiClipGlueState({
+                    sources: [
+                        { clipId: 'source-a', beatOffset: -3, visibleStartBeat: 3, visibleEndBeat: 6 },
+                        { clipId: 'source-b', beatOffset: 3, visibleStartBeat: 0, visibleEndBeat: 4 },
+                    ],
+                    targetClipId: 'target',
+                });
+                const target = plan?.next.clips.find((clip) => clip.clipId === 'target');
+                const played = projectChannelBend({
+                    clips: [
+                        {
+                            clip: { startBeat: 0, endBeat: 8 },
+                            controlChanges: target?.data.controlChanges.value ?? [],
+                            pitchBends: target?.data.pitchBends.value ?? [],
+                        },
+                    ],
+                    frameAtBeat: (beat) => Math.round(beat * 24_000),
+                });
+
+                expect(
+                    played.map(({ frame, value, channelScoped, rangeSemitones }) => ({
+                        frame,
+                        value,
+                        channelScoped,
+                        rangeSemitones,
+                    }))
+                ).toEqual([
+                    { frame: 0, value: 4096, channelScoped: false, rangeSemitones: 2 },
+                    { frame: 0, value: 8191, channelScoped: true, rangeSemitones: 12 },
+                    { frame: 12_000, value: 2048, channelScoped: false, rangeSemitones: 12 },
+                ]);
+            });
+
+            it('keeps three distinct bend ranges across two carries and a later bend on a glued head, and reconciles hand-edited CC 6', () => {
+                const drawn = { id: 'drawn', value: 4096, beat: 1, channel: 0 };
+                const wheel = { id: 'wheel', value: 8191, beat: 1.5, channel: 0, channelScoped: true };
+                const later = { id: 'later', value: 2048, beat: 3.5, channel: 0 };
+                mocks.state.value = {
+                    notesByClipId: {},
+                    ccByClipId: {
+                        'source-a': [
+                            ...rangeAt('two', 0.1, 2),
+                            ...rangeAt('five', 1.25, 5),
+                            ...rangeAt('twelve', 2, 12),
+                        ],
+                    },
+                    pitchBendByClipId: { 'source-a': [drawn, wheel, later] },
+                };
+                const plan = prepareMidiClipGlueState({
+                    sources: [
+                        { clipId: 'source-a', beatOffset: -3, visibleStartBeat: 3, visibleEndBeat: 6 },
+                        { clipId: 'source-b', beatOffset: 3, visibleStartBeat: 0, visibleEndBeat: 4 },
+                    ],
+                    targetClipId: 'target',
+                });
+                const target = plan?.next.clips.find((clip) => clip.clipId === 'target');
+                const played = projectChannelBend({
+                    clips: [
+                        {
+                            clip: { startBeat: 0, endBeat: 8 },
+                            controlChanges: target?.data.controlChanges.value ?? [],
+                            pitchBends: target?.data.pitchBends.value ?? [],
+                        },
+                    ],
+                    frameAtBeat: (beat) => Math.round(beat * 24_000),
+                });
+
+                expect(
+                    played.map(({ frame, value, channelScoped, rangeSemitones }) => ({
+                        frame,
+                        value,
+                        channelScoped,
+                        rangeSemitones,
+                    }))
+                ).toEqual([
+                    { frame: 0, value: 4096, channelScoped: false, rangeSemitones: 2 },
+                    { frame: 0, value: 8191, channelScoped: true, rangeSemitones: 5 },
+                    { frame: 12_000, value: 2048, channelScoped: false, rangeSemitones: 12 },
+                ]);
+
+                mocks.state.value = {
+                    notesByClipId: {},
+                    ccByClipId: { target: Array.from(target?.data.controlChanges.value ?? []) },
+                    pitchBendByClipId: { target: Array.from(target?.data.pitchBends.value ?? []) },
+                };
+                expect(createStoredBendRangeReader(mocks.state.value.ccByClipId.target ?? [])(0, 0.5)).toBe(12);
+                addMidiCC('target', 6, 7, 0, 0);
+                expect(createStoredBendRangeReader(mocks.state.value.ccByClipId.target ?? [])(0, 0.5)).toBe(7);
+            });
+
             it('plays the window’s own later rows at the range in force at the window start', () => {
                 const later = { id: 'later', value: 4096, beat: 2, channel: 0 };
                 const dataEntry = row('data-entry-after', 3, 6, 5);

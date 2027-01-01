@@ -4,11 +4,12 @@ For checks, `scripts/runLint.ts` runs the existing native `.oxlintrc.json` pass,
 plugins in `.oxlint-plugins.json`, then the retained `eslint.config.mjs` pass and the
 read-only quality pass in `.oxlint-quality.json`. The plugin
 and final ESLint passes retain the previous ESLint targets and ignore set, with
-`scripts/lint/sourdaw.mjs` explicitly added to their full targets. The native pass
+`scripts/lint/sourdaw.mjs` explicitly added to their full targets. The final ESLint pass also
+names `releasingTypeScriptParser.mjs` and `reportPeakHeap.mjs` from that directory. The native pass
 excludes some JavaScript tooling and existing TypeScript debt that still needs these checks.
-The native phase permits an unmatched selection so an intentionally ignored focused
-target can reach those enforcing passes. The plugin phase still rejects an empty
-selection, and ESLint still rejects missing target paths.
+All three Oxlint passes tolerate an unmatched or all-ignored focused selection, so
+an intentionally ignored focused target still reaches the passes that enforce it.
+ESLint still rejects missing target paths.
 
 The plugin config spells out the effective preset settings, promotions, and scoped
 exceptions. Preserve those settings when upgrading plugins; loading a package does not
@@ -151,7 +152,7 @@ The stock Vitest assertion-presence pilot applies to TS and TSX specs and tests 
 excluding `*.e2e.spec.*`. It uses Vitest's default `expect`, `expectTypeOf`, `assert`, and
 `assertType` names. Review still checks whether the assertion observes the case's claim.
 The stock Vitest conditional-expect, focused-test, and disabled-test rules run on
-Vitest specs and tests, excluding `*.e2e.spec.*`, `tests/e2e/`, `server/`, and `electron/out/`.
+Vitest specs and tests, excluding `*.e2e.spec.*`, `tests/e2e/`, and `electron/out/`.
 The admission rules reject `.only` and unconditional `.skip` on suites or cases.
 `.todo`, `.skipIf`, and `.runIf` remain available. The local assertion
 rule checks imported Vitest `expect`, including aliases, `soft`, and `poll`, and leaves
@@ -187,9 +188,10 @@ migration must update actual directives and ledger entries together with its con
 The controlled compatibility probes deliberately show both IDs' behavior rather than
 treating the alias as an upstream API failure. Core rules retain their ESLint implementations
 for the remaining gaps. Native `id-length` rejects a lowercase one-character TypeScript
-type alias that ESLint's core rule accepts. Native `typescript/consistent-return` exempts
-void-valued returns that the configured core rule treats as value returns, even with
-type-aware checking enabled. Native `no-invalid-this` and the configured
+type alias that ESLint's core rule accepts. Native `typescript/consistent-return` now
+flags void-valued returns with type-aware checking enabled, matching the configured
+core rule on that probe; ESLint retains `consistent-return` so dependency bumps do not
+also migrate lint rules. Native `no-invalid-this` and the configured
 selector-based `no-restricted-syntax` have no equivalent in the installed rule schema.
 The redundant `no-octal` rule is omitted: the configured module parser rejects legacy
 numeric octals before rules run for every extension in its former glob

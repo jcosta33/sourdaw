@@ -222,6 +222,8 @@ export type MeasuredScheduledVibeRunPlan = {
     readonly batches: readonly ScheduledVibeRunBatch[];
     /** Absent on a plan stored before the tier was recorded, which no batch follows with a provider call; bound by the plan digest when present. */
     readonly valueChoiceTier?: VibeRunValueChoiceTier;
+    /** Whole-mix quality words the request asked for that have no recipe in the catalog; omitted when empty and bound by the plan digest when present. */
+    readonly unmatchedQualities?: readonly string[];
     readonly initial: VibeRunInitialEvidence;
     readonly initialDigest: string;
     readonly planDigest: string;

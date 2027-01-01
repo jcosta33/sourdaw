@@ -11,14 +11,14 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { loadFaustCompilerForSpec } from '../../../testing/loadFaustCompilerForSpec';
 
 /**
- * Behavior proof for minimoog-lead.dsp (#3784):
+ * Behavior proof for the Minimoog ladder filter cutoff frequency mapping.
  * Faust's ve.moogLadder(normFreq, res) expects a normalized frequency input
  * where cf = 20 * 10^(3 * normFreq). Passing linear mod_cutoff / 20000 severely
- * warped the filter cutoff downward (1800 Hz became 37 Hz!).
+ * warps the filter cutoff downward (1800 Hz becomes 37 Hz!).
  *
- * The fix maps Hz to normalized ladder space via:
+ * The mapping from Hz to normalized ladder space is:
  *   norm_cutoff = log10(max(20.0, mod_cutoff) / 20.0) / 3.0;
- * and clamps the filter input: min(1.0, max(0.0, norm_cutoff + fenv)).
+ * and the filter input is clamped: min(1.0, max(0.0, norm_cutoff + fenv)).
  */
 
 const DSP_FILE = 'src/modules/PluginHost/useCases/faustEngine/dsp/minimoog-lead.dsp';
@@ -145,7 +145,6 @@ describe('minimoog-lead.dsp ladder filter cutoff frequency mapping', () => {
                 const endSample = Math.floor(1.0 * sampleRate);
 
                 const fundMag = computeSinusoidalAmplitude(output, sampleRate, 440, startSample, endSample);
-                // Fundamental should cleanly pass (previously choked to < 0.002 with linear mapping)
                 expect(fundMag).toBeGreaterThan(0.05);
 
                 // 8th harmonic is 3520 Hz (approx 1 octave above 1800 Hz cutoff).

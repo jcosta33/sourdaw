@@ -1,5 +1,5 @@
 import { expect, test } from './e2eTest';
-import { launch_new_project, setupWorkspace } from './e2eUtils';
+import { launch_new_project, setupWorkspace, show_variation_lanes } from './e2eUtils';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 
@@ -122,7 +122,8 @@ test.describe('Setlist — list mutations', () => {
 
     test('Add setlist item creates a list, removes the empty state, names items sequentially', async ({ page }) => {
         // Before: empty state, no list.
-        await expect(page.getByText('No setlist items')).toBeVisible();
+        await expect(page.getByText('No songs yet')).toBeVisible();
+        await expect(page.getByRole('button', { name: 'Add setlist item' })).toHaveCount(1);
         await expect(page.getByRole('grid', { name: 'Setlist items' })).toHaveCount(0);
 
         await page.getByRole('button', { name: 'Add setlist item' }).click();
@@ -145,14 +146,17 @@ test.describe('Setlist — list mutations', () => {
         const items = page.getByRole('grid', { name: 'Setlist items' });
         expect(await items.getByRole('row').count()).toBe(2);
 
+        // A row shows its move and remove keys once it is pointed at.
+        await items.getByRole('row').first().hover();
         await page.getByLabel('Remove Song 1').click();
 
         expect(await items.getByRole('row').count()).toBe(1);
         await expect(items.getByText('Song 2')).toBeVisible();
 
         // Remove the last one → empty state returns.
+        await items.getByRole('row').first().hover();
         await page.getByLabel('Remove Song 2').click();
-        await expect(page.getByText('No setlist items')).toBeVisible();
+        await expect(page.getByText('No songs yet')).toBeVisible();
         await expect(items).toHaveCount(0);
     });
 
@@ -167,8 +171,9 @@ test.describe('Setlist — list mutations', () => {
         const before_first = await name_of(0);
         const before_second = await name_of(1);
 
-        // Move-down on the first item (buttons are opacity-0 until hover; still in the DOM).
-        await items.getByRole('button', { name: 'Move down' }).first().click({ force: true });
+        // Move-down on the first item, whose row shows its keys once it is pointed at.
+        await rows.first().hover();
+        await rows.first().getByRole('button', { name: 'Move down' }).click();
 
         const after_first = await name_of(0);
         const after_second = await name_of(1);
@@ -178,25 +183,32 @@ test.describe('Setlist — list mutations', () => {
         expect(after_second).toBe(before_first);
     });
 
-    test('Count-in bars spinbutton preserves an invalid draft until blur, then reverts it', async ({ page }) => {
+    test('Count-in bars spinbutton is disabled with an explanation until Setlist count-in is implemented', async ({
+        page,
+    }) => {
         const count_in = page.getByRole('spinbutton', { name: 'Count-in bars' });
 
-        await count_in.fill('4');
-        await expect(count_in).toHaveValue('4');
+        await expect(count_in).toBeVisible();
+        await expect(count_in).toBeDisabled();
 
-        // Keep an invalid draft visible while editing so the field does not
-        // silently discard the user's keystroke.
-        await count_in.fill('9');
-        await expect(count_in).toHaveValue('9');
+        const describedBy = await count_in.getAttribute('aria-describedby');
+        expect(describedBy).toBeTruthy();
+        if (!describedBy) {
+            throw new Error('Expected Count-in bars spinbutton to have an aria-describedby attribute');
+        }
+        await expect(page.locator(`[id="${describedBy}"]`)).toContainText(
+            'Setlist count-in is not yet applied to playback or cues.'
+        );
 
-        // Leaving the field rejects the invalid draft and restores the last
-        // committed value.
-        await count_in.blur();
-        await expect(count_in).toHaveValue('4');
-
-        // 0 is valid.
-        await count_in.fill('0');
-        await expect(count_in).toHaveValue('0');
+        // Radix opens a tooltip on focus only when the last document interaction
+        // was a key, so reach the explanation button by a real Tab keypress.
+        const auto_advance = page.getByRole('button', { name: /^Auto-advance: / });
+        await auto_advance.focus();
+        await page.keyboard.press('Tab');
+        await expect(page.getByRole('button', { name: 'Why Setlist count-in is unavailable' })).toBeFocused();
+        await expect(page.getByRole('tooltip')).toContainText(
+            'Setlist count-in is not yet applied to playback or cues.'
+        );
     });
 });
 
@@ -299,7 +311,10 @@ test.describe('Arrangement take lane — flatten comp state', () => {
         await add_track(page, 'Audio');
         // Variation lanes toggle reveals the take-lane panel.
         const track_list = page.getByRole('grid', { name: /Track list/i });
-        await track_list.getByRole('button', { name: 'Variation lanes for Audio 1' }).first().click();
+        await show_variation_lanes(
+            page,
+            track_list.getByRole('row').filter({ has: page.getByText('Audio 1', { exact: true }) })
+        );
     });
 
     test('Flatten comp is disabled until a take lane is initialized, then enabled', async ({ page }) => {
@@ -315,7 +330,7 @@ test.describe('Arrangement take lane — flatten comp state', () => {
 // ---------------------------------------------------------------------------
 // Master track — on a fresh project the inspector already falls back to the
 // master track, so "Analysis & Metering" is visible immediately. Selecting a
-// different track removes it; re-selecting master via the spectrum widget
+// different track removes it; re-selecting master via Track options
 // brings it back. This is the real selection-state behavior.
 // ---------------------------------------------------------------------------
 
@@ -325,7 +340,7 @@ test.describe('Master track selection', () => {
         await launch_new_project(page);
     });
 
-    test('Adding a track hides master Analysis & Metering; Master Track Spectrum restores it', async ({ page }) => {
+    test('Adding a track hides master Analysis & Metering; Select master track restores it', async ({ page }) => {
         const inspector = page.getByRole('complementary', { name: 'Inspector panel' });
         const am = inspector.getByText('Analysis & Metering');
 
@@ -336,8 +351,9 @@ test.describe('Master track selection', () => {
         await add_track(page, 'MIDI');
         await expect(am).toHaveCount(0);
 
-        // Re-select master via the spectrum widget → section returns.
-        await page.getByRole('button', { name: 'Master Track Spectrum' }).click();
+        // Re-select master via Track options → section returns.
+        await page.getByRole('button', { name: 'Track options', exact: true }).click();
+        await page.getByRole('menuitem', { name: 'Select Master Track' }).click();
         await expect(am).toBeVisible();
     });
 });

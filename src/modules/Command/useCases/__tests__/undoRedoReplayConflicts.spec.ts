@@ -382,6 +382,38 @@ describe('undo/redo replay conflict handling (audit CC-6)', () => {
             ]);
         });
 
+        it('steps over a conflicted fade onto a track notes edit beneath it, undoing the notes edit (#2881, #7620)', async () => {
+            const notesEdit = actionEntry({
+                id: 'notes-1',
+                label: 'Set track notes',
+                inverseAction: {
+                    type: 'setTrackNotes',
+                    payload: { trackId: 'track-1', notes: 'a', expectedNotes: 'b' },
+                },
+            });
+            const conflictingFade = actionEntry({
+                id: 'fade-1',
+                label: 'Fade Clip',
+                inverseAction: conflictCapableFadeInverse,
+            });
+            mocks.undoStoreValue.value = { past: [notesEdit, conflictingFade], future: [] };
+            conflictOn('setClipFade');
+
+            await expect(undo()).resolves.toEqual({ headConsumed: false });
+
+            // The step gate reads the entry beneath the head, so the notes edit's
+            // setTrackNotes inverse must be flagged for the step to be admitted.
+            expect(mocks.executeAppAction.mock.calls.map(([action]) => action.type)).toEqual([
+                'setClipFade',
+                'setTrackNotes',
+            ]);
+            expect(mocks.undoStoreSet).toHaveBeenCalledWith({ past: [conflictingFade], future: [notesEdit] });
+            expect(mocks.notifyUser.mock.calls.map(([message]) => message)).toEqual([
+                'Cannot undo "Fade Clip": project state has changed',
+                'Skipped "Fade Clip": project state has changed; undid "Set track notes"',
+            ]);
+        });
+
         it('never steps onto a unit whose inverse handler is not flagged conflict-capable', async () => {
             const older = actionEntry({
                 id: 'older-1',

@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
@@ -22,6 +22,7 @@ import {
     removeCrdtDoc,
     resetCrdtProjectAuthority,
 } from '#/modules/CrdtDocument/useCases';
+import { runProjectLoadTransaction, setProjectIdentityTransitionDependencies } from '#/modules/Project/useCases';
 
 import { bacteriaStore, getBacteriaState } from '../../../stores/bacteriaStore';
 import { bacteriaParameterPersistencePort } from '../../../useCases/bacteriaParameterPersistencePort';
@@ -120,17 +121,19 @@ function expectLegacyValues(values: Record<string, number>): void {
 }
 
 async function openShape(): Promise<void> {
-    expect(await screen.findByRole('button', { name: 'Morph' })).toHaveAttribute('aria-pressed', 'true');
-    const shape = screen.getByRole('button', { name: 'Bands' });
-    expect(shape).toBeVisible();
-    fireEvent.click(shape);
+    expect(await screen.findByRole('tab', { name: 'Signal' })).toHaveAttribute('aria-selected', 'true');
     expect(await screen.findByRole('slider', { name: 'Drive' })).toBeVisible();
-    expect(screen.getByRole('button', { name: 'breakdown' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'Breakdown' })).toHaveAttribute('aria-pressed', 'true');
 }
 
 describe('Bacteria Breakdown Depth retirement', () => {
-    beforeEach(() => {
+    beforeEach(async () => {
         bacteriaParameterPersistencePort.configure(persistBridgedDeviceParameter);
+        // A device is only ever on screen in an opened project, and a knob refuses a gesture without one.
+        setProjectIdentityTransitionDependencies({ leaveCollaborationSession: () => Promise.resolve() });
+        const project = runProjectLoadTransaction();
+        expect(await project.prepare()).toBe(true);
+        expect(project.activate()).toBe(true);
         configureAutomergeStoragePort(null);
         resetCrdtProjectAuthority('legacy Bacteria depth retirement');
         removeCrdtDoc('root');
@@ -162,11 +165,11 @@ describe('Bacteria Breakdown Depth retirement', () => {
         await openShape();
 
         expect(await screen.findByRole('slider', { name: 'Drive' })).toBeVisible();
-        expect(screen.getByRole('slider', { name: 'Asym' })).toBeVisible();
-        expect(screen.getByRole('button', { name: 'breakdown' })).toHaveAttribute('aria-pressed', 'true');
+        expect(screen.getByRole('slider', { name: 'Asymmetry' })).toBeVisible();
+        expect(screen.getByRole('button', { name: 'Breakdown' })).toHaveAttribute('aria-pressed', 'true');
 
         // The retired control wrote `breakdownDepth` and rendered beside Drive
-        // and Asym. Its knob label was "Depth" while the descriptor labels the
+        // and Asymmetry. Its knob label was "Depth" while the descriptor labels the
         // parameter "Breakdown", so bind both names: a probe for either literal
         // alone passes when the control returns under the other.
         expect(screen.queryByRole('slider', { name: /breakdown|depth/i })).not.toBeInTheDocument();
@@ -196,8 +199,9 @@ describe('Bacteria Breakdown Depth retirement', () => {
         render(<BacteriaPanel deviceId={DEVICE_ID} />);
         await openShape();
 
-        const breakdown = await screen.findByRole('button', { name: 'breakdown' });
-        const enabled = screen.getByRole('button', { name: 'Enabled' });
+        const breakdown = await screen.findByRole('button', { name: 'Breakdown' });
+        const module = screen.getByRole('group', { name: 'Band 1 Drive' });
+        const enabled = within(module).getByRole('button', { name: 'Drive' });
         const initialEnabled = getBacteriaState(DEVICE_ID).patch.bands[0]!.distortionEnabled;
         fireEvent.click(enabled);
         await waitFor(() =>
@@ -206,9 +210,12 @@ describe('Bacteria Breakdown Depth retirement', () => {
         fireEvent.click(enabled);
         await waitFor(() => expect(getBacteriaState(DEVICE_ID).patch.bands[0]?.distortionEnabled).toBe(initialEnabled));
 
-        fireEvent.click(screen.getByRole('button', { name: 'bitcrush' }));
-        expect(await screen.findByRole('slider', { name: 'Bits' })).toBeVisible();
-        expect(screen.getByRole('slider', { name: 'Rate div' })).toBeVisible();
+        const bits = screen.getByRole('slider', { name: 'Bits' });
+        const rateDivide = screen.getByRole('slider', { name: 'Rate divide' });
+        expect(bits).toHaveAccessibleDescription('Used by Bitcrush');
+        fireEvent.click(screen.getByRole('button', { name: 'Bitcrush' }));
+        await waitFor(() => expect(bits).not.toHaveAccessibleDescription());
+        expect(rateDivide).not.toHaveAccessibleDescription();
         fireEvent.click(breakdown);
         await waitFor(() => expect(breakdown).toHaveAttribute('aria-pressed', 'true'));
         expect(screen.queryByRole('slider', { name: /breakdown|depth/i })).not.toBeInTheDocument();

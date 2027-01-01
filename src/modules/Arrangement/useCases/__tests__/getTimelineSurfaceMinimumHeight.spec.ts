@@ -54,6 +54,6 @@ describe('getTimelineSurfaceMinimumHeight', () => {
             makeTrack({ id: 'folder', kind: 'folder', height: 80 }),
         ];
 
-        expect(getTimelineSurfaceMinimumHeight(tracks, 'master')).toBe(26);
+        expect(getTimelineSurfaceMinimumHeight(tracks, 'master')).toBe(27);
     });
 });

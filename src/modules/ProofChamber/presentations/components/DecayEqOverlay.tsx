@@ -7,7 +7,9 @@
  */
 import { type ReactElement, useRef, useEffect, type PointerEvent } from 'react';
 
+import { useFontRevision } from '#/components/useFontRevision';
 import { MAX_AUDIBLE_FREQ_HZ } from '#/utils/audioSpectrum';
+import { canvasFont, fillTabularText } from '#/utils/UI/canvasFont';
 
 const BAND_FREQS = [100, 400, 1200, 3500, 8000, 12000];
 export const DECAY_EQ_BAND_LABELS = ['LF', 'LM', 'Mid', 'UM', 'HF', 'Air'] as const;
@@ -66,6 +68,7 @@ export const DecayEqOverlay = ({
 }: DecayEqOverlayProps): ReactElement => {
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const dragRef = useRef<{ bandIndex: number } | null>(null);
+    const fontRevision = useFontRevision();
 
     useEffect(() => {
         const canvas = canvasRef.current;
@@ -165,15 +168,20 @@ export const DecayEqOverlay = ({
 
             // Label
             ctx.fillStyle = 'rgba(255,255,255,0.55)';
-            ctx.font = '8px sans-serif';
+            ctx.font = canvasFont({ family: 'sans', sizePx: 8 });
             ctx.textAlign = 'center';
             ctx.fillText(DECAY_EQ_BAND_LABELS[b]!, x, y - 10);
 
             // Value
+            const multiplier = multipliers[b];
+            if (multiplier === undefined) {
+                throw new Error(`Missing decay EQ multiplier for band ${b}`);
+            }
+
             ctx.fillStyle = 'rgba(140,200,220,0.6)';
-            ctx.fillText(`${multipliers[b]!.toFixed(1)}×`, x, y + 14);
+            fillTabularText(ctx, `${multiplier.toFixed(1)}×`, x, y + 14);
         }
-    }, [multipliers, width, height]);
+    }, [multipliers, width, height, fontRevision]);
 
     const findNearestBand = (clientX: number, clientY: number): number | null => {
         const canvas = canvasRef.current;

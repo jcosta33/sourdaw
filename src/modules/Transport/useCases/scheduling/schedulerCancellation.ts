@@ -1,4 +1,4 @@
-import type { LiveYeastIteration } from './processLiveYeastTrackBlock';
+import type { LiveYeastIteration } from './liveYeastNoteContract';
 
 export type SchedulerCancellation = {
     generation: number;

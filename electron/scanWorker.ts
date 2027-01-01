@@ -1,5 +1,5 @@
 /**
- * The plugin-scan `utilityProcess` entry point (REQ-007).
+ * The plugin-scan `utilityProcess` entry point.
  *
  * This process is the scan supervisor, and only the supervisor: forked once
  * by the main process, it runs the scan through the native addon's
@@ -8,21 +8,18 @@
  *
  * ## Why the leaf never re-enters this process
  *
- * The Rust scan policy (`crates/sourdaw-native/src/host/plugin_scan_worker.rs`)
- * launches one bounded child process per candidate plugin and needs a program
- * to launch it as. That leaf used to be this same script, re-entered by
- * re-executing the Electron binary in its Node role
- * (`ELECTRON_RUN_AS_NODE=1 <electron> scanWorker.js`) — but a packaged build
- * fuses `RunAsNode` off (`scripts/flipElectronFuses.ts`), so that child
- * silently started the full Electron application instead of this script: it
- * never wrote its response, every candidate burned its leaf bound, and the
- * scan budget expired before a musician's plugin was ever reached.
+ * Native plugin scanning launches one bounded child process per candidate plugin
+ * and needs a program to launch it as. That leaf used to be this same script,
+ * re-entered by re-executing the Electron binary in its Node role — but a
+ * packaged build fuses `RunAsNode` off, so that child silently started the full
+ * Electron application instead of this script: it never wrote its response,
+ * every candidate burned its leaf bound, and the scan budget expired before a
+ * musician's plugin was ever reached.
  *
- * The leaf now runs in `sourdaw-plugin-scan-helper`
- * (`crates/sourdaw-native/src/bin/sourdaw-plugin-scan-helper.rs`), a native
- * executable the application ships and builds with no napi or Electron
- * surface at all. `scanWorkerLaunchEnvironment` names it to the Rust policy
- * through `SCAN_WORKER_COMMAND_ENV`, and the policy launches it directly — no
+ * The leaf now runs in a native helper executable the application ships and
+ * builds with no napi or Electron surface at all.
+ * `scanWorkerLaunchEnvironment` names it to native scanning through
+ * `SCAN_WORKER_COMMAND_ENV`, and native scanning launches it directly — no
  * runtime, Electron or otherwise, is ever re-entered to inspect a plugin. The
  * bounded child process, its timeout, its process-group kill and the path
  * authorization are all unchanged.
@@ -35,12 +32,11 @@ import { loadNativeAddon, resolveNativeAddonPath, type NativeCommand, type Nativ
 import { resolveRuntimeScope } from './runtimeScope.js';
 
 /**
- * The env var carrying the leaf spawn command to the Rust policy.
+ * The env var carrying the leaf spawn command to native scanning.
  *
- * Mirrors `SCAN_WORKER_COMMAND_ENV` in
- * `crates/sourdaw-native/src/host/plugin_scan_worker.rs`; the two names are one
- * contract, and `scanWorker.spec.ts` pins them against each other so a rename
- * on one side cannot land alone.
+ * Mirrors the native constant of the same name; the two names are
+ * one contract, and tests pin them against each other so a rename on one side
+ * cannot land alone.
  */
 export const SCAN_WORKER_COMMAND_ENV = 'SOURDAW_PLUGIN_SCAN_WORKER_COMMAND' as const;
 
@@ -53,12 +49,11 @@ export type ScanWorkerCommand = {
 /**
  * The command that launches the native scan helper as a leaf worker.
  *
- * No arguments and no environment beyond what the Rust policy itself appends:
- * `sourdaw-plugin-scan-helper` is a plain executable, not a runtime that needs
- * telling how to behave. There is deliberately no `ELECTRON_RUN_AS_NODE` or
- * any other Electron-shaped entry here — the whole point of a dedicated
- * helper is that no runtime re-entry, fused on or off, is ever in the launch
- * path again.
+ * No arguments and no environment beyond what native scanning itself appends:
+ * the native scan helper is a plain executable, not a runtime that needs telling
+ * how to behave. There is deliberately no `ELECTRON_RUN_AS_NODE` or any other
+ * Electron-shaped entry here — the whole point of a dedicated helper is that no
+ * runtime re-entry, fused on or off, is ever in the launch path again.
  */
 export const scanWorkerCommand = (helperPath: string): ScanWorkerCommand => ({
     program: helperPath,
@@ -68,13 +63,13 @@ export const scanWorkerCommand = (helperPath: string): ScanWorkerCommand => ({
 
 /**
  * The environment variable assignment that hands the leaf launch command to
- * the Rust scan policy.
+ * native scanning.
  *
- * A plain object rather than a side effect on `process.env`: this is the pure
- * core {@link publishScanWorkerLaunch}, its one caller, applies to the main
- * process's own environment. The forked scan-supervisor process never calls
- * this directly — it inherits the published key through `main.ts`'s
- * `...process.env` spread when it forks.
+ * A plain object rather than a side effect on `process.env`:
+ * {@link publishScanWorkerLaunch} applies this to the main process's own
+ * environment, and the main process also reads it directly to seed
+ * `buildScanWorkerEnv` when forking the scan-supervisor process (which never
+ * calls this directly).
  */
 export const scanWorkerLaunchEnvironment = (helperPath: string): { readonly [SCAN_WORKER_COMMAND_ENV]: string } => ({
     [SCAN_WORKER_COMMAND_ENV]: JSON.stringify(scanWorkerCommand(helperPath)),
@@ -83,12 +78,12 @@ export const scanWorkerLaunchEnvironment = (helperPath: string): { readonly [SCA
 /**
  * Publish the leaf launch command into a process environment, in place.
  *
- * The Rust scan policy (`ScanWorkerCommand::resolve`) reads
+ * Native scanning (`ScanWorkerCommand::resolve`) reads
  * `SCAN_WORKER_COMMAND_ENV` from whichever OS process environment the caller
  * making the native call actually runs under. The main process's own
- * `nativeHost` reaches that policy directly through `load_plugin`'s targeted
- * rescan, not only through the forked supervisor's batch scan, so the key
- * has to be in this process's own environment too. `main.ts` calls this
+ * `nativeHost` reaches native scanning directly through `load_plugin`'s targeted
+ * rescan, not only through the forked supervisor's batch scan, so the key has to
+ * be in this process's own environment too. The main process calls this
  * once, before `nativeHost` is built.
  */
 export const publishScanWorkerLaunch = (env: NodeJS.ProcessEnv, helperPath: string): void => {
@@ -133,7 +128,7 @@ export const asScanWorkerRequest = (message: unknown): ScanWorkerRequest | undef
  * receiver other than the instance it was read off. A bare `host[method]`
  * reference loses that receiver the moment it is called on its own, so the
  * call goes through `Reflect.apply` with `host` fixed as `this` — the same
- * binding `router.ts` uses for the same class of addon call.
+ * binding the router uses for the same class of addon call.
  */
 export const nativeCommand = (host: NativeHost, method: string): NativeCommand => {
     const implementation = host[method];
@@ -148,7 +143,7 @@ export type ScanWorkerResponse =
 
 /**
  * Handle one supervisor request end to end: parse it, run the scan through
- * `scanPlugins`, and shape the response `scan.ts`'s `asWorkerMessage` expects.
+ * `scanPlugins`, and shape the response the supervisor's parser expects.
  *
  * Exported and pure of `parentPort` so a test can drive it directly with a
  * fake `scanPlugins` and assert exactly what it was called with — in
@@ -239,7 +234,7 @@ const main = (): void => {
     });
 };
 
-// Only when this file is the process entry. A spec importing it for the pure
+// Only when this file is the process entry. A test importing it for the pure
 // helpers above must not load a native addon or claim `parentPort`.
 if (process.argv[1] !== undefined && resolve(process.argv[1]) === import.meta.filename) {
     main();

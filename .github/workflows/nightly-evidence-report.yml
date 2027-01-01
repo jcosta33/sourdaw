@@ -38,7 +38,7 @@ jobs:
       - name: Set up Node
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 26.13.1
+          node-version: 26.15.1
 
       - name: Validate independent run, artifact, jobs and CodeQL analysis
         id: evidence
@@ -79,5 +79,11 @@ jobs:
           if [ -n "$existing" ]; then
             gh issue comment "$existing" --repo jcosta33/sourdaw --body "$body"
           else
-            gh issue create --repo jcosta33/sourdaw --title "$title" --body "$body" --label bug --label status:ready --label priority:P1
+            url=$(gh issue create --repo jcosta33/sourdaw --title "$title" --body "$body" --label bug --label priority:P1)
+            number="${url##*/}"
+            if [[ ! "$number" =~ ^[1-9][0-9]*$ ]]; then
+              echo "::error::gh issue create returned an unreadable url: $url"
+              exit 1
+            fi
+            gh api --method PATCH "repos/jcosta33/sourdaw/issues/$number" -f status=Todo >/dev/null
           fi

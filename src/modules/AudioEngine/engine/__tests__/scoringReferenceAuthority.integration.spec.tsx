@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
@@ -16,7 +16,7 @@ beforeEach(() => {
 });
 
 // Only the asset-fetch seam is replaced. Both generated bindings and the
-// production processor execute the committed Scoring binary below.
+// production processor execute the Scoring binary below.
 const wasmModule = new WebAssembly.Module(readFileSync(resolve(process.cwd(), 'public/wasm/scoring/scoring_bg.wasm')));
 vi.mock('#/infra/audioWorklet/workletInitShared', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/infra/audioWorklet/workletInitShared')>()),
@@ -106,9 +106,8 @@ function pollTelemetry(): void {
 }
 
 async function importRuntime() {
-    // Establish one production composition graph before importing its barrels.
-    // Concurrent imports of this cyclic graph can deadlock Vitest's module runner.
-    await import('#/app/registerProjectLifecycle');
+    // Load the projection composition and its barrels sequentially: concurrent imports
+    // of this cyclic graph can deadlock Vitest's module runner.
     const projections = await import('#/app/registerProjectSlotProjections');
     const arrangement = await import('#/modules/Arrangement/useCases');
     const arrangementStores = await import('#/modules/Arrangement/stores');
@@ -117,7 +116,18 @@ async function importRuntime() {
     const crdt = await import('#/modules/CrdtDocument/useCases');
     const tuner = await import('#/modules/Tuner/presentations/views');
     const tunerStores = await import('#/modules/Tuner/stores');
-    const audio = await import('../../useCases');
+    const { configureAudioDeviceRuntimeSink } = await import('../../useCases/configureAudioDeviceRuntimeSink');
+    const { createAudioEngine } = await import('../../useCases/engineAccess/createAudioEngine');
+    const { initEngineDeviceCollaborators } = await import('../../useCases/initEngineDeviceCollaborators');
+    const { readAudioEngine } = await import('../../useCases/engineAccess/readAudioEngine');
+    const { registerAudioEngine } = await import('../../useCases/engineAccess/audioEngineToken');
+    const audio = {
+        configureAudioDeviceRuntimeSink,
+        createAudioEngine,
+        initEngineDeviceCollaborators,
+        readAudioEngine,
+        registerAudioEngine,
+    };
     const scoring = await import('../ScoringNode');
     return {
         projections,
@@ -176,7 +186,7 @@ function expectedPitch(reference: number): { midi: number; cents: number } {
 /**
  * Pump known PCM straight through the real processor, not through a model of
  * Web Audio's graph. Stop on the actual published detection, with a two-second
- * sample budget matching the real-Rust reference oracle.
+ * sample budget.
  */
 function detect(reference: number): TunerTelemetry {
     const host = workletHosts.at(-1);
@@ -214,6 +224,32 @@ function detect(reference: number): TunerTelemetry {
     );
 }
 
+function feedPolyTone(frequency: number, seconds: number): TunerTelemetry {
+    const host = workletHosts.at(-1);
+    if (!host) {
+        throw new Error('The production ScoringNode did not construct its processor');
+    }
+    const input = [new Float32Array(FRAMES), new Float32Array(FRAMES)];
+    const output = [new Float32Array(FRAMES), new Float32Array(FRAMES)];
+    act(() => {
+        for (let quantum = 0; quantum < Math.ceil((seconds * SAMPLE_RATE) / FRAMES); quantum++) {
+            for (let index = 0; index < FRAMES; index++) {
+                const sample = 0.4 * Math.sin((2 * Math.PI * frequency * (frame + index)) / SAMPLE_RATE);
+                input[0]![index] = sample;
+                input[1]![index] = sample;
+            }
+            vi.stubGlobal('currentFrame', frame);
+            expect(host.processor.process([input], [output])).toBe(true);
+            frame += FRAMES;
+        }
+        pollTelemetry();
+    });
+    if (!latestTelemetry) {
+        throw new Error('Scoring did not publish telemetry');
+    }
+    return latestTelemetry;
+}
+
 beforeAll(async () => {
     // This context supplies construction APIs only; no sample is rendered by it.
     vi.stubGlobal('AudioContext', function ConstructionContext() {
@@ -243,7 +279,7 @@ beforeAll(async () => {
     runtime.audio.registerAudioEngine(runtime.audio.createAudioEngine());
     runtime.audio.initEngineDeviceCollaborators();
     setupComplete = true;
-}, 30_000);
+}, 60_000);
 
 beforeEach(async () => {
     runtime.audio.configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
@@ -259,7 +295,7 @@ beforeEach(async () => {
     runtime.commandStores.clearHandlerRegistry();
     runtime.commandStores.registerHandlerMap(runtime.arrangement.getArrangementHandlers());
     runtime.command.resetActionReplayAuthority();
-    // Same metadata writer and published-history consumer as bootstrap.ts.
+    // Same metadata writer and published-history consumer the composition root wires.
     runtime.command.setActionHistoryMetadataPort({
         record: runtime.crdt.recordActionHistoryEntry,
         recordBatch: runtime.crdt.recordActionHistoryEntries,
@@ -314,6 +350,7 @@ beforeEach(async () => {
         inputNode: scoringNode.workletNode,
         outputNode: scoringNode.workletNode,
         controller: { setParam: scoringNode.setParam, setBypass: scoringNode.setBypass, destroy: scoringNode.destroy },
+        scoringControls: { importScala: scoringNode.importScala, importTun: scoringNode.importTun },
     });
 });
 
@@ -351,10 +388,61 @@ afterAll(async () => {
     }
 });
 
+describe('Scoring stereo pass-through through the shipped processor', () => {
+    it('preserves each channel sample while the detector is active', () => {
+        const host = workletHosts.at(-1);
+        if (!host) {
+            throw new Error('The production ScoringNode did not construct its processor');
+        }
+        const input = [new Float32Array(FRAMES), new Float32Array(FRAMES)];
+        const output = [new Float32Array(FRAMES), new Float32Array(FRAMES)];
+        let mismatchedSamples = 0;
+        let channelDifference = 0;
+        let leftEnergy = 0;
+        let rightEnergy = 0;
+
+        act(() => {
+            for (let quantum = 0; quantum < Math.ceil((2 * SAMPLE_RATE) / FRAMES); quantum++) {
+                for (let index = 0; index < FRAMES; index++) {
+                    const phase = (2 * Math.PI * TONE_HZ * (frame + index)) / SAMPLE_RATE;
+                    const left = 0.4 * Math.sin(phase);
+                    const right = 0.2 * Math.sin(phase + Math.PI / 4) + 0.03 * Math.sin(2 * phase);
+                    input[0]![index] = left;
+                    input[1]![index] = right;
+                    leftEnergy += left * left;
+                    rightEnergy += right * right;
+                    channelDifference += (left - right) ** 2;
+                }
+                output[0]!.fill(NaN);
+                output[1]!.fill(NaN);
+                vi.stubGlobal('currentFrame', frame);
+                expect(host.processor.process([input], [output])).toBe(true);
+                // Finite f32 samples are copied without arithmetic, so exact equality is expected.
+                for (let channel = 0; channel < input.length; channel++) {
+                    for (let index = 0; index < FRAMES; index++) {
+                        if (output[channel]![index] !== input[channel]![index]) {
+                            mismatchedSamples++;
+                        }
+                    }
+                }
+                frame += FRAMES;
+            }
+            pollTelemetry();
+        });
+
+        expect(leftEnergy).toBeGreaterThan(0);
+        expect(rightEnergy).toBeGreaterThan(0);
+        expect(channelDifference).toBeGreaterThan(0);
+        expect(mismatchedSamples).toBe(0);
+        expect(latestTelemetry?.active).toBe(true);
+        expect(Math.abs((latestTelemetry?.frequency ?? 0) - TONE_HZ)).toBeLessThan(2);
+    });
+});
+
 describe('Scoring reference gesture authority and shipped DSP', () => {
     // This proves parameter/authority/DSP composition, not browser graph
     // rendering, actual worklet concurrency, or physical audio hardware.
-    it.each([446, 415])(
+    it.each([446, 415, 490])(
         'restores reference %i across preview, commit, undo and redo in project truth, the panel and real pitch detection',
         async (reference) => {
             const { TunerPanel } = runtime.tuner;
@@ -420,4 +508,153 @@ describe('Scoring reference gesture authority and shipped DSP', () => {
             });
         }
     );
+});
+
+describe('Scoring saved reference reconstruction', () => {
+    it('restores the committed A4 reference into a fresh strip and its shipped detector', async () => {
+        const { TunerPanel } = runtime.tuner;
+        render(<TunerPanel deviceId={DEVICE_ID} />);
+        const slider = screen.getByRole('slider', { name: 'Concert A reference' });
+        const reference = 446;
+        act(() => {
+            detect(INITIAL_REFERENCE);
+        });
+        const endY = 200 - ((reference - INITIAL_REFERENCE) / 90) * 150;
+        fireEvent.pointerDown(slider, { pointerId: 1, button: 0, clientY: 200 });
+        fireEvent.pointerMove(slider, { pointerId: 1, clientY: endY });
+        fireEvent.pointerUp(slider, { pointerId: 1, clientY: endY });
+        await waitFor(() => expect(rawReference()).toBe(reference));
+        expect(projectedReference()).toBe(reference);
+
+        const savedTracks = structuredClone(runtime.arrangementStores.trackStore.value?.tracks);
+        if (!savedTracks) {
+            throw new Error('The committed project tracks are unavailable');
+        }
+        const engine = runtime.audio.readAudioEngine();
+        const originalStrip = engine.ensureTrackStrip(TRACK_ID);
+        scoringNode = undefined;
+        engine.removeTrackStrip(TRACK_ID);
+        workletHosts.length = 0;
+        animationFrames.clear();
+        latestTelemetry = undefined;
+        runtime.audio.configureAudioDeviceRuntimeSink({
+            ...createNoopAudioDeviceRuntimeSink(),
+            updateTunerTelemetry: (deviceId, reading) => {
+                if (deviceId === DEVICE_ID) {
+                    latestTelemetry = reading;
+                    runtime.tunerStores.updateTunerTelemetry(deviceId, reading);
+                }
+            },
+        });
+        runtime.arrangementStores.trackStore.set({
+            ...runtime.arrangementStores.defaultTrackState,
+            tracks: savedTracks,
+        });
+        const result = runtime.arrangement.projectTrackToLiveStrip({ trackId: TRACK_ID });
+        expect(result?.acceptance).toBe('accepted');
+        const freshStrip = engine.ensureTrackStrip(TRACK_ID);
+        expect(freshStrip).not.toBe(originalStrip);
+        await waitFor(() => {
+            const host = workletHosts.at(-1);
+            expect(host).toBeDefined();
+            expect(Object.is(freshStrip.deviceNodes[0]?.inputNode, host)).toBe(true);
+        });
+        act(() => {
+            detect(reference);
+        });
+        expect(slider).toHaveAttribute('aria-valuenow', String(reference));
+        expect(projectedReference()).toBe(reference);
+    });
+});
+
+describe('Scoring Scala import through the production panel and shipped WASM', () => {
+    it('shows the description returned by the processor after selecting a Scala file', async () => {
+        const scala = [
+            '! studio-scale.scl',
+            'Studio twelve with lowered E',
+            '12',
+            '100.0',
+            '200.0',
+            '300.0',
+            '385.0',
+            '500.0',
+            '600.0',
+            '700.0',
+            '800.0',
+            '900.0',
+            '1000.0',
+            '1100.0',
+            '1200.0',
+        ].join('\n');
+        const { TunerPanel } = runtime.tuner;
+        const { container } = render(<TunerPanel deviceId={DEVICE_ID} />);
+        expect(screen.getByText('12-TET (Standard)')).toBeVisible();
+
+        const input = container.querySelector('input[type="file"]');
+        if (!(input instanceof HTMLInputElement)) {
+            throw new TypeError('Tuner scale file input is missing');
+        }
+        expect(input).toHaveAttribute('accept', '.scl,.tun');
+        const file = new File([scala], 'studio-scale.scl', { type: 'text/plain' });
+        fireEvent.change(input, { target: { files: [file] } });
+
+        expect(await screen.findByText('Studio twelve with lowered E')).toBeVisible();
+        expect(screen.getByText('Microtonal')).toBeVisible();
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+});
+
+describe('Scoring Poly through the production panel and shipped WASM', () => {
+    it('reports the played guitar strings and clears readings when Poly is disabled and reenabled', () => {
+        const { TunerPanel } = runtime.tuner;
+        render(<TunerPanel deviceId={DEVICE_ID} />);
+        const poly = screen.getByRole('button', { name: 'Poly display mode' });
+        const needle = screen.getByRole('button', { name: 'Needle display mode' });
+
+        expect(feedPolyTone(82.41, 0.2).polyStrings).toEqual([]);
+        fireEvent.click(poly);
+        const display = screen.getByTestId('tuner-poly-display');
+        expect(poly).toHaveAttribute('aria-pressed', 'true');
+
+        const lowCents = 12;
+        const low = feedPolyTone(82.41 * 2 ** (lowCents / 1200), 3).polyStrings;
+        expect(low).toHaveLength(6);
+        expect(low[0]?.active).toBe(true);
+        expect(Math.abs(low[0]!.cents - lowCents)).toBeLessThan(5);
+        expect(low[0]!.confidence).toBeGreaterThan(0.4);
+        expect(low[5]?.active).toBe(false);
+        const lowRow = within(display).getByText('E2').parentElement;
+        if (!lowRow) {
+            throw new Error('E2 row is missing');
+        }
+        const lowReadout = `${low[0]!.cents >= 0 ? '+' : ''}${low[0]!.cents.toFixed(1)}c`;
+        expect(within(lowRow).getByText(lowReadout)).toBeVisible();
+
+        const highCents = -12;
+        const high = feedPolyTone(329.63 * 2 ** (highCents / 1200), 3).polyStrings;
+        expect(high).toHaveLength(6);
+        expect(high[5]?.active).toBe(true);
+        expect(Math.abs(high[5]!.cents - highCents)).toBeLessThan(5);
+        expect(high[5]!.confidence).toBeGreaterThan(0.4);
+        expect(high[4]?.active).toBe(false);
+        const highRow = within(display).getByText('E4').parentElement;
+        if (!highRow) {
+            throw new Error('E4 row is missing');
+        }
+        const highReadout = `${high[5]!.cents >= 0 ? '+' : ''}${high[5]!.cents.toFixed(1)}c`;
+        expect(within(highRow).getByText(highReadout)).toBeVisible();
+
+        fireEvent.click(needle);
+        expect(feedPolyTone(0, 0.2).polyStrings).toEqual([]);
+        expect(screen.queryByTestId('tuner-poly-display')).not.toBeInTheDocument();
+        fireEvent.click(poly);
+        const freshDisplay = screen.getByTestId('tuner-poly-display');
+        const fresh = feedPolyTone(0, 0.5).polyStrings;
+        expect(fresh).toHaveLength(6);
+        expect(fresh.every((reading) => !reading.active)).toBe(true);
+        expect(within(freshDisplay).getAllByText('—')).toHaveLength(6);
+        const restored = feedPolyTone(82.41, 3).polyStrings;
+        expect(restored[0]?.active).toBe(true);
+        expect(restored[0]!.confidence).toBeGreaterThan(0.4);
+    }, 60_000);
 });

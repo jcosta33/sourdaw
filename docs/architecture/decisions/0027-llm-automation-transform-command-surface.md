@@ -1,4 +1,4 @@
-# ADR 0027: LLM automation transform command surface
+# Architecture ADR 0027: LLM automation transform command surface
 
 **Status:** Accepted
 

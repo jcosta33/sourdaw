@@ -7,13 +7,15 @@ import { setFixedLoopLength } from '../setFixedLoopLength';
 import { toggleArm } from '../toggleArm';
 import { toggleSync } from '../toggleSync';
 
-const { pushUndoEntryMock } = vi.hoisted(() => ({
+const { executeUserAppAction, pushUndoEntryMock } = vi.hoisted(() => ({
+    executeUserAppAction: vi.fn(),
     pushUndoEntryMock: vi.fn(),
 }));
 
 vi.mock('#/modules/Command/useCases', () => ({
-    executeUserAppAction: vi.fn(),
+    executeUserAppAction,
     pushUndoEntry: pushUndoEntryMock,
+    resetActionReplayAuthority: vi.fn(),
 }));
 
 const loopStationStoreMock = vi.hoisted(() => ({
@@ -36,7 +38,7 @@ function emptyLoopState(): LoopStationState {
         activeScene: 0,
         armed: false,
         syncToTransport: true,
-        fixedLoopLength: 0,
+        fixedLoopLengthBars: 0,
     };
 }
 
@@ -45,51 +47,33 @@ describe('loop station undo entries', () => {
         vi.clearAllMocks();
     });
 
-    it('createSlot pushes an undo entry whose undo restores the prior slot list', () => {
+    it('routes Create through the registered action with an explicit pad identity', async () => {
         loopStationStoreMock.value = emptyLoopState();
-        createSlot('track-1', 0, 0);
-        expect(pushUndoEntryMock).toHaveBeenCalledTimes(1);
-        expect(pushUndoEntryMock.mock.calls[0]![0]).toBe('Create loop slot');
-    });
-
-    it('clearSlot pushes undo when the target slot exists', () => {
-        loopStationStoreMock.value = {
-            ...emptyLoopState(),
-            slots: [
-                {
-                    id: 's1',
-                    trackId: 't',
-                    row: 0,
-                    column: 0,
-                    state: 'playing',
-                    lengthBeats: 4,
-                    layers: [],
-                    loopCount: 0,
-                    volume: 1,
-                    quantize: true,
-                    fadeBeats: 0,
-                },
-            ],
-        };
-        clearSlot('s1');
-        expect(pushUndoEntryMock).toHaveBeenCalledTimes(1);
-        expect(pushUndoEntryMock.mock.calls[0]![0]).toBe('Clear loop slot');
-    });
-
-    it('clearSlot does not push undo when slot is missing', () => {
-        loopStationStoreMock.value = emptyLoopState();
-        clearSlot('missing');
+        await createSlot('track-1', 2, 3);
+        expect(executeUserAppAction).toHaveBeenCalledExactlyOnceWith(
+            {
+                type: 'editLoopStationSlot',
+                payload: { kind: 'create', pad: { id: 'slot-new', trackId: 'track-1', row: 2, column: 3 } },
+            },
+            expect.objectContaining({ skipUndo: false, skipMacroRecording: true })
+        );
         expect(pushUndoEntryMock).not.toHaveBeenCalled();
     });
 
+    it('does not dispatch Clear for a missing slot', async () => {
+        loopStationStoreMock.value = emptyLoopState();
+        await clearSlot('missing');
+        expect(executeUserAppAction).not.toHaveBeenCalled();
+    });
+
     it('setFixedLoopLength is a no-op (no undo) when the value is unchanged', () => {
-        loopStationStoreMock.value = { ...emptyLoopState(), fixedLoopLength: 8 };
+        loopStationStoreMock.value = { ...emptyLoopState(), fixedLoopLengthBars: 8 };
         setFixedLoopLength(8);
         expect(pushUndoEntryMock).not.toHaveBeenCalled();
     });
 
     it('setFixedLoopLength pushes undo when the value changes', () => {
-        loopStationStoreMock.value = { ...emptyLoopState(), fixedLoopLength: 4 };
+        loopStationStoreMock.value = { ...emptyLoopState(), fixedLoopLengthBars: 4 };
         setFixedLoopLength(8);
         expect(pushUndoEntryMock).toHaveBeenCalledTimes(1);
         expect(pushUndoEntryMock.mock.calls[0]![0]).toBe('Set loop length');
@@ -99,7 +83,7 @@ describe('loop station undo entries', () => {
         loopStationStoreMock.value = emptyLoopState();
         toggleArm();
         expect(pushUndoEntryMock).toHaveBeenCalledTimes(1);
-        expect(pushUndoEntryMock.mock.calls[0]![0]).toBe('Arm loop station');
+        expect(pushUndoEntryMock.mock.calls[0]![0]).toBe('Arm keys');
     });
 
     it('toggleSync pushes undo with a direction-specific label', () => {
@@ -109,42 +93,24 @@ describe('loop station undo entries', () => {
         expect(pushUndoEntryMock.mock.calls[0]![0]).toBe('Disable loop sync');
     });
 
-    it('undo callback restores the previous fixedLoopLength', () => {
-        loopStationStoreMock.value = { ...emptyLoopState(), fixedLoopLength: 4 };
+    it('undo callback restores the previous fixedLoopLengthBars', () => {
+        loopStationStoreMock.value = { ...emptyLoopState(), fixedLoopLengthBars: 4 };
         setFixedLoopLength(16);
 
         const [, undoFn] = pushUndoEntryMock.mock.calls[0]!;
-        loopStationStoreMock.value = { ...emptyLoopState(), fixedLoopLength: 16 };
+        loopStationStoreMock.value = { ...emptyLoopState(), fixedLoopLengthBars: 16 };
         (undoFn as () => void)();
         const restored = vi.mocked(loopStationStore.set).mock.lastCall?.[0] as LoopStationState | undefined;
-        expect(restored?.fixedLoopLength).toBe(4);
+        expect(restored?.fixedLoopLengthBars).toBe(4);
     });
 
-    it('createSlot does not push undo when no session is loaded', () => {
+    it('createSlot does not dispatch when no session is loaded', async () => {
         loopStationStoreMock.value = null;
-        createSlot('track-1', 0, 0);
-        expect(pushUndoEntryMock).not.toHaveBeenCalled();
+        await createSlot('track-1', 0, 0);
+        expect(executeUserAppAction).not.toHaveBeenCalled();
     });
 
-    it('createSlot undo restores the prior slot list and redo re-applies the created slot', () => {
-        loopStationStoreMock.value = emptyLoopState();
-        createSlot('track-1', 0, 0);
-
-        const [, undoFn, redoFn] = pushUndoEntryMock.mock.calls[0]!;
-
-        loopStationStoreMock.value = emptyLoopState();
-        (undoFn as () => void)();
-        const clearedSlots = vi.mocked(loopStationStore.set).mock.lastCall?.[0] as LoopStationState;
-        expect(clearedSlots.slots).toHaveLength(0);
-
-        loopStationStoreMock.value = emptyLoopState();
-        (redoFn as () => void)();
-        const redone = vi.mocked(loopStationStore.set).mock.lastCall?.[0] as LoopStationState;
-        expect(redone.slots).toHaveLength(1);
-        expect(redone.slots[0]!.trackId).toBe('track-1');
-    });
-
-    it('clearSlot undo restores the previous slot and redo re-clears it', () => {
+    it('routes Clear through the action with the exact committed buffer it clears', async () => {
         loopStationStoreMock.value = {
             ...emptyLoopState(),
             slots: [
@@ -155,7 +121,16 @@ describe('loop station undo entries', () => {
                     column: 0,
                     state: 'playing',
                     lengthBeats: 4,
-                    layers: [{ id: 'L1', layerIndex: 0, recordedAt: '', muted: false, volume: 1 }],
+                    audioBufferId: 'committed',
+                    layers: [
+                        {
+                            id: 'committed',
+                            layerIndex: 0,
+                            recordedAt: '2026-12-10T12:00:00.000Z',
+                            muted: false,
+                            volume: 1,
+                        },
+                    ],
                     loopCount: 2,
                     volume: 1,
                     quantize: true,
@@ -163,20 +138,15 @@ describe('loop station undo entries', () => {
                 },
             ],
         };
-        clearSlot('s1');
-
-        const [, undoFn, redoFn] = pushUndoEntryMock.mock.calls[0]!;
-
-        loopStationStoreMock.value = vi.mocked(loopStationStore.set).mock.lastCall?.[0] ?? null;
-        (undoFn as () => void)();
-        const restored = vi.mocked(loopStationStore.set).mock.lastCall?.[0] as LoopStationState;
-        expect(restored.slots[0]!.state).toBe('playing');
-        expect(restored.slots[0]!.layers).toHaveLength(1);
-
-        loopStationStoreMock.value = restored;
-        (redoFn as () => void)();
-        const cleared = vi.mocked(loopStationStore.set).mock.lastCall?.[0] as LoopStationState;
-        expect(cleared.slots[0]!.state).toBe('empty');
+        await clearSlot('s1');
+        expect(executeUserAppAction).toHaveBeenCalledExactlyOnceWith(
+            {
+                type: 'editLoopStationSlot',
+                payload: { kind: 'clear', slotId: 's1', expectedBufferId: 'committed' },
+            },
+            expect.objectContaining({ skipUndo: false, skipMacroRecording: true })
+        );
+        expect(pushUndoEntryMock).not.toHaveBeenCalled();
     });
 
     it('toggleArm does not push undo when no session is loaded', () => {
@@ -188,7 +158,7 @@ describe('loop station undo entries', () => {
     it('toggleArm uses a disarm label, and its undo/redo callbacks restore each direction', () => {
         loopStationStoreMock.value = { ...emptyLoopState(), armed: true };
         toggleArm();
-        expect(pushUndoEntryMock.mock.calls[0]![0]).toBe('Disarm loop station');
+        expect(pushUndoEntryMock.mock.calls[0]![0]).toBe('Disarm keys');
 
         const [, undoFn, redoFn] = pushUndoEntryMock.mock.calls[0]!;
 
@@ -227,20 +197,20 @@ describe('loop station undo entries', () => {
         expect(pushUndoEntryMock).not.toHaveBeenCalled();
     });
 
-    it('redo callback re-applies the new fixedLoopLength', () => {
-        loopStationStoreMock.value = { ...emptyLoopState(), fixedLoopLength: 4 };
+    it('redo callback re-applies the new fixedLoopLengthBars', () => {
+        loopStationStoreMock.value = { ...emptyLoopState(), fixedLoopLengthBars: 4 };
         setFixedLoopLength(16);
 
         const [, , redoFn] = pushUndoEntryMock.mock.calls[0]!;
-        loopStationStoreMock.value = { ...emptyLoopState(), fixedLoopLength: 4 };
+        loopStationStoreMock.value = { ...emptyLoopState(), fixedLoopLengthBars: 4 };
         (redoFn as () => void)();
         const restored = vi.mocked(loopStationStore.set).mock.lastCall?.[0] as LoopStationState;
-        expect(restored.fixedLoopLength).toBe(16);
+        expect(restored.fixedLoopLengthBars).toBe(16);
     });
 
-    it('clearSlot does not push undo when no session is loaded', () => {
+    it('clearSlot does not dispatch when no session is loaded', async () => {
         loopStationStoreMock.value = null;
-        clearSlot('s1');
-        expect(pushUndoEntryMock).not.toHaveBeenCalled();
+        await clearSlot('s1');
+        expect(executeUserAppAction).not.toHaveBeenCalled();
     });
 });

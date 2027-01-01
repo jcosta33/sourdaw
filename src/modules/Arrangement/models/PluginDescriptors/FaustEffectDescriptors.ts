@@ -6,8 +6,8 @@ import { FAUST_EFFECT_DESCRIPTORS_GUIDANCE } from './FaustEffectDescriptorsGuida
 /**
  * Plugin descriptors for Faust DSP effects.
  *
- * Parameters populated from the known Faust DSP definitions in builtinDSP.ts
- * so the inspector shows controls immediately (before Faust compilation).
+ * Parameters are populated from the known Faust DSP definitions so the
+ * inspector shows controls immediately, before Faust compilation.
  */
 
 function fp(
@@ -131,10 +131,7 @@ const FAUST_EFFECT_DESCRIPTOR_DATA: PluginDescriptor[] = [
         category: 'effect',
         hasCustomUI: false,
         parameters: [
-            // Release and look-ahead are milliseconds, matching both the DSP
-            // and how every shipping limiter displays them. Release used to be
-            // declared here in seconds while nothing in the compiled node read
-            // it at all, so no stored project value ever reached the DSP.
+            // Release and look-ahead are milliseconds, matching the DSP.
             fp('ceiling', 'faust-brick-wall-limiter', 'Ceiling', -12, 0, -0.3, 0.1, 'dB'),
             fp('release', 'faust-brick-wall-limiter', 'Release', 1, 1000, 100, 1, 'ms', 'log'),
             fp('lookahead', 'faust-brick-wall-limiter', 'Lookahead', 0, 10, 5, 0.1, 'ms'),
@@ -151,9 +148,8 @@ const FAUST_EFFECT_DESCRIPTOR_DATA: PluginDescriptor[] = [
         characterTags: ['spring'],
         tail: { kind: 'decaySeconds', parameterId: 'decay', defaultSeconds: 2 },
         parameters: [
-            // 8 s, not 10: the DSP's own `decay` slider stops at 8, so a stored
-            // 9 or 10 has always rendered as 8. Declaring 10 offered two
-            // settings that sound identical to 8.
+            // 8 s, not 10: the DSP's own `decay` slider stops at 8, so 9 or 10
+            // would render as 8.
             fp('decay', 'faust-spring-reverb', 'Decay', 0.1, 8, 2, 0.1, 's', 'log'),
             fp('brightness', 'faust-spring-reverb', 'Brightness', 0, 1, 0.5, 0.01),
             fp('mix', 'faust-spring-reverb', 'Mix', 0, 1, 0.3, 0.01),
@@ -181,14 +177,15 @@ const FAUST_EFFECT_DESCRIPTOR_DATA: PluginDescriptor[] = [
         category: 'utility',
         hasCustomUI: false,
         parameters: [
-            // -36..36, which is what the DSP's `gain` slider implements. The
-            // declared -60..12 was wrong at both ends: -60 delivered -36, and
-            // the top 24 dB of the DSP's range was unreachable from the UI.
+            // -36..36, which is what the DSP's `gain` slider implements.
             fp('gain', 'faust-gain-utility', 'Gain', -36, 36, 0, 0.1, 'dB'),
-            // Both of these compile in the DSP and neither was declared, so
-            // neither reached the inspector — `hasCustomUI` is false, so the
-            // declared list IS the UI.
-            fp('invert_phase', 'faust-gain-utility', 'Invert Phase', 0, 1, 0, 1),
+            // `hasCustomUI` is false, so the declared list IS the UI. A compiled
+            // control must be declared here or it never reaches the inspector.
+            {
+                ...fp('invert_phase', 'faust-gain-utility', 'Invert Phase', 0, 1, 0, 1),
+                type: 'bool',
+                quantisation: 'floor',
+            },
             fp('width', 'faust-gain-utility', 'Width', 0, 2, 1, 0.01),
         ],
     },
@@ -210,12 +207,16 @@ const FAUST_EFFECT_DESCRIPTOR_DATA: PluginDescriptor[] = [
         hasCustomUI: false,
         parameters: [
             // PERCENT, because that is the scale the DSP reads:
-            // `hslider("width", 100, 0, 200, 1) / 100.0`. Declaring 0..2
-            // against it meant every value the UI could write landed on a
-            // 0..200 slider, so maximum Width was an effective 0.02 and the
-            // device collapsed to near-mono at its widest setting.
+            // `hslider("width", 100, 0, 200, 1) / 100.0`.
             fp('width', 'faust-stereo-widener', 'Width', 0, 200, 100, 1, '%'),
             fp('mono_bass', 'faust-stereo-widener', 'Mono Bass', 0, 500, 0, 1, 'Hz'),
+            // A new device starts on (24 dB/oct Linkwitz-Riley); a stored device
+            // without the value reads as off, the first-order filter.
+            {
+                ...fp('mono_bass_steep', 'faust-stereo-widener', 'Steep Mono Bass', 0, 1, 1, 1),
+                type: 'bool',
+                automatable: false,
+            },
         ],
     },
     {
@@ -231,7 +232,11 @@ const FAUST_EFFECT_DESCRIPTOR_DATA: PluginDescriptor[] = [
             fp('bandwidth', 'faust-de-esser', 'Bandwidth', 0.5, 6, 2, 0.1),
             fp('ratio', 'faust-de-esser', 'Ratio', 1, 20, 4, 0.5),
             fp('reduction', 'faust-de-esser', 'Reduction', 0, 20, 6, 0.5, 'dB'),
-            fp('listen', 'faust-de-esser', 'Listen', 0, 1, 0, 1),
+            {
+                ...fp('listen', 'faust-de-esser', 'Listen', 0, 1, 0, 1),
+                type: 'bool',
+                quantisation: 'floor',
+            },
         ],
     },
 ];

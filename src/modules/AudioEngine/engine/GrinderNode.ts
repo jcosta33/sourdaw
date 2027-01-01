@@ -49,6 +49,7 @@ export type GrinderNodeResult = {
     ready: Promise<Record<string, unknown>>;
     /** The engine's latency in frames after every parameter already posted. */
     requestLatencySamples?: () => Promise<number>;
+    applyOfflineNeuralPatch?: (patch: Record<string, unknown>) => void;
     completeOfflineSetup?: () => Promise<void>;
     /** The contract's a-rate AudioParam for `name`, or null when it has none. */
     offlineAutomationParam?: (name: string) => AudioParam | null;
@@ -270,8 +271,37 @@ export async function createGrinderNode(
         node.port.postMessage(result.control);
     };
 
-    const postNeuralPatch = (patch: Record<string, unknown>): void => {
+    const assertOfflinePatchReady = (): void => {
+        if (destroyed || runtimeError) {
+            throw runtimeError ?? new Error('GrinderNode destroyed before offline neural patch applied');
+        }
+        if (setupPromise !== undefined) {
+            throw new Error('GrinderNode offline neural patch must apply before setup completion');
+        }
+    };
+
+    const flushParamPosts = (): void => {
+        if (paramFlushRafId !== null) {
+            cancelAnimationFrame(paramFlushRafId);
+        }
+        paramFlushRafId = null;
+        for (const [name, pending] of pendingParamPosts) {
+            postFallbackControl(name, pending);
+        }
+        pendingParamPosts.clear();
+    };
+
+    const postNeuralPatch = (patch: Record<string, unknown>, strict = false): void => {
+        if (strict) {
+            assertOfflinePatchReady();
+        } else if (destroyed || ctx.state === 'closed') {
+            return;
+        }
+        flushParamPosts();
         if (!fallbackControlTarget || sequence.next > Number.MAX_SAFE_INTEGER) {
+            if (strict) {
+                throw new Error('GrinderNode offline neural patch requires an open control target');
+            }
             return;
         }
         const result = compileRuntimeGrinderNeuralPatch({
@@ -290,21 +320,13 @@ export async function createGrinderNode(
             scheduling: { targetFrame: null, deadlineFrame: null },
         });
         if (result.status !== 'compiled') {
+            if (strict) {
+                throw new Error(result.reason);
+            }
             return;
         }
         sequence.next++;
         node.port.postMessage(result.patch);
-    };
-
-    const flushParamPosts = (): void => {
-        if (paramFlushRafId !== null) {
-            cancelAnimationFrame(paramFlushRafId);
-        }
-        paramFlushRafId = null;
-        for (const [name, pending] of pendingParamPosts) {
-            postFallbackControl(name, pending);
-        }
-        pendingParamPosts.clear();
     };
 
     const presetControl = createGrinderPresetControl({
@@ -561,6 +583,7 @@ export async function createGrinderNode(
         offlineAutomationParam: (name) => (isGrinderAudioParam(name) ? (node.parameters.get(name) ?? null) : null),
     };
     if (offline) {
+        result.applyOfflineNeuralPatch = (patch) => postNeuralPatch(patch, true);
         result.completeOfflineSetup = completeOfflineSetup;
     }
     attachPresetControl(result, presetControl);

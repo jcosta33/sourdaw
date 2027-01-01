@@ -2,16 +2,32 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { trackStore, type Clip, type Track } from '#/modules/Arrangement/stores';
-import { getArrangementHandlers } from '#/modules/Arrangement/useCases';
+import { getArrangementHandlers, setTimeOperationDependencies } from '#/modules/Arrangement/useCases';
 import { getAudioRenderingHandlers } from '#/modules/AudioRendering/useCases';
 import { automationStore } from '#/modules/Automation/stores';
+import {
+    isValidAutomationTimeStateRestorePlan,
+    prepareAutomationTimeOperation,
+    prepareAutomationTimeStateRestore,
+} from '#/modules/Automation/useCases';
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
 import {
     migrateLegacyAppActionToVersionedCommandEnvelope,
     parseVersionedCommandBatchEnvelope,
 } from '#/modules/Command/useCases';
 import { midiStore } from '#/modules/MIDI/stores';
+import {
+    isValidMidiTimeStateRestorePlan,
+    prepareMidiGlobalTimeTransaction,
+    prepareMidiTimeStateRestore,
+} from '#/modules/MIDI/useCases';
 import { defaultTransportState, transportStore } from '#/modules/Transport/stores';
+import {
+    isValidTimelineMapStateRestorePlan,
+    prepareTimelineMapStateRestore,
+    prepareTimelineMapTimeOperation,
+} from '#/modules/Transport/useCases';
+import { getYeastHandlers } from '#/modules/Yeast/useCases';
 import { type AppAction } from '#/utils/handlerContract';
 
 import { type ProjectContext } from '../../models/ProjectContext';
@@ -175,6 +191,7 @@ beforeEach(() => {
     clearHandlerRegistry();
     registerHandlerMap(getArrangementHandlers());
     registerHandlerMap(getAudioRenderingHandlers());
+    registerHandlerMap(getYeastHandlers());
 });
 
 afterEach(() => {
@@ -187,6 +204,25 @@ afterEach(() => {
 });
 
 describe('digestCommandBatchContent over ids a command draws while it compiles', () => {
+    it('hashes app-minted Yeast adds alike while retaining distinct processor IDs', () => {
+        const compilations = compileTwice(() => [
+            {
+                type: 'addYeastProcessor',
+                payload: {
+                    deviceId: 'device-a',
+                    processorId: `yeast-processor-${crypto.randomUUID()}`,
+                    type: 'chord',
+                    name: 'Chord',
+                },
+            },
+        ]);
+        const argument = '0.addYeastProcessor.processorId';
+        expect(Object.keys(compilations.first.assignedIds)).toContain(argument);
+        expect(compilations.second.assignedIds[argument]).toBeDefined();
+        expect(compilations.second.assignedIds[argument]).not.toBe(compilations.first.assignedIds[argument]);
+        expect(compilations.second.digest).toBe(compilations.first.digest);
+    });
+
     // Red when duplicateClipAt's copy id leaves the assigned-id record: it then hashes verbatim.
     it('hashes two compilations of a duplicateClipAt alike though each draws its own copy id', () => {
         const compilations = compileTwice(() => [
@@ -464,6 +500,80 @@ describe('digestCommandBatchContent over ids a command draws while it compiles',
             ];
 
             expect(compileOnce(quantizeTo(1)).digest).not.toBe(compileOnce(quantizeTo(2)).digest);
+        });
+    });
+
+    describe('global time edits', () => {
+        beforeEach(() => {
+            setTimeOperationDependencies({
+                savedRestorePlanValidators: {
+                    automation: isValidAutomationTimeStateRestorePlan,
+                    midi: isValidMidiTimeStateRestorePlan,
+                    timelineMap: isValidTimelineMapStateRestorePlan,
+                },
+                prepareAutomationTimeOperation,
+                prepareAutomationTimeStateRestore,
+                prepareMidiGlobalTimeTransaction,
+                prepareMidiTimeStateRestore,
+                prepareTimelineMapTimeOperation,
+                prepareTimelineMapStateRestore,
+            });
+            const clip = createClip({
+                id: 'clip-time',
+                trackId: 'track-time',
+                type: 'midi',
+                startBeat: 0,
+                endBeat: 32,
+                audioBufferId: undefined,
+            });
+            const track = createTrack({ id: 'track-time', kind: 'midi', clips: [clip] });
+            trackStore.set({ tracks: [track], selectedTrackId: track.id, ghostClips: [] });
+            midiStore.set({
+                notesByClipId: {
+                    'clip-time': [
+                        { id: 'note-early', pitch: 67, startBeat: 1, duration: 1, velocity: 80 },
+                        { id: 'note-long', pitch: 60, startBeat: 4, duration: 16, velocity: 100 },
+                        { id: 'note-late', pitch: 64, startBeat: 20, duration: 4, velocity: 90 },
+                    ],
+                },
+                ccByClipId: {},
+                pitchBendByClipId: {},
+                migratedAbsoluteNoteClipIds: ['clip-time'],
+            });
+        });
+
+        it('hashes two compilations of a deleteTime alike though each draws its own split clip and note ids', () => {
+            const compilations = compileTwice(() => [{ type: 'deleteTime', payload: { startBeat: 8, endBeat: 16 } }]);
+            const drawn = Object.keys(compilations.first.assignedIds).filter((argument) =>
+                argument.includes('.replayPlan.')
+            );
+
+            expect(drawn).toContain('0.deleteTime.replayPlan.clips[0].targetClipId');
+            expect(
+                drawn.some((argument) =>
+                    /^0\.deleteTime\.replayPlan\.midi\.notes\[\d+\]\.targetNoteId$/u.test(argument)
+                )
+            ).toBe(true);
+            expect(Object.keys(compilations.first.assignedIds)).toEqual(drawn);
+            expectStableHashOverFreshIds(compilations, drawn);
+        });
+
+        it('hashes two compilations of a duplicateTimeRange alike though each draws its own copied clip and note ids', () => {
+            const compilations = compileTwice(() => [
+                { type: 'duplicateTimeRange', payload: { startBeat: 0, endBeat: 32 } },
+            ]);
+            const drawn = Object.keys(compilations.first.assignedIds).filter((argument) =>
+                argument.includes('.replayPlan.')
+            );
+
+            expect(drawn).toContain('0.duplicateTimeRange.replayPlan.clips[0].targetClipId');
+            expect(
+                drawn.some((argument) =>
+                    /^0\.duplicateTimeRange\.replayPlan\.midi\.notes\[\d+\]\.targetNoteId$/u.test(argument)
+                )
+            ).toBe(true);
+            expect(Object.keys(compilations.first.assignedIds)).toEqual(drawn);
+            expectStableHashOverFreshIds(compilations, drawn);
         });
     });
 

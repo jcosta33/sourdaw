@@ -1,5 +1,5 @@
 /**
- * Which hosted plugin devices the desktop export's native render prints (#4592).
+ * Which hosted plugin devices the desktop export's native render prints.
  *
  * One answer read by both halves of that render, so they cannot disagree: the
  * engine selection (`selectOfflineRenderEngine`) admits a chain only when every
@@ -24,9 +24,9 @@
  *
  * The native side splices a hosted plugin as a generator exactly when the scan
  * recorded its category as `instrument`, and as an effect otherwise
- * (`chain_kind_for_category`, `crates/sourdaw-native/src/state.rs`); the
- * offline render builds either as its own offline instance (#6777), a
- * generator with a note store of its own. Both are printed, and both have
+ * (`chain_kind_for_category`); the offline render builds either as its own
+ * offline instance, a generator with a note store of its own. Both are printed,
+ * and both have
  * their parameter lanes stamped; the difference is where the programme's notes
  * go: an instrument is the sink `nativeOfflineInstrumentSink` addresses with
  * `schedule-midi`. This reads the same scan answer from `pluginScanStore`, so
@@ -46,19 +46,19 @@ export type NativeOfflineHostedRuntime = Readonly<{
     /** Instance ids with a loaded parameter snapshot, as `buildDeviceChain` reads them. */
     loadedInstanceIds: ReadonlySet<string>;
     onDesktopRuntime: boolean;
-    /** What the plugin scan recorded a plugin id as, or `null` when it holds no record of it. */
-    pluginKind: (externalPluginId: string) => HostedPluginKind | null;
+    /** What the plugin scan recorded a device's plugin as, or `null` when it holds no record of it. */
+    pluginKind: (device: Pick<Device, 'externalPluginId' | 'externalPluginPortableId'>) => HostedPluginKind | null;
 }>;
 
 export type NativeOfflineHostedVerdict = 'not-loaded' | 'effect' | 'instrument' | 'unknown';
 
 export function classifyNativeOfflineHostedDevice(
-    device: Pick<Device, 'type' | 'externalPluginId' | 'externalInstanceId'>,
+    device: Pick<Device, 'type' | 'externalPluginId' | 'externalPluginPortableId' | 'externalInstanceId'>,
     runtime: NativeOfflineHostedRuntime
 ): NativeOfflineHostedVerdict {
     if (!isEngineHostedPluginDeviceType(device.type) || !isHostedPluginInstanceLoaded(device, runtime)) {
         return 'not-loaded';
     }
-    const kind = device.externalPluginId === undefined ? null : runtime.pluginKind(device.externalPluginId);
+    const kind = device.externalPluginId === undefined ? null : runtime.pluginKind(device);
     return kind ?? 'unknown';
 }

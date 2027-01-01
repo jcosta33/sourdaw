@@ -7,6 +7,8 @@ import { executeAppActionBatch, executeUserAppAction } from '#/modules/Command/u
 import { playheadPositionRef } from '#/modules/Transport/stores';
 
 import { ROW_HEIGHT } from '../../helpers/pianoRollConstants';
+import { createPianoRollPointedSignal } from '../../helpers/pianoRollPointedSignal';
+import { drawActiveNotes } from '../../renderers/pianoRoll/noteRenderer';
 import { usePianoRollInteractions } from '../usePianoRollInteractions';
 
 const mocks = vi.hoisted(() => {
@@ -169,12 +171,12 @@ type Note = HookArgs['notes'][number];
 
 // ── Geometry (chromatic scale, unfolded) ─────────────────────────────────
 // getVisiblePitches yields pitches 127 → 0 top-to-bottom, ROW_HEIGHT = 16,
-// RULER_HEIGHT = 22. Fixture beatWidth = 40, gridSnap = 1.
+// RULER_HEIGHT = 18. Fixture beatWidth = 40, gridSnap = 1.
 const ROW = 16;
-const RULER = 22;
+const RULER = 18;
 const BEAT_W = 40;
 /** PITCH_RAIL_WIDTH — where the sticky canvas's left edge sits on screen. */
-const PITCH_RAIL_W = 40;
+const PITCH_RAIL_W = 66;
 
 /** clientY at the vertical middle of the row for a pitch. */
 const yForPitch = (pitch: number): number => RULER + (127 - pitch) * ROW + 8;
@@ -237,6 +239,7 @@ const draw = vi.fn();
 
 const buildArgs = (overrides: Partial<HarnessArgs> = {}): HarnessArgs => ({
     scrollRef: { current: null },
+    pointed: createPianoRollPointedSignal(),
     clipId: 'clip-1',
     trackId: 'track-1',
     notes: [makeNote('n1', 60, 2, 2)],
@@ -272,6 +275,35 @@ const renderRoll = (
     const args = buildArgs(overrides);
     const view = render(<Harness args={args} />);
     return { canvas: screen.getByLabelText('piano-roll-test-surface'), args, unmount: view.unmount };
+};
+
+/** The edge colour of each note body the renderer strokes for the gesture as it stands, all on pitch 70. */
+const strokedEdges = (args: HarnessArgs, notes: Note[]): unknown[] => {
+    const ctx = document.createElement('canvas').getContext('2d');
+    if (!ctx) {
+        throw new TypeError('expected the 2d canvas stub');
+    }
+    const edges: unknown[] = [];
+    vi.spyOn(ctx, 'stroke').mockImplementation(() => {
+        edges.push(ctx.strokeStyle);
+    });
+    drawActiveNotes({
+        ctx,
+        pitchToRow: new Map([[70, 0]]),
+        notes,
+        beatWidth: BEAT_W,
+        selectedNoteIds: new Set(),
+        tracks: null,
+        trackId: 'track-1',
+        clipId: 'clip-1',
+        view: { leftPx: 0, rightPx: 1000 },
+        dragPreview: args.dragPreviewRef.current,
+        rowHeight: ROW_HEIGHT,
+        rowColorFor: () => '#000000',
+        pointedNoteId: null,
+        audibleWindow: undefined,
+    });
+    return edges;
 };
 
 describe('usePianoRollInteractions', () => {
@@ -338,6 +370,8 @@ describe('usePianoRollInteractions', () => {
                         occurrenceIndex: 0,
                         displayedStartBeat: 2,
                         displayedDuration: 2,
+                        soundingEndBeat: 16,
+                        showsNoteStart: true,
                     },
                 ],
                 [
@@ -351,6 +385,8 @@ describe('usePianoRollInteractions', () => {
                         occurrenceIndex: 1,
                         displayedStartBeat: 6,
                         displayedDuration: 2,
+                        soundingEndBeat: 16,
+                        showsNoteStart: true,
                     },
                 ],
                 [
@@ -364,10 +400,13 @@ describe('usePianoRollInteractions', () => {
                         occurrenceIndex: 1,
                         displayedStartBeat: 4,
                         displayedDuration: 1,
+                        soundingEndBeat: 16,
+                        showsNoteStart: true,
                     },
                 ],
             ]),
             coveredWindows: [{ startBeat: 0, endBeat: 8 }],
+            takeRowRoomBeats: () => Infinity,
             insertOwnerAtBeat: (beat: number) => {
                 if (beat !== 4) {
                     return null;
@@ -429,6 +468,26 @@ describe('usePianoRollInteractions', () => {
             expect(mocks.removeMidiNote).not.toHaveBeenCalled();
         });
 
+        it('edges the note painted into the selected take in ink until the release', () => {
+            const ink = '#f0ece7';
+            const { args, canvas } = renderRoll({
+                paintMode: true,
+                notes: [],
+                takeProjections: new Map([['clip-1', projection]]),
+            });
+            const painted = makeNote('view-painted', 70, 4, 1);
+            const elsewhere = makeNote('view-elsewhere', 70, 1, 1);
+
+            fireEvent.mouseDown(canvas, { clientX: 165, clientY: yForPitch(70) });
+            const held = strokedEdges(args, [painted, elsewhere]);
+            expect(held).toHaveLength(2);
+            expect(held[0]).toBe(ink);
+            expect(held[1]).not.toBe(ink);
+
+            fireEvent.mouseUp(canvas, { clientX: 165, clientY: yForPitch(70) });
+            expect(strokedEdges(args, [painted])).not.toContain(ink);
+        });
+
         it('inserts into the selected second pass through its original source beat', () => {
             const { canvas } = renderRoll({ notes: [], takeProjections: new Map([['clip-1', projection]]) });
             fireEvent.mouseDown(canvas, { clientX: 165, clientY: yForPitch(70) });
@@ -460,11 +519,30 @@ describe('usePianoRollInteractions', () => {
             baseNotes: [first, second],
             ownersByViewId: new Map(),
             baseOwnersByViewId: new Map([
-                [first.id, { row: original, displayedStartBeat: 0, displayedDuration: 2 }],
-                [second.id, { row: original, displayedStartBeat: 4, displayedDuration: 2 }],
+                [
+                    first.id,
+                    {
+                        row: original,
+                        displayedStartBeat: 0,
+                        displayedDuration: 2,
+                        soundingEndBeat: 16,
+                        showsNoteStart: true,
+                    },
+                ],
+                [
+                    second.id,
+                    {
+                        row: original,
+                        displayedStartBeat: 4,
+                        displayedDuration: 2,
+                        soundingEndBeat: 16,
+                        showsNoteStart: true,
+                    },
+                ],
             ]),
             coveredWindows: [{ startBeat: 2, endBeat: 4 }],
             insertOwnerAtBeat: () => null,
+            takeRowRoomBeats: () => Infinity,
         };
         const { canvas, unmount } = renderRoll({
             notes: [first, second],
@@ -683,6 +761,60 @@ describe('usePianoRollInteractions', () => {
             expect(setSelectedNoteIds).not.toHaveBeenCalled();
         });
 
+        it('treats the ruler as covering the rows scrolled under it', () => {
+            const viewport = document.createElement('div');
+            Object.defineProperty(viewport, 'scrollTop', { value: 640, configurable: true });
+            const { canvas } = renderRoll({
+                scrollRef: { current: viewport },
+                notes: [makeNote('hidden', 88, 0, 4)],
+            });
+
+            fireEvent.mouseDown(canvas, { clientX: 45, clientY: 640 + 10 });
+            fireEvent.mouseUp(canvas, { clientX: 45, clientY: 640 + 10 });
+            fireEvent.doubleClick(canvas, { clientX: 45, clientY: 640 + 10 });
+
+            expect(mocks.addMidiNote).not.toHaveBeenCalled();
+            expect(mocks.removeMidiNote).not.toHaveBeenCalled();
+            expect(setSelectedNoteIds).not.toHaveBeenCalled();
+        });
+
+        it('neither points at nor auditions a note hovered under the scrolled ruler', () => {
+            vi.useFakeTimers();
+            const viewport = document.createElement('div');
+            Object.defineProperty(viewport, 'scrollTop', { value: 640, configurable: true });
+            const pointed = createPianoRollPointedSignal();
+            const { canvas } = renderRoll({
+                scrollRef: { current: viewport },
+                notes: [makeNote('hidden', 88, 0, 4)],
+                notePreviewEnabled: true,
+                pointed,
+            });
+
+            fireEvent.mouseMove(canvas, { clientX: 45, clientY: 640 + 10 });
+            vi.advanceTimersByTime(1000);
+
+            expect(pointed.get()).toBeNull();
+            expect(mocks.playAuditionNote).not.toHaveBeenCalled();
+        });
+
+        it('reports the pointed row and note, and nothing over the ruler or outside the roll', () => {
+            const pointed = createPianoRollPointedSignal();
+            const { canvas } = renderRoll({ pointed });
+
+            fireEvent.mouseMove(canvas, { clientX: 100, clientY: yForPitch(60) });
+            expect(pointed.get()).toEqual({ pitch: 60, noteId: 'n1' });
+
+            fireEvent.mouseMove(canvas, { clientX: 300, clientY: yForPitch(64) });
+            expect(pointed.get()).toEqual({ pitch: 64, noteId: null });
+
+            fireEvent.mouseMove(canvas, { clientX: 100, clientY: 10 });
+            expect(pointed.get()).toBeNull();
+
+            fireEvent.mouseMove(canvas, { clientX: 100, clientY: yForPitch(60) });
+            fireEvent.mouseLeave(canvas);
+            expect(pointed.get()).toBeNull();
+        });
+
         it('selects the note under the cursor on body mouse-down and auditions it', () => {
             const { canvas } = renderRoll();
 
@@ -852,6 +984,166 @@ describe('usePianoRollInteractions', () => {
             expect(mocks.moveMidiNote).toHaveBeenCalledWith('clip-1', 'n1', 61, 2);
         });
 
+        it('stops a note dragged into the scrolled ruler at the first shown row, and points there', () => {
+            const viewport = document.createElement('div');
+            // Row 18 (pitch 109) starts 2px above the ruler's lower edge.
+            Object.defineProperty(viewport, 'scrollTop', { value: 290, configurable: true });
+            const pointed = createPianoRollPointedSignal();
+            const { args, canvas } = renderRoll({
+                scrollRef: { current: viewport },
+                notes: [makeNote('n1', 105, 2, 2)],
+                pointed,
+            });
+
+            fireEvent.mouseDown(canvas, { clientX: 100, clientY: yForPitch(105) + 4 });
+            fireEvent.mouseMove(canvas, { clientX: 100, clientY: 295 });
+
+            expect(args.dragPreviewRef.current?.pitchDelta).toBe(4);
+            expect(pointed.get()).toEqual({ pitch: 109, noteId: 'n1' });
+        });
+
+        it.each([
+            [
+                'released on the ruler',
+                (canvas: HTMLElement) => fireEvent.mouseUp(canvas, { clientX: 45, clientY: 270 }),
+            ],
+            ['left', (canvas: HTMLElement) => fireEvent.mouseLeave(canvas, { clientX: 45, clientY: 270 })],
+        ])('adds no note when a press just under the ruler is dragged up and %s', (_end, release) => {
+            const viewport = document.createElement('div');
+            Object.defineProperty(viewport, 'scrollTop', { value: 300, configurable: true });
+            const { args, canvas } = renderRoll({ scrollRef: { current: viewport } });
+
+            // 1px under the ruler, so the box stopped there stays the size of a click.
+            fireEvent.mouseDown(canvas, { clientX: 45, clientY: 319 });
+            fireEvent.mouseMove(canvas, { clientX: 45, clientY: 270 });
+            const boxHeight = args.rubberBandRef.current?.h;
+            release(canvas);
+
+            expect(boxHeight).toBe(1);
+            expect(mocks.addMidiNote).not.toHaveBeenCalled();
+            expect(mocks.pushUndoEntry).not.toHaveBeenCalled();
+        });
+
+        it('adds no note when the pointer comes back to the press after a drag under the ruler', () => {
+            const viewport = document.createElement('div');
+            Object.defineProperty(viewport, 'scrollTop', { value: 300, configurable: true });
+            const { canvas } = renderRoll({ scrollRef: { current: viewport } });
+
+            fireEvent.mouseDown(canvas, { clientX: 45, clientY: 319 });
+            fireEvent.mouseMove(canvas, { clientX: 45, clientY: 270 });
+            fireEvent.mouseUp(canvas, { clientX: 45, clientY: 319 });
+
+            expect(mocks.addMidiNote).not.toHaveBeenCalled();
+        });
+
+        it('adds no note when the release is far from the press with no move between', () => {
+            const viewport = document.createElement('div');
+            Object.defineProperty(viewport, 'scrollTop', { value: 300, configurable: true });
+            const { canvas } = renderRoll({ scrollRef: { current: viewport } });
+
+            fireEvent.mouseDown(canvas, { clientX: 45, clientY: 319 });
+            fireEvent.mouseUp(canvas, { clientX: 45, clientY: 270 });
+
+            expect(mocks.addMidiNote).not.toHaveBeenCalled();
+        });
+
+        it('still adds a note for a still click just under the ruler', () => {
+            const viewport = document.createElement('div');
+            Object.defineProperty(viewport, 'scrollTop', { value: 300, configurable: true });
+            const { canvas } = renderRoll({ scrollRef: { current: viewport } });
+
+            fireEvent.mouseDown(canvas, { clientX: 45, clientY: 319 });
+            fireEvent.mouseUp(canvas, { clientX: 45, clientY: 319 });
+
+            expect(mocks.addMidiNote).toHaveBeenCalledTimes(1);
+        });
+
+        it.each([
+            { stamps: 'a note', chordMode: false, stamp: mocks.addMidiNote },
+            { stamps: 'a chord', chordMode: true, stamp: mocks.stampChord },
+        ])('adds $stamps when the pointer goes away and comes back far from the ruler', ({ chordMode, stamp }) => {
+            mocks.stampChord.mockReturnValue([{ id: 'ch1' }]);
+            const { canvas } = renderRoll({ chordMode, notes: [] });
+
+            fireEvent.mouseDown(canvas, { clientX: 45, clientY: yForPitch(70) });
+            fireEvent.mouseMove(canvas, { clientX: 55, clientY: yForPitch(70) });
+            fireEvent.mouseMove(canvas, { clientX: 45, clientY: yForPitch(70) });
+            fireEvent.mouseUp(canvas, { clientX: 45, clientY: yForPitch(70) });
+
+            expect(stamp).toHaveBeenCalledTimes(1);
+        });
+
+        it('adds a note when the roll scrolls under a press held still', () => {
+            const viewport = document.createElement('div');
+            let scrollTop = 0;
+            Object.defineProperty(viewport, 'scrollTop', { get: () => scrollTop, configurable: true });
+            const { canvas } = renderRoll({ scrollRef: { current: viewport }, notes: [] });
+
+            fireEvent.mouseDown(canvas, { clientX: 45, clientY: yForPitch(70) });
+            // Scrolled 100px: the canvas moves up, so the resting pointer is that much further down it.
+            scrollTop = 100;
+            vi.spyOn(canvas, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, -100, 800, 4000));
+            fireEvent.mouseUp(canvas, { clientX: 45, clientY: yForPitch(70) });
+
+            expect(mocks.addMidiNote).toHaveBeenCalledWith('clip-1', 70, 1, 1, PREFERRED_DEFAULT_VELOCITY);
+        });
+
+        it('leaves out a hidden note that a lasso stopped at the ruler only touches', () => {
+            const viewport = document.createElement('div');
+            // Row 20 (pitch 107) starts exactly at the ruler's lower edge.
+            Object.defineProperty(viewport, 'scrollTop', { value: 320, configurable: true });
+            const { canvas } = renderRoll({
+                scrollRef: { current: viewport },
+                lassoMode: true,
+                notes: [makeNote('shown', 107, 1, 1), makeNote('hidden', 108, 1, 1)],
+            });
+
+            fireEvent.mouseDown(canvas, { clientX: 200, clientY: yForPitch(105) });
+            fireEvent.mouseMove(canvas, { clientX: 10, clientY: yForPitch(105) });
+            fireEvent.mouseMove(canvas, { clientX: 10, clientY: 200 });
+            fireEvent.mouseMove(canvas, { clientX: 200, clientY: 200 });
+            fireEvent.mouseUp(canvas, { clientX: 200, clientY: 200 });
+
+            expect(setSelectedNoteIds).toHaveBeenLastCalledWith(new Set(['shown']));
+        });
+
+        it('keeps the pitch of a note grabbed by its bottom edge under the ruler and moved sideways', () => {
+            const viewport = document.createElement('div');
+            // Row 18 (pitch 109) ends on the ruler's lower edge, its last pixel still in reach.
+            Object.defineProperty(viewport, 'scrollTop', { value: 304, configurable: true });
+            const { args, canvas } = renderRoll({
+                scrollRef: { current: viewport },
+                notes: [makeNote('n1', 109, 2, 2)],
+            });
+
+            fireEvent.mouseDown(canvas, { clientX: 100, clientY: 322 });
+            fireEvent.mouseMove(canvas, { clientX: 140, clientY: 322 });
+
+            expect(args.dragPreviewRef.current).toEqual({
+                noteIds: new Set(['n1']),
+                beatDelta: 1,
+                pitchDelta: 0,
+                isDuplicate: false,
+            });
+        });
+
+        it('stops a selection box dragged into the scrolled ruler at the first shown row', () => {
+            const viewport = document.createElement('div');
+            Object.defineProperty(viewport, 'scrollTop', { value: 300, configurable: true });
+            const { args, canvas } = renderRoll({
+                scrollRef: { current: viewport },
+                notes: [makeNote('shown', 109, 1, 1), makeNote('hidden', 110, 1, 1)],
+            });
+
+            fireEvent.mouseDown(canvas, { clientX: 200, clientY: yForPitch(105) });
+            fireEvent.mouseMove(canvas, { clientX: 10, clientY: 200 });
+            const boxTop = args.rubberBandRef.current?.y;
+            fireEvent.mouseUp(canvas, { clientX: 10, clientY: 200 });
+
+            expect(boxTop).toBe(300);
+            expect(setSelectedNoteIds).toHaveBeenLastCalledWith(new Set(['shown']));
+        });
+
         it('alt-drag duplicates: original stays, copy lands at the offset position', () => {
             const original = makeExpressiveNote('n1', 60, 2, 2);
             const { canvas } = renderRoll({ notes: [original] });
@@ -979,6 +1271,24 @@ describe('usePianoRollInteractions', () => {
                 expect.any(Function),
                 expect.any(Function)
             );
+        });
+
+        it('edges every note of a running paint gesture in ink, and none after the release', () => {
+            const ink = '#f0ece7';
+            const { args, canvas } = renderRoll({ paintMode: true, notes: [] });
+            const painted = (): Note[] => mocks.addMidiNote.mock.results.map((result) => result.value);
+
+            fireEvent.mouseDown(canvas, { clientX: 45, clientY: yForPitch(70) });
+            expect(strokedEdges(args, painted())).toEqual([ink]);
+
+            fireEvent.mouseMove(canvas, { clientX: 125, clientY: yForPitch(70) });
+            const running = strokedEdges(args, painted());
+            expect(running.length).toBeGreaterThan(1);
+            expect(running).toEqual(painted().map(() => ink));
+
+            fireEvent.mouseUp(canvas, { clientX: 125, clientY: yForPitch(70) });
+            expect(strokedEdges(args, painted())).toHaveLength(running.length);
+            expect(strokedEdges(args, painted())).not.toContain(ink);
         });
 
         it('paint mode starts in the cell under the pointer, not the nearer grid line', () => {
@@ -1768,8 +2078,8 @@ describe('usePianoRollInteractions', () => {
         });
     });
 
-    // Issue #2425. The toolbar's "Focused clip for note input" selector is a
-    // promise about WHERE new notes land, so every creation gesture — and the
+    // Issue #2425. The clip slot's "New notes go to" list is a promise about
+    // WHERE new notes land, so every creation gesture — and the
     // undo/redo closures that retract and replay it — must address the focused
     // clip, not the primary one. A focus whose clip is no longer open, and an
     // unset focusedClipId, both fall back to the primary clip.
@@ -2154,6 +2464,7 @@ describe('usePianoRollInteractions', () => {
                 baseOwnersByViewId: new Map(),
                 ownersByViewId: new Map(),
                 coveredWindows: [{ startBeat: 0, endBeat: 8 }],
+                takeRowRoomBeats: () => Infinity,
                 insertOwnerAtBeat: () => ({
                     laneId: 'lane',
                     takeId: 'take',
@@ -2201,6 +2512,8 @@ describe('usePianoRollInteractions', () => {
                             occurrenceIndex: 0,
                             displayedStartBeat: redisplayed,
                             displayedDuration: 1 / 3,
+                            soundingEndBeat: 16,
+                            showsNoteStart: true,
                         },
                     ],
                 ]),

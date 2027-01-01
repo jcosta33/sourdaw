@@ -7,65 +7,53 @@ type LEDVariant = 'cyan' | 'mint' | 'amber' | 'red';
 type LEDProps = {
     on: boolean;
     variant?: LEDVariant;
-    size?: 'sm' | 'md' | 'lg';
+    /** `xs` is the lamp of a list row, with no border: off it is flat, lit it keeps the socket of a lit lamp. */
+    size?: 'xs' | 'sm' | 'md' | 'lg';
     className?: string;
 };
 
-/** Tinted dark off-state colors for each LED variant */
-const offBackground: Record<LEDVariant, string> = {
-    cyan: 'var(--color-led-off-cyan)',
-    mint: 'var(--color-led-off-green)',
-    amber: 'var(--color-led-off-amber)',
-    red: 'var(--color-led-off-red)',
+/** The lamps the keys light with. Cyan has none of its own, so the theme relights the accent. */
+const ON_CLASS_NAMES: Record<LEDVariant, string> = {
+    cyan: 'daw-lamp-tone [--key-light:var(--color-accent-cyan)]',
+    mint: '[--lamp:var(--color-lamp-play)]',
+    amber: '[--lamp:var(--color-lamp)]',
+    red: '[--lamp:var(--color-lamp-record)]',
 };
 
-/** Active glow — multi-layered box-shadow for realistic LED halo */
-const activeGlow: Record<LEDVariant, { bg: string; shadow: string }> = {
-    cyan: {
-        bg: 'var(--color-accent-cyan)',
-        shadow: '0 0 4px var(--color-accent-cyan), 0 0 12px rgba(127,184,196,0.4), 0 0 24px rgba(127,184,196,0.15)',
-    },
-    mint: {
-        bg: 'var(--color-accent-mint)',
-        shadow: '0 0 4px var(--color-accent-mint), 0 0 12px rgba(125,184,160,0.4), 0 0 24px rgba(125,184,160,0.15)',
-    },
-    amber: {
-        bg: 'var(--color-state-solo)',
-        shadow: '0 0 4px var(--color-state-solo), 0 0 12px rgba(196,152,64,0.4), 0 0 24px rgba(196,152,64,0.15)',
-    },
-    red: {
-        bg: 'var(--color-state-record)',
-        shadow: '0 0 4px var(--color-state-record), 0 0 12px rgba(196,80,64,0.4), 0 0 24px rgba(196,80,64,0.15)',
-    },
+const OFF_CLASS_NAMES: Record<LEDVariant, string> = {
+    cyan: 'bg-[var(--color-led-off-cyan)]',
+    mint: 'bg-[var(--color-led-off-green)]',
+    amber: 'bg-[var(--color-led-off-amber)]',
+    red: 'bg-[var(--color-led-off-red)]',
 };
 
 const sizeStyles = {
+    xs: 'size-1',
     sm: 'size-1.5',
     md: 'size-2',
     lg: 'size-3',
 };
 
-/**
- * LED indicator primitive with multi-layered glow.
- * Off state uses tinted dark color (not flat gray) for realism.
- */
-export const LED = ({ on, variant = 'amber', size = 'md', className }: LEDProps): ReactElement => {
-    const active = activeGlow[variant];
-    return (
-        <div
-            className={cn(
-                'rounded-full transition-[background,box-shadow,filter] duration-fast',
-                sizeStyles[size],
-                className
-            )}
-            style={{
-                background: on
-                    ? `radial-gradient(circle at 40% 35%, rgba(255,255,255,0.3) 0%, transparent 50%), ${active.bg}`
-                    : `radial-gradient(circle at 40% 35%, rgba(255,255,255,0.05) 0%, transparent 60%), ${offBackground[variant]}`,
-                boxShadow: on ? active.shadow : 'inset 0 1px 2px rgba(0,0,0,0.6), 0 1px 0 rgba(255,255,255,0.03)',
-                border: on ? '1px solid rgba(0,0,0,0.3)' : '1px solid rgba(0,0,0,0.5)',
-            }}
-            aria-hidden="true"
-        />
-    );
-};
+/** Forced colours draw no background of our own, so the unlit row lamp is a hollow ring there. */
+const ROW_OFF_CLASS_NAME = 'bg-[var(--color-lamp-off)] forced-colors:border forced-colors:border-[CanvasText]';
+
+function unlitClassName(variant: LEDVariant, size: keyof typeof sizeStyles): string {
+    if (size === 'xs') {
+        return ROW_OFF_CLASS_NAME;
+    }
+    return cn('shadow-[inset_0_1px_2px_var(--color-recess-cut)]', OFF_CLASS_NAMES[variant]);
+}
+
+/** A flat lamp set into the panel: lit like a key's lamp when on, a tinted recess when off. */
+export const LED = ({ on, variant = 'amber', size = 'md', className }: LEDProps): ReactElement => (
+    <div
+        className={cn(
+            'rounded-full transition-[background-color,box-shadow] duration-fast',
+            size !== 'xs' && 'border border-shadow-edge',
+            sizeStyles[size],
+            on ? cn('daw-led', ON_CLASS_NAMES[variant]) : unlitClassName(variant, size),
+            className
+        )}
+        aria-hidden="true"
+    />
+);

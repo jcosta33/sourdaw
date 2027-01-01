@@ -167,9 +167,8 @@ function getHealth(lifecycle: EngineDiagnosticsPorts['lifecycle']): AudioEngineH
         workletReady: lifecycle.isWorkletReady(),
         lastInitError: lifecycle.lastInitError(),
         lastResumeError: lifecycle.lastResumeError(),
-        // Read straight out of the shared counters (audit RT-10) — no message
-        // round-trip, no polling of the audio thread. See dropoutCounter.ts
-        // for exactly which dropouts this does and does not capture.
+        // Read straight out of the shared counters — no message round-trip, no
+        // polling of the audio thread.
         dropouts: dropoutCounters.read(),
     };
 }
@@ -282,7 +281,7 @@ export function createEngineDiagnostics(ports: EngineDiagnosticsPorts): EngineDi
             if (lifecycle.isFallback()) {
                 return;
             }
-            getChromePlaybackStats(lifecycle.context()).resetLatency();
+            getChromePlaybackStats(lifecycle.context())?.resetLatency();
         },
     };
 }

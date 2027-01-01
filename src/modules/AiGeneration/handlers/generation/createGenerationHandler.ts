@@ -1,4 +1,3 @@
-import { type GeneratedMidiStateGuard } from '#/modules/Arrangement/events';
 import { addTrack, getTrackStoreState, selectClipWithFocus } from '#/modules/Arrangement/useCases';
 import { createHandler } from '#/utils/createHandler';
 import { type AppAction, type HandlerDescribeResult } from '#/utils/handlerContract';
@@ -8,6 +7,11 @@ import { generateSeed } from '#/utils/SeededRandom/SeededRandom';
 import { populateGeneratedMidiStateGuard } from '../aiMidi/populateGeneratedMidiStateGuard';
 
 import { getPlayheadBeat, resolveGenerationTrackPlan, resolveOrCreateMidiTrack } from './generationHandlerHelpers';
+import {
+    captureGenerationReplaySnapshot,
+    ensureGenerationUndoState,
+    replayMaterializedGeneration,
+} from './generationReplay';
 
 type GenerationActionType = 'generateMelody' | 'generateChordProgression' | 'generateDrumPattern';
 
@@ -16,35 +20,6 @@ type CommonGenerationPayload = { style: string; trackId?: string; startBeat?: nu
 
 /** What the apply function reports back so the handler can surface feedback. */
 type ApplyResult = { clipId: string; noteCount: number } | null | void;
-
-/**
- * #4615 — `executeAppAction` calls `describe()` BEFORE `execute()` to capture
- * the undo entry, so the inverse payloads are minted up front in a per-action
- * WeakMap and filled in place by the write — the same pattern `fillPlacement`
- * and `handleGenerateBassline` use. The recorded entry holds the payload by
- * reference, which is what makes its `discardCreatedTrack` /
- * `discardDuplicatedClip` inverse carry the real ids and the generated-MIDI
- * state guard once the write lands.
- */
-type GenerationUndoState = {
-    trackInverse: { trackId: string; generatedMidiStateGuard: GeneratedMidiStateGuard };
-    clipInverse: { clipId: string; generatedMidiStateGuard: GeneratedMidiStateGuard };
-};
-
-const generationUndoStates = new WeakMap<object, GenerationUndoState>();
-
-function ensureGenerationUndoState(action: object): GenerationUndoState {
-    const existing = generationUndoStates.get(action);
-    if (existing) {
-        return existing;
-    }
-    const state: GenerationUndoState = {
-        trackInverse: { trackId: '', generatedMidiStateGuard: { entityJson: '', midiByClipIdJson: '' } },
-        clipInverse: { clipId: '', generatedMidiStateGuard: { entityJson: '', midiByClipIdJson: '' } },
-    };
-    generationUndoStates.set(action, state);
-    return state;
-}
 
 type GenerationHandlerConfig<ActionType extends GenerationActionType> = {
     /** The set of valid style values for this generation type. */
@@ -69,11 +44,60 @@ type GenerationHandlerConfig<ActionType extends GenerationActionType> = {
     ) => ApplyResult;
 };
 
+function recordGenerationWriteState(input: {
+    action: object;
+    planKind: 'existing' | 'create';
+    trackId: string;
+    clipId: string;
+}): void {
+    const state = ensureGenerationUndoState(input.action);
+    const tracks = getTrackStoreState()?.tracks ?? [];
+    const createdTrackIndex = tracks.findIndex((track) => track.id === input.trackId);
+    const guardedTrack = createdTrackIndex >= 0 ? tracks[createdTrackIndex] : undefined;
+    const guardedClip = tracks.flatMap((track) => track.clips).find((clip) => clip.id === input.clipId);
+
+    if (input.planKind === 'create') {
+        state.trackInverse.trackId = input.trackId;
+        if (guardedTrack) {
+            populateGeneratedMidiStateGuard({
+                guard: state.trackInverse.generatedMidiStateGuard,
+                entity: guardedTrack,
+                clipIds: [input.clipId],
+            });
+        }
+    } else {
+        state.clipInverse.clipId = input.clipId;
+        if (guardedClip) {
+            populateGeneratedMidiStateGuard({
+                guard: state.clipInverse.generatedMidiStateGuard,
+                entity: guardedClip,
+                clipIds: [input.clipId],
+            });
+        }
+    }
+
+    if (guardedClip) {
+        captureGenerationReplaySnapshot({
+            state,
+            planKind: input.planKind,
+            trackId: input.trackId,
+            clip: guardedClip,
+            guardedTrack,
+            createdTrackIndex,
+        });
+    }
+}
+
 export function createGenerationHandler<ActionType extends GenerationActionType>(
     config: GenerationHandlerConfig<ActionType>
 ) {
     return createHandler<ActionType>({
         execute: (alpha) => {
+            const existingState = ensureGenerationUndoState(alpha);
+            if (existingState.materialized) {
+                return replayMaterializedGeneration(existingState);
+            }
+
             // alpha is the specific action union member; cast to shared payload shape for uniform handling
             const payload = (alpha as { payload: CommonGenerationPayload }).payload;
             const style = config.validStyles.has(payload.style) ? payload.style : config.defaultStyle;
@@ -110,30 +134,12 @@ export function createGenerationHandler<ActionType extends GenerationActionType>
 
             // Fill the inverse describe returned: the guards must capture the
             // written state, never the state before it.
-            const state = ensureGenerationUndoState(alpha);
-            if (plan.kind === 'create') {
-                state.trackInverse.trackId = trackId;
-                const guardedTrack = getTrackStoreState()?.tracks.find((track) => track.id === trackId);
-                if (guardedTrack) {
-                    populateGeneratedMidiStateGuard({
-                        guard: state.trackInverse.generatedMidiStateGuard,
-                        entity: guardedTrack,
-                        clipIds: [result.clipId],
-                    });
-                }
-            } else {
-                state.clipInverse.clipId = result.clipId;
-                const guardedClip = getTrackStoreState()
-                    ?.tracks.flatMap((track) => track.clips)
-                    .find((clip) => clip.id === result.clipId);
-                if (guardedClip) {
-                    populateGeneratedMidiStateGuard({
-                        guard: state.clipInverse.generatedMidiStateGuard,
-                        entity: guardedClip,
-                        clipIds: [result.clipId],
-                    });
-                }
-            }
+            recordGenerationWriteState({
+                action: alpha,
+                planKind: plan.kind,
+                trackId,
+                clipId: result.clipId,
+            });
 
             // §14.3 / G3 — after a successful generation, focus the new clip
             // (so the inspector/piano-roll surfaces see it) and surface a
@@ -172,6 +178,7 @@ export function createGenerationHandler<ActionType extends GenerationActionType>
             }
             return { label, inverseAction };
         },
+        canReportConflict: true,
         undoable: true,
     });
 }

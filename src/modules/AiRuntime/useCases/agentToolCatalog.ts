@@ -39,6 +39,7 @@ import {
     ANALYSIS_MEASURE_MAX_PREVIEW_RECIPES,
     ANALYSIS_MEASURE_MAX_TARGETS,
 } from '../models/AnalysisMeasureLimits';
+import { createAnswerRespondParameters } from '../models/AnswerRespond';
 import {
     COMMAND_BATCH_DECLINE_KINDS,
     COMMAND_BATCH_DECLINE_MAX_QUESTION_LENGTH,
@@ -47,6 +48,7 @@ import {
 } from '../models/CommandBatchDecline';
 import { DEVICE_MANIFEST_PARAMETER_PAGE_LIMIT } from '../models/DeviceManifestPageLimits';
 import { MAX_LLM_ACTIONS_PER_BATCH } from '../models/LlmActionLimits';
+import { PERCEPTUAL_CONSTRAINT_READING_JSON_SCHEMA } from '../models/PerceptualConstraint';
 import {
     RECIPE_EXPANSION_MAX_IDENTIFIER_LENGTH,
     RECIPE_EXPANSION_MAX_STEP_INDEX,
@@ -54,10 +56,10 @@ import {
     RECIPE_EXPANSION_MAX_VALUES,
 } from '../models/RecipeExpansionLimits';
 import { SEMANTIC_COMMAND_LIST_V1_JSON_SCHEMA } from '../models/SemanticCommandList';
-import { PROPOSAL_REFINES_MAX_LENGTH } from '../models/ThreadContext';
+import { PENDING_CREATION_COMMAND_ID_MAX_LENGTH, PROPOSAL_REFINES_MAX_LENGTH } from '../models/ThreadContext';
 import { type ToolSchema } from '../models/ToolDefinitions';
 
-import { createCanonicalAnswerRespondParameters } from './createCanonicalAnswerRespondParameters';
+import { AGENT_PLAN_PROPOSAL_JSON_SCHEMA } from './agentPlanProposalSchema';
 import { getBriefMixIntentSchema } from './getBriefMixIntentSchema';
 
 export {
@@ -113,7 +115,7 @@ function getProjectQuerySchema(): ToolSchema {
     const queryTypes = getProjectProtocolContracts().query.operations.map((operation) => operation.name);
     return tool(
         PROJECT_QUERY_TOOL_NAME,
-        'Read bounded, revision-bearing project facts. For musical-content, filters must name one MIDI clip by stableId and a nonempty timeline range by startBeat and endBeat. Follow nextCursor with the same filters until null. Notes are stored-score evidence with separate projected timing and expression rows, not rendered audio. Query calls must be returned alone; use their receipts in a later planning turn.',
+        'Read bounded, revision-bearing project facts. For Yeast MIDI effects, query type object with filters kind yeast-processor and parentId set to the exact Yeast device ID; follow all pages to inspect the whole rack. Each row has its own query id: use processorId for processor commands and the parent device as deviceId, never the row id. Select exactly one device per command item and ask for clarification when the rack or processor is ambiguous. For musical-content, filters must name one MIDI clip by stableId and a nonempty timeline range by startBeat and endBeat. Follow nextCursor with the same filters until null. Notes are stored-score evidence with separate projected timing and expression rows, not rendered audio. Query calls must be returned alone; use their receipts in a later planning turn.',
         {
             type: { type: 'string', enum: queryTypes },
             filters: getSemanticProjectQueryFiltersSchema(),
@@ -402,7 +404,7 @@ export function getAgentToolCatalogSchemas(): readonly ToolSchema[] {
         ),
         tool(
             COMMAND_BATCH_PROPOSAL_TOOL_NAME,
-            `Propose one ordered command batch. The application validates and grounds each discovered command before preview or approval; this tool cannot commit. A discovered MIDI transform is a list item like any other: it names a clip and a seed, and the application expands it into the addNotes commands that carry its notes, up to ${String(MIDI_TRANSFORM_MAX_NOTES)} notes in total.`,
+            `Propose one ordered command batch. The application validates and grounds each catalog command before preview or approval; this tool cannot commit. A discovered MIDI transform is a list item like any other: it names a clip and a seed, and the application expands it into the addNotes commands that carry its notes, up to ${String(MIDI_TRANSFORM_MAX_NOTES)} notes in total.`,
             {
                 commands: {
                     type: 'array',
@@ -432,60 +434,28 @@ export function getAgentToolCatalogSchemas(): readonly ToolSchema[] {
                     description:
                         'Only when this request refines the pending proposal in thread_context: the confirmation id that pending proposal carries. This batch then replaces it whole, so it holds every pending command with only the requested change. Omit for any other request.',
                 },
-                plan: {
-                    type: 'object',
-                    properties: {
-                        semantic: {
-                            type: 'object',
-                            properties: {
-                                classification: { type: 'string', enum: ['simple', 'complex'] },
-                                uncertainty: { type: 'array', maxItems: 32, items: { type: 'string' } },
-                            },
-                            required: ['classification', 'uncertainty'],
-                            additionalProperties: false,
-                        },
-                        objective: { type: 'string', minLength: 1, maxLength: 512 },
-                        constraints: { type: 'array', maxItems: 32, items: { type: 'string', maxLength: 512 } },
-                        scope: {
-                            type: 'object',
-                            properties: {
-                                targetIds: { type: 'array', maxItems: 128, items: { type: 'string', maxLength: 512 } },
-                                targetRanges: { type: 'array', maxItems: 128, items: { type: 'object' } },
-                                protectedTargetIds: {
-                                    type: 'array',
-                                    maxItems: 128,
-                                    items: { type: 'string', maxLength: 512 },
-                                },
-                                protectedRanges: { type: 'array', maxItems: 128, items: { type: 'object' } },
-                            },
-                            required: ['targetIds', 'targetRanges', 'protectedTargetIds', 'protectedRanges'],
-                            additionalProperties: false,
-                        },
-                        capabilityIds: { type: 'array', maxItems: 32, items: { type: 'string', maxLength: 512 } },
-                        assetIds: { type: 'array', maxItems: 32, items: { type: 'string', maxLength: 512 } },
-                        alternatives: { type: 'array', maxItems: 32, items: { type: 'object' } },
-                        validationStrategy: { type: 'array', maxItems: 32, items: { type: 'string', maxLength: 512 } },
-                        stoppingConditions: { type: 'array', maxItems: 32, items: { type: 'string', maxLength: 512 } },
-                    },
-                    required: [
-                        'semantic',
-                        'objective',
-                        'constraints',
-                        'scope',
-                        'capabilityIds',
-                        'assetIds',
-                        'alternatives',
-                        'validationStrategy',
-                        'stoppingConditions',
-                    ],
-                    additionalProperties: false,
+                removePendingCreations: {
+                    type: 'array',
+                    minItems: 1,
+                    maxItems: MAX_LLM_ACTIONS_PER_BATCH,
+                    uniqueItems: true,
+                    items: { type: 'string', minLength: 1, maxLength: PENDING_CREATION_COMMAND_ID_MAX_LENGTH },
+                    description:
+                        'With refines only, list pending commandId values the musician explicitly asks to remove. Keep every other pending creation in the replacement.',
                 },
+                requiresConfirmation: {
+                    enum: [true],
+                    description:
+                        'For a single addMarker or addSection only, set true when the musician explicitly asks to review it before applying.',
+                },
+                constraints: PERCEPTUAL_CONSTRAINT_READING_JSON_SCHEMA,
+                plan: AGENT_PLAN_PROPOSAL_JSON_SCHEMA,
             },
             []
         ),
         tool(
             COMMAND_BATCH_DECLINE_TOOL_NAME,
-            `Decline to propose a batch, and say why. Use kind "clarify" only when the request is ambiguous about authority, target, or scope and that ambiguity cannot be resolved from project evidence; supply the concrete questions that would resolve it. Use kind "unsupported" only after ${AGENT_COMMAND_INDEX_SEARCH_TOOL_NAME} found no command for the required capability. Return this call alone in its turn.`,
+            'Decline to propose a batch, and say why. Use kind "clarify" only when the request is ambiguous about authority, target, or scope and that ambiguity cannot be resolved from project evidence; supply the concrete questions that would resolve it. Use kind "unsupported" when no command covers the required capability, with a non-empty reason. Return this call alone in its turn.',
             {
                 kind: { type: 'string', enum: [...COMMAND_BATCH_DECLINE_KINDS] },
                 reason: { type: 'string', minLength: 1, maxLength: COMMAND_BATCH_DECLINE_MAX_REASON_LENGTH },
@@ -502,8 +472,8 @@ export function getAgentToolCatalogSchemas(): readonly ToolSchema[] {
             function: {
                 name: ANSWER_RESPOND_TOOL_NAME,
                 description:
-                    'Alone, {} enters read-only answering without output or bonus; after frozen intake, {intakeCallId,statements} completes from successful reads. Select closed statements referencing receipt callId; the application owns prose, figures, comparisons and ties. Measured audio requires analysis.measure after intake, matching subject, scope, range and metrics. Recipes are attributed knowledge, not project measurements.',
-                parameters: createCanonicalAnswerRespondParameters(),
+                    'Answer an information question directly in plain language without mutating the project. Call alone in its turn. Optionally cite successful tool receipt callId values from this run in receiptIds, and optionally include one recipe suggestion referencing a successful recipe.discover receipt and its target track.',
+                parameters: createAnswerRespondParameters(),
             },
         },
         tool(COMMAND_HISTORY_TOOL_NAME, 'Read bounded, revision-bearing command history.', {
@@ -556,9 +526,10 @@ function getBriefCompileSchema(): ToolSchema {
     });
     return tool(
         BRIEF_COMPILE_TOOL_NAME,
-        "Compose the next revision of the project's production brief from a whole-project request: its vision, named references, preferences, section goals and roles for tracks that have none. Call it only after the creative interpretation admitted mode brief. The application records the request's protective clauses as hard constraints itself, keeps every lock and decision unchanged, never replaces a role already set, and refuses ids the project does not hold. This is a preview: nothing is written until the user confirms. Propose its callId alone in command.batch.propose compiledCallIds, with an empty commands list.",
+        "Compose the next revision of the project's production brief from a whole-project request: its vision, named references, preferences, section goals, structured perceptual constraints and roles for tracks that have none. Pass any protective clauses from the request in constraints so the application records them as hard constraints, keeps every lock and decision unchanged, never replaces a role already set, and refuses ids the project does not hold. This is a preview: nothing is written until the user confirms. Propose its callId alone in command.batch.propose compiledCallIds, with an empty commands list.",
         {
             mixIntent: getBriefMixIntentSchema(),
+            constraints: PERCEPTUAL_CONSTRAINT_READING_JSON_SCHEMA,
             vision: { type: 'string', minLength: 1, maxLength: limits.visionMaxLength },
             references: entries(
                 {

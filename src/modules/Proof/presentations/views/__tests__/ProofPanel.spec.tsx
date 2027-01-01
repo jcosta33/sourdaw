@@ -42,8 +42,13 @@ const { persistDevicePatchMock, persistedProjectPatches } = vi.hoisted(() => {
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
     return {
+        readSoloWithheldPadIndexes: actual.readSoloWithheldPadIndexes,
+        initializeRetiredCrumbsFromSnapshot: vi.fn(),
+        engineParameterAdmissionRegistry: actual.engineParameterAdmissionRegistry,
+        setTrackVcaMultiplier: vi.fn(),
         isNativeProgrammeOutputOwned: () => false,
         requestNativeLiveClipMove: vi.fn(),
+        captureLiveClapAuxReturnRemoval: vi.fn(() => null),
         clearParkedNativeClapAuxReturn: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
         resolveStoredControllerHosting: actual.resolveStoredControllerHosting,
         engineSampleRateOf: vi.fn((): number | null => null),
@@ -115,6 +120,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         getCompensationDelay: vi.fn(),
         getDefaultBendRangeSemitones: vi.fn(),
         getDeviceChainTailSeconds: vi.fn(),
+        getFrozenTrackPrintedLatency: vi.fn(() => 0),
         getEngineState: vi.fn(),
         getFactoryDrumKitByIndex: vi.fn(),
         getRuntimeGraphRevision: vi.fn(),
@@ -156,6 +162,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         isDrumDevice: actual.isDrumDevice,
         resolveDrumKitBy: actual.resolveDrumKitBy,
         resolveDrumKitOutputGain: actual.resolveDrumKitOutputGain,
+        resolveDrumKitVoice: actual.resolveDrumKitVoice,
         resolveLiveNoteControls: actual.resolveLiveNoteControls,
         resolveNoteReceivingInstrument: actual.resolveNoteReceivingInstrument,
     };
@@ -196,18 +203,6 @@ vi.mock('#/modules/Arrangement/stores', async (importOriginal) => ({
         deviceId,
     })),
 }));
-
-// This audio/gesture suite uses synthetic devices without project owners. Its
-// depth request stays synchronous; real project admission and persistence are
-// tested without this fixture in ProofDisclosure.integration.spec.tsx.
-vi.mock('../../../useCases/setProofPanelUiLevel', async () => {
-    const { setProofUiLevel } = await import('../../../stores/proofStore');
-    return {
-        setProofPanelUiLevel: vi.fn(async (deviceId: string, level: ProofState['uiLevel']) => {
-            setProofUiLevel({ deviceId, level });
-        }),
-    };
-});
 
 const DEVICE_ID = 'proof-test-device';
 const OTHER_DEVICE_ID = 'proof-test-device-b';
@@ -427,6 +422,36 @@ describe('ProofPanel', () => {
             'aria-labelledby',
             'a-chain-order-label'
         );
+    });
+
+    it('keeps stage navigation in signal order independently of bypass and ceiling', async () => {
+        const patch = getProofState(DEVICE_ID).patch;
+        seedState({ patch: { ...patch, chainOrder: [0, 2, 1, 3, 4], limCeiling: -3 } });
+        const { unmount } = renderProofPanel();
+
+        const stages = screen.getByRole('group', { name: 'Processing stages in signal order' });
+        expect(
+            within(stages)
+                .getAllByRole('button')
+                .map((button) => button.textContent)
+        ).toEqual(['EQ', 'Imager', 'Dynamics', 'Exciter', 'Limiter']);
+        expect(screen.getByRole('slider', { name: /^Master limiter ceiling$/ })).toHaveAttribute('aria-valuenow', '-3');
+        const bypass = screen.getByRole('button', { name: 'Dynamics module' });
+        await act(async () => {
+            fireEvent.click(bypass);
+        });
+        expect(bypass).toHaveAttribute('aria-pressed', 'false');
+        await act(async () => {
+            fireEvent.click(within(stages).getByRole('button', { name: 'Dynamics' }));
+        });
+        expect(screen.getByRole('region', { name: 'Dynamics controls' })).toBeInTheDocument();
+        expect(getProofState(DEVICE_ID).patch.dynBypassed).toBe(true);
+        expect(within(stages).getByRole('button', { name: 'Dynamics' })).toHaveAttribute('aria-pressed', 'true');
+        expect(within(stages).getAllByRole('button', { pressed: true })).toHaveLength(1);
+        const ceiling = screen.getByRole('slider', { name: /^Master limiter ceiling$/ });
+        expect(ceiling).toBeInTheDocument();
+        expect(ceiling).toHaveAttribute('aria-valuenow', '-3');
+        unmount();
     });
 
     it('renders the panel for the given device without crashing', () => {
@@ -1426,7 +1451,7 @@ describe('ProofPanel', () => {
 
         renderProofPanel();
 
-        const inputMeter = screen.getByLabelText('IN peak left');
+        const inputMeter = screen.getByLabelText('In peak left');
         expect(inputMeter).toHaveAttribute('role', 'meter');
         expect(inputMeter).toHaveAttribute('aria-valuenow', '-12');
         expect(inputMeter).toHaveAttribute('aria-valuemin', '-60');

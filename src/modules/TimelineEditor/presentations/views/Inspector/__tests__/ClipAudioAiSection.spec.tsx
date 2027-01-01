@@ -3,8 +3,14 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { handleAiDenoiseClip } from '#/modules/AiGeneration/useCases';
 import { notifyAiChange } from '#/modules/AiRuntime/useCases';
-import { audioToMidi, insertPolyphonicMidiNotes, polyphonicAudioToMidi } from '#/modules/AudioAnalysis/useCases';
-import { getCachedAudioBuffer } from '#/modules/AudioEngine/useCases';
+import {
+    audioToMidi,
+    detectDominantPitch,
+    insertPolyphonicMidiNotes,
+    polyphonicAudioToMidi,
+    summarizeFeatures,
+} from '#/modules/AudioAnalysis/useCases';
+import { executeUserAppAction } from '#/modules/Command/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { ClipAudioAiSection } from '../ClipAudioAiSection';
@@ -37,6 +43,7 @@ vi.mock('#/components/ui/button', () => ({
         size,
         className,
         'aria-label': ariaLabel,
+        'aria-pressed': ariaPressed,
     }: {
         children: React.ReactNode;
         onClick?: () => void;
@@ -45,6 +52,7 @@ vi.mock('#/components/ui/button', () => ({
         size?: string;
         className?: string;
         'aria-label'?: string;
+        'aria-pressed'?: boolean;
     }) => (
         <button
             type="button"
@@ -54,6 +62,7 @@ vi.mock('#/components/ui/button', () => ({
             data-size={size}
             className={className}
             aria-label={ariaLabel}
+            aria-pressed={ariaPressed}
         >
             {children}
         </button>
@@ -126,8 +135,8 @@ vi.mock('#/modules/AiGeneration/useCases', () => ({
 // Non-spread listing of notifyAiChange — ClipAudioAiSection imports it for denoise, MIDI (Basic), and polyphonic success toasts.
 vi.mock('#/modules/AiRuntime/useCases', () => ({ notifyAiChange: vi.fn() }));
 
-// Non-spread listing of getCachedAudioBuffer — ClipAudioAiSection imports it for the denoised-buffer A/B controls.
-vi.mock('#/modules/AudioEngine/useCases', () => ({ getCachedAudioBuffer: vi.fn(() => null) }));
+// Non-spread listing of executeUserAppAction — ClipAudioAiSection imports it for A/B denoise switching.
+vi.mock('#/modules/Command/useCases', () => ({ executeUserAppAction: vi.fn(() => Promise.resolve()) }));
 
 // Non-spread listing of audioToMidi, detectDominantPitch, insertPolyphonicMidiNotes, polyphonicAudioToMidi, and summarizeFeatures — ClipAudioAiSection imports each for MIDI (Basic), Analyze Clip, and Audio → MIDI (Poly).
 vi.mock('#/modules/AudioAnalysis/useCases', () => ({
@@ -164,7 +173,6 @@ describe('ClipAudioAiSection', () => {
 
     beforeEach(() => {
         vi.clearAllMocks();
-        vi.mocked(getCachedAudioBuffer).mockReturnValue(null);
     });
 
     it('should render without crashing', () => {
@@ -187,42 +195,120 @@ describe('ClipAudioAiSection', () => {
         expect(screen.getByRole('button', { name: /Apply Denoise/ })).toBeInTheDocument();
     });
 
-    it('should render original and denoised controls when the denoised buffer is cached', () => {
-        const denoised_audio_buffer = {
-            duration: 1,
-            length: 1,
-            numberOfChannels: 1,
-            sampleRate: 48_000,
-            copyFromChannel: vi.fn(),
-            copyToChannel: vi.fn(),
-            getChannelData: vi.fn(() => new Float32Array(1)),
-        } satisfies AudioBuffer;
-        vi.mocked(getCachedAudioBuffer).mockReturnValue(denoised_audio_buffer);
+    it('should render original and denoised controls when the clip carries a valid denoise A/B pair', () => {
+        const denoisedClip = {
+            ...defaultProps.clip,
+            audioBufferId: 'buffer-1-denoised-abc',
+            originalAudioBufferId: 'buffer-1',
+            denoisedAudioBufferId: 'buffer-1-denoised-abc',
+        };
 
-        render(<ClipAudioAiSection {...defaultProps} />);
+        render(<ClipAudioAiSection clip={denoisedClip} trackId="track-1" />);
 
-        expect(getCachedAudioBuffer).toHaveBeenCalledWith({ bufferId: 'buffer-1-denoised' });
         expect(screen.getByRole('button', { name: 'Listen to original audio' })).toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'Listen to denoised audio' })).toBeInTheDocument();
     });
 
-    it('should not render original and denoised controls when the denoised buffer is missing', () => {
+    it('derives A/B aria-pressed state from clip.audioBufferId and dispatches setClipDenoiseAudio on toggle', () => {
+        const denoisedClip = {
+            ...defaultProps.clip,
+            audioBufferId: 'buffer-1-denoised-abc',
+            originalAudioBufferId: 'buffer-1',
+            denoisedAudioBufferId: 'buffer-1-denoised-abc',
+        };
+        const { rerender } = render(<ClipAudioAiSection clip={denoisedClip} trackId="track-1" />);
+        const original = screen.getByRole('button', { name: 'Listen to original audio' });
+        const denoised = screen.getByRole('button', { name: 'Listen to denoised audio' });
+        expect(original).toHaveAttribute('aria-pressed', 'false');
+        expect(denoised).toHaveAttribute('aria-pressed', 'true');
+
+        fireEvent.click(original);
+        expect(executeUserAppAction).toHaveBeenCalledWith({
+            type: 'setClipDenoiseAudio',
+            payload: {
+                clipId: 'clip-1',
+                audioBufferId: 'buffer-1',
+                originalAudioBufferId: 'buffer-1',
+                denoisedAudioBufferId: 'buffer-1-denoised-abc',
+                expectedAudioBufferId: 'buffer-1-denoised-abc',
+                expectedOriginalAudioBufferId: 'buffer-1',
+                expectedDenoisedAudioBufferId: 'buffer-1-denoised-abc',
+            },
+        });
+
+        rerender(<ClipAudioAiSection clip={{ ...denoisedClip, audioBufferId: 'buffer-1' }} trackId="track-1" />);
+        expect(screen.getByRole('button', { name: 'Listen to original audio' })).toHaveAttribute(
+            'aria-pressed',
+            'true'
+        );
+        expect(screen.getByRole('button', { name: 'Listen to denoised audio' })).toHaveAttribute(
+            'aria-pressed',
+            'false'
+        );
+
+        fireEvent.click(screen.getByRole('button', { name: 'Listen to denoised audio' }));
+        expect(executeUserAppAction).toHaveBeenLastCalledWith({
+            type: 'setClipDenoiseAudio',
+            payload: {
+                clipId: 'clip-1',
+                audioBufferId: 'buffer-1-denoised-abc',
+                originalAudioBufferId: 'buffer-1',
+                denoisedAudioBufferId: 'buffer-1-denoised-abc',
+                expectedAudioBufferId: 'buffer-1',
+                expectedOriginalAudioBufferId: 'buffer-1',
+                expectedDenoisedAudioBufferId: 'buffer-1-denoised-abc',
+            },
+        });
+    });
+
+    it('notifies the user if switching A/B audio rejects unexpectedly', async () => {
+        vi.mocked(executeUserAppAction).mockRejectedValueOnce(new Error('unexpected failure'));
+        const denoisedClip = {
+            ...defaultProps.clip,
+            audioBufferId: 'buffer-1-denoised-abc',
+            originalAudioBufferId: 'buffer-1',
+            denoisedAudioBufferId: 'buffer-1-denoised-abc',
+        };
+        render(<ClipAudioAiSection clip={denoisedClip} trackId="track-1" />);
+        fireEvent.click(screen.getByRole('button', { name: 'Listen to original audio' }));
+        await waitFor(() => {
+            expect(notifyUser).toHaveBeenCalledWith('Failed to switch clip audio', 'error');
+        });
+    });
+
+    it('should not render original and denoised controls when the clip has no denoise A/B pair', () => {
         render(<ClipAudioAiSection {...defaultProps} />);
 
-        expect(getCachedAudioBuffer).toHaveBeenCalledWith({ bufferId: 'buffer-1-denoised' });
         expect(screen.queryByRole('button', { name: 'Listen to original audio' })).not.toBeInTheDocument();
         expect(screen.queryByRole('button', { name: 'Listen to denoised audio' })).not.toBeInTheDocument();
     });
 
-    it('denoises the buffer the A/B controls read back: key round-trip on audioBufferId', () => {
-        // The A/B `hasDenoised` check reads `${clip.audioBufferId}-denoised`
-        // (asserted above), so Apply Denoise must key the write on the same
-        // audioBufferId — not clip.id — or the result is orphaned in the cache.
+    it('dispatches handleAiDenoiseClip with clip.id and normalized strength', () => {
         render(<ClipAudioAiSection {...defaultProps} />);
 
         fireEvent.click(screen.getByRole('button', { name: /Apply Denoise/ }));
 
-        expect(handleAiDenoiseClip).toHaveBeenCalledWith('buffer-1', 0.7);
+        expect(handleAiDenoiseClip).toHaveBeenCalledWith('clip-1', 0.7);
+    });
+
+    it('keeps the progress of a running denoise readable on its disabled key', () => {
+        vi.mocked(handleAiDenoiseClip).mockReturnValueOnce(new Promise(() => {}));
+        render(<ClipAudioAiSection {...defaultProps} />);
+
+        fireEvent.click(screen.getByRole('button', { name: /Apply Denoise/ }));
+
+        expect(screen.getByRole('button', { name: /Denoising…/ })).toBeDisabled();
+        expect(screen.getByText('Denoising…')).toHaveClass('text-text-secondary!');
+    });
+
+    it('keeps the progress of a running conversion readable on its disabled key', () => {
+        vi.mocked(polyphonicAudioToMidi).mockReturnValueOnce(new Promise(() => {}));
+        render(<ClipAudioAiSection {...defaultProps} />);
+
+        fireEvent.click(screen.getByRole('button', { name: /Audio → MIDI \(Poly\)/ }));
+
+        expect(screen.getByRole('button', { name: /Converting…/ })).toBeDisabled();
+        expect(screen.getByText('Converting…')).toHaveClass('text-text-secondary!');
     });
 
     it('does not advertise unavailable stem separation', () => {
@@ -308,5 +394,194 @@ describe('ClipAudioAiSection', () => {
     it('should render analyze clip button', () => {
         render(<ClipAudioAiSection {...defaultProps} />);
         expect(screen.getByRole('button', { name: /Analyze Clip/ })).toBeInTheDocument();
+    });
+
+    it('renders unavailable spectral readouts without NaN for silent audio across repeated analyses', () => {
+        vi.mocked(summarizeFeatures).mockReturnValue({
+            avgRms: 0,
+            peakRms: 0,
+            avgSpectralCentroid: Number.NaN,
+            avgSpectralFlatness: Number.NaN,
+            avgZcr: 0,
+            chromaProfile: Array.from({ length: 12 }, () => 0),
+            frameCount: 86,
+        });
+        vi.mocked(detectDominantPitch).mockReturnValue(null);
+
+        render(<ClipAudioAiSection {...defaultProps} />);
+        const analyzeButton = screen.getByRole('button', { name: /Analyze Clip/ });
+
+        fireEvent.click(analyzeButton);
+        expect(screen.getByText('RMS: 0.000 | Brightness: unavailable | Tonality: unavailable')).toBeInTheDocument();
+        expect(screen.queryByText(/NaN/)).not.toBeInTheDocument();
+
+        fireEvent.click(analyzeButton);
+        expect(screen.getByText('RMS: 0.000 | Brightness: unavailable | Tonality: unavailable')).toBeInTheDocument();
+        expect(screen.queryByText(/NaN/)).not.toBeInTheDocument();
+    });
+
+    it('renders formatted measurements and dominant pitch for an ordinary clip', () => {
+        vi.mocked(summarizeFeatures).mockReturnValue({
+            avgRms: 0.25,
+            peakRms: 0.61,
+            avgSpectralCentroid: 1800,
+            avgSpectralFlatness: 0.4,
+            avgZcr: 0.11,
+            chromaProfile: Array.from({ length: 12 }, () => 0.5),
+            frameCount: 930,
+        });
+        vi.mocked(detectDominantPitch).mockReturnValue({
+            noteName: 'C4',
+            frequency: 261.6,
+            clarity: 0.93,
+            midiPitch: 60,
+            timeSec: 0,
+        });
+
+        render(<ClipAudioAiSection {...defaultProps} />);
+        fireEvent.click(screen.getByRole('button', { name: /Analyze Clip/ }));
+
+        expect(screen.getByText('RMS: 0.250 | Brightness: 1800 Hz | Tonality: 0.60')).toBeInTheDocument();
+        expect(screen.getByText('Dominant: C4 (261.6 Hz, 93% clarity)')).toBeInTheDocument();
+    });
+
+    it('replaces analysis and clears stale pitch when re-analyzing a silent clip', () => {
+        vi.mocked(summarizeFeatures)
+            .mockReturnValueOnce({
+                avgRms: 0.25,
+                peakRms: 0.61,
+                avgSpectralCentroid: 1800,
+                avgSpectralFlatness: 0.4,
+                avgZcr: 0.11,
+                chromaProfile: Array.from({ length: 12 }, () => 0.5),
+                frameCount: 930,
+            })
+            .mockReturnValueOnce({
+                avgRms: 0,
+                peakRms: 0,
+                avgSpectralCentroid: Number.NaN,
+                avgSpectralFlatness: Number.NaN,
+                avgZcr: 0,
+                chromaProfile: Array.from({ length: 12 }, () => 0),
+                frameCount: 86,
+            });
+        vi.mocked(detectDominantPitch)
+            .mockReturnValueOnce({
+                noteName: 'C4',
+                frequency: 261.6,
+                clarity: 0.93,
+                midiPitch: 60,
+                timeSec: 0,
+            })
+            .mockReturnValueOnce(null);
+
+        render(<ClipAudioAiSection {...defaultProps} />);
+        const analyzeButton = screen.getByRole('button', { name: /Analyze Clip/ });
+
+        fireEvent.click(analyzeButton);
+        expect(screen.getByText('RMS: 0.250 | Brightness: 1800 Hz | Tonality: 0.60')).toBeInTheDocument();
+        expect(screen.getByText('Dominant: C4 (261.6 Hz, 93% clarity)')).toBeInTheDocument();
+
+        fireEvent.click(analyzeButton);
+        expect(screen.getByText('RMS: 0.000 | Brightness: unavailable | Tonality: unavailable')).toBeInTheDocument();
+        expect(screen.queryByText(/Dominant:/)).not.toBeInTheDocument();
+    });
+
+    it('clears stale analysis and pitch readouts when re-analysis returns null', () => {
+        vi.mocked(summarizeFeatures)
+            .mockReturnValueOnce({
+                avgRms: 0.25,
+                peakRms: 0.61,
+                avgSpectralCentroid: 1800,
+                avgSpectralFlatness: 0.4,
+                avgZcr: 0.11,
+                chromaProfile: Array.from({ length: 12 }, () => 0.5),
+                frameCount: 930,
+            })
+            .mockReturnValueOnce(null);
+        vi.mocked(detectDominantPitch)
+            .mockReturnValueOnce({
+                noteName: 'C4',
+                frequency: 261.6,
+                clarity: 0.93,
+                midiPitch: 60,
+                timeSec: 0,
+            })
+            .mockReturnValueOnce(null);
+
+        render(<ClipAudioAiSection {...defaultProps} />);
+        const analyzeButton = screen.getByRole('button', { name: /Analyze Clip/ });
+
+        fireEvent.click(analyzeButton);
+        expect(screen.getByText('RMS: 0.250 | Brightness: 1800 Hz | Tonality: 0.60')).toBeInTheDocument();
+        expect(screen.getByText('Dominant: C4 (261.6 Hz, 93% clarity)')).toBeInTheDocument();
+
+        fireEvent.click(analyzeButton);
+        expect(screen.queryByText(/RMS:/)).not.toBeInTheDocument();
+        expect(screen.queryByText(/Dominant:/)).not.toBeInTheDocument();
+    });
+
+    it('marks only non-finite descriptors unavailable for partial summaries', () => {
+        vi.mocked(summarizeFeatures)
+            .mockReturnValueOnce({
+                avgRms: 0.1,
+                peakRms: 0.2,
+                avgSpectralCentroid: Number.NaN,
+                avgSpectralFlatness: 0.2,
+                avgZcr: 0.05,
+                chromaProfile: Array.from({ length: 12 }, () => 0),
+                frameCount: 100,
+            })
+            .mockReturnValueOnce({
+                avgRms: Number.POSITIVE_INFINITY,
+                peakRms: Number.POSITIVE_INFINITY,
+                avgSpectralCentroid: 900,
+                avgSpectralFlatness: Number.NEGATIVE_INFINITY,
+                avgZcr: 0.05,
+                chromaProfile: Array.from({ length: 12 }, () => 0),
+                frameCount: 100,
+            });
+        vi.mocked(detectDominantPitch).mockReturnValue(null);
+
+        render(<ClipAudioAiSection {...defaultProps} />);
+        const analyzeButton = screen.getByRole('button', { name: /Analyze Clip/ });
+
+        fireEvent.click(analyzeButton);
+        expect(screen.getByText('RMS: 0.100 | Brightness: unavailable | Tonality: 0.80')).toBeInTheDocument();
+
+        fireEvent.click(analyzeButton);
+        expect(screen.getByText('RMS: unavailable | Brightness: 900 Hz | Tonality: unavailable')).toBeInTheDocument();
+    });
+
+    it('clamps tonality to the unit range when spectral flatness overshoots', () => {
+        vi.mocked(summarizeFeatures)
+            .mockReturnValueOnce({
+                avgRms: 0.2,
+                peakRms: 0.4,
+                avgSpectralCentroid: 1200,
+                avgSpectralFlatness: 1.0000000000001321,
+                avgZcr: 0.1,
+                chromaProfile: Array.from({ length: 12 }, () => 0),
+                frameCount: 100,
+            })
+            .mockReturnValueOnce({
+                avgRms: 0.2,
+                peakRms: 0.4,
+                avgSpectralCentroid: 1200,
+                avgSpectralFlatness: -0.01,
+                avgZcr: 0.1,
+                chromaProfile: Array.from({ length: 12 }, () => 0),
+                frameCount: 100,
+            });
+        vi.mocked(detectDominantPitch).mockReturnValue(null);
+
+        render(<ClipAudioAiSection {...defaultProps} />);
+        const analyzeButton = screen.getByRole('button', { name: /Analyze Clip/ });
+
+        fireEvent.click(analyzeButton);
+        expect(screen.getByText('RMS: 0.200 | Brightness: 1200 Hz | Tonality: 0.00')).toBeInTheDocument();
+
+        fireEvent.click(analyzeButton);
+        expect(screen.getByText('RMS: 0.200 | Brightness: 1200 Hz | Tonality: 1.00')).toBeInTheDocument();
     });
 });

@@ -82,7 +82,7 @@ jobs:
         id: rust-cache
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
-      # Match validation's native-macos job ID, graph key, path, and restore
+      # Match Nightly's native-macos job ID, graph key, path, and restore
       # prefix. A changed manifest, Cargo config, or toolchain cannot reuse an
       # exact index from the old graph. Post-save precedes rust-cache cleanup.
       - name: Cache the cargo registry index
@@ -113,13 +113,13 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # alsa-sys (through cpal and midir) needs the ALSA headers. Keep the
-      # single bounded install used by validation's native-linux job.
+      # single bounded install used by Nightly's native-linux job.
       - name: Install ALSA development headers
         shell: bash
         timeout-minutes: 30
         run: |
           set -euo pipefail
-          sudo env "PATH=$PATH" bash scripts/aptWithoutMicrosoftFeed.sh --deadline 8m -- bash -c 'apt-get update && apt-get install -y libasound2-dev'
+          sudo env "PATH=$PATH" bash scripts/aptWithoutMicrosoftFeed.sh --deadline 8m -- bash -c 'apt-get update && apt-get install -y libasound2-dev python3-apt'
 
       # The `rust` seed job saves this key; restoring only keeps two jobs from
       # racing to save one toolchain archive.
@@ -136,7 +136,7 @@ jobs:
       - name: Cache cargo build
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
-      # Match validation's native-linux job ID and per-job key: this archive
+      # Match Nightly's native-linux job ID and per-job key: this archive
       # holds the native crate's graph, which the `rust` job's archive lacks.
       - name: Cache Cargo dependencies
         id: cargo-deps
@@ -155,7 +155,7 @@ jobs:
       # modules-extra package for it. The native-macos leg runs both tests.
       # --exact keeps each skip matching only that one test.
       - name: Test the native crate
-        run: cargo test --package sourdaw-native --features napi-addon -- --exact --skip commands::midi::tests::a_virtual_port_keeps_its_id_across_enumerations_and_instances --skip shutdown::tests::the_cascade_releases_the_open_midi_input
+        run: cargo test --package sourdaw-native --features napi-addon -- --exact --skip commands::midi::tests::ports::a_virtual_port_keeps_its_id_across_enumerations_and_instances --skip shutdown::tests::the_cascade_releases_the_open_midi_input
 
   native-windows-crate:
     name: Seed Windows native dependencies
@@ -172,7 +172,7 @@ jobs:
       - name: Cache cargo build
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
-      # Match validation's native-windows-crate job ID and per-job key: this
+      # Match Nightly's native-windows-crate job ID and per-job key: this
       # archive holds the native crate's graph, which the `native-windows`
       # job's audio-crate archive lacks.
       - name: Cache Cargo dependencies

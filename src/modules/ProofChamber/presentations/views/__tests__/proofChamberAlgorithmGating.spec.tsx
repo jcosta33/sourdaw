@@ -15,10 +15,11 @@ import { hydrateChamberStateFromProject } from '../../../useCases/proofChamber/h
 import { ProofChamberPanel } from '../ProofChamberPanel';
 
 /**
- * The Dutch Oven's panel used to render every control on every algorithm, so on
- * the 35 `(engine, parameter)` pairs `NATIVE_DSP_ENGINE_GAPS` records the knob
- * turned, the automation lane recorded and persisted, and the DSP never heard
- * it.
+ * The Dutch Oven's panel must gate every control on every algorithm, so that a
+ * control the live algorithm cannot hear is not interactive: on the 35
+ * `(engine, parameter)` pairs `NATIVE_DSP_ENGINE_GAPS` records, the knob would
+ * otherwise turn, the automation lane record and persist, and the DSP never
+ * hear it.
  *
  * The population under test is **read out of that table**, not enumerated here.
  * A hand-written list of "controls that should be disabled" would drift the day
@@ -44,6 +45,7 @@ vi.mock('#/infra/store/useStore', () => ({
 }));
 
 vi.mock('#/modules/Command/useCases', () => ({
+    isAppActionConflictError: vi.fn(() => false),
     commitUndoEntry: vi.fn(),
     createUndoEntry: vi.fn(),
     getExecutableAppActionEffect: vi.fn(() => null),
@@ -79,11 +81,10 @@ vi.mock('../../../useCases/proofChamber/hydrateChamberStateFromProject', () => (
  * band, carrying whatever `disabled` the panel handed down.
  *
  * The stub deliberately does **not** refuse the callback when it is disabled.
- * The real component does (`DecayEqOverlay.spec.tsx` covers that), and a stub
- * that also refused would make the "refuses writes from dead controls"
- * assertion below a statement about the stub. What is under test here is the
- * panel: it has to gate the write itself, so a child that forgot to check
- * cannot put a value the engine drops into project truth.
+ * The real component does, and a stub that also refused would make the "refuses
+ * writes from dead controls" assertion below a statement about the stub. What
+ * is under test here is the panel: it has to gate the write itself, so a child
+ * that forgot to check cannot put a value the engine drops into project truth.
  */
 vi.mock('../../components/DecayEqOverlay', async (importOriginal) => ({
     ...(await importOriginal<typeof import('../../components/DecayEqOverlay')>()),
@@ -132,53 +133,53 @@ let MOCKED_CHAMBER_STORE_STATE = { activeInstanceId: DEVICE_ID, instances: {} };
  * curve selector is a chip button, driven by a click.
  *
  * `algorithm` is absent on purpose — it is the selector itself, never a gated
- * control — and `space` is a preset tile with no engine parameter behind it.
+ * control — and `space` is a preset choice with no engine parameter behind it.
  */
 type PanelControl = {
     readonly role: 'slider' | 'button';
     readonly name: string;
-    readonly section?: string;
+    /** The named region that holds the control. */
+    readonly region: string;
 };
 
 const PANEL_CONTROLS: Readonly<Record<string, PanelControl>> = {
-    mix: { role: 'slider', name: 'Mix' },
-    decay: { role: 'slider', name: 'Decay' },
-    damping: { role: 'slider', name: 'Damp', section: 'Tone' },
-    predelay: { role: 'slider', name: 'Pre' },
-    size: { role: 'slider', name: 'Size' },
-    mod_rate: { role: 'slider', name: 'Rate', section: 'Motion' },
-    mod_depth: { role: 'slider', name: 'Depth', section: 'Motion' },
-    diffusion: { role: 'slider', name: 'Diffuse', section: 'Tone' },
-    high_cut: { role: 'slider', name: 'Hi Cut', section: 'Tone' },
-    low_cut: { role: 'slider', name: 'Lo Cut', section: 'Tone' },
-    width: { role: 'slider', name: 'Width' },
-    freeze: { role: 'button', name: 'Freeze', section: 'Decay EQ' },
-    shimmer: { role: 'button', name: 'Shimmer', section: 'Shimmer' },
-    shimmer_amount: { role: 'slider', name: 'Amount', section: 'Shimmer' },
-    shimmer_pitch: { role: 'slider', name: 'Pitch', section: 'Shimmer' },
-    gravity: { role: 'slider', name: 'Gravity', section: 'Advanced' },
-    saturation: { role: 'button', name: 'Saturation', section: 'Advanced' },
-    saturation_type: { role: 'button', name: 'Cheby', section: 'Advanced' },
-    early_late: { role: 'slider', name: 'E/L', section: 'Routing' },
-    density: { role: 'slider', name: 'Density', section: 'Advanced' },
-    // The six Decay EQ bands, drawn by the overlay rather than by a knob — see
-    // the stub above for how they become addressable here.
-    decay_eq_0: { role: 'button', name: DECAY_EQ_CONTROL_NAMES[0]!, section: 'Decay EQ' },
-    decay_eq_1: { role: 'button', name: DECAY_EQ_CONTROL_NAMES[1]!, section: 'Decay EQ' },
-    decay_eq_2: { role: 'button', name: DECAY_EQ_CONTROL_NAMES[2]!, section: 'Decay EQ' },
-    decay_eq_3: { role: 'button', name: DECAY_EQ_CONTROL_NAMES[3]!, section: 'Decay EQ' },
-    decay_eq_4: { role: 'button', name: DECAY_EQ_CONTROL_NAMES[4]!, section: 'Decay EQ' },
-    decay_eq_5: { role: 'button', name: DECAY_EQ_CONTROL_NAMES[5]!, section: 'Decay EQ' },
-    vintage: { role: 'slider', name: 'Vintage', section: 'Advanced' },
+    mix: { role: 'slider', name: 'Mix', region: 'Output' },
+    decay: { role: 'slider', name: 'Decay', region: 'Tail' },
+    damping: { role: 'slider', name: 'Damping', region: 'Tail' },
+    predelay: { role: 'slider', name: 'Pre-delay', region: 'First reflections' },
+    size: { role: 'slider', name: 'Size', region: 'First reflections' },
+    mod_rate: { role: 'slider', name: 'Mod rate', region: 'Character' },
+    mod_depth: { role: 'slider', name: 'Mod depth', region: 'Character' },
+    diffusion: { role: 'slider', name: 'Diffusion', region: 'Tail' },
+    high_cut: { role: 'slider', name: 'High cut', region: 'Output' },
+    low_cut: { role: 'slider', name: 'Low cut', region: 'Output' },
+    width: { role: 'slider', name: 'Width', region: 'Output' },
+    freeze: { role: 'button', name: 'Freeze', region: 'Tail' },
+    shimmer: { role: 'button', name: 'Shimmer', region: 'Character' },
+    shimmer_amount: { role: 'slider', name: 'Amount', region: 'Character' },
+    shimmer_pitch: { role: 'button', name: 'Fifth', region: 'Character' },
+    gravity: { role: 'slider', name: 'Gravity', region: 'Tail' },
+    saturation: { role: 'button', name: 'Saturation', region: 'Character' },
+    saturation_type: { role: 'button', name: 'Cheby', region: 'Character' },
+    early_late: { role: 'slider', name: 'Early/Late', region: 'First reflections' },
+    density: { role: 'slider', name: 'Density', region: 'Tail' },
+    // The six Decay EQ bands, drawn by the overlay rather than by a knob.
+    decay_eq_0: { role: 'button', name: DECAY_EQ_CONTROL_NAMES[0]!, region: 'Tail view' },
+    decay_eq_1: { role: 'button', name: DECAY_EQ_CONTROL_NAMES[1]!, region: 'Tail view' },
+    decay_eq_2: { role: 'button', name: DECAY_EQ_CONTROL_NAMES[2]!, region: 'Tail view' },
+    decay_eq_3: { role: 'button', name: DECAY_EQ_CONTROL_NAMES[3]!, region: 'Tail view' },
+    decay_eq_4: { role: 'button', name: DECAY_EQ_CONTROL_NAMES[4]!, region: 'Tail view' },
+    decay_eq_5: { role: 'button', name: DECAY_EQ_CONTROL_NAMES[5]!, region: 'Tail view' },
+    vintage: { role: 'button', name: '80s', region: 'Character' },
 };
 
 const ALGORITHMS: readonly ProofChamberAlgorithm[] = ['plate', 'fdn-8', 'fdn-16', 'spring', 'reverse'];
 
 /**
- * `shimmer` and `saturation` on, because the Amount/Pitch knobs and the curve
- * chips only render under their switch — and a project saved on the plate with
- * shimmer engaged, then switched to Reverse, is exactly the state that has to
- * behave.
+ * `shimmer` and `saturation` on, because the Amount knob and the pitch and curve
+ * keys are dimmed while their switch is off — and a project saved on the plate
+ * with shimmer engaged, then switched to Reverse, is exactly the state that has
+ * to behave.
  */
 function renderPanel(algorithm: ProofChamberAlgorithm, overrides: Partial<ProofChamberEngineState> = {}): void {
     const engineState: ProofChamberEngineState = {
@@ -195,14 +196,8 @@ function renderPanel(algorithm: ProofChamberAlgorithm, overrides: Partial<ProofC
     render(<ProofChamberPanel deviceId={DEVICE_ID} />);
 }
 
-function controlsNamed({ role, name, section }: PanelControl): HTMLElement[] {
-    if (section) {
-        const nav = within(screen.getByRole('navigation', { name: 'Dutch Oven sections' }));
-        fireEvent.click(nav.getByRole('button', { name: section }));
-        const regionName = role === 'button' && name.startsWith('Decay EQ ') ? 'Tail view' : `${section} controls`;
-        return within(screen.getByRole('region', { name: regionName })).getAllByRole(role, { name });
-    }
-    return within(screen.getByRole('region', { name: 'Core' })).getAllByRole(role, { name });
+function controlsNamed({ role, name, region }: PanelControl): HTMLElement[] {
+    return within(screen.getByRole('region', { name: region })).getAllByRole(role, { name });
 }
 
 /** Drive the control the way a user would, and report whether a parameter write left the panel. */
@@ -270,7 +265,7 @@ describe('the Dutch Oven panel offers only controls the live algorithm can hear'
     });
 
     it('records gaps for the algorithms this file exercises', () => {
-        // Presence pin (ADR 0015 rule 4). Every assertion below is derived from
+        // Presence pin. Every assertion below is derived from
         // `NATIVE_DSP_ENGINE_GAPS`, so an empty or mis-keyed table would make
         // the whole suite pass by finding nothing to disable.
         const perEngine = Object.fromEntries(
@@ -289,13 +284,15 @@ describe('the Dutch Oven panel offers only controls the live algorithm can hear'
         renderPanel('spring', { decay: 0.999, damping: 0.999 });
 
         const decay = screen.getByRole('slider', { name: 'Decay' });
-        const damping = screen.getByRole('slider', { name: 'Damp' });
+        const damping = screen.getByRole('slider', { name: 'Damping' });
         expect(decay).toHaveAttribute('aria-valuemax', '0.95');
         expect(decay).toHaveAttribute('aria-valuenow', '0.95');
         expect(damping).toHaveAttribute('aria-valuemax', '0.99');
         expect(damping).toHaveAttribute('aria-valuenow', '0.99');
         expect(screen.getByText('0.950')).toBeVisible();
-        expect(screen.getAllByText('99%')).toHaveLength(2);
+        expect(screen.getByText('99%')).toBeVisible();
+        expect(decay).toHaveAttribute('aria-valuetext', '0.950');
+        expect(damping).toHaveAttribute('aria-valuetext', '99%');
     });
 
     it('limits Reverse decay without narrowing Plate', () => {
@@ -364,22 +361,22 @@ describe('the Dutch Oven panel offers only controls the live algorithm can hear'
         renderPanel('reverse');
 
         const [width] = screen.getAllByRole('slider', { name: 'Width' });
-        const [damp] = screen.getAllByRole('slider', { name: 'Damp' });
+        const [damping] = screen.getAllByRole('slider', { name: 'Damping' });
 
-        expect(width?.getAttribute('title')).toBe(
+        expect(width).toHaveAccessibleDescription(
             'Width does not apply to the Reverse algorithm. This engine writes one mono buffer and copies each ' +
                 'sample to both channels, so a mid/side matrix has no side component to scale.'
         );
-        expect(damp?.getAttribute('title')).toBe(
-            'Damp is not implemented on the Reverse algorithm yet, so this engine ignores it.'
+        expect(damping).toHaveAccessibleDescription(
+            'Damping is not implemented on the Reverse algorithm yet, so this engine ignores it.'
         );
 
         // Deliberately absent: any claim about what happens after an algorithm
-        // change. The engine resets the device on a switch, so a sentence
-        // promising the value comes back would be false — that was this
-        // change's original defect and it is not repeated in softer wording.
-        for (const title of [width?.getAttribute('title'), damp?.getAttribute('title')]) {
-            expect(title).not.toMatch(/again|kept|automation/i);
+        // change. A sentence promising the value comes back would be false in
+        // at least one case — the plate latches `shimmer` off — and is not
+        // repeated in softer wording.
+        for (const control of [width, damping]) {
+            expect(control).not.toHaveAccessibleDescription(/again|kept|automation/i);
         }
     });
 
@@ -388,7 +385,7 @@ describe('the Dutch Oven panel offers only controls the live algorithm can hear'
 
         const [mix] = screen.getAllByRole('slider', { name: 'Mix' });
 
-        expect(mix?.getAttribute('title')).toBeNull();
+        expect(mix).not.toHaveAccessibleDescription();
         expect(mix?.getAttribute('aria-disabled')).toBeNull();
     });
 
@@ -408,35 +405,13 @@ describe('the Dutch Oven panel offers only controls the live algorithm can hear'
     });
 
     it('writes the algorithm and nothing else; the engine-side replay is guarded in crates/proof-chamber/tests/algorithm_switch_parameter_retention.rs', () => {
-        // The name says what this row observes, and nothing more. It asserts
-        // the panel's *action payload* against a mocked `executeUserAppAction`;
-        // deleting `replay_cached_parameters()` from `lib.rs` leaves it green,
-        // so it is not a guard on engine retention and must not be read as one
-        // — a title is what a reader or a coverage census scans.
-        //
-        // It was planted during #1519 to red when the parameter cache landed,
-        // and it did not, because the cache is in Rust. Coming back to it is
-        // the point: the payload shape is unchanged, and what changed is that
-        // it is now the right shape.
-        //
-        // `ProofChamberInstance::set_param` used to construct a new engine when
-        // `algorithm` arrived and replay nothing into it, so this single write
-        // reset every parameter on the device — `mix` included, which no gate
-        // touches. Measured plate -> reverse -> plate: bit-identical to an
-        // engine nobody had ever written to.
-        //
-        // A panel-side replay was written to fix that and removed: sourced from
-        // the store it writes stale values over project truth, and sourced from
-        // project truth every action satisfies `handleSetDeviceParameter`'s
-        // `isNoop` (`parameterValues[paramId] === value`) so
-        // `executeAppActionBatch` skips all of them. The fix is the
-        // `ProofChamberInstance` parameter cache, replayed into each newly
-        // constructed engine (`crates/proof-chamber/src/lib.rs:363`), and it is
-        // guarded by render delta in
-        // `crates/proof-chamber/tests/algorithm_switch_parameter_retention.rs`.
-        //
-        // So a second write from here would be wrong, not missing: the panel
-        // sends the algorithm, and the engine keeps the rest.
+        // This row asserts the panel's *action payload* against a mocked
+        // `executeUserAppAction`; it is not a guard on engine retention and
+        // must not be read as one. A panel-side replay cannot work: sourced
+        // from the store it writes stale values over project truth, and sourced
+        // from project truth every action is a no-op that a batch skips. The
+        // panel sends the algorithm, and the engine keeps the rest, so a second
+        // write from here would be wrong, not missing.
         renderPanel('plate');
         vi.mocked(executeUserAppAction).mockClear();
 
@@ -453,7 +428,7 @@ describe('the Dutch Oven panel offers only controls the live algorithm can hear'
     });
 
     it('reads project truth back into the store on mount, so the gate opens against the saved algorithm', () => {
-        // The wiring half of the reload fix. `hydrateChamberStateFromProject`
+        // The wiring half of the hydration path. `hydrateChamberStateFromProject`
         // is tested on its own; this asserts the panel actually runs it, since
         // a correct hydration nobody calls leaves the gate trusting
         // `DEFAULT_PARAMS` and offering every reverse-dead control on a project
@@ -461,5 +436,52 @@ describe('the Dutch Oven panel offers only controls the live algorithm can hear'
         renderPanel('plate');
 
         expect(vi.mocked(hydrateChamberStateFromProject).mock.calls).toEqual([[DEVICE_ID]]);
+    });
+});
+
+describe('Dutch Oven Shimmer key', () => {
+    const shimmerInertAlgorithms = ALGORITHMS.filter((algorithm) => isGapped(algorithm, 'shimmer'));
+
+    beforeEach(() => {
+        vi.clearAllMocks();
+    });
+
+    it('reads Shimmer on, live and unexplained on live algorithms', () => {
+        renderPanel('plate', { shimmer: true });
+
+        const key = screen.getByRole('button', { name: 'Shimmer' });
+
+        expect(key).toHaveAttribute('aria-pressed', 'true');
+        expect(key).not.toHaveAttribute('aria-disabled');
+        expect(key).not.toHaveAccessibleDescription();
+    });
+
+    for (const algorithm of shimmerInertAlgorithms) {
+        it(`reads Shimmer off, dimmed and explained on ${algorithm} when shimmer is stored on`, () => {
+            renderPanel(algorithm, { shimmer: true });
+            vi.mocked(executeUserAppAction).mockClear();
+
+            const key = screen.getByRole('button', { name: 'Shimmer' });
+            fireEvent.click(key);
+
+            expect(key).toHaveAttribute('aria-pressed', 'false');
+            expect(key).toHaveAttribute('aria-disabled', 'true');
+            expect(key).toHaveAccessibleDescription(/shimmer/i);
+            expect(executeUserAppAction).not.toHaveBeenCalled();
+        });
+    }
+
+    it('reads Shimmer off on both live and inert algorithms when shimmer is disabled', () => {
+        renderPanel('plate', { shimmer: false });
+        const live = screen.getByRole('button', { name: 'Shimmer' });
+        expect(live).toHaveAttribute('aria-pressed', 'false');
+        expect(live).not.toHaveAttribute('aria-disabled');
+
+        cleanup();
+
+        renderPanel('reverse', { shimmer: false });
+        const inert = screen.getByRole('button', { name: 'Shimmer' });
+        expect(inert).toHaveAttribute('aria-pressed', 'false');
+        expect(inert).toHaveAttribute('aria-disabled', 'true');
     });
 });

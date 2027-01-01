@@ -71,7 +71,6 @@ vi.mock('../TrackHeader/InlineTrackName', () => ({
     InlineTrackName: ({ track }: { track: Track }) => <span>{track.name}</span>,
 }));
 vi.mock('../TrackHeader/ResizeHandle', () => ({ ResizeHandle: () => null }));
-vi.mock('../TrackHeader/InputSelector', () => ({ InputSelector: () => null }));
 vi.mock('../TrackHeader/TrackLevelIndicator', () => ({ TrackLevelIndicator: () => null }));
 vi.mock('../TrackHeader/LevainLoadingSpinner', () => ({ LevainLoadingSpinner: () => null }));
 

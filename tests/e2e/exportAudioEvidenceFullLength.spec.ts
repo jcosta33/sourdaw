@@ -9,10 +9,9 @@ import { LAUNCH_SCREEN_FIRST_PAINT_TIMEOUT_MS, setupWorkspace, wait_for_workspac
 import { expectNebulaMixQuality, watchExportRun } from './exportAudioEvidenceHarness';
 import { installFilePickerCapture } from './exportFilePickerCapture';
 
-// #5960: the whole 301 s project renders in minutes on one Web Audio offline thread, far past what
-// a built shard run should pay. exportAudioEvidence.spec.ts proves the same quality bounds on a
-// 30 s loop region there; this file keeps the full-length proof on the nightly and local runs,
-// which never set CI together with E2E_SPECS.
+// A built shard run should not pay for a 301 s project render, however fast it is;
+// the full-length proof and its real-time-factor record run on the nightly and local
+// runs, which never set CI together with E2E_SPECS.
 test.skip(
     isBuiltE2eShardRun(process.env),
     '#5960: the full-length Nebula Drift export proof runs nightly and locally, not on PR browser shards'
@@ -33,7 +32,6 @@ test('exports the complete Nebula Drift mix as a stereo WAV', async ({ page }, t
 
         const launchScreen = page.getByLabel('Sourdaw — start a project');
         await expect(launchScreen).toBeVisible({ timeout: LAUNCH_SCREEN_FIRST_PAINT_TIMEOUT_MS });
-        await page.locator('#launch-demo-project').click();
         const card = page.getByRole('button', { name: /Nebula Drift/i });
         await expect(card).toBeVisible();
         await card.click();
@@ -44,29 +42,28 @@ test('exports the complete Nebula Drift mix as a stereo WAV', async ({ page }, t
         await page.keyboard.press(isMac ? 'Meta+Shift+E' : 'Control+Shift+E');
         const dialog = page.getByRole('dialog').filter({ hasText: /Export audio/i });
         await expect(dialog).toBeVisible();
-        await expect(dialog.getByTestId('export-format-wav')).toHaveAttribute('aria-checked', 'true');
-        await expect(dialog.getByRole('checkbox', { name: 'MP3 Lossy crust', exact: true })).toHaveAttribute(
-            'aria-checked',
-            'false'
-        );
-        await expect(dialog.getByRole('checkbox', { name: /FLAC/i })).toHaveAttribute('aria-checked', 'false');
+        await expect(dialog.getByTestId('export-format-wav')).toBeChecked();
+        await expect(dialog.getByRole('checkbox', { name: 'MP3', exact: true })).not.toBeChecked();
+        await expect(dialog.getByRole('checkbox', { name: /FLAC/i })).not.toBeChecked();
         await expect(dialog.getByRole('radio', { name: 'Whole project' })).toBeChecked();
         // Auto-detect tail defaults on, so the manual Tail-seconds field is disabled
-        // and empty until it is toggled off. Toggling exposes the default (2s).
+        // and shows the detected figure. Toggling exposes the default (2s).
         const autoTail = dialog.getByLabel('Auto-detect');
         await expect(autoTail).toBeChecked();
         const tailInput = dialog.getByLabel('Tail seconds');
         await expect(tailInput).toBeDisabled();
-        await expect(tailInput).toHaveValue('');
+        await expect(tailInput).toHaveValue(/^\d+\.\d{2}$/);
         await autoTail.uncheck();
         await expect(tailInput).toBeEnabled();
         await expect(tailInput).toHaveValue('2');
 
         const pickerFilename = capture.pickerFilename;
+        const exportStartedAtMs = performance.now();
         await dialog.getByRole('button', { name: 'Export mixdown' }).click();
         await expect(dialog.getByRole('button', { name: 'Close' })).toBeVisible({
             timeout: EXPORT_COMPLETION_TIMEOUT_MS,
         });
+        const exportWallSeconds = (performance.now() - exportStartedAtMs) / 1000;
         await capture.waitForClose();
 
         expect(await pickerFilename).toMatch(/^Sourdaw_Mixdown_\d+\.wav$/);
@@ -90,6 +87,16 @@ test('exports the complete Nebula Drift mix as a stereo WAV', async ({ page }, t
             contentType: 'audio/wav',
         });
         findings.expectClean();
+
+        // Rendered seconds of audio per wall second, from the click that starts the export to the
+        // completion this test waits on. Recorded only: no floor is asserted until factors observed
+        // on the nightly runner set one.
+        const realTimeFactor = wav.durationSeconds / exportWallSeconds;
+        testInfo.annotations.push(
+            { type: 'export-wall-seconds', description: exportWallSeconds.toFixed(1) },
+            { type: 'export-rendered-seconds', description: wav.durationSeconds.toFixed(1) },
+            { type: 'export-real-time-factor', description: realTimeFactor.toFixed(2) }
+        );
     } finally {
         if (!page.isClosed()) {
             await page.close();

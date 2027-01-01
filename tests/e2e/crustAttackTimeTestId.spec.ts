@@ -9,10 +9,9 @@ async function add_track(page: import('@playwright/test').Page, kind: string): P
     await page.getByRole('option', { name: `Add ${kind} Track` }).click();
 }
 
-// The Crust limiter's Attack *time* knob (AutoKnob → RotaryKnob in
-// the default Limiter section) is a role="slider" bound to patch.attack.
-// Default patch.attack is 0 (CrustPatch.ts); ArrowUp increments by the knob's
-// 0.5 ms step and aria-valuenow must reflect the committed value.
+// The Crust limiter's Attack time knob is a role="slider" bound to patch.attack.
+// Default patch.attack is 0; ArrowUp increments by the knob's 0.5 ms step and
+// aria-valuenow must reflect the committed value.
 test.describe('Crust attack time knob — aria-valuenow changes on keyboard input', () => {
     test.beforeEach(async ({ page }) => {
         test.setTimeout(120000);
@@ -25,21 +24,40 @@ test.describe('Crust attack time knob — aria-valuenow changes on keyboard inpu
         await page.getByRole('menuitem', { name: /^Crust$/ }).click();
         await expect(inspector.getByRole('button', { name: /^Bypass Crust$/i })).toBeVisible();
         await inspector.getByText('Crust', { exact: false }).first().click();
-        const section = page
+        const limiterTab = page
             .getByRole('dialog', { name: 'Crust', exact: true })
-            .getByRole('combobox', { name: 'Crust section' });
-        await expect(section).toHaveValue('Limiter');
+            .getByRole('tab', { name: 'Limiter' });
+        await expect(limiterTab).toHaveAttribute('aria-selected', 'true');
     });
 
     test('ArrowUp increments the attack time aria-valuenow', async ({ page }) => {
         const attackSlider = page.getByRole('slider', { name: 'Attack', exact: true });
+        const attackAuto = page.getByRole('button', { name: 'Attack auto', exact: true });
+        const attackControl = attackSlider.locator('..');
 
         await expect(attackSlider).toBeVisible({ timeout: 15_000 });
-
-        // Default patch.attack is 0 (CrustPatch.ts) → aria-valuenow "0".
         await expect(attackSlider).toHaveAttribute('aria-valuenow', '0');
+        await expect(attackSlider).toHaveAttribute('aria-disabled', 'true');
 
+        await attackAuto.click();
         await attackSlider.press('ArrowUp');
         await expect(attackSlider).toHaveAttribute('aria-valuenow', '0.5');
+        await expect(attackControl.getByText('0.5 ms', { exact: true })).toBeVisible();
+        await attackSlider.press('ArrowUp');
+        await expect(attackControl.getByText('1 ms', { exact: true })).toBeVisible();
+        await attackSlider.press('Home');
+        await expect(attackControl.getByText('0 ms', { exact: true })).toBeVisible();
+        await attackAuto.click();
+        await expect(attackControl.getByText('Auto', { exact: true })).toBeVisible();
+
+        const releaseSlider = page.getByRole('slider', { name: 'Release', exact: true });
+        const releaseAuto = page.getByRole('button', { name: 'Release auto', exact: true });
+        const releaseControl = releaseSlider.locator('..');
+        await releaseAuto.click();
+        await releaseSlider.press('Home');
+        await releaseSlider.press('ArrowUp');
+        await expect(releaseControl.getByText('5 ms', { exact: true })).toBeVisible();
+        await releaseAuto.click();
+        await expect(releaseControl.getByText('Auto', { exact: true })).toBeVisible();
     });
 });

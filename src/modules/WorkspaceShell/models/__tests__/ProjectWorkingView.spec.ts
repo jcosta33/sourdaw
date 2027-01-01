@@ -4,6 +4,7 @@ import {
     allocateMainFirstWidths,
     MIN_ARRANGE_COLUMN_WIDTH,
     SHELL_RESIZE_HANDLE_WIDTH,
+    SHELL_WINDOW_PADDING,
 } from '#/utils/Layout/allocateMainFirstWidths';
 
 import {
@@ -65,7 +66,7 @@ describe('ProjectWorkingView', () => {
             }
             expect(decoded.workspace.sidebarOpen).toBe(true);
             return allocateMainFirstWidths({
-                available: 1024 - SHELL_RESIZE_HANDLE_WIDTH,
+                available: 1024 - 2 * SHELL_WINDOW_PADDING - SHELL_RESIZE_HANDLE_WIDTH,
                 minMain: MIN_ARRANGE_COLUMN_WIDTH,
                 sides: [{ preferred: decoded.workspace.sidebarWidth, min: 180 }],
             }).sides[0]!;
@@ -103,7 +104,7 @@ describe('ProjectWorkingView', () => {
     it.each([
         ['sidebarWidth', 280.5, 180, 500],
         ['inspectorWidth', 280.5, 200, 500],
-        ['trackListWidth', 220.5, 120, 400],
+        ['trackListWidth', 220.5, 136, 400],
         ['sessionViewWidth', 320.5, 200, 800],
         ['virtualKeyboardHeight', 128.5, 80, 400],
     ] as const)('restores %s within its owning resize bounds without rounding', (field, fraction, min, max) => {
@@ -112,6 +113,12 @@ describe('ProjectWorkingView', () => {
         expect(decode(0)?.workspace[field]).toBe(min);
         expect(decode(1e308)?.workspace[field]).toBe(max);
         expect(decode(Number.NaN)?.workspace[field]).toBe(createDefaultProjectWorkingView().workspace[field]);
+    });
+
+    it('raises a track list saved at the earlier narrowest width of 120px to 136px', () => {
+        const decoded = decodeProjectWorkingView({ version: 1, workspace: { trackListWidth: 120 } });
+
+        expect(decoded?.workspace.trackListWidth).toBe(136);
     });
 
     it('keeps large fractional arrangement offsets independent of panel bounds', () => {

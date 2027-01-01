@@ -1,7 +1,4 @@
-//! ProofChamber's native per-quantum cost, for the table in
-//! `crates/daw-dsp/benches/quantum-cost-table.md`.
-//!
-//! # The budget, and why it is that number
+//! ProofChamber's native per-quantum cost, for the measured device-cost table.
 //!
 //! **2.667 ms.** An `AudioWorkletProcessor` renders 128 frames per call — fixed
 //! by the Web Audio specification — and the project runs at 48 kHz, so one
@@ -10,20 +7,17 @@
 //! belongs to the *sum* of everything on the audio thread rather than to any
 //! one device.
 //!
-//! # Why this is a `tests/` file and not a criterion bench
+//! An integration test is preferable here because criterion would have to be a
+//! dev-dependency of this crate, and adding one would edit the crate manifest.
+//! The manifest is part of this crate's WASM input closure, so it would put the
+//! committed WASM artifacts in scope for the required rebuild-and-compare gate;
+//! a measurement change would force a rebuild. An integration test is outside
+//! that closure, and `std::time::Instant` needs no dependency at all.
 //!
-//! Because criterion would have to be a dev-dependency of this crate, and a
-//! dev-dependency is a `Cargo.toml` edit. `Cargo.toml` is hashed into the
-//! crate-source fingerprint that `pnpm wasm:verify` pins, so adding one
-//! invalidates the committed `proof_chamber_bg.wasm` provenance and forces a
-//! manifest regeneration for a measurement change. `tests/` is excluded from
-//! that hash, and `std::time::Instant` needs no dependency at all.
-//!
-//! For the same reason ProofChamber is not a row in `daw-dsp`'s bench: making
-//! it one would pull this crate's sources into `daw-dsp`'s wasm hash, so that
-//! editing a reverb would invalidate the DSP crate's artifacts.
-//!
-//! # Running it
+//! For the same reason ProofChamber is not a row in the sibling DSP crate's
+//! bench: making it one would pull this crate's sources into that crate's WASM
+//! input closure, so editing a reverb would require rebuilding the DSP crate's
+//! artifacts.
 //!
 //! ```text
 //! CARGO_PROFILE_RELEASE_LTO=false \
@@ -33,23 +27,19 @@
 //! `--test quantum_cost` is load-bearing, and the reason is pre-existing: this
 //! crate's *unit* tests do not build in release at all. `assert_no_alloc`'s
 //! `disable_release` feature is on by default, so `AllocDisabler` is configured
-//! out of a release build and `src/lib.rs`'s `use assert_no_alloc::{...,
+//! out of a release build and the allocator guard's `use assert_no_alloc::{...,
 //! AllocDisabler}` fails to resolve. Naming the integration-test target skips
-//! that target. (`cargo test -p daw-dsp --release` fails for a different
-//! pre-existing reason — `-C embed-bitcode=no` against the workspace
-//! `lto = true` — reproducible on a pristine `origin/main`.)
+//! that target.
 //!
 //! `#[ignore]`d because it takes tens of seconds and prints rather than
 //! asserts a cost — but it is not assertion-free: it fails if the reverb is not
 //! actually passing signal, because a silent engine's cost is the cost of the
 //! branch that skips the DSP.
 //!
-//! `CARGO_PROFILE_RELEASE_LTO=false` mirrors the `CARGO_PROFILE_BENCH_LTO=false`
-//! the daw-dsp bench needs, so the two native columns are built the same way.
-//! Debug is not an option: this crate's numbers would be an order of magnitude
-//! out and would mean nothing.
-//!
-//! # What this measures and does not
+//! `CARGO_PROFILE_RELEASE_LTO=false` matches how the sibling native benchmark
+//! builds, so the two native columns are built the same way. Debug is not an
+//! option: this crate's numbers would be an order of magnitude out and would
+//! mean nothing.
 //!
 //! Compute per quantum. Not a dropout: nothing here has a deadline. "Its
 //! compute exceeds the budget" and "it misses the deadline" are different
@@ -67,16 +57,16 @@ const QUANTUM: usize = 128;
 /// 128 frames at 48 kHz, in nanoseconds.
 const BUDGET_NS: f64 = 2_666_667.0;
 
-/// Untimed quanta before any timed one, matching the daw-dsp bench and the wasm
-/// leg so the three columns are comparable.
+/// Untimed quanta before any timed one, matching the sibling native bench and
+/// the WASM measurement so the three columns are comparable.
 const WARMUP_QUANTA: usize = 4_000;
 
 /// Timed quanta per algorithm. 20 000 x 128 frames is 53 s of rendered audio.
 /// Still not a worst case — a session renders ~1.7M quanta an hour.
 const SAMPLE_QUANTA: usize = 20_000;
 
-/// The excitation `daw-dsp`'s `tests/engine_output_level.rs` and the wasm leg's
-/// `deviceRecipes.js` both use, so every column sees the same signal.
+/// The excitation shared with the sibling device-cost measurements, so every
+/// column sees the same signal.
 fn excitation(frame: usize) -> (f32, f32) {
     let t = frame as f32 / SAMPLE_RATE;
     let fundamental = (t * 110.0 * std::f32::consts::TAU).sin();
@@ -99,10 +89,9 @@ fn mean_of(samples: &[u64]) -> f64 {
 
 /// The one-minute load average, or `None` where it cannot be read.
 ///
-/// Here because the first full run of this table was taken while another agent
-/// worktree ran the whole vitest suite: load average 25 on a 12-core machine.
-/// The numbers looked like a measurement of a device and were partly a
-/// measurement of the scheduler, and nothing in the output said so.
+/// Here because contention can masquerade as device cost: a measurement taken
+/// under load looks like a slower device, and nothing in the output would say
+/// so.
 fn load_average() -> Option<f64> {
     let output = std::process::Command::new("/usr/bin/uptime")
         .output()
@@ -238,14 +227,15 @@ fn proof_chamber_per_quantum_cost() {
          DSP rather than of running it: {silent:?}"
     );
 
-    // Load is **recorded, never gated**. The machine this runs on sustains a
-    // load average of 20-180 from ordinary desktop applications and never falls
-    // to an "idle" threshold, so a gate here meant no measurement at all.
+    // Load is **recorded, never gated**. The machine this runs on often carries
+    // load from ordinary desktop applications, so a gate here meant no
+    // measurement at all.
     //
-    // The escape is that contention is one-directional: it only ever adds time
-    // to a sample. So the FLOOR printed above is a genuine lower bound taken
-    // under load, and the median is an upper bound on what a quiet machine
-    // would show. Neither bounds the deadline — that is AC-3's question.
+    // Contention is one-directional: it only ever adds time to a sample. So the
+    // FLOOR printed above is a genuine lower bound taken under load, and the
+    // median is an upper bound on what a quiet machine would show. Neither
+    // bounds the deadline — compute per quantum and missing a deadline are
+    // different claims.
     let ceiling = load_ceiling();
     let busiest = [load_before, load_average()]
         .into_iter()

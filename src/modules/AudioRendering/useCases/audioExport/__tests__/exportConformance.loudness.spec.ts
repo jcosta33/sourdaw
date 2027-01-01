@@ -3,12 +3,9 @@
  * NIGHTLY-ONLY conformance suite for loudness normalisation of the export path.
  *
  * PR CI must not run it: it exports and meters several minutes of audio. The gate is off by
- * default, so a normal `pnpm test:run` collects zero cases here and loads no product code (the
+ * default, so a normal test run collects zero cases here and loads no product code (the
  * product is imported inside `beforeAll`, behind the gate). The nightly job sets
- * `SOURDAW_EXPORT_CONFORMANCE=1`. To run it locally:
- *
- *   SOURDAW_EXPORT_CONFORMANCE=1 node scripts/resourceGuard.ts --profile focused --show-output -- \
- *       pnpm test:run src/modules/AudioRendering/useCases/audioExport/__tests__/exportConformance.loudness.spec.ts
+ * `SOURDAW_EXPORT_CONFORMANCE=1`.
  *
  * References.
  *   - EBU R 128 v4.0 (2020), "Loudness normalisation and permitted maximum level of audio
@@ -27,9 +24,9 @@
  *     trusted to the same +-0.1 LU.
  *
  * Every export measurement reads the WRITTEN file: the bytes `streamExport` committed, decoded
- * with the shipped symphonia decoder and metered with the product's own BS.1770 implementation
- * from `#/utils/audioMetering`. The programmes are built so that no export is limited by the
- * ceiling unless the case says so; each case also asserts `onLimited` accordingly.
+ * with the shipped symphonia decoder and metered with the product's own BS.1770
+ * implementation. The programmes are built so that no export is limited by the ceiling unless
+ * the case says so; each case also asserts `onLimited` accordingly.
  */
 import { beforeAll, describe, expect, it } from 'vitest';
 
@@ -384,9 +381,9 @@ describe.runIf(process.env.SOURDAW_EXPORT_CONFORMANCE === '1')('export conforman
         // EBU R 128 v4.0 (2020), clause h: where attaining the Target Level is not achievable practically,
         // a tolerance of +-1.0 LU is permitted. Lossy coding changes the level after normalisation, so exact
         // normalisation is not achievable and that tolerance applies.
-        // Baseline measured today: -0.59 LU for MP3 128 kbps and -0.45 LU for Vorbis, both low, because the
+        // Baseline measured today: -0.55 LU for MP3 128 kbps and -0.45 LU for Vorbis, both low, because the
         // encoders' lowpass removes high-frequency energy that K-weighting counts. The true peak is logged
-        // for a human to judge. MP3 decoding adds a codec delay and padding, which does not affect loudness.
+        // for a human to judge.
         const noiseProgramme = twoSectionNoise({ loudDbfs: -28, quietDbfs: -58, loudSeconds: 10, quietSeconds: 10 });
 
         it.each([

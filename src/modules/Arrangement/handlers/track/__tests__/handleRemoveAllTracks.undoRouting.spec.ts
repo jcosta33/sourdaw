@@ -69,13 +69,24 @@ vi.mock('../../../stores/clipSatelliteState', () => ({
 vi.mock('#/modules/AudioEngine/useCases', () => ({
     clearReportedLatency: vi.fn(),
     getTrackStrip: vi.fn(),
+    hostsPadOutputs: vi.fn(() => false),
     rearmCommittedTrackInputMonitoring: vi.fn(),
+    setTrackGain: vi.fn(),
+    setTrackVcaMultiplier: vi.fn(),
+    setTrackMute: vi.fn(),
+    setTrackSoloGate: vi.fn(),
 }));
 vi.mock('#/modules/Automation/useCases', () => ({
+    isExactAutomationLaneSnapshots: vi.fn(),
     restoreAutomationLanes: vi.fn(),
     restoreTrackModulationReferences: vi.fn(),
 }));
-vi.mock('#/modules/MIDI/useCases', () => ({ replaceFrozenMidiTakeRow: vi.fn(), restoreMidiClipData: vi.fn() }));
+vi.mock('#/modules/MIDI/useCases', () => ({
+    decodeMidiClipDataSnapshots: vi.fn(),
+    getNotesForClip: vi.fn(() => []),
+    replaceFrozenMidiTakeRow: vi.fn(),
+    restoreMidiClipData: vi.fn(),
+}));
 vi.mock('#/modules/Routing/useCases', () => ({
     ensureBusStrip: vi.fn(),
     getAllSidechainRoutes: () => [],
@@ -98,12 +109,21 @@ function routing(track: Track): { outputId: string; sends: Track['sends'] } {
     return { outputId: track.outputId, sends: track.sends };
 }
 
+function dummyTrack(overrides: Partial<Track> = {}): Track {
+    const id = overrides.id ?? 'track-1';
+    return TrackDummy.create({
+        activeAlternativeId: `alt-${id}`,
+        alternatives: [{ id: `alt-${id}`, name: 'Alternative 1', clips: [] }],
+        ...overrides,
+    });
+}
+
 function seed(masterRouting: { outputId: string; sends: Track['sends'] }, masterFirst: boolean): Track[] {
-    const master = TrackDummy.create({ id: 'master', kind: 'master', ...masterRouting });
+    const master = dummyTrack({ id: 'master', kind: 'master', ...masterRouting });
     const others = [
-        TrackDummy.create({ id: 'drums', outputId: 'bus-1' }),
-        TrackDummy.create({ id: 'bus-1', kind: 'bus', outputId: 'master' }),
-        TrackDummy.create({ id: 'bus-2', kind: 'bus', outputId: 'master' }),
+        dummyTrack({ id: 'drums', outputId: 'bus-1' }),
+        dummyTrack({ id: 'bus-1', kind: 'bus', outputId: 'master' }),
+        dummyTrack({ id: 'bus-2', kind: 'bus', outputId: 'master' }),
     ];
     const tracks = masterFirst ? [master, ...others] : [...others, master];
     mocks.project.value = { tracks, selectedTrackId: null, ghostClips: [] };
@@ -162,5 +182,42 @@ describe('removeAllTracks undo with a surviving master', () => {
         );
         expect(carriers.map((restore) => restore.trackId)).toEqual(['bus-2']);
         expect(carriers[0]?.routingPatches.filter((patch) => patch.trackId === 'master')).toHaveLength(1);
+    });
+
+    it('restores a MIDI route between tracks removed together', () => {
+        seed({ outputId: 'hw_out', sends: [] }, false);
+        const seeded = currentProject();
+        mocks.project.value = {
+            ...seeded,
+            tracks: [
+                ...seeded.tracks,
+                dummyTrack({
+                    id: 'track-source',
+                    kind: 'midi',
+                    midiOutputTrackId: 'track-destination',
+                    outputId: 'master',
+                }),
+                dummyTrack({ id: 'track-destination', kind: 'midi', outputId: 'master' }),
+            ],
+        };
+        const action = { type: 'removeAllTracks' as const, payload: undefined };
+        const description = handleRemoveAllTracks.describe(action);
+        if (handleRemoveAllTracks.execute(action) instanceof Promise) {
+            throw new TypeError('expected a synchronous removal result');
+        }
+        expect(masterOf(currentProject().tracks).midiOutputTrackId).toBeNull();
+
+        const inverse = description.inverseAction;
+        if (!inverse || inverse.type !== 'restoreTracks') {
+            throw new Error('expected a restoreTracks inverse action');
+        }
+        const result = handleRestoreTracks.execute(inverse);
+        if (!result || result instanceof Promise) {
+            throw new Error('expected a synchronous restore result');
+        }
+        expect(result.status).toBe('written');
+        expect(currentProject().tracks.find((track) => track.id === 'track-source')?.midiOutputTrackId).toBe(
+            'track-destination'
+        );
     });
 });

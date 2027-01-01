@@ -1,7 +1,50 @@
-import { render } from '@testing-library/react';
-import { describe, it, expect } from 'vitest';
+import { act, render } from '@testing-library/react';
+import { afterEach, describe, it, expect } from 'vitest';
+
+import { resetResolvedTokenCache } from '#/utils/UI/resolveToken';
 
 import { LoudnessHistory } from '../LoudnessHistory';
+
+const STABLE_SAMPLES: number[] = [];
+
+describe('LoudnessHistory — font after fonts load', () => {
+    afterEach(() => {
+        document.documentElement.style.removeProperty('--font-sans');
+        resetResolvedTokenCache();
+        Reflect.deleteProperty(document, 'fonts');
+    });
+
+    it('repaints its scale labels in the app font once fonts finish loading', () => {
+        document.documentElement.style.setProperty('--font-sans', 'Made Up Sans');
+        resetResolvedTokenCache();
+        const fonts = Object.assign(new EventTarget(), { status: 'loaded', ready: Promise.resolve() });
+        Object.defineProperty(document, 'fonts', { configurable: true, value: fonts });
+        const ctx = document.createElement('canvas').getContext('2d');
+        if (!ctx) {
+            throw new Error('expected the 2d canvas stub');
+        }
+        render(
+            <LoudnessHistory
+                samples={STABLE_SAMPLES}
+                capacity={CAPACITY}
+                targetLufs={-14}
+                integratedLufs={-13}
+                width={200}
+                height={48}
+            />
+        );
+        expect(ctx.font).toContain('Made Up Sans');
+
+        document.documentElement.style.setProperty('--font-sans', 'Later Sans');
+        resetResolvedTokenCache();
+        ctx.font = '';
+        act(() => {
+            fonts.dispatchEvent(new Event('loadingdone'));
+        });
+
+        expect(ctx.font).toContain('Later Sans');
+    });
+});
 
 const yForDb = (db: number, height: number): number => ((db - 0) / (-60 - 0)) * height;
 

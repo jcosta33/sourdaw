@@ -80,6 +80,13 @@ export type ManifestLegatoTransition = {
     transitionType: LegatoTransitionType;
     dynamic: LegatoDynamic;
     /**
+     * Loaded microphone position this recording belongs to, indexing the
+     * manifest's `micPositions`. Omitted on a shared recording: any position
+     * that authors no transition of its own may play it. A position-tagged
+     * recording is never played on another position.
+     */
+    micId?: number;
+    /**
      * How long the recording takes to hand over to the new sustain zone. `0`
      * leaves the DSP's speed-derived `crossfade_times` default in place.
      *
@@ -290,14 +297,14 @@ function parseZone(value: unknown, path: string): ManifestZone {
 }
 
 function isLegatoTransitionType(value: unknown): value is LegatoTransitionType {
-    return LEGATO_TRANSITION_TYPES.some((candidate) => candidate === value);
+    return typeof value === 'string' && (LEGATO_TRANSITION_TYPES as readonly string[]).includes(value);
 }
 
 function isLegatoDynamic(value: unknown): value is LegatoDynamic {
-    return LEGATO_DYNAMICS.some((candidate) => candidate === value);
+    return typeof value === 'string' && (LEGATO_DYNAMICS as readonly string[]).includes(value);
 }
 
-function parseLegatoTransition(value: unknown, path: string): ManifestLegatoTransition {
+function parseLegatoTransition(value: unknown, path: string, micCount: number): ManifestLegatoTransition {
     if (!isRecord(value)) {
         throw new TypeError(`${path} must be an object`);
     }
@@ -320,14 +327,21 @@ function parseLegatoTransition(value: unknown, path: string): ManifestLegatoTran
             `${path}.crossfadeOutMs must be a non-negative finite 32-bit float of at most ${MAX_LEGATO_CROSSFADE_MS} ms`
         );
     }
+    if (value.micId !== undefined && !isIntegerInRange(value.micId, 0, micCount - 1)) {
+        throw new TypeError(`${path}.micId must be an integer from 0 through ${micCount - 1}`);
+    }
 
-    return Object.freeze({
+    const transition: ManifestLegatoTransition = {
         file: value.file,
         interval: value.interval,
         transitionType: value.transitionType,
         dynamic: value.dynamic,
         crossfadeOutMs: value.crossfadeOutMs,
-    });
+    };
+    if (value.micId !== undefined) {
+        transition.micId = value.micId;
+    }
+    return Object.freeze(transition);
 }
 
 function parseArticulation(value: unknown, path: string): ManifestArticulation {
@@ -416,7 +430,7 @@ export function parseSampleManifest(value: unknown): SampleManifest {
     }
     const legatoTransitions = Object.freeze(
         rawLegatoTransitions.map((transition, index) =>
-            parseLegatoTransition(transition, `legatoTransitions[${index}]`)
+            parseLegatoTransition(transition, `legatoTransitions[${index}]`, micPositionCandidates.length)
         )
     );
 

@@ -9,9 +9,9 @@ import { ALGORITHM_MAP } from '../ProofChamberState';
  * replayed verbatim on load, so these are a wire format rather than an
  * implementation detail. Nothing downstream range-checks them — the write path
  * guards only `Number.isFinite`, and the descriptor's `maxValue` is enforced by
- * no code at all — so the engine dispatch in `crates/proof-chamber/src/lib.rs`
- * is the only thing that decides what each number means. These assertions fail
- * if this side of that agreement moves.
+ * no code at all — so the engine dispatch is the only thing that decides what
+ * each number means. These assertions fail if this side of that agreement
+ * moves.
  *
  * 4 and 5 are missing on purpose. They belong to the two convolution-backed
  * engines, which need an impulse response that nothing in the app can supply,

@@ -8,6 +8,7 @@ type ImportCachedAudioBuffersInput = {
     /** Buffers the caller already decoded — no encode/decode round trip. */
     decodedBuffers?: Record<string, AudioBuffer>;
     decodedDurabilitySources?: Parameters<typeof audioBufferCache.importBuffers>[0]['decodedDurabilitySources'];
+    decodedFreezeProjectIds?: Parameters<typeof audioBufferCache.importBuffers>[0]['decodedFreezeProjectIds'];
     cacheIds?: string[];
     signal?: AbortSignal;
     shouldContinue?: () => boolean;
@@ -20,6 +21,7 @@ export function importCachedAudioBuffers({
     buffers,
     decodedBuffers,
     decodedDurabilitySources,
+    decodedFreezeProjectIds,
     cacheIds,
     signal,
     shouldContinue,
@@ -30,6 +32,7 @@ export function importCachedAudioBuffers({
             buffers,
             decodedBuffers,
             decodedDurabilitySources,
+            decodedFreezeProjectIds,
             persistFolderPcm,
             cacheIds,
             signal,

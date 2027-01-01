@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
+import { registerKernelPorts } from '#/app/registerKernelPorts';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
 import { logger } from '#/infra/logger/appLogger';
 import {
@@ -128,6 +129,7 @@ function fixtureSeconds(offsetFrames: number): number {
 let unsubscribeProjection: (() => void) | null = null;
 
 registerDeviceEnginePorts();
+registerKernelPorts();
 
 async function tickAt(worker: SchedulerWorkerHardware, audioTime: number): Promise<void> {
     hardware.now = audioTime;

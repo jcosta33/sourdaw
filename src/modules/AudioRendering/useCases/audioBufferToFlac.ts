@@ -3,9 +3,7 @@ import { audioBufferToFlac as encode, type FlacBitDepth } from '../repositories/
 
 /**
  * Encode an `AudioBuffer` to a FLAC byte stream at the requested bit depth.
- *
- * Public boundary over the FLAC encoder repository — consumers depend on this
- * use case rather than reaching into `repositories/audioEncoders/`.
+ * This is the public boundary over the FLAC encoder repository.
  */
 export function audioBufferToFlac(
     buffer: AudioBuffer,

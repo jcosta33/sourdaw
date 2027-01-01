@@ -2,31 +2,28 @@
  * Guard: every spec vitest collects must live inside a tsconfig project.
  *
  * A spec that vitest runs but no project includes is invisible to both gates
- * that claim to cover it. `pnpm typecheck:test` never type-checks it, and
- * `pnpm lint:full` cannot lint it at all — the type-aware parser fatals with
+ * that claim to cover it. The test typecheck never type-checks it, and the
+ * full lint cannot lint it at all — the type-aware parser fatals with
  * `"parserOptions.project" has been provided for @typescript-eslint/parser. The
  * file was not found in any of the provided project(s)`. The spec still runs in
  * CI, so it reads as covered while two of the three gates are blind to it.
  *
  * The way a spec falls out is not a glob mistake, and editing `include` does not
  * fix it. TypeScript applies an extension priority inside the `.ts` / `.tsx` /
- * `.d.ts` group when it expands a project's include patterns: when `foo.ts` and
- * `foo.tsx` sit in one directory, the `.tsx` is dropped. Measured on this repo,
- * replacing `"include": ["src"]` with explicit `src/**` `.ts` + `.tsx` patterns
- * resolves to the identical file list, and so does naming the `.tsx` literally
- * in `include`. The only available fix is to not have the colliding pair, which
- * is why the last case below names the pair rather than pointing at a config.
+ * `.d.ts` group when it expands a project's include patterns: when a `.ts` and a
+ * `.tsx` file share a basename in one directory, the `.tsx` is dropped. Measured
+ * on this repo, replacing a directory include with explicit `.ts` + `.tsx`
+ * patterns resolves to the identical file list, and so does naming the `.tsx`
+ * literally. The only available fix is to not have the colliding pair.
  *
- * Scope is `src/` and `scripts/`, which is the whole vitest-collected set: the
- * only other specs live under `tests/e2e/`, which `vite.config.ts` excludes from
- * vitest and Playwright owns. The script typecheck uses `scripts/tsconfig.json`.
- * Those two trees are also exactly what
- * `pnpm lint:full` globs. `tsconfig.json` includes src, while
- * `tsconfig.eslint.json` includes both src and scripts.
+ * Scope is the app and script trees. Electron specs have their own project. The
+ * E2E directory is excluded from vitest and owned by Playwright. The script
+ * typecheck has its own project. The full lint also covers these trees. The test
+ * project includes the app tree, while the lint project includes both the app
+ * and script trees.
  *
- * Falsifiable per ADR 0015: restoring
- * `Inspector/__tests__/deviceLayoutRegistry.spec.tsx` next to its `.ts` twin
- * reds three cases here.
+ * Falsifiable: restoring a colliding `.spec.tsx` next to its `.ts` twin reds
+ * three cases here.
  */
 
 import { readdirSync } from 'node:fs';

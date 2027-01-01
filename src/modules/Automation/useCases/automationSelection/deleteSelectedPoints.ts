@@ -1,6 +1,7 @@
 import { pushUndoEntry } from '#/modules/Command/useCases';
 
 import { automationStore } from '../../stores/automationStore';
+import { findFollowerLaneRefusal } from '../automation/findFollowerLaneRefusal';
 
 export function deleteSelectedPoints(laneId: string, selectedBeats: number[]): void {
     const state = automationStore.value;
@@ -9,7 +10,7 @@ export function deleteSelectedPoints(laneId: string, selectedBeats: number[]): v
     }
 
     const lane = state.lanes.find((length) => length.id === laneId);
-    if (!lane) {
+    if (!lane || lane.linkedLaneId) {
         return;
     }
 
@@ -24,6 +25,9 @@ export function deleteSelectedPoints(laneId: string, selectedBeats: number[]): v
     pushUndoEntry(
         'Delete automation points',
         () => {
+            if (findFollowerLaneRefusal(laneId) !== null) {
+                return;
+            }
             const state1 = automationStore.value;
             if (!state1) {
                 return;
@@ -39,6 +43,9 @@ export function deleteSelectedPoints(laneId: string, selectedBeats: number[]): v
             });
         },
         () => {
+            if (findFollowerLaneRefusal(laneId) !== null) {
+                return;
+            }
             const state1 = automationStore.value;
             if (!state1) {
                 return;

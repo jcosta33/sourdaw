@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { initInputMonitoringProjectAccess } from '#/app/initInputMonitoringProjectAccess';
+import { registerCompoundModulationRestore } from '#/app/registerCompoundModulationRestore';
 import { createEventBus } from '#/infra/events/createEventBus';
 import {
     configureAutomergeStoragePort,
@@ -95,8 +96,17 @@ type Project = {
 /** Structural view of the Automation module's modulator rows (index-only boundary). */
 type Modulator = ModulationStoreState['modulators'][number];
 
+function dummyTrack(overrides: Partial<TrackStoreState['tracks'][number]> = {}) {
+    const id = overrides.id ?? 'track-1';
+    return TrackDummy.create({
+        activeAlternativeId: `alt-${id}`,
+        alternatives: [{ id: `alt-${id}`, name: 'Alternative 1', clips: [] }],
+        ...overrides,
+    });
+}
+
 function track(id: string, kind: 'audio' | 'midi' = 'audio') {
-    return TrackDummy.create({ id, kind });
+    return dummyTrack({ id, kind });
 }
 
 function liveModulators(): Modulator[] {
@@ -185,6 +195,7 @@ function quantiseIdentity({ value }: { value: number }): number {
 describe('removeAllTracks modulation lifecycle (#5090)', () => {
     beforeEach(() => {
         fillAudioEngineToken();
+        registerCompoundModulationRestore();
         // Restoring a removed track rearms its committed input monitoring.
         initInputMonitoringProjectAccess();
         configureAutomergeStoragePort(null);
@@ -518,21 +529,16 @@ describe('removeAllTracks modulation lifecycle (#5090)', () => {
             mappings: [],
             enabled: true,
         } as Modulator;
-        const peerTrack = TrackDummy.create({ id: 'peer-track', kind: 'audio' });
-        const project = getCrdtDoc<Project>('root');
-        if (!project) {
-            throw new Error('Expected the project document');
-        }
-        project.tracks.tracks.push(peerTrack);
-        project.modulation.modulators.push(peerModulator);
-        const liveTracks = trackStore.value?.tracks ?? [];
-        trackStore.set({
-            tracks: [...liveTracks, peerTrack],
-            selectedTrackId: trackStore.value?.selectedTrackId ?? null,
-            ghostClips: [],
+        const peerTrack = dummyTrack({ id: 'peer-track', kind: 'audio' });
+        mutateCrdtDoc<Project>({
+            id: 'root',
+            changeFn: (document) => {
+                document.tracks.tracks.push(peerTrack);
+                document.modulation.modulators.push(peerModulator);
+            },
         });
-        modulationStore.set({ modulators: [...liveModulators(), peerModulator] });
-        flushAutomergeStorageWrites();
+        trackStore.hydrate();
+        modulationStore.hydrate();
 
         await undo();
         flushAutomergeStorageWrites();

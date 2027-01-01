@@ -10,6 +10,7 @@ describe('createApplicationMenuTemplate', () => {
     it.each([
         ['File', 'New Project', 'CommandOrControl+N', { action: 'project:new' }],
         ['File', 'Import Project…', 'CommandOrControl+O', { action: 'project:import-project' }],
+        ['File', 'All Projects…', undefined, { action: 'project:open-all' }],
         ['File', 'Import Audio…', undefined, { action: 'project:import-audio' }],
         ['File', 'Import MIDI…', undefined, { action: 'project:import-midi' }],
         ['File', 'Save', 'CommandOrControl+S', { action: 'project:save' }],

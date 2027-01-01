@@ -4,26 +4,33 @@ import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDevic
 import {
     adjustmentLayerStore,
     trackStore,
-    vcaGroupStore,
     type AdjustmentLayer,
     type Device,
     type Track,
 } from '#/modules/Arrangement/stores';
-// Statically imported so the barrel load is paid once at module init rather
-// than inside a test's time budget.
 import { getEffectiveGain } from '#/modules/Arrangement/useCases';
+import { automationStore } from '#/modules/Automation/stores';
 import { defaultExternalPluginParameterState, externalPluginParameterStore } from '#/modules/PluginHost/stores';
 import * as synthVoices from '#/modules/Synth/useCases';
 import { defaultTransportState } from '#/modules/Transport/stores';
 import { beatAtSecondsFromAnchor, projectPpqEndpoints, resolveTempoAtBeat } from '#/modules/Transport/useCases';
 
 import { setAudioDeviceRuntimeSink } from '../../../engine/audioDeviceRuntimeSink';
+import { registeredParameterChase } from '../../../ports/registeredParameterChase';
 import { type AudioDeviceStrategy } from '../../../repositories/deviceStrategy/setupDeviceStrategies';
 import { UnsupportedDeviceTypeError } from '../../../repositories/deviceStrategy/unsupportedDeviceTypeError';
+import { withNativeTimelineMaterialTransport } from '../../../repositories/nativeGraph/__tests__/withNativeTimelineMaterialTransport';
+import {
+    type MapGraphBatchInput,
+    type NativeGraphTransport,
+} from '../../../repositories/nativeGraph/nativeGraphTransport';
+import { type NativeGraphWireCommand } from '../../../repositories/nativeGraph/serializeAudioGraphCommand';
+import { offlineDeviceParameterLawState } from '../../../repositories/offlineScheduler/offlineDeviceParameterLawState';
 import { type DeviceNodeEntry } from '../../buildDeviceChain';
 import { clearAllReportedLatency } from '../../latencyCompensation/compensation/externalLatencyRegistry';
 import { reportLatency } from '../../latencyCompensation/compensation/reportLatency';
 import { builtinSynthVoice } from '../../scheduling/builtinSynthVoice';
+import { exportCancellationState } from '../exportCancellationState';
 import { type OfflineRenderProjectSource } from '../OfflineRenderSource';
 import { renderTrackSubgraphOffline } from '../renderTrackSubgraphOffline';
 
@@ -260,6 +267,7 @@ class RenderHarnessContext {
             ...createNode(),
             type: 'sine',
             frequency: createParam(440),
+            detune: createParam(0),
             start: vi.fn((when = 0) => {
                 oscillator.startFrame = Math.round(when * SAMPLE_RATE);
             }),
@@ -326,6 +334,15 @@ const mocks = vi.hoisted(() => ({
     builtStripsById: new Map<string, HarnessStrip>(),
     /** What a latent built-in's throwaway engine measures, per device type, in seconds. */
     measuredLatencySeconds: new Map<string, number>(),
+    probeNativeGraphTransport: vi.fn(),
+    readNativeOfflineHostedRuntime: vi.fn(),
+}));
+
+vi.mock('../../../repositories/nativeGraph/probeNativeGraphTransport', () => ({
+    probeNativeGraphTransport: mocks.probeNativeGraphTransport,
+}));
+vi.mock('../readNativeOfflineHostedRuntime', () => ({
+    readNativeOfflineHostedRuntime: mocks.readNativeOfflineHostedRuntime,
 }));
 
 vi.mock('../../buildDeviceChain', () => ({ buildDeviceChain: mocks.buildDeviceChain }));
@@ -350,7 +367,10 @@ vi.mock('../createOfflineTrackStrip', async (importOriginal) => {
             ...args: Parameters<typeof original.createOfflineTrackStrip>
         ): ReturnType<typeof original.createOfflineTrackStrip> => {
             const strip = await original.createOfflineTrackStrip(...args);
-            mocks.builtFaderGains.set(stripKeyForGain(args[1].gain), strip.faderNode.gain.value);
+            mocks.builtFaderGains.set(
+                stripKeyForGain(args[1].gain),
+                strip.faderNode.gain.value * strip.vcaGainNode.gain.value
+            );
             mocks.builtStripsById.set(args[1].id, strip as unknown as HarnessStrip);
             return strip;
         },
@@ -457,6 +477,16 @@ describe('renderTrackSubgraphOffline', () => {
         vi.stubGlobal('AudioBuffer', RenderHarnessBuffer);
         mocks.getAudioContext.mockReturnValue({ sampleRate: SAMPLE_RATE });
         mocks.buildDeviceChain.mockResolvedValue([]);
+        mocks.probeNativeGraphTransport.mockResolvedValue({
+            available: false,
+            reason: 'test browser default',
+            runtime: 'browser',
+        });
+        mocks.readNativeOfflineHostedRuntime.mockReturnValue({
+            loadedInstanceIds: new Set<string>(),
+            onDesktopRuntime: true,
+            pluginKind: () => null,
+        });
 
         const { configureOfflineMidiEventProjection } = await import('../../configureOfflineMidiEventProjection');
         const { configureOfflinePpqEndpointProjection } = await import('../../configureOfflinePpqEndpointProjection');
@@ -476,6 +506,7 @@ describe('renderTrackSubgraphOffline', () => {
                 };
             },
         });
+        registeredParameterChase.fill(() => []);
         configureOfflineMidiEventProjection({
             createProjector: () => (input) => input.events,
             selectProbability: () => true,
@@ -608,6 +639,7 @@ describe('renderTrackSubgraphOffline', () => {
             pitchBendByClipId: {},
         });
         const { configureOfflineMidiEventProjection } = await import('../../configureOfflineMidiEventProjection');
+        registeredParameterChase.fill(() => []);
         configureOfflineMidiEventProjection({
             createProjector: () => (input) => {
                 abortController.abort();
@@ -749,6 +781,7 @@ describe('renderTrackSubgraphOffline', () => {
 
     it('bends the baked notes by the channel bend projection the render was configured with', async () => {
         const { configureOfflineMidiEventProjection } = await import('../../configureOfflineMidiEventProjection');
+        registeredParameterChase.fill(() => []);
         configureOfflineMidiEventProjection({
             createProjector: () => (input) => input.events,
             selectProbability: () => true,
@@ -1058,10 +1091,13 @@ describe('renderTrackSubgraphOffline', () => {
                 gain: 0.5,
                 vcaGroupId: 'vca-1',
             });
-            trackStore.set({ tracks: [target, upstream], selectedTrackId: null, ghostClips: [] });
-            vcaGroupStore.set({
-                groups: [{ id: 'vca-1', name: 'Drums', gain: GROUP_GAIN, muted: false, trackIds: ['track-1', 'up-1'] }],
+            const vcaTrack = TrackDummy.create({
+                id: 'vca-1',
+                name: 'Drums',
+                kind: 'vca',
+                gain: GROUP_GAIN,
             });
+            trackStore.set({ tracks: [target, upstream, vcaTrack], selectedTrackId: null, ghostClips: [] });
             mocks.builtFaderGains.clear();
             return { target, upstream };
         }
@@ -1137,7 +1173,6 @@ describe('renderTrackSubgraphOffline', () => {
             const upstream = TrackDummy.create({ id: 'up-1', kind: 'audio', gain: 0.6, outputId: 'track-1' });
             const target = TrackDummy.create({ id: 'track-1', kind: 'audio', gain: 0.5 });
             trackStore.set({ tracks: [target, upstream], selectedTrackId: null, ghostClips: [] });
-            vcaGroupStore.set({ groups: [] });
             mocks.builtFaderGains.clear();
 
             await renderTrackSubgraphOffline({
@@ -1352,6 +1387,7 @@ describe('renderTrackSubgraphOffline', () => {
             // starting at or past the clip's own length. Presence in the store
             // is not scheduling, and the tally must agree with the scheduler.
             const { configureOfflineMidiEventProjection } = await import('../../configureOfflineMidiEventProjection');
+            registeredParameterChase.fill(() => []);
             configureOfflineMidiEventProjection({
                 createProjector: () => () => [],
                 selectProbability: () => true,
@@ -1390,6 +1426,7 @@ describe('renderTrackSubgraphOffline', () => {
 
         it('counts nothing when every note loses its probability roll', async () => {
             const { configureOfflineMidiEventProjection } = await import('../../configureOfflineMidiEventProjection');
+            registeredParameterChase.fill(() => []);
             configureOfflineMidiEventProjection({
                 createProjector: () => (input) => input.events,
                 selectProbability: () => false,
@@ -1878,6 +1915,94 @@ describe('renderTrackSubgraphOffline', () => {
             expect(sendEdge!.gain.value).toBe(0.5);
         });
 
+        it('suppresses a MIDI-only source’s audio strip and send while its routed notes still print on the target', async () => {
+            const target = TrackDummy.create({
+                id: 'target',
+                kind: 'midi',
+                devices: [
+                    { id: 'fermenter-1', name: 'Fermenter', type: 'fermenter', bypassed: false, parameterValues: {} },
+                ],
+                sends: [{ busId: 'return-bus', level: 0.5, preFader: false }],
+            });
+            const midiOnlySource = TrackDummy.create({
+                id: 'midi-source',
+                kind: 'midi',
+                midiOutputTrackId: 'target',
+                clips: [
+                    midiClip({ id: 'clip-1', trackId: 'midi-source' }),
+                    {
+                        ...midiClip({ id: 'source-audio', trackId: 'midi-source' }),
+                        type: 'audio',
+                        audioBufferId: 'source-buffer',
+                    },
+                ],
+                sends: [{ busId: 'return-bus', level: 0.25, preFader: false }],
+            });
+            const returnBus = TrackDummy.create({ id: 'return-bus', kind: 'bus' });
+            trackStore.set({
+                tracks: [target, midiOnlySource, returnBus],
+                selectedTrackId: null,
+                ghostClips: [],
+            });
+            mocks.buildDeviceChain.mockResolvedValue([createInstrumentEntry('fermenter-1', 'fermenter')]);
+
+            await renderTrackSubgraphOffline({
+                targetTrackId: target.id,
+                renderTracks: [target, midiOnlySource, returnBus],
+                printTrackIds: ['return-bus'],
+                midiOnlyTrackIds: [midiOnlySource.id],
+                startBeat: 0,
+                endBeat: 4,
+            });
+
+            expect(mocks.builtStripsById.has(midiOnlySource.id)).toBe(false);
+            expect(createdGains.some((gain) => gain.gain.value === 0.25)).toBe(false);
+            expect(mocks.instrumentNoteOn).toHaveBeenCalledWith(69, 100, undefined, 0);
+        });
+
+        it('does not schedule a frozen buffer from a MIDI-only source beside the return bus', async () => {
+            const { audioBufferCache } = await import('../../../stores/audioBufferCache');
+            const frozenBuffer = {
+                duration: 2,
+                length: 2 * SAMPLE_RATE,
+                numberOfChannels: 1,
+                sampleRate: SAMPLE_RATE,
+                getChannelData: () => new Float32Array(2 * SAMPLE_RATE),
+            } as unknown as AudioBuffer;
+            audioBufferCache.set('midi-source-frozen', frozenBuffer);
+            const target = TrackDummy.create({ id: 'target', kind: 'midi' });
+            const midiOnlySource = TrackDummy.create({
+                id: 'midi-source',
+                kind: 'midi',
+                midiOutputTrackId: 'target',
+                clips: [midiClip({ id: 'clip-1', trackId: 'midi-source' })],
+                frozen: true,
+                frozenBufferId: 'midi-source-frozen',
+                freezeState: { status: 'frozen', frozenBufferId: 'midi-source-frozen' },
+                sends: [{ busId: 'return-bus', level: 0.25, preFader: false }],
+            });
+            const returnBus = TrackDummy.create({ id: 'return-bus', kind: 'bus' });
+            trackStore.set({
+                tracks: [target, midiOnlySource, returnBus],
+                selectedTrackId: null,
+                ghostClips: [],
+            });
+            const onScheduled = vi.fn();
+
+            await renderTrackSubgraphOffline({
+                targetTrackId: target.id,
+                renderTracks: [target, midiOnlySource, returnBus],
+                printTrackIds: ['return-bus'],
+                midiOnlyTrackIds: [midiOnlySource.id],
+                startBeat: 0,
+                endBeat: 4,
+                onScheduled,
+            });
+
+            expect(mocks.builtStripsById.has(midiOnlySource.id)).toBe(false);
+            expect(onScheduled).toHaveBeenCalledWith(expect.objectContaining({ scheduledBuffers: [] }));
+        });
+
         it('leaves an unmarked return bus unconnected, so nothing prints without the marking', async () => {
             const { target, returnBus } = createSendSubgraph();
             mocks.buildDeviceChain.mockResolvedValue([createInstrumentEntry('fermenter-1', 'fermenter')]);
@@ -2006,6 +2131,74 @@ describe('renderTrackSubgraphOffline', () => {
             });
 
             expect(mocks.builtStripsById.get('kick-key')!.postFaderGain.gain.value).toBe(1);
+        });
+
+        it.each([
+            { print: 'freeze', options: { targetMixer: 'keepLive', extendByPrintedLatency: true } as const },
+            { print: 'whole-track bounce', options: {} },
+        ])('keeps a sidechain key playing through the tail of a $print', async ({ options }) => {
+            const compressor: Track['devices'][number] = {
+                id: 'comp-1',
+                name: 'Sidechain',
+                type: 'builtin-sidechain-compressor',
+                bypassed: false,
+                parameterValues: {},
+            };
+            const pad = TrackDummy.create({
+                id: 'comp-target',
+                kind: 'audio',
+                devices: [compressor],
+            });
+            const kick = TrackDummy.create({
+                id: 'kick-key',
+                kind: 'midi',
+                clips: [midiClip({ id: 'kick-clip', trackId: 'kick-key', endBeat: 8 })],
+                devices: [
+                    { id: 'fermenter-1', name: 'Fermenter', type: 'fermenter', bypassed: false, parameterValues: {} },
+                ],
+            });
+            trackStore.set({ tracks: [pad, kick], selectedTrackId: null, ghostClips: [] });
+            const { midiStore } = await import('#/modules/MIDI/stores');
+            midiStore.set({
+                probabilitySeed: 1,
+                notesByClipId: {
+                    'kick-clip': [
+                        { id: 'held', pitch: 36, startBeat: 1, duration: 4, velocity: 100 },
+                        { id: 'late', pitch: 38, startBeat: 6, duration: 1, velocity: 100 },
+                    ],
+                },
+                ccByClipId: {},
+                pitchBendByClipId: {},
+            });
+            await seedKeyRoute();
+            mockCompressorEntry();
+            const buildCompressor = mocks.buildDeviceChain.getMockImplementation()!;
+            mocks.buildDeviceChain.mockImplementation((context: OfflineAudioContext, devices: Track['devices']) => {
+                if (devices.some((device) => device.type === 'fermenter')) {
+                    return Promise.resolve([createInstrumentEntry('fermenter-1', 'fermenter')]);
+                }
+                return buildCompressor(context, devices);
+            });
+
+            // At 120 bpm the printed region of beats 0-2 is 1 s and the tail runs to 4 s. One key note is
+            // held across the region end, from 0.5 s to 2.5 s; the other sounds wholly in the tail, 3 s to 3.5 s.
+            await renderTrackSubgraphOffline({
+                targetTrackId: pad.id,
+                renderTracks: [pad, kick],
+                startBeat: 0,
+                endBeat: 2,
+                tailSeconds: 3,
+                ...options,
+            });
+
+            expect(mocks.instrumentNoteOn.mock.calls).toEqual([
+                [36, 100, undefined, 0.5 * SAMPLE_RATE],
+                [38, 100, undefined, 3 * SAMPLE_RATE],
+            ]);
+            expect(mocks.instrumentNoteOff.mock.calls).toEqual([
+                [36, 2.5 * SAMPLE_RATE],
+                [38, 3.5 * SAMPLE_RATE],
+            ]);
         });
     });
 
@@ -2484,7 +2677,6 @@ describe('renderTrackSubgraphOffline', () => {
                 takeLanes: null,
                 gainEnvelopes: {},
                 sidechainRoutes: [],
-                vcaGroups: [],
                 grooveTemplates: null,
                 chordTrack: null,
                 yeastProcessorsByDevice: {},
@@ -2749,11 +2941,11 @@ describe('renderTrackSubgraphOffline', () => {
                 clips: [midiClip()],
                 devices: [FERMENTER],
             });
+            const liveVca = TrackDummy.create({ id: 'vca-1', name: 'Live', kind: 'vca', gain: 1 });
+            const suppliedVca = TrackDummy.create({ id: 'vca-1', name: 'Supplied', kind: 'vca', gain: 0.25 });
             // The live project holds the same identities at other values: a note
-            // at A4 (beforeEach) and the group at unity.
-            vcaGroupStore.set({
-                groups: [{ id: 'vca-1', name: 'Live', gain: 1, muted: false, trackIds: ['track-1'] }],
-            });
+            // at A4 (beforeEach) and the VCA track at unity.
+            trackStore.set({ tracks: [track, liveVca], selectedTrackId: null, ghostClips: [] });
             mocks.buildDeviceChain.mockResolvedValue([createInstrumentEntry('fermenter-1', 'fermenter')]);
             mocks.builtFaderGains.clear();
 
@@ -2764,9 +2956,7 @@ describe('renderTrackSubgraphOffline', () => {
                 endBeat: 4,
                 includeTargetVca: true,
                 source: {
-                    project: suppliedDocument([track], {
-                        vcaGroups: [{ id: 'vca-1', name: 'Supplied', gain: 0.25, muted: false, trackIds: ['track-1'] }],
-                    }),
+                    project: suppliedDocument([track, suppliedVca]),
                 },
             });
 
@@ -2893,6 +3083,1050 @@ describe('renderTrackSubgraphOffline', () => {
             } finally {
                 adjustmentLayerStore.set({ layers: [] });
             }
+        });
+    });
+
+    describe('native hosted effect subgraph (#9692)', () => {
+        const hostedTone: Device = {
+            id: 'plugin-1',
+            name: 'Sourdaw Harness Tone',
+            type: 'external-plugin',
+            bypassed: false,
+            parameterValues: {},
+            externalPluginId: 'clap-tone',
+            externalInstanceId: 'instance-1',
+        };
+
+        const levelLane = {
+            id: 'lane-level',
+            trackId: 'track-1',
+            parameterId: 'plugin-1:7',
+            parameterName: 'Level',
+            points: [
+                { beat: 0, value: 0.2, curve: 'step' as const, tension: 0 },
+                { beat: 2, value: 0.8, curve: 'step' as const, tension: 0 },
+            ],
+            enabled: true,
+            visible: true,
+            collapsed: false,
+            objects: [],
+            minValue: 0,
+            maxValue: 1,
+        };
+
+        function createNativeCaptureTransport(): {
+            transport: NativeGraphTransport;
+            commands: NativeGraphWireCommand[];
+            renderGraphOffline: ReturnType<typeof vi.fn>;
+        } {
+            const commands: NativeGraphWireCommand[] = [];
+            const renderGraphOffline = vi.fn((input: { frames: number }) => {
+                const interleaved = new Float32Array(input.frames * 2).fill(0.25);
+                return Promise.resolve(new Uint8Array(interleaved.buffer));
+            });
+            let sectionBytes = new Uint8Array(0);
+            let sectionOffset = 0;
+            const sectionFrames = 4_096;
+            const transport = withNativeTimelineMaterialTransport({
+                registerTimelineSample: () => Promise.resolve({ frames: 0 }),
+                beginLevainBank: () => Promise.reject(new Error('no levain bank')),
+                registerLevainSample: () => Promise.reject(new Error('no levain sample')),
+                commitLevainBank: () => Promise.reject(new Error('no levain commit')),
+                releaseLevainBank: () => Promise.reject(new Error('no levain release')),
+                renderGraphOffline,
+                beginGraphOffline: async (input) => {
+                    sectionBytes = await renderGraphOffline(input);
+                    sectionOffset = 0;
+                    return { frames: input.frames };
+                },
+                nextGraphOfflineSection: async () => {
+                    const count = Math.min(sectionFrames, sectionBytes.byteLength / 8 - sectionOffset);
+                    const chunk = sectionBytes.slice(sectionOffset * 8, (sectionOffset + count) * 8);
+                    sectionOffset += count;
+                    return chunk;
+                },
+                applyGraphCommands: () => Promise.reject(new Error('offline must not start live engine')),
+                mapGraphBatch: (input: MapGraphBatchInput) => {
+                    commands.push(...input.batch.commands);
+                    return Promise.resolve({ acceptance: 'accepted', application: 'applied', reports: [] });
+                },
+            });
+            return { transport, commands, renderGraphOffline };
+        }
+
+        function audioClip(): Track['clips'][number] {
+            return { ...midiClip({ id: 'clip-audio', name: 'Tone Clip' }), type: 'audio' };
+        }
+
+        beforeEach(() => {
+            offlineDeviceParameterLawState.quantiseValue = ({ value }) => value;
+            offlineDeviceParameterLawState.acceptsExternalPluginParameter = () => true;
+            offlineDeviceParameterLawState.clampExternalPluginValue = ({ value }) => value;
+            mocks.readNativeOfflineHostedRuntime.mockReturnValue({
+                loadedInstanceIds: new Set(['instance-1']),
+                onDesktopRuntime: true,
+                pluginKind: () => 'effect',
+            });
+            mocks.buildDeviceChain.mockImplementation(
+                async (
+                    _ctx: BaseAudioContext,
+                    devices: Device[],
+                    _input: AudioNode,
+                    _output: AudioNode,
+                    context?: { trackName?: string }
+                ) => {
+                    for (const device of devices) {
+                        if (device.type === 'external-plugin') {
+                            throw new Error(
+                                `Track "${context?.trackName ?? 'Track 1'}" hosts the plugin "${device.name}" (${device.type}), ` +
+                                    'which only the native engine can render, so this render cannot include it.'
+                            );
+                        }
+                    }
+                    return [];
+                }
+            );
+        });
+
+        afterEach(() => {
+            automationStore.set({ lanes: [] });
+            offlineDeviceParameterLawState.quantiseValue = null;
+            offlineDeviceParameterLawState.acceptsExternalPluginParameter = null;
+            offlineDeviceParameterLawState.clampExternalPluginValue = null;
+        });
+
+        it('bounces a track with a loaded hosted effect and its Level automation through native render', async () => {
+            const { transport, commands, renderGraphOffline } = createNativeCaptureTransport();
+            mocks.probeNativeGraphTransport.mockResolvedValue({ available: true, transport });
+            automationStore.set({ lanes: [levelLane] });
+            const track = TrackDummy.create({
+                id: 'track-1',
+                kind: 'audio',
+                outputId: 'master',
+                automationMode: 'read',
+                devices: [hostedTone],
+                clips: [audioClip()],
+            });
+            const onScheduled = vi.fn();
+
+            const buffer = await renderTrackSubgraphOffline({
+                targetTrackId: track.id,
+                renderTracks: [track],
+                startBeat: 0,
+                endBeat: 4,
+                cropPrintedLatency: true,
+                onScheduled,
+            });
+
+            expect(buffer).not.toBeNull();
+            expect(buffer!.length).toBe(SAMPLE_RATE * 2);
+            expect(buffer!.getChannelData(0)[100]).toBe(0.25);
+            expect(renderGraphOffline).toHaveBeenCalledTimes(1);
+            expect(mocks.buildDeviceChain).not.toHaveBeenCalled();
+
+            const strip = commands.find(
+                (command): command is Extract<NativeGraphWireCommand, { kind: 'create-track-strip' }> =>
+                    command.kind === 'create-track-strip' && command.trackId === track.id
+            );
+            expect(strip?.devices).toEqual([hostedTone]);
+            expect(
+                commands.some(
+                    (command) =>
+                        command.kind === 'set-track-output' &&
+                        command.trackId === track.id &&
+                        command.target.kind === 'master'
+                )
+            ).toBe(true);
+
+            const deviceWrites = commands.filter(
+                (command): command is Extract<NativeGraphWireCommand, { kind: 'write-device-parameter' }> =>
+                    command.kind === 'write-device-parameter'
+            );
+            expect(deviceWrites.length).toBeGreaterThanOrEqual(2);
+            expect(deviceWrites.every((command) => command.target.deviceId === 'plugin-1')).toBe(true);
+            expect(deviceWrites.some((command) => command.target.parameterId === '7')).toBe(true);
+            expect(onScheduled).toHaveBeenCalledTimes(1);
+        });
+
+        it('freezes a hosted effect track at unity mixer while still baking device lanes', async () => {
+            const { transport, commands, renderGraphOffline } = createNativeCaptureTransport();
+            mocks.probeNativeGraphTransport.mockResolvedValue({ available: true, transport });
+            automationStore.set({
+                lanes: [
+                    levelLane,
+                    {
+                        ...levelLane,
+                        id: 'lane-gain',
+                        parameterId: 'gain',
+                        parameterName: 'Volume',
+                        points: [{ beat: 0, value: 0.1, curve: 'step' as const, tension: 0 }],
+                    },
+                ],
+            });
+            const track = TrackDummy.create({
+                id: 'track-1',
+                kind: 'audio',
+                gain: 0.4,
+                pan: 0.3,
+                outputId: 'master',
+                automationMode: 'read',
+                devices: [hostedTone],
+                clips: [audioClip()],
+            });
+
+            const buffer = await renderTrackSubgraphOffline({
+                targetTrackId: track.id,
+                renderTracks: [track],
+                startBeat: 0,
+                endBeat: 4,
+                targetMixer: 'keepLive',
+                includeSends: false,
+                extendByPrintedLatency: true,
+            });
+
+            expect(buffer).not.toBeNull();
+            expect(renderGraphOffline).toHaveBeenCalledTimes(1);
+            expect(mocks.buildDeviceChain).not.toHaveBeenCalled();
+
+            const strip = commands.find(
+                (command): command is Extract<NativeGraphWireCommand, { kind: 'create-track-strip' }> =>
+                    command.kind === 'create-track-strip' && command.trackId === track.id
+            );
+            expect(strip?.state.gain).toBe(1);
+            expect(strip?.state.pan).toBe(0);
+            expect(strip?.honorMuted).toBe(false);
+
+            const faderWrites = commands.filter(
+                (command) =>
+                    command.kind === 'write-parameter' &&
+                    'kind' in command.target &&
+                    command.target.kind === 'track-fader' &&
+                    command.target.trackId === track.id
+            );
+            expect(faderWrites).toEqual([]);
+            const deviceWrites = commands.filter(
+                (command): command is Extract<NativeGraphWireCommand, { kind: 'write-device-parameter' }> =>
+                    command.kind === 'write-device-parameter'
+            );
+            expect(deviceWrites.length).toBeGreaterThanOrEqual(2);
+        });
+
+        it('keeps a track the native gate rejects on Web Audio (native refusal preserved)', async () => {
+            const { transport, renderGraphOffline } = createNativeCaptureTransport();
+            mocks.probeNativeGraphTransport.mockResolvedValue({ available: true, transport });
+            const faustDevice: Device = {
+                id: 'faust-1',
+                name: 'Faust Synth',
+                type: 'faust-test-module',
+                bypassed: false,
+                parameterValues: {},
+            };
+            const track = TrackDummy.create({
+                id: 'track-1',
+                kind: 'audio',
+                outputId: 'master',
+                automationMode: 'read',
+                devices: [faustDevice, hostedTone],
+                clips: [audioClip()],
+            });
+
+            await expect(
+                renderTrackSubgraphOffline({
+                    targetTrackId: track.id,
+                    renderTracks: [track],
+                    startBeat: 0,
+                    endBeat: 4,
+                    cropPrintedLatency: true,
+                })
+            ).rejects.toThrow('which only the native engine can render');
+
+            expect(renderGraphOffline).not.toHaveBeenCalled();
+        });
+
+        it('ignores the shared export cancel flag and stops only on its own abortSignal', async () => {
+            const { transport, renderGraphOffline } = createNativeCaptureTransport();
+            mocks.probeNativeGraphTransport.mockResolvedValue({ available: true, transport });
+            const track = TrackDummy.create({
+                id: 'track-1',
+                kind: 'audio',
+                outputId: 'master',
+                automationMode: 'read',
+                devices: [hostedTone],
+                clips: [audioClip()],
+            });
+            exportCancellationState.cancelFlag = true;
+            try {
+                const buffer = await renderTrackSubgraphOffline({
+                    targetTrackId: track.id,
+                    renderTracks: [track],
+                    startBeat: 0,
+                    endBeat: 4,
+                });
+                expect(buffer).not.toBeNull();
+                expect(renderGraphOffline).toHaveBeenCalledTimes(1);
+            } finally {
+                exportCancellationState.cancelFlag = false;
+            }
+        });
+
+        it('creates every VCA track addressed by fader writes and binds target VCA per flags', async () => {
+            automationStore.set({
+                lanes: [
+                    levelLane,
+                    {
+                        ...levelLane,
+                        id: 'lane-vca-gain',
+                        trackId: 'vca-1',
+                        parameterId: 'gain',
+                        parameterName: 'Volume',
+                        points: [
+                            { beat: 0, value: 0.5, curve: 'step' as const, tension: 0 },
+                            { beat: 2, value: 0.25, curve: 'step' as const, tension: 0 },
+                        ],
+                    },
+                ],
+            });
+            const vcaTrack = TrackDummy.create({ id: 'vca-1', kind: 'vca', gain: 0.5, vcaGroupId: null });
+            const target = TrackDummy.create({
+                id: 'track-1',
+                kind: 'audio',
+                outputId: 'master',
+                automationMode: 'read',
+                vcaGroupId: 'vca-1',
+                devices: [hostedTone],
+                clips: [audioClip()],
+            });
+            trackStore.set({ tracks: [vcaTrack, target], selectedTrackId: null });
+
+            const runCase = async (options: { includeTargetVca: boolean; includeAutomation: boolean }) => {
+                const { transport, commands, renderGraphOffline } = createNativeCaptureTransport();
+                mocks.probeNativeGraphTransport.mockResolvedValue({ available: true, transport });
+                const buffer = await renderTrackSubgraphOffline({
+                    targetTrackId: target.id,
+                    renderTracks: [target],
+                    startBeat: 0,
+                    endBeat: 4,
+                    includeTargetVca: options.includeTargetVca,
+                    includeAutomation: options.includeAutomation,
+                });
+                const createdVcaIds = commands
+                    .filter((command) => command.kind === 'create-vca-track')
+                    .map((command) => Reflect.get(command, 'vcaId'));
+                const vcaFaderIds = commands.flatMap((command) => {
+                    if (command.kind === 'write-parameter' && command.target.kind === 'vca-fader') {
+                        return [command.target.vcaId];
+                    }
+                    return [];
+                });
+                const vcaFaderTargetsCreated = vcaFaderIds.every((id) => id !== '' && createdVcaIds.includes(id));
+                const strip = commands.find(
+                    (command): command is Extract<NativeGraphWireCommand, { kind: 'create-track-strip' }> =>
+                        command.kind === 'create-track-strip' && command.trackId === target.id
+                );
+                return {
+                    rendered: buffer !== null,
+                    renderCalls: renderGraphOffline.mock.calls.length,
+                    createdVcaIds,
+                    vcaWriteCount: vcaFaderIds.length,
+                    vcaFaderTargetsCreated,
+                    vcaId: strip?.state.vcaId,
+                    vcaMultiplier: strip?.state.vcaMultiplier,
+                };
+            };
+
+            const unboundDefault = await runCase({ includeTargetVca: false, includeAutomation: true });
+            expect(unboundDefault.rendered).toBe(true);
+            expect(unboundDefault.renderCalls).toBe(1);
+            expect(unboundDefault.createdVcaIds).toContain('vca-1');
+            expect(unboundDefault.vcaWriteCount).toBeGreaterThan(0);
+            expect(unboundDefault.vcaFaderTargetsCreated).toBe(true);
+            expect(unboundDefault.vcaId ?? null).toBeNull();
+
+            const boundTarget = await runCase({ includeTargetVca: true, includeAutomation: true });
+            expect(boundTarget.rendered).toBe(true);
+            expect(boundTarget.renderCalls).toBe(1);
+            expect(boundTarget.vcaId).toBe('vca-1');
+            expect(boundTarget.vcaFaderTargetsCreated).toBe(true);
+
+            const staticVca = await runCase({ includeTargetVca: true, includeAutomation: false });
+            expect(staticVca.rendered).toBe(true);
+            expect(staticVca.renderCalls).toBe(1);
+            expect(staticVca.vcaId ?? null).toBeNull();
+            expect(staticVca.vcaMultiplier ?? 0).toBeCloseTo(0.5, 5);
+        });
+
+        it('neutralizes VCA mute and solo on emitted VCA tracks while keeping VCA gain', async () => {
+            const { transport, commands, renderGraphOffline } = createNativeCaptureTransport();
+            mocks.probeNativeGraphTransport.mockResolvedValue({ available: true, transport });
+            const vcaTrack = TrackDummy.create({
+                id: 'vca-1',
+                kind: 'vca',
+                gain: 0.5,
+                muted: true,
+                soloed: true,
+                vcaGroupId: null,
+            });
+            const target = TrackDummy.create({
+                id: 'track-1',
+                kind: 'audio',
+                outputId: 'master',
+                automationMode: 'read',
+                vcaGroupId: 'vca-1',
+                devices: [hostedTone],
+                clips: [audioClip()],
+            });
+            trackStore.set({ tracks: [vcaTrack, target], selectedTrackId: null });
+
+            const buffer = await renderTrackSubgraphOffline({
+                targetTrackId: target.id,
+                renderTracks: [target],
+                startBeat: 0,
+                endBeat: 4,
+                includeTargetVca: true,
+            });
+
+            expect(buffer).not.toBeNull();
+            expect(renderGraphOffline).toHaveBeenCalledTimes(1);
+            const vcaCommands = commands.filter(
+                (command): command is Extract<NativeGraphWireCommand, { kind: 'create-vca-track' }> =>
+                    command.kind === 'create-vca-track' && command.vcaId === 'vca-1'
+            );
+            expect(
+                vcaCommands.map((command) => ({ gain: command.gain, muted: command.muted, soloed: command.soloed }))
+            ).toEqual([{ gain: 0.5, muted: false, soloed: false }]);
+        });
+
+        it('omits target mixer writes on keepLive while linked followers still resolve target leaders', async () => {
+            const targetGainLane = {
+                id: 'lane-gain-target',
+                trackId: 'track-1',
+                parameterId: 'gain',
+                parameterName: 'Volume',
+                points: [
+                    { beat: 0, value: 0.2, curve: 'step' as const, tension: 0 },
+                    { beat: 2, value: 0.6, curve: 'step' as const, tension: 0 },
+                ],
+                enabled: true,
+                visible: true,
+                collapsed: false,
+                objects: [],
+                minValue: 0,
+                maxValue: 1,
+            };
+            const followerLane = {
+                ...targetGainLane,
+                id: 'lane-follower-gain',
+                trackId: 'track-2',
+                linkedLaneId: 'lane-gain-target',
+                linkScale: 1,
+                points: [],
+            };
+            automationStore.set({ lanes: [targetGainLane, followerLane] });
+            const target = TrackDummy.create({
+                id: 'track-1',
+                kind: 'audio',
+                outputId: 'master',
+                automationMode: 'read',
+                devices: [hostedTone],
+                clips: [audioClip()],
+            });
+            const follower = TrackDummy.create({
+                id: 'track-2',
+                kind: 'audio',
+                outputId: 'master',
+                automationMode: 'read',
+                clips: [],
+            });
+            trackStore.set({ tracks: [target, follower], selectedTrackId: null });
+
+            const { transport, commands, renderGraphOffline } = createNativeCaptureTransport();
+            mocks.probeNativeGraphTransport.mockResolvedValue({ available: true, transport });
+            const buffer = await renderTrackSubgraphOffline({
+                targetTrackId: target.id,
+                renderTracks: [target, follower],
+                startBeat: 0,
+                endBeat: 4,
+                targetMixer: 'keepLive',
+            });
+
+            expect(buffer).not.toBeNull();
+            expect(renderGraphOffline).toHaveBeenCalledTimes(1);
+            const targetFaderWrites = commands.filter(
+                (command) =>
+                    command.kind === 'write-parameter' &&
+                    command.target.kind === 'track-fader' &&
+                    command.target.trackId === 'track-1'
+            );
+            const followerFaderWrites = commands.filter(
+                (command) =>
+                    command.kind === 'write-parameter' &&
+                    command.target.kind === 'track-fader' &&
+                    command.target.trackId === 'track-2'
+            );
+            expect(targetFaderWrites).toEqual([]);
+            expect(followerFaderWrites.length).toBeGreaterThan(0);
+        });
+
+        it('omits every target lane when includeAutomation is false while followers still read target leaders', async () => {
+            const targetGainLane = {
+                id: 'lane-gain-target',
+                trackId: 'track-1',
+                parameterId: 'gain',
+                parameterName: 'Volume',
+                points: [{ beat: 0, value: 0.3, curve: 'step' as const, tension: 0 }],
+                enabled: true,
+                visible: true,
+                collapsed: false,
+                objects: [],
+                minValue: 0,
+                maxValue: 1,
+            };
+            automationStore.set({
+                lanes: [
+                    targetGainLane,
+                    levelLane,
+                    {
+                        ...targetGainLane,
+                        id: 'lane-follower-gain',
+                        trackId: 'track-2',
+                        linkedLaneId: targetGainLane.id,
+                        linkScale: 1,
+                        points: [],
+                    },
+                ],
+            });
+            const target = TrackDummy.create({
+                id: 'track-1',
+                kind: 'audio',
+                outputId: 'master',
+                automationMode: 'read',
+                devices: [hostedTone],
+                clips: [audioClip()],
+            });
+            const follower = TrackDummy.create({
+                id: 'track-2',
+                kind: 'audio',
+                outputId: 'master',
+                automationMode: 'read',
+                clips: [],
+            });
+            trackStore.set({ tracks: [target, follower], selectedTrackId: null });
+
+            const { transport, commands, renderGraphOffline } = createNativeCaptureTransport();
+            mocks.probeNativeGraphTransport.mockResolvedValue({ available: true, transport });
+            const buffer = await renderTrackSubgraphOffline({
+                targetTrackId: target.id,
+                renderTracks: [target, follower],
+                startBeat: 0,
+                endBeat: 4,
+                includeAutomation: false,
+            });
+
+            expect(buffer).not.toBeNull();
+            expect(renderGraphOffline).toHaveBeenCalledTimes(1);
+            const targetWrites = commands.filter(
+                (command) =>
+                    (command.kind === 'write-parameter' &&
+                        command.target.kind !== 'vca-fader' &&
+                        command.target.trackId === 'track-1') ||
+                    (command.kind === 'write-device-parameter' && command.target.trackId === 'track-1')
+            );
+            const followerFaderWrites = commands.filter(
+                (command) =>
+                    command.kind === 'write-parameter' &&
+                    command.target.kind === 'track-fader' &&
+                    command.target.trackId === 'track-2'
+            );
+            expect(targetWrites).toEqual([]);
+            expect(followerFaderWrites.length).toBeGreaterThan(0);
+        });
+
+        it('plays audio clips into the tail without a region-end window cut', async () => {
+            const { audioBufferCache } = await import('../../../stores/audioBufferCache');
+            const sourceBuffer = {
+                duration: 6,
+                length: 6 * SAMPLE_RATE,
+                numberOfChannels: 2,
+                sampleRate: SAMPLE_RATE,
+                getChannelData: () => new Float32Array(6 * SAMPLE_RATE),
+            } as unknown as AudioBuffer;
+            audioBufferCache.set('tail-source', sourceBuffer);
+            try {
+                const { transport, commands, renderGraphOffline } = createNativeCaptureTransport();
+                mocks.probeNativeGraphTransport.mockResolvedValue({ available: true, transport });
+                const track = TrackDummy.create({
+                    id: 'track-1',
+                    kind: 'audio',
+                    outputId: 'master',
+                    automationMode: 'read',
+                    devices: [hostedTone],
+                    clips: [audioClip()],
+                });
+                track.clips[0] = { ...track.clips[0]!, endBeat: 12, audioBufferId: 'tail-source' };
+
+                const buffer = await renderTrackSubgraphOffline({
+                    targetTrackId: track.id,
+                    renderTracks: [track],
+                    startBeat: 0,
+                    endBeat: 4,
+                    tailSeconds: 1,
+                });
+
+                expect(buffer).not.toBeNull();
+                expect(renderGraphOffline).toHaveBeenCalledTimes(1);
+                const clipCommands = commands.filter((command) => command.kind === 'schedule-clip');
+                expect(clipCommands.length).toBeGreaterThan(0);
+                const windows = clipCommands.map((command) => command.playback.window);
+                expect(windows.every((window) => window === undefined)).toBe(true);
+                const durations = clipCommands.map((command) => command.playback.durationSeconds);
+                expect(Math.max(...durations)).toBeGreaterThan(2);
+            } finally {
+                audioBufferCache.remove('tail-source');
+            }
+        });
+
+        it('schedules MIDI onto a loaded hosted instrument and counts note-ons in the tally', async () => {
+            const { transport, commands, renderGraphOffline } = createNativeCaptureTransport();
+            mocks.probeNativeGraphTransport.mockResolvedValue({ available: true, transport });
+            mocks.readNativeOfflineHostedRuntime.mockReturnValue({
+                loadedInstanceIds: new Set(['instance-1']),
+                onDesktopRuntime: true,
+                pluginKind: () => 'instrument',
+            });
+            const hostedInstrument: Device = {
+                ...hostedTone,
+                id: 'plugin-inst',
+                name: 'Sourdaw Harness Instrument',
+            };
+            const track = TrackDummy.create({
+                id: 'track-1',
+                kind: 'midi',
+                outputId: 'master',
+                automationMode: 'read',
+                devices: [hostedInstrument],
+                clips: [midiClip({ id: 'clip-1' })],
+            });
+            const onScheduled = vi.fn();
+
+            const buffer = await renderTrackSubgraphOffline({
+                targetTrackId: track.id,
+                renderTracks: [track],
+                startBeat: 0,
+                endBeat: 4,
+                onScheduled,
+            });
+
+            expect(buffer).not.toBeNull();
+            expect(renderGraphOffline).toHaveBeenCalledTimes(1);
+            expect(mocks.buildDeviceChain).not.toHaveBeenCalled();
+            const scheduledNotes = onScheduled.mock.calls.map((call) => call[0]?.scheduledNotes ?? 0);
+            expect(scheduledNotes.length).toBeGreaterThan(0);
+            expect(Math.max(...scheduledNotes)).toBeGreaterThan(0);
+            const midiCommands = commands.filter(
+                (command) => command.kind === 'schedule-midi' && command.deviceId === 'plugin-inst'
+            );
+            expect(midiCommands.length).toBeGreaterThan(0);
+        });
+
+        it('prints a muted routed source in native and Web isolated renders alike', async () => {
+            const webDestination = TrackDummy.create({
+                id: 'destination',
+                kind: 'midi',
+                devices: [
+                    { id: 'fermenter-1', name: 'Fermenter', type: 'fermenter', bypassed: false, parameterValues: {} },
+                ],
+            });
+            const hostedDestination = TrackDummy.create({
+                id: 'destination',
+                kind: 'midi',
+                devices: [hostedTone],
+            });
+            const source = TrackDummy.create({
+                id: 'source',
+                kind: 'midi',
+                muted: true,
+                midiOutputTrackId: 'destination',
+                clips: [midiClip({ id: 'clip-1', trackId: 'source' })],
+            });
+            trackStore.set({ tracks: [source, webDestination], selectedTrackId: null, ghostClips: [] });
+            mocks.readNativeOfflineHostedRuntime.mockReturnValue({
+                loadedInstanceIds: new Set(['instance-1']),
+                onDesktopRuntime: true,
+                pluginKind: () => 'instrument',
+            });
+            const renderInput = (destination: Track) => ({
+                targetTrackId: destination.id,
+                renderTracks: [source, destination],
+                startBeat: 0,
+                endBeat: 4,
+            });
+
+            mocks.probeNativeGraphTransport.mockResolvedValue({
+                available: false,
+                reason: 'test browser',
+                runtime: 'browser',
+            });
+            mocks.buildDeviceChain.mockResolvedValue([createInstrumentEntry('fermenter-1', 'fermenter')]);
+            mocks.instrumentNoteOn.mockClear();
+            await renderTrackSubgraphOffline(renderInput(webDestination));
+
+            expect(mocks.instrumentNoteOn).toHaveBeenCalledWith(69, 100, undefined, 0);
+
+            const { transport, commands, renderGraphOffline } = createNativeCaptureTransport();
+            mocks.probeNativeGraphTransport.mockResolvedValue({ available: true, transport });
+            trackStore.set({ tracks: [source, hostedDestination], selectedTrackId: null, ghostClips: [] });
+            mocks.instrumentNoteOn.mockClear();
+            await renderTrackSubgraphOffline(renderInput(hostedDestination));
+
+            expect(renderGraphOffline).toHaveBeenCalledTimes(1);
+            expect(mocks.instrumentNoteOn).not.toHaveBeenCalled();
+            const midiCommands = commands.filter(
+                (command): command is Extract<NativeGraphWireCommand, { kind: 'schedule-midi' }> =>
+                    command.kind === 'schedule-midi'
+            );
+            expect(
+                midiCommands.some(
+                    (command) =>
+                        command.deviceId === 'plugin-1' &&
+                        command.notes.some((note) => 'isNoteOn' in note && note.isNoteOn && note.note === 69)
+                )
+            ).toBe(true);
+        });
+
+        it('suppresses a MIDI-only Toaster source’s audio strip and send in both renders while its routed notes print', async () => {
+            const webDestination = TrackDummy.create({
+                id: 'destination',
+                kind: 'midi',
+                devices: [
+                    { id: 'fermenter-1', name: 'Fermenter', type: 'fermenter', bypassed: false, parameterValues: {} },
+                ],
+            });
+            const hostedDestination = TrackDummy.create({
+                id: 'destination',
+                kind: 'midi',
+                devices: [hostedTone],
+            });
+            const padChild = TrackDummy.create({ id: 'pad-child', kind: 'midi', parentId: 'midi-source' });
+            const source = TrackDummy.create({
+                id: 'midi-source',
+                kind: 'midi',
+                midiOutputTrackId: 'destination',
+                devices: [
+                    { id: 'toaster-source', name: 'Toaster', type: 'toaster', bypassed: false, parameterValues: {} },
+                ],
+                clips: [
+                    midiClip({ id: 'clip-1', trackId: 'midi-source' }),
+                    {
+                        ...midiClip({ id: 'source-audio', trackId: 'midi-source' }),
+                        type: 'audio',
+                        audioBufferId: 'source-buffer',
+                    },
+                ],
+                sends: [{ busId: 'return-bus', level: 0.25, preFader: false }],
+            });
+            const returnBus = TrackDummy.create({ id: 'return-bus', kind: 'bus' });
+            trackStore.set({
+                tracks: [webDestination, source, padChild, returnBus],
+                selectedTrackId: null,
+                ghostClips: [],
+            });
+            mocks.readNativeOfflineHostedRuntime.mockReturnValue({
+                loadedInstanceIds: new Set(['instance-1']),
+                onDesktopRuntime: true,
+                pluginKind: () => 'instrument',
+            });
+            const renderInput = (destination: Track) => ({
+                targetTrackId: destination.id,
+                renderTracks: [destination, source, returnBus],
+                printTrackIds: ['return-bus'],
+                midiOnlyTrackIds: [source.id],
+                startBeat: 0,
+                endBeat: 4,
+            });
+
+            const webWarnings: string[] = [];
+            mocks.probeNativeGraphTransport.mockResolvedValue({
+                available: false,
+                reason: 'test browser',
+                runtime: 'browser',
+            });
+            mocks.buildDeviceChain.mockResolvedValue([createInstrumentEntry('fermenter-1', 'fermenter')]);
+            mocks.instrumentNoteOn.mockClear();
+            await renderTrackSubgraphOffline({
+                ...renderInput(webDestination),
+                onWarning: (message) => webWarnings.push(message),
+            });
+
+            expect(mocks.builtStripsById.has(source.id)).toBe(false);
+            expect(createdGains.some((gain) => gain.gain.value === 0.25)).toBe(false);
+            expect(mocks.instrumentNoteOn).toHaveBeenCalledWith(69, 100, undefined, 0);
+            expect(webWarnings).toEqual([]);
+
+            const { transport, commands, renderGraphOffline } = createNativeCaptureTransport();
+            mocks.probeNativeGraphTransport.mockResolvedValue({ available: true, transport });
+            trackStore.set({
+                tracks: [hostedDestination, source, padChild, returnBus],
+                selectedTrackId: null,
+                ghostClips: [],
+            });
+            mocks.instrumentNoteOn.mockClear();
+            const nativeWarnings: string[] = [];
+            await renderTrackSubgraphOffline({
+                ...renderInput(hostedDestination),
+                onWarning: (message) => nativeWarnings.push(message),
+            });
+
+            expect(renderGraphOffline).toHaveBeenCalledTimes(1);
+            expect(mocks.instrumentNoteOn).not.toHaveBeenCalled();
+            expect(
+                commands.some((command) => command.kind === 'create-track-strip' && command.trackId === source.id)
+            ).toBe(false);
+            expect(commands.some((command) => command.kind === 'add-send' && command.trackId === source.id)).toBe(
+                false
+            );
+            expect(
+                commands.some((command) => command.kind === 'schedule-clip' && command.playback.trackId === source.id)
+            ).toBe(false);
+            const midiCommands = commands.filter(
+                (command): command is Extract<NativeGraphWireCommand, { kind: 'schedule-midi' }> =>
+                    command.kind === 'schedule-midi'
+            );
+            expect(
+                midiCommands.some(
+                    (command) =>
+                        command.deviceId === 'plugin-1' &&
+                        command.notes.some((note) => 'isNoteOn' in note && note.isNoteOn && note.note === 69)
+                )
+            ).toBe(true);
+            expect(midiCommands.some((command) => command.deviceId === 'toaster-source')).toBe(false);
+            expect(nativeWarnings).toEqual([]);
+        });
+
+        it('degrades to Web when a MIDI-only routed source carries a Yeast transform', async () => {
+            const { configureOfflineYeastMidiProcessing } = await import('../../configureOfflineYeastMidiProcessing');
+            configureOfflineYeastMidiProcessing({
+                createProcessor:
+                    () =>
+                    ({ events }) =>
+                        events.map((event) => ({ ...event, timePpq: event.timePpq ?? 0 })),
+            });
+            const webDestination = TrackDummy.create({
+                id: 'destination',
+                kind: 'midi',
+                devices: [
+                    { id: 'fermenter-1', name: 'Fermenter', type: 'fermenter', bypassed: false, parameterValues: {} },
+                ],
+            });
+            const hostedDestination = TrackDummy.create({
+                id: 'destination',
+                kind: 'midi',
+                devices: [hostedTone],
+            });
+            const source = TrackDummy.create({
+                id: 'source',
+                kind: 'midi',
+                midiOutputTrackId: 'destination',
+                devices: [{ id: 'yeast-source', name: 'Yeast', type: 'yeast', bypassed: false, parameterValues: {} }],
+                clips: [midiClip({ id: 'clip-1', trackId: 'source' })],
+            });
+            trackStore.set({ tracks: [source, hostedDestination], selectedTrackId: null, ghostClips: [] });
+            mocks.readNativeOfflineHostedRuntime.mockReturnValue({
+                loadedInstanceIds: new Set(['instance-1']),
+                onDesktopRuntime: true,
+                pluginKind: () => 'instrument',
+            });
+            const renderInput = (destination: Track) => ({
+                targetTrackId: destination.id,
+                renderTracks: [source, destination],
+                midiOnlyTrackIds: [source.id],
+                startBeat: 0,
+                endBeat: 4,
+            });
+            const { transport, commands, renderGraphOffline } = createNativeCaptureTransport();
+            mocks.probeNativeGraphTransport.mockResolvedValue({ available: true, transport });
+            mocks.buildDeviceChain.mockResolvedValue([createInstrumentEntry('plugin-1', 'external-plugin')]);
+            mocks.instrumentNoteOn.mockClear();
+
+            await renderTrackSubgraphOffline(renderInput(hostedDestination));
+
+            expect(renderGraphOffline).not.toHaveBeenCalled();
+            expect(commands).toEqual([]);
+
+            trackStore.set({ tracks: [source, webDestination], selectedTrackId: null, ghostClips: [] });
+            mocks.buildDeviceChain.mockResolvedValue([createInstrumentEntry('fermenter-1', 'fermenter')]);
+            mocks.instrumentNoteOn.mockClear();
+            await renderTrackSubgraphOffline(renderInput(webDestination));
+
+            expect(mocks.instrumentNoteOn).toHaveBeenCalledWith(69, 100, undefined, 0);
+        });
+
+        it('degrades to Web when a MIDI-only routed source feeds a destination with no native MIDI sink', async () => {
+            const destination = TrackDummy.create({ id: 'destination', kind: 'midi' });
+            const source = TrackDummy.create({
+                id: 'source',
+                kind: 'midi',
+                midiOutputTrackId: 'destination',
+                clips: [midiClip({ id: 'clip-1', trackId: 'source' })],
+            });
+            trackStore.set({ tracks: [source, destination], selectedTrackId: null, ghostClips: [] });
+            const { transport, renderGraphOffline } = createNativeCaptureTransport();
+            mocks.probeNativeGraphTransport.mockResolvedValue({ available: true, transport });
+            const onScheduled = vi.fn();
+
+            await renderTrackSubgraphOffline({
+                targetTrackId: destination.id,
+                renderTracks: [source, destination],
+                midiOnlyTrackIds: [source.id],
+                startBeat: 0,
+                endBeat: 4,
+                onScheduled,
+            });
+
+            expect(renderGraphOffline).not.toHaveBeenCalled();
+            const scheduledNotes = onScheduled.mock.calls.map((call) => call[0]?.scheduledNotes ?? 0);
+            expect(Math.max(...scheduledNotes)).toBeGreaterThan(0);
+            expect(mocks.instrumentNoteOn).not.toHaveBeenCalled();
+            expect(contributions.length).toBeGreaterThan(0);
+        });
+
+        it('keeps a frozen destination’s own buffer and suppresses its inbound routed MIDI through the Web fallback', async () => {
+            const { audioBufferCache } = await import('../../../stores/audioBufferCache');
+            const frozenBuffer = () =>
+                ({
+                    duration: 2,
+                    length: 2 * SAMPLE_RATE,
+                    numberOfChannels: 1,
+                    sampleRate: SAMPLE_RATE,
+                    getChannelData: () => new Float32Array(2 * SAMPLE_RATE),
+                }) as unknown as AudioBuffer;
+            const sourceFrozenBuffer = frozenBuffer();
+            const destinationFrozenBuffer = frozenBuffer();
+            audioBufferCache.set('frozen-source', sourceFrozenBuffer);
+            audioBufferCache.set('frozen-destination', destinationFrozenBuffer);
+            const source = TrackDummy.create({
+                id: 'source',
+                kind: 'midi',
+                midiOutputTrackId: 'destination',
+                clips: [midiClip({ id: 'clip-1', trackId: 'source' })],
+                frozen: true,
+                frozenBufferId: 'frozen-source',
+                freezeState: { status: 'frozen', frozenBufferId: 'frozen-source' },
+            });
+            const destination = TrackDummy.create({
+                id: 'destination',
+                kind: 'midi',
+                devices: [
+                    { id: 'fermenter-1', name: 'Fermenter', type: 'fermenter', bypassed: false, parameterValues: {} },
+                ],
+                frozen: true,
+                frozenBufferId: 'frozen-destination',
+                freezeState: { status: 'frozen', frozenBufferId: 'frozen-destination' },
+            });
+            trackStore.set({ tracks: [source, destination], selectedTrackId: null, ghostClips: [] });
+            const { transport, renderGraphOffline } = createNativeCaptureTransport();
+            mocks.probeNativeGraphTransport.mockResolvedValue({ available: true, transport });
+            const onScheduled = vi.fn();
+
+            await renderTrackSubgraphOffline({
+                targetTrackId: destination.id,
+                renderTracks: [source, destination],
+                startBeat: 0,
+                endBeat: 4,
+                onScheduled,
+            });
+
+            expect(renderGraphOffline).not.toHaveBeenCalled();
+            expect(mocks.instrumentNoteOn).not.toHaveBeenCalled();
+            expect(onScheduled).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    scheduledNotes: 0,
+                    scheduledBuffers: [destinationFrozenBuffer],
+                })
+            );
+            expect(onScheduled.mock.calls[0]?.[0]?.scheduledBuffers).not.toContain(sourceFrozenBuffer);
+        });
+
+        describe('Knead pitch edits', () => {
+            const kneadDevice: Device = {
+                id: 'knead-1',
+                name: 'Knead',
+                type: 'knead',
+                bypassed: false,
+                parameterValues: {},
+            };
+
+            function shiftedClip(): Track['clips'][number] {
+                return {
+                    ...audioClip(),
+                    kneadState: {
+                        blobs: [
+                            {
+                                id: 'blob-1',
+                                startTime: 0,
+                                endTime: 2,
+                                pitchCenterCents: 6600,
+                                originalPitchCenterCents: 6000,
+                                pitchCurveCents: [6000, 6600],
+                                voicedConfidence: 0.95,
+                            },
+                        ],
+                        retuneSpeedMs: 25,
+                        humanizePercent: 0,
+                        formantPreserve: true,
+                    },
+                };
+            }
+
+            it('leaves a Knead-edited freeze or bounce to the Web Audio renderer', async () => {
+                const { transport, commands, renderGraphOffline } = createNativeCaptureTransport();
+                mocks.probeNativeGraphTransport.mockResolvedValue({ available: true, transport });
+                const track = TrackDummy.create({
+                    id: 'track-1',
+                    kind: 'audio',
+                    outputId: 'master',
+                    automationMode: 'read',
+                    devices: [kneadDevice],
+                    clips: [shiftedClip()],
+                });
+
+                const buffer = await renderTrackSubgraphOffline({
+                    targetTrackId: track.id,
+                    renderTracks: [track],
+                    startBeat: 0,
+                    endBeat: 4,
+                    cropPrintedLatency: true,
+                });
+
+                expect(buffer).not.toBeNull();
+                expect(renderGraphOffline).not.toHaveBeenCalled();
+                expect(commands).toEqual([]);
+                expect(mocks.buildDeviceChain).toHaveBeenCalled();
+            });
+
+            it('still prints a Knead device natively when no clip edit needs its schedule', async () => {
+                const { transport, renderGraphOffline } = createNativeCaptureTransport();
+                mocks.probeNativeGraphTransport.mockResolvedValue({ available: true, transport });
+                const track = TrackDummy.create({
+                    id: 'track-1',
+                    kind: 'audio',
+                    outputId: 'master',
+                    automationMode: 'read',
+                    devices: [kneadDevice],
+                    clips: [audioClip()],
+                });
+
+                const buffer = await renderTrackSubgraphOffline({
+                    targetTrackId: track.id,
+                    renderTracks: [track],
+                    startBeat: 0,
+                    endBeat: 4,
+                    cropPrintedLatency: true,
+                });
+
+                expect(buffer).not.toBeNull();
+                expect(renderGraphOffline).toHaveBeenCalledTimes(1);
+                expect(mocks.buildDeviceChain).not.toHaveBeenCalled();
+            });
         });
     });
 });

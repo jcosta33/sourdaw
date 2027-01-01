@@ -84,6 +84,57 @@ describe('Fader', () => {
         expect(zeroDbTick.style.bottom).toBe('70%');
     });
 
+    it('puts a slot mark where the travel reaches its level', () => {
+        const { container } = render(
+            <Fader value={1} onChange={vi.fn()} min={0} max={FADER_MAX_GAIN} valueScale="gain" height={100} />
+        );
+        const mark = container.querySelector('[data-role="fader-scale-mark--12"]') as HTMLElement;
+        const minusTwelveDecibels = 10 ** (-12 / 20);
+
+        expect(Number.parseFloat(mark.style.bottom)).toBeCloseTo(
+            faderValueToPosition(minusTwelveDecibels, 0, FADER_MAX_GAIN, 'gain') * 100,
+            6
+        );
+    });
+
+    it('centres the cap in its box, which is centred on the value', () => {
+        render(<Fader value={0} onChange={vi.fn()} height={100} />);
+        const box = screen.getByRole('slider').querySelector('[data-role="fader-cap"]');
+
+        expect(box).toHaveClass('flex', 'items-center', 'justify-center');
+    });
+
+    it('keeps half a cap of room past each end of the travel, so the cap covers no neighbour', () => {
+        render(<Fader value={0} onChange={vi.fn()} height={100} />);
+        const face = screen.getByRole('slider').querySelector('[data-role="fader-cap"] > div');
+
+        // The cap is 28px high and centred on the value, so it stands 14px past each end.
+        expect(face).toHaveClass('h-7');
+        expect(screen.getByRole('slider')).toHaveClass('my-[14px]');
+    });
+
+    it("draws the cap's line as a fill in forced colours, which drop gradients", () => {
+        render(<Fader value={0} onChange={vi.fn()} height={100} />);
+
+        expect(screen.getByRole('slider').querySelector('[data-role="fader-cap"] > div')).toHaveClass(
+            'relative',
+            'forced-colors:bg-[Canvas]',
+            'forced-colors:after:absolute',
+            'forced-colors:after:inset-x-0',
+            'forced-colors:after:h-px',
+            'forced-colors:after:bg-[CanvasText]'
+        );
+    });
+
+    it('keeps the whole height as travel, the room lying outside it', () => {
+        const { container } = render(<Fader value={0} onChange={vi.fn()} height={100} />);
+        const slider = screen.getByRole('slider');
+
+        expect(slider.style.height).toBe('100px');
+        expect(slider.className).not.toMatch(/(^|\s)p[ytb]?-/u);
+        expect(container.querySelector('[data-role="fader-track"]')).toHaveClass('top-0', 'bottom-0');
+    });
+
     it('drags through mapped travel in normal and Shift fine mode, then settles exactly once', () => {
         const onChange = vi.fn();
         const { container } = render(
@@ -118,6 +169,70 @@ describe('Fader', () => {
         expect(fineTransient).toBe(true);
         expect(faderValueToPosition(fineValue, 0, FADER_MAX_GAIN, 'gain')).toBeCloseTo(0.71, 2);
         expect(onChange.mock.calls[1]).toEqual([fineValue, false]);
+    });
+
+    const trackHeight = (height: number): void => {
+        getBoundingClientRectSpy.mockReturnValue(new DOMRect(0, 0, 40, height));
+    };
+    const dragCapUp = (onChange: (value: number) => void, distance: number): void => {
+        const { container, unmount } = render(
+            <Fader value={0} onChange={onChange} min={0} max={100} step={1} height="fill" />
+        );
+        const slider = container.firstChild as HTMLElement;
+        const cap = slider.querySelector('[data-role="fader-cap"]') as HTMLElement;
+        fireEvent.pointerDown(cap, { button: 0, pointerId: 30, clientY: 300 });
+        fireEvent.pointerMove(slider, { pointerId: 30, clientY: 300 - distance });
+        unmount();
+    };
+
+    it.each([100, 200])('moves half the range for a drag of half a filled track %ipx high', (height) => {
+        trackHeight(height);
+        const onChange = vi.fn();
+
+        dragCapUp(onChange, height / 2);
+
+        expect(onChange).toHaveBeenNthCalledWith(1, 50, true);
+    });
+
+    it('reads a filled track again at each move, so a resize during a drag counts', () => {
+        trackHeight(100);
+        const onChange = vi.fn();
+        const { container } = render(<Fader value={0} onChange={onChange} min={0} max={100} step={1} height="fill" />);
+        const slider = screen.getByRole('slider');
+        const cap = container.querySelector('[data-role="fader-cap"]') as HTMLElement;
+        fireEvent.pointerDown(cap, { button: 0, pointerId: 31, clientY: 300 });
+
+        trackHeight(200);
+        fireEvent.pointerMove(slider, { pointerId: 31, clientY: 250 });
+
+        expect(onChange).toHaveBeenLastCalledWith(25, true);
+    });
+
+    it('continues from where the drag stands when the travel shrinks under it', () => {
+        trackHeight(200);
+        const onChange = vi.fn();
+        const { container } = render(<Fader value={0} onChange={onChange} min={0} max={100} step={1} height="fill" />);
+        const slider = screen.getByRole('slider');
+        const cap = container.querySelector('[data-role="fader-cap"]') as HTMLElement;
+        fireEvent.pointerDown(cap, { button: 0, pointerId: 32, clientY: 300 });
+        fireEvent.pointerMove(slider, { pointerId: 32, clientY: 280 });
+        expect(onChange).toHaveBeenLastCalledWith(10, true);
+
+        trackHeight(42);
+        fireEvent.pointerMove(slider, { pointerId: 32, clientY: 280 });
+        expect(onChange).toHaveBeenLastCalledWith(10, true);
+
+        fireEvent.pointerMove(slider, { pointerId: 32, clientY: 259 });
+        expect(onChange).toHaveBeenLastCalledWith(60, true);
+    });
+
+    it('writes nothing while a filled track has no height', () => {
+        trackHeight(0);
+        const onChange = vi.fn();
+
+        dragCapUp(onChange, 50);
+
+        expect(onChange).not.toHaveBeenCalled();
     });
 
     it('should ignore non-left pointer down', () => {
@@ -165,7 +280,7 @@ describe('Fader', () => {
         expect(onChange).not.toHaveBeenCalled();
     });
 
-    // audit M-083 — the root was a bare div: no role, no value, no name, no focus.
+    // The root was a bare div: no role, no value, no name, no focus.
     describe('assistive-technology contract (audit M-083)', () => {
         it('should expose the slider role carrying its value and bounds', () => {
             render(<Fader value={-10} onChange={vi.fn()} min={-70} max={6} />);
@@ -188,7 +303,7 @@ describe('Fader', () => {
 
         it('should announce a unit-qualified value when a unit is supplied', () => {
             render(<Fader value={-10} onChange={vi.fn()} min={-70} max={6} unit="dB" />);
-            expect(screen.getByRole('slider')).toHaveAttribute('aria-valuetext', '-10 dB');
+            expect(screen.getByRole('slider')).toHaveAttribute('aria-valuetext', '−10 dB');
         });
 
         it('announces truthful decibels for mapped amplitude while retaining the raw slider value', () => {
@@ -209,19 +324,34 @@ describe('Fader', () => {
 
         it('announces silence as negative infinity for mapped amplitude', () => {
             render(<Fader value={0} onChange={vi.fn()} min={0} max={FADER_MAX_GAIN} valueScale="gain" />);
-            expect(screen.getByRole('slider')).toHaveAttribute('aria-valuetext', '-∞ dB');
+            expect(screen.getByRole('slider')).toHaveAttribute('aria-valuetext', '−∞ dB');
         });
 
         it('announces a mapped decibel value without changing its raw aria-valuenow', () => {
             render(<Fader value={-70} onChange={vi.fn()} min={-70} max={6} valueScale="decibels" />);
             const slider = screen.getByRole('slider');
             expect(slider).toHaveAttribute('aria-valuenow', '-70');
-            expect(slider).toHaveAttribute('aria-valuetext', '-70.0 dB');
+            expect(slider).toHaveAttribute('aria-valuetext', '−70.0 dB');
         });
 
         it('should omit aria-valuetext when no unit is supplied', () => {
             render(<Fader value={-10} onChange={vi.fn()} min={-70} max={6} />);
             expect(screen.getByRole('slider')).not.toHaveAttribute('aria-valuetext');
+        });
+
+        // The root is as wide as its caller makes it, which is often nothing, so the ring is the cap's.
+        it('should draw the keyboard focus ring on the cap and only there', () => {
+            const { container } = render(<Fader value={0} onChange={vi.fn()} />);
+            const slider = screen.getByRole('slider');
+            const face = container.querySelector('[data-role="fader-cap"] > div');
+
+            expect(face).toHaveClass(
+                'group-focus-visible:outline-1',
+                'group-focus-visible:outline-offset-1',
+                'group-focus-visible:outline-ring'
+            );
+            expect(slider).toHaveClass('group', 'outline-none');
+            expect(slider.className).not.toContain('ring');
         });
 
         it('should be reachable by keyboard focus', () => {
@@ -232,7 +362,7 @@ describe('Fader', () => {
         });
     });
 
-    // audit M-083 — APG slider keys: arrows step, Home/End bound, PageUp/PageDown coarse.
+    // APG slider keys: arrows step, Home/End bound, PageUp/PageDown coarse.
     describe('keyboard control (audit M-083)', () => {
         const renderFader = (value: number): ReturnType<typeof vi.fn> => {
             const onChange = vi.fn();
@@ -310,8 +440,8 @@ describe('Fader', () => {
         });
     });
 
-    // audit M-082 — a drag that ends by anything other than pointerup left draggingRef
-    // stuck true, so plain hover afterwards kept writing the value.
+    // A drag that ends by anything other than pointerup left draggingRef stuck
+    // true, so plain hover afterwards kept writing the value.
     describe('drag finalization (audit M-082)', () => {
         const startDrag = (): { slider: HTMLElement; onChange: ReturnType<typeof vi.fn> } => {
             const onChange = vi.fn();
@@ -367,7 +497,7 @@ describe('Fader', () => {
         });
     });
 
-    // audit M-082 follow-up — a panel switch (e.g. a keyboard shortcut) can
+    // A panel switch (e.g. a keyboard shortcut) can
     // unmount the fader mid-drag without ever firing blur, visibilitychange,
     // or pointerup, and the blur/visibility effect's own cleanup only removed
     // its listeners. Without finalizing there too, the gesture never settles:
@@ -662,12 +792,12 @@ describe('Fader', () => {
     });
 
     /**
-     * ADR 0012 — the capture calls used to sit behind `typeof … === 'function'`
-     * probes. Every engine this app ships on implements `setPointerCapture`, so
-     * the false branch was unreachable; all it could ever do was turn a missing
+     * The capture calls used to sit behind `typeof … === 'function'` probes.
+     * Every engine this app ships on implements `setPointerCapture`, so the
+     * false branch was unreachable; all it could ever do was turn a missing
      * capture into a drag that silently breaks at the element edge.
      *
-     * These assert the *call sites*, not the effect. `src/setupTests.ts` stubs
+     * These assert the *call sites*, not the effect. The test environment stubs
      * both methods as no-ops for jsdom, and jsdom has no capture implementation
      * of its own, so no test in this repo can prove capture actually retargets
      * events to the fader. What is provable, and what regressed without these,

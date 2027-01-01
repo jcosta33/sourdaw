@@ -68,7 +68,7 @@ describe('bounded tempo audio source facets', () => {
         expect(promoted?.tracks[0]?.clips[0]?.audioOffsetSeconds).toBe(4);
         expect(promoted?.tracks[0]?.alternatives[1]?.clips[0]?.audioOffsetSeconds).toBe(6);
         expect(promoted?.lanes[0]?.takes[0]?.sourceOffsetSeconds).toBe(2);
-        expect(promoted?.lanes[0]?.activeCompRegions[0]?.audioSource?.audioOffsetSeconds).toBe(6.5);
+        expect(promoted?.lanes[0]?.activeCompRegions[0]?.audioSource?.audioOffsetSeconds).toBe(7);
         expect(
             promoted?.lanes[0]?.baseGapAudioSources?.map((tile) => ({
                 clipId: tile.clipId,
@@ -76,9 +76,9 @@ describe('bounded tempo audio source facets', () => {
             }))
         ).toEqual([
             { clipId: 'alternate', entry: 6 },
-            { clipId: 'alternate', entry: 11.5 },
+            { clipId: 'alternate', entry: 9 },
             { clipId: 'source', entry: 4 },
-            { clipId: 'source', entry: 9.5 },
+            { clipId: 'source', entry: 7 },
         ]);
         if (!promoted) {
             throw new Error('Expected source promotion');

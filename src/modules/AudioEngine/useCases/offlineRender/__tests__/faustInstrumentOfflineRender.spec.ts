@@ -46,9 +46,11 @@ vi.mock('#/infra/logger/appLogger', () => ({
 }));
 
 vi.mock('#/modules/PluginHost/useCases', () => ({
+    captureExternalPluginAttachment: () => null,
     compileFaustDSP: vi.fn(),
     createFaustNode: vi.fn(),
     isFaustModule: mocks.isFaustModule,
+    findScannedPluginForDevice: vi.fn(),
     forgetRetiredPluginInstances: vi.fn(),
     isFaustInstrumentModule: mocks.isFaustInstrumentModule,
     markExternalPluginEngineAttached: vi.fn(),
@@ -214,6 +216,7 @@ async function renderFaustTrack(): Promise<{
         trackPanNode,
         destination: makeAudioNode(),
         durationSeconds: 60,
+        regionEndSeconds: 60,
         defaultTempo: 120,
         changes: [],
         projections: {

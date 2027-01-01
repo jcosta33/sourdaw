@@ -13,6 +13,7 @@ import { type AppAction, type HandlerValidationContext } from '#/utils/handlerCo
 import { transportStore } from '../../stores/transportStore';
 import { replaceMasterGain } from '../../useCases/replaceMasterGain';
 
+import { isSetMasterGainSessionEntry } from './isMasterGainSessionEntry';
 import { projectMasterGainThroughPriorBatchActions } from './projectMasterGainThroughPriorBatchActions';
 import { toMasterGainExecutionResult } from './toMasterGainExecutionResult';
 
@@ -55,6 +56,8 @@ function assessRequest(action: SetMasterGainAction, context: HandlerValidationCo
 }
 
 export const handleSetMasterGain = createHandler<'setMasterGain'>({
+    canReportConflict: true,
+    canReapplyAfterDivergence: (action) => action.payload.expectedPercent !== undefined,
     validate: (action, context) => assessRequest(action, context).admitted,
     validationRefusalReason: (action, context) => {
         const assessment = assessRequest(action, context);
@@ -107,6 +110,7 @@ export const handleSetMasterGain = createHandler<'setMasterGain'>({
             },
         };
     },
+    validateSessionEntry: isSetMasterGainSessionEntry,
     isNoop: (action) => {
         const currentGain = transportStore.value?.masterGain;
         if (currentGain === undefined) {

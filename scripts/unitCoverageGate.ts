@@ -427,6 +427,20 @@ export async function mergeUnitCoverage(
     return shards.map(({ elapsedMs }) => elapsedMs);
 }
 
+export function readMainCoverageCheckout(root: string, revision: string): { checkout: string; firstParent: string } {
+    assertOid(revision);
+    const checkout = git(root, ['rev-parse', 'HEAD']).trim();
+    if (checkout !== revision) {
+        throw new Error('Coverage checkout must be the tested main revision');
+    }
+    const parents = git(root, ['rev-list', '--parents', '-n', '1', revision]).trim().split(' ');
+    const firstParent = parents[1];
+    if (parents[0] !== revision || firstParent === undefined || !oidPattern.test(firstParent)) {
+        throw new Error('Coverage revision must be a main commit with a first parent');
+    }
+    return { checkout, firstParent };
+}
+
 function requiredEnv(key: string): string {
     const value = process.env[key];
     if (value === undefined || value === '') {
@@ -448,7 +462,7 @@ function reportEvaluation(
         `${JSON.stringify({ revision, ...result, shardElapsedMs: timings }, null, 2)}\n`
     );
     const lines = [
-        '### PR unit coverage',
+        '### Unit coverage',
         '',
         '| Metric | Covered / total | Measured | Proposed floor |',
         '| --- | ---: | ---: | ---: |',
@@ -465,7 +479,7 @@ function reportEvaluation(
         '',
         ...result.failures.map((failure) => `- ${failure}`),
         '',
-        'Download the PR unit coverage artifact for the HTML report and every uncovered changed file and line in gate.json.',
+        'Download the unit coverage artifact for the HTML report and every uncovered changed file and line in gate.json.',
         '',
     ];
     appendFileSync(requiredEnv('GITHUB_STEP_SUMMARY'), `${lines.join('\n')}\n`);
@@ -508,16 +522,29 @@ function hasNoInstrumentableBody(root: string, revision: string, path: string): 
 
 async function main(): Promise<number> {
     const root = process.cwd();
-    const revision = requiredEnv('GITHUB_SHA');
-    const base = requiredEnv('BASE_SHA');
-    const head = requiredEnv('HEAD_SHA');
-    const identity = { revision, runId: requiredEnv('GITHUB_RUN_ID'), attempt: requiredEnv('GITHUB_RUN_ATTEMPT') };
-    for (const sha of [revision, base, head]) {
-        assertOid(sha);
+    const mode = requiredEnv('COVERAGE_MODE');
+    if (mode !== 'pr' && mode !== 'main') {
+        throw new Error('Unit coverage COVERAGE_MODE must be pr or main');
     }
-    const { checkout, firstParent } = readCheckoutDiff(root, base, head);
-    if (checkout !== revision || checkout === head) {
-        throw new Error('Coverage checkout must be the tested PR merge of the immutable base and head');
+    const revision = requiredEnv('GITHUB_SHA');
+    const identity = { revision, runId: requiredEnv('GITHUB_RUN_ID'), attempt: requiredEnv('GITHUB_RUN_ATTEMPT') };
+    let base: string;
+    let head: string;
+    if (mode === 'pr') {
+        const eventBase = requiredEnv('BASE_SHA');
+        const candidateHead = requiredEnv('HEAD_SHA');
+        for (const sha of [revision, eventBase, candidateHead]) {
+            assertOid(sha);
+        }
+        const { checkout, firstParent } = readCheckoutDiff(root, eventBase, candidateHead);
+        if (checkout !== revision || checkout === candidateHead) {
+            throw new Error('Coverage checkout must be the tested PR merge of the immutable base and head');
+        }
+        base = firstParent;
+        head = candidateHead;
+    } else {
+        base = readMainCoverageCheckout(root, revision).firstParent;
+        head = revision;
     }
     const input = resolve(requiredEnv('COVERAGE_SHARDS'));
     const output = resolve(requiredEnv('COVERAGE_REPORT'));
@@ -535,7 +562,7 @@ async function main(): Promise<number> {
             return [path, { ...file, path }];
         })
     );
-    const changed = changedProductionLines(root, firstParent, revision);
+    const changed = changedProductionLines(root, base, revision);
     const missingExecutable: string[] = [];
     for (const path of production) {
         if (hasNoInstrumentableBody(root, revision, path)) {
@@ -547,12 +574,12 @@ async function main(): Promise<number> {
     if (missingExecutable.length > 0) {
         throw new Error(`Merged coverage omitted production files: ${missingExecutable.join(', ')}`);
     }
-    const previous = floorsAt(root, firstParent);
+    const previous = floorsAt(root, base);
     const proposed = floorsAt(root, revision);
     const result = evaluateUnitCoverage(coverage, changed, previous, proposed);
     reportEvaluation(output, result, proposed, timings, {
         tested: revision,
-        base: firstParent,
+        base,
         head,
         runId: identity.runId,
         attempt: identity.attempt,

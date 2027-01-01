@@ -44,7 +44,6 @@ vi.mock('#/modules/Arrangement/stores', () => ({
     defaultDeviceSelectionState: { selectedDeviceId: null },
 }));
 
-const mockToggleInspector = vi.fn();
 const mockClearClipSelection = vi.fn();
 const mockSelectClipWithFocus = vi.fn();
 const mockClearDeviceSelection = vi.fn();
@@ -57,21 +56,8 @@ vi.mock('#/modules/Arrangement/useCases', () => ({
     selectDevice: (id: string) => mockSelectDevice(id),
 }));
 
-vi.mock('#/modules/WorkspaceShell/useCases', () => ({
-    toggleInspector: () => mockToggleInspector(),
-}));
-
 vi.mock('#/components/daw/DawBlockedState', () => ({
     DawBlockedState: ({ title }: { title: string }) => <div data-testid="blocked-state">{title}</div>,
-}));
-
-vi.mock('#/components/daw/DawHeaderBand', () => ({
-    DawHeaderBand: ({ title, actions }: { title?: string; actions?: React.ReactNode }) => (
-        <div data-testid="header-band">
-            <span>{title}</span>
-            {actions ? <div data-testid="header-actions">{actions}</div> : null}
-        </div>
-    ),
 }));
 
 vi.mock('#/components/daw/DawPanelSurface', () => ({
@@ -94,22 +80,6 @@ vi.mock('#/components/ui/scroll-area', () => ({
     ScrollArea: ({ children }: { children: React.ReactNode }) => <div data-testid="scroll-area">{children}</div>,
 }));
 
-vi.mock('#/components/ui/button', () => ({
-    Button: ({
-        children,
-        onClick,
-        'aria-label': ariaLabel,
-    }: {
-        children: React.ReactNode;
-        onClick?: () => void;
-        'aria-label'?: string;
-    }) => (
-        <button data-testid="button" aria-label={ariaLabel} onClick={onClick}>
-            {children}
-        </button>
-    ),
-}));
-
 vi.mock('../Inspector/TrackInspector', () => ({
     TrackInspector: ({ track, onSelectDevice }: { track: { name: string }; onSelectDevice: (id: string) => void }) => (
         <div data-testid="track-inspector">
@@ -126,9 +96,13 @@ vi.mock('../Inspector/ClipInspector', () => ({
     // component actually remounts, which is exactly what distinguishes "keyed
     // by clip id" from "same instance, new props" for the real ClipInspector's
     // rename-draft state (#2039).
-    ClipInspector: ({ clip }: { clip: { name: string } }) => {
+    ClipInspector: ({ clip, trackName }: { clip: { name: string }; trackName?: string }) => {
         const [mountedName] = useState(clip.name);
-        return <div data-testid="clip-inspector">Clip: {mountedName}</div>;
+        return (
+            <div data-testid="clip-inspector" data-track-name={trackName}>
+                Clip: {mountedName}
+            </div>
+        );
     },
 }));
 
@@ -150,26 +124,20 @@ describe('InspectorPanel', () => {
         deviceSelection.selectedDeviceId = null;
     });
 
-    it('should render without crashing', () => {
-        render(<InspectorPanel />);
-        expect(screen.getByText('Inspector')).toBeInTheDocument();
-    });
-
     it('should render panel surface with aria label', () => {
         render(<InspectorPanel />);
         const panelSurface = screen.getByTestId('panel-surface');
         expect(panelSurface).toHaveAttribute('aria-label', 'Inspector panel');
     });
 
-    it('should render close button', () => {
+    it('draws no header band or close key of its own', () => {
+        mockUseTracks.mockReturnValue({
+            tracks: [{ id: 'track-1', name: 'Test Track', kind: 'audio', clips: [], devices: [] }],
+            selectedTrackId: 'track-1',
+        });
         render(<InspectorPanel />);
-        expect(screen.getByLabelText('Close inspector')).toBeInTheDocument();
-    });
-
-    it('should call toggleInspector when close button is clicked', () => {
-        render(<InspectorPanel />);
-        fireEvent.click(screen.getByLabelText('Close inspector'));
-        expect(mockToggleInspector).toHaveBeenCalledTimes(1);
+        expect(screen.queryByRole('button', { name: 'Close inspector' })).not.toBeInTheDocument();
+        expect(screen.queryByText('Inspector')).not.toBeInTheDocument();
     });
 
     it('should show no track selected state when no tracks exist', () => {
@@ -216,7 +184,9 @@ describe('InspectorPanel', () => {
             selectedTrackId: 'track-1',
         });
         render(<InspectorPanel />);
-        expect(screen.getByTestId('clip-inspector')).toBeInTheDocument();
+        const clipInspector = screen.getByTestId('clip-inspector');
+        expect(clipInspector).toBeInTheDocument();
+        expect(clipInspector).toHaveAttribute('data-track-name', 'Test Track');
     });
 
     it('remounts ClipInspector when the selected clip changes, instead of reusing the instance', () => {

@@ -35,10 +35,10 @@ import { defaultPluginScanState, pluginScanStore } from '#/modules/PluginHost/st
 import { type TransportState } from '#/modules/Transport/stores';
 
 import { type NativeGraphTransport } from '../../../repositories/nativeGraph/nativeGraphTransport';
+import { NATIVE_OFFLINE_RENDER_MAX_FRAMES } from '../../../repositories/nativeGraph/nativeOfflineRenderFrames';
 import { type NativeGraphAvailability } from '../../../repositories/nativeGraph/probeNativeGraphTransport';
 import { configureAudioDeviceRuntimeSink } from '../../configureAudioDeviceRuntimeSink';
 import { renderOffline } from '../../renderOffline';
-import { NATIVE_OFFLINE_RENDER_MAX_FRAMES } from '../constants';
 import { nativeOfflineDeviceEntries } from '../nativeOfflineDeviceEntries';
 import { type NativeOfflineHostedRuntime } from '../nativeOfflineHostedDevice';
 import { readScannedPluginKind } from '../readScannedPluginKind';
@@ -79,6 +79,8 @@ const stubTransport: NativeGraphTransport = {
     commitLevainBank: () => Promise.reject(new Error('the selection spec issues no command')),
     releaseLevainBank: () => Promise.reject(new Error('the selection spec issues no command')),
     renderGraphOffline: () => Promise.reject(new Error('the selection spec issues no command')),
+    beginGraphOffline: () => Promise.reject(new Error('the selection spec issues no command')),
+    nextGraphOfflineSection: () => Promise.reject(new Error('the selection spec issues no command')),
     mapGraphBatch: () => Promise.reject(new Error('the selection spec issues no command')),
     applyGraphCommands: () => Promise.reject(new Error('the selection spec issues no command')),
 };
@@ -141,7 +143,7 @@ function createClip(
     };
 }
 
-/** Ten minutes at 44.1 kHz: inside the native render's frame ceiling. */
+/** Ten minutes at 44.1 kHz: inside the native one-shot reply bound. */
 const FITTING_FRAME_COUNT = 44_100 * 600;
 
 /** A project the native engine can hold: no gate applies. */
@@ -382,25 +384,36 @@ describe('selectOfflineRenderEngine — the choice and its reason (#2225)', () =
     });
 
     /**
-     * #6782 — the native render refuses a frame count past its ceiling from
-     * inside the render phase, which does not fall back, so the selection
-     * keeps such an export on Web Audio.
+     * The one-shot reply has an allocation bound, not a programme-length
+     * ceiling: a longer export streams through the sectioned render session.
+     * The u32 wire frame count is the native selection gate's remaining limit.
      */
-    describe('the native frame ceiling', () => {
-        it('degrades an export one frame past the ceiling, naming both figures', async () => {
+    describe('the native frame limits', () => {
+        it('hands a programme past the one-shot bound to the native sectioned render', async () => {
             mocks.availability = { available: true, transport: stubTransport };
             const frameCount = NATIVE_OFFLINE_RENDER_MAX_FRAMES + 1;
 
             const selection = await selectOfflineRenderEngine({ ...cleanProject(), frameCount });
 
+            expect(selection).toEqual({ engine: 'native/offline', transport: stubTransport });
+        });
+
+        it('refuses a frame count past the wire u32, naming that real limit', async () => {
+            mocks.availability = { available: true, transport: stubTransport };
+            const frameCount = 0x1_0000_0000;
+
+            const selection = await selectOfflineRenderEngine({ ...cleanProject(), frameCount });
+
             expect(selection).toEqual({
                 engine: 'web-audio/offline',
-                reason: `the export is ${frameCount} frames long, past the native render's ceiling of ${NATIVE_OFFLINE_RENDER_MAX_FRAMES} frames`,
+                reason:
+                    `the export is ${frameCount} frames long, past the native renderer's u32 frame-count ` +
+                    `limit of ${0xffff_ffff} frames`,
                 degraded: true,
             });
         });
 
-        it('hands an export exactly at the ceiling to the native engine', async () => {
+        it('hands an export exactly at the one-shot bound to the native engine', async () => {
             mocks.availability = { available: true, transport: stubTransport };
 
             const selection = await selectOfflineRenderEngine({
@@ -480,6 +493,106 @@ describe('selectOfflineRenderEngine — the choice and its reason (#2225)', () =
                 reason: 'track "Env A" plays a clip gain envelope the native render does not apply',
             },
             {
+                name: 'a clip partial fade',
+                project: () => {
+                    const track = createTrack({
+                        id: 'track-a',
+                        name: 'Fade A',
+                        clips: [
+                            createClip({
+                                id: 'clip-partial',
+                                trackId: 'track-a',
+                                audioBufferId: 'mat-a',
+                                fadeOutBeats: 2,
+                                fadeOutStartGain: 0.5,
+                            }),
+                        ],
+                    });
+                    return {
+                        renderableTracks: [track],
+                        scheduledTracks: [track],
+                        frameCount: FITTING_FRAME_COUNT,
+                        sidechainRoutes: [],
+                    };
+                },
+                reason: 'track "Fade A" plays a clip partial fade the native render does not apply',
+            },
+            {
+                name: 'a Knead pitch edit',
+                project: () => {
+                    const track = createTrack({
+                        id: 'track-a',
+                        name: 'Vocal A',
+                        devices: [
+                            {
+                                id: 'knead-1',
+                                name: 'Knead',
+                                type: 'knead',
+                                bypassed: false,
+                                parameterValues: {},
+                            },
+                        ],
+                        clips: [
+                            createClip({
+                                id: 'clip-knead',
+                                trackId: 'track-a',
+                                audioBufferId: 'mat-a',
+                                kneadState: {
+                                    blobs: [
+                                        {
+                                            id: 'blob-1',
+                                            startTime: 0,
+                                            endTime: 1,
+                                            pitchCenterCents: 6600,
+                                            originalPitchCenterCents: 6000,
+                                            pitchCurveCents: [6000, 6600],
+                                            voicedConfidence: 0.95,
+                                        },
+                                    ],
+                                    retuneSpeedMs: 25,
+                                    humanizePercent: 0,
+                                    formantPreserve: true,
+                                },
+                            }),
+                        ],
+                    });
+                    return {
+                        renderableTracks: [track],
+                        scheduledTracks: [track],
+                        frameCount: FITTING_FRAME_COUNT,
+                        sidechainRoutes: [],
+                    };
+                },
+                reason: 'track "Vocal A" plays Knead pitch edits the native render does not apply',
+            },
+            {
+                name: 'a region render starting inside an uncut clip fade',
+                project: () => {
+                    const track = createTrack({
+                        id: 'track-a',
+                        name: 'Fade A',
+                        clips: [
+                            createClip({
+                                id: 'clip-trimmed-fade',
+                                trackId: 'track-a',
+                                audioBufferId: 'mat-a',
+                                startBeat: 0,
+                                endBeat: 10,
+                                fadeInBeats: 4,
+                            }),
+                        ],
+                    });
+                    return {
+                        renderableTracks: [track],
+                        scheduledTracks: [track],
+                        frameCount: FITTING_FRAME_COUNT,
+                        sidechainRoutes: [],
+                        regionStartBeat: 2,
+                    };
+                },
+                reason: 'track "Fade A" starts a region render inside a clip fade the native render does not interpolate',
+            },
+            {
                 name: 'a bus routed into a track',
                 project: () => {
                     const track = createTrack({ id: 'track-a', name: 'Sum A' });
@@ -526,6 +639,88 @@ describe('selectOfflineRenderEngine — the choice and its reason (#2225)', () =
             const selection = await selectOfflineRenderEngine(project());
 
             expect(selection).toEqual({ engine: 'web-audio/offline', reason, degraded: true });
+        });
+    });
+
+    describe('Knead pitch edits — only an edit the processor would apply gates', () => {
+        const shiftedEdit: NonNullable<Track['clips'][number]['kneadState']> = {
+            blobs: [
+                {
+                    id: 'blob-1',
+                    startTime: 0,
+                    endTime: 1,
+                    pitchCenterCents: 6600,
+                    originalPitchCenterCents: 6000,
+                    pitchCurveCents: [6000, 6600],
+                    voicedConfidence: 0.95,
+                },
+            ],
+            retuneSpeedMs: 25,
+            humanizePercent: 0,
+            formantPreserve: true,
+        };
+
+        function trackWith(
+            kneadState: Track['clips'][number]['kneadState'],
+            options: { kneadDevice?: boolean; bypassed?: boolean; clipMuted?: boolean } = {}
+        ): Track {
+            const { kneadDevice = true, bypassed = false, clipMuted = false } = options;
+            const devices: Track['devices'] = [];
+            if (kneadDevice) {
+                devices.push({ id: 'knead-1', name: 'Knead', type: 'knead', bypassed, parameterValues: {} });
+            }
+            const clip = createClip({
+                id: 'clip-knead',
+                trackId: 'track-a',
+                audioBufferId: 'mat-a',
+                muted: clipMuted,
+            });
+            if (kneadState) {
+                clip.kneadState = kneadState;
+            }
+            return createTrack({
+                id: 'track-a',
+                name: 'Vocal A',
+                devices,
+                clips: [clip],
+            });
+        }
+
+        it.each([
+            {
+                name: 'a track with no Knead device',
+                track: trackWith(shiftedEdit, { kneadDevice: false }),
+            },
+            {
+                name: 'a Knead device with no clip edit',
+                track: trackWith(undefined),
+            },
+            {
+                name: 'a Knead edit that shifts no pitch',
+                track: trackWith({
+                    ...shiftedEdit,
+                    blobs: shiftedEdit.blobs.map((blob) => ({ ...blob, pitchCenterCents: 6000 })),
+                }),
+            },
+            {
+                name: 'a bypassed Knead device',
+                track: trackWith(shiftedEdit, { bypassed: true }),
+            },
+            {
+                name: 'a muted clip whose Knead edit is inaudible',
+                track: trackWith(shiftedEdit, { clipMuted: true }),
+            },
+        ])('keeps native for $name', async ({ track }) => {
+            mocks.availability = { available: true, transport: stubTransport };
+
+            const selection = await selectOfflineRenderEngine({
+                renderableTracks: [track],
+                scheduledTracks: [track],
+                frameCount: FITTING_FRAME_COUNT,
+                sidechainRoutes: [],
+            });
+
+            expect(selection).toEqual({ engine: 'native/offline', transport: stubTransport });
         });
     });
 
@@ -746,12 +941,224 @@ describe('selectOfflineRenderEngine — the choice and its reason (#2225)', () =
                 ],
                 reason: 'track "Chained A" carries device "grinder" running an imported neural model, which the native render cannot load',
             },
+            {
+                name: 'a Grinder carrying partial digest words (Digest1..3 without Digest0) with case-folded type',
+                devices: [
+                    device({
+                        id: 'grind-partial',
+                        type: 'Grinder',
+                        parameterValues: { neuralModelMode: 1, neuralCustomModelDigest2: 5678 },
+                    }),
+                ],
+                reason: 'track "Chained A" carries device "Grinder" running an imported neural model, which the native render cannot load',
+            },
+            {
+                name: 'a bypassed Grinder carrying a partial digest word',
+                devices: [
+                    device({
+                        id: 'grind-bypassed',
+                        type: 'grinder',
+                        bypassed: true,
+                        parameterValues: { neuralModelMode: 1, neuralCustomModelDigest3: 9012 },
+                    }),
+                ],
+                reason: 'track "Chained A" carries device "grinder" running an imported neural model, which the native render cannot load',
+            },
+            {
+                name: 'a legacy scalar-only imported Grinder without digest words',
+                devices: [
+                    device({
+                        id: 'grind-legacy',
+                        type: 'grinder',
+                        parameterValues: {
+                            neuralModelMode: 1,
+                            neuralCustomTier: 0,
+                            neuralCustomInputDrive: 1.2,
+                            neuralCustomAsymmetry: 0.1,
+                            neuralCustomOutputTrim: 0.9,
+                            neuralCustomContourMix: 0.3,
+                            neuralCustomLstmBias: 0.05,
+                        },
+                    }),
+                ],
+                reason: 'track "Chained A" carries device "grinder" running an imported neural model, which the native render cannot load',
+            },
+            {
+                name: 'a Grinder carrying a non-numeric digest word alongside imported mode',
+                devices: [
+                    device({
+                        id: 'grind-non-numeric-digest',
+                        type: 'grinder',
+                        parameterValues: {
+                            neuralModelMode: 1,
+                            neuralCustomModelDigest0: '0102' as unknown as number,
+                        },
+                    }),
+                ],
+                reason: 'track "Chained A" carries device "grinder" running an imported neural model, which the native render cannot load',
+            },
         ];
 
-        it('hands a Grinder whose record carries no model digest to the native engine', async () => {
+        it('hands a built-in Grinder (including one with stale additive digest words) and a Grinder with no digest or legacy scalar profile to the native engine', async () => {
             mocks.availability = { available: true, transport: stubTransport };
             const track = chainedTrack('Chained A', [
                 device({ id: 'grind-1', type: 'grinder', parameterValues: { neuralModelMode: 1 } }),
+                device({
+                    id: 'grind-builtin',
+                    type: 'grinder',
+                    parameterValues: { neuralModelMode: 0, neuralModelSlot: 2 },
+                }),
+                device({
+                    id: 'grind-reverted-builtin',
+                    type: 'grinder',
+                    parameterValues: {
+                        neuralModelMode: 0,
+                        neuralModelSlot: 2,
+                        neuralCustomModelDigest0: 0x0102,
+                        neuralCustomModelDigest1: 0x0304,
+                    },
+                }),
+                device({
+                    id: 'grind-incomplete-legacy-scalars',
+                    type: 'grinder',
+                    parameterValues: {
+                        neuralModelMode: 1,
+                        neuralCustomTier: 0,
+                        neuralCustomInputDrive: 1.2,
+                        neuralCustomAsymmetry: 0.1,
+                        neuralCustomOutputTrim: 0.9,
+                        neuralCustomContourMix: 0.3,
+                    },
+                }),
+                device({
+                    id: 'grind-non-finite-legacy-scalars',
+                    type: 'grinder',
+                    parameterValues: {
+                        neuralModelMode: 1,
+                        neuralCustomTier: 0,
+                        neuralCustomInputDrive: 1.2,
+                        neuralCustomAsymmetry: 0.1,
+                        neuralCustomOutputTrim: 0.9,
+                        neuralCustomContourMix: 0.3,
+                        neuralCustomLstmBias: Number.NaN,
+                    },
+                }),
+                device({
+                    id: 'grind-non-numeric-legacy-scalars',
+                    type: 'grinder',
+                    parameterValues: {
+                        neuralModelMode: 1,
+                        neuralCustomTier: 0,
+                        neuralCustomInputDrive: 1.2,
+                        neuralCustomAsymmetry: 0.1,
+                        neuralCustomOutputTrim: 0.9,
+                        neuralCustomContourMix: 0.3,
+                        neuralCustomLstmBias: '0.05' as unknown as number,
+                    },
+                }),
+                device({
+                    id: 'grind-mode-boundary-0-5-digest',
+                    type: 'grinder',
+                    parameterValues: {
+                        neuralModelMode: 0.5,
+                        neuralCustomModelDigest0: 0x0102,
+                        neuralCustomModelDigest1: 0x0304,
+                        neuralCustomModelDigest2: 0x0506,
+                        neuralCustomModelDigest3: 0x0708,
+                    },
+                }),
+                device({
+                    id: 'grind-mode-boundary-0-5-scalars',
+                    type: 'grinder',
+                    parameterValues: {
+                        neuralModelMode: 0.5,
+                        neuralCustomTier: 0,
+                        neuralCustomInputDrive: 1.2,
+                        neuralCustomAsymmetry: 0.1,
+                        neuralCustomOutputTrim: 0.9,
+                        neuralCustomContourMix: 0.3,
+                        neuralCustomLstmBias: 0.05,
+                    },
+                }),
+                device({
+                    id: 'grind-mode-nan-digest',
+                    type: 'grinder',
+                    parameterValues: {
+                        neuralModelMode: Number.NaN,
+                        neuralCustomModelDigest0: 0x0102,
+                        neuralCustomModelDigest1: 0x0304,
+                        neuralCustomModelDigest2: 0x0506,
+                        neuralCustomModelDigest3: 0x0708,
+                    },
+                }),
+                device({
+                    id: 'grind-mode-nan-scalars',
+                    type: 'grinder',
+                    parameterValues: {
+                        neuralModelMode: Number.NaN,
+                        neuralCustomTier: 0,
+                        neuralCustomInputDrive: 1.2,
+                        neuralCustomAsymmetry: 0.1,
+                        neuralCustomOutputTrim: 0.9,
+                        neuralCustomContourMix: 0.3,
+                        neuralCustomLstmBias: 0.05,
+                    },
+                }),
+                device({
+                    id: 'grind-cleared-digest-only',
+                    type: 'grinder',
+                    parameterValues: {
+                        neuralModelMode: 1,
+                        neuralCustomModelDigest0: -1,
+                        neuralCustomModelDigest1: -1,
+                        neuralCustomModelDigest2: -1,
+                        neuralCustomModelDigest3: -1,
+                    },
+                }),
+                device({
+                    id: 'gluten-with-imported-digest',
+                    type: 'gluten',
+                    parameterValues: {
+                        neuralModelMode: 1,
+                        neuralCustomModelDigest0: 0x0102,
+                        neuralCustomModelDigest1: 0x0304,
+                    },
+                }),
+                device({
+                    id: 'gluten-with-imported-legacy-scalars',
+                    type: 'gluten',
+                    parameterValues: {
+                        neuralModelMode: 1,
+                        neuralCustomTier: 0,
+                        neuralCustomInputDrive: 1.2,
+                        neuralCustomAsymmetry: 0.1,
+                        neuralCustomOutputTrim: 0.9,
+                        neuralCustomContourMix: 0.3,
+                        neuralCustomLstmBias: 0.05,
+                    },
+                }),
+                device({
+                    id: 'grind-string-mode-digest',
+                    type: 'grinder',
+                    parameterValues: {
+                        neuralModelMode: '1' as unknown as number,
+                        neuralCustomModelDigest0: 0x0102,
+                        neuralCustomModelDigest1: 0x0304,
+                    },
+                }),
+                device({
+                    id: 'grind-string-mode-scalars',
+                    type: 'grinder',
+                    parameterValues: {
+                        neuralModelMode: '1' as unknown as number,
+                        neuralCustomTier: 0,
+                        neuralCustomInputDrive: 1.2,
+                        neuralCustomAsymmetry: 0.1,
+                        neuralCustomOutputTrim: 0.9,
+                        neuralCustomContourMix: 0.3,
+                        neuralCustomLstmBias: 0.05,
+                    },
+                }),
             ]);
 
             const selection = await selectOfflineRenderEngine({
@@ -967,7 +1374,7 @@ describe('selectOfflineRenderEngine — the choice and its reason (#2225)', () =
             function loadedRuntime(devices: Device[]): NativeOfflineHostedRuntime {
                 return runtime({
                     loadedInstanceIds: new Set(devices.flatMap((device) => device.externalInstanceId ?? [])),
-                    pluginKind: (externalPluginId) => scanKinds[externalPluginId] ?? null,
+                    pluginKind: ({ externalPluginId }) => scanKinds[externalPluginId ?? ''] ?? null,
                 });
             }
 
@@ -1062,10 +1469,13 @@ describe('selectOfflineRenderEngine — the choice and its reason (#2225)', () =
                 scannedPlugins: [scanned('synth', 'instrument'), scanned('verb', 'reverb'), scanned('fx', '')],
             });
 
-            expect(readScannedPluginKind('synth')).toBe('instrument');
-            expect(readScannedPluginKind('verb')).toBe('effect');
-            expect(readScannedPluginKind('fx')).toBe('effect');
-            expect(readScannedPluginKind('never-scanned')).toBeNull();
+            expect(readScannedPluginKind({ externalPluginId: 'synth' })).toBe('instrument');
+            expect(readScannedPluginKind({ externalPluginId: 'verb' })).toBe('effect');
+            expect(readScannedPluginKind({ externalPluginId: 'fx' })).toBe('effect');
+            expect(readScannedPluginKind({ externalPluginId: 'never-scanned' })).toBeNull();
+            expect(
+                readScannedPluginKind({ externalPluginId: 'old-path-id', externalPluginPortableId: 'clap:synth' })
+            ).toBe('instrument');
         });
     });
 
@@ -1088,6 +1498,7 @@ describe('selectOfflineRenderEngine — the choice and its reason (#2225)', () =
                 changes: [],
                 startBeat: 0,
                 durationSeconds: 0.5,
+                regionEndSeconds: 0.5,
                 tailSeconds: 0,
                 projectMidiEvents: ({ events }) => events,
                 selectMidiEventProbability: () => true,
@@ -1145,6 +1556,169 @@ describe('selectOfflineRenderEngine — the choice and its reason (#2225)', () =
             });
 
             expect(warnings.filter((message) => message.includes('Web Audio renderer'))).toEqual([]);
+        });
+    });
+
+    describe('MIDI output routing gates', () => {
+        const hostedSynth: Device = {
+            id: 'synth-1',
+            name: 'Synth',
+            type: 'external-plugin',
+            bypassed: false,
+            parameterValues: {},
+            externalPluginId: 'synth-a',
+            externalInstanceId: 'inst-synth-a',
+        };
+        const hostedRuntime: NativeOfflineHostedRuntime = {
+            loadedInstanceIds: new Set(['inst-synth-a']),
+            onDesktopRuntime: true,
+            pluginKind: ({ externalPluginId }) => (externalPluginId === 'synth-a' ? 'instrument' : null),
+        };
+
+        it('admits a MIDI track routed to a hosted instrument destination to the native render', async () => {
+            mocks.availability = { available: true, transport: stubTransport };
+            const source = createTrack({
+                id: 'src',
+                name: 'Source',
+                kind: 'midi',
+                midiOutputTrackId: 'dest',
+                clips: [createClip({ id: 'c1', trackId: 'src', type: 'midi' })],
+            });
+            const destination = createTrack({
+                id: 'dest',
+                name: 'Dest',
+                kind: 'midi',
+                devices: [hostedSynth],
+            });
+
+            const selection = await selectOfflineRenderEngine({
+                renderableTracks: [source, destination],
+                scheduledTracks: [source, destination],
+                frameCount: FITTING_FRAME_COUNT,
+                sidechainRoutes: [],
+                hostedPluginRuntime: hostedRuntime,
+            });
+
+            expect(selection).toEqual({ engine: 'native/offline', transport: stubTransport });
+        });
+
+        it('degrades to Web Audio when a routed MIDI source routes to a non-hosted destination', async () => {
+            mocks.availability = { available: true, transport: stubTransport };
+            const source = createTrack({
+                id: 'src',
+                name: 'Source',
+                kind: 'midi',
+                midiOutputTrackId: 'dest',
+                clips: [createClip({ id: 'c1', trackId: 'src', type: 'midi' })],
+            });
+            const destination = createTrack({
+                id: 'dest',
+                name: 'Dest',
+                kind: 'midi',
+                devices: [],
+            });
+
+            const selection = await selectOfflineRenderEngine({
+                renderableTracks: [source, destination],
+                scheduledTracks: [source, destination],
+                frameCount: FITTING_FRAME_COUNT,
+                sidechainRoutes: [],
+                hostedPluginRuntime: hostedRuntime,
+            });
+
+            expect(selection).toEqual({
+                engine: 'web-audio/offline',
+                reason: 'track "Source" plays MIDI programme',
+                degraded: true,
+            });
+        });
+
+        it('does not degrade when a routed MIDI source has a broken or disabled destination (plays silence)', async () => {
+            mocks.availability = { available: true, transport: stubTransport };
+            const source = createTrack({
+                id: 'src',
+                name: 'Source',
+                kind: 'midi',
+                midiOutputTrackId: 'missing-dest',
+                clips: [createClip({ id: 'c1', trackId: 'src', type: 'midi' })],
+            });
+
+            const selection = await selectOfflineRenderEngine({
+                renderableTracks: [source],
+                scheduledTracks: [source],
+                frameCount: FITTING_FRAME_COUNT,
+                sidechainRoutes: [],
+                hostedPluginRuntime: hostedRuntime,
+            });
+
+            expect(selection).toEqual({ engine: 'native/offline', transport: stubTransport });
+        });
+
+        it('degrades to Web Audio when an unsoloed routed source feeds a soloed Web Audio destination track', async () => {
+            mocks.availability = { available: true, transport: stubTransport };
+            const source = createTrack({
+                id: 'src',
+                name: 'Source',
+                kind: 'midi',
+                soloed: false,
+                midiOutputTrackId: 'dest',
+                clips: [createClip({ id: 'c1', trackId: 'src', type: 'midi' })],
+            });
+            const destination = createTrack({
+                id: 'dest',
+                name: 'Soloed Dest',
+                kind: 'midi',
+                soloed: true,
+                devices: [],
+                clips: [],
+            });
+
+            const selection = await selectOfflineRenderEngine({
+                renderableTracks: [source, destination],
+                scheduledTracks: [destination],
+                frameCount: FITTING_FRAME_COUNT,
+                sidechainRoutes: [],
+                hostedPluginRuntime: hostedRuntime,
+            });
+
+            expect(selection).toEqual({
+                engine: 'web-audio/offline',
+                reason: 'track "Source" plays MIDI programme',
+                degraded: true,
+            });
+        });
+
+        it('keeps audio-clip gates off MIDI-only sources while gating their MIDI programme', async () => {
+            mocks.availability = { available: true, transport: stubTransport };
+            seedEnvelope('clip-audio', [{ id: 'gep-1', beatOffset: 0, gainDb: -12 }], true);
+            const source = createTrack({
+                id: 'src',
+                name: 'Source',
+                kind: 'midi',
+                midiOutputTrackId: 'dest',
+                clips: [
+                    createClip({ id: 'clip-midi', trackId: 'src', type: 'midi' }),
+                    createClip({ id: 'clip-audio', trackId: 'src', audioBufferId: 'mat-a' }),
+                ],
+            });
+            const destination = createTrack({
+                id: 'dest',
+                name: 'Dest',
+                kind: 'midi',
+                devices: [hostedSynth],
+                clips: [],
+            });
+
+            const selection = await selectOfflineRenderEngine({
+                renderableTracks: [destination],
+                scheduledTracks: [destination],
+                midiProgrammeTracks: [source, destination],
+                frameCount: FITTING_FRAME_COUNT,
+                sidechainRoutes: [],
+                hostedPluginRuntime: hostedRuntime,
+            });
+
+            expect(selection).toEqual({ engine: 'native/offline', transport: stubTransport });
         });
     });
 });

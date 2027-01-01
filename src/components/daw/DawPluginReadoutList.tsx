@@ -1,18 +1,18 @@
 import { type HTMLAttributes, type ReactElement } from 'react';
 
+import { type ClosedProps } from '#/components/closedProps';
 import { Stack } from '#/components/layout';
 
-type DawPluginReadoutListProps = HTMLAttributes<HTMLDivElement> & {
+type DawPluginReadoutListProps = ClosedProps<HTMLAttributes<HTMLDivElement>> & {
     density?: 'tight' | 'default';
 };
 
 export const DawPluginReadoutList = ({
     density = 'default',
-    className,
     children,
     ...props
 }: DawPluginReadoutListProps): ReactElement => (
-    <Stack gap={density === 'tight' ? 1 : 2} className={className} {...props}>
+    <Stack gap={density === 'tight' ? 1 : 2} {...props}>
         {children}
     </Stack>
 );

@@ -1,13 +1,11 @@
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
-
 import { describe, it, expect } from 'vitest';
 
 import { parseStylesheet, selectorDeclaring, selectorDeclaringIn, stylesheetRules } from '../mainStylesheetRules';
+import { readStylesheet } from '../readStylesheet';
 
 const DRAG_RULE = '.desktop-titlebar-region { app-region: drag; }';
-const mainStylesheet = readFileSync(resolve(process.cwd(), 'src/styles/main.css'), 'utf8');
-const tokensStylesheet = readFileSync(resolve(process.cwd(), 'src/styles/tokens.css'), 'utf8');
+const mainStylesheet = readStylesheet('src/styles/main.css');
+const tokensStylesheet = readStylesheet('src/styles/tokens.css');
 
 function utilityBody(name: string): string {
     const utility = new RegExp(`@utility ${name} \\{([^{}]*)\\}`, 'u').exec(mainStylesheet)?.[1];
@@ -18,12 +16,62 @@ function utilityBody(name: string): string {
 }
 
 describe('mainStylesheetRules', () => {
-    it('ships warm highlights for floating surfaces', () => {
+    it('draws floating surfaces as the panel metal sheet with a black surround, not a lighter sheen', () => {
         const floatingSurface = utilityBody('daw-floating-surface');
 
-        expect(floatingSurface).toContain('rgba(255, 249, 242, 0.04)');
-        expect(floatingSurface).toContain('rgba(255, 249, 242, 0.12)');
-        expect(floatingSurface).not.toContain('rgba(255, 255, 255');
+        expect(floatingSurface).toContain(
+            'linear-gradient(180deg, var(--surface-plate-top), var(--surface-base)), var(--surface-base)'
+        );
+        // The metal gradient stops at the padding edge. The solid sheet colour, the last layer, is clipped to the
+        // border box, so it lies under the see-through hairline and nothing behind the sheet shows through it.
+        expect(floatingSurface).toContain('background-clip: padding-box, border-box');
+        expect(floatingSurface).not.toMatch(/inset 0 0 0 1px/u);
+        expect(floatingSurface).toContain('border: 1px solid var(--sheet-edge, var(--color-edge-menu))');
+        expect(floatingSurface).toContain('border-top-color: var(--sheet-edge, var(--color-edge-menu))');
+        expect(floatingSurface).toContain('box-shadow: var(--sheet-shadow, var(--shadow-sheet-menu))');
+        expect(floatingSurface).not.toContain('shadow-plate-edge');
+        expect(floatingSurface).not.toContain('rgba(255, 249, 242');
+    });
+
+    it('lets menus draw no edge in light mode, while dialogs and dark menus keep the sheet edge', () => {
+        // Light menus are edged by their shadow ring alone; the sheet edge still applies to dialogs and tooltips.
+        expect(tokensStylesheet).toMatch(/--color-edge-menu: var\(--color-edge-sheet\);/u);
+        expect(tokensStylesheet).toMatch(/--color-edge-menu: transparent;/u);
+        expect(tokensStylesheet).toContain('--shadow-sheet-menu: 0 0 0 1px #000, 0 3px 0 #000;');
+        expect(tokensStylesheet).toContain(
+            '--shadow-sheet-menu: 0 0 0 1px rgb(70 55 40 / 0.34), 0 3px 0 rgb(70 55 40 / 0.3);'
+        );
+    });
+
+    it('registers --pad as an inherited colour with a grey initial value', () => {
+        const registration = /@property --pad \{([^{}]*)\}/u.exec(mainStylesheet)?.[1];
+
+        expect(registration).toContain("syntax: '<color>';");
+        expect(registration).toContain('inherits: true;');
+        expect(registration).toContain('initial-value: #808080;');
+    });
+
+    it('draws the select chevron as a thin token line, and gives forced colours back the browser arrow', () => {
+        const chevron = /@utility daw-select-chevron \{([\s\S]*?)\n\}/u.exec(mainStylesheet)?.[1] ?? '';
+
+        // No `!important`: a caller's surface is no longer put on a select, so nothing has to beat the arrow.
+        expect(chevron).toContain('appearance: none');
+        expect(chevron).toMatch(/linear-gradient\(\s*45deg,\s*transparent calc\(/u);
+        expect(chevron).toMatch(/linear-gradient\(\s*-45deg,\s*transparent calc\(/u);
+        expect(chevron).toContain('var(--color-choice-idle)');
+        // Each half is a band, clear on both sides; a clear-to-colour hard stop would fill a solid triangle.
+        expect(chevron.match(/transparent calc\(/gu)).toHaveLength(4);
+        expect(chevron).not.toContain('transparent 50%');
+        expect(chevron).toContain('background-size: 3px 4px;');
+        expect(chevron).not.toContain('!important');
+        // The select's own fill is a background-color, which the arrow must leave alone.
+        expect(chevron).not.toMatch(/^\s*background:/mu);
+        expect(chevron).toContain('background-image: none;');
+        // The lane's arrow offset is the one custom property both sizes set.
+        expect(chevron).toContain('var(--select-chevron-inset, 10px)');
+        expect(chevron).not.toMatch(/#[0-9a-f]{3,8}\b|rgba?\(/iu);
+        expect(chevron).toContain('@media (forced-colors: active) {');
+        expect(chevron).toContain('appearance: auto;');
     });
 
     it('uses theme colors and restores native scrollbars in forced colors', () => {
@@ -34,7 +82,7 @@ describe('mainStylesheetRules', () => {
                 conditional: [],
                 declarations: expect.arrayContaining([
                     { property: 'scrollbar-width', value: 'thin' },
-                    { property: 'scrollbar-color', value: 'var(--color-muted-foreground) var(--color-background)' },
+                    { property: 'scrollbar-color', value: 'var(--color-scrollbar-thumb) transparent' },
                 ]),
             })
         );

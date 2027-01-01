@@ -10,13 +10,12 @@ import { ProofChamberPanel } from '../ProofChamberPanel';
 /**
  * Can a user get the Damp knob back to the value their Dutch Oven booted at?
  *
- * Before #1546 the answer was no, and that was the second half of the defect.
- * The engine and the descriptor shipped Dattorro's `0.0005` while the knob was
- * declared `min={0} max={0.999} step={0.001}`. `RotaryKnob.quantize` snaps every
- * keyboard and pointer write onto `min + round((raw - min) / step) * step`, and
- * `0.0005` is not on that lattice — it sits exactly halfway between two of its
- * points. So the first nudge of the control left the shipped value behind
- * permanently: nothing the user could do afterwards addressed it again.
+ * The engine and the descriptor once shipped Dattorro's `0.0005` while the knob
+ * was declared `min={0} max={0.999} step={0.001}`. `RotaryKnob.quantize` snaps
+ * every keyboard and pointer write onto `min + round((raw - min) / step) * step`,
+ * and `0.0005` sits exactly halfway between two of its points. So the first
+ * nudge of the control would leave the shipped value behind permanently:
+ * nothing the user could do afterwards would address it again.
  *
  * A value being "on the grid" is not something to check by looking at it. Float
  * multiplication does not respect decimal intuition — `300 * 0.001` is
@@ -26,12 +25,11 @@ import { ProofChamberPanel } from '../ProofChamberPanel';
  * renders, and the `setDeviceParameter` payload for what it sends to the
  * engine, compared with `Object.is` rather than `toBeCloseTo`.
  *
- * The other three legs of the weld are checked where they live, and none of
- * them can see this one: `declaredDefaultConsensus.spec.ts` compares the
- * descriptor, `DEFAULT_PARAMS` and the panel's declared `defaultValue`;
- * `proofChamberParamMapClosure.spec.ts` compares `DEFAULT_PARAMS` against the
- * Rust constructor literal; and `crates/proof-chamber/tests/plate_default_damping.rs`
- * measures what the engine actually renders. All four agree on `0.3`.
+ * The other three legs of the weld are checked elsewhere, and none of them can
+ * see this one: the descriptor against `DEFAULT_PARAMS` and the panel's
+ * declared `defaultValue`; `DEFAULT_PARAMS` against the Rust constructor
+ * literal; and a measurement of what the engine actually renders. All four
+ * agree on `0.3`.
  */
 
 vi.mock('#/infra/store/useStore', () => ({
@@ -39,6 +37,7 @@ vi.mock('#/infra/store/useStore', () => ({
 }));
 
 vi.mock('#/modules/Command/useCases', () => ({
+    isAppActionConflictError: vi.fn(() => false),
     commitUndoEntry: vi.fn(),
     createUndoEntry: vi.fn(),
     getExecutableAppActionEffect: vi.fn(() => null),
@@ -91,7 +90,7 @@ function renderDampKnobAt(damping: number): HTMLElement {
         return defaultValue;
     });
     render(<ProofChamberPanel deviceId={DEVICE_ID} />);
-    const knobs = screen.getAllByRole('slider', { name: 'Damp' });
+    const knobs = screen.getAllByRole('slider', { name: 'Damping' });
     expect(knobs).toHaveLength(1);
     return knobs[0]!;
 }
@@ -125,10 +124,6 @@ describe('the Dutch Oven Damp knob can return to the value it ships at', () => {
     });
 
     it('displays the stored value and not the reset target', () => {
-        // Which surface said what, pinned — because the first revision of
-        // #1546's PR got it backwards and wrote the wrong story into a source
-        // comment that outlives the PR.
-        //
         // The Damp knob displays `params.damping`, which
         // `hydrateChamberStateFromProject` seeds from `Device.parameterValues`
         // on mount, through `formatValue(value, '%')` — `Math.round(v * 100)`.
@@ -156,9 +151,7 @@ describe('the Dutch Oven Damp knob can return to the value it ships at', () => {
         const [stepped] = dampingWrites();
         expect(stepped).toBe(DEFAULT_PARAMS.damping + DAMP_STEP);
 
-        // Second observation: a knob sitting where the first nudge left it,
-        // stepped back down. The quantiser has to land on the same bit pattern
-        // the device booted with, not merely near it.
+        // The quantiser has to land on the same bit pattern the device booted with, not merely near it.
         cleanup();
         vi.clearAllMocks();
         const moved = renderDampKnobAt(stepped!);
@@ -170,8 +163,8 @@ describe('the Dutch Oven Damp knob can return to the value it ships at', () => {
     it('cannot return to the off-grid value the device used to ship', () => {
         // The failing case, kept so the walk above is not vacuous: repeat it
         // from `0.0005` and the knob lands somewhere else entirely. This is the
-        // observation that made `step={0.001}` disqualifying in #1546, and it
-        // reds if anyone puts an off-grid default back.
+        // observation that shows why `step={0.001}` cannot pair with an
+        // off-grid default, and it reds if anyone puts one back.
         const offGrid = 0.0005;
         const knob = renderDampKnobAt(offGrid);
         fireEvent.keyDown(knob, { key: 'ArrowUp' });
@@ -190,8 +183,8 @@ describe('the Dutch Oven Damp knob can return to the value it ships at', () => {
     it('resets to the shipped default from a moved position', () => {
         // Alt-click is `RotaryKnob`'s reset. It sends `defaultValue` verbatim,
         // so this is the panel's declared reset literal arriving at the engine
-        // — the leg the census reads out of the `.tsx` source, observed here as
-        // a value instead.
+        // — the leg a census reads from the panel source, observed here as a
+        // value instead.
         const knob = renderDampKnobAt(0.62);
         fireEvent.pointerDown(knob, { button: 0, altKey: true });
         const [reset] = dampingWrites();

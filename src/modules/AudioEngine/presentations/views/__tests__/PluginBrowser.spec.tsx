@@ -45,13 +45,6 @@ vi.mock('#/utils/platformCapabilities', () => ({
     DISABLED_REASONS: { nativePlugins: 'Native plugins require desktop app' },
 }));
 
-// Mock Tooltip components
-vi.mock('#/components/ui/tooltip', () => ({
-    Tooltip: ({ children }: { children: React.ReactNode }) => <>{children}</>,
-    TooltipContent: ({ children }: { children: React.ReactNode }) => <>{children}</>,
-    TooltipTrigger: ({ children }: { children: React.ReactNode }) => <>{children}</>,
-}));
-
 const { useStore } = await import('#/infra/store/useStore');
 const { startPluginScan } = await import('#/modules/PluginHost/useCases');
 const { executeUserAppAction } = await import('#/modules/Command/useCases');
@@ -105,11 +98,12 @@ describe('PluginBrowser', () => {
     it('should render empty state when no plugins', () => {
         render(<PluginBrowser selectedTrackId={null} searchQuery="" />);
         expect(screen.getByText('No external plugins found')).toBeInTheDocument();
+        expect(screen.getByRole('group', { name: 'External Plugins' })).not.toHaveTextContent('0');
     });
 
     it('should show scan button in empty state', () => {
         render(<PluginBrowser selectedTrackId={null} searchQuery="" />);
-        expect(screen.getByText('Scan Plugins')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Scan Plugins' })).toBeInTheDocument();
     });
 
     it('should call startPluginScan when scan button is clicked', () => {
@@ -193,8 +187,10 @@ describe('PluginBrowser', () => {
     it('should show desktop-only notice when native plugins not available', () => {
         (getPlatformCapabilities as ReturnType<typeof vi.fn>).mockReturnValue({ hasNativePlugins: false });
         render(<PluginBrowser selectedTrackId={null} searchQuery="" />);
-        expect(screen.getByText('CLAP and VST®3 plugins')).toBeInTheDocument();
-        expect(screen.getByText('Desktop app required')).toBeInTheDocument();
+        const group = screen.getByRole('group', { name: 'External Plugins' });
+        expect(screen.getByText('External Plugins')).toBeVisible();
+        expect(group).toContainElement(screen.getByText('CLAP and VST®3 plugins require the desktop app'));
+        expect(screen.queryByRole('button')).not.toBeInTheDocument();
     });
 
     it('does not advertise unsupported scanned plugin formats', () => {

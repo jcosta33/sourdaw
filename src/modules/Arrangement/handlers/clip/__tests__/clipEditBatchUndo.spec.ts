@@ -9,7 +9,13 @@ import {
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
 import { automationStore } from '#/modules/Automation/stores';
-import { clearHandlerRegistry, macroStore, registerHandlerMap, undoStore } from '#/modules/Command/stores';
+import {
+    clearHandlerRegistry,
+    macroStore,
+    registerHandlerMap,
+    undoHistoryStore,
+    undoStore,
+} from '#/modules/Command/stores';
 import {
     clearUndoHistory,
     executeAppAction,
@@ -22,6 +28,7 @@ import {
 } from '#/modules/Command/useCases';
 import {
     createCrdtDoc,
+    getCrdtDoc,
     registerCrdtStorageRuntime,
     removeCrdtDoc,
     resetCrdtProjectAuthority,
@@ -300,11 +307,6 @@ const LIVE_CAPTURE_REFUSED_ROWS: LiveCaptureRow[] = [
         batch: [trimStartTo(5), splitAt(8)],
     },
     {
-        name: 'a looped slip whose wrap raises the phase lifts the stored rows before a split',
-        seed: seedLoopedMidiClip,
-        batch: [midiSlipTo(-1), splitAt(8)],
-    },
-    {
         name: 'a nudge of a MIDI clip shifts its clip-scoped lane before a split',
         seed: seedMidiClipWithLane,
         batch: [nudgeBy(1), splitAt(5)],
@@ -337,11 +339,6 @@ const SPLIT_THEN_LIVE_CAPTURE_MOVE_ROWS: LiveCaptureRow[] = [
         name: 'a looped start trim past one loop length of the left fragment of a split',
         seed: seedLoopedMidiClip,
         batch: [splitAt(8), trimStartTo(5)],
-    },
-    {
-        name: 'a looped slip whose wrap raises the phase of the left fragment of a split',
-        seed: seedLoopedMidiClip,
-        batch: [splitAt(8), midiSlipTo(-1)],
     },
 ];
 
@@ -376,6 +373,16 @@ const LIVE_CAPTURE_EXACT_ROWS: LiveCaptureRow[] = [
         name: 'a looped start trim within one loop length before a split',
         seed: seedLoopedMidiClip,
         batch: [trimStartTo(2), splitAt(8)],
+    },
+    {
+        name: 'a looped negative slip rotates via loopOriginBeat with no row shift before a split',
+        seed: seedLoopedMidiClip,
+        batch: [midiSlipTo(-1), splitAt(8)],
+    },
+    {
+        name: 'a looped negative slip rotates the left fragment of a split with no row shift',
+        seed: seedLoopedMidiClip,
+        batch: [splitAt(8), midiSlipTo(-1)],
     },
     {
         name: 'a looped slip that does not raise the phase before a split',
@@ -552,7 +559,7 @@ const EVERY_KIND_REFUSES_EVERY_EDIT: Record<ClipKind, readonly EditName[]> = {
 const BESIDE_A_SPLIT: Record<ClipKind, readonly EditName[]> = {
     MIDI: MIDI_FADE,
     audio: AUDIO_CAPTURED_EDITS,
-    'looped MIDI': [...MIDI_FADE, 'trimClipStart', 'slipClipContent'],
+    'looped MIDI': [...MIDI_FADE, 'trimClipStart'],
     'MIDI owning a clip-scoped lane': [...MIDI_FADE, 'nudgeClip'],
 };
 /** Beside an edit the plan projects: only what the clip kind itself refuses. */
@@ -792,6 +799,92 @@ async function observeAdmission(
         observed: { outcome: 'committed', notifications: [...notifications], afterUndo, afterRedo: captureProject() },
         expected: { outcome: 'committed', notifications: [], afterUndo: before, afterRedo: after },
     };
+}
+
+function seedLoopedAudioClipWithNoStoredLoop(): void {
+    seedAudioClip();
+    const track = trackStore.value?.tracks[0];
+    const clip = clipA();
+    if (!track || !clip) {
+        throw new Error('Expected the seeded audio clip');
+    }
+    const looped = { ...clip, loopEnabled: true };
+    delete looped.loopLength;
+    delete looped.loopOriginBeat;
+    trackStore.set({ ...trackStore.value!, tracks: [{ ...track, clips: [looped] }] });
+    flushAutomergeStorageWrites();
+}
+
+/**
+ * Leaves the project as it was before the trim, with a keyless leftward trim from old history and
+ * the recorded redo of the MIDI split that followed it waiting to be redone. Returns the split's id.
+ */
+async function seedLegacyTrimAndSplitRedo(group?: { groupId: string; groupLabel: string }): Promise<string> {
+    seedMidiClip({ startBeat: 6, endBeat: 12, loopEnabled: true, loopLength: LOOP_LENGTH_BEATS });
+    const clip = clipA();
+    if (!clip) {
+        throw new Error('Expected the seeded MIDI clip');
+    }
+    delete clip.loopOriginBeat;
+    midiStore.set({
+        probabilitySeed: 1,
+        notesByClipId: {
+            [CLIP_ID]: [
+                { id: 'legacy-note-one', pitch: 60, startBeat: 3, duration: 1, velocity: 80 },
+                { id: 'legacy-note-two', pitch: 64, startBeat: 5, duration: 1, velocity: 90 },
+            ],
+        },
+        ccByClipId: {},
+        pitchBendByClipId: {},
+    });
+    flushAutomergeStorageWrites();
+    const beforeTracks = structuredClone(trackStore.value);
+    const beforeMidi = structuredClone(midiStore.value);
+
+    const trimResult = await executeAppActionBatch([trimStartTo(4)], {
+        ...ATOMIC_OPTIONS,
+        undoEntryIds: ['legacy-trim-source'],
+        skipUndo: true,
+    });
+    if (trimResult.status !== 'committed') {
+        throw new Error(`Expected the source trim to commit, got ${trimResult.status}`);
+    }
+    flushAutomergeStorageWrites();
+
+    await executeAppAction({ type: 'splitClip', payload: { clipId: CLIP_ID, beat: 8 } });
+    flushAutomergeStorageWrites();
+    const capturedSplit = undoHistoryStore.value?.past.at(-1);
+    if (capturedSplit?.kind !== 'action' || capturedSplit.redoAction?.type !== 'restoreClipSplitState') {
+        throw new Error('Expected the split redo snapshot');
+    }
+    const splitEntry = structuredClone(capturedSplit);
+
+    clearUndoHistory();
+    if (!beforeTracks || !beforeMidi) {
+        throw new Error('Expected the pre-trim project state');
+    }
+    trackStore.set(structuredClone(beforeTracks));
+    midiStore.set(structuredClone(beforeMidi));
+    flushAutomergeStorageWrites();
+
+    undoHistoryStore.set({
+        past: [],
+        future: [
+            {
+                kind: 'action',
+                id: 'legacy-leftward-trim',
+                label: 'Trim clip start',
+                timestamp: 1,
+                source: 'manual',
+                ...group,
+                action: trimStartTo(4),
+                inverseAction: trimStartTo(6),
+                redoAction: trimStartTo(4),
+            },
+            { ...splitEntry, ...group },
+        ],
+    });
+    return splitEntry.id;
 }
 
 describe('clip edits batched with actions the plan does not project', () => {
@@ -1045,6 +1138,132 @@ describe('clip edits batched with actions the plan does not project', () => {
         expect(clipA()).toMatchObject({ startBeat: 0, endBeat: 3 });
     });
 
+    it('replays a legacy no-loopChange end trim without minting loop fields', async () => {
+        seedLoopedAudioClipWithNoStoredLoop();
+        const trim: AppAction = { type: 'trimClipEnd', payload: { clipId: CLIP_ID, newEndBeat: 5 } };
+
+        const result = await executeAppActionBatch([trim], {
+            ...ATOMIC_OPTIONS,
+            undoEntryIds: ['legacy-trim'],
+            skipUndo: true,
+        });
+
+        expect(result.status).toBe('committed');
+        expect(clipA()).toMatchObject({ startBeat: 0, endBeat: 5, loopEnabled: true });
+        expect(Object.hasOwn(clipA() ?? {}, 'loopLength')).toBe(false);
+        expect(Object.hasOwn(clipA() ?? {}, 'loopOriginBeat')).toBe(false);
+    });
+
+    it('splits after a grouped legacy end trim with the loop the trimmed clip played', async () => {
+        seedLoopedAudioClipWithNoStoredLoop();
+
+        const result = await executeAppActionBatch(
+            [
+                { type: 'trimClipEnd', payload: { clipId: CLIP_ID, newEndBeat: 5 } },
+                { type: 'splitClip', payload: { clipId: CLIP_ID, beat: 3 } },
+            ],
+            { ...ATOMIC_OPTIONS, undoEntryIds: ['legacy-trim', 'recorded-split'], skipUndo: true }
+        );
+
+        expect(result.status).toBe('committed');
+        const left = clipA();
+        const right = trackStore.value?.tracks[0]?.clips.find((clip) => clip.id !== CLIP_ID);
+        // An audio split stores the repeat grid on both fragments. A trim that had minted the
+        // pre-trim loop would leave a length of 8 here.
+        expect(left).toMatchObject({ startBeat: 0, endBeat: 3, loopEnabled: true, loopLength: 5, loopOriginBeat: 0 });
+        expect(right).toMatchObject({ startBeat: 3, endBeat: 5, loopEnabled: true, loopLength: 5, loopOriginBeat: 0 });
+    });
+
+    it('redoes a legacy keyless leftward trim and then its MIDI split with no minted anchor', async () => {
+        await seedLegacyTrimAndSplitRedo();
+
+        await redo();
+        await redo();
+
+        const left = clipA();
+        const right = trackStore.value?.tracks[0]?.clips.find((candidate) => candidate.id !== CLIP_ID);
+        expect(left).toMatchObject({ startBeat: 4, endBeat: 8, loopEnabled: true });
+        expect(Object.hasOwn(left ?? {}, 'loopOriginBeat')).toBe(false);
+        // A split of a looped MIDI clip anchors its right fragment at the source's start.
+        expect(right).toMatchObject({ startBeat: 8, endBeat: 12, loopEnabled: true, loopOriginBeat: 4 });
+    });
+
+    it('refuses to redo that trim and split as one group, writing nothing', async () => {
+        const splitEntryId = await seedLegacyTrimAndSplitRedo({
+            groupId: 'legacy-leftward-split-group',
+            groupLabel: 'Legacy leftward trim then split',
+        });
+        const before = captureProject();
+
+        await redo();
+
+        expect(captureProject()).toEqual(before);
+        expect(undoHistoryStore.value?.past).toEqual([]);
+        expect(undoHistoryStore.value?.future.map((entry) => entry.id)).toEqual(['legacy-leftward-trim', splitEntryId]);
+    });
+
+    it('undoes a grouped recorded keyless leftward trim after an earlier anchor-minting trim restores it', async () => {
+        seedMidiClip({ startBeat: 6, endBeat: 14, loopEnabled: true, loopLength: LOOP_LENGTH_BEATS });
+        const clip = clipA();
+        if (!clip) {
+            throw new Error('Expected the seeded MIDI clip');
+        }
+        delete clip.loopOriginBeat;
+        flushAutomergeStorageWrites();
+        const before = structuredClone(clip);
+
+        const result = await executeAppActionBatch([trimStartTo(10), trimStartTo(4)], {
+            ...ATOMIC_OPTIONS,
+            undoEntryIds: ['anchor-minting-trim', 'recorded-leftward-trim'],
+        });
+        expect(result.status).toBe('committed');
+        expect(clipA()).toMatchObject({ startBeat: 4, loopOriginBeat: 6 });
+
+        await undo();
+        expect(clipA()).toEqual(before);
+
+        await redo();
+        expect(clipA()).toMatchObject({ startBeat: 4, loopOriginBeat: 6 });
+    });
+
+    it('undoes a grouped recorded keyless leftward trim after a content-offset anchor mint restores it', async () => {
+        seedMidiClip({
+            startBeat: 6,
+            endBeat: 14,
+            loopEnabled: true,
+            loopLength: LOOP_LENGTH_BEATS,
+            midiOffsetBeats: 2,
+        });
+        const clip = clipA();
+        if (!clip) {
+            throw new Error('Expected the seeded MIDI clip');
+        }
+        delete clip.loopOriginBeat;
+        midiStore.set({
+            probabilitySeed: 1,
+            notesByClipId: {
+                [CLIP_ID]: [{ id: 'pre-offset-note', pitch: 60, startBeat: 1, duration: 1, velocity: 80 }],
+            },
+            ccByClipId: {},
+            pitchBendByClipId: {},
+        });
+        flushAutomergeStorageWrites();
+        const before = structuredClone(clip);
+
+        const result = await executeAppActionBatch([trimStartTo(10), trimStartTo(4)], {
+            ...ATOMIC_OPTIONS,
+            undoEntryIds: ['content-offset-anchor-mint', 'content-offset-leftward-trim'],
+        });
+        expect(result.status).toBe('committed');
+        expect(clipA()).toMatchObject({ startBeat: 4, loopOriginBeat: 4 });
+
+        await undo();
+        expect(clipA()).toEqual(before);
+
+        await redo();
+        expect(clipA()).toMatchObject({ startBeat: 4, loopOriginBeat: 4 });
+    });
+
     it('splits an audio clip after a fade of it and restores it on undo', async () => {
         seedAudioClip();
         const { observed, expected } = await runBatchRoundTrip([
@@ -1052,6 +1271,209 @@ describe('clip edits batched with actions the plan does not project', () => {
             split,
         ]);
         expect(observed).toEqual(expected);
+    });
+
+    describe('batched clip nudge automation undo accuracy (#7725)', () => {
+        function seedMidiClipWithPoints(startBeat: number, endBeat: number, beats: number[]): void {
+            seedMidiClip({ startBeat, endBeat });
+            automationStore.set({
+                lanes: [
+                    {
+                        id: 'clip-lane',
+                        trackId: 'track-1',
+                        clipId: CLIP_ID,
+                        parameterId: 'gain',
+                        parameterName: 'Gain',
+                        points: beats.map((beat, index) => ({
+                            id: `pt-${index + 1}`,
+                            beat,
+                            value: (index + 1) / (beats.length + 1),
+                            curve: 'linear' as const,
+                            tension: 0,
+                        })),
+                        objects: [],
+                        visible: true,
+                        enabled: true,
+                        collapsed: false,
+                        minValue: 0,
+                        maxValue: 1,
+                    },
+                ],
+            });
+            flushAutomergeStorageWrites();
+        }
+
+        function readStoreLaneBeats(): number[] {
+            const lane = automationStore.value?.lanes.find((candidate) => candidate.clipId === CLIP_ID);
+            return (lane?.points ?? []).map((point) => point.beat);
+        }
+
+        function readCrdtLaneBeats(): number[] {
+            const doc = getCrdtDoc<{
+                automation?: { lanes?: Array<{ clipId?: string; points: Array<{ beat: number }> }> };
+            }>('root');
+            const lane = doc?.automation?.lanes?.find((candidate) => candidate.clipId === CLIP_ID);
+            return (lane?.points ?? []).map((point) => point.beat);
+        }
+
+        function readUndoNudgePayloads(): Array<Extract<AppAction, { type: 'nudgeClip' }>['payload']> {
+            const entries = undoHistoryStore.value?.past ?? [];
+            return entries
+                .filter(
+                    (
+                        entry
+                    ): entry is Extract<(typeof entries)[number], { kind: 'action' }> & {
+                        inverseAction: Extract<AppAction, { type: 'nudgeClip' }>;
+                    } =>
+                        entry.kind === 'action' &&
+                        entry.groupId === ATOMIC_OPTIONS.groupId &&
+                        entry.inverseAction?.type === 'nudgeClip'
+                )
+                .map((entry) => entry.inverseAction.payload);
+        }
+
+        it('restores exact pre-batch automation points after a clamped-to-0 double nudge batch', async () => {
+            seedMidiClipWithPoints(1, 9, [0.5, 1.25]);
+
+            const result = await executeAppActionBatch([nudgeBy(-2), nudgeBy(0)], ATOMIC_OPTIONS);
+            expect(result.status).toBe('committed');
+            expect([clipA()?.startBeat, clipA()?.endBeat]).toEqual([0, 8]);
+            expect(readStoreLaneBeats()).toEqual([0, 0.25]);
+            expect(readCrdtLaneBeats()).toEqual([0, 0.25]);
+
+            const nudgeInverses = readUndoNudgePayloads();
+            expect(nudgeInverses).toHaveLength(2);
+            expect(nudgeInverses[0]?.expectedAutomationLanes?.[0]?.points.map((p) => p.beat)).toEqual([0, 0.25]);
+            expect(nudgeInverses[0]?.automationLanes?.[0]?.points.map((p) => p.beat)).toEqual([0.5, 1.25]);
+            expect(nudgeInverses[1]?.expectedAutomationLanes?.[0]?.points.map((p) => p.beat)).toEqual([0, 0.25]);
+            expect(nudgeInverses[1]?.automationLanes?.[0]?.points.map((p) => p.beat)).toEqual([0, 0.25]);
+
+            await undo();
+            expect(notifications).toEqual([]);
+            expect([clipA()?.startBeat, clipA()?.endBeat]).toEqual([1, 9]);
+            expect(readStoreLaneBeats()).toEqual([0.5, 1.25]);
+            expect(readCrdtLaneBeats()).toEqual([0.5, 1.25]);
+
+            await redo();
+            expect(notifications).toEqual([]);
+            expect([clipA()?.startBeat, clipA()?.endBeat]).toEqual([0, 8]);
+            expect(readStoreLaneBeats()).toEqual([0, 0.25]);
+            expect(readCrdtLaneBeats()).toEqual([0, 0.25]);
+        });
+
+        it('restores exact pre-batch automation points after a trimClipStart then clamped nudgeClip batch', async () => {
+            seedMidiClipWithPoints(0, 8, [1]);
+
+            const result = await executeAppActionBatch([trimStartTo(2), nudgeBy(-2)], ATOMIC_OPTIONS);
+            expect(result.status).toBe('committed');
+            expect([clipA()?.startBeat, clipA()?.endBeat]).toEqual([0, 6]);
+            expect(readStoreLaneBeats()).toEqual([0]);
+            expect(readCrdtLaneBeats()).toEqual([0]);
+
+            const nudgeInverses = readUndoNudgePayloads();
+            expect(nudgeInverses).toHaveLength(1);
+            expect(nudgeInverses[0]?.expectedAutomationLanes?.[0]?.points.map((p) => p.beat)).toEqual([0]);
+            expect(nudgeInverses[0]?.automationLanes?.[0]?.points.map((p) => p.beat)).toEqual([1]);
+
+            await undo();
+            expect(notifications).toEqual([]);
+            expect([clipA()?.startBeat, clipA()?.endBeat]).toEqual([0, 8]);
+            expect(readStoreLaneBeats()).toEqual([1]);
+            expect(readCrdtLaneBeats()).toEqual([1]);
+
+            await redo();
+            expect(notifications).toEqual([]);
+            expect([clipA()?.startBeat, clipA()?.endBeat]).toEqual([0, 6]);
+            expect(readStoreLaneBeats()).toEqual([0]);
+            expect(readCrdtLaneBeats()).toEqual([0]);
+        });
+
+        it('chains prefix projections across multiple nudges so clamped points restore exactly', async () => {
+            seedMidiClipWithPoints(1, 9, [0.5, 1.25]);
+
+            const result = await executeAppActionBatch([nudgeBy(-2), nudgeBy(1)], ATOMIC_OPTIONS);
+            expect(result.status).toBe('committed');
+            expect([clipA()?.startBeat, clipA()?.endBeat]).toEqual([1, 9]);
+            expect(readStoreLaneBeats()).toEqual([1, 1.25]);
+            expect(readCrdtLaneBeats()).toEqual([1, 1.25]);
+
+            const nudgeInverses = readUndoNudgePayloads();
+            expect(nudgeInverses).toHaveLength(2);
+            expect(nudgeInverses[0]?.expectedAutomationLanes?.[0]?.points.map((p) => p.beat)).toEqual([0, 0.25]);
+            expect(nudgeInverses[0]?.automationLanes?.[0]?.points.map((p) => p.beat)).toEqual([0.5, 1.25]);
+            expect(nudgeInverses[1]?.expectedAutomationLanes?.[0]?.points.map((p) => p.beat)).toEqual([1, 1.25]);
+            expect(nudgeInverses[1]?.automationLanes?.[0]?.points.map((p) => p.beat)).toEqual([0, 0.25]);
+
+            await undo();
+            expect(notifications).toEqual([]);
+            expect([clipA()?.startBeat, clipA()?.endBeat]).toEqual([1, 9]);
+            expect(readStoreLaneBeats()).toEqual([0.5, 1.25]);
+            expect(readCrdtLaneBeats()).toEqual([0.5, 1.25]);
+
+            await redo();
+            expect(notifications).toEqual([]);
+            expect([clipA()?.startBeat, clipA()?.endBeat]).toEqual([1, 9]);
+            expect(readStoreLaneBeats()).toEqual([1, 1.25]);
+            expect(readCrdtLaneBeats()).toEqual([1, 1.25]);
+        });
+
+        it('refuses undo when a peer mutates the clip automation lane after a batched trim and nudge', async () => {
+            seedMidiClipWithPoints(0, 8, [1]);
+
+            const result = await executeAppActionBatch([trimStartTo(2), nudgeBy(-2)], ATOMIC_OPTIONS);
+            expect(result.status).toBe('committed');
+            expect([clipA()?.startBeat, clipA()?.endBeat]).toEqual([0, 6]);
+
+            const current = automationStore.value;
+            if (!current) {
+                throw new Error('Expected automation store state');
+            }
+            automationStore.set({
+                lanes: current.lanes.map((lane) => ({
+                    ...lane,
+                    points: lane.points.map((point) => ({ ...point, beat: 3 })),
+                })),
+            });
+            flushAutomergeStorageWrites();
+
+            await undo();
+
+            expect([clipA()?.startBeat, clipA()?.endBeat]).toEqual([0, 6]);
+            expect(readStoreLaneBeats()).toEqual([3]);
+            expect(readCrdtLaneBeats()).toEqual([3]);
+            expect(notifications).toEqual([
+                expect.objectContaining({ level: 'warning', message: expect.stringContaining('Cannot undo') }),
+            ]);
+        });
+
+        it('refuses undo when a peer mutates the clip automation lane after a batched nudge and trim', async () => {
+            seedMidiClipWithPoints(1, 9, [0.5, 1.25]);
+
+            const result = await executeAppActionBatch([nudgeBy(-2), trimStartTo(2)], ATOMIC_OPTIONS);
+            expect(result.status).toBe('committed');
+            expect([clipA()?.startBeat, clipA()?.endBeat]).toEqual([2, 8]);
+
+            const current = automationStore.value;
+            if (!current) {
+                throw new Error('Expected automation store state');
+            }
+            automationStore.set({
+                lanes: current.lanes.map((lane) => ({
+                    ...lane,
+                    points: lane.points.map((point, index) => ({ ...point, beat: index === 0 ? 4 : 5 })),
+                })),
+            });
+            flushAutomergeStorageWrites();
+
+            await undo();
+
+            expect([clipA()?.startBeat, clipA()?.endBeat]).toEqual([2, 8]);
+            expect(readStoreLaneBeats()).toEqual([4, 5]);
+            expect(readCrdtLaneBeats()).toEqual([4, 5]);
+            expect(notifications).toEqual([
+                expect.objectContaining({ level: 'warning', message: expect.stringContaining('Cannot undo') }),
+            ]);
+        });
     });
 
     describe('edits a peer makes are still refused', () => {

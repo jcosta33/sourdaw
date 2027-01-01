@@ -1,5 +1,4 @@
 import { addDeviceChain } from '../templateHelpers/addDeviceChain';
-import { addMarkers } from '../templateHelpers/addMarkers';
 import { addSections } from '../templateHelpers/addSections';
 import { addSend } from '../templateHelpers/addSend';
 import { attachSidechainCompressor } from '../templateHelpers/attachSidechainCompressor';
@@ -284,13 +283,6 @@ export async function createHipHopTrapTemplate(): Promise<void> {
         { startBeat: 24, endBeat: 40, name: 'Hook', color: 'oklch(0.38 0.09 20)' },
         { startBeat: 40, endBeat: 48, name: 'Verse', color: 'oklch(0.40 0.07 200)' },
         { startBeat: 48, endBeat: totalBeats, name: 'Hook', color: 'oklch(0.38 0.09 20)' },
-    ]);
-    addMarkers([
-        { beat: 0, name: 'Intro' },
-        { beat: 8, name: 'Verse' },
-        { beat: 24, name: 'Hook' },
-        { beat: 40, name: 'Verse' },
-        { beat: 48, name: 'Hook' },
     ]);
 
     setMasterChain(masterTrack, 'hiphop');

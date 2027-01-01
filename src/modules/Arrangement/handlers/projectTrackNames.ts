@@ -6,7 +6,7 @@ type ActionOf<Type extends AppActionType> = Extract<AppAction, { type: Type }>;
 
 export type PlannedTrackName = { readonly id?: string; readonly kind: string; readonly name: string };
 
-const trackKinds: ReadonlySet<string> = new Set(['audio', 'midi', 'bus', 'master', 'folder']);
+const trackKinds: ReadonlySet<string> = new Set(['audio', 'midi', 'bus', 'master', 'folder', 'vca']);
 
 function restoredTrackName(action: ActionOf<'restoreTrack'>): PlannedTrackName {
     const snapshot: unknown = action.payload.trackSnapshot;
@@ -218,6 +218,7 @@ export const trackNameProjectionByActionType: {
     removeShortMidiOverlaps: keepTrackNames,
     createDrumPreviewBranches: keepTrackNames,
     deleteDrumPreviewBranches: keepTrackNames,
+    pruneUnreachableYeastRacks: keepTrackNames,
     copyMidiArticulations: keepTrackNames,
     restoreMidiClipNotes: keepTrackNames,
     quantizeNoteLengths: keepTrackNames,
@@ -238,6 +239,7 @@ export const trackNameProjectionByActionType: {
     importMidiFile: keepTrackNames,
     normalizeClip: keepTrackNames,
     relinkClipAudioSources: keepTrackNames,
+    setClipDenoiseAudio: keepTrackNames,
     reverseClip: keepTrackNames,
     restoreReversedClip: keepTrackNames,
     glueClips: keepTrackNames,
@@ -293,6 +295,7 @@ export const trackNameProjectionByActionType: {
     thinAutomation: keepTrackNames,
     quantizeAutomation: keepTrackNames,
     restoreAutomationLanePoints: keepTrackNames,
+    recordHostedParameterTouch: keepTrackNames,
     restoreAutomationPointPresence: keepTrackNames,
     loadPreset: keepTrackNames,
     restorePresetDeviceChain: keepTrackNames,
@@ -306,6 +309,8 @@ export const trackNameProjectionByActionType: {
     restoreClipLoopLength: keepTrackNames,
     createGrooveTemplate: keepTrackNames,
     renameGrooveTemplate: keepTrackNames,
+    editMixerSnapshot: keepTrackNames,
+    applyMixerSnapshot: keepTrackNames,
     restoreGrooveTemplateName: keepTrackNames,
     deleteGrooveTemplate: keepTrackNames,
     restoreDeletedGrooveTemplate: keepTrackNames,
@@ -361,12 +366,9 @@ export const trackNameProjectionByActionType: {
     createProjectFromTemplate: keepTrackNames,
     setProductionBrief: keepTrackNames,
     repairProjectData: keepTrackNames,
-    createVcaGroup: keepTrackNames,
-    assignToVca: keepTrackNames,
-    removeFromVca: keepTrackNames,
-    setVcaGain: keepTrackNames,
-    restoreLegacyVcaState: keepTrackNames,
+    setProjectTuning: keepTrackNames,
     setMidiOutput: keepTrackNames,
+    setTrackVca: keepTrackNames,
     clearMidiOutput: keepTrackNames,
     restoreMidiOutput: keepTrackNames,
     addNotes: keepTrackNames,
@@ -421,6 +423,7 @@ export const trackNameProjectionByActionType: {
     searchSamples: keepTrackNames,
     createCompGroup: keepTrackNames,
     togglePunchRecording: keepTrackNames,
+    editLoopStationSlot: keepTrackNames,
     toggleLoopRecord: keepTrackNames,
     triggerScene: keepTrackNames,
     nextSetlistItem: keepTrackNames,
@@ -471,6 +474,10 @@ export const trackNameProjectionByActionType: {
     discardRecording: keepTrackNames,
     restoreRecording: keepTrackNames,
     appendOverdubControllers: keepTrackNames,
+    addMidiFx: keepTrackNames,
+    removeMidiFx: keepTrackNames,
+    bypassMidiFx: keepTrackNames,
+    updateMidiFxParam: keepTrackNames,
     removeOverdubControllers: keepTrackNames,
 };
 

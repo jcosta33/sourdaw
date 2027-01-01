@@ -28,10 +28,9 @@ import type { EngineTransportPosition, NativeTunerReading } from '../../models/E
  * The wire reading as the panel's telemetry, spelling the note name the wire
  * does not carry.
  *
- * The same projection the Web Audio twin makes (`projectTunerTelemetry`,
- * `../../engine/ScoringNode.ts`), so one device reads the same on either
- * carrier: an inactive reading is the zeroed shape with no name at all, and an
- * active one names the pitch class its note index falls on.
+ * The same projection the Web Audio twin makes, so one device reads the same
+ * on either carrier: an inactive reading is the zeroed shape with no name at
+ * all, and an active one names the pitch class its note index falls on.
  */
 function projectNativeReading(reading: NativeTunerReading): TunerTelemetry {
     if (!reading.active) {

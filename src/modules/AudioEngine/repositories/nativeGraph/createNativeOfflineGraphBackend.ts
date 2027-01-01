@@ -3,10 +3,9 @@
  *
  * The rendering body is `daw-engine`'s timeline graph, reached through
  * `render_graph_offline` — the same scheduler the live CPAL callback drives,
- * with the calling thread standing in for the device (`crates/daw-engine/src/
- * offline.rs`). This file owns the TypeScript half: serialize contract batches
- * onto the wire mirror in `crates/sourdaw-native/src/commands/graph.rs`,
- * register clip material into the native sample pool, and drive the render.
+ * with the calling thread standing in for the device. This file owns the
+ * TypeScript half: serialize contract batches onto the wire mirror, register
+ * clip material into the native sample pool, and drive the render.
  *
  * ── Why `apply` maps, and renders nothing ─────────────────────────────────
  *
@@ -44,13 +43,13 @@
  * path, not the normal one.
  *
  * An offline backend deliberately never calls `apply_graph_commands`: that
- * command lazily starts the live CPAL engine (#1984), and a bounce must not
- * open an audio device. Its live sibling is `createNativeLiveGraphBackend`.
+ * command lazily starts the live CPAL engine, and a bounce must not open an
+ * audio device. Its live sibling is `createNativeLiveGraphBackend`.
  *
  * ── The strip reports ─────────────────────────────────────────────────────
  *
  * Reports are the native mapping's own observations, carried across the wire:
- * the same touched-strip reports `graph.rs` builds from its post-batch
+ * the same touched-strip reports the native mapper builds from its post-batch
  * registry on the live path, scoped to the incoming batch by the split
  * `map_graph_batch` draws between the graph it already held and the commands
  * this call adds. Nothing is restated TS-side — a device the native side
@@ -58,8 +57,6 @@
  * `runtimeRevision` in the result stays this backend's own counter: a mapping
  * has no runtime, so the wire result deliberately carries none.
  */
-
-import { logger } from '#/infra/logger/appLogger';
 
 import {
     type AudioGraphApplyResult,
@@ -69,14 +66,22 @@ import {
     type AudioGraphStripReport,
 } from '../../models/AudioGraphBackend';
 
-import { deinterleaveStereoPcm, type PlanarStereo } from './deinterleaveStereoPcm';
+import { type PlanarStereo } from './deinterleaveStereoPcm';
 import { type NativeGraphTransport } from './nativeGraphTransport';
+import { NATIVE_OFFLINE_SECTION_FRAMES } from './nativeOfflineRenderFrames';
 import { nativeTimelineMaterialLeases } from './nativeTimelineMaterialLeases';
 import { readNativeStripReports } from './readNativeStripReports';
 import { registerNativeSampleBanks, type AcquireNativeSampleBank } from './registerNativeSampleBanks';
 import { releaseNativeSampleBankClaims } from './releaseNativeSampleBankClaims';
+import {
+    renderNativeOfflineProgramme,
+    type NativeOfflineRenderOptions,
+    type NativeOfflineRenderTarget,
+} from './renderNativeOfflineProgramme';
 import { type NativeGraphWireCommand } from './serializeAudioGraphCommand';
 import { serializeAudioGraphCommandBatch } from './serializeAudioGraphCommandBatch';
+
+export type { NativeOfflineRenderOptions, NativeOfflineRenderTarget };
 
 export const NATIVE_OFFLINE_BACKEND_ID = 'native/offline';
 
@@ -86,19 +91,19 @@ export const NATIVE_OFFLINE_BACKEND_ID = 'native/offline';
  * `map_graph_batch` answers refusals and seam faults down one error channel,
  * and this prefix is the only thing that tells them apart: it opens the
  * transport error the native side raises when the *already accepted* commands
- * fail to replay (`PRIOR_FAULT_PREFIX` in `crates/sourdaw-native/src/commands/
- * graph.rs`, where the same contract is recorded). It is a seam contract, not
- * a message — never reword one side alone.
+ * fail to replay (`PRIOR_FAULT_PREFIX` on the native side, where the same
+ * contract is recorded). It is a seam contract, not a message — never reword
+ * one side alone.
  */
 const PRIOR_FAULT_PREFIX = 'previously applied commands no longer map';
 
 /**
  * The wire's fault marker for a mapping session the native side no longer
- * holds (`SESSION_FAULT_PREFIX` in `crates/sourdaw-native/src/commands/
- * graph.rs`). Unlike a prior fault it is *recoverable by design*: the backend
- * answers it by resending its full committed history once, which re-establishes
- * the session, so an evicted or restarted native side costs one stateless
- * apply instead of an export. A seam contract — never reword one side alone.
+ * holds (`SESSION_FAULT_PREFIX` on the native side). Unlike a prior fault it
+ * is *recoverable by design*: the backend answers it by resending its full
+ * committed history once, which re-establishes the session, so an evicted or
+ * restarted native side costs one stateless apply instead of an export. A seam
+ * contract — never reword one side alone.
  */
 const SESSION_FAULT_PREFIX = 'mapping session unknown';
 
@@ -107,7 +112,7 @@ export type NativeOfflineGraphBackendDeps = Readonly<{
     sampleRate: number;
     /**
      * The command carrier: `createDesktopNativeGraphTransport()` in
-     * production, the built addon in-process in the null test. Everything
+     * production, the built addon in-process in tests. Everything
      * law-bearing happens on this side of it.
      */
     transport: NativeGraphTransport;
@@ -118,24 +123,14 @@ export type NativeOfflineGraphBackendDeps = Readonly<{
      * nothing.
      */
     acquireNativeSampleBank?: AcquireNativeSampleBank;
-}>;
-
-export type NativeOfflineRenderOptions = Readonly<{
     /**
-     * Stops the render while it is in flight: the backend names the render it
-     * starts, and an abort cancels exactly that one on the native side, which
-     * then rejects it as cancelled. A signal already aborted when `render()` is
-     * called sends the cancel at once, and the native side keeps it for the
-     * render under that id that follows, so that render is cancelled before it
-     * builds anything. Nothing is sent for an abort after the render settles.
+     * The one-shot reply cutoff. Production omits it and uses one section
+     * (`NATIVE_OFFLINE_SECTION_FRAMES`): a programme at or below one section
+     * uses the one-shot command only when it prints no compensation head; every
+     * longer programme and every head-printing programme streams. A test sets
+     * it to exercise either path without a full-section payload.
      */
-    abortSignal?: AbortSignal;
-    /**
-     * Have the engine render its master compensation depth ahead of `frames`
-     * and drop it, so the returned PCM starts on the master's timeline frame
-     * zero (`RenderGraphOfflineInput.printsCompensationHead`).
-     */
-    printsCompensationHead?: boolean;
+    oneShotFrameLimit?: number;
 }>;
 
 export type NativeOfflineGraphBackend = AudioGraphBackend &
@@ -147,6 +142,20 @@ export type NativeOfflineGraphBackend = AudioGraphBackend &
          * the built graph is the implementation's vocabulary.
          */
         render: (frames: number, options?: NativeOfflineRenderOptions) => Promise<PlanarStereo>;
+        /**
+         * Render straight into a destination's channel views. The shipped
+         * cutoff lets one-shot hold at most a one-section reply and scratch
+         * pair, only for a no-printed-head render; every longer programme and
+         * every head-printing programme streams one bounded section per pull
+         * (see [`NativeOfflineRenderTarget`]). `frames` is the whole native
+         * render span; `target.frameCount` frames are written starting at
+         * `options.cropStartFrame`.
+         */
+        renderInto: (
+            target: NativeOfflineRenderTarget,
+            frames: number,
+            options?: NativeOfflineRenderOptions
+        ) => Promise<void>;
     }>;
 
 /**
@@ -170,6 +179,7 @@ const UNSUPPORTED_COMMAND_REASONS: Partial<Record<AudioGraphCommand['kind'], str
     'release-grand-boule-preview': 'a Grand Boule preview requires a live native graph',
     'set-monitor-shadow': 'an offline render has no monitor to shadow: its output is the file, not a speaker',
     'set-master-gain': 'an offline render applies the master level itself, from the project',
+    'set-transport-maps': 'an offline render has a fixed tempo map and no live loop region',
 };
 
 function describeUnsupported(command: AudioGraphCommand): string | null {
@@ -208,42 +218,9 @@ function readMappedResult(value: unknown): MappedOutcome {
     throw new Error(`map_graph_batch answered an unknown outcome: ${JSON.stringify(value)}`);
 }
 
-/** Asks the native side to stop `renderId`; a cancel that cannot reach it is logged, never thrown. */
-function cancelListener(cancel: (renderId: string) => Promise<void>, renderId: string): () => void {
-    return () => {
-        void cancel(renderId).catch((error: unknown) => {
-            logger.warn(`cancel_graph_offline did not reach render ${renderId}: ${reasonOf(error)}`);
-        });
-    };
-}
-
-/**
- * Cancel `renderId` on the native side when `abortSignal` fires, until
- * released. A cancel that fails is logged and nothing more: the render it did
- * not reach finishes or fails on its own, and the caller's checkpoint after it
- * still ends a cancelled export.
- */
-function cancelOnAbort(input: {
-    transport: NativeGraphTransport;
-    renderId: string;
-    abortSignal: AbortSignal | undefined;
-}): { release: () => void } {
-    const { transport, renderId, abortSignal } = input;
-    const cancel = transport.cancelGraphOfflineRender;
-    if (abortSignal === undefined || cancel === undefined) {
-        return { release: () => {} };
-    }
-    const onAbort = cancelListener(cancel, renderId);
-    if (abortSignal.aborted) {
-        onAbort();
-        return { release: () => {} };
-    }
-    abortSignal.addEventListener('abort', onAbort, { once: true });
-    return { release: () => abortSignal.removeEventListener('abort', onAbort) };
-}
-
 export function createNativeOfflineGraphBackend(deps: NativeOfflineGraphBackendDeps): NativeOfflineGraphBackend {
     const { sampleRate, transport, acquireNativeSampleBank } = deps;
+    const oneShotFrameLimit = deps.oneShotFrameLimit ?? NATIVE_OFFLINE_SECTION_FRAMES;
 
     /** Every command accepted so far, in application order, wire-shaped. */
     let wireCommands: NativeGraphWireCommand[] = [];
@@ -264,6 +241,42 @@ export function createNativeOfflineGraphBackend(deps: NativeOfflineGraphBackendD
     const material = nativeTimelineMaterialLeases.createConsumer(transport);
     let runtimeRevision = 0;
     let disposed = false;
+
+    /**
+     * Fill the export destination straight from the native reply stream.
+     *
+     * A programme at or below the one-shot cutoff (shipped: one section) that
+     * prints no compensation head keeps the one-shot reply: EngineFrameZero
+     * gives it head 0, and its returned reply and the backend's planar scratch
+     * pair fit one section. A programme past the cutoff — and every
+     * `printsCompensationHead` render — begins a sectioned session and pulls
+     * one bounded section at a time, consuming the head in bounded pieces. On
+     * that path the section is deinterleaved into a scratch pair that grows no
+     * larger than the largest reply (one section), then copied into the
+     * destination channels at its offset; frames before the crop and after the
+     * output range are discarded in the same bounded pass. The destination's
+     * `AudioBuffer` scales with the output; bounded export working memory
+     * beyond it remains open.
+     */
+    async function renderInto(
+        target: NativeOfflineRenderTarget,
+        frames: number,
+        options: NativeOfflineRenderOptions = {}
+    ): Promise<void> {
+        if (disposed) {
+            throw new Error('native offline backend disposed');
+        }
+        await renderNativeOfflineProgramme({
+            transport,
+            sampleRate,
+            oneShotFrameLimit,
+            wireCommands: () => wireCommands,
+            material,
+            target,
+            frames,
+            options,
+        });
+    }
 
     return {
         backendId: NATIVE_OFFLINE_BACKEND_ID,
@@ -417,9 +430,6 @@ export function createNativeOfflineGraphBackend(deps: NativeOfflineGraphBackendD
         },
 
         async render(frames: number, options: NativeOfflineRenderOptions = {}): Promise<PlanarStereo> {
-            if (disposed) {
-                throw new Error('native offline backend disposed');
-            }
             // Deliberately not caught: after every batch was accepted whole, a
             // refusal here describes the render request or the runtime, not a
             // command, and folding it into silence would hand back a file that
@@ -429,25 +439,13 @@ export function createNativeOfflineGraphBackend(deps: NativeOfflineGraphBackendD
             // per-batch staleness key, echoed at apply time on each batch's own
             // probe, and this render applies no batch. `schemaVersion` is the
             // wire schema this file speaks — `apply` refused anything else.
-            return material.run(async () => {
-                const context = material.context();
-                const renderId = crypto.randomUUID();
-                const stopRender = cancelOnAbort({ transport, renderId, abortSignal: options.abortSignal });
-                try {
-                    const bytes = await transport.renderGraphOffline({
-                        batch: { schemaVersion: 1, timelineLease: context.lease, commands: wireCommands },
-                        frames,
-                        sampleRate,
-                        renderId,
-                        printsCompensationHead: options.printsCompensationHead ?? false,
-                    });
-                    material.assertOpen();
-                    return deinterleaveStereoPcm({ bytes, frames });
-                } finally {
-                    stopRender.release();
-                }
-            });
+            const left = new Float32Array(frames);
+            const right = new Float32Array(frames);
+            await renderInto({ frameCount: frames, left, right }, frames, options);
+            return { left, right };
         },
+
+        renderInto,
 
         dispose(): void {
             if (disposed) {

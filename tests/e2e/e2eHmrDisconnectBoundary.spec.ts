@@ -5,6 +5,8 @@ import { join, resolve } from 'node:path';
 
 import { createServer, type ServerOptions, type WebSocketClient } from 'vite';
 
+import { sourdawImmutableHmrClientPlugin } from '../../scripts/sourdawImmutableHmrClientPlugin';
+
 import { expect, test } from './e2eTest';
 
 function deferred<T>() {
@@ -59,6 +61,7 @@ for (const hmr of [false, true]) {
             cacheDir,
             server: serverOptions,
             plugins: [
+                sourdawImmutableHmrClientPlugin(),
                 {
                     name: 'pending-app-module',
                     configureServer(vite) {

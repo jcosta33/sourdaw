@@ -6,15 +6,12 @@ import { restoreTimelineMapSnapshot } from '#/modules/Transport/useCases';
 import { mapToProjectData } from '../mapToProjectData';
 import { parseProjectXml } from '../parseProjectXml';
 
-// Canonical RFC-4122 UUIDs after the `track-` / `clip-` prefixes. The previous
-// implementation truncated to `crypto.randomUUID().slice(0, 8)` for imported
-// DAWproject track and clip ids — an 8-hex-char id that collides at scale and
-// can alias two distinct imported tracks/clips onto one id. These regressions
-// pin the full-UUID ids.
+// Canonical RFC-4122 UUIDs after the `track-` / `clip-` prefixes. A shortened
+// id collides at scale and can alias two distinct imported tracks/clips onto
+// one id.
 const TRACK_ID_PATTERN = /^track-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const CLIP_ID_PATTERN = /^clip-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
-/** Minimal valid Project wrapper with the given inner XML and transport. */
 function project(
     inner: string,
     transport = '<Transport><Tempo value="120"/><TimeSignature numerator="4" denominator="4"/></Transport>'
@@ -173,7 +170,6 @@ describe('parseProjectXml — channel info parsing', () => {
         const offCentre = parseProjectXml(
             project('<Structure><Track id="t0"><Channel><Pan value="0.25"/></Channel></Track></Structure>')
         );
-        // 0.25*2-1 = -0.5 — a non-fixed point that pins the pan*2-1 transform
         expect(offCentre.tracks[0]?.pan).toBe(-0.5);
     });
 
@@ -193,10 +189,9 @@ describe('parseProjectXml — color fallback', () => {
     it('falls back to the palette by structural index for a non-hex or missing color', () => {
         // index is the track's position in the structure, not the id attribute.
         const first = parseProjectXml(project('<Structure><Track id="t0"/></Structure>'));
-        expect(first.tracks[0]?.color).toBe('#ef4444'); // palette[0]
+        expect(first.tracks[0]?.color).toBe('#ef4444');
         const badColor = parseProjectXml(project('<Structure><Track id="t0" color="red"/></Structure>'));
-        expect(badColor.tracks[0]?.color).toBe('#ef4444'); // still index 0
-        // a second track uses palette[1]
+        expect(badColor.tracks[0]?.color).toBe('#ef4444');
         const two = parseProjectXml(project('<Structure><Track id="t0"/><Track id="t1"/></Structure>'));
         expect(two.tracks[1]?.color).toBe('#f97316');
     });
@@ -220,8 +215,8 @@ describe('parseProjectXml — clip parsing', () => {
             '<Structure><Track id="t0" contentType="notes"/></Structure>' +
             '<Arrangement><Lanes><Clips track="t0">' +
             '<Clip time="0" duration="4"><Notes>' +
-            '<Note time="0" duration="1" key="60" vel="2.0"/>' + // over-1 clamps to 127
-            '<Note time="0" duration="1" key="-1"/>' + // negative key dropped
+            '<Note time="0" duration="1" key="60" vel="2.0"/>' +
+            '<Note time="0" duration="1" key="-1"/>' +
             '</Notes></Clip></Clips></Lanes></Arrangement>';
         const result = parseProjectXml(project(inner));
         const clip = result.tracks[0]?.clips[0];
@@ -408,8 +403,7 @@ describe('parseProjectXml — clip parsing', () => {
             '</Clips></Lanes></Arrangement>';
         const result = parseProjectXml(project(inner));
         const clip = result.tracks[0]?.clips[0];
-        // The DAWproject Reference infers an omitted duration from the content
-        // window playStop - playStart: 5 - 0 = 5 → start 1, end 6.
+        // The DAWproject Reference infers an omitted duration from the content window.
         expect(clip?.startBeat).toBe(1);
         expect(clip?.endBeat).toBe(6);
     });
@@ -425,7 +419,6 @@ describe('parseProjectXml — clip parsing', () => {
 
 describe('parseProjectXml — time-unit conversion', () => {
     it('converts seconds-based note times to beats using the transport tempo', () => {
-        // tempo 120 → 1 beat = 0.5s. A note at time 1s, duration 0.5s → beat 2, dur 1.
         // Notes inherit seconds from the parent (no overriding timeUnit on <Notes>).
         const transport = '<Transport><Tempo value="120"/></Transport>';
         const inner =
@@ -436,7 +429,6 @@ describe('parseProjectXml — time-unit conversion', () => {
         const result = parseProjectXml(project(inner, transport));
         const clip = result.tracks[0]?.clips[0];
         const note = clip && clip.type === 'midi' ? clip.notes?.[0] : undefined;
-        // 1s at 120bpm = (1/60)*120 = 2 beats; 0.5s = (0.5/60)*120 = 1 beat
         expect(note?.startBeat).toBe(2);
         expect(note?.duration).toBe(1);
     });
@@ -449,7 +441,6 @@ describe('parseProjectXml — time-unit conversion', () => {
             '<Clip time="60"><Notes><Note time="60" duration="60" key="60"/></Notes></Clip>' +
             '</Clips></Lanes></Arrangement>';
         const result = parseProjectXml(project(inner, transport));
-        // 60s at 120bpm (safe fallback) = 120 beats
         const clip = result.tracks[0]?.clips[0];
         const note = clip && clip.type === 'midi' ? clip.notes?.[0] : undefined;
         expect(note?.startBeat).toBe(120);
@@ -470,12 +461,10 @@ describe('parseProjectXml — time-unit conversion', () => {
             '</Clips></Lanes></Arrangement>';
         const result = parseProjectXml(project(inner, transport));
         const clip = result.tracks[0]?.clips[0];
-        // Clip window stays in the timeline unit: 0..8 beats.
         expect(clip?.startBeat).toBe(0);
         expect(clip?.endBeat).toBe(8);
         const note = clip && clip.type === 'midi' ? clip.notes?.[0] : undefined;
-        // 2.5s at 120bpm = 5 beats; 0.5s = 1 beat. A timeline-unit fallback
-        // would leave the note at beat 2.5 with duration 0.5.
+        // A timeline-unit fallback would leave the note at beat 2.5 with duration 0.5.
         expect(note?.startBeat).toBe(5);
         expect(note?.duration).toBe(1);
     });
@@ -601,7 +590,6 @@ describe('parseProjectXml — markers', () => {
 
 describe('parseProjectXml — clip routing via channel id', () => {
     it('resolves a clip lane addressed by channel id (not just track id)', () => {
-        // Track references Channel id="ch7"; clip lane uses channel="ch7"
         const inner =
             '<Structure><Track id="t0" contentType="notes"><Channel id="ch7"/></Track></Structure>' +
             '<Arrangement><Lanes><Clips channel="ch7">' +
@@ -2380,6 +2368,158 @@ describe('parseProjectXml — inherited arrangement scope', () => {
         expect(parsed.warnings).toHaveLength(1);
     });
 
+    it('keeps a decimal one-pass nested container and its child while omitting a genuinely repeating container', () => {
+        const parsed = parseProjectXml(
+            project(
+                '<Structure><Track id="keys" name="Keys" contentType="notes"/></Structure>' +
+                    '<Arrangement><Lanes timeUnit="beats"><Clips track="keys">' +
+                    '<Clip id="parent" name="Parent" time="1" duration="2.2" playStart="1.1" loopStart="1.1" loopEnd="3.3">' +
+                    '<Clips><Clip name="Child" time="1.1" duration="1"><Notes>' +
+                    '<Note time="0" duration="0.5" key="67"/></Notes></Clip></Clips></Clip>' +
+                    '<Clip id="repeat-parent" name="Repeat parent" time="5" duration="2.2001" playStart="1.1" loopStart="1.1" loopEnd="3.3">' +
+                    '<Clips><Clip time="1.1" duration="1"><Notes>' +
+                    '<Note time="0" duration="0.5" key="69"/></Notes></Clip></Clips></Clip>' +
+                    '<Clip id="int-parent" name="Integer parent" time="9" duration="2" playStart="0" loopStart="0" loopEnd="2">' +
+                    '<Clips><Clip name="Integer child" time="0" duration="1"><Notes>' +
+                    '<Note time="0" duration="0.5" key="71"/></Notes></Clip></Clips></Clip>' +
+                    '<Clip name="Plain" time="13" duration="1"><Notes>' +
+                    '<Note time="0" duration="0.5" key="72"/></Notes></Clip>' +
+                    '</Clips></Lanes></Arrangement>'
+            )
+        );
+
+        expect(parsed.tracks[0]?.clips.map((clip) => [clip.name, clip.notes?.[0]?.pitch])).toEqual([
+            ['Parent', undefined],
+            ['Child', 67],
+            ['Integer parent', undefined],
+            ['Integer child', 71],
+            ['Plain', 72],
+        ]);
+        const parent = parsed.tracks[0]?.clips.find((clip) => clip.name === 'Parent');
+        const child = parsed.tracks[0]?.clips.find((clip) => clip.name === 'Child');
+        expect(parent).toMatchObject({ startBeat: 1, endBeat: 3.2, playStartBeat: 1.1 });
+        expect(child?.startBeat).toBeCloseTo(1, 10);
+        expect(child?.endBeat).toBeCloseTo(2, 10);
+        expect(parsed.warnings).toMatchObject([
+            {
+                kind: 'unsupported-clip',
+                sourceId: 'repeat-parent',
+                name: 'Repeat parent',
+                context: 'Keys',
+                handling: 'dropped',
+            },
+            {
+                kind: 'unsupported-element',
+                sourceType: 'Clip',
+                name: 'Clip',
+                context: 'Repeat parent',
+                handling: 'dropped',
+            },
+        ]);
+        expect(parsed.warnings).toHaveLength(2);
+    });
+
+    it.each([
+        {
+            label: 'explicit duration in beats',
+            timeUnit: 'beats',
+            parentAttrs: 'time="1" duration="2.2" playStart="1.1" loopStart="1.1" loopEnd="3.3"',
+            repeatAttrs: 'time="5" duration="2.2001" playStart="1.1" loopStart="1.1" loopEnd="3.3"',
+            childAttrs: 'time="1.1" duration="1"',
+            repeatChildAttrs: 'time="1.1" duration="1"',
+            plainAttrs: 'time="9" duration="1"',
+        },
+        {
+            label: 'explicit playStop with inferred duration in beats',
+            timeUnit: 'beats',
+            parentAttrs: 'time="1" playStart="1.1" playStop="3.3" loopStart="1.1" loopEnd="3.3"',
+            repeatAttrs: 'time="5" playStart="1.1" playStop="3.3001" loopStart="1.1" loopEnd="3.3"',
+            childAttrs: 'time="1.1" duration="1"',
+            repeatChildAttrs: 'time="1.1" duration="1"',
+            plainAttrs: 'time="9" duration="1"',
+        },
+        {
+            label: 'explicit duration and playStop in beats',
+            timeUnit: 'beats',
+            parentAttrs: 'time="1" duration="2.2" playStart="1.1" playStop="3.3" loopStart="1.1" loopEnd="3.3"',
+            repeatAttrs: 'time="5" duration="2.2001" playStart="1.1" playStop="3.3001" loopStart="1.1" loopEnd="3.3"',
+            childAttrs: 'time="1.1" duration="1"',
+            repeatChildAttrs: 'time="1.1" duration="1"',
+            plainAttrs: 'time="9" duration="1"',
+        },
+        {
+            label: 'constant-tempo seconds at 120 BPM',
+            timeUnit: 'seconds',
+            parentAttrs: 'time="0.5" duration="1.1" playStart="0.55" loopStart="0.55" loopEnd="1.65"',
+            repeatAttrs: 'time="2.5" duration="1.10005" playStart="0.55" loopStart="0.55" loopEnd="1.65"',
+            childAttrs: 'time="0.55" duration="0.5"',
+            repeatChildAttrs: 'time="0.55" duration="0.5"',
+            plainAttrs: 'time="4.5" duration="0.5"',
+        },
+        {
+            label: 'constant-tempo mixed beats and contentTimeUnit seconds at 120 BPM',
+            timeUnit: 'beats',
+            parentAttrs:
+                'time="1" duration="2.2" contentTimeUnit="seconds" playStart="0.55" loopStart="0.55" loopEnd="1.65"',
+            repeatAttrs:
+                'time="5" duration="2.2001" contentTimeUnit="seconds" playStart="0.55" loopStart="0.55" loopEnd="1.65"',
+            childAttrs: 'time="0.55" duration="0.5"',
+            repeatChildAttrs: 'time="0.55" duration="0.5"',
+            plainAttrs: 'time="9" duration="1"',
+        },
+        {
+            label: 'nonzero-start beats',
+            timeUnit: 'beats',
+            parentAttrs: 'time="28.2" duration="2.2" playStart="0.1" loopStart="0.1" loopEnd="2.3"',
+            repeatAttrs: 'time="32.2" duration="2.2001" playStart="0.1" loopStart="0.1" loopEnd="2.3"',
+            childAttrs: 'time="0.1" duration="1"',
+            repeatChildAttrs: 'time="0.1" duration="1"',
+            plainAttrs: 'time="36.2" duration="1"',
+        },
+    ])(
+        'preserves a decimal one-pass nested container for $label',
+        ({ timeUnit, parentAttrs, repeatAttrs, childAttrs, repeatChildAttrs, plainAttrs }) => {
+            const parsed = parseProjectXml(
+                project(
+                    '<Structure><Track id="keys" name="Keys" contentType="notes"/></Structure>' +
+                        `<Arrangement><Lanes timeUnit="${timeUnit}"><Clips track="keys">` +
+                        `<Clip id="parent" name="Parent" ${parentAttrs}>` +
+                        `<Clips><Clip name="Child" ${childAttrs}><Notes>` +
+                        '<Note time="0" duration="0.5" key="67"/></Notes></Clip></Clips></Clip>' +
+                        `<Clip id="repeat-parent" name="Repeat parent" ${repeatAttrs}>` +
+                        `<Clips><Clip ${repeatChildAttrs}><Notes>` +
+                        '<Note time="0" duration="0.5" key="69"/></Notes></Clip></Clips></Clip>' +
+                        `<Clip name="Plain" ${plainAttrs}><Notes>` +
+                        '<Note time="0" duration="0.5" key="72"/></Notes></Clip>' +
+                        '</Clips></Lanes></Arrangement>'
+                )
+            );
+
+            expect(parsed.tracks[0]?.clips.map((clip) => [clip.name, clip.notes?.[0]?.pitch])).toEqual([
+                ['Parent', undefined],
+                ['Child', 67],
+                ['Plain', 72],
+            ]);
+            expect(parsed.warnings).toMatchObject([
+                {
+                    kind: 'unsupported-clip',
+                    sourceId: 'repeat-parent',
+                    name: 'Repeat parent',
+                    context: 'Keys',
+                    handling: 'dropped',
+                },
+                {
+                    kind: 'unsupported-element',
+                    sourceType: 'Clip',
+                    name: 'Clip',
+                    context: 'Repeat parent',
+                    handling: 'dropped',
+                },
+            ]);
+            expect(parsed.warnings).toHaveLength(2);
+        }
+    );
+
     it('still refuses a direct Notes loop whose end does not follow its start', () => {
         const parsed = parseProjectXml(
             project(
@@ -2766,7 +2906,10 @@ describe('parseProjectXml — inherited arrangement scope', () => {
     });
 });
 
-// Source population: Bitwig Project.xsd at ee4dcdde75940f30e14e55401a26955a58b8322b.
+// Source population: Bitwig's public DAWproject schema at revision
+// ee4dcdde75940f30e14e55401a26955a58b8322b.
+// DAWproject compatibility accounting: what each element family preserves or
+// defaults, and what is diagnosed when lost or inexact.
 // Family                         Preserved/default                         Diagnosed when lost or inexact
 // Project/Application/Transport envelope and optional 120/4-4             invalid initial transport values
 // Structure/Track               name, color, hierarchy, ordinary kind      unsupported role, inactive state, annotations

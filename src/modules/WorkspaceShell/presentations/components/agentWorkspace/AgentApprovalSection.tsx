@@ -1,5 +1,6 @@
 import { type ReactElement, type ReactNode, useState } from 'react';
 
+import { DawCompactCheckbox } from '#/components/daw/DawCompactCheckbox';
 import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 
@@ -236,7 +237,7 @@ function renderPreviousProposalDiff(diff: AgentApprovalView['previousProposalDif
     const unchanged = `${String(diff.unchangedCount)} unchanged command${diff.unchangedCount === 1 ? '' : 's'}`;
     return (
         <Stack as="section" gap={0.5} aria-label="Changes from the previous proposal">
-            <p className="text-foreground">Changes from the previous proposal</p>
+            <p className="text-text-name">Changes from the previous proposal</p>
             {diff.changes.length === 0 ? (
                 <p className="text-muted-foreground">No command changed</p>
             ) : (
@@ -306,8 +307,7 @@ function renderIntentGroups(
             {view.intentGroups.map((group, index) => (
                 <li key={group.id} className="flex flex-col gap-0.5">
                     <label className="flex items-center gap-1">
-                        <input
-                            type="checkbox"
+                        <DawCompactCheckbox
                             aria-label={`Include group ${index + 1}: ${group.summary}`}
                             checked={!excludedGroupIds.includes(group.id)}
                             disabled={!view.partialAcceptance.available}
@@ -443,7 +443,7 @@ const ApprovalCard = ({
                         <Button
                             type="button"
                             size="xs"
-                            variant="secondary"
+                            variant="default"
                             aria-label="Confirm agent actions"
                             disabled={!view.canConfirm}
                             className="motion-reduce:transition-none"
@@ -506,7 +506,7 @@ export const AgentApprovalSection = ({
 
     return (
         <Stack as="section" gap={2} aria-label="Approvals">
-            <h4 className="text-xs font-semibold text-foreground">Approvals</h4>
+            <h4 className="text-xs font-semibold text-text-name">Approvals</h4>
             {approvals.length === 0 ? <p className="text-xs text-muted-foreground">No approvals requested</p> : null}
             {approvals.map((view) => (
                 <ApprovalCard

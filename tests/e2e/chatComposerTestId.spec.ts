@@ -5,7 +5,7 @@ import { expect, test } from './e2eTest';
 import { launch_new_project, setupWorkspace } from './e2eUtils';
 
 async function openChatPanel(page: Page): Promise<void> {
-    const toggle = page.getByRole('button', { name: 'Toggle AI chat panel', exact: true });
+    const toggle = page.getByRole('button', { name: 'Agent: toggle AI chat panel', exact: true });
     await expect(toggle).not.toHaveAttribute('aria-pressed', 'true');
     await toggle.click();
     await expect(toggle).toHaveAttribute('aria-pressed', 'true');
@@ -20,15 +20,15 @@ test.describe('Chat composer', () => {
         await openChatPanel(page);
     });
 
-    // The admission badge reports whether a browser-local backend is admitted,
+    // The composer reports whether a browser-local backend is admitted,
     // and admission requires a WebGPU device. The expectation is read from
     // Chromium's own adapter rather than assumed of the runner, so both the
     // unavailable and available branches are real assertions. The composer
     // itself stays enabled either way: it is disabled only while generating, so
     // deterministic commands run without a model. The general matrix has no
     // adapter and therefore proves the unavailable branch; the available branch
-    // is proven by browserAiAdmittedPresentation.spec.ts on the hardware leg,
-    // and runs here as well on a developer machine with a GPU.
+    // is proven on the hardware leg, and runs here as well on a developer
+    // machine with a GPU.
     test('reports local AI admission state and closes on toggle', async ({ page }, testInfo) => {
         const input = page.getByRole('textbox', { name: 'Chat message input', exact: true });
         await expect(input).toBeVisible();
@@ -39,21 +39,24 @@ test.describe('Chat composer', () => {
             contentType: 'application/json',
         });
 
+        const panel = page.getByRole('complementary', { name: 'Agent', exact: true });
         if (hardware.status === 'unavailable') {
-            // The badge is absent while detection is still running, so the
-            // settled label is what distinguishes a refused backend from an
-            // unfinished probe. The composer stays enabled because
+            // The Model slot reads Checking while detection is still running,
+            // so the settled reading is what distinguishes a refused backend
+            // from an unfinished probe. The composer stays enabled because
             // deterministic commands run without a model — `disabled` is
             // `isGenerating` alone.
-            await expect(page.getByText('AI Not Available', { exact: true })).toBeVisible();
+            await expect(panel.getByText('None', { exact: true })).toBeVisible();
+            await expect(input).toHaveAttribute('placeholder', 'No AI model is ready');
             await expect(input).toBeEnabled();
         } else {
             await expect(input).toBeEnabled();
-            await expect(page.getByText('AI Not Available', { exact: true })).toHaveCount(0);
-            await expect(page.getByText('Checking AI availability', { exact: true })).toHaveCount(0);
+            await expect(panel.getByText('Checking…', { exact: true })).toHaveCount(0);
+            await expect(panel.getByText('None', { exact: true })).toHaveCount(0);
+            await expect(input).toHaveAttribute('placeholder', 'Ask, or say what to change');
         }
 
-        const toggle = page.getByRole('button', { name: 'Toggle AI chat panel', exact: true });
+        const toggle = page.getByRole('button', { name: 'Agent: toggle AI chat panel', exact: true });
         await toggle.click();
         await expect(toggle).not.toHaveAttribute('aria-pressed', 'true');
         await expect(input).toHaveCount(0);

@@ -12,16 +12,27 @@ import {
     writeFileSync,
     type Stats,
 } from 'node:fs';
-import { basename, dirname, join } from 'node:path';
+import { basename, dirname, join, relative } from 'node:path';
 
-import { isCustomCleanupPath } from './customLanePath.ts';
+import { canonicalDestination, isCustomCleanupPath, readCustomLaneId } from './customLanePath.ts';
+import { unsafeCredentialReason } from './evidenceSafety.ts';
+import { REQUIRED_REPOSITORY } from './githubAppIdentity.ts';
+import { folderIsAbsent, isCanonicalOrAbsentPath } from './laneOperationProbe.ts';
 import { guardFailureReceiptPath, parseGuardFailureReceipt, type GuardFailureReceipt } from './prContract.ts';
-import { inside, LaneSafetyRefusal, type LaneIdentity } from './removeLane.ts';
+import {
+    inside,
+    laneIdentity,
+    LaneSafetyRefusal,
+    sameLaneIdentity,
+    type LaneIdentity,
+    type Worktree,
+} from './removeLane.ts';
 import { clearGuardFailureReceiptIfUnchanged } from './resourceGuard.ts';
 
-import type { CleanupPort, CleanupRecord } from './cleanupLanes.ts';
+import type { CleanupOutcome, CleanupPort, CleanupRecord } from './cleanupLanes.ts';
 
 export type GuardReceiptFingerprint = { hash: string; dev: number; ino: number; birthtimeMs: number };
+export const REPLACED_IDENTITY_REASON = 'queued worktree identity was replaced; old bookkeeping authority retired';
 
 type CleanupFile = { bytes: Buffer; stat: Stats };
 
@@ -166,13 +177,14 @@ export function ownedGuardReceipt(primaryRoot: string, identity: LaneIdentity): 
     return matchesIdentity ? fingerprint(file) : null;
 }
 
-function removedWorktreeAbsent(record: CleanupRecord, port: CleanupPort): boolean {
+export function removedWorktreeAbsent(record: CleanupRecord, port: CleanupPort): boolean {
     const path = record.identity.path;
     let safe: boolean;
     if (record.identity.customLaneId === undefined) {
         const roots = ['worktrees', 'review-worktrees'].map((name) => join(record.primaryRoot, '.agents', name));
         const managed = roots.some((root) => path !== root && inside(root, path));
-        safe = managed && realpathSync(dirname(path)) === dirname(path);
+        const parent = dirname(path);
+        safe = managed && isCanonicalOrAbsentPath(parent);
     } else {
         safe = isCustomCleanupPath(record.primaryRoot, path, record.identity.customLaneId);
     }
@@ -237,4 +249,231 @@ export function finishRemovedWorktree(record: CleanupRecord, port: CleanupPort):
         throw result.message === replaced ? new LaneSafetyRefusal(replaced) : new Error(result.message);
     }
     return result.status === 'mismatch' ? 'worktree absent; changed guard bookkeeping preserved' : completed;
+}
+
+export function cleanupFailureReason(error: unknown): string {
+    const message = (error instanceof Error ? error.message : String(error))
+        .replaceAll(/[\r\n\u2028\u2029]/g, ' ')
+        .trim();
+    if (unsafeCredentialReason(message) !== undefined) {
+        return 'inspection failed (private details withheld)';
+    }
+    return message.slice(0, 512);
+}
+
+export function cleanupBackoff(attempts: number): number {
+    return Math.min(24 * 60 * 60_000, 5 * 60_000 * 2 ** Math.min(9, Math.max(0, attempts - 1)));
+}
+
+/** Only exact registered roots qualify; symlink aliases do not expand automatic deletion authority. */
+export function cleanupCandidate(primaryRoot: string, lane: Worktree): boolean {
+    if (lane.path === primaryRoot || lane.bare || lane.prunable) {
+        return false;
+    }
+    for (const name of ['worktrees', 'review-worktrees']) {
+        const root = join(primaryRoot, '.agents', name);
+        if (lane.path === root || !inside(root, lane.path) || relative(root, lane.path).split('/').includes('..')) {
+            continue;
+        }
+        const canonicalLane = folderIsAbsent(lane.path) ? canonicalDestination(lane.path) : realpathSync(lane.path);
+        const canonicalRoot = folderIsAbsent(root) ? canonicalDestination(root) : realpathSync(root);
+        if (canonicalLane === lane.path && canonicalRoot === root) {
+            return (
+                name === 'worktrees' ||
+                (lane.detached && lane.branch === undefined && relative(root, lane.path).split('/').length === 1)
+            );
+        }
+    }
+    return readCustomLaneId(primaryRoot, lane.path) !== undefined;
+}
+
+function queueCleanupCandidates(
+    port: CleanupPort,
+    primaryRoot: string,
+    save: (record: CleanupRecord) => void,
+    registered: Worktree[],
+    records: CleanupRecord[],
+    onlyHead?: string
+): { candidates: CleanupRecord[]; outcomes: CleanupOutcome[] } {
+    const candidates: CleanupRecord[] = [];
+    const outcomes: CleanupOutcome[] = [];
+    for (const lane of registered) {
+        if (onlyHead !== undefined && lane.head !== onlyHead) {
+            continue;
+        }
+        let identity: LaneIdentity;
+        try {
+            if (!cleanupCandidate(primaryRoot, lane)) {
+                port.log(`protected ${lane.path}: outside managed cleanup roots or no removable worktree`);
+                continue;
+            }
+            identity = laneIdentity(
+                lane,
+                readCustomLaneId(primaryRoot, lane.path),
+                port.removal.administrationDirectory
+            );
+        } catch (error) {
+            const reason = cleanupFailureReason(error);
+            outcomes.push({ lane: lane.path, status: 'protected', reason });
+            port.log(`protected ${lane.path}: ${reason}`);
+            continue;
+        }
+        const record = records.find((item) => sameLaneIdentity(item.identity, identity));
+        // A different registered directory or HEAD never inherits a stale cleanup request.
+        const reused = records.some(
+            (item) => item.identity.path === lane.path && !sameLaneIdentity(item.identity, identity)
+        );
+        if (record?.status === 'reconciled') {
+            outcomes.push({ lane: record.identity.path, status: record.status, reason: record.reason });
+            continue;
+        }
+        const current: CleanupRecord = record ?? {
+            version: 1,
+            repository: REQUIRED_REPOSITORY,
+            primaryRoot,
+            identity,
+            status: 'pending',
+            attempts: 0,
+            nextAttemptAt: 0,
+            reason: 'awaiting live merged-head and inactivity proof',
+        };
+        if (onlyHead !== undefined && record !== undefined && record.status !== 'removed') {
+            current.nextAttemptAt = 0;
+        }
+        if (reused && record === undefined) {
+            current.status = 'protected';
+            current.reason =
+                'registered path or HEAD replaced a previous cleanup identity; awaiting independent fresh proof';
+            current.nextAttemptAt = port.now() + cleanupBackoff(1);
+        }
+        save(current);
+        candidates.push(current);
+    }
+    return { candidates, outcomes };
+}
+
+function retireReplacedRecord(
+    save: (record: CleanupRecord) => void,
+    record: CleanupRecord,
+    detail?: string
+): CleanupOutcome {
+    delete record.removal;
+    record.status = 'protected';
+    record.reason = REPLACED_IDENTITY_REASON;
+    if (detail !== undefined) {
+        record.reason += `: ${detail}`;
+    }
+    save(record);
+    return { lane: record.identity.path, status: record.status, reason: record.reason };
+}
+
+function queueUnregisteredRecords(
+    records: CleanupRecord[],
+    registered: Worktree[],
+    candidates: CleanupRecord[],
+    outcomes: CleanupOutcome[],
+    save: (record: CleanupRecord) => void,
+    onlyHead?: string
+): void {
+    for (const record of records) {
+        if (
+            record.status === 'removed' ||
+            record.status === 'reconciled' ||
+            (onlyHead !== undefined && record.identity.head !== onlyHead) ||
+            candidates.some((current) => sameLaneIdentity(current.identity, record.identity))
+        ) {
+            continue;
+        }
+        if (registered.some((lane) => lane.path === record.identity.path)) {
+            // Seeing a replacement permanently retires the old receipt authority, even if that
+            // replacement later disappears before another scan.
+            outcomes.push(retireReplacedRecord(save, record));
+            continue;
+        }
+        candidates.push(record);
+    }
+}
+
+function selectQueuedRecords(
+    port: CleanupPort,
+    primaryRoot: string,
+    save: (record: CleanupRecord) => void,
+    registered: Worktree[],
+    records: CleanupRecord[]
+): { candidates: CleanupRecord[]; outcomes: CleanupOutcome[] } {
+    const candidates: CleanupRecord[] = [];
+    const outcomes: CleanupOutcome[] = [];
+    for (const record of records) {
+        if (record.status === 'removed' || record.status === 'reconciled') {
+            continue;
+        }
+        const lane = registered.find((entry) => entry.path === record.identity.path);
+        if (lane !== undefined) {
+            let current: LaneIdentity;
+            try {
+                if (!cleanupCandidate(primaryRoot, lane)) {
+                    throw new Error('queued worktree is outside managed cleanup roots');
+                }
+                current = laneIdentity(
+                    lane,
+                    readCustomLaneId(primaryRoot, lane.path),
+                    port.removal.administrationDirectory
+                );
+            } catch (error) {
+                const outcome = retireReplacedRecord(save, record, cleanupFailureReason(error));
+                outcomes.push(outcome);
+                port.log(`${outcome.status} ${outcome.lane}: ${outcome.reason}`);
+                continue;
+            }
+            if (!sameLaneIdentity(current, record.identity)) {
+                const outcome = retireReplacedRecord(save, record);
+                outcomes.push(outcome);
+                port.log(`${outcome.status} ${outcome.lane}: ${outcome.reason}`);
+                continue;
+            }
+        }
+        const fingerprint = record.removal?.guardFailure;
+        if (lane === undefined && fingerprint !== undefined && fingerprint !== null) {
+            let absent: boolean;
+            try {
+                absent = folderIsAbsent(record.identity.path);
+            } catch (error) {
+                const outcome = retireReplacedRecord(save, record, cleanupFailureReason(error));
+                outcomes.push(outcome);
+                port.log(`${outcome.status} ${outcome.lane}: ${outcome.reason}`);
+                continue;
+            }
+            if (!absent) {
+                retireReplacedRecord(save, record, 'unregistered path is present');
+            }
+        }
+        candidates.push(record);
+    }
+    return { candidates, outcomes };
+}
+
+export type CleanupSelection = { kind: 'discovery'; onlyHead?: string } | { kind: 'queued' };
+
+export function collectCleanupRecords(
+    port: CleanupPort,
+    primaryRoot: string,
+    registered: Worktree[],
+    records: CleanupRecord[],
+    selection: CleanupSelection,
+    save: (record: CleanupRecord) => void
+): { candidates: CleanupRecord[]; outcomes: CleanupOutcome[]; replaced: CleanupOutcome[] } {
+    if (selection.kind === 'queued') {
+        return { ...selectQueuedRecords(port, primaryRoot, save, registered, records), replaced: [] };
+    }
+    const { candidates, outcomes } = queueCleanupCandidates(
+        port,
+        primaryRoot,
+        save,
+        registered,
+        records,
+        selection.onlyHead
+    );
+    const replaced: CleanupOutcome[] = [];
+    queueUnregisteredRecords(records, registered, candidates, replaced, save, selection.onlyHead);
+    return { candidates, outcomes, replaced };
 }

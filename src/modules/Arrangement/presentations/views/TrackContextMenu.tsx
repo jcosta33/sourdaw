@@ -1,38 +1,57 @@
-import { type ReactElement, type MouseEvent, type ReactNode, useState, useRef } from 'react';
+import { type ReactElement, type MouseEvent, type ReactNode, useState, useRef, useEffect } from 'react';
 
+import { TRACK_COLOR_SWATCHES } from '#/components/daw/colorPresets';
 import { DawContextMenuSurface } from '#/components/daw/DawContextMenuSurface';
 import { DawMenuInlineEditor } from '#/components/daw/DawMenuInlineEditor';
 import { DawMenuButton, DawMenuMutedRow, DawMenuSeparator } from '#/components/daw/DawMenuParts';
-import { DawSwatchButton } from '#/components/daw/DawSwatchButton';
-import { Grid } from '#/components/layout';
+import { DawSwatchRow } from '#/components/daw/DawSwatchRow';
 import { executeUserAppAction, isAppActionCommittedError } from '#/modules/Command/useCases';
 import { arrangementStore } from '#/modules/Project/stores';
 import { captureProjectTransitionAuthority } from '#/modules/Project/useCases';
 import { confirmUser } from '#/utils/Notification/confirmUser';
 import { notifyUser } from '#/utils/Notification/notifyUser';
-import { cn } from '#/utils/Styles/cn';
-import { TRACK_COLOR_PRESETS } from '#/utils/UI/colorPresets';
 import { useContextMenuDismiss } from '#/utils/UI/useContextMenuDismiss';
 
-import { type Track, type InputMonitoring } from '../../models/Track';
+import { type Track } from '../../models/Track';
+import { describeTrackFlatten } from '../../useCases/describeTrackFlatten';
+import { describeTrackRemoval } from '../../useCases/describeTrackRemoval';
 import { bounceTrack, type BounceOptions } from '../../useCases/freezeBounce/bounceTrack';
-import { cancelFreezeTrack } from '../../useCases/freezeBounce/cancelFreezeTrack';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { importAudioClipToTrack } from '../../useCases/importAudioClipToTrack';
 import { importMidiFile } from '../../useCases/importMidiFile';
 import { saveTrackAsTemplate } from '../../useCases/saveTrackAsTemplate';
-import { setInputMonitoring } from '../../useCases/setTrackGainPan/setInputMonitoring';
+import { isFromOutsideElement } from '../helpers/isFromOutsideElement';
+import { useTrackMuteToggle } from '../hooks/useTrackMuteToggle';
 import { useTracks } from '../hooks/useTracks';
 
 import { BounceOptionsDialog } from './BounceOptionsDialog';
+import { getFreezeAndBounceItems } from './TrackContextMenu/trackFreezeItems';
+import { AudioInputChoices, InputMonitoringChoices } from './TrackContextMenu/trackInputChoices';
+import {
+    getItemProps,
+    getMuteItems,
+    getSoloItems,
+    getVariationLanesItems,
+    type MenuItem,
+} from './TrackContextMenu/trackSwitchItems';
+import { focusTrackRow, restoreTrackListFocusAfterRemoval, useTrackRowMenuFocus } from './TrackHeader/openTrackMenu';
 
-const INPUT_MON_OPTIONS: { value: InputMonitoring; label: string }[] = [
-    { value: 'auto', label: 'Auto' },
-    { value: 'on', label: 'On' },
-    { value: 'off', label: 'Off' },
-];
+const TRACK_KIND_NAME: Record<Track['kind'], string> = {
+    audio: 'Audio track',
+    midi: 'MIDI track',
+    bus: 'Bus track',
+    master: 'Master track',
+    folder: 'Folder',
+    vca: 'VCA',
+};
 
-type MenuItem = { label: string; action: () => void; destructive?: boolean; testId?: string };
+/** Only an audio track takes an input device. */
+function getAudioInputItems(track: Track, open: () => void): MenuItem[] {
+    if (track.kind !== 'audio') {
+        return [];
+    }
+    return [{ label: 'Audio Input', action: open, opensView: true }];
+}
 
 function getHideTrackItem(track: Track, close: () => void): { label: string; action: () => void } {
     return {
@@ -45,6 +64,70 @@ function getHideTrackItem(track: Track, close: () => void): { label: string; act
             close();
         },
     };
+}
+
+function getArmItems(track: Track, close: () => void): MenuItem[] {
+    if (track.kind === 'vca') {
+        return [];
+    }
+    return [
+        {
+            label: track.armed ? 'Disarm' : 'Arm for Recording',
+            action: () => {
+                void executeUserAppAction({
+                    type: 'armTrack',
+                    payload: { trackId: track.id, armed: !track.armed },
+                });
+                close();
+            },
+        },
+    ];
+}
+
+function getSoloSafeItems(track: Track, close: () => void): MenuItem[] {
+    if (track.kind === 'vca') {
+        return [];
+    }
+    return [
+        {
+            label: track.soloSafe ? 'Disable Solo Safe' : 'Solo Safe',
+            action: () => {
+                void executeUserAppAction({
+                    type: 'toggleSoloSafe',
+                    payload: { trackId: track.id },
+                });
+                close();
+            },
+        },
+    ];
+}
+
+function getClearSolosItems(hasSoloedTracks: boolean, close: () => void): MenuItem[] {
+    if (!hasSoloedTracks) {
+        return [];
+    }
+    return [
+        {
+            label: 'Clear All Solos',
+            action: () => {
+                void executeUserAppAction({ type: 'clearSolos' });
+                close();
+            },
+        },
+    ];
+}
+
+function getInputMonitorItems(track: Track, openInputMonitor: () => void): MenuItem[] {
+    if (track.kind !== 'audio' && track.kind !== 'midi') {
+        return [];
+    }
+    return [
+        {
+            label: `Input Monitor: ${track.inputMonitoring.charAt(0).toUpperCase() + track.inputMonitoring.slice(1)}`,
+            action: openInputMonitor,
+            opensView: true,
+        },
+    ];
 }
 
 function getDisableTrackItems(track: Track, close: () => void): MenuItem[] {
@@ -65,6 +148,22 @@ function getDisableTrackItems(track: Track, close: () => void): MenuItem[] {
     ];
 }
 
+function addClipToTrack(track: Track): void {
+    // The undoable `addClip` action, not the bare use case: the use case captures no
+    // inverse (issue #3696), so a menu-created clip left no history. The handler's
+    // discard inverse removes precisely the created clip and redo restores its id.
+    void executeUserAppAction({
+        type: 'addClip',
+        payload: {
+            trackId: track.id,
+            startBeat: 0,
+            endBeat: 16,
+            name: `Clip ${Date.now() % 1000}`,
+            type: track.kind === 'midi' ? 'midi' : 'audio',
+        },
+    });
+}
+
 type TrackContextMenuProps = {
     track: Track;
     children: ReactNode;
@@ -81,13 +180,35 @@ export const TrackContextMenu = ({ track, children }: TrackContextMenuProps): Re
     const [showBounceDialog, setShowBounceDialog] = useState(false);
     const [showColorPicker, setShowColorPicker] = useState(false);
     const [showInputMon, setShowInputMon] = useState(false);
+    const [showAudioInputs, setShowAudioInputs] = useState(false);
+    const toggleMute = useTrackMuteToggle(track.id, track.muted);
     const fileInputRef = useRef<HTMLInputElement>(null);
     const midiInputRef = useRef<HTMLInputElement>(null);
     const audioImportAuthorityRef = useRef<ReturnType<typeof captureProjectTransitionAuthority> | null>(null);
     const midiImportAuthorityRef = useRef<ReturnType<typeof captureProjectTransitionAuthority> | null>(null);
 
+    const menuRef = useRef<HTMLDivElement>(null);
+
     const handleContextMenu = (event: MouseEvent<HTMLDivElement>) => {
+        if (isFromOutsideElement(event)) {
+            const inOwnMenu = event.target instanceof Node && menuRef.current?.contains(event.target);
+            // The browser's menu is of use only over text.
+            if (inOwnMenu && !(event.target instanceof HTMLInputElement)) {
+                event.preventDefault();
+            }
+            return;
+        }
         event.preventDefault();
+
+        // A menu key or Shift+F10 names no pointer. A press inside the open menu leaves focus in it.
+        // The menu can hide the lanes and with them the variation key, so a menu opened on that key
+        // takes the keyboard from the row, however it was opened.
+        const byPointer = 'pointerType' in event.nativeEvent && Boolean(event.nativeEvent.pointerType);
+        const onVariationKey = event.target instanceof Element && event.target.closest('[data-variation]') !== null;
+        if (menuRef.current === null && (byPointer || onVariationKey)) {
+            focusTrackRow(event.currentTarget);
+        }
+
         setPosition({ x: event.clientX, y: event.clientY });
     };
 
@@ -96,10 +217,19 @@ export const TrackContextMenu = ({ track, children }: TrackContextMenuProps): Re
         setRenaming(false);
         setShowColorPicker(false);
         setShowInputMon(false);
+        setShowAudioInputs(false);
     };
 
-    const menuRef = useRef<HTMLDivElement>(null);
     useContextMenuDismiss(menuRef, close);
+    const { rowContainerRef, focusRow } = useTrackRowMenuFocus(position !== null);
+
+    // Opening a sub-view removes the item that held focus; the menu takes it back, so the keyboard
+    // stays inside it.
+    useEffect(() => {
+        if (showColorPicker || showInputMon || showAudioInputs) {
+            menuRef.current?.focus();
+        }
+    }, [showColorPicker, showInputMon, showAudioInputs]);
 
     const handleDuplicate = () => {
         void executeUserAppAction({
@@ -133,7 +263,13 @@ export const TrackContextMenu = ({ track, children }: TrackContextMenuProps): Re
         void bounceTrack(track.id, options);
     };
 
+    const openBounceDialog = () => {
+        focusRow();
+        setShowBounceDialog(true);
+    };
+
     const handleFlatten = () => {
+        focusRow();
         close();
         const projectAuthority = captureProjectTransitionAuthority();
         const arrangementId = arrangementStore.value?.activeArrangementId;
@@ -145,14 +281,7 @@ export const TrackContextMenu = ({ track, children }: TrackContextMenuProps): Re
         }
 
         void (async () => {
-            const confirmed = await confirmUser({
-                title: `Flatten "${track.name}"?`,
-                message:
-                    'Flatten replaces the editable clips and devices with one rendered audio clip. Undo before leaving this project if you want the originals back.',
-                confirmLabel: 'Flatten',
-                cancelLabel: 'Cancel',
-                variant: 'danger',
-            });
+            const confirmed = await confirmUser(describeTrackFlatten(track));
             if (!confirmed) {
                 return;
             }
@@ -197,133 +326,47 @@ export const TrackContextMenu = ({ track, children }: TrackContextMenuProps): Re
         });
     };
 
-    const isFreezing = track.freezeState.status === 'freezing';
-    let freezeLabel = 'Freeze';
-    if (isFreezing) {
-        freezeLabel = 'Cancel Freeze';
-    } else if (track.freezeState.status === 'stale') {
-        freezeLabel = 'Update Freeze';
-    } else if (track.frozen) {
-        freezeLabel = 'Unfreeze';
-    }
-
     const actions: (MenuItem | { label: '---' })[] = [
-        {
-            label: 'Add Clip',
-            action: () => {
-                // The undoable `addClip` action, not the bare use case: the use
-                // case captures no inverse (issue #3696), so a menu-created
-                // clip left no history. The handler's discard inverse removes
-                // precisely the created clip and redo restores its id.
-                void executeUserAppAction({
-                    type: 'addClip',
-                    payload: {
-                        trackId: track.id,
-                        startBeat: 0,
-                        endBeat: 16,
-                        name: `Clip ${Date.now() % 1000}`,
-                        type: track.kind === 'midi' ? 'midi' : 'audio',
-                    },
-                });
-                close();
-            },
-        },
-        {
-            label: 'Import Audio...',
-            action: () => {
-                audioImportAuthorityRef.current = captureProjectTransitionAuthority();
-                fileInputRef.current?.click();
-            },
-        },
-        {
-            label: 'Import MIDI...',
-            action: () => {
-                midiImportAuthorityRef.current = captureProjectTransitionAuthority();
-                midiInputRef.current?.click();
-            },
-        },
-        { label: 'Duplicate Track', action: handleDuplicate },
-        { label: 'Rename', action: handleRenameStart },
-        { label: 'Track Color...', action: () => setShowColorPicker(true) },
-        { label: '---' },
-        {
-            label: track.armed ? 'Disarm' : 'Arm for Recording',
-            action: () => {
-                void executeUserAppAction({
-                    type: 'armTrack',
-                    payload: { trackId: track.id, armed: !track.armed },
-                });
-                close();
-            },
-        },
-        {
-            label: track.soloSafe ? 'Disable Solo Safe' : 'Solo Safe',
-            action: () => {
-                void executeUserAppAction({
-                    type: 'toggleSoloSafe',
-                    payload: { trackId: track.id },
-                });
-                close();
-            },
-        },
-        ...(hasSoloedTracks
+        ...(track.kind !== 'vca'
             ? [
                   {
-                      label: 'Clear All Solos',
+                      label: 'Add Clip',
                       action: () => {
-                          void executeUserAppAction({ type: 'clearSolos' });
+                          addClipToTrack(track);
                           close();
+                      },
+                  },
+                  {
+                      label: 'Import Audio…',
+                      action: () => {
+                          audioImportAuthorityRef.current = captureProjectTransitionAuthority();
+                          fileInputRef.current?.click();
+                      },
+                  },
+                  {
+                      label: 'Import MIDI…',
+                      action: () => {
+                          midiImportAuthorityRef.current = captureProjectTransitionAuthority();
+                          midiInputRef.current?.click();
                       },
                   },
               ]
             : []),
+        { label: 'Duplicate Track', action: handleDuplicate },
+        { label: 'Rename…', action: handleRenameStart },
+        { label: 'Track Color', action: () => setShowColorPicker(true), opensView: true },
+        { label: '---' },
+        ...getArmItems(track, close),
+        ...getMuteItems(track, toggleMute, close),
+        ...getSoloItems(track, close),
+        ...getSoloSafeItems(track, close),
+        ...getClearSolosItems(hasSoloedTracks, close),
         getHideTrackItem(track, close),
         ...getDisableTrackItems(track, close),
-        ...(track.kind === 'audio' || track.kind === 'midi'
-            ? [
-                  {
-                      label: `Input Monitor: ${track.inputMonitoring.charAt(0).toUpperCase() + track.inputMonitoring.slice(1)}`,
-                      action: () => setShowInputMon(true),
-                  },
-              ]
-            : []),
-        {
-            label: freezeLabel,
-            action: () => {
-                if (isFreezing) {
-                    // A refresh keeps the old render frozen while it runs; unfreezing would not stop it.
-                    cancelFreezeTrack(track.id);
-                } else if (track.frozen && track.freezeState.status !== 'stale') {
-                    void executeUserAppAction({
-                        type: 'unfreezeTrack',
-                        payload: { trackId: track.id },
-                    });
-                } else {
-                    void executeUserAppAction({
-                        type: 'freezeTrack',
-                        payload: { trackId: track.id },
-                    });
-                }
-                close();
-            },
-            testId: 'track-freeze-item',
-        },
-        ...(track.frozen
-            ? [
-                  {
-                      label: 'Flatten Track',
-                      action: handleFlatten,
-                      testId: 'track-flatten-item',
-                  },
-              ]
-            : []),
-        {
-            label: 'Bounce...',
-            action: () => {
-                setShowBounceDialog(true);
-                close();
-            },
-        },
+        ...getInputMonitorItems(track, () => setShowInputMon(true)),
+        ...getAudioInputItems(track, () => setShowAudioInputs(true)),
+        ...getVariationLanesItems(track, close),
+        ...getFreezeAndBounceItems(track, close, handleFlatten, openBounceDialog),
         { label: '---' },
         {
             label: 'Save as Template',
@@ -336,14 +379,12 @@ export const TrackContextMenu = ({ track, children }: TrackContextMenuProps): Re
         {
             label: 'Delete Track',
             action: () => {
+                const trackId = track.id;
+                const rowContainer = rowContainerRef.current;
+                focusRow();
                 close();
                 void (async () => {
-                    const ok = await confirmUser({
-                        title: `Delete "${track.name}"?`,
-                        message: 'The track, its clips and its devices are removed. Undo restores them.',
-                        confirmLabel: 'Delete',
-                        variant: 'danger',
-                    });
+                    const ok = await confirmUser(describeTrackRemoval(track));
                     if (ok) {
                         // `removeTrack` (the use case) captures nothing, so the
                         // menu's delete used to be unrecoverable while the same
@@ -351,7 +392,8 @@ export const TrackContextMenu = ({ track, children }: TrackContextMenuProps): Re
                         // `removeTrack` handler snapshots clips, devices,
                         // routing, automation lanes, MIDI and takes for its
                         // `restoreTrack` inverse — route through it.
-                        void executeUserAppAction({ type: 'removeTrack', payload: { trackId: track.id } });
+                        await executeUserAppAction({ type: 'removeTrack', payload: { trackId } });
+                        restoreTrackListFocusAfterRemoval(trackId, rowContainer);
                     }
                 })();
             },
@@ -372,56 +414,35 @@ export const TrackContextMenu = ({ track, children }: TrackContextMenuProps): Re
         );
     } else if (showColorPicker) {
         menuInnerContent = (
-            <div className="p-2">
-                <DawMenuMutedRow className="mb-1.5 px-0 py-0">Track Color</DawMenuMutedRow>
-                <Grid cols={5} gap={1}>
-                    {TRACK_COLOR_PRESETS.map((color) => (
-                        <DawSwatchButton
-                            key={color}
-                            color={color}
-                            active={track.color === color}
-                            className={cn('size-5 transition-transform hover:scale-110')}
-                            onClick={() => {
-                                void executeUserAppAction({
-                                    type: 'setTrackColor',
-                                    payload: { trackId: track.id, color },
-                                });
-                                close();
-                            }}
-                            aria-label={`Set color`}
-                        />
-                    ))}
-                </Grid>
+            <div className="pb-1">
+                <DawMenuMutedRow>Track Color</DawMenuMutedRow>
+                <div className="pl-[26px] pr-2">
+                    <DawSwatchRow
+                        colors={TRACK_COLOR_SWATCHES}
+                        value={track.color}
+                        onChange={(color) => {
+                            void executeUserAppAction({
+                                type: 'setTrackColor',
+                                payload: { trackId: track.id, color },
+                            });
+                            close();
+                        }}
+                    />
+                </div>
             </div>
         );
     } else if (showInputMon) {
-        menuInnerContent = (
-            <div className="p-1">
-                <DawMenuMutedRow className="mb-1 px-2 py-0">Input Monitoring</DawMenuMutedRow>
-                {INPUT_MON_OPTIONS.map((opt) => (
-                    <DawMenuButton
-                        key={opt.value}
-                        role="menuitem"
-                        className={cn(track.inputMonitoring === opt.value && 'bg-accent/50')}
-                        active={track.inputMonitoring === opt.value}
-                        onClick={() => {
-                            setInputMonitoring(track.id, opt.value);
-                            close();
-                        }}
-                    >
-                        {opt.label}
-                    </DawMenuButton>
-                ))}
-            </div>
-        );
+        menuInnerContent = <InputMonitoringChoices track={track} onClose={close} />;
+    } else if (showAudioInputs) {
+        menuInnerContent = <AudioInputChoices track={track} onClose={close} />;
     } else {
-        menuInnerContent = actions.map((item, index) =>
+        const items = actions.map((item, index) =>
             item.label === '---' ? (
-                <DawMenuSeparator key={index} className="border-border/50" />
+                <DawMenuSeparator key={index} />
             ) : (
                 <DawMenuButton
                     key={index}
-                    role="menuitem"
+                    {...getItemProps(item as MenuItem)}
                     tone={'destructive' in item && item.destructive ? 'danger' : 'default'}
                     onClick={(item as MenuItem).action}
                     data-testid={(item as MenuItem).testId}
@@ -429,6 +450,15 @@ export const TrackContextMenu = ({ track, children }: TrackContextMenuProps): Re
                     {item.label}
                 </DawMenuButton>
             )
+        );
+
+        menuInnerContent = (
+            <>
+                <DawMenuMutedRow className="truncate">
+                    {track.name} · {TRACK_KIND_NAME[track.kind]}
+                </DawMenuMutedRow>
+                {items}
+            </>
         );
     }
 
@@ -452,7 +482,7 @@ export const TrackContextMenu = ({ track, children }: TrackContextMenuProps): Re
     }
 
     return (
-        <div onContextMenu={handleContextMenu}>
+        <div ref={rowContainerRef} onContextMenu={handleContextMenu}>
             <input
                 ref={fileInputRef}
                 type="file"
@@ -478,7 +508,7 @@ export const TrackContextMenu = ({ track, children }: TrackContextMenuProps): Re
                     const authority = midiImportAuthorityRef.current;
                     midiImportAuthorityRef.current = null;
                     if (file && authority?.isCurrent()) {
-                        void importMidiFile(file, { shouldContinue: authority.isCurrent });
+                        void importMidiFile(file, { shouldContinue: authority.isCurrent, targetTrackId: track.id });
                     }
                     event.target.value = '';
                     close();

@@ -2,6 +2,8 @@ import { logger } from '#/infra/logger/appLogger';
 import { FADER_MAX_GAIN } from '#/utils/audioLevelLaw';
 import { hasSharedArrayBuffer } from '#/utils/capabilities';
 
+import { createSpectrumAnalyser } from './createSpectrumAnalyser';
+
 import type { ControlRoomMonitoring } from '../../models/AudioEngineState';
 
 /** Inert stand-in for the master meter on the fallback (no-AudioContext) graph. */
@@ -27,12 +29,14 @@ type MasterNodes = Readonly<{
     stereoSplitter: ChannelSplitterNode;
     analyserLeft: AnalyserNode;
     analyserRight: AnalyserNode;
+    /** Dedicated high-resolution FFT tap for spectral displays, pulled through {@link stereoTapSink}. */
+    spectrumAnalyser: AnalyserNode;
     /**
-     * Silent (gain 0) sink the stereo tap analysers connect through to the
-     * destination. Web Audio only pulls nodes with a path to the destination,
-     * so a dead-end analyser branch never processes a render quantum — routing
-     * it through a zero-gain node keeps it live without adding anything to the
-     * audible mix.
+     * Silent (gain 0) sink the stereo tap and spectrum analysers connect through
+     * to the destination. Web Audio only pulls nodes with a path to the
+     * destination, so a dead-end analyser branch never processes a render
+     * quantum — routing it through a zero-gain node keeps it live without
+     * adding anything to the audible mix.
      */
     stereoTapSink: GainNode;
     /**
@@ -108,6 +112,7 @@ function buildLiveNodes(context: AudioContext): MasterNodes {
     analyserLeft.fftSize = 256;
     const analyserRight = context.createAnalyser();
     analyserRight.fftSize = 256;
+    const spectrumAnalyser = createSpectrumAnalyser(context);
     const stereoTapSink = context.createGain();
     stereoTapSink.gain.value = 0;
 
@@ -116,6 +121,8 @@ function buildLiveNodes(context: AudioContext): MasterNodes {
     stereoSplitter.connect(analyserRight, 1);
     analyserLeft.connect(stereoTapSink);
     analyserRight.connect(stereoTapSink);
+    analyser.connect(spectrumAnalyser);
+    spectrumAnalyser.connect(stereoTapSink);
     stereoTapSink.connect(context.destination);
 
     return {
@@ -124,6 +131,7 @@ function buildLiveNodes(context: AudioContext): MasterNodes {
         stereoSplitter,
         analyserLeft,
         analyserRight,
+        spectrumAnalyser,
         stereoTapSink,
         monitorMonoNode,
         monitorDimNode,
@@ -146,6 +154,7 @@ function buildFallbackNodes(context: AudioContext): MasterNodes {
         stereoSplitter: context.createChannelSplitter(2),
         analyserLeft: context.createAnalyser(),
         analyserRight: context.createAnalyser(),
+        spectrumAnalyser: createSpectrumAnalyser(context),
         stereoTapSink: context.createGain(),
     };
 }
@@ -200,8 +209,7 @@ export function createMasterSection({ context, mode }: MasterSectionPorts): Mast
             // No worklet support or no SAB: there is no tap to read. Clear the
             // buffer so readPeak reports `null` ("unavailable") rather than a
             // fabricated 0 — which the status bar renders as "-∞ dB",
-            // indistinguishable from a silent mix while audio is playing
-            // (ADR 0012: a downgrade must never be silent).
+            // indistinguishable from a silent mix while audio is playing.
             meterBuffer = null;
             logger.warn(
                 '[audio-engine] master meter not wired ' +
@@ -251,9 +259,8 @@ export function createMasterSection({ context, mode }: MasterSectionPorts): Mast
         if (!meterBuffer) {
             return null;
         }
-        // Read-and-reset of a single f32, deliberately without Atomics (audit
-        // RT-9) — same scalar-meter exception as TrackNode.getPeakLevel.
-        // Rationale in the module header of worklets/meteringProcessor.ts.
+        // Read-and-reset of a single f32, deliberately without Atomics — same
+        // scalar-meter exception as TrackNode.getPeakLevel.
         const peak = meterBuffer[0]!;
         meterBuffer[0] = 0;
         return peak;
@@ -277,6 +284,7 @@ export function createMasterSection({ context, mode }: MasterSectionPorts): Mast
             () => nodes.stereoSplitter.disconnect(),
             () => nodes.analyserLeft.disconnect(),
             () => nodes.analyserRight.disconnect(),
+            () => nodes.spectrumAnalyser.disconnect(),
             () => nodes.stereoTapSink.disconnect(),
         ];
     }

@@ -45,6 +45,12 @@ describe('recentProjects helpers', () => {
     it('should drop invalid entries while preserving valid neighboring entries', async () => {
         const valid_first_entry = { name: 'First', key: 'key-a', updatedAt: 1 };
         const valid_second_entry = { name: 'Second', key: 'key-b', updatedAt: 2 };
+        const valid_with_project_id = {
+            name: 'Third',
+            key: 'key-e',
+            updatedAt: 5,
+            projectId: '11111111-1111-4111-8111-111111111111',
+        };
         const raw = stringify([
             valid_first_entry,
             { name: 'Missing key', updatedAt: 3 },
@@ -52,11 +58,15 @@ describe('recentProjects helpers', () => {
             null,
             valid_second_entry,
             { name: 123, key: 'key-d', updatedAt: 4 },
+            { name: 'Empty projectId', key: 'key-f', updatedAt: 6, projectId: '' },
+            { name: 'Numeric projectId', key: 'key-g', updatedAt: 7, projectId: 42 },
+            valid_with_project_id,
         ]);
 
         await expect(get_fresh_recent_projects_from_raw_storage(raw)).resolves.toEqual([
             valid_first_entry,
             valid_second_entry,
+            valid_with_project_id,
         ]);
     });
 });

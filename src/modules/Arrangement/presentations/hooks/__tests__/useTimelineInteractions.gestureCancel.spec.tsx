@@ -13,10 +13,8 @@ import { useTimelineInteractions } from '../useTimelineInteractions';
  * Gesture-cancellation specs (Escape / window blur / visibility change /
  * pointer leaving the canvas). Real Arrangement stores and real
  * cancelActiveTimelineGesture; geometry (hit testing, snapping, render
- * model), useTimelineFileDrop, removeClipSatelliteData, and other
- * side-effect sinks are mocked. The Escape key path itself (cancel before
- * marquee / clip selection / transport stop) is covered in
- * `handleKeydown.spec.ts`.
+ * model), useTimelineFileDrop, removeClipSatelliteData, and other side-effect
+ * sinks are mocked.
  */
 
 const mocks = vi.hoisted(() => {
@@ -55,9 +53,11 @@ const mocks = vi.hoisted(() => {
         rippleMoveClip: vi.fn(),
         broadcastPresence: vi.fn(),
         setWorkspaceMode: vi.fn(),
+        showBottomDockEditor: vi.fn(),
         toggleLoop: vi.fn(),
         getTransportState: vi.fn(),
         setLoopRegion: vi.fn(),
+        seekWouldInterruptCapture: vi.fn(() => false),
         pushUndoEntry: vi.fn(),
         executeUserAppAction: vi.fn(),
         generateGroupId: vi.fn((label: string) => ({ groupId: 'group-cancel', groupLabel: label })),
@@ -90,7 +90,7 @@ vi.mock('#/modules/WorkspaceShell/stores', async (importOriginal) => ({
         },
     },
 }));
-// One fixture carries both the active tool (workspace) and the
+// One mock value carries both the active tool (workspace) and the
 // automation-visibility field (timeline editing), so each case seeds both.
 vi.mock('../../../stores/timelineEditingStore', () => ({
     timelineEditingStore: {
@@ -101,11 +101,13 @@ vi.mock('../../../stores/timelineEditingStore', () => ({
 }));
 vi.mock('#/modules/WorkspaceShell/useCases', () => ({
     setWorkspaceMode: mocks.setWorkspaceMode,
+    showBottomDockEditor: mocks.showBottomDockEditor,
 }));
 vi.mock('#/modules/Transport/useCases', () => ({
     toggleLoop: mocks.toggleLoop,
     getTransportState: mocks.getTransportState,
     setLoopRegion: mocks.setLoopRegion,
+    seekWouldInterruptCapture: mocks.seekWouldInterruptCapture,
 }));
 vi.mock('#/modules/Preferences/stores', () => ({
     preferencesStore: {
@@ -124,10 +126,11 @@ vi.mock('#/modules/Automation/useCases', () => ({
     duplicateClipAutomation: mocks.duplicateClipAutomation,
 }));
 vi.mock('#/modules/MIDI/useCases', () => ({
-    // Full factory, not importOriginal: the spec never exercises the inline
-    // note paths, and loading the real barrel would drag in MIDI's whole
-    // Project/CrdtDocument graph for two side-effect sinks.
+    // Full factory, not importOriginal: this test never exercises the inline
+    // note paths, and loading the real barrel would drag in its whole project
+    // graph for two side-effect sinks.
     duplicateClipNotes: mocks.duplicateClipNotes,
+    getNotesForClip: vi.fn(() => []),
     removeMidiClipData: mocks.removeMidiClipData,
 }));
 vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: mocks.notifyUser }));
@@ -294,7 +297,6 @@ describe('useTimelineInteractions — gesture cancellation', () => {
         const { result } = renderInteractions();
         beginMoveDrag(result);
 
-        // The preview is live during the drag.
         expect(clipDragPreviewRef.current?.positions.get('c1')?.trackId).toBe('t2');
 
         let cancelled = false;
@@ -306,9 +308,8 @@ describe('useTimelineInteractions — gesture cancellation', () => {
         expect(clipDragPreviewRef.current).toBeNull();
         expect(canvas.style.cursor).toBe('');
 
-        // A later mouse-up (real or synthetic) commits nothing.
         act(() => {
-            result.current.handleMouseUp({ clientX: 200, clientY: 120 } as any);
+            result.current.handleMouseUp({ button: 0, clientX: 200, clientY: 120 } as any);
         });
 
         const t1 = trackStore.value?.tracks.find((track) => track.id === 't1');
@@ -328,7 +329,7 @@ describe('useTimelineInteractions — gesture cancellation', () => {
 
         expect(clipDragPreviewRef.current).toBeNull();
         act(() => {
-            result.current.handleMouseUp({ clientX: 200, clientY: 120 } as any);
+            result.current.handleMouseUp({ button: 0, clientX: 200, clientY: 120 } as any);
         });
         expect(trackStore.value?.tracks.find((track) => track.id === 't2')?.clips).toHaveLength(0);
         expect(mocks.pushUndoEntry).not.toHaveBeenCalled();
@@ -347,7 +348,7 @@ describe('useTimelineInteractions — gesture cancellation', () => {
 
         expect(clipDragPreviewRef.current).toBeNull();
         act(() => {
-            result.current.handleMouseUp({ clientX: 200, clientY: 120 } as any);
+            result.current.handleMouseUp({ button: 0, clientX: 200, clientY: 120 } as any);
         });
         expect(trackStore.value?.tracks.find((track) => track.id === 't2')?.clips).toHaveLength(0);
         expect(mocks.pushUndoEntry).not.toHaveBeenCalled();
@@ -359,7 +360,7 @@ describe('useTimelineInteractions — gesture cancellation', () => {
         beginMoveDrag(result);
 
         act(() => {
-            result.current.handleMouseLeave();
+            result.current.handleMouseLeave({ clientX: 200, clientY: 120 } as any);
         });
 
         expect(clipDragPreviewRef.current).toBeNull();
@@ -395,7 +396,7 @@ describe('useTimelineInteractions — gesture cancellation', () => {
         expect(result.current.rubberBand).toBeNull();
 
         act(() => {
-            result.current.handleMouseUp({ clientX: 400, clientY: 50 } as any);
+            result.current.handleMouseUp({ button: 0, clientX: 400, clientY: 50 } as any);
         });
         expect(clipSelectionStore.value?.selectedClipIds).toEqual([]);
         expect(clipSelectionStore.value?.marqueeSelection).toBeNull();
@@ -420,7 +421,7 @@ describe('useTimelineInteractions — gesture cancellation', () => {
         expect(cancelled).toBe(true);
 
         act(() => {
-            result.current.handleMouseUp({ clientX: 500, clientY: 50 } as any);
+            result.current.handleMouseUp({ button: 0, clientX: 500, clientY: 50 } as any);
         });
         expect(trackStore.value?.tracks.find((track) => track.id === 't1')?.clips).toHaveLength(0);
         expect(mocks.pushUndoEntry).not.toHaveBeenCalled();
@@ -454,7 +455,6 @@ describe('useTimelineInteractions — gesture cancellation', () => {
         act(() => {
             result.current.handleMouseMove({ clientX: 200, clientY: 20 } as any);
         });
-        // The trim preview is live during the drag.
         expect(clipDragPreviewRef.current?.positions.get('c1')?.startBeat).toBe(2);
 
         let cancelled = false;
@@ -464,7 +464,7 @@ describe('useTimelineInteractions — gesture cancellation', () => {
         expect(cancelled).toBe(true);
 
         act(() => {
-            result.current.handleMouseUp({ clientX: 200, clientY: 20 } as any);
+            result.current.handleMouseUp({ button: 0, clientX: 200, clientY: 20 } as any);
         });
         expect(mocks.executeUserAppAction).not.toHaveBeenCalled();
         expect(mocks.pushUndoEntry).not.toHaveBeenCalled();
@@ -476,12 +476,12 @@ describe('useTimelineInteractions — gesture cancellation', () => {
         const { result } = renderInteractions();
         beginMoveDrag(result);
         act(() => {
-            result.current.handleMouseUp({ clientX: 200, clientY: 120 } as any);
+            result.current.handleMouseUp({ button: 0, clientX: 200, clientY: 120 } as any);
         });
 
-        // The single-clip move commits through the registered moveClip action
-        // (#3641); at this layer the dispatch is mocked, so the commit is
-        // exactly one dispatch and the store stays as the gesture left it.
+        // The single-clip move commits through the registered moveClip action;
+        // at this layer the dispatch is mocked, so the commit is exactly one
+        // dispatch and the store stays as the gesture left it.
         expect(mocks.executeUserAppAction).toHaveBeenCalledTimes(1);
         expect(mocks.executeUserAppAction).toHaveBeenCalledWith({
             type: 'moveClip',
@@ -496,5 +496,36 @@ describe('useTimelineInteractions — gesture cancellation', () => {
         // The later cancel neither re-dispatches the committed move nor rewinds.
         expect(mocks.executeUserAppAction).toHaveBeenCalledTimes(1);
         expect(trackStore.value?.tracks.find((track) => track.id === 't2')?.clips).toHaveLength(0);
+    });
+
+    it('cancels active gestures, clears tracked pointers, and invalidates cached rect on surfaceVersion change', () => {
+        setupMoveDrag();
+        const rectSpy = vi.mocked(canvas.getBoundingClientRect);
+        const { result, rerender } = renderHook(
+            ({ version }: { version: number }) => useTimelineInteractions(canvasRef as any, version),
+            { initialProps: { version: 0 } }
+        );
+        beginMoveDrag(result);
+        expect(clipDragPreviewRef.current?.positions.get('c1')?.trackId).toBe('t2');
+
+        act(() => {
+            result.current.handlePointerDown({ pointerId: 1, nativeEvent: { clientX: 0, clientY: 0 } } as any);
+            result.current.handlePointerDown({ pointerId: 2, nativeEvent: { clientX: 100, clientY: 0 } } as any);
+        });
+        const pixelsPerBeatBefore = timelineViewStore.value?.pixelsPerBeat;
+        rectSpy.mockClear();
+
+        rerender({ version: 1 });
+
+        expect(clipDragPreviewRef.current).toBeNull();
+        act(() => {
+            result.current.handlePointerMove({ pointerId: 1, nativeEvent: { clientX: 500, clientY: 0 } } as any);
+        });
+        expect(timelineViewStore.value?.pixelsPerBeat).toBe(pixelsPerBeatBefore);
+
+        act(() => {
+            result.current.handleMouseMove({ clientX: 20, clientY: 20 } as any);
+        });
+        expect(rectSpy).toHaveBeenCalledOnce();
     });
 });

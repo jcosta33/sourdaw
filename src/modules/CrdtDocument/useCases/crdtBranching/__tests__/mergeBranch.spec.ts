@@ -31,6 +31,7 @@ const mocks = vi.hoisted(() => ({
     runCrdtPersistenceOperation: vi.fn(() => Promise.resolve()),
     projectCrdtToStores: vi.fn(),
     merge: vi.fn(() => MERGED_DOC),
+    change: vi.fn((doc: unknown) => doc),
     clone: vi.fn((doc: unknown) => structuredClone(doc)),
     storeSet: vi.fn(),
     captureRevision: vi.fn(() => 4),
@@ -39,7 +40,7 @@ const mocks = vi.hoisted(() => ({
     }),
 }));
 
-vi.mock('@automerge/automerge', () => ({ merge: mocks.merge, clone: mocks.clone }));
+vi.mock('@automerge/automerge', () => ({ merge: mocks.merge, change: mocks.change, clone: mocks.clone }));
 vi.mock('#/infra/store/storage/createAutomergeStorage', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/infra/store/storage/createAutomergeStorage')>()),
     flushAutomergeStorageWrites: mocks.flushAutomergeStorageWrites,
@@ -47,6 +48,7 @@ vi.mock('#/infra/store/storage/createAutomergeStorage', async (importOriginal) =
 vi.mock('../../../repositories/automergeRepository', () => ({
     automergeRepository: {
         getDoc: mocks.getDoc,
+        getDocumentIdentityEpoch: () => mocks.rootIdentityEpoch,
         getRootId: () => 'root',
         getRootIdentityEpoch: () => mocks.rootIdentityEpoch,
         hasDoc: mocks.hasDoc,
@@ -62,7 +64,11 @@ vi.mock('../../../stores/branchStore', () => ({
     },
 }));
 vi.mock('../../../repositories/branchStateAuthority', () => ({
-    branchStateAuthority: { captureRevision: mocks.captureRevision, commit: mocks.commit },
+    branchStateAuthority: {
+        captureRevision: mocks.captureRevision,
+        readDurableState: () => mocks.storeValue,
+        commit: mocks.commit,
+    },
 }));
 vi.mock('../../compactProject', () => ({ compactProject: mocks.compactProject }));
 vi.mock('../../loadCrdtProject', () => ({ loadCrdtProject: mocks.loadCrdtProject }));

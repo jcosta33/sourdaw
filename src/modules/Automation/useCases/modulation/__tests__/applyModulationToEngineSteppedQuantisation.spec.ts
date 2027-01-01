@@ -38,6 +38,13 @@ const { mocks } = vi.hoisted(() => {
 });
 
 vi.mock('#/modules/Arrangement/stores', () => ({
+    readSoloWithheldPadTrackIds: () => new Set<string>(),
+    readSoloPadWithholding: () => ({
+        withheldPadTrackIds: new Set<string>(),
+        withheldPadHostTrackIds: new Set<string>(),
+    }),
+    findActiveVcaTrack: vi.fn(),
+    getHeldClips: vi.fn(() => []),
     sanitizeTrackSnapshot: (value: unknown) => value,
     isFrozenTrackRefusingRecording: vi.fn(() => false),
     activeRecordingRef: { current: [] },
@@ -69,7 +76,6 @@ vi.mock('#/modules/Arrangement/stores', () => ({
     vcaGroupStore: { value: null },
     soloModeStore: { value: null },
     deriveVcaMultiplier: vi.fn(),
-    getVcaGroupsState: vi.fn(),
     gainEnvelopeStore: { value: null },
     warpStates: new Map(),
     getWarpState: vi.fn(),

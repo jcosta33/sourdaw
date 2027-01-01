@@ -49,7 +49,8 @@ use daw_core::{PluginId, PluginInstanceId};
 /// drain — the process would hang instead of exiting. Weak registration unrefs
 /// at creation, so the sink observes the loop rather than keeping it alive; what
 /// keeps a shell running is the shell.
-type EventEmitter = ThreadsafeFunction<(String, Value), (), (String, Value), Status, false, true>;
+type EventEmitter =
+    ThreadsafeFunction<FnArgs<(String, Value)>, (), FnArgs<(String, Value)>, Status, false, true>;
 
 /// One request's response callback, for commands that stream correlated events.
 type StreamEmitter = ThreadsafeFunction<Value, (), Value, Status, false>;
@@ -73,6 +74,7 @@ struct ProjectTakeWireRequest {
     first_frame: u64,
     frame_count: u32,
     endpoints: Vec<ProjectTakeWireEndpoint>,
+    wav_path: Option<String>,
 }
 
 #[derive(serde::Deserialize)]
@@ -88,6 +90,41 @@ struct ProjectTakeWireEndpoint {
 pub struct ProjectTakeWireResult {
     pub first_frame: f64,
     pub channels: Vec<Buffer>,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct GroupedProjectTakeWireRequest {
+    first_frame: u64,
+    frame_count: u32,
+    routes: Vec<GroupedProjectTakeWireRoute>,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct GroupedProjectTakeWireRoute {
+    track_id: String,
+    endpoint: String,
+    selection: GroupedProjectTakeWireSelection,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+enum GroupedProjectTakeWireSelection {
+    Mono { channel: u32 },
+    Stereo { left: u32, right: u32 },
+}
+
+#[napi(object)]
+pub struct GroupedProjectTakeWireTrack {
+    pub track_id: String,
+    pub channels: Vec<Buffer>,
+}
+
+#[napi(object)]
+pub struct GroupedProjectTakeWireResult {
+    pub first_frame: f64,
+    pub tracks: Vec<GroupedProjectTakeWireTrack>,
 }
 
 fn json<Payload: Serialize>(payload: Payload) -> Result<Value> {
@@ -106,7 +143,7 @@ impl EventSink for TsfnEventSink {
         // away is not a reason to fail the operation that produced the event,
         // and this is called from driver threads that must not park.
         let _ = self.emit.call(
-            (event.to_string(), payload),
+            FnArgs::from((event.to_string(), payload)),
             ThreadsafeFunctionCallMode::NonBlocking,
         );
     }
@@ -252,7 +289,7 @@ impl SourdawNative {
         )
     }
 
-    /// Register the shell's plugin-window callbacks (packet T-4).
+    /// Register the shell's plugin-window callbacks.
     ///
     /// Called once at startup, before any plugin command, and on the shell's
     /// main thread — that call is what tells the addon which thread the plugin
@@ -277,6 +314,7 @@ impl SourdawNative {
                 exists: callbacks.editor_window_exists,
                 set_size: callbacks.set_editor_window_size.create_ref()?,
                 set_resizable: callbacks.set_editor_window_resizable,
+                set_aspect_ratio: callbacks.set_editor_window_aspect_ratio,
                 show_and_focus: callbacks.show_and_focus_editor_window,
                 destroy: callbacks.destroy_editor_window,
                 hide: callbacks.hide_editor_window,
@@ -322,7 +360,7 @@ impl SourdawNative {
     /// Async so the reset runs on the executor rather than the JS thread —
     /// the reset must never run on the shell's event thread, because it takes
     /// the plugin mutexes and the CLAP control lock. Idempotent; see
-    /// [`commands::plugin_gui::reset_plugin_gui_state_after_os_close`].
+    /// [`reset_plugin_gui_state_after_os_close`](commands::plugin_gui::reset_plugin_gui_state_after_os_close).
     #[napi]
     pub async fn notify_plugin_window_closed(&self, instance_id: String, label: String) {
         let windows = self.window_host();
@@ -340,10 +378,10 @@ impl SourdawNative {
     /// it, retire discovery, close every plugin editor, sweep the retirement
     /// vec, then terminate every instance still loaded.
     ///
-    /// A shell must call this on its quit path. The Tauri shell got the same
-    /// steps from `RunEvent::Exit`; a Node shell has no equivalent hook, so the
-    /// cascade is an explicit entry point rather than something each shell
-    /// reassembles — and `load_plugin` / `unload_plugin` are reachable through
+    /// A shell must call this on its quit path. A Node shell has no equivalent
+    /// hook, so the cascade is an explicit entry point rather than something
+    /// each shell reassembles — and `load_plugin` / `unload_plugin` are
+    /// reachable through
     /// this surface, so the stores and the retirement vec fill here too. The
     /// terminal step matters most here: this process does not run destructors
     /// at exit, so an instance the cascade does not terminate never is.
@@ -363,8 +401,6 @@ impl SourdawNative {
         reason(cleanup)?;
         json(report)
     }
-
-    // ── Privileged model-provider gateway ──────────────────────────────
 
     #[napi]
     pub async fn open_provider_gateway_session(
@@ -433,8 +469,6 @@ impl SourdawNative {
         )
     }
 
-    // ── AI audio processing ────────────────────────────────────────────
-
     #[napi]
     pub async fn denoise_audio(
         &self,
@@ -453,8 +487,6 @@ impl SourdawNative {
             processing_time_ms: result.processing_time_ms as i64,
         })
     }
-
-    // ── Dictation ──────────────────────────────────────────────────────
 
     #[napi]
     pub async fn load_whisper_model(&self, model_path: String) -> Result<Value> {
@@ -522,25 +554,35 @@ impl SourdawNative {
         )?)
     }
 
-    /// Capture is available to the native host only; the renderer is denied.
+    /// Grouped capture is available to the native host only.
     #[napi]
-    pub async fn capture_project_take(&self, request: Value) -> Result<ProjectTakeWireResult> {
-        let request: ProjectTakeWireRequest =
+    pub async fn capture_grouped_project_take(
+        &self,
+        request: Value,
+    ) -> Result<GroupedProjectTakeWireResult> {
+        let request: GroupedProjectTakeWireRequest =
             serde_json::from_value(request).map_err(|_| Error::from_reason("InvalidRequest"))?;
-        let request = daw_engine::ProjectTakeRequest {
+        let request = daw_engine::GroupedProjectTakeRequest {
             first_frame: request.first_frame,
             frame_count: request.frame_count,
-            endpoints: request
-                .endpoints
+            routes: request
+                .routes
                 .into_iter()
-                .map(|endpoint| daw_engine::ProjectTakeEndpoint {
-                    endpoint: endpoint.endpoint,
-                    left: endpoint.left,
-                    right: endpoint.right,
+                .map(|route| daw_engine::GroupedProjectTakeRoute {
+                    track_id: route.track_id,
+                    endpoint: route.endpoint,
+                    selection: match route.selection {
+                        GroupedProjectTakeWireSelection::Mono { channel } => {
+                            daw_engine::ProjectTakeSelection::Mono(channel)
+                        }
+                        GroupedProjectTakeWireSelection::Stereo { left, right } => {
+                            daw_engine::ProjectTakeSelection::Stereo(left, right)
+                        }
+                    },
                 })
                 .collect(),
         };
-        let ticket = commands::native_project_take::capture_project_take(
+        let ticket = commands::native_project_take::capture_grouped_project_take(
             request,
             &self.singletons.app_state,
         )
@@ -561,6 +603,84 @@ impl SourdawNative {
             .await
             .map_err(|_| Error::from_reason("Interrupted"))?
             .map_err(|error| Error::from_reason(format!("{error:?}")))?;
+        Ok(GroupedProjectTakeWireResult {
+            first_frame: take.first_frame as f64,
+            tracks: take
+                .tracks
+                .into_iter()
+                .map(|track| GroupedProjectTakeWireTrack {
+                    track_id: track.track_id,
+                    channels: track
+                        .channels
+                        .into_iter()
+                        .map(|channel| {
+                            Buffer::from(
+                                channel
+                                    .into_iter()
+                                    .flat_map(f32::to_le_bytes)
+                                    .collect::<Vec<u8>>(),
+                            )
+                        })
+                        .collect(),
+                })
+                .collect(),
+        })
+    }
+
+    /// Capture is available to the native host only; the renderer is denied.
+    #[napi]
+    pub async fn capture_project_take(&self, request: Value) -> Result<ProjectTakeWireResult> {
+        let request: ProjectTakeWireRequest =
+            serde_json::from_value(request).map_err(|_| Error::from_reason("InvalidRequest"))?;
+        let wav_path = request.wav_path;
+        let request = daw_engine::ProjectTakeRequest {
+            first_frame: request.first_frame,
+            frame_count: request.frame_count,
+            endpoints: request
+                .endpoints
+                .into_iter()
+                .map(|endpoint| daw_engine::ProjectTakeEndpoint {
+                    endpoint: endpoint.endpoint,
+                    left: endpoint.left,
+                    right: endpoint.right,
+                })
+                .collect(),
+        };
+        let take = if let Some(path) = wav_path {
+            let singletons = Arc::clone(&self.singletons);
+            tokio::task::spawn_blocking(move || {
+                commands::native_project_take::capture_project_take_to_wav(
+                    request,
+                    path,
+                    &singletons.app_state,
+                )
+            })
+            .await
+            .map_err(|_| Error::from_reason("Interrupted"))?
+            .map_err(Error::from_reason)?
+        } else {
+            let ticket = commands::native_project_take::capture_project_take(
+                request,
+                &self.singletons.app_state,
+            )
+            .map_err(|error| {
+                Error::from_reason(match error {
+                    commands::native_project_take::CaptureProjectTakeError::NoEngine => {
+                        "NoEngine".to_owned()
+                    }
+                    commands::native_project_take::CaptureProjectTakeError::EngineLock => {
+                        "EngineLock".to_owned()
+                    }
+                    commands::native_project_take::CaptureProjectTakeError::Capture(error) => {
+                        format!("{error:?}")
+                    }
+                })
+            })?;
+            tokio::task::spawn_blocking(move || ticket.wait())
+                .await
+                .map_err(|_| Error::from_reason("Interrupted"))?
+                .map_err(|error| Error::from_reason(format!("{error:?}")))?
+        };
         Ok(ProjectTakeWireResult {
             first_frame: take.first_frame as f64,
             channels: take
@@ -573,8 +693,6 @@ impl SourdawNative {
                 .collect(),
         })
     }
-
-    // ── Filesystem ─────────────────────────────────────────────────────
 
     #[napi]
     pub async fn read_audio_file(&self, path: String) -> Result<Buffer> {
@@ -696,8 +814,6 @@ impl SourdawNative {
         reason(commands::filesystem::grant_path(path, mode, recursive).await)
     }
 
-    // ── Agent asset saga ───────────────────────────────────────────────
-
     /// Mint an opaque handle for one path a file grant already admits.
     ///
     /// The only command in this group that takes a path. Every other one takes
@@ -768,8 +884,6 @@ impl SourdawNative {
             commands::agent_asset_saga::agent_asset_cleanup(saga_id, owner).await,
         )?)
     }
-
-    // ── Plugin hosting ─────────────────────────────────────────────────
 
     #[napi]
     pub async fn scan_plugins(&self, paths: Vec<String>, retry_quarantined: bool) -> Result<Value> {
@@ -936,7 +1050,7 @@ impl SourdawNative {
     }
 
     /// Re-read the processing tail of each named instance; see
-    /// `commands::plugins::read_plugin_tails`.
+    /// `read_plugin_tails`.
     #[napi]
     pub async fn read_plugin_tails(&self, instance_ids: Vec<String>) -> Result<Value> {
         json(reason(
@@ -967,14 +1081,12 @@ impl SourdawNative {
     }
 
     // The native engine has no explicit start command: `apply_graph_commands`
-    // lazily starts it on the first batch (#1984), and a machine where it
-    // cannot start rejects that batch observably. The old `start_native_engine`
-    // method was deleted with that decision.
+    // lazily starts it on the first batch, and a machine where it cannot start
+    // rejects that batch observably.
 
-    /// Apply one `AudioGraphCommandBatch` (the AudioGraphBackend.ts wire
-    /// shape) to the live native engine. Returns the apply-result mirror of
-    /// `AudioGraphApplyResult`; a refusal is a `rejected` result, not a
-    /// transport error.
+    /// Apply one `AudioGraphCommandBatch` to the live native engine. Returns the
+    /// apply-result mirror of `AudioGraphApplyResult`; a refusal is a `rejected`
+    /// result, not a transport error.
     #[napi]
     pub async fn apply_graph_commands(&self, batch: Value) -> Result<Value> {
         reason(
@@ -1106,8 +1218,8 @@ impl SourdawNative {
         reason(commands::levain::release_levain_bank(bank_key, &self.singletons.app_state).await)
     }
 
-    /// Render a command batch deterministically with no audio device: the
-    /// D3.b null-test oracle. Returns interleaved stereo f32 little-endian
+    /// Render a command batch deterministically with no audio device. Returns
+    /// interleaved stereo f32 little-endian
     /// PCM; a refused batch is an error carrying the batch's refusal reasons.
     /// `render_id`, when given, is what `cancel_graph_offline` names to stop
     /// it; a cancelled render's error starts `offline-render-cancelled`.
@@ -1123,6 +1235,7 @@ impl SourdawNative {
         prints_compensation_head: Option<bool>,
     ) -> Result<Buffer> {
         let windows = self.window_host();
+        let ui: Arc<dyn crate::host::ui_thread::UiThread> = windows;
         Ok(Buffer::from(reason(
             commands::graph::render_graph_offline(
                 batch,
@@ -1130,10 +1243,49 @@ impl SourdawNative {
                 sample_rate,
                 render_id,
                 prints_compensation_head,
-                windows.as_ref(),
+                ui,
                 &self.singletons.app_state,
             )
             .await,
+        )?))
+    }
+
+    /// Begin a sectioned native offline render: one renderer, scheduler and
+    /// offline-plugin-instance set retained for the whole programme. Pull each
+    /// bounded section with `next_graph_offline_section`; `cancel_graph_offline`
+    /// cancels or releases it. Returns `{ "frames": n }`.
+    #[napi]
+    pub async fn begin_graph_offline(
+        &self,
+        batch: Value,
+        frames: u32,
+        sample_rate: f64,
+        render_id: String,
+        prints_compensation_head: Option<bool>,
+    ) -> Result<Value> {
+        let windows = self.window_host();
+        let ui: Arc<dyn crate::host::ui_thread::UiThread> = windows;
+        reason(
+            commands::graph::begin_graph_offline(
+                batch,
+                frames,
+                sample_rate,
+                render_id,
+                prints_compensation_head,
+                ui,
+                &self.singletons.app_state,
+            )
+            .await,
+        )
+    }
+
+    /// Pull the next bounded section of the sectioned render under `render_id`,
+    /// as interleaved stereo f32 little-endian bytes.
+    #[napi]
+    pub async fn next_graph_offline_section(&self, render_id: String) -> Result<Buffer> {
+        Ok(Buffer::from(reason(
+            commands::graph::next_graph_offline_section(render_id, &self.singletons.app_state)
+                .await,
         )?))
     }
 
@@ -1222,6 +1374,18 @@ impl SourdawNative {
     }
 
     #[napi]
+    pub async fn engine_master_pcm_chunk(&self, max_frames: u32, reset: bool) -> Result<Buffer> {
+        Ok(Buffer::from(reason(
+            commands::engine_transport::engine_master_pcm_chunk(
+                max_frames,
+                reset,
+                &self.singletons.app_state,
+            )
+            .await,
+        )?))
+    }
+
+    #[napi]
     pub async fn engine_transport_set_maps(&self, maps: Value) -> Result<Value> {
         let payload = serde_json::from_value(maps).map_err(|error| {
             Error::from_reason(format!("transport maps are malformed: {error}"))
@@ -1281,7 +1445,7 @@ impl SourdawNative {
     /// and again when a session window's page finishes loading, which is how
     /// a same-window reload replaces its renderer. The bump is what refuses
     /// an arm the previous renderer left in flight once its successor's
-    /// startup disarm has run (#4752).
+    /// startup disarm has run.
     #[napi]
     pub fn begin_renderer_session(&self) -> u64 {
         let generation = self.singletons.app_state.begin_renderer_session();
@@ -1319,8 +1483,6 @@ impl SourdawNative {
             .await,
         )
     }
-
-    // ── Plugin GUI ─────────────────────────────────────────────────────
 
     #[napi]
     pub async fn is_plugin_gui_supported(&self, instance_id: String) -> Result<bool> {
@@ -1434,8 +1596,6 @@ impl SourdawNative {
         )
     }
 
-    // ── MIDI bridge ────────────────────────────────────────────────────
-
     #[napi]
     pub fn list_midi_inputs(&self) -> Result<Value> {
         json(reason(commands::midi::list_midi_inputs())?)
@@ -1496,8 +1656,6 @@ impl SourdawNative {
         reason(commands::midi::close_push_transport(&self.singletons.push).await)
     }
 
-    // ── Ableton Link bridge ────────────────────────────────────────────
-
     #[napi]
     pub async fn enable_link(&self) -> Result<Value> {
         json(reason(
@@ -1531,8 +1689,6 @@ impl SourdawNative {
     pub async fn link_stop_playing(&self) -> Result<()> {
         reason(commands::link::link_stop_playing(&self.singletons.link).await)
     }
-
-    // ── CRDT collaboration ─────────────────────────────────────────────
 
     #[napi]
     pub fn collab_create_project(&self, name: String, sample_rate: u32) -> Result<bool> {
@@ -1635,8 +1791,6 @@ impl SourdawNative {
     // of the exit cascade, and a shell that can reach it alone can quit having
     // run only it. `shutdown()` is the entry point.
 
-    // ── Crumbs ─────────────────────────────────────────────────────────
-
     #[napi]
     pub async fn create_crumbs(&self, instance_id: String) -> Result<Value> {
         json(reason(
@@ -1662,9 +1816,20 @@ impl SourdawNative {
     }
 
     #[napi]
-    pub async fn load_sample(&self, instance_id: String, file_path: String) -> Result<Value> {
+    pub async fn load_sample(
+        &self,
+        instance_id: String,
+        file_path: String,
+        expected_incarnation: String,
+    ) -> Result<Value> {
         json(reason(
-            commands::crumbs::load_sample(instance_id, file_path, &self.singletons.crumbs).await,
+            commands::crumbs::load_sample(
+                instance_id,
+                file_path,
+                expected_incarnation,
+                &self.singletons.crumbs,
+            )
+            .await,
         )?)
     }
 
@@ -1820,13 +1985,17 @@ impl SourdawNative {
         threshold: f64,
         target_pad: u8,
         max_duration_secs: f64,
+        expected_incarnation: String,
     ) -> Result<Value> {
         json(reason(
             commands::crumbs::arm_recording(
-                instance_id,
-                threshold as f32,
-                target_pad,
-                max_duration_secs as f32,
+                commands::crumbs::ArmRecordingRequest {
+                    instance_id,
+                    threshold: threshold as f32,
+                    target_pad,
+                    max_duration_secs: max_duration_secs as f32,
+                    expected_incarnation,
+                },
                 &self.singletons.crumbs,
                 &self.singletons.app_state,
                 Arc::clone(&self.singletons.events),
@@ -1850,8 +2019,6 @@ impl SourdawNative {
         )?)
     }
 
-    // ── Pitch edit ─────────────────────────────────────────────────────
-
     #[napi]
     pub async fn analyze_pitch(&self, analysis_id: String, audio_path: String) -> Result<Value> {
         json(reason(
@@ -1872,12 +2039,147 @@ impl SourdawNative {
         reason(commands::pitch_edit::commit_pitch_edit(request).await)
     }
 
-    // ── Tuning ─────────────────────────────────────────────────────────
-
     #[napi]
     pub fn parse_scl(&self, content: String, root_note: u8, root_freq: f64) -> Result<Value> {
         json(reason(commands::tuning::parse_scl(
             content, root_note, root_freq,
         ))?)
+    }
+}
+
+#[cfg(test)]
+mod project_take_wire_tests {
+    use super::ProjectTakeWireRequest;
+    use serde_json::json;
+
+    #[tokio::test]
+    async fn grouped_addon_command_validates_and_returns_ordered_pcm_bytes() {
+        use std::future::{poll_fn, Future};
+        use std::sync::{Arc, RwLock};
+        use std::task::Poll;
+
+        struct Fixture {
+            native: super::SourdawNative,
+            driver: daw_engine::CaptureLifecycleDriver,
+        }
+        impl Drop for Fixture {
+            fn drop(&mut self) {
+                let engine = self
+                    .native
+                    .singletons
+                    .app_state
+                    .engine
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .take();
+                drop(engine);
+            }
+        }
+
+        let (engine, driver) = daw_engine::capture_lifecycle_fixture(64, false).unwrap();
+        let epoch = engine.instance_id();
+        let singletons = Arc::new(crate::NativeSingletons {
+            app_state: Default::default(),
+            collab: Default::default(),
+            link: Default::default(),
+            midi: Default::default(),
+            push: Default::default(),
+            dictation: Default::default(),
+            crumbs: Default::default(),
+            provider_gateway: Default::default(),
+            events: Arc::new(crate::events::NoopEventSink),
+        });
+        *singletons.app_state.engine.lock().unwrap() = Some(engine);
+        let mut fixture = Fixture {
+            native: super::SourdawNative {
+                singletons,
+                export_files: Err("not used by this test".into()),
+                windows: RwLock::new(Arc::new(crate::host::plugin_window::NoWindowHost)),
+            },
+            driver,
+        };
+        let opens = fixture.driver.fixture_open_count();
+        let invalid_requests = [
+            json!({"first_frame":12,"frame_count":2,"routes":[{"track_id":"a","endpoint":"first","selection":{"kind":"mono","channel":"bad"}}]}),
+            json!({"first_frame":12,"frame_count":2,"routes":[{"track_id":"a","endpoint":"first","selection":{"kind":"mono","channel":0,"unexpected":true}}]}),
+        ];
+        for invalid in invalid_requests {
+            let mut future = Box::pin(fixture.native.capture_grouped_project_take(invalid));
+            let result = poll_fn(|cx| Poll::Ready(future.as_mut().poll(cx))).await;
+            match result {
+                Poll::Ready(Err(error)) => assert_eq!(error.reason, "InvalidRequest"),
+                _ => panic!("malformed request must be refused immediately"),
+            }
+            drop(future);
+            assert_eq!(fixture.driver.fixture_open_count(), opens);
+        }
+
+        let request = json!({"first_frame":12,"frame_count":2,"routes":[
+            {"track_id":"mono","endpoint":"second","selection":{"kind":"mono","channel":1}},
+            {"track_id":"stereo","endpoint":"first","selection":{"kind":"stereo","left":2,"right":0}}
+        ]});
+        let mut future = Box::pin(fixture.native.capture_grouped_project_take(request));
+        assert!(poll_fn(|cx| Poll::Ready(future.as_mut().poll(cx)))
+            .await
+            .is_pending());
+        fixture.driver.service_owner_commands();
+        let second = fixture.driver.project_stream_epoch(0).unwrap();
+        let first = fixture.driver.project_stream_epoch(1).unwrap();
+        fixture
+            .driver
+            .deliver_project_input(0, 200, &[1.0, 2.0, 3.0, 4.0, 5.0, 6.0], epoch, second)
+            .unwrap();
+        fixture
+            .driver
+            .deliver_project_input(1, 100, &[7.0, 8.0, 9.0, 10.0, 11.0, 12.0], epoch, first)
+            .unwrap();
+        fixture.driver.service_owner_commands();
+        let take = match tokio::time::timeout(std::time::Duration::from_secs(5), future.as_mut())
+            .await
+        {
+            Ok(result) => result.unwrap(),
+            Err(_) => {
+                fixture.driver.service_owner_commands();
+                fixture.driver.interrupt_project_take();
+                let drained =
+                    tokio::time::timeout(std::time::Duration::from_secs(5), future.as_mut()).await;
+                assert!(drained.is_ok(), "interrupted capture did not drain");
+                panic!("grouped capture did not complete before deadline");
+            }
+        };
+        assert_eq!(take.first_frame, 12.0);
+        assert_eq!(
+            take.tracks
+                .iter()
+                .map(|track| track.track_id.as_str())
+                .collect::<Vec<_>>(),
+            vec!["mono", "stereo"]
+        );
+        assert_eq!(take.tracks[0].channels.len(), 1);
+        assert_eq!(take.tracks[1].channels.len(), 2);
+
+        let bytes = |values: &[f32]| {
+            values
+                .iter()
+                .flat_map(|value| value.to_le_bytes())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(take.tracks[0].channels[0].as_ref(), bytes(&[2.0, 5.0]));
+        assert_eq!(take.tracks[1].channels[0].as_ref(), bytes(&[9.0, 12.0]));
+        assert_eq!(take.tracks[1].channels[1].as_ref(), bytes(&[7.0, 10.0]));
+    }
+
+    #[test]
+    fn accepts_host_wav_destination_and_preserves_strict_wire_shape() {
+        let base = json!({"first_frame": 0, "frame_count": 2, "endpoints": [{"endpoint": "first", "left": 0, "right": 1}]});
+        let legacy = serde_json::from_value::<ProjectTakeWireRequest>(base.clone()).unwrap();
+        assert!(legacy.wav_path.is_none());
+        let mut with_path = base.clone();
+        with_path["wav_path"] = json!("/tmp/take.wav");
+        let with_path = serde_json::from_value::<ProjectTakeWireRequest>(with_path).unwrap();
+        assert_eq!(with_path.wav_path.as_deref(), Some("/tmp/take.wav"));
+        let mut unknown = base;
+        unknown["unexpected"] = json!(true);
+        assert!(serde_json::from_value::<ProjectTakeWireRequest>(unknown).is_err());
     }
 }

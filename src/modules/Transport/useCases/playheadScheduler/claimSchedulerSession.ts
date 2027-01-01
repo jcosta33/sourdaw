@@ -1,4 +1,5 @@
 import { playheadWrapCountRef } from '../../stores/playheadWrapCountRef';
+import { soundedLoopSeamRef } from '../../stores/soundedLoopSeamRef';
 
 import { schedulerSession } from './schedulerSession';
 
@@ -27,5 +28,6 @@ import { schedulerSession } from './schedulerSession';
 export function claimSchedulerSession(): number {
     schedulerSession.generation += 1;
     playheadWrapCountRef.current = 0;
+    soundedLoopSeamRef.current = null;
     return schedulerSession.generation;
 }

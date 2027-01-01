@@ -2,7 +2,7 @@ import { type AppAction, type AppActionType } from '#/utils/handlerContract';
 import { isRecord } from '#/utils/structuralEquality';
 
 import { type Track } from '../../models/Track';
-import { sanitizeTrackSnapshot } from '../../stores/trackStore';
+import { sanitizeTrackSnapshot } from '../../stores/trackSnapshotDecode';
 
 type ActionOf<Type extends AppActionType> = Extract<AppAction, { type: Type }>;
 
@@ -183,6 +183,7 @@ const sourceTrackStepByActionType: {
     removeShortMidiOverlaps: keepTracks,
     createDrumPreviewBranches: keepTracks,
     deleteDrumPreviewBranches: keepTracks,
+    pruneUnreachableYeastRacks: keepTracks,
     copyMidiArticulations: keepTracks,
     restoreMidiClipNotes: keepTracks,
     quantizeNoteLengths: keepTracks,
@@ -203,6 +204,7 @@ const sourceTrackStepByActionType: {
     importMidiFile: keepTracks,
     normalizeClip: keepTracks,
     reverseClip: keepTracks,
+    setClipDenoiseAudio: keepTracks,
     restoreReversedClip: keepTracks,
     relinkClipAudioSources: keepTracks,
     glueClips: keepTracks,
@@ -258,6 +260,7 @@ const sourceTrackStepByActionType: {
     thinAutomation: keepTracks,
     quantizeAutomation: keepTracks,
     restoreAutomationLanePoints: keepTracks,
+    recordHostedParameterTouch: keepTracks,
     restoreAutomationPointPresence: keepTracks,
     loadPreset: keepTracks,
     restorePresetDeviceChain: keepTracks,
@@ -271,6 +274,8 @@ const sourceTrackStepByActionType: {
     restoreClipLoopLength: keepTracks,
     createGrooveTemplate: keepTracks,
     renameGrooveTemplate: keepTracks,
+    editMixerSnapshot: keepTracks,
+    applyMixerSnapshot: keepTracks,
     restoreGrooveTemplateName: keepTracks,
     deleteGrooveTemplate: keepTracks,
     restoreDeletedGrooveTemplate: keepTracks,
@@ -326,12 +331,9 @@ const sourceTrackStepByActionType: {
     createProjectFromTemplate: keepTracks,
     setProductionBrief: keepTracks,
     repairProjectData: keepTracks,
-    createVcaGroup: keepTracks,
-    assignToVca: keepTracks,
-    removeFromVca: keepTracks,
-    setVcaGain: keepTracks,
-    restoreLegacyVcaState: keepTracks,
+    setProjectTuning: keepTracks,
     setMidiOutput: keepTracks,
+    setTrackVca: keepTracks,
     clearMidiOutput: keepTracks,
     restoreMidiOutput: keepTracks,
     addNotes: keepTracks,
@@ -386,6 +388,7 @@ const sourceTrackStepByActionType: {
     searchSamples: keepTracks,
     createCompGroup: keepTracks,
     togglePunchRecording: keepTracks,
+    editLoopStationSlot: keepTracks,
     toggleLoopRecord: keepTracks,
     triggerScene: keepTracks,
     nextSetlistItem: keepTracks,
@@ -436,6 +439,10 @@ const sourceTrackStepByActionType: {
     discardRecording: keepTracks,
     restoreRecording: keepTracks,
     appendOverdubControllers: keepTracks,
+    addMidiFx: keepTracks,
+    removeMidiFx: keepTracks,
+    bypassMidiFx: keepTracks,
+    updateMidiFxParam: keepTracks,
     removeOverdubControllers: keepTracks,
 };
 

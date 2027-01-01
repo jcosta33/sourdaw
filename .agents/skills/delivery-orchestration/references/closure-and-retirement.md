@@ -7,7 +7,7 @@ GitHub reports it. The caller writes that total map as a `FindingLineage` JSON
 document and passes its path with `--lineage`; both the bare JSON object and the
 rendered marker form are accepted, `oldPr`/`replacementPr` must match the
 invocation, and a missing, unreadable, or malformed file refuses with the path.
-The document's shape is defined in `scripts/findingLineage.ts`; every object
+The document's shape is defined by the finding-lineage contract; every object
 takes exactly these keys:
 
 ```json
@@ -37,15 +37,52 @@ string: it may be empty on a `repaired` or `transferred` entry, and on a
 `discarded` entry it must be non-blank, single-line and edge-trimmed. The file
 may be indented JSON or the rendered marker line.
 
-The transaction then posts the receipt plus a second lineage marker, converges
-duplicates to exactly one of each, and closes only afterwards, so a re-run after
-a partial transaction repairs rather than duplicates.
+The transaction then posts the head-bound receipt
+(`Superseded by #<replacement> at <40-hex-head>.`) plus a second lineage marker,
+converges duplicates to exactly one of each, and closes only afterwards, so a
+re-run after a partial transaction repairs rather than duplicates. `CLOSED`
+replay and stacked parent proofs still accept historical unbound
+`Superseded by #<replacement>.` receipts without upgrading markers, while
+refusing a head-bound receipt whose commit does not match the closed head.
+
+If an ambiguous supersession write left an author-Bot finding lineage marker
+behind and the old pull request's live review-thread set changed before the
+rerun, ordinary `pr:supersede` refuses the stale marker. After clearing the
+retained lock with `pnpm deliver --recover-lock <old> --owner <oid>`, rerun
+`pnpm pr:supersede` with the complete updated `--lineage` file and
+`--recover-stale-lineage <recovered-owner-oid>`. Inside the shared per-PR lock,
+recovery requires a recorded `deliver --recover-lock` receipt for that owner
+with `ownerPhase: "remote-mutation-attempted"`, a positive safe-integer
+`ownerEpoch`, `state: "OPEN"`, the same `head`, no merge actor, and no delivery
+receipts. The pull request must still be `OPEN` and already carry an exact
+author-Bot supersession receipt for `--replacement`. Every non-expected
+author-Bot comment must be a canonical `sourdaw-lineage-v1` marker for the same
+`(oldPr, replacementPr)` whose finding-ID set differs from the current live
+finding set. Recovery posts the complete replacement lineage (and any missing
+expected markers) before deleting the stale lineage markers, revalidates the
+live findings, any stacked parent proof, authority witnesses, and recovery
+receipt before deletion, and then converges and closes normally. If a deterministic refusal occurs before stale deletion is attempted (with no
+ambiguous comment write), verified rollback deletes only the comments created by
+that invocation and preserves the stale marker; ambiguous comment writes
+preserve markers and retain the lock. Once stale
+deletion is attempted, any failure preserves all markers as durable evidence and
+retains the lock owner for another `deliver --recover-lock`. Ordinary
+`pr:supersede` and `CLOSED` replay remain unchanged.
+
+A superseded pull request's head branch stays on the remote after the close, and
+`issue:handback` refuses while any other remote lane head exists for the issue. For a
+pull request based on `main`, once the replacement has merged, remove the old head with
+`pnpm branch:prune --branch <head> --apply` from the protected primary checkout.
+The receipt `pr:supersede` posted is what lets that prune treat the branch as
+superseded, so no other route is needed; the full conditions are under
+[`branch:prune`](lane-publication.md#branchprune). With the old head branch gone from the
+remote, `issue:handback`'s remote-ref check sees only the replacement's head.
+A stacked child whose base is its parent's branch is not pruned this way.
 
 `pr:retire` closes an owner-released obsolete PR without asserting a merged replacement. The
-caller supplies a canonical `retirement-v1` JSON record, defined by `assertRetirementRecord` in
-`scripts/retirementRecord.ts`. The file must hold one line of canonical JSON — keys sorted at every
+caller supplies a canonical `retirement-v1` JSON record, defined by `assertRetirementRecord`. The file must hold one line of canonical JSON — keys sorted at every
 level, no whitespace outside strings — optionally prefixed with `sourdaw-retirement-v1 `
-(`parseMarkerPayload` in `scripts/canonicalRecord.ts`); any other layout refuses with
+(`parseMarkerPayload`); any other layout refuses with
 `retirement marker line is not the canonical key-sorted, whitespace-free JSON record`. The fields
 below are spread out for reading only. Every object takes exactly the keys shown; a missing or
 extra key refuses:

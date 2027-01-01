@@ -1,3 +1,5 @@
+import { defaultPianoRollGridState, pianoRollGridStore } from '#/modules/MIDI/stores';
+
 import { executeCommandAction } from '../executeCommandAction';
 import { type CallableCommandEntry } from '../searchCommandRegistry';
 import { getSelectedClipIdOfType } from '../selectionHelpers/getSelectedClipIdOfType';
@@ -14,7 +16,8 @@ export const midiCommands: CallableCommandEntry[] = [
         action: (onCommitted?: () => void) => {
             const clipId = getSelectedClipIdOfType('midi');
             if (clipId) {
-                void executeCommandAction(onCommitted, { type: 'quantizeNotes', payload: { clipId, gridSize: 1 } });
+                const gridSize = (pianoRollGridStore.value ?? defaultPianoRollGridState).gridSnap;
+                void executeCommandAction(onCommitted, { type: 'quantizeNotes', payload: { clipId, gridSize } });
             }
         },
     },

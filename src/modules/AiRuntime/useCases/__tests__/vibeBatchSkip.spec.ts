@@ -237,7 +237,7 @@ describe('skipping one batch of a vibe run', () => {
         const summaries = summaryMessages();
         expect(summaries).toHaveLength(1);
         expect(summaries[0]?.content).toMatch(
-            /^The vibe run finished: the brief and 2 of 3 batches were applied\.\n- Batch 2 \(warm drums\): .+ on Drums .+\.\n- Batch 3 \(warm vocal\): .+ on Vocal .+\.\n- Batch 4 \(warm bass\): skipped, not applied\.$/u
+            /^The vibe run finished: the brief and 2 of 3 batches were applied\.\n- Batch 2 \(warm drums\): .+ on Drums .+\.\n- Batch 3 \(warm vocal\): .+ on Vocal .+\.\n- Batch 4 \(warm bass\): skipped, not applied\.\nNo recipe for "open": nothing was planned for it\.$/u
         );
         expect(summaries[0]?.vibeRunRevert).toEqual({ runId: brief.runId });
     });
@@ -259,6 +259,7 @@ describe('skipping one batch of a vibe run', () => {
                 '- Batch 2 (warm drums): skipped, not applied.',
                 '- Batch 3 (warm vocal): skipped, not applied.',
                 '- Batch 4 (warm bass): skipped, not applied.',
+                'No recipe for "open": nothing was planned for it.',
             ].join('\n')
         );
         expect(summaries[0]?.vibeRunRevert).toBeUndefined();

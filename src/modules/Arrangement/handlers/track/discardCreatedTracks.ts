@@ -50,6 +50,9 @@ function isGuardCurrent(discard: DiscardCreatedTrackAction): boolean {
 }
 
 export const handleDiscardCreatedTracks = createHandler<'discardCreatedTracks'>({
+    canReportConflict: true,
+    canReapplyAfterDivergence: (action) =>
+        action.payload.generatedMidiStateGuards !== undefined && toGuardedDiscards(action) !== null,
     validate: (action, context) => {
         const discards = toGuardedDiscards(action);
         return (

@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
 import { type AppAction } from '#/utils/handlerContract';
 
 import { fillCommandRegisteredPorts } from '../../__tests__/fillRegisteredPorts';
@@ -9,6 +8,7 @@ import {
     type VersionedCommandBatchEnvelope,
 } from '../../models/VersionedCommandBatchEnvelope';
 import { type VersionedCommandEnvelope } from '../../models/VersionedCommandEnvelope';
+import { clearHandlerRegistry, registerHandlerMap } from '../../stores/handlerRegistry';
 import { commandBatchPreflightPort } from '../commandBatchPreflightPort';
 import { commandProjectDivergencePort } from '../commandProjectDivergencePort';
 import { commandProjectRevisionPort } from '../commandProjectRevisionPort';

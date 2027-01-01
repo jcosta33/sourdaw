@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
@@ -9,13 +9,30 @@ import { configureAudioDeviceRuntimeSink } from '#/modules/AudioEngine/useCases'
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
 
 import { createDefaultKit } from '../../models/ToasterKit';
-import { toToasterKitState } from '../../models/ToasterKitState';
+import { fromToasterKitState, toToasterKitState } from '../../models/ToasterKitState';
 import { registerToasterDevice, toasterStore, toggleStep, updatePad } from '../../stores/toasterStore';
+import { enter16Levels } from '../enter16Levels';
+import { exit16Levels } from '../exit16Levels';
 import { getStoredDrumVoiceMetadata } from '../getStoredDrumVoiceMetadata';
 import { getToasterPresetDeviceState } from '../getToasterPresetDeviceState';
 import { hydrateToasterKitFromProject } from '../hydrateToasterKitFromProject';
 import { initToasterKitPersistence } from '../initToasterKitPersistence';
 import { projectToasterKitToNativePatch } from '../projectToasterKitToNativePatch';
+import { trigger16Level } from '../trigger16Level';
+
+const audio = vi.hoisted(() => ({ noteOn: vi.fn(), scheduleHit: vi.fn() }));
+
+vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/AudioEngine/useCases')>()),
+    ensureTrackStrip: () => ({
+        deviceNodes: [
+            {
+                deviceId: 'toaster-1',
+                toasterControls: { ready: true, noteOn: audio.noteOn, scheduleHit: audio.scheduleHit },
+            },
+        ],
+    }),
+}));
 
 const DEVICE_ID = 'toaster-1';
 
@@ -79,6 +96,8 @@ describe('Toaster kit persistence round trip', () => {
     let stopPersistence: () => void;
 
     beforeEach(async () => {
+        audio.noteOn.mockClear();
+        audio.scheduleHit.mockClear();
         fillActionDispatchRegisteredPorts();
         fillAudioEngineToken();
         configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
@@ -92,7 +111,45 @@ describe('Toaster kit persistence round trip', () => {
     });
 
     afterEach(() => {
+        exit16Levels(DEVICE_ID);
         stopPersistence();
+    });
+
+    it.each([
+        ['tune', 'tune', -21],
+        ['decay', 'decay', 1 / 16],
+        ['filter', 'filterCutoff', 20 * 1000 ** (1 / 16)],
+    ] as const)('preserves authored and saved pad values when playing %s levels', async (target, name, value) => {
+        updatePad(DEVICE_ID, 0, { tune: 3, decay: 0.43, filterCutoff: 4200 });
+        await Promise.resolve();
+        const pad = toasterStore.value?.[DEVICE_ID]?.kit.pads[0];
+        const device = trackStore.value?.tracks[0]?.devices[0];
+        if (!pad || !device) {
+            throw new Error('Expected authored pad and device');
+        }
+        const authoredPad = structuredClone(pad);
+        const authoredState = structuredClone(device.deviceState);
+        expect(fromToasterKitState(authoredState).pads[0]).toMatchObject({ tune: 3, decay: 0.43, filterCutoff: 4200 });
+
+        enter16Levels(DEVICE_ID, 0, target);
+        trigger16Level(0, DEVICE_ID);
+        await Promise.resolve();
+
+        expect(audio.scheduleHit).toHaveBeenCalledWith(
+            expect.objectContaining({ pad: 0, velocity: 127, sampleFrame: 0, padParams: [{ name, value }] })
+        );
+        expect.soft(toasterStore.value?.[DEVICE_ID]?.kit.pads[0]).toEqual(authoredPad);
+        expect.soft(trackStore.value?.tracks[0]?.devices[0]?.deviceState).toEqual(authoredState);
+
+        updatePad(DEVICE_ID, 0, { name: 'Edited during performance' });
+        await Promise.resolve();
+        exit16Levels(DEVICE_ID);
+        const tracks = trackStore.value?.tracks;
+        if (!tracks) {
+            throw new Error('Expected saved tracks');
+        }
+        const { kit: reloaded } = reloadKit(tracks);
+        expect(reloaded?.pads[0]).toEqual({ ...authoredPad, name: 'Edited during performance' });
     });
 
     it('carries an edited pattern step, pad name and pad mute through a project reload', async () => {

@@ -1,40 +1,38 @@
 /**
- * Issue #2898 positive control: opening a saved project from the workspace
- * Recent Projects menu after a fresh renderer auto-restored a blank project.
+ * Positive control: opening a saved project from the workspace Recent Projects
+ * menu after a fresh renderer auto-restored a blank project.
  *
- * Models the observed E2E flow (hosted run 33027864525, job 98373414234,
- * tests/e2e/smoke.spec.ts at PR #2870 head f20fd33): session 1 saves project
- * A and then starts blank project B; a fresh renderer boot-restores B through
- * the real `loadProject`; the real `RecentProjectsMenu.handleLoad` then runs
- * its save-before-switch against B followed by `loadRecentProject(A)`. The
- * oracle is the active project truth (`projectStore`), not use-case return
- * values.
+ * Models the observed E2E flow: session 1 saves project A and then starts blank
+ * project B; a fresh renderer boot-restores B through the real `loadProject`;
+ * the real `RecentProjectsMenu.handleLoad` then runs its save-before-switch
+ * against B followed by `loadRecentProject(A)`. The oracle is the active
+ * project truth (`projectStore`), not use-case return values.
  *
  * The committed case passes against the current tree and witnesses the whole
  * switch: the pre-switch save's snapshot of the blank project on disk (it
  * carries a post-restore rename session 1 never saved, and is read back
  * through the real load path), the blank project's recent-projects entry, and
- * the loaded project's durable identity. The #2898 silent stall is REPRODUCED
- * here by the characterization case: a null audio-buffer candidate drives the
- * real replaceProjectData into its abort path, loadRecentProject returns
- * 'aborted', and handleLoad silently does nothing — the active project stays
- * on the blank one with no surfaced error. The E2E-only suspects that survive
- * are any other stubbed seam plus the CRDT worker boundary (real
- * worker-backed persistence and revision epochs racing the pre-switch save),
- * which a Project-module spec cannot drive without deep-importing
- * CrdtDocument's test harness — forbidden by the tests boundary cruise.
+ * the loaded project's durable identity. The silent stall is REPRODUCED here
+ * by the characterization case: a null audio-buffer candidate drives the real
+ * replaceProjectData into its abort path, loadRecentProject returns 'aborted',
+ * and handleLoad silently does nothing — the active project stays on the blank
+ * one with no surfaced error. The E2E-only suspects that survive are any other
+ * stubbed seam plus the CRDT worker boundary (real worker-backed persistence
+ * and revision epochs racing the pre-switch save), which a Project-module test
+ * cannot drive without deep-importing CrdtDocument internals — forbidden
+ * by the test boundary.
  *
  * Declaration order is load-bearing. The transition machinery keeps
- * module-global ordering counters, so after the committed case's explicit
- * load activates, a later yielding boot restore correctly stands down
+ * module-global ordering counters, so after the committed case's explicit load
+ * activates, a later yielding boot restore correctly stands down
  * (`runProjectLoadTransaction`) — one module registry admits exactly one
  * boot-restore-then-switch scenario. The characterization case therefore
- * models the restored-blank workspace directly instead of re-running the
- * boot `loadProject`; the stall mechanism it pins — the load's audio-buffer
+ * models the restored-blank workspace directly instead of re-running the boot
+ * `loadProject`; the stall mechanism it pins — the load's audio-buffer
  * candidate aborting — does not read the boot transition.
  */
 
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
@@ -44,6 +42,7 @@ const mocks = vi.hoisted(() => ({
     loadCrdtProject: vi.fn<() => Promise<boolean>>(),
     projectCrdtToStores: vi.fn<() => void>(),
     resetCrdtProject: vi.fn(),
+    startCrdtAutoSave: vi.fn<() => () => void>(),
 }));
 
 vi.mock('#/infra/logger/appLogger', () => ({
@@ -59,7 +58,7 @@ vi.mock('#/modules/CrdtDocument/useCases', async (importOriginal) => ({
     projectActionHistoryToStore: vi.fn(),
     projectCrdtToStores: mocks.projectCrdtToStores,
     resetCrdtProject: mocks.resetCrdtProject,
-    startCrdtAutoSave: vi.fn(() => vi.fn()),
+    startCrdtAutoSave: mocks.startCrdtAutoSave,
 }));
 
 vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
@@ -129,10 +128,10 @@ vi.mock('../../../useCases/projectPersistence/fileIO/pickAndImportProjectFile', 
 }));
 vi.mock('#/modules/WorkspaceShell/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/WorkspaceShell/useCases')>()),
+    openAllProjectsDialog: vi.fn(),
     openExportDialog: vi.fn(),
 }));
 
-// Shared UI chrome — mocked exactly as the component-level menu spec mocks it.
 vi.mock('#/components/daw/DawKeycap', () => ({
     DawKeycap: ({ children }: { children: React.ReactNode }) => <kbd data-testid="keycap">{children}</kbd>,
 }));
@@ -321,9 +320,14 @@ async function bootRestoreBlankProjectB(): Promise<void> {
     expect(projectStore.value?.initialized).toBe(true);
 }
 
+const projectMenu = (
+    <RecentProjectsMenu name="Blank" shortcuts={{ save: '⌘ S', exportAudio: '⌘ ⇧ E' }} onRename={vi.fn()} />
+);
+
 // Radix opens a dropdown on pointer down, as a real press does.
-const openProjectMenu = (): void => {
-    fireEvent.pointerDown(screen.getByLabelText(/Project menu/i), { pointerId: 1, button: 0 });
+const openRecent = (): void => {
+    fireEvent.pointerDown(screen.getByTestId('project-name'), { pointerId: 1, button: 0 });
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Recent' }));
 };
 
 registerSupportingServicePorts();
@@ -338,6 +342,12 @@ describe('recent-menu switch after a fresh renderer restored the blank project (
         fillCrdtDocumentRegisteredPorts();
         fillTransportRegisteredPorts();
         vi.clearAllMocks();
+        // `clearAllMocks` keeps implementations, so drop what a case installed.
+        for (const mock of Object.values(mocks)) {
+            mock.mockReset();
+        }
+        vi.mocked(notifyUser).mockReset();
+        mocks.startCrdtAutoSave.mockImplementation(() => vi.fn());
         installNativePreparationWorker();
         registerCrdtStorageRuntime();
         registerSaveHandler();
@@ -374,6 +384,8 @@ describe('recent-menu switch after a fresh renderer restored the blank project (
         vi.unstubAllGlobals();
     });
 
+    // Both saves in each case below start a preparation worker that compiles its
+    // sources anew, so a case runs for seconds on a busy machine: hence 15 s.
     it('the menu save-before-switch commits the saved project over the restored blank one', async () => {
         await saveProjectA();
         startBlankProjectB();
@@ -384,16 +396,21 @@ describe('recent-menu switch after a fresh renderer restored the blank project (
         // ends up holding, only the menu's pre-switch save can have written it.
         renameProject(RENAMED_BLANK_NAME);
 
-        render(<RecentProjectsMenu />);
-        openProjectMenu();
-        fireEvent.click(await screen.findByText(SAVED_PROJECT_NAME));
+        render(projectMenu);
+        openRecent();
+        const savedEntry = await screen.findByText(SAVED_PROJECT_NAME);
+        // A committed switch restarts durability once the loaded project is
+        // open, after its persistence; that call is the switch's own end.
+        const switched = new Promise<void>((resolve) => {
+            mocks.startCrdtAutoSave.mockImplementationOnce(() => {
+                resolve();
+                return vi.fn();
+            });
+        });
+        fireEvent.click(savedEntry);
+        await act(() => switched);
 
-        await waitFor(
-            () => {
-                expect(projectStore.value?.name).toBe(SAVED_PROJECT_NAME);
-            },
-            { timeout: 2000 }
-        );
+        expect(projectStore.value?.name).toBe(SAVED_PROJECT_NAME);
         expect(projectStore.value?.createdAt).toBe(A_CREATED_AT);
         // The durable identity switched with the metadata: the loaded project
         // is A, not a blank authority reusing A's display name.
@@ -416,7 +433,7 @@ describe('recent-menu switch after a fresh renderer restored the blank project (
         expect(
             getRecentProjects().some((entry) => entry.key === B_RECENT_KEY && entry.name === RENAMED_BLANK_NAME)
         ).toBe(true);
-    });
+    }, 15_000);
 
     it('surfaces a failure notification when an audio-buffer candidate aborts without a successor (#2898)', async () => {
         await saveProjectA();
@@ -431,22 +448,28 @@ describe('recent-menu switch after a fresh renderer restored the blank project (
         // pre-switch save, the load transaction machinery, and
         // replaceProjectData's abort path — is the same real code the
         // committed case above exercises.
-        mocks.importCachedAudioBuffers.mockResolvedValue(null);
-
-        render(<RecentProjectsMenu />);
-        openProjectMenu();
-        fireEvent.click(await screen.findByText(SAVED_PROJECT_NAME));
-
-        await waitFor(() => expect(mocks.importCachedAudioBuffers).toHaveBeenCalledTimes(1));
-        // Settle the aborted continuation (microtasks only — no timers run in
-        // this flow).
-        await act(async () => {
-            await new Promise((resolve) => setTimeout(resolve, 0));
+        const imported = new Promise<void>((resolve) => {
+            mocks.importCachedAudioBuffers.mockImplementation(() => {
+                resolve();
+                return Promise.resolve(null);
+            });
+        });
+        // The menu's handler reports the aborted load as its last step.
+        const notified = new Promise<void>((resolve) => {
+            vi.mocked(notifyUser).mockImplementation(() => resolve());
         });
 
+        render(projectMenu);
+        openRecent();
+        fireEvent.click(await screen.findByText(SAVED_PROJECT_NAME));
+
+        await act(() => imported);
+        await act(() => notified);
+
+        expect(mocks.importCachedAudioBuffers).toHaveBeenCalledTimes(1);
         expect(notifyUser).toHaveBeenCalledWith('Could not open "Saved Song" — see logs for details.', 'error');
         expect(projectStore.value?.name).toBe(BLANK_PROJECT_NAME);
         expect(projectStore.value?.loading).toBe(false);
         expect(getRecentProjects().some((entry) => entry.name === SAVED_PROJECT_NAME)).toBe(true);
-    });
+    }, 15_000);
 });

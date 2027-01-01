@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
+import { tempoAudioSourceCoverageMatches } from '#/modules/Transport/stores';
+
 import { ClipDummy } from '../../../__tests__/ClipDummy';
 import { TrackDummy } from '../../../__tests__/TrackDummy';
 import { type TakeLane } from '../../../models/TakeLane';
@@ -161,9 +163,9 @@ describe('captureTempoAudioSources', () => {
                 present: true,
                 value: {
                     startBeat: 1,
-                    audioOffsetSeconds: 6.5,
-                    audioLoopStartSeconds: 6.5,
-                    audioLoopPassEntrySeconds: 6.5,
+                    audioOffsetSeconds: 7,
+                    audioLoopStartSeconds: 7,
+                    audioLoopPassEntrySeconds: 7,
                     audioLoopPassOriginBeat: 1,
                     loopOriginBeat: 1,
                     loopLength: 4,
@@ -194,11 +196,11 @@ describe('captureTempoAudioSources', () => {
                     present: true,
                     value: {
                         startBeat: 11,
-                        audioOffsetSeconds: 9.5,
-                        audioLoopStartSeconds: 9.5,
-                        audioLoopPassEntrySeconds: 9.5,
-                        audioLoopPassOriginBeat: 11,
-                        loopOriginBeat: 11,
+                        audioOffsetSeconds: 7,
+                        audioLoopStartSeconds: 4,
+                        audioLoopPassEntrySeconds: 4,
+                        audioLoopPassOriginBeat: 0,
+                        loopOriginBeat: 0,
                         loopLength: 4,
                     },
                 },
@@ -323,5 +325,47 @@ describe('captureTempoAudioSources', () => {
             ],
         };
         expect(captureTempoAudioSources([track], [lane], timeline)).toBeNull();
+    });
+
+    it('captures base gaps and gapFieldPresence for a partial-span promoted take when activeCompRegions is empty', () => {
+        const track = TrackDummy.create({ id: 'audio', clips: [source()] });
+        const lane: TakeLane = {
+            id: 'lane',
+            trackId: 'audio',
+            activeCompRegions: [],
+            takes: [
+                {
+                    id: 'selected',
+                    clipId: 'source',
+                    name: 'Selected',
+                    startBeat: 0,
+                    endBeat: 4,
+                    selected: true,
+                    sourceOffsetBeats: 4,
+                },
+            ],
+        };
+        const plan = captureTempoAudioSources([track], [lane], timeline);
+        expect(plan).not.toBeNull();
+        expect(plan?.gaps).toEqual([
+            expect.objectContaining({
+                trackId: 'audio',
+                laneId: 'lane',
+                clipId: 'source',
+                startBeat: 4,
+                endBeat: 12,
+                after: {
+                    present: true,
+                    value: expect.objectContaining({
+                        startBeat: 4,
+                        audioOffsetSeconds: 6,
+                    }),
+                },
+            }),
+        ]);
+        expect(plan?.gapFieldPresence).toEqual([{ trackId: 'audio', laneId: 'lane', before: false, after: true }]);
+        expect(
+            tempoAudioSourceCoverageMatches({ tracks: { tracks: [track] }, takeLanes: { lanes: [lane] } }, plan!)
+        ).toBe(true);
     });
 });

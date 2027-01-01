@@ -91,6 +91,7 @@ describe('handleRemoveSection — describe', () => {
                 index: 1,
                 beforeId: 's2',
                 afterId: 's0',
+                expectedAbsent: true,
             },
         });
     });

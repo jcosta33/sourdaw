@@ -18,6 +18,7 @@ import {
     clearUndoHistory,
     executeAppAction,
     executeAppActionBatch,
+    executeUserAppAction,
     getMacroHandlers,
     redo,
     resetActionReplayAuthority,
@@ -336,6 +337,37 @@ describe('stripSilence satellite migration (ledger #2108)', () => {
         expect(pcmDigests()).toEqual(originalDigests);
     });
 
+    it('keeps only the outer fades through the registered Strip Silence and restores them on undo and redo', async () => {
+        const [track] = trackStore.value!.tracks;
+        trackStore.set({
+            ...trackStore.value!,
+            tracks: [{ ...track!, clips: [{ ...track!.clips[0]!, fadeInBeats: 1.5, fadeOutBeats: 2.5 }] }],
+        });
+        // The clip plays buffer beats [3, 13): sound at both of its edges and once between them.
+        const channelData = new Float32Array(20 * SAMPLES_PER_BEAT);
+        channelData.fill(0.5, 3 * SAMPLES_PER_BEAT, 5 * SAMPLES_PER_BEAT);
+        channelData.fill(0.5, 8 * SAMPLES_PER_BEAT, 9 * SAMPLES_PER_BEAT);
+        channelData.fill(0.5, 11 * SAMPLES_PER_BEAT, 13 * SAMPLES_PER_BEAT);
+        mocks.getCachedAudioBuffer.mockReturnValue(createTestAudioBuffer(channelData));
+        flushAutomergeStorageWrites();
+        const fades = () =>
+            trackStore.value!.tracks[0]!.clips.map(({ fadeInBeats, fadeOutBeats }) => [fadeInBeats, fadeOutBeats]);
+        const cutFades = [
+            [1.5, 0],
+            [0, 0],
+            [0, 2.5],
+        ];
+
+        await executeAppAction({ type: 'stripSilence', payload: { clipId: 'clip-1' } });
+        expect(fades()).toEqual(cutFades);
+
+        expect(await undo()).toEqual({ headConsumed: true });
+        expect(fades()).toEqual([[1.5, 2.5]]);
+
+        await redo();
+        expect(fades()).toEqual(cutFades);
+    });
+
     it('places every segment on the audio it already played (regression #2108)', () => {
         expect(stripSilence('clip-1')).toBe(true);
 
@@ -442,9 +474,9 @@ describe('stripSilence satellite migration (ledger #2108)', () => {
             const children = after.tracks!.tracks[0]!.clips;
             expect(children).toHaveLength(3);
             for (const [index, expected] of [
-                [0.5, 0.6, 0.75, 0.65],
-                [1.5, 1.7, 1.5, 1.025],
-                [2.5, 2.6, 2.25, 1.4],
+                [0.5, 0.6, 0.75, 0.9],
+                [1.5, 1.7, 1.5, 1.65],
+                [2.5, 2.6, 2.25, 2.4],
             ].entries()) {
                 expect(children[index]!.startBeat).toBeCloseTo(expected[0]!, 10);
                 expect(children[index]!.endBeat).toBeCloseTo(expected[1]!, 10);
@@ -869,5 +901,42 @@ describe('stripSilence satellite migration (ledger #2108)', () => {
         for (const segmentId of segmentIds) {
             expect(getEnvelope(segmentId)).toBeUndefined();
         }
+    });
+
+    it('notifies the handler conflict reason when a locked clip refuses user-dispatched stripSilence', async () => {
+        const notificationBus = createEventBus<NotificationEvents>();
+        const notifications: NotifyPayload[] = [];
+        const unsubscribe = notificationBus.on('ui.notify', (payload) => {
+            notifications.push(payload);
+        });
+        setNotificationEventBus(notificationBus);
+
+        const state = trackStore.value!;
+        trackStore.set({
+            ...state,
+            tracks: [
+                {
+                    ...state.tracks[0]!,
+                    clips: state.tracks[0]!.clips.map((clip) => ({ ...clip, locked: true })),
+                },
+            ],
+        });
+        flushAutomergeStorageWrites();
+        const tracksBefore = structuredClone(trackStore.value!.tracks);
+
+        try {
+            await expect(
+                executeUserAppAction({ type: 'stripSilence', payload: { clipId: 'clip-1', minDuration: 0.1 } })
+            ).resolves.toBeUndefined();
+        } finally {
+            unsubscribe();
+        }
+
+        expect(notifications).toEqual([
+            { action: undefined, message: 'Strip silence was refused: The clip is locked.', level: 'warning' },
+        ]);
+        expect(trackStore.value!.tracks).toEqual(tracksBefore);
+        expect(undoStore.value?.past).toHaveLength(0);
+        expect(undoStore.value?.future).toHaveLength(0);
     });
 });

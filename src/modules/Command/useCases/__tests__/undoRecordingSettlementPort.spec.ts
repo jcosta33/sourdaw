@@ -86,4 +86,49 @@ describe('undoRecordingSettlementPort', () => {
         await expect(waitPromise2).resolves.toBe(true);
         expect(settled2).toBe(true);
     });
+
+    it('runs operation synchronously without waiting when waitIfSettling returns undefined', async () => {
+        const portModule = await import('../undoRecordingSettlementPort');
+        portModule.undoRecordingSettlementPort.setProvider(() => undefined);
+
+        let ranSynchronously = false;
+        const resultPromise = portModule.runAfterPendingRecordingSettlement(() => {
+            ranSynchronously = true;
+            return Promise.resolve('done');
+        });
+
+        expect(ranSynchronously).toBe(true);
+        await expect(resultPromise).resolves.toBe('done');
+    });
+
+    it('waits for an in-flight settlement promise before invoking operation', async () => {
+        const portModule = await import('../undoRecordingSettlementPort');
+        const { promise, resolve } = Promise.withResolvers<void>();
+        portModule.undoRecordingSettlementPort.setProvider(() => promise);
+
+        let ran = false;
+        const resultPromise = portModule.runAfterPendingRecordingSettlement(() => {
+            ran = true;
+            return Promise.resolve('after-settlement');
+        });
+
+        expect(ran).toBe(false);
+        resolve();
+        await expect(resultPromise).resolves.toBe('after-settlement');
+        expect(ran).toBe(true);
+    });
+
+    it('propagates settlement rejection without invoking operation', async () => {
+        const portModule = await import('../undoRecordingSettlementPort');
+        const { promise, reject } = Promise.withResolvers<void>();
+        const settlementError = new Error('settlement boom');
+        portModule.undoRecordingSettlementPort.setProvider(() => promise);
+
+        const operation = vi.fn(() => Promise.resolve('never'));
+        const resultPromise = portModule.runAfterPendingRecordingSettlement(operation);
+
+        reject(settlementError);
+        await expect(resultPromise).rejects.toBe(settlementError);
+        expect(operation).not.toHaveBeenCalled();
+    });
 });

@@ -468,6 +468,7 @@ describe('AgentWorkspace', () => {
         rendered.rerender(<AgentWorkspace requestedRun={requestedRun} />);
         expect(screen.getAllByRole('option')[1]).toHaveAttribute('aria-selected', 'true');
         expect(screen.getByRole('heading', { name: 'Run summary' })).toHaveFocus();
+        expect(screen.getByRole('heading', { name: 'Run summary' })).toHaveClass('text-text-name');
         fireEvent.click(screen.getAllByRole('option')[0]!);
         rendered.rerender(<AgentWorkspace requestedRun={requestedRun} />);
         expect(screen.getAllByRole('option')[0]).toHaveAttribute('aria-selected', 'true');
@@ -1407,6 +1408,7 @@ describe('AgentWorkspace', () => {
             'Removed: Pan Guitar -20',
         ]);
         expect(within(changes).getByText('2 unchanged commands')).toBeInTheDocument();
+        expect(within(changes).getByText('Changes from the previous proposal')).toHaveClass('text-text-name');
         const commands = screen.getByRole('list', { name: 'Proposed actions' });
         expect(changes.compareDocumentPosition(commands) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     });
@@ -1781,6 +1783,8 @@ describe('AgentWorkspace', () => {
         const unavailable = screen.getByRole('button', { name: 'Revert receipt work-1' });
         expect(unavailable).toBeDisabled();
         expect(unavailable).toHaveTextContent('Revert unavailable');
+        expect(within(unavailable).getByText('Revert unavailable')).toHaveClass('text-text-secondary!');
+        expect(unavailable).not.toHaveClass('text-text-secondary!');
     });
 
     it('reverts a history group and disables reverted or runtime groups', () => {
@@ -1998,6 +2002,20 @@ describe('AgentWorkspace', () => {
         const comparisonRegion = within(screen.getByRole('region', { name: 'Agent comparison' }));
         expect(screen.getByRole('button', { name: 'Switch comparison side' })).toBeDisabled();
         expect(comparisonRegion.getByRole('status')).toHaveTextContent('Switching sides');
+        expect(comparisonRegion.getByText('Switching…')).toHaveClass('text-text-secondary!');
+    });
+
+    it.each(['A', 'B'] as const)('keeps side %s readable as a value while the sides switch', (side) => {
+        agentRunControlsMock.list.mockReturnValue([projection()]);
+        setRuns([run()]);
+        aiActionHistoryStore.set({ groups: [historyGroup({ groupId: 'g1' })], panelOpen: false });
+        setComparisonView(comparisonSession({ groupId: 'g1', side, transitioning: true }));
+
+        render(<AgentWorkspace />);
+
+        const toggle = screen.getByRole('button', { name: 'Switch comparison side' });
+        expect(toggle).toBeDisabled();
+        expect(toggle).toHaveClass('daw-quiet-chosen');
     });
 
     it('renders loudness and match readouts, including the fader-headroom note and the not-playing measurement note', () => {

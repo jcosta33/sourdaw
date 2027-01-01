@@ -1,7 +1,5 @@
 import { type ProjectContext, type ProjectContextDevice, type ProjectContextTrack } from '../models/ProjectContext';
-
-import { reservedVcaGroupReferenceWords } from './agentReference/groundingStrategies/maskProjectReferences';
-import { normalizePromptText } from './agentReference/groundingStrategies/normalizePromptText';
+import { normalizePromptText } from '../transformers/normalizePromptText';
 
 /** The keys of an object whose value is an array, optional ones included. */
 type ArrayKeyOf<Owner> = {
@@ -25,7 +23,9 @@ type ObjectNameCensus<Owner> = {
  * ("group the drums"), so it is never read as a name.
  */
 const RESERVED_OBJECT_KIND_WORDS: ReadonlySet<string> = new Set([
-    ...reservedVcaGroupReferenceWords,
+    'vca',
+    'group',
+    'vca group',
     'clip',
     'audio',
     'midi',
@@ -97,14 +97,19 @@ function readTrackObjectNames(track: ProjectContextTrack, context: ProjectContex
 const PROJECT_OBJECT_NAMES: ObjectNameCensus<ProjectContext> = {
     tracks: {
         names: (tracks, context) =>
-            tracks.flatMap((track) => [track.name, track.id, ...readTrackObjectNames(track, context)]),
+            tracks.flatMap((track) => {
+                const trackNames = track.kind === 'vca' ? readNamedObject(track) : [track.name, track.id];
+                return [...trackNames, ...readTrackObjectNames(track, context)];
+            }),
     },
     sections: { names: readNamedObjects },
     markers: { names: readNamedObjects },
-    vcaGroups: { names: readNamedObjects },
     adjustmentLayers: { names: readNamedObjects },
     availableDeviceTypes: { notAName: "the device catalog is the app's vocabulary for what a request adds" },
     automationLanes: { notAName: "a lane is named after the parameter it draws, the app's own word" },
+    modulators: {
+        notAName: 'a modulator is read only for which tracks its mappings reach when its host track is removed',
+    },
     sidechainRoutes: { notAName: 'a route has no name; it joins tracks, devices and parameters read elsewhere' },
     selectedClipIds: { notAName: 'the selection repeats clip ids the tracks already read' },
     glueEligibleClipPairs: { notAName: 'a glue pair repeats clip ids the tracks already read' },

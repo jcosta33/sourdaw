@@ -9,7 +9,7 @@ function ScrollArea({ className, children, ...props }: ComponentProps<typeof Scr
         <ScrollAreaPrimitive.Root data-slot="scroll-area" className={cn('relative min-h-0', className)} {...props}>
             <ScrollAreaPrimitive.Viewport
                 data-slot="scroll-area-viewport"
-                className="size-full rounded-[inherit] transition-[color,box-shadow] outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-1 [&>div]:block!"
+                className="size-full rounded-[inherit] transition-[color,box-shadow] outline-none focus-visible:ring-1 focus-visible:ring-ring forced-colors:focus-visible:outline-solid forced-colors:focus-visible:outline-2 forced-colors:focus-visible:-outline-offset-2 forced-colors:focus-visible:outline-[CanvasText] [&>div]:block!"
             >
                 {children}
             </ScrollAreaPrimitive.Viewport>
@@ -39,8 +39,8 @@ function ScrollBar({
             <ScrollAreaPrimitive.ScrollAreaThumb
                 data-slot="scroll-area-thumb"
                 className={cn(
-                    'relative flex-1 rounded-full bg-white/[0.08] transition-[background,opacity]',
-                    'hover:bg-white/[0.12] active:bg-white/[0.16]'
+                    'relative flex-1 rounded-full bg-text-primary/15 transition-[background,opacity]',
+                    'hover:bg-text-primary/25 active:bg-text-primary/35'
                 )}
             />
         </ScrollAreaPrimitive.ScrollAreaScrollbar>

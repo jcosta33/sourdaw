@@ -31,8 +31,8 @@ function findChangedDeviceType(
 
 /**
  * Runtime parameter writers keyed by device type. Transport may not import a
- * device module, so the composition root (`#/app/registerDeviceEnginePorts`)
- * fills this once at boot, before anything can start playback.
+ * device module, so the composition root fills this once at boot, before
+ * anything can start playback.
  */
 export const deviceRuntimeParameterWriters = {
     /**

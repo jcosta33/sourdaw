@@ -1,8 +1,7 @@
 import { type ReactElement } from 'react';
 
-import { Stack } from '#/components/layout';
-
 import { type Track } from '../../../models/TrackViewTypes';
+import { InspectorBody } from '../../components/Inspector/InspectorBody';
 
 import { MasterVisualizationsSection } from './MasterVisualizationsSection';
 import { SendsEditor } from './SendsEditor';
@@ -26,7 +25,7 @@ type TrackInspectorProps = {
     track: Track;
     allTracks: Track[];
     onSelectClip: (id: string) => void;
-    onSelectDevice: (id: string) => void;
+    onSelectDevice: (id: string, byKeyboard: boolean) => void;
     signalFlowExpanded: boolean;
     onSignalFlowExpandedChange: (expanded: boolean) => void;
 };
@@ -39,13 +38,25 @@ export const TrackInspector = ({
     signalFlowExpanded,
     onSignalFlowExpandedChange,
 }: TrackInspectorProps): ReactElement => {
+    if (track.kind === 'vca') {
+        return (
+            <InspectorBody>
+                <TrackHeaderSection track={track} />
+                <TrackLevelSection track={track} />
+                <TrackAutomationSection track={track} />
+                <TrackVcaSection track={track} />
+                <TrackNotesSection track={track} />
+            </InspectorBody>
+        );
+    }
+
     return (
-        <Stack gap={4} className="p-3">
+        <InspectorBody>
             <TrackHeaderSection track={track} />
             <TrackRoleSection track={track} />
             <TrackAlternativesSection track={track} />
             <TrackLevelSection track={track} />
-            <TrackMidiFxSection track={track} />
+            <TrackMidiFxSection key={track.id} track={track} />
             <TrackDevicesSection track={track} onSelectDevice={onSelectDevice} />
             <TrackAutomationSection track={track} />
             <SendsEditor track={track} />
@@ -58,6 +69,6 @@ export const TrackInspector = ({
             {track.kind === 'master' ? <MasterVisualizationsSection /> : null}
             <SignalFlowSection expanded={signalFlowExpanded} onExpandedChange={onSignalFlowExpandedChange} />
             <TrackNotesSection track={track} />
-        </Stack>
+        </InspectorBody>
     );
 };

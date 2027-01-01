@@ -25,6 +25,7 @@ const mocks = vi.hoisted(() => ({
         warpState: null,
     })),
     readClipScopedAutomationLanes: vi.fn(() => [] as unknown[]),
+    readTrackMixerAutomationLanes: vi.fn(() => [] as unknown[]),
     captureRetiredTakeLanes: vi.fn(() => [] as unknown[]),
 }));
 
@@ -46,6 +47,10 @@ vi.mock('../../stores/clipSatelliteState', () => ({
 
 vi.mock('../clip/readClipScopedAutomationLanes', () => ({
     readClipScopedAutomationLanes: mocks.readClipScopedAutomationLanes,
+}));
+
+vi.mock('../clip/readTrackMixerAutomationLanes', () => ({
+    readTrackMixerAutomationLanes: mocks.readTrackMixerAutomationLanes,
 }));
 
 vi.mock('../comping/captureRetiredTakeLanes', () => ({
@@ -72,6 +77,7 @@ describe('captureTrackClipStates', () => {
             warpState: null,
         }));
         mocks.readClipScopedAutomationLanes.mockReturnValue([]);
+        mocks.readTrackMixerAutomationLanes.mockReturnValue([]);
         mocks.captureRetiredTakeLanes.mockReturnValue([]);
     });
 
@@ -361,5 +367,37 @@ describe('captureTrackClipStates', () => {
         note.pitch = 999;
 
         expect(JSON.stringify(snapshot)).toBe(captured);
+    });
+
+    it('omits gain, pan, and mixerAutomationLanes unless includeMixerState is true', () => {
+        const track = TrackDummy.create({ id: 't1', gain: 0.4, pan: -30, clips: [] });
+        mocks.getTrackStoreState.mockReturnValue({ tracks: [track] });
+        mocks.readTrackMixerAutomationLanes.mockReturnValue([{ id: 'lane-gain', trackId: 't1', parameterId: 'gain' }]);
+
+        const [defaultSnapshot] = captureTrackClipStates(['t1']);
+        const [explicitFalseSnapshot] = captureTrackClipStates(['t1'], [], { includeMixerState: false });
+
+        expect(mocks.readTrackMixerAutomationLanes).not.toHaveBeenCalled();
+        for (const snapshot of [defaultSnapshot, explicitFalseSnapshot]) {
+            expect(snapshot).toBeDefined();
+            expect('gain' in snapshot!.trackFields).toBe(false);
+            expect('pan' in snapshot!.trackFields).toBe(false);
+            expect('mixerAutomationLanes' in snapshot!).toBe(false);
+        }
+    });
+
+    it('captures cloned gain, pan, and track-level mixer automation lanes when includeMixerState is true', () => {
+        const track = TrackDummy.create({ id: 't1', gain: 0.4, pan: -30, clips: [] });
+        mocks.getTrackStoreState.mockReturnValue({ tracks: [track] });
+        const mixerLane = { id: 'lane-gain', trackId: 't1', parameterId: 'gain' };
+        mocks.readTrackMixerAutomationLanes.mockReturnValue([mixerLane]);
+
+        const [snapshot] = captureTrackClipStates(['t1'], [], { includeMixerState: true });
+
+        expect(mocks.readTrackMixerAutomationLanes).toHaveBeenCalledWith('t1');
+        expect(snapshot?.trackFields.gain).toBe(0.4);
+        expect(snapshot?.trackFields.pan).toBe(-30);
+        expect(snapshot?.mixerAutomationLanes).toEqual([mixerLane]);
+        expect(snapshot?.mixerAutomationLanes?.[0]).not.toBe(mixerLane);
     });
 });

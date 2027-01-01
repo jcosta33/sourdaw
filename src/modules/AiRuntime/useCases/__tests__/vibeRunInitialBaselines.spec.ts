@@ -33,7 +33,6 @@ import { pendingActionConfirmationStore } from '../../stores/pendingActionConfir
 import { readScheduledVibeRunPlan } from '../../validators/readScheduledVibeRunPlan';
 import { readVibeRunInitialReceipt } from '../../validators/readVibeRunInitialReceipt';
 import { agentRunLifecycle } from '../agentRunLifecycle';
-import { agentWorkBudget } from '../agentWorkBudget';
 import { agentRunCancellation } from '../cancelAgentRun';
 import { cancelPendingChatActions } from '../cancelPendingChatActions';
 import { confirmPendingChatActions } from '../confirmPendingChatActions';
@@ -46,13 +45,8 @@ import { planWholeProjectVibeRun } from '../planWholeProjectVibeRun';
 import { reproposePendingChatActions } from '../reproposePendingChatActions';
 import { sendChatMessage as sendChatMessageWithoutDocumentFlush } from '../sendChatMessage';
 import { formatVibeFigure } from '../vibeRun/formatVibeFigure';
-import { planVibeRunSchedule } from '../vibeRun/planVibeRunSchedule';
 
-import {
-    isRecord,
-    readCreativeInterpretationCatalog,
-    selectCreativeInterpretationCall,
-} from './highLevelIntentWorkflowFixture';
+import { isRecord } from './highLevelIntentWorkflowFixture';
 import { landProjectEdit } from './landProjectEdit';
 import { configureMetricGoalProject, metricGoalAudioBuffer, resetMetricGoalProject } from './metricGoalWorkflowFixture';
 import { seedSavableProject, writeProjectSave, moveTrackFader } from './projectSaveFixture';
@@ -190,22 +184,6 @@ type ScriptedPlanningTurn = (request: ProviderRequest) => ToolCallResult[];
 type ProductionBrief = NonNullable<typeof projectStore.value>['productionBrief'];
 type Confirmation = NonNullable<typeof pendingActionConfirmationStore.value>['confirmations'][number];
 
-const briefIntake: ScriptedPlanningTurn = ({ userMessage, schemas }) => {
-    const catalog = readCreativeInterpretationCatalog(userMessage, schemas);
-    const base = selectCreativeInterpretationCall({ catalog, modeId: 'brief' });
-    return [
-        {
-            ...base,
-            id: 'brief-intake',
-            arguments: {
-                ...base.arguments,
-                answer: null,
-                metricIntent: { kind: 'non-acoustic', uncertainty: 'none', objectives: [] },
-            },
-        },
-    ];
-};
-
 const compileBrief: ScriptedPlanningTurn = () => [
     {
         id: 'brief-compile',
@@ -239,7 +217,7 @@ const proposeBrief: ScriptedPlanningTurn = () => [
     },
 ];
 
-const BRIEF_ROUTE = [briefIntake, compileBrief, proposeBrief];
+const BRIEF_ROUTE = [compileBrief, proposeBrief];
 
 function scriptPlanningTurns(turns: readonly ScriptedPlanningTurn[]): ProviderRequest[] {
     const requests: ProviderRequest[] = [];
@@ -564,7 +542,7 @@ describe('initial role and exact-section baselines through the brief pipeline', 
         expect(cardContent(card)).toContain('before the brief was approved');
         expect(liveBriefRevision()).toBe(BRIEF_REVISION);
         expect(trackDeviceTypes(DRUMS_ID)).toEqual([]);
-        expect(vi.mocked(generateToolPlanningOutcome)).toHaveBeenCalledTimes(3);
+        expect(vi.mocked(generateToolPlanningOutcome)).toHaveBeenCalledTimes(2);
     });
 
     it('fits one drum target and two sections at exactly three renders, six reductions and five commands', async () => {
@@ -762,7 +740,7 @@ describe('initial role and exact-section baselines through the brief pipeline', 
         }
         // The held render is the only one: it covers the arrangement and both sections.
         expect(audio.renderTrackSubgraphOffline).toHaveBeenCalledTimes(1);
-        expect(generateToolPlanningOutcome).toHaveBeenCalledTimes(3);
+        expect(generateToolPlanningOutcome).toHaveBeenCalledTimes(2);
     });
 
     it('cancels a held initial render and settles its work without reviving a proposal on late completion', async () => {
@@ -1206,7 +1184,6 @@ describe('initial role and exact-section baselines through the brief pipeline', 
     it('keeps protected truth and adds one global recipe chain whose single batch Undo removes it', async () => {
         const protectedVocal = structuredClone(trackStore.value?.tracks.find((track) => track.id === VOCAL_ID));
         scriptPlanningTurns([
-            briefIntake,
             compileBrief,
             (request) =>
                 proposeBrief(request).map((call) => {
@@ -1296,40 +1273,6 @@ describe('initial role and exact-section baselines through the brief pipeline', 
         },
         MULTI_BATCH_TEST_TIMEOUT_MS
     );
-
-    it('refuses an unresolved original whole-object protection before any initial render', async () => {
-        const revision = captureProjectRevision();
-        const runId = 'unresolved-vibe-run';
-        agentRunLifecycle.create({
-            runId,
-            request: 'make this mix warmer and keep the Ghost track untouched',
-            mode: 'apply',
-            createdRevision: revision,
-        });
-        agentRunLifecycle.transitionPhase({ runId, phase: 'planning' });
-        const run = agentRunLifecycle.get(runId);
-        if (run === null) {
-            throw new Error('Missing live run.');
-        }
-        const planned = await planVibeRunSchedule({
-            prompt: run.request,
-            context: getProjectContext(),
-            brief: { ...seededBrief(), revision: PLANNED_BRIEF_REVISION },
-            mixIntent: { catalogId: getBriefMixIntentCatalog().catalogId, requestedDescriptors: ['warm'] },
-            budgets: run.budgets,
-            runId,
-            sourceRevision: revision,
-            signal: new AbortController().signal,
-            admit: agentWorkBudget.admitMeasurement(runId),
-            priorReceipts: [],
-        });
-        expect(planned.status).toBe('unscheduled');
-        if (planned.status !== 'unscheduled') {
-            throw new Error('Expected unresolved protection refusal.');
-        }
-        expect(planned.lines.join(' ')).toContain('unresolved original-request protection');
-        expect(audio.renderTrackSubgraphOffline).not.toHaveBeenCalled();
-    });
 
     it('rechecks the remaining whole-run fit after the last successful initial read', async () => {
         keepDrumsOnly();

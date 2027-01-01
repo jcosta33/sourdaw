@@ -1,9 +1,8 @@
 //! Allocation guards for the Dutch Oven reverb's render path.
 //!
-//! The crate's only pre-existing `assert_no_alloc` site wraps `set_param_by_id`,
-//! a control-rate entry point, so `ProofChamberInstance::process` — the thing
-//! that runs on the audio thread — had no allocation coverage at all. On
-//! `wasm32` an allocation there can call `memory.grow()` mid-block.
+//! `set_param_by_id` is a control-rate entry point, and
+//! `ProofChamberInstance::process` is the thing that runs on the audio thread.
+//! On `wasm32` an allocation there can call `memory.grow()` mid-block.
 //!
 //! One test per algorithm on purpose: a violation calls
 //! `std::alloc::handle_alloc_error`, which aborts the whole test binary rather
@@ -88,12 +87,9 @@ fn peak(samples: &[f32]) -> f32 {
     samples.iter().fold(0.0_f32, |acc, s| acc.max(s.abs()))
 }
 
-/// Build an instance on `algorithm`, settle it, and return it with its input
-/// blocks prepared. `set_param("algorithm", …)` allocates nothing: it selects
-/// one of the engines `ProofChamberInstance::new` already built and resets it in
-/// place, so it is inside the allocation contract rather than excused from it
-/// (#3307, guarded by `algorithm_switch_does_not_allocate` and
-/// `the_algorithm_arm_selects_rather_than_constructs`).
+/// `set_param("algorithm", …)` allocates nothing: it selects one of the engines
+/// `ProofChamberInstance::new` already built and resets it in place, so it is
+/// inside the allocation contract rather than excused from it.
 fn configured(algorithm: f32) -> ProofChamberInstance {
     configured_at(SAMPLE_RATE, algorithm)
 }
@@ -207,13 +203,11 @@ fn spring_process_does_not_allocate() {
 }
 
 /// Reverse writes a whole buffer before it replays any of it, so at the
-/// default 1.5 s length nothing comes back inside a 72-block window. This
-/// guard used to run `configured(ALGORITHM_REVERSE)` straight through
-/// `guarded_run` and pass on the dry signal alone, executing none of the
-/// reversal it claimed to cover — `mix` at 1.0 removes the dry path so only
-/// the wet one can satisfy `assert_audible`, the shortest buffer (0.5 s =
-/// 24 000 samples) brings the first buffer swap within reach, and the longer
-/// warm-up carries the instance past it so the guarded blocks are replaying.
+/// default 1.5 s length nothing comes back inside a 72-block window. `mix` at
+/// 1.0 removes the dry path so only the wet one can satisfy `assert_audible`,
+/// the shortest buffer (0.5 s = 24 000 samples) brings the first buffer swap
+/// within reach, and the longer warm-up carries the instance past it so the
+/// guarded blocks are replaying.
 #[test]
 fn reverse_process_does_not_allocate() {
     let mut instance = configured(ALGORITHM_REVERSE);
@@ -256,14 +250,13 @@ fn hybrid_process_does_not_allocate_in_its_default_algorithmic_only_mode() {
     assert_audible(&out, "hybrid (mode off)");
 }
 
-/// Convolution allocates per partition boundary inside `process`
-/// (`convolution.rs` builds four `vec![0.0; fft_size]` scratch frames per
-/// boundary and moves two of them into the frequency-delay line, dropping the
-/// previous pair). Hybrid inherits it the moment its routing is set to
-/// Parallel or Series. Neither is reachable from the product today — no
-/// surface can select algorithm 4 or 5, no surface can set `hybrid_mode`, and
-/// no application code loads an impulse response — so this is carried weight
-/// rather than a live RT fault.
+/// Convolution allocates per partition boundary inside `process` (it builds
+/// four `vec![0.0; fft_size]` scratch frames per boundary and moves two of them
+/// into the frequency-delay line, dropping the previous pair). Hybrid inherits
+/// it the moment its routing is set to Parallel or Series. Neither is reachable
+/// from the product today — no surface can select algorithm 4 or 5, no surface
+/// can set `hybrid_mode`, and no application code loads an impulse response —
+/// so this is carried weight rather than a live RT fault.
 ///
 /// This test pins that state as a measured fact instead of leaving it
 /// unrecorded: it asserts the allocation still happens, in a child process,
@@ -293,7 +286,6 @@ fn convolution_backed_engines_still_allocate_on_the_render_path() {
             instance.set_param("hybrid_mode", 1.0);
             instance.set_param("hybrid_blend", 0.5);
         }
-        // A short synthetic decaying-noise IR, loaded before the guard.
         let ir: Vec<f32> = (0..8_192)
             .map(|i| {
                 let decay = (-(i as f32) / 2_000.0).exp();
@@ -326,5 +318,25 @@ fn convolution_backed_engines_still_allocate_on_the_render_path() {
              improvement, not a regression: replace this test with a normal \
              assert_no_alloc guard next to the other algorithms."
         );
+    }
+}
+
+#[test]
+fn predelay_retargets_allocate_nothing() {
+    let input = [0.25; BLOCK];
+    for algorithm in [
+        ALGORITHM_PLATE,
+        ALGORITHM_FDN8,
+        ALGORITHM_FDN16,
+        ALGORITHM_SPRING,
+    ] {
+        let mut engine = configured(algorithm);
+        engine.process(&input, &input, BLOCK as u32);
+        assert_no_alloc(|| {
+            for step in 0..16 {
+                engine.set_param_by_id(3, if step % 2 == 0 { 100.0 } else { 15.0 });
+                engine.process(&input, &input, BLOCK as u32);
+            }
+        });
     }
 }

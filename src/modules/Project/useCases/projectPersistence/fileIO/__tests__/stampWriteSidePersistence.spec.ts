@@ -28,12 +28,11 @@ function arrangementSnapshot(id: string, name: string): ArrangementSnapshot {
 
 /**
  * The coordinate stamp's write side and its JSON hydration ride-along must
- * agree (#4601): a stamp captured into the stores and serialized into project
- * truth has to come back out of a reopen, or the arrangement-switch restore
- * leaves an unstamped store and the legacy migration rewrites notes
- * clip-relative data must never touch. This drives the same sequence a
- * named-project reopen runs: real stores, a real build, a JSON round-trip,
- * and the real hydrator.
+ * agree: a stamp captured into the stores and serialized into project truth has
+ * to come back out of a reopen, or the arrangement-switch restore leaves an
+ * unstamped store and the legacy migration rewrites notes clip-relative data
+ * must never touch. This drives the same sequence a named-project reopen runs:
+ * real stores, a real build, a JSON round-trip, and the real hydrator.
  */
 registerSupportingServicePorts();
 
@@ -72,8 +71,8 @@ describe('noteCoordinateFormat across a named-project reopen', () => {
             throw new Error('expected buildProjectData to produce a snapshot');
         }
         // Precondition, not the subject: the built document carries the stamps
-        // the serialization leg pins in buildProjectData.spec.ts. A failure on
-        // these two lines belongs to that leg, not to the hydrator.
+        // the serialization leg pins. A failure on these two lines belongs to
+        // that leg, not to the hydrator.
         expect(built.data.midi.noteCoordinateFormat).toBe('clip-relative');
         const stampedSnapshot = built.data.arrangements?.find(
             (arrangement) => arrangement.id === 'arrangement-stamped'

@@ -6,14 +6,16 @@ import { type HandlerMaterializationContext } from '#/utils/handlerContract';
 import { type RestoreTrackPayloadSnapshot } from '../events/arrangementTrackSnapshots';
 import { projectsTakeLaneState } from '../models/ProjectsTakeLaneStateByActionType';
 import { getHeldClips } from '../models/TrackAlternativeClips';
-import { reconcileRoutingAfterRemoval } from '../services/reconcileRoutingAfterRemoval';
 import { readClipSatelliteEntry } from '../stores/clipSatelliteState';
 import { takeLaneStore } from '../stores/takeLaneStore';
 
+import { buildRoutingPatchesForRemoval } from './buildRoutingPatchesForRemoval';
 import { compRegionInterval } from './comping/compRegionInterval';
 import { getTrackStoreState } from './getTrackStoreState';
+import { trackLoopOwnership } from './trackLoopOwnership';
 
-// Local structural shapes (AGENTS.md model isolation). These match the minimum
+// Local structural shapes (docs/architecture/03-typescript-module.md
+// §Model isolation across modules). These match the minimum
 // guarantees of MIDI's store entries — used purely to produce inverse-action snapshots.
 type MidiNoteEntry = { readonly id: string };
 type MidiCcEntry = { readonly id: string };
@@ -22,7 +24,10 @@ type MidiPitchBendEntry = { readonly id: string };
 function captureTakeLaneSnapshots(
     trackId: string,
     context?: HandlerMaterializationContext
-): RestoreTrackPayloadSnapshot['takeLaneSnapshots'] {
+): {
+    takeLaneSnapshots: RestoreTrackPayloadSnapshot['takeLaneSnapshots'];
+    takeLaneIds: readonly string[];
+} {
     const state = takeLaneStore.value;
     if (!state) {
         const hasProjectedPrefix = context?.actions
@@ -31,13 +36,64 @@ function captureTakeLaneSnapshots(
         if (hasProjectedPrefix) {
             throw new Error('Could not project prior take-lane actions for track removal snapshot');
         }
-        return [];
+        return { takeLaneSnapshots: [], takeLaneIds: [] };
     }
     const projected = compRegionInterval.projectTakeLaneStateThroughMaterializedActionPrefix(state, context);
     if (!projected) {
         throw new Error('Could not project prior take-lane actions for track removal snapshot');
     }
-    return structuredClone(projected.lanes.filter((lane) => lane.trackId === trackId));
+    return {
+        takeLaneSnapshots: structuredClone(projected.lanes.filter((lane) => lane.trackId === trackId)),
+        takeLaneIds: projected.lanes.map((lane) => lane.id),
+    };
+}
+
+function captureModulationSnapshots(
+    trackId: string,
+    modulators: NonNullable<typeof modulationStore.value>['modulators']
+): Pick<RestoreTrackPayloadSnapshot, 'ownedModulatorSnapshots' | 'incomingModulationMappingSnapshots'> {
+    const incomingMappings = modulators
+        .filter((modulator) => modulator.trackId !== trackId)
+        .flatMap((modulator) => {
+            const targetOrder = modulator.mappings.map(({ targetTrackId, targetDeviceId, targetParamId }) => ({
+                targetTrackId,
+                targetDeviceId,
+                targetParamId,
+            }));
+            return modulator.mappings
+                .filter((mapping) => mapping.targetTrackId === trackId)
+                .map((mapping) => ({ modulatorId: modulator.id, mapping, targetOrder }));
+        });
+    return {
+        ownedModulatorSnapshots: structuredClone(modulators.filter((modulator) => modulator.trackId === trackId)),
+        incomingModulationMappingSnapshots: structuredClone(incomingMappings),
+    };
+}
+
+function attachVcaMemberPatches(
+    snapshot: RestoreTrackPayloadSnapshot,
+    track: { id: string; kind: string },
+    remainingTracks: readonly { id: string; vcaGroupId: string | null }[]
+): RestoreTrackPayloadSnapshot {
+    if (track.kind !== 'vca') {
+        return snapshot;
+    }
+    const vcaMemberPatches = remainingTracks
+        .filter((candidate) => candidate.vcaGroupId === track.id)
+        .map((candidate) => ({
+            trackId: candidate.id,
+            expectedVcaGroupId: null,
+            replacementVcaGroupId: track.id,
+        }));
+    if (vcaMemberPatches.length > 0) {
+        snapshot.vcaMemberPatches = vcaMemberPatches;
+    }
+    return snapshot;
+}
+
+function captureCommittedLoopSlots(trackId: string): Pick<RestoreTrackPayloadSnapshot, 'committedLoopSlots'> {
+    const committedLoopSlots = trackLoopOwnership.readForTrack(trackId)?.snapshot(trackId) ?? [];
+    return committedLoopSlots.length > 0 ? { committedLoopSlots: structuredClone(committedLoopSlots) } : {};
 }
 
 /**
@@ -50,37 +106,19 @@ export function captureTrackRemovalSnapshot(
     context?: HandlerMaterializationContext
 ): RestoreTrackPayloadSnapshot | null {
     const trackState = getTrackStoreState();
-    const trackIndex = trackState?.tracks.findIndex((track) => track.id === trackId) ?? -1;
-    const track = trackIndex >= 0 ? trackState?.tracks[trackIndex] : undefined;
+    const tracks = trackState?.tracks ?? [];
+    const track = tracks.find((candidate) => candidate.id === trackId);
     if (!track) {
         return null;
     }
 
     const trackSnapshot = structuredClone(track);
-    const remainingTracks = trackState?.tracks.filter((candidate) => candidate.id !== trackId) ?? [];
-    const reconciledTracks = reconcileRoutingAfterRemoval({
+    const remainingTracks = tracks.filter((candidate) => candidate.id !== trackId);
+    const routingPatches = buildRoutingPatchesForRemoval({
         removedTrackId: trackId,
         removedOutputId: track.outputId,
         remainingTracks,
-    }).tracks;
-    const reconciledById = new Map(reconciledTracks.map((candidate) => [candidate.id, candidate]));
-    const routingPatches = structuredClone(
-        remainingTracks
-            .filter(
-                (candidate) => candidate.outputId === trackId || candidate.sends.some((send) => send.busId === trackId)
-            )
-            .map((candidate) => {
-                const reconciled = reconciledById.get(candidate.id);
-                if (!reconciled) {
-                    throw new Error(`Missing reconciled routing state for track: ${candidate.id}`);
-                }
-                return {
-                    trackId: candidate.id,
-                    expected: { outputId: reconciled.outputId, sends: reconciled.sends },
-                    replacement: { outputId: candidate.outputId, sends: candidate.sends },
-                };
-            })
-    );
+    });
 
     const autoState = automationStore.value;
     const autoLanes = autoState ? autoState.lanes.filter((lane) => lane.trackId === trackId) : [];
@@ -114,42 +152,42 @@ export function captureTrackRemovalSnapshot(
         .map((clipId) => readClipSatelliteEntry(clipId))
         .filter((entry) => entry.gainEnvelope !== null || entry.warpState !== null);
 
-    const takeLaneSnapshots = captureTakeLaneSnapshots(trackId, context);
+    const { takeLaneSnapshots, takeLaneIds } = captureTakeLaneSnapshots(trackId, context);
+    const sidechainRoutes = getAllSidechainRoutes();
     const sidechainRouteSnapshots = structuredClone(
-        getAllSidechainRoutes().filter((route) => route.sourceTrackId === trackId || route.targetTrackId === trackId)
+        sidechainRoutes.filter((route) => route.sourceTrackId === trackId || route.targetTrackId === trackId)
     );
-    const modulationState = modulationStore.value;
-    const ownedModulatorSnapshots = structuredClone(
-        modulationState?.modulators.filter((modulator) => modulator.trackId === trackId) ?? []
-    );
-    const incomingModulationMappingSnapshots = structuredClone(
-        modulationState?.modulators
-            .filter((modulator) => modulator.trackId !== trackId)
-            .flatMap((modulator) =>
-                modulator.mappings
-                    .filter((mapping) => mapping.targetTrackId === trackId)
-                    .map((mapping) => ({ modulatorId: modulator.id, mapping }))
-            ) ?? []
-    );
+    const modulators = modulationStore.value?.modulators ?? [];
 
-    return {
-        trackId,
-        trackSnapshot,
-        trackName: track.name,
-        trackKind: track.kind,
-        trackGain: track.gain,
-        trackParentId: track.parentId,
-        trackIndex,
-        wasSelected: trackState?.selectedTrackId === trackId,
-        routingPatches,
-        automationLaneSnapshots,
-        clipSatellites,
-        midiNotesByClipId,
-        midiCcByClipId,
-        midiPitchBendByClipId,
-        takeLaneSnapshots,
-        sidechainRouteSnapshots,
-        ownedModulatorSnapshots,
-        incomingModulationMappingSnapshots,
-    };
+    return attachVcaMemberPatches(
+        {
+            trackId,
+            trackSnapshot,
+            ...captureCommittedLoopSlots(trackId),
+            trackName: track.name,
+            trackKind: track.kind,
+            trackGain: track.gain,
+            trackParentId: track.parentId,
+            trackIndex: tracks.indexOf(track),
+            wasSelected: trackState?.selectedTrackId === trackId,
+            routingPatches,
+            automationLaneSnapshots,
+            clipSatellites,
+            midiNotesByClipId,
+            midiCcByClipId,
+            midiPitchBendByClipId,
+            takeLaneSnapshots,
+            sidechainRouteSnapshots,
+            ...captureModulationSnapshots(trackId, modulators),
+            listOrder: {
+                trackIds: tracks.map((candidate) => candidate.id),
+                automationLaneIds: autoState?.lanes.map((lane) => lane.id) ?? [],
+                takeLaneIds,
+                sidechainRouteIds: sidechainRoutes.map((route) => route.id),
+                modulatorIds: modulators.map((modulator) => modulator.id),
+            },
+        },
+        track,
+        remainingTracks
+    );
 }

@@ -1,6 +1,12 @@
 import { getObjectId } from '@automerge/automerge';
 
-import { captureProjectRootIdentity, DOC_PREFIX_ROOT, getCrdtDoc } from '#/modules/CrdtDocument/useCases';
+import {
+    captureProjectRootIdentity,
+    DOC_PREFIX_ROOT,
+    getCrdtDoc,
+    subscribeToActiveRootInstallations,
+} from '#/modules/CrdtDocument/useCases';
+import { retireCrumbsProjectSessions } from '#/modules/Crumbs/useCases';
 import { DEVICE_TYPE_IDS } from '#/utils/nativeDspDeviceTypes';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -52,6 +58,7 @@ function readOwnerFingerprint(deviceId: string): string | null {
 export function createCrumbsSampleProjectAccess(): {
     capture: (deviceId: string) => number | null;
     refresh: () => void;
+    dispose: () => void;
 } {
     const observed = new Map<string, { fingerprint: string | null; generation: number }>();
     let generation = 0;
@@ -69,12 +76,35 @@ export function createCrumbsSampleProjectAccess(): {
         return owner.generation;
     };
 
-    return {
-        capture,
-        refresh: () => {
-            for (const deviceId of observed.keys()) {
-                capture(deviceId);
-            }
-        },
+    const refresh = (): void => {
+        for (const deviceId of observed.keys()) {
+            capture(deviceId);
+        }
     };
+    const refreshPreservedOwners = (): void => {
+        for (const [deviceId, owner] of observed) {
+            if (owner.fingerprint === null) {
+                continue;
+            }
+            const fingerprint = readOwnerFingerprint(deviceId);
+            if (fingerprint !== null) {
+                observed.set(deviceId, { fingerprint, generation: owner.generation });
+            }
+        }
+    };
+    let root = captureProjectRootIdentity();
+    const dispose = subscribeToActiveRootInstallations((installation) => {
+        const installed = captureProjectRootIdentity();
+        if (installed === root) {
+            return;
+        }
+        root = installed;
+        if (installation.kind === 'installed' && installation.preservesLivePlayback) {
+            refreshPreservedOwners();
+            return;
+        }
+        observed.clear();
+        retireCrumbsProjectSessions();
+    });
+    return { capture, refresh, dispose };
 }

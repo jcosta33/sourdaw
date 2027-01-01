@@ -1,8 +1,7 @@
 /**
- * Arrangement-local view shapes of MIDI's note and controller-event models
- * (AGENTS.md §95 — model isolation). Arrangement stores clipboard /
- * duplication records containing these shapes; it does not import MIDI's
- * model.
+ * Arrangement-local view shapes of MIDI's note and controller-event models.
+ * Arrangement stores clipboard / duplication records containing these shapes;
+ * it does not import MIDI's model.
  */
 
 export type MidiNote = {
@@ -15,7 +14,7 @@ export type MidiNote = {
     pressure?: number;
     slide?: number;
     pitchBend?: number;
-    /** Semitone range `pitchBend` was performed against; absent means ±48 (audit MD-8). */
+    /** Semitone range `pitchBend` was performed against; absent means ±48. */
     pitchBendRangeSemitones?: number;
     channel?: number;
     articulation?: string;
@@ -46,4 +45,5 @@ export type MidiPitchBend = {
     channel: number;
     /** Captured from a channel's wheel; the lane keeps it when a removed point is restored. */
     channelScoped?: boolean;
+    noteStartOnly?: boolean;
 };

@@ -12,7 +12,6 @@ const OTHER_ID = 'track-other';
 const COMPRESSOR_ID = 'device-compressor';
 
 type Lane = SubgraphPrintInputSource['automationLanes'][number];
-type Group = SubgraphPrintInputSource['vcaGroups'][number];
 type Track = ReturnType<typeof createTrack>;
 
 const lane: Lane = {
@@ -54,10 +53,14 @@ const clip: Clip = {
     muted: false,
 };
 
-const groups: Group[] = [
-    { id: 'group-1', name: 'One', gain: 0.5, muted: false, trackIds: [MEMBER_ID] },
-    { id: 'group-2', name: 'Two', gain: 0.25, muted: false, trackIds: [] },
-];
+const vcaTrackOne: Track = {
+    ...createTrack({ id: 'group-1', name: 'One', kind: 'vca' }),
+    gain: 0.5,
+};
+const vcaTrackTwo: Track = {
+    ...createTrack({ id: 'group-2', name: 'Two', kind: 'vca' }),
+    gain: 0.25,
+};
 
 // Built once: a track a fresh `createTrack` mints carries ids that differ between calls.
 const target: Track = {
@@ -76,7 +79,11 @@ type Scene = { target: Track; member: Track; lanes: Lane[] };
 
 function select(scene: Scene) {
     const source: SubgraphPrintInputSource = {
-        tracks: { tracks: [scene.target, scene.member, other], selectedTrackId: null, ghostClips: [] },
+        tracks: {
+            tracks: [scene.target, scene.member, other, vcaTrackOne, vcaTrackTwo],
+            selectedTrackId: null,
+            ghostClips: [],
+        },
         midi: null,
         automationLanes: scene.lanes,
         sidechainRoutes: [
@@ -89,7 +96,6 @@ function select(scene: Scene) {
                 gain: 1,
             },
         ],
-        vcaGroups: groups,
         takeLanes: { lanes: [] },
         gainEnvelopes: {},
         adjustmentLayers: [],
@@ -130,7 +136,6 @@ function readScene(scene: Scene) {
 const baselineRead = { description: printedBaseline, refs: baselineRefs };
 
 const unprintedEdits: [string, Scene][] = [
-    ['the track MIDI output route changes', withTarget({ midiOutputTrackId: OTHER_ID })],
     ['the track active alternative changes', withTarget({ activeAlternativeId: 'alt-2' })],
     ['a lane gets ghost points', withLane({ ghostPoints: [point] })],
     ['a lane gets trim points', withLane({ trimPoints: [point] })],
@@ -144,9 +149,10 @@ const unprintedEdits: [string, Scene][] = [
     ['a lane is collapsed', withLane({ collapsed: true })],
     ['a lane is recoloured', withLane({ color: '#123456' })],
     ['a lane view range changes', withLane({ viewMinValue: 0.1, viewMaxValue: 0.8 })],
-    // The target prints at unity and centre, with no VCA master, freeze state, output or mute of its own.
+    // The target prints at unity and centre, with no VCA master, freeze state, output, sends or mute of its own.
     ['the target fader moves', withTarget({ gain: 0.3 })],
     ['the target pan moves', withTarget({ pan: -0.5 })],
+    ['the target gets a send', withTarget({ sends: [{ busId: 'bus-1', level: 0.5, preFader: false }] })],
     ['the target is muted', withTarget({ muted: true })],
     ['the target output changes', withTarget({ outputId: OTHER_ID })],
     ['the target joins a VCA group', withTarget({ vcaGroupId: 'group-2' })],
@@ -157,6 +163,7 @@ const unprintedEdits: [string, Scene][] = [
 
 const printedTrackEdits: [string, Scene][] = [
     ['a source track changes kind', withMember({ kind: 'midi' })],
+    ['a source track MIDI output route changes', withMember({ midiOutputTrackId: OTHER_ID })],
     ['a source track is muted (its key feeds a detector)', withMember({ muted: true })],
     ['a source track fader moves', withMember({ gain: 0.3 })],
     ['a source track pan moves', withMember({ pan: -0.5 })],
@@ -176,9 +183,9 @@ const printedTrackEdits: [string, Scene][] = [
         withMember({ freezeState: { status: 'frozen', frozenBufferId: 'buffer-1' } }),
     ],
     ['the target kind changes', withTarget({ kind: 'audio' })],
+    ['the target MIDI output route changes', withTarget({ midiOutputTrackId: OTHER_ID })],
     ['the target gains a clip', withTarget({ clips: [clip] })],
     ['the target chain gains a device', withTarget({ devices: [compressor, { ...compressor, id: 'device-2' }] })],
-    ['the target gets a send', withTarget({ sends: [{ busId: 'bus-1', level: 0.5, preFader: false }] })],
     ['the target gets a parent', withTarget({ parentId: 'folder-1' })],
     ['the target is disabled', withTarget({ disabled: true })],
     ['the target automation mode changes', withTarget({ automationMode: 'off' })],
@@ -359,6 +366,15 @@ describe('describeSubgraphPrintInput track and automation lane fields', () => {
         it('reads no lane that drives the target fader, whether or not a follower names it', () => {
             const scene = { ...baseline, lanes: [lane, mixerLane] };
             const changed = { ...baseline, lanes: [lane, { ...mixerLane, points: [point] }] };
+            expect(describeScene(scene).automationLanes.map((entry) => entry.id)).toEqual([lane.id]);
+            expect(describeScene(changed)).toEqual(describeScene(scene));
+            expect(select(changed).refs).toEqual(select(scene).refs);
+        });
+
+        it('reads no send automation lane on the target, as outgoing sends stay live', () => {
+            const sendLane: Lane = { ...mixerLane, id: 'send-lane', parameterId: 'send:bus-1' };
+            const scene = { ...baseline, lanes: [lane, sendLane] };
+            const changed = { ...baseline, lanes: [lane, { ...sendLane, points: [point] }] };
             expect(describeScene(scene).automationLanes.map((entry) => entry.id)).toEqual([lane.id]);
             expect(describeScene(changed)).toEqual(describeScene(scene));
             expect(select(changed).refs).toEqual(select(scene).refs);

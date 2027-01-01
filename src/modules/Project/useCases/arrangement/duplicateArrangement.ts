@@ -27,6 +27,7 @@ export function duplicateArrangement(id: string, newName?: string): void {
     clone.name = newName || `${sourceArrangement.name} (Copy)`;
 
     arrangementStore.set({
+        ...currentState,
         arrangements: [...currentState.arrangements, clone],
         activeArrangementId: clone.id,
     });

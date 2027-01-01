@@ -220,6 +220,16 @@ describe('useSelectionLabel', () => {
         expect(result.current).toBe('1 clip · 3.1.0');
     });
 
+    it('labels a clip crossing different beat units in quarter notes', () => {
+        meterMap.value = { changes: [{ id: 'ts-1', beat: 6, numerator: 7, denominator: 8 }] };
+        clipSelection.value = { selectedClipIds: ['clip-mixed'] };
+        trackState.value = { tracks: [{ clips: [{ id: 'clip-mixed', startBeat: 4, endBeat: 8 }] }] };
+
+        const { result } = renderHook(() => useSelectionLabel());
+
+        expect(result.current).toBe('1 clip · 4 quarter notes');
+    });
+
     it('re-derives the label when only the meter map changes', () => {
         clipSelection.value = { selectedClipIds: ['clip-n'] };
         trackState.value = {

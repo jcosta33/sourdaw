@@ -10,6 +10,7 @@ import { notifyUser } from '#/utils/Notification/notifyUser';
 import { captureArrangementMediaAuthority } from './captureArrangementMediaAuthority';
 import { pickFiles } from './fileDialog';
 import { collectMissingMedia } from './projectPersistence/helpers/collectMissingMedia';
+import { publishMissingMediaScan } from './projectPersistence/helpers/publishMissingMediaScan';
 import { verifyAudioBufferReferences } from './projectPersistence/helpers/verifyAudioBufferReferences';
 
 const AUDIO_FILTER = { name: 'Audio files', extensions: [...AUDIO_EXTENSION_ROSTER] };
@@ -215,6 +216,8 @@ async function recoverSameFolderSelections(
     }
     if (repaired) {
         verifyAudioBufferReferences();
+    } else if (skippedCount > 0) {
+        publishMissingMediaScan();
     }
     if (skippedCount > 0) {
         notifyUser(
@@ -232,8 +235,8 @@ async function offerSameFolderRecovery(excludedBufferId: string, isCurrent: () =
         title: 'Resolve other missing files?',
         message:
             'Choose replacements from the same folder. Files are matched to unambiguous missing clip names; unrelated sources are left unchanged.',
-        confirmLabel: 'Choose Files',
-        cancelLabel: 'Not Now',
+        confirmLabel: 'Choose files',
+        cancelLabel: 'Not now',
         variant: 'default',
     });
     if (!chooseMore || !isCurrent()) {

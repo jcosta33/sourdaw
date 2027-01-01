@@ -5,6 +5,7 @@ import {
     removeBusStrip,
     removeTrackStrip,
     setTrackOutput,
+    setTrackVcaMultiplier as engineSetTrackVcaMultiplier,
     stopTrackInputMonitoring,
 } from '#/modules/AudioEngine/useCases';
 import { removeAutomationLanesForTrack } from '#/modules/Automation/useCases';
@@ -12,9 +13,10 @@ import { removeMidiClipData } from '#/modules/MIDI/useCases';
 import { getAllSidechainRoutes, removeSidechainRoute } from '#/modules/Routing/useCases';
 import { runAllAsyncEffects, runAllEffects } from '#/utils/runEffects';
 
+import { type Track } from '../models/Track';
 import { getHeldClips } from '../models/TrackAlternativeClips';
 import { getTrackById } from '../repositories/track/getTrackById';
-import { getTrackState } from '../repositories/track/getTrackState';
+import { getTrackState, type TrackState } from '../repositories/track/getTrackState';
 import { setTrackState } from '../repositories/track/setTrackState';
 import { reconcileRoutingAfterRemoval } from '../services/reconcileRoutingAfterRemoval';
 import { takeLaneStore } from '../stores/takeLaneStore';
@@ -27,6 +29,8 @@ import { collectHostedPluginInstances } from './device/collectHostedPluginInstan
 import { unloadDiscardedHostedPlugins } from './device/unloadDiscardedHostedPlugins';
 import { finalizeCommittedTrackRuntimeRemoval } from './finalizeCommittedTrackRuntimeRemoval';
 import { refreshToasterPadBindings } from './refreshToasterPadBindings';
+import { applySoloLogic } from './toggleTrackState/applySoloLogic';
+import { trackLoopOwnership } from './trackLoopOwnership';
 
 type RemoveTrackOptions = {
     deferRuntimeEffects?: boolean;
@@ -39,6 +43,42 @@ type RemoveTrackResult =
           removed: true;
           finalizeRuntimeRemoval: () => Promise<void>;
       };
+
+type StageTrackAndLoopRemovalInput = {
+    state: TrackState;
+    removedTrack: Track;
+    trackId: string;
+    removedOutputId: string | undefined;
+    loopOwnership: ReturnType<typeof trackLoopOwnership.readForTrack>;
+};
+
+function stageTrackAndLoopRemoval({
+    state,
+    removedTrack,
+    trackId,
+    removedOutputId,
+    loopOwnership,
+}: StageTrackAndLoopRemovalInput) {
+    // FX-6: dropping the row is not enough. Any surviving track that
+    // routed its output here, or held a send to it, would keep a
+    // reference no track answers to — and the engine resolves a dead id
+    // by silently falling back to master. Resolve both in the same store
+    // write so project truth is never observable in the dangling state.
+    const survivors = state.tracks.filter((track) => track.id !== trackId);
+    const { tracks: routedTracks, repointedOutputs } = reconcileRoutingAfterRemoval({
+        removedTrackId: trackId,
+        removedOutputId,
+        remainingTracks: survivors,
+    });
+    const { tracks, formerMemberIds } = detachRemovedVcaMembers(removedTrack, routedTracks);
+    setTrackState({
+        ...state,
+        tracks,
+        selectedTrackId: state.selectedTrackId === trackId ? null : state.selectedTrackId,
+    });
+
+    return { tracks, repointedOutputs, formerMemberIds, finalizeLoopRemoval: loopOwnership?.stageRemove(trackId) };
+}
 
 // One run at a time and one success only, so the hosted plugins are never released twice. A failed
 // run is forgotten so the post-commit reconcile runs every effect again; each one converges when its
@@ -61,6 +101,50 @@ function settleOnce(run: () => Promise<void>, isCurrent: () => boolean): () => P
     };
 }
 
+function removeTakeLanesOfTrack(trackId: string): void {
+    const state = takeLaneStore.value;
+    if (!state) {
+        return;
+    }
+    const lanes = state.lanes.filter((lane) => lane.trackId !== trackId);
+    // Writing an unchanged list would add the slot to a document that never had one.
+    if (lanes.length !== state.lanes.length) {
+        takeLaneStore.set({ lanes });
+    }
+}
+
+function detachRemovedVcaMembers(
+    removedTrack: Track,
+    routedTracks: Track[]
+): { tracks: Track[]; formerMemberIds: string[] } {
+    if (removedTrack.kind !== 'vca') {
+        return { tracks: routedTracks, formerMemberIds: [] };
+    }
+    const formerMemberIds: string[] = [];
+    const tracks = routedTracks.map((candidate) => {
+        if (candidate.vcaGroupId !== removedTrack.id) {
+            return candidate;
+        }
+        formerMemberIds.push(candidate.id);
+        return { ...candidate, vcaGroupId: null };
+    });
+    return { tracks, formerMemberIds };
+}
+
+function collectDeferredSidechainRemovals(trackId: string): Array<() => void> {
+    const deferred: Array<() => void> = [];
+    for (const route of getAllSidechainRoutes()) {
+        if (route.sourceTrackId !== trackId && route.targetTrackId !== trackId) {
+            continue;
+        }
+        const deferredRuntimeEffect = removeSidechainRoute(route.id, { deferRuntimeEffect: true });
+        if (deferredRuntimeEffect) {
+            deferred.push(deferredRuntimeEffect);
+        }
+    }
+    return deferred;
+}
+
 export const removeTrack = inject({ eventBus: ArrangementEventBus })(
     ({ eventBus }) =>
         function removeTrack(trackId: string, options: RemoveTrackOptions = {}): RemoveTrackResult {
@@ -73,6 +157,7 @@ export const removeTrack = inject({ eventBus: ArrangementEventBus })(
             if (!track || track.kind === 'master') {
                 return { removed: false };
             }
+            const loopOwnership = trackLoopOwnership.readForTrack(trackId);
             const removedTrack = track;
             // Read before the row leaves the store: the instances are unreachable afterwards.
             const hostedInstances = collectHostedPluginInstances(track);
@@ -83,21 +168,12 @@ export const removeTrack = inject({ eventBus: ArrangementEventBus })(
             // moved to another track, whose data must survive this removal.
             const clipIds = [...new Set(getHeldClips(track).map((clip) => clip.id))];
 
-            // FX-6: dropping the row is not enough. Any surviving track that
-            // routed its output here, or held a send to it, would keep a
-            // reference no track answers to — and the engine resolves a dead id
-            // by silently falling back to master. Resolve both in the same store
-            // write so project truth is never observable in the dangling state.
-            const survivors = state.tracks.filter((time) => time.id !== trackId);
-            const { tracks, repointedOutputs } = reconcileRoutingAfterRemoval({
-                removedTrackId: trackId,
+            const { tracks, repointedOutputs, formerMemberIds, finalizeLoopRemoval } = stageTrackAndLoopRemoval({
+                state,
+                removedTrack,
+                trackId,
                 removedOutputId: track.outputId,
-                remainingTracks: survivors,
-            });
-            setTrackState({
-                ...state,
-                tracks,
-                selectedTrackId: state.selectedTrackId === trackId ? null : state.selectedTrackId,
+                loopOwnership,
             });
 
             // Clean up automation lanes for this track.
@@ -112,24 +188,10 @@ export const removeTrack = inject({ eventBus: ArrangementEventBus })(
             removeClipSatelliteData(clipIds);
 
             // Clean up take lanes for this track
-            const takeLane = takeLaneStore.value;
-            if (takeLane) {
-                takeLaneStore.set({
-                    lanes: takeLane.lanes.filter((length) => length.trackId !== trackId),
-                });
-            }
+            removeTakeLanesOfTrack(trackId);
 
             // Clean up sidechain routes referencing this track
-            const routes = getAllSidechainRoutes();
-            const deferredSidechainRuntimeEffects: Array<() => void> = [];
-            for (const route of routes) {
-                if (route.sourceTrackId === trackId || route.targetTrackId === trackId) {
-                    const deferredRuntimeEffect = removeSidechainRoute(route.id, { deferRuntimeEffect: true });
-                    if (deferredRuntimeEffect) {
-                        deferredSidechainRuntimeEffects.push(deferredRuntimeEffect);
-                    }
-                }
-            }
+            const deferredSidechainRuntimeEffects = collectDeferredSidechainRemovals(trackId);
 
             // Tear down the engine strips for this track. Without this the
             // BusNode/TrackNode survives in the live graph, still summing and
@@ -141,6 +203,9 @@ export const removeTrack = inject({ eventBus: ArrangementEventBus })(
             // when the node is absent.
             async function runRuntimeRemoval(): Promise<void> {
                 const effects: Array<() => void> = [...deferredSidechainRuntimeEffects];
+                if (finalizeLoopRemoval) {
+                    effects.push(finalizeLoopRemoval);
+                }
                 effects.push(() => stopTrackInputMonitoring(trackId));
                 // A prior action in the same Undo batch (such as restorePresetDeviceChain)
                 // may have emptied a folder's devices while its live TrackNode strip still exists.
@@ -160,6 +225,11 @@ export const removeTrack = inject({ eventBus: ArrangementEventBus })(
                     effects.push(() => setTrackOutput(repointed.trackId, repointed.outputId));
                 }
                 effects.push(() => refreshToasterPadBindings(tracks, removedTrack.parentId));
+                for (const memberId of formerMemberIds) {
+                    effects.push(() => engineSetTrackVcaMultiplier(memberId, 1));
+                }
+                // Removing a strip, its routing and any VCA membership changes what an engaged solo has to silence.
+                effects.push(() => applySoloLogic());
                 if (!options.suppressRemovedEvent) {
                     effects.push(() => {
                         void eventBus.emit('track.removed', { trackId });

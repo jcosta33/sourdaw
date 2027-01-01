@@ -1,27 +1,26 @@
 import { type ReactElement, type SetStateAction, useEffect, useState, useRef } from 'react';
 
 import { DawBlockedState } from '#/components/daw/DawBlockedState';
-import { DawControlStrip } from '#/components/daw/DawControlStrip';
 import { DawEmptyState } from '#/components/daw/DawEmptyState';
+import { DawKeySlot } from '#/components/daw/DawKeySlot';
 import { DawPanelSurface } from '#/components/daw/DawPanelSurface';
-import { Row } from '#/components/layout';
+import { Grid, Row } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { useStore } from '#/infra/store/useStore';
-import { useStoreSelector } from '#/infra/store/useStoreSelector';
 import { clipSelectionStore, defaultClipSelectionState } from '#/modules/Arrangement/stores';
 import { selectClip } from '#/modules/Arrangement/useCases';
-import { midiStore, type MidiStoreState } from '#/modules/MIDI/stores';
 import { clearPianoRollSelection, setPianoRollSelection } from '#/modules/MIDI/useCases';
-import { formatMusicalPosition } from '#/modules/Transport/useCases';
 import { setWorkspaceMode } from '#/modules/WorkspaceShell/useCases';
 
-import { useMeterInput } from '../hooks/useMeterInput';
+import { AUTOMATION_LANE_OPTIONS } from '../helpers/automationLaneOptions';
 import { useTracks } from '../hooks/useTracks';
 
 import { ClipEditorTray } from './ClipEditorTray';
 import { AutomationLane } from './ClipView/AutomationLane';
+import { ClipToolRow } from './ClipView/ClipToolRow';
 import { KneadEditor } from './ClipView/KneadEditor';
 import { PianoRoll } from './ClipView/PianoRoll';
+import { TrackClipSlot } from './ClipView/TrackClipSlot';
 import { WaveformEditor } from './ClipView/WaveformEditor';
 
 function editorSelectionScope(
@@ -41,6 +40,39 @@ function editorSelectionScope(
     };
 }
 
+/** The lane the first lane shows. A lane that is not on screen opens on Velocity the next time. */
+function useFirstLane(clip: { type: string } | null, trayOn: boolean) {
+    const [lane, setLane] = useState('velocity');
+    if (lane !== 'velocity' && !(clip?.type === 'midi' && trayOn)) {
+        setLane('velocity');
+    }
+    const name = AUTOMATION_LANE_OPTIONS.find((option) => option.value === lane)?.label ?? '';
+    return { lane, setLane, name };
+}
+
+/**
+ * Returns the focus to the clip slot after the keys choose a clip from it. Another editor draws the slot anew, so
+ * the menu cannot do it alone. A pointer choice leaves the new slot unfocused, so that Space plays.
+ */
+function useClipSlotFocus(clip: { id: string } | null) {
+    const slotRef = useRef<HTMLButtonElement>(null);
+    const pendingRef = useRef(false);
+    const clipId = clip?.id;
+
+    useEffect(() => {
+        if (pendingRef.current) {
+            pendingRef.current = false;
+            slotRef.current?.focus();
+        }
+    }, [clipId]);
+
+    const expectChoice = (chosenClipId: string, byKeyboard: boolean): void => {
+        pendingRef.current = byKeyboard && chosenClipId !== clipId;
+    };
+
+    return { slotRef, expectChoice };
+}
+
 export const ClipView = (): ReactElement => {
     const { tracks, selectedTrackId } = useTracks();
     const selectedTrack = tracks.find((time) => time.id === selectedTrackId);
@@ -54,7 +86,6 @@ export const ClipView = (): ReactElement => {
     const [showAutomationTray, setShowAutomationTray] = useState(true);
 
     const clipSelection = useStore(clipSelectionStore, defaultClipSelectionState);
-    const meter = useMeterInput();
 
     // Hooks must precede the no-track early return; the selected-clip
     // derivation is pure, so it moves up with them.
@@ -62,6 +93,9 @@ export const ClipView = (): ReactElement => {
         selectedTrack?.clips.find((context) => context.id === clipSelection.selectedClipId) ??
         selectedTrack?.clips[0] ??
         null;
+
+    const firstLane = useFirstLane(selectedClip, showAutomationTray);
+    const clipSlot = useClipSlotFocus(selectedClip);
 
     const { key: selectionScope, openedClipIds } = editorSelectionScope(tracks, selectedTrackId, clipSelection);
     const selectionScopeRef = useRef(selectionScope);
@@ -102,37 +136,37 @@ export const ClipView = (): ReactElement => {
         }
     };
 
-    const startPosition = selectedClip ? formatMusicalPosition({ ...meter, beat: selectedClip.startBeat }) : '';
-
-    // Live note count for the selected MIDI clip — the dock's only DOM
-    // readout of clip content, so recording and editing flows are observable
-    // outside the canvas.
-    const selectedClipNoteCount = useStoreSelector(midiStore, (state: MidiStoreState | null) =>
-        selectedClip?.type === 'midi' ? (state?.notesByClipId[selectedClip.id]?.length ?? 0) : 0
-    );
-
     if (!selectedTrack) {
         return (
-            <Row align="stretch" className="h-full p-4">
+            <Grid className="h-full p-4">
                 <DawBlockedState
                     eyebrow="Clip Editor"
-                    className="flex-1"
                     title="Select a track to edit clips"
                     description="Choose a track in the arrangement, then return here to edit notes, audio, and clip automation."
                     summary="The editor follows the currently selected arrange track and opens its clips inline."
                     action={
-                        <Button variant="outline" size="sm" onClick={() => setWorkspaceMode('arrange')}>
+                        <Button variant="default" size="sm" onClick={() => setWorkspaceMode('arrange')}>
                             Back to Arrange
                         </Button>
                     }
                 />
-            </Row>
+            </Grid>
         );
     }
 
-    const handleSelectClip = (clipId: string): void => {
+    const handleSelectClip = (clipId: string, byKeyboard: boolean): void => {
+        clipSlot.expectChoice(clipId, byKeyboard);
         selectClip(clipId);
     };
+
+    const trackClipSlot = (
+        <TrackClipSlot
+            track={selectedTrack}
+            selectedClipId={selectedClip?.id ?? null}
+            onSelectClip={handleSelectClip}
+            triggerRef={clipSlot.slotRef}
+        />
+    );
 
     const contentWidth = pianoRollContentWidth;
 
@@ -147,24 +181,26 @@ export const ClipView = (): ReactElement => {
             return null;
         }
         return (
-            <Row gap={1} className="ml-4 bg-muted/50 p-0.5 rounded-md">
-                <Button
-                    variant={audioEditMode === 'waveform' ? 'secondary' : 'ghost'}
-                    size="xs"
-                    className="h-5 px-2 text-[10px]"
-                    onClick={() => setAudioEditMode('waveform')}
-                >
-                    Waveform
-                </Button>
-                <Button
-                    variant={audioEditMode === 'pitch' ? 'secondary' : 'ghost'}
-                    size="xs"
-                    className="h-5 px-2 text-[10px]"
-                    onClick={() => setAudioEditMode('pitch')}
-                >
-                    Knead (Pitch)
-                </Button>
-            </Row>
+            <div className="flex shrink-0">
+                <DawKeySlot outlined={false}>
+                    <Button
+                        variant="segment"
+                        size="sm"
+                        aria-pressed={audioEditMode === 'waveform'}
+                        onClick={() => setAudioEditMode('waveform')}
+                    >
+                        Waveform
+                    </Button>
+                    <Button
+                        variant="segment"
+                        size="sm"
+                        aria-pressed={audioEditMode === 'pitch'}
+                        onClick={() => setAudioEditMode('pitch')}
+                    >
+                        Knead (Pitch)
+                    </Button>
+                </DawKeySlot>
+            </div>
         );
     };
     const renderEditorBody = (): ReactElement => {
@@ -179,6 +215,14 @@ export const ClipView = (): ReactElement => {
                     onScrollChange={handlePianoRollScroll}
                     onBeatWidthChange={setPianoRollBeatWidth}
                     onContentWidthChange={setPianoRollContentWidth}
+                    editor={{
+                        clipSlot: trackClipSlot,
+                        firstLane: {
+                            shown: showAutomationTray,
+                            name: firstLane.name,
+                            onToggle: () => setShowAutomationTray((prev) => !prev),
+                        },
+                    }}
                 />
             );
         }
@@ -189,78 +233,23 @@ export const ClipView = (): ReactElement => {
             return <WaveformEditor clipId={selectedClip.id} audioBufferId={selectedClip.audioBufferId} />;
         }
         return (
-            <Row align="stretch" grow className="p-4">
+            <Grid className="min-w-0 flex-1 p-4">
                 <DawEmptyState
                     compact
-                    className="flex-1"
                     title="No clips on this track"
                     description="Add or record a clip in Arrange view, then return here to edit it."
                 />
-            </Row>
+            </Grid>
         );
     };
 
     return (
         <DawPanelSurface>
-            <DawControlStrip className="px-3 py-1.5">
-                <span className="text-xs font-medium text-foreground">{selectedTrack.name}</span>
-                {selectedClip ? <span className="text-xs text-muted-foreground">— {selectedClip.name}</span> : null}
-                {selectedClip ? (
-                    <span
-                        className="text-[10px] text-muted-foreground/60"
-                        data-testid="selected-clip-start-beat"
-                        aria-label={`Selected clip starts at bar ${startPosition}`}
-                    >
-                        @ {startPosition}
-                    </span>
-                ) : null}
-                <span
-                    className="text-[10px] text-muted-foreground/60"
-                    data-testid="selected-track-clip-count"
-                    aria-label={`${selectedTrack.clips.length} clips on ${selectedTrack.name}`}
-                >
-                    {selectedTrack.clips.length} clip{selectedTrack.clips.length === 1 ? '' : 's'}
-                </span>
-                {selectedClip?.type === 'midi' ? (
-                    <span
-                        className="text-[10px] text-muted-foreground/60"
-                        data-testid="selected-clip-note-count"
-                        aria-label={`${selectedClipNoteCount} note${selectedClipNoteCount === 1 ? '' : 's'} in ${selectedClip.name}`}
-                    >
-                        {selectedClipNoteCount} note{selectedClipNoteCount === 1 ? '' : 's'}
-                    </span>
-                ) : null}
-                {selectedTrack.clips.length > 1 ? (
-                    <Row gap={1} className="ml-2">
-                        {selectedTrack.clips.map((clip) => (
-                            <Button
-                                key={clip.id}
-                                variant={clip.id === selectedClip?.id ? 'secondary' : 'ghost'}
-                                size="icon-xs"
-                                className="h-5 w-auto px-1.5 text-[9px]"
-                                onClick={() => handleSelectClip(clip.id)}
-                            >
-                                {clip.name}
-                            </Button>
-                        ))}
-                    </Row>
-                ) : null}
-                {renderAudioEditModeToggle()}
-                {selectedClip?.type === 'midi' ? (
-                    <Button
-                        variant={showAutomationTray ? 'secondary' : 'ghost'}
-                        size="xs"
-                        className="ml-auto h-5 px-2 text-[10px]"
-                        onClick={() => setShowAutomationTray((prev) => !prev)}
-                        aria-label="Toggle automation lane"
-                        aria-pressed={showAutomationTray}
-                        data-testid="toggle-automation-tray-button"
-                    >
-                        Automation
-                    </Button>
-                ) : null}
-            </DawControlStrip>
-            <Row align="stretch" grow className="min-h-[102px] overflow-hidden" data-testid="clip-editor-body-row">
+            {/* The piano roll draws this row itself, with its tools in it. */}
+            {selectedClip?.type === 'midi' ? null : (
+                <ClipToolRow slot={trackClipSlot}>{renderAudioEditModeToggle()}</ClipToolRow>
+            )}
+            <Row align="stretch" grow className="min-h-[108px] overflow-hidden" data-testid="clip-editor-body-row">
                 {renderEditorBody()}
             </Row>
             {selectedClip?.type === 'midi' && showAutomationTray ? (
@@ -272,6 +261,8 @@ export const ClipView = (): ReactElement => {
                         beatWidth={pianoRollBeatWidth}
                         contentWidth={contentWidth}
                         scrollRef={automationScrollRef}
+                        selectedLane={firstLane.lane}
+                        onSelectedLaneChange={firstLane.setLane}
                     />
                 </ClipEditorTray>
             ) : null}

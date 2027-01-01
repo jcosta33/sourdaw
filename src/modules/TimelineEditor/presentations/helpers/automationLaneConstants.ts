@@ -26,26 +26,6 @@ export const SHAPE_OPTIONS: { value: AutomationShapeType; glyph: string; label: 
     { value: 'random', glyph: '⚡', label: 'Random' },
 ];
 
-/** Map curve type to single-char label for breakpoint nodes. */
-export const curveLabel = (curve: AutomationCurveType): string => {
-    switch (curve) {
-        case 's-curve':
-            return 'S';
-        case 'exponential':
-            return 'E';
-        case 'step':
-            return '⌐';
-        case 'stairs':
-            return '⊏';
-        case 'smooth':
-            return '~';
-        case 'linear':
-        case 'bezier':
-        default:
-            return '';
-    }
-};
-
 const SIGNIFICANT_DIGITS = 4;
 
 function formatSignificantValue(value: number, significantDigits = SIGNIFICANT_DIGITS): string {
@@ -91,8 +71,30 @@ function formatDeclaredUnitValue(value: number, unit: string): string {
     }
 }
 
+export type ParameterDisplayRange = {
+    minValue: number;
+    maxValue: number;
+};
+
+function isNormalizedUnitlessRange(range?: ParameterDisplayRange): boolean {
+    if (range === undefined) {
+        return true;
+    }
+    return (
+        Number.isFinite(range.minValue) &&
+        Number.isFinite(range.maxValue) &&
+        range.minValue >= -1 &&
+        range.maxValue <= 1
+    );
+}
+
 /** Format a parameter value for display, using gain/pan laws or descriptor units. */
-export const formatParameterValue = (value: number, parameterId: string, unit?: string): string => {
+export const formatParameterValue = (
+    value: number,
+    parameterId: string,
+    unit?: string,
+    parameterRange?: ParameterDisplayRange
+): string => {
     if (parameterId === 'gain') {
         return `${formatGainDb(value)} dB`;
     }
@@ -103,15 +105,34 @@ export const formatParameterValue = (value: number, parameterId: string, unit?: 
         return value > 0 ? `${(value * 100).toFixed(0)}R` : `${(-value * 100).toFixed(0)}L`;
     }
     if (unit === undefined || unit === '') {
+        if (!isNormalizedUnitlessRange(parameterRange)) {
+            return formatSignificantValue(value);
+        }
         return `${formatSignificantValue(value * 100)}%`;
     }
     return formatDeclaredUnitValue(value, unit);
 };
 
+export type ParameterDisplayOptions = {
+    unit?: string;
+    parameterRange?: ParameterDisplayRange;
+};
+
 /** Format a Y-axis view range in the parameter's unit, preserving the unitless percentage fallback. */
-export const formatParameterRange = (min: number, max: number, parameterId: string, unit?: string): string => {
-    if (parameterId !== 'gain' && parameterId !== 'pan' && (unit === undefined || unit === '')) {
+export const formatParameterRange = (
+    min: number,
+    max: number,
+    parameterId: string,
+    options?: ParameterDisplayOptions
+): string => {
+    const { unit, parameterRange } = options ?? {};
+    if (
+        parameterId !== 'gain' &&
+        parameterId !== 'pan' &&
+        (unit === undefined || unit === '') &&
+        isNormalizedUnitlessRange(parameterRange)
+    ) {
         return `${formatSignificantValue(min * 100)}–${formatSignificantValue(max * 100)}%`;
     }
-    return `${formatParameterValue(min, parameterId, unit)}–${formatParameterValue(max, parameterId, unit)}`;
+    return `${formatParameterValue(min, parameterId, unit, parameterRange)}–${formatParameterValue(max, parameterId, unit, parameterRange)}`;
 };

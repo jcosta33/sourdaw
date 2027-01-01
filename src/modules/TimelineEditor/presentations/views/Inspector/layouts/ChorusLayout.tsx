@@ -49,17 +49,23 @@ const ChorusLayout = ({ device, trackId, parameters }: DeviceLayoutProps): React
 
     return (
         <Stack gap={3}>
-            <SectionHeader title="Modulation" />
-            <FitWidth fallbackWidth={240}>
-                {(width) => <ModulationLFO rate={rate} depth={depth} shape="sine" width={width} height={50} />}
-            </FitWidth>
-            <SectionHeader title="Controls" />
-            {/* Show all params in pairs of 2 */}
-            {renderPairedParamRows()}
-            {/* Phaser stages (int, non-automatable) shown separately */}
-            {filterParams(parameters, ['phaser-stages']).map((param) => (
-                <Param key={param.id} param={param} device={device} trackId={trackId} />
-            ))}
+            <div>
+                <SectionHeader title="Modulation" />
+                <FitWidth fallbackWidth={240}>
+                    {(width) => <ModulationLFO rate={rate} depth={depth} shape="sine" width={width} height={50} />}
+                </FitWidth>
+            </div>
+            <div>
+                <SectionHeader title="Controls" />
+                <Stack gap={3}>
+                    {/* Show all params in pairs of 2 */}
+                    {renderPairedParamRows()}
+                    {/* Phaser stages (int, non-automatable) shown separately */}
+                    {filterParams(parameters, ['phaser-stages']).map((param) => (
+                        <Param key={param.id} param={param} device={device} trackId={trackId} />
+                    ))}
+                </Stack>
+            </div>
         </Stack>
     );
 };

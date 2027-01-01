@@ -9,7 +9,7 @@ import { defaultProjectStoreState, projectStore } from '#/modules/Project/stores
 import { getCanonicalTrackRoleOptions, querySemanticProject } from '#/modules/Project/useCases';
 
 import { type ApplicationToolReceipt } from '../../models/ApplicationOwnedTool';
-import { tryCompoundFastPath, tryParameterizedPath, tryPresetMatch } from '../../transformers/promptParser/parsing';
+import { tryPresetMatch } from '../../transformers/promptParser/parsing';
 import { type ToolCallResult } from '../../transformers/toolCallParser';
 import { runApplicationOwnedToolLoop } from '../applicationOwnedToolLoop';
 import { discoverMixRecipes } from '../discoverMixRecipes';
@@ -17,13 +17,9 @@ import { executeRecipeExpansion } from '../executeRecipeExpansion';
 import { executeTransformCompile } from '../executeTransformCompile';
 import { getProjectContext } from '../getProjectContext';
 import { generateToolPlanningOutcome } from '../llmOrchestration/inference';
-import { metricGoalStateCodec } from '../metricGoalStateCodec';
 import { parsePromptToActions } from '../parsePromptToActions';
 import { projectDeclarativeTransformSnapshot } from '../projectDeclarativeTransformSnapshot';
 
-import { advertisedAnswerCandidateId } from './answerWireFixture';
-import { readCreativeInterpretationCatalog, selectCreativeInterpretationCall } from './highLevelIntentWorkflowFixture';
-import { readMetricPublication } from './metricGoalWorkflowFixture';
 import { createTrack } from './trackFixture';
 
 registerDeviceEnginePorts();
@@ -46,8 +42,6 @@ vi.mock('../llmOrchestration/inference', async (importOriginal) => ({
 vi.mock('../../transformers/promptParser/parsing', async (importOriginal) => ({
     ...(await importOriginal<typeof import('../../transformers/promptParser/parsing')>()),
     tryPresetMatch: vi.fn(),
-    tryParameterizedPath: vi.fn(),
-    tryCompoundFastPath: vi.fn(),
 }));
 
 type CanonicalRole = ReturnType<typeof getCanonicalTrackRoleOptions>[number];
@@ -55,10 +49,10 @@ type RecipeRoleName = 'vocal' | 'drums' | 'bass' | 'guitar' | 'keys' | 'bus' | '
 
 /**
  * The recipe role every canonical track role resolves to, restated here as a literal
- * expectation table independent of `CANONICAL_ROLE_TO_RECIPE_ROLE` in `canonicalRoleFamilies.ts`
- * so a silent edit to that production table fails this spec instead of both agreeing.
- * `Record<CanonicalRole, ...>` over the full role union fails typecheck if a canonical role
- * this catalog can produce is ever left out.
+ * expectation table independent of `CANONICAL_ROLE_TO_RECIPE_ROLE` so a silent edit to that
+ * production table fails this test instead of both agreeing. `Record<CanonicalRole, ...>` over
+ * the full role union fails typecheck if a canonical role this catalog can produce is ever left
+ * out.
  */
 const CANONICAL_ROLE_TO_EXPECTED_RECIPE_ROLE: Readonly<Record<CanonicalRole, RecipeRoleName | null>> = {
     kick: 'drums',
@@ -810,7 +804,7 @@ describe('recipe.expand', () => {
     // The last column is the writes each expansion keeps. A placed Compressor starts at Auto Makeup off,
     // threshold -20, ratio 4, attack 10, release 100, knee 6 and makeup 0, and a placed Noise Gate at
     // threshold -40, attack 0.001, hold 0.01 and release 0.1 (their declared defaults), so a midpoint
-    // equal to one of those is not rewritten. Every compressor recipe turns Auto Makeup on (ADR 0064).
+    // equal to one of those is not rewritten. Every compressor recipe turns Auto Makeup on.
     it.each([
         [
             'vocal',
@@ -1366,7 +1360,6 @@ describe('recipe.expand', () => {
     // Red when any authored recipe stops expanding inside its windows and the loop's per-call receipt budget.
     it('expands every authored recipe inside its windows and the per-call receipt budget', async () => {
         const failures: string[] = [];
-        // Preset recipes are not authored here; presetRecipes.spec.ts owns their expansion.
         for (const recipe of getMixRecipeCatalog().recipes.filter((candidate) => candidate.origin === undefined)) {
             const role = recipe.roles[0]!;
             const editedTypes = recipe.steps.filter((step) => step.kind === 'edit').map((step) => step.deviceType);
@@ -1640,8 +1633,6 @@ describe('recipe.expand through provider planning', () => {
         registerHandlerMap(getArrangementHandlers());
         vi.clearAllMocks();
         vi.mocked(tryPresetMatch).mockReturnValue([]);
-        vi.mocked(tryParameterizedPath).mockReturnValue([]);
-        vi.mocked(tryCompoundFastPath).mockReturnValue(null);
         setTracks([createTrack({ id: 'lead-vocal-1', name: 'Lead Vocal' })]);
     });
 
@@ -1656,56 +1647,6 @@ describe('recipe.expand through provider planning', () => {
         const context = getProjectContext();
         const recipe = getMixRecipeCatalog().recipes.find((candidate) => candidate.id === 'vocal-warm');
         vi.mocked(generateToolPlanningOutcome)
-            .mockImplementationOnce(async (_system, userMessage, schemas) => {
-                const catalog = readCreativeInterpretationCatalog(userMessage, schemas);
-                const base = selectCreativeInterpretationCall({
-                    catalog,
-                    modeId: 'edit',
-                    targetObjectIds: ['lead-vocal-1'],
-                    dimensions: ['processing'],
-                    creationSlotObjectTypes: ['device'],
-                });
-                const schema = schemas.find(
-                    (entry: Parameters<typeof generateToolPlanningOutcome>[2][number]) =>
-                        entry.function.name === base.name
-                );
-                if (schema === undefined) {
-                    throw new Error('Missing actual published selector.');
-                }
-                const objective = readMetricPublication(schema).find((entry) => entry.recipeId === 'vocal-warm');
-                if (objective === undefined) {
-                    throw new Error('Missing actual published authored recipe objective.');
-                }
-                return {
-                    status: 'complete',
-                    proposal: null,
-                    toolCalls: [
-                        {
-                            ...base,
-                            id: 'interpretation-1',
-                            arguments: {
-                                ...base.arguments,
-                                answer: null,
-                                metricIntent: {
-                                    kind: 'perceptual',
-                                    uncertainty: 'none',
-                                    objectives: [
-                                        {
-                                            objectiveId: objective.id,
-                                            scopeCandidateId: advertisedAnswerCandidateId(
-                                                [schemas, userMessage],
-                                                'lead-vocal-1'
-                                            ),
-                                            referenceScopeCandidateId: null,
-                                            rangeCandidateId: null,
-                                        },
-                                    ],
-                                },
-                            },
-                        },
-                    ],
-                };
-            })
             .mockResolvedValueOnce({
                 status: 'complete',
                 proposal: null,
@@ -1737,14 +1678,6 @@ describe('recipe.expand through provider planning', () => {
         const planned = await parsePromptToActions({ prompt: PROMPT, context, projectRevision: REVISION });
 
         expect(planned.rejectionReason).toBeUndefined();
-        expect(metricGoalStateCodec(planned.metricGoalState)?.authorities[0]).toMatchObject({
-            kind: 'perceptual',
-            goals: expect.arrayContaining([
-                expect.objectContaining({
-                    source: expect.objectContaining({ kind: 'recipe', recipeId: 'vocal-warm' }),
-                }),
-            ]),
-        });
         expect(planned.actions).toMatchObject([
             { type: 'addDevice', payload: { trackId: 'lead-vocal-1', deviceType: 'builtin-eq' } },
             { type: 'setDeviceParameter', payload: { paramId: 'eq-low-freq', value: 160 } },
@@ -1760,30 +1693,6 @@ describe('recipe.expand through provider planning', () => {
     it('records no recipe on a batch that adopted none', async () => {
         const context = getProjectContext();
         vi.mocked(generateToolPlanningOutcome)
-            .mockImplementationOnce(async (_system, userMessage, schemas) => {
-                const catalog = readCreativeInterpretationCatalog(userMessage, schemas);
-                return {
-                    status: 'complete',
-                    proposal: null,
-                    toolCalls: [
-                        {
-                            id: 'literal-intake',
-                            name: 'selectCreativeInterpretation',
-                            arguments: {
-                                catalogId: catalog.catalogId,
-                                modeId: 'literal',
-                                uncertainty: 'none',
-                                targetCandidateIds: [],
-                                editDimensionCandidateIds: [],
-                                constraintCandidateIds: [],
-                                creationSlotIds: [],
-                                answer: null,
-                                metricIntent: { kind: 'literal', uncertainty: 'none', objectives: [] },
-                            },
-                        },
-                    ],
-                };
-            })
             .mockResolvedValueOnce({
                 status: 'complete',
                 proposal: null,
@@ -1816,9 +1725,5 @@ describe('recipe.expand through provider planning', () => {
         expect(planned.rejectionReason).toBeUndefined();
         expect(planned.actions).toMatchObject([{ type: 'setTempo', payload: { bpm: 100 } }]);
         expect(planned.adoptedRecipes).toBeUndefined();
-        expect(metricGoalStateCodec(planned.metricGoalState)?.authorities[0]).toMatchObject({
-            kind: 'literal',
-            goals: [],
-        });
     });
 });

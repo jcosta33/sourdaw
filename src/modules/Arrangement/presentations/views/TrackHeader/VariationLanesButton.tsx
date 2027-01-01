@@ -4,21 +4,16 @@ import { Layers } from 'lucide-react';
 
 import { Button } from '#/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '#/components/ui/tooltip';
-import { cn } from '#/utils/Styles/cn';
+
+import { focusTrackRow } from './openTrackMenu';
 
 type VariationLanesButtonProps = {
     trackName: string;
-    pressed: boolean;
-    onToggle: () => void;
-    className: string;
+    onHide: () => void;
 };
 
-export const VariationLanesButton = ({
-    trackName,
-    pressed,
-    onToggle,
-    className,
-}: VariationLanesButtonProps): ReactElement => (
+/** Drawn while a track's lanes are shown; the track menu shows them again. */
+export const VariationLanesButton = ({ trackName, onHide }: VariationLanesButtonProps): ReactElement => (
     <Tooltip>
         <TooltipTrigger asChild>
             <Button
@@ -26,14 +21,13 @@ export const VariationLanesButton = ({
                 size="icon-xs"
                 type="button"
                 aria-label={`Variation lanes for ${trackName}`}
-                aria-pressed={pressed}
-                className={cn(
-                    pressed ? 'bg-accent-gold/20 text-accent-gold' : 'text-muted-foreground hover:text-foreground',
-                    className
-                )}
+                aria-pressed
+                className="size-5"
                 onClick={(event) => {
                     event.stopPropagation();
-                    onToggle();
+                    // Hiding the lanes removes this key.
+                    focusTrackRow(event.currentTarget);
+                    onHide();
                 }}
             >
                 <Layers aria-hidden="true" />

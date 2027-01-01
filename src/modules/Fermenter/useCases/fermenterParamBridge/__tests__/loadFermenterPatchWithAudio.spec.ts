@@ -22,7 +22,7 @@ describe('loadFermenterPatchWithAudio', () => {
     it('updates the panel immediately and commits complete project truth and DSP ids on the next frame', async () => {
         const patch = { ...DEFAULT_PATCH, filterCutoff: 777 };
         const publish = vi.spyOn(trackStore, 'set');
-        loadFermenterPatchWithAudio('d1', patch);
+        expect(loadFermenterPatchWithAudio('d1', patch)).toBe(true);
         expect(getFermenterState('d1').patch).toEqual(patch);
         expect(harness.patch()).toEqual(DEFAULT_PATCH);
         expect(publish).not.toHaveBeenCalled();

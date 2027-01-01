@@ -16,7 +16,8 @@ describe('DawPluginChip — active vs inactive', () => {
 
     it('inactive chip uses semantic surface and text colors', () => {
         const btn = renderChip({ active: false, tone: 'amber' });
-        expect(btn.className).toContain('bg-surface-well/50');
+        expect(btn).toHaveClass('daw-key');
+        expect(btn).not.toHaveClass('daw-key-on');
         expect(btn.className).toContain('text-text-secondary');
         expect(btn.className).not.toContain('accent-amber');
     });
@@ -59,26 +60,22 @@ describe('DawPluginChip — size variants', () => {
 });
 
 describe('DawPluginChip — shape variants', () => {
-    it('default shape is pill (rounded-full)', () => {
+    it('default shape renders rounded-sm', () => {
         const btn = renderChip();
-        expect(btn.className).toContain('rounded-full');
+        expect(btn.className).toContain('rounded-sm');
     });
 
-    it('shape soft renders rounded-[14px]', () => {
+    it('shape soft renders rounded-lg', () => {
         const btn = renderChip({ shape: 'soft' });
-        expect(btn.className).toContain('rounded-[14px]');
+        expect(btn.className).toContain('rounded-lg');
     });
 });
 
-describe('DawPluginChip — caps', () => {
-    it('caps=true adds uppercase tracking', () => {
-        const btn = renderChip({ caps: true });
-        expect(btn.className).toContain('uppercase');
-    });
-
-    it('caps=false omits uppercase', () => {
-        const btn = renderChip({ caps: false });
+describe('DawPluginChip — label case', () => {
+    it('leaves the label as written, with no capitals or letter spacing', () => {
+        const btn = renderChip();
         expect(btn.className).not.toContain('uppercase');
+        expect(btn.className).not.toContain('tracking-');
     });
 });
 

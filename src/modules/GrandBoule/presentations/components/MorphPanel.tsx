@@ -57,7 +57,7 @@ const ModelSelector = ({
                         onClick={() => onSelect(model.id)}
                         className={`justify-start rounded-sm whitespace-normal wrap-anywhere px-2 py-1 text-left text-dense transition-colors ${
                             active
-                                ? 'bg-neutral-300/15 text-neutral-200 font-medium'
+                                ? 'bg-neutral-300/15 daw-forced-on text-neutral-200'
                                 : 'text-muted-foreground hover:bg-white/[0.04] hover:text-foreground'
                         }`}
                     >

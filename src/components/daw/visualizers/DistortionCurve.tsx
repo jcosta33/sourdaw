@@ -7,7 +7,11 @@
  */
 import { type ReactElement, useRef, useEffect, useLayoutEffect } from 'react';
 
+import { type ClosedProps } from '#/components/closedProps';
+import { useFontRevision } from '#/components/useFontRevision';
 import { resolveToken } from '#/utils/UI/resolveToken';
+
+import { visualizerFont, visualizerLabelColor } from './visualizerText';
 
 type DistortionCurveProps = {
     drive: number; // 0–100
@@ -76,10 +80,11 @@ export const DistortionCurve = ({
     isGestureCurrent,
     onGestureCommit,
     onGestureCancel,
-}: DistortionCurveProps): ReactElement => {
+}: ClosedProps<DistortionCurveProps>): ReactElement => {
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const gestureRef = useRef<CurveGesture | null>(null);
     const isInteractive = !!onParamChange;
+    const fontRevision = useFontRevision();
 
     useLayoutEffect(() => {
         const gesture = gestureRef.current;
@@ -199,22 +204,22 @@ export const DistortionCurve = ({
         ctx.lineWidth = 1.5;
         ctx.stroke();
 
-        // Labels — very dim
-        ctx.fillStyle = '#383838';
-        ctx.font = '7px monospace';
-        ctx.textAlign = 'left';
-        ctx.fillText('IN', pad, pad + gh + 9);
+        // Labels
+        ctx.fillStyle = visualizerLabelColor(canvas);
+        ctx.font = visualizerFont('sans');
+        // The curve runs bottom left to top right, so the labels take the other two corners.
         ctx.textAlign = 'right';
-        ctx.fillText('OUT', pad + gw, pad - 2);
+        ctx.fillText('In', pad + gw, height - 1);
+        ctx.textAlign = 'left';
+        ctx.fillText('Out', pad, pad + 1);
 
-        // "drag to adjust" hint
+        // "Drag to adjust" hint
         if (isInteractive && !gestureRef.current) {
-            ctx.fillStyle = 'rgba(255,255,255,0.25)';
-            ctx.font = '7px monospace';
+            ctx.font = visualizerFont('sans');
             ctx.textAlign = 'center';
-            ctx.fillText('drag to adjust', width / 2, pad + 10);
+            ctx.fillText('Drag to adjust', width / 2, pad + 10);
         }
-    }, [drive, mix, width, height, _tone, isInteractive]);
+    }, [drive, mix, width, height, _tone, isInteractive, fontRevision]);
 
     useLayoutEffect(() => {
         const cancel = (): void => finishGesture(gestureRef, false);
@@ -310,6 +315,7 @@ export const DistortionCurve = ({
             style={{ width, height, cursor: isInteractive ? 'grab' : undefined }}
             className="rounded border border-border/30"
             aria-label="Distortion transfer curve"
+            data-surface-theme="dark"
             role="img"
             onPointerDown={isInteractive ? handlePointerDown : undefined}
             onPointerMove={isInteractive ? handlePointerMove : undefined}

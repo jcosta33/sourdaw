@@ -14,7 +14,7 @@ const TONE_CLASS_NAMES: Record<DawStatusDotTone, string> = {
     success: 'bg-[var(--color-state-success)]',
     warning: 'bg-[var(--color-state-warning)]',
     danger: 'bg-[var(--color-state-danger)]',
-    primary: 'bg-primary',
+    primary: 'bg-lit',
     cyan: 'bg-[var(--color-accent-cyan)]',
     peach: 'bg-[var(--color-accent-peach)]',
 };

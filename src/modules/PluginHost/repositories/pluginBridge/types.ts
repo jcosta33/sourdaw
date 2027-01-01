@@ -38,6 +38,7 @@ export type PluginParameter = {
 
 export type PluginInstance = {
     disposition?: 'loaded' | 'adopted';
+    parameter_event_generation?: number;
     instance_id: string;
     plugin_id: string;
     name: string;
@@ -116,7 +117,7 @@ export type PluginTailChange = {
 /**
  * Payload of the `plugin-service-changed` event: the native host took a hosted
  * instance out of service or put it back. Mirrors the Rust struct
- * `PluginServiceChanged` in `host/service_watcher.rs`.
+ * `PluginServiceChanged`.
  */
 export type PluginServiceChange = {
     instance_id: string;
@@ -155,6 +156,12 @@ export type PluginTailReadResult = { kind: 'answered'; readings: PluginTailReadi
  */
 export type PluginGuiClosed = {
     instance_id: string;
+    /**
+     * The host window label of the opening the OS closed. A newer opening of
+     * the same instance has its own label, so a late report for an older
+     * window does not close the editor now on screen.
+     */
+    window_label: string;
 };
 
 /**
@@ -199,6 +206,8 @@ export type PluginParameterEvent = {
     param_id: number;
     kind: PluginParameterEventKind;
     value?: number;
+    editor?: true;
+    cancelled?: true;
 };
 
 /**
@@ -211,6 +220,7 @@ export type PluginParameterEvent = {
  */
 export type PluginParameterEvents = {
     instance_id: string;
+    generation?: number;
     events: PluginParameterEvent[];
 };
 
@@ -228,7 +238,7 @@ export type ScanResult = {
      */
     notices: string[];
     scan_duration_ms: number;
-    /** Candidates the scan skipped because a prior helper crash or hang quarantined them (#2911). */
+    /** Candidates the scan skipped because a prior helper crash or hang quarantined them. */
     quarantined: QuarantinedPlugin[];
     /** Whether the walk reached every candidate under every authorized root. */
     complete: boolean;
@@ -241,6 +251,12 @@ export type PluginGuiInfo = {
     is_open: boolean;
     width: number;
     height: number;
+    /**
+     * The host window label of the editor this answer opened. The OS-close
+     * report names the same label, which is how a late answer is told from the
+     * editor that replaced it.
+     */
+    window_label: string;
 };
 
 /**

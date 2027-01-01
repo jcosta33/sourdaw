@@ -8,6 +8,8 @@
 /// - Multiple incommensurate-frequency LFOs for modulation
 use std::f32::consts::TAU;
 
+use crate::predelay_transition::PredelayTransition;
+
 // The `decay` contract is crate-wide: `decay` is a normalised coefficient, and
 // this engine is the one that needs it expressed in seconds.
 use crate::decay_curve::{decay_to_rt60_seconds, MAX_RT60_SECONDS, MIN_RT60_SECONDS};
@@ -15,19 +17,15 @@ use crate::decay_curve::{decay_to_rt60_seconds, MAX_RT60_SECONDS, MIN_RT60_SECON
 // below: that stage gives the tail two decay rates either side of 2 kHz, this
 // one gives it six. They compose rather than compete — `damping` still sets the
 // broad HF tilt and the EQ shapes around it.
-use crate::decay_eq::{DecayRateEq, NUM_PROBES};
-// `early_late` is a crate-wide contract too, and used to be honoured only
-// here. The tapped delay line moved out so the plate could blend the same
-// early signal against its own tank.
+use crate::decay_eq::{DecayRateEq, MAX_MULTIPLIER, MIN_MULTIPLIER, NUM_PROBES};
+// `early_late` is a crate-wide contract too, so the tapped delay line is
+// shared and the plate can blend the same early signal against its own
+// tank.
 use crate::early_reflections::EarlyReflections;
 // `high_cut`, `low_cut` and `width` are a wet-path stage, not a topology
-// property; the plate owned them privately until #1495's gap table showed the
-// descriptor advertising all three on an engine that dropped all three.
+// property; sharing it lets every engine agree on what those controls mean
+// rather than leaving them to one engine's private fields.
 use crate::output_stage::OutputStage;
-
-// ---------------------------------------------------------------------------
-// Mixing matrices
-// ---------------------------------------------------------------------------
 
 /// In-place Hadamard transform via Fast Walsh-Hadamard (O(N log N)).
 /// Input/output are in `data[0..n]`. Normalizes by 1/sqrt(n).
@@ -59,10 +57,6 @@ fn householder_transform(data: &mut [f32], n: usize) {
         *v -= factor;
     }
 }
-
-// ---------------------------------------------------------------------------
-// Coprime delay length generator
-// ---------------------------------------------------------------------------
 
 /// Trial division. Bounded by `sqrt(n)`, so a few dozen `%` for the lengths in
 /// play here, and allocation-free — this runs on the audio thread whenever
@@ -123,13 +117,13 @@ fn nearest_unused_prime(target: usize, taken: &[usize], ceiling: usize) -> usize
 /// two lines share a modal series, so the tank has no coincident modes to ring
 /// on.
 ///
-/// Smith's prime-power form (`M_i = p_i^k_i`) stood here before. It delivers
-/// coprimality in principle and not in practice at these lengths, because the
-/// powers of a small prime are a factor of `p` apart — `2^k` offers 1024, 2048,
-/// 4096 and nothing between. Most lines therefore landed outside the requested
-/// window and were clamped onto its boundary, which is both how they collapsed
-/// onto one another (five of eight lines shared two values at 44.1 kHz) and why
-/// the length of a line barely moved when the window did.
+/// Smith's prime-power form (`M_i = p_i^k_i`) delivers coprimality in
+/// principle and not in practice at these lengths, because the powers of a
+/// small prime are a factor of `p` apart — `2^k` offers 1024, 2048, 4096 and
+/// nothing between. Most lines would therefore land outside the requested
+/// window and be clamped onto its boundary, which is both how they collapse
+/// onto one another (five of eight lines sharing two values at 44.1 kHz) and
+/// why the length of a line barely moves when the window does.
 ///
 /// Allocation-free by contract: it writes into the caller's slice and finds
 /// primes by trial division, because `size` is automatable and this is reached
@@ -156,11 +150,11 @@ fn fill_coprime_delays(out: &mut [usize], min_samples: usize, max_samples: usize
     }
 }
 
-/// Tune `out` for `size` at `sample_rate`, through the size-to-window mapping
-/// documented beside `MIN_DELAY_MS_AT_SIZE_0`.
+/// Tune `out` for `size` at `sample_rate`, through the size-to-window mapping.
 ///
 /// The single place the mapping is applied, so the constructor and every later
-/// `size` write cannot disagree about what a given size means.
+/// `size` write cannot disagree about what a given size means. The endpoints
+/// live in the size constants and are exercised by the mapping tests.
 fn fill_delay_lengths(out: &mut [usize], size: f32, sample_rate: f32) {
     let size = size.clamp(0.0, 1.0);
     let min_ms = MIN_DELAY_MS_AT_SIZE_0 + size * (MIN_DELAY_MS_AT_SIZE_1 - MIN_DELAY_MS_AT_SIZE_0);
@@ -172,10 +166,6 @@ fn fill_delay_lengths(out: &mut [usize], size: f32, sample_rate: f32) {
         delay_ceiling(sample_rate),
     );
 }
-
-// ---------------------------------------------------------------------------
-// One-pole absorptive filter (per delay line)
-// ---------------------------------------------------------------------------
 
 /// Per-delay-line absorptive filter implementing Jot's frequency-dependent decay.
 /// g(f) = 10^(-3 * M / (fs * RT60(f)))
@@ -205,7 +195,6 @@ impl AbsorptiveFilter {
             0.0
         };
 
-        // Crossover around 2kHz
         let crossover_hz = 2000.0;
         let coeff = (-TAU * crossover_hz / sample_rate).exp();
 
@@ -246,8 +235,8 @@ impl AbsorptiveFilter {
         low * self.g_low + high * self.g_high
     }
 
-    /// `|H(f)|` of this filter, which **is** the line's per-pass loop gain:
-    /// the mixing matrix is orthonormal and nothing else in the loop has gain.
+    /// `|H(f)|` of this filter, the base per-pass loop gain the Decay Rate EQ
+    /// works against: the mixing matrix is orthonormal and adds no gain.
     ///
     /// `out = L*g_low + (1 - L)*g_high` where `L` is the one-pole lowpass, so
     /// `H = g_high + L*(g_low - g_high)` — complex, because `L` is, and taking
@@ -274,10 +263,6 @@ impl AbsorptiveFilter {
         (total_real * total_real + total_imag * total_imag).sqrt()
     }
 }
-
-// ---------------------------------------------------------------------------
-// FDN Reverb Engine
-// ---------------------------------------------------------------------------
 
 const MAX_FDN_CHANNELS: usize = 16;
 const SHIPPED_DAMPING: f32 = 0.3;
@@ -307,10 +292,10 @@ const MAX_DELAY_MS: f32 = 80.0;
 /// `lfo * mod_depth * MODULATION_HEADROOM`, with both factors bounded by 1.
 ///
 /// One constant on both sides deliberately. The buffer capacity proof is that
-/// a base delay plus the largest modulation still indexes inside the line, and
-/// while `process` carried its own `8.0` literal the proof rested on two
-/// numbers agreeing by coincidence — raise the literal and every read past the
-/// end silently rides the clamp in `process` instead of modulating.
+/// a base delay plus the largest modulation still indexes inside the line; a
+/// separate `8.0` literal in `process` would rest on two numbers agreeing by
+/// coincidence, and raising one would make every read past the end silently
+/// ride the clamp in `process` instead of modulating.
 const MODULATION_HEADROOM: usize = 8;
 
 /// Slack above the longest requested delay, so the prime snapping in
@@ -367,12 +352,10 @@ pub struct FdnReverb {
     sample_rate: f32,
     num_channels: usize,
 
-    // Delay lines
     buffers: Vec<Vec<f32>>,
     write_positions: Vec<usize>,
     delay_lengths: Vec<usize>,
 
-    // Per-line absorptive filters
     absorptive_filters: Vec<AbsorptiveFilter>,
 
     /// Per-line Decay Rate EQ, sitting in the same place in the feedback path.
@@ -383,7 +366,6 @@ pub struct FdnReverb {
     /// filter would apply the short lines' shaping to the long ones.
     decay_eqs: Vec<DecayRateEq>,
 
-    // Mixing matrix scratch buffer
     mix_buf: [f32; MAX_FDN_CHANNELS],
 
     // Modulation LFOs (incommensurate frequencies)
@@ -391,11 +373,9 @@ pub struct FdnReverb {
     lfo_freqs: [f32; MAX_FDN_CHANNELS],
     mod_depth: f32,
 
-    // Early reflections
     early_reflections_l: EarlyReflections,
     early_reflections_r: EarlyReflections,
 
-    // Parameters
     pub rt60: f32,
     pub rt60_hf: f32,
     /// Normalised 0..0.999 damping. `rt60_hf` is derived from it and the
@@ -407,10 +387,9 @@ pub struct FdnReverb {
     pub early_late_balance: f32, // 0=all early, 1=all late
     pub use_hadamard: bool,
 
-    // Pre-delay
     predelay_buf: Vec<f32>,
     predelay_pos: usize,
-    predelay_len: usize,
+    predelay_transition: PredelayTransition,
 
     // Soft saturation for infinite sustain
     pub saturation_enabled: bool,
@@ -428,9 +407,9 @@ impl FdnReverb {
         let n = num_channels.min(MAX_FDN_CHANNELS);
 
         // Delay lengths for the default room size, through the same mapping a
-        // later `size` write uses. Derived rather than written out again: the
-        // constructor used to carry its own 20–60 ms window, so a bare instance
-        // and one told `size = 0.5` were tuned differently.
+        // later `size` write uses. Derived rather than written out again, so a
+        // bare instance and one told `size = 0.5` are tuned identically and the
+        // two paths cannot drift apart.
         let mut delay_lengths = vec![0_usize; n];
         fill_delay_lengths(&mut delay_lengths, DEFAULT_SIZE, sample_rate);
 
@@ -452,13 +431,13 @@ impl FdnReverb {
         // `update_absorptive_filters` hands each stage the real
         // frequency-dependent magnitude of the line it sits in.
         //
-        // The correcting call is load-bearing and used to be missing. Nothing
-        // reached the broken state — `addDevice` writes the descriptor's
-        // `decay` before the first render and that write calls
-        // `update_absorptive_filters` itself — but a bare `FdnReverb::new`
-        // kept `loop_gains = [1.0; NUM_PROBES]`, designed every band at 0 dB,
-        // and rendered a Decay EQ that did nothing while this comment said
-        // otherwise.
+        // The correcting call is load-bearing even though `addDevice` writes the
+        // descriptor's `decay` before the first render and that write calls
+        // `update_absorptive_filters` itself. A bare `FdnReverb::new` must not
+        // keep `loop_gains = [1.0; NUM_PROBES]`, design every band at 0 dB, and
+        // render a Decay EQ that does nothing. The constructor's stated
+        // post-condition is established here, so a caller that constructs and renders
+        // directly sees the same loop the next caller would after a `decay` write.
         let decay_eqs: Vec<DecayRateEq> = delay_lengths
             .iter()
             .map(|_| DecayRateEq::new(sample_rate, 1.0))
@@ -495,7 +474,10 @@ impl FdnReverb {
             use_hadamard: true,
             predelay_buf: vec![0.0; predelay_max],
             predelay_pos: 0,
-            predelay_len: ((15.0 / 1000.0) * sample_rate) as usize,
+            predelay_transition: PredelayTransition::new(
+                ((15.0 / 1000.0) * sample_rate) as usize,
+                sample_rate,
+            ),
             saturation_enabled: false,
             output: OutputStage::new(sample_rate),
             smooth_mix: 0.3,
@@ -513,10 +495,10 @@ impl FdnReverb {
     /// Selecting an algorithm is audio-thread work, so the engine that becomes
     /// active is reset here instead of being rebuilt: the tank is the largest
     /// allocation in the crate after the reverse engine's capture pair, and
-    /// `FdnReverb::new(sr, 16)` inside a 2.67 ms quantum is what #3307 is
-    /// about. Every value below is the constructor's, and
-    /// `tests/engine_reset_is_factory_fresh.rs` renders the two against each
-    /// other so they cannot drift apart.
+    /// `FdnReverb::new(sr, 16)` inside a 2.67 ms quantum cannot run on that path.
+    /// Every value below is the constructor's, and a render comparison of the two
+    /// keeps them from drifting apart. The reset path must also stay
+    /// allocation-free.
     ///
     /// `num_channels` is not restored: it is the identity of the engine, not
     /// its state, and a reset FDN-16 must stay an FDN-16.
@@ -561,7 +543,8 @@ impl FdnReverb {
 
         self.predelay_buf.fill(0.0);
         self.predelay_pos = 0;
-        self.predelay_len = ((15.0 / 1000.0) * sample_rate) as usize;
+        self.predelay_transition =
+            PredelayTransition::new(((15.0 / 1000.0) * sample_rate) as usize, sample_rate);
 
         self.saturation_enabled = false;
         self.output.reset();
@@ -572,9 +555,6 @@ impl FdnReverb {
         self.update_absorptive_filters();
     }
 
-    // Param-name arms here restate the wire vocabulary daw-dsp owns in
-    // `crates/daw-dsp/src/params.rs` (this crate cannot depend on that one);
-    // keep the names in step with it.
     pub fn set_param(&mut self, name: &str, value: f32) {
         if self.output.set_param(name, value) {
             return;
@@ -606,11 +586,11 @@ impl FdnReverb {
                 self.size = value.clamp(0.0, 1.0);
                 self.update_delay_lengths();
                 // The clamped field, not the raw write. The tank clamps and the
-                // reflections did not, so an out-of-range `size` moved the
+                // reflections must too, so an out-of-range `size` cannot move the
                 // early pattern past the range the control declares while the
-                // late pattern stayed inside it — the two stages stopped
-                // describing the same room. Same shape `output_stage.rs` fixed
-                // for `high_cut`.
+                // late pattern stays inside it — the two stages would stop
+                // describing the same room. The clamp must be applied to the
+                // value the reflections receive, not only to the stored field.
                 self.early_reflections_l
                     .update_room_size(self.sample_rate, self.size);
                 self.early_reflections_r
@@ -619,18 +599,19 @@ impl FdnReverb {
             "mod_depth" => self.mod_depth = value.clamp(0.0, 1.0),
             "early_late" => self.early_late_balance = value.clamp(0.0, 1.0),
             "predelay" => {
-                self.predelay_len = ((value / 1000.0) * self.sample_rate) as usize;
-                self.predelay_len = self.predelay_len.min(self.predelay_buf.len() - 1);
+                let delay = (((value / 1000.0) * self.sample_rate) as usize)
+                    .min(self.predelay_buf.len() - 1);
+                self.predelay_transition.set(delay);
             }
             "matrix" => self.use_hadamard = value > 0.5,
             "saturation" => self.saturation_enabled = value > 0.5,
             // Decay Rate EQ. The six literals are spelled out rather than
-            // matched by prefix because `descriptorEngineParamWeld.spec.ts`
-            // reads the arm names out of this file to decide which engines
-            // answer to which id.
+            // matched by prefix because a source scan that resolves parameter
+            // arms treats a prefix pattern as opaque and would miss which
+            // engines answer to which id.
             "decay_eq_0" | "decay_eq_1" | "decay_eq_2" | "decay_eq_3" | "decay_eq_4"
             | "decay_eq_5" => {
-                let clamped = value.clamp(0.25, 4.0);
+                let clamped = value.clamp(MIN_MULTIPLIER, MAX_MULTIPLIER);
                 if let Some(band) = crate::decay_eq::band_index_for_name(name) {
                     for eq in self.decay_eqs.iter_mut() {
                         eq.set_band_multiplier(band, clamped);
@@ -701,11 +682,11 @@ impl FdnReverb {
     ///
     /// Allocation-free, and it has to be: `size` is an automatable parameter,
     /// so this is reached from the audio thread on every envelope point. It
-    /// used to build a fresh `Vec` per write, and then clamp each new length
-    /// down to the buffer that line was given at construction — a ceiling
-    /// derived from the *default* size, which is why everything above roughly
-    /// 0.75 rendered identically. `fdn_size_automation_rt.rs` guards the first
-    /// half of that and `fdn_size_tuning.rs` the second.
+    /// must not build a fresh `Vec` per write or clamp each new length down to
+    /// the buffer a line was given at construction; the buffer is allocated once
+    /// for the longest delay `size` can ever ask for, so the whole window moves
+    /// with the control. The render path must see both edges travel, not just
+    /// the lower three quarters of the range.
     fn update_delay_lengths(&mut self) {
         fill_delay_lengths(&mut self.delay_lengths, self.size, self.sample_rate);
         self.update_absorptive_filters();
@@ -720,23 +701,22 @@ impl FdnReverb {
             let dry_r = right[i];
             let mono = (dry_l + dry_r) * 0.5;
 
-            // Pre-delay
             let pd_len = self.predelay_buf.len();
             self.predelay_buf[self.predelay_pos % pd_len] = mono;
-            let pd_read = (self.predelay_pos + pd_len - self.predelay_len) % pd_len;
-            let predelayed = self.predelay_buf[pd_read];
+            let buffer = &self.predelay_buf;
+            let pos = self.predelay_pos;
+            let predelayed = self
+                .predelay_transition
+                .read(|delay| buffer[(pos + pd_len - delay) % pd_len]);
             self.predelay_pos = (self.predelay_pos + 1) % pd_len;
 
-            // Early reflections
             let early_l = self.early_reflections_l.process(predelayed);
             let early_r = self.early_reflections_r.process(predelayed);
 
-            // Read from all delay lines (with modulation)
             for ch in 0..n {
                 let base_delay = self.delay_lengths[ch];
                 let buf_len = self.buffers[ch].len();
 
-                // LFO modulation
                 let lfo = (self.lfo_phases[ch] * TAU).sin();
                 self.lfo_phases[ch] += self.lfo_freqs[ch] / self.sample_rate;
                 if self.lfo_phases[ch] >= 1.0 {
@@ -770,19 +750,16 @@ impl FdnReverb {
                 }
             }
 
-            // Apply mixing matrix
             if self.use_hadamard && n >= 8 {
                 hadamard_transform(&mut self.mix_buf, n);
             } else {
                 householder_transform(&mut self.mix_buf, n);
             }
 
-            // Write back to delay lines (input + mixed feedback)
             for ch in 0..n {
                 let input_gain = if ch < n / 2 { 1.0 } else { 0.8 }; // slight asymmetry for stereo
                 let sample = predelayed * input_gain + self.mix_buf[ch];
 
-                // Magnitude truncation
                 let truncated = if sample.abs() < 1e-18 { 0.0 } else { sample };
                 let buf_len = self.buffers[ch].len();
                 self.buffers[ch][self.write_positions[ch]] = truncated;
@@ -796,7 +773,7 @@ impl FdnReverb {
                 let val = self.mix_buf[ch];
                 if ch % 2 == 0 {
                     late_l += val;
-                    late_r += val * 0.3; // cross-tap
+                    late_r += val * 0.3;
                 } else {
                     late_r += val;
                     late_l += val * 0.3;
@@ -806,7 +783,6 @@ impl FdnReverb {
             late_l *= scale;
             late_r *= scale;
 
-            // Blend early and late
             let el = self.early_late_balance;
             let blended_l = early_l * (1.0 - el) + late_l * el;
             let blended_r = early_r * (1.0 - el) + late_r * el;
@@ -817,7 +793,6 @@ impl FdnReverb {
             // down.
             let (wet_l, wet_r) = self.output.process(blended_l, blended_r);
 
-            // Mix
             // Smoothed mix to prevent clicks
             self.smooth_mix += self.smooth_coeff * (self.mix - self.smooth_mix);
             let m = self.smooth_mix;
@@ -838,18 +813,18 @@ mod tests {
     #[test]
     fn a_bare_instance_has_already_told_its_decay_eq_what_the_loop_does() {
         // `FdnReverb::new` seeds every Decay Rate EQ with a flat loop gain of
-        // 1.0 and then corrects it. The correcting call went missing and the
-        // comment beside the seeding said it was there, so a bare instance
-        // designed every band at 0 dB while claiming otherwise.
+        // 1.0 and then corrects it. That correction is load-bearing: a bare
+        // instance must render the loop a later `decay` write would establish,
+        // not a stage that designs every band at 0 dB and claims otherwise.
         //
         // **Unreachable through the engine's public path, and guarded here for
         // that reason.** `addDevice` writes the descriptor's `decay` before the
         // first render and that write calls `update_absorptive_filters` itself,
-        // so no render-level guard can see the difference — removing the call
-        // again leaves every test in `decay_eq_parameter_surface.rs` green. A
-        // constructor whose stated post-condition is only true because of what
-        // happens next is a trap for the next caller, so the post-condition is
-        // asserted where it can be.
+        // so no render-level guard can see the difference. A constructor whose
+        // stated post-condition is only true because of what happens next is a
+        // trap for the next caller, so the post-condition is asserted where it
+        // can be. This test constructs and inspects directly, which is the only
+        // place the bare constructor's state is observable.
         let reverb = FdnReverb::new(48_000.0, 8);
         for (index, eq) in reverb.decay_eqs.iter().enumerate() {
             let worst = eq.worst_loop_gain_without_stage();
@@ -900,12 +875,12 @@ mod tests {
     /// Both edges of the delay window travel with `size`, over the whole
     /// declared range and not just its lower three quarters.
     ///
-    /// The render-level consequence is in `tests/fdn_size_tuning.rs`; this is
-    /// the mapping itself, where the failure was visible as a table that stopped
-    /// changing. Every line used to be clamped to the buffer it was allocated at
-    /// construction, and that buffer was sized for the *default* size, so above
-    /// roughly 0.75 the longest lines were already pinned and the set was
-    /// frozen.
+    /// This is the mapping itself, where the failure is visible as a table that
+    /// stops changing. Every line must be allowed to grow up to the buffer it
+    /// was allocated at construction; that buffer is sized for the longest
+    /// delay `size` can reach, so above roughly 0.75 the longest lines must
+    /// still move rather than pinning at the default-size width. A check at
+    /// one size would miss the top of the range.
     #[test]
     fn both_edges_of_the_delay_window_travel_with_size() {
         for sample_rate in [44_100.0_f32, 48_000.0, 96_000.0] {
@@ -1036,8 +1011,8 @@ mod tests {
         }
     }
 
-    // The `decay` parameter as declared by the `dutch-oven` descriptor in
-    // src/modules/Arrangement/models/PluginDescriptors/NativeDspDescriptors.ts.
+    // The `decay` parameter as declared by the `dutch-oven` descriptor,
+    // in its normalised 0..0.999 form.
     const DESCRIPTOR_MIN: f32 = 0.0;
     const DESCRIPTOR_DEFAULT: f32 = 0.5;
     const DESCRIPTOR_MAX: f32 = 0.999;
@@ -1078,8 +1053,8 @@ mod tests {
 
     #[test]
     fn top_of_the_declared_range_is_reachable_not_clamped_near_one_second() {
-        // Regression: the FDN used to read `decay` as raw seconds, so the whole
-        // declared 0..0.999 range collapsed into an RT60 of 0.1..1.0 s.
+        // Regression: reading `decay` as raw seconds would collapse the whole
+        // declared 0..0.999 range into an RT60 of 0.1..1.0 s.
         let top = rt60_for_decay(DESCRIPTOR_MAX);
         assert!(
             top > 25.0,

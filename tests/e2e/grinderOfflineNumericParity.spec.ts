@@ -123,7 +123,9 @@ test('bootstrapped Grinder automation blocks retained latency targets and preser
     expect(refusal.historyAfter).toBe(refusal.historyBefore);
     expect(refusal.laneCount).toBe(1);
     await expect(
-        page.getByTestId('notification-toast').getByText(/Changing Grinder oversampling changes its processing latency/)
+        page
+            .getByTestId('notification-toast')
+            .getByText(/Changing Grinder Channel can change preamp oversampling depth and processing latency/)
     ).toBeVisible();
 
     const safeGain = await page.evaluate(async ({ trackId, deviceId }) => {
@@ -242,7 +244,9 @@ for (const route of ['mixdown', 'stems', 'freeze', 'bounce'] as const) {
                 }
 
                 // Rig capture bypasses the circuit/cabinet path. After the 40 ms
-                // warmup, neural.rs multiplies the same profile signal by output_trim.
+                // warmup crossfade, the 15 Hz output DC blocker still carries the
+                // crossfade's untrimmed dry term, so output_trim proportionality
+                // holds only once it settles.
                 // No model asset or modelJson is installed by this fixture.
                 const parameters = {
                     neuralEnabled: 1,
@@ -319,6 +323,10 @@ for (const route of ['mixdown', 'stems', 'freeze', 'bounce'] as const) {
                 const repeated = await render();
                 const ratio = 1.4 / 0.2;
                 const warmupFrames = Math.ceil(sampleRate * 0.04) + 128;
+                const outputDcBlockCutoffHz = 15;
+                // Wait 19 time constants (~0.202 s) for the 15 Hz DC blocker transient to decay below float32 epsilon.
+                const outputDcBlockSettleFrames = Math.ceil((sampleRate * 19) / (2 * Math.PI * outputDcBlockCutoffHz));
+                const steadyStateFrames = warmupFrames + outputDcBlockSettleFrames;
                 let lowEnergy = 0;
                 let highEnergy = 0;
                 let peak = 0;
@@ -338,7 +346,7 @@ for (const route of ['mixdown', 'stems', 'freeze', 'bounce'] as const) {
                         const c = repeatChannel[frame];
                         finite = finite && Number.isFinite(a) && Number.isFinite(b) && Number.isFinite(c);
                         repeatDifference = Math.max(repeatDifference, Math.abs(b - c));
-                        if (frame >= warmupFrames) {
+                        if (frame >= steadyStateFrames) {
                             lowEnergy += a * a;
                             highEnergy += b * b;
                             peak = Math.max(peak, Math.abs(b));
@@ -499,9 +507,7 @@ test('public Web Audio mixdown binds a Grinder gain lane to the exported PCM', a
                 // it from frame 0, while stored contrast 3 would render differently.
                 const staticTarget = 5;
                 const storedContrast = 3;
-                // The issue lane at 120 BPM spans 256 beats; this is the same
-                // shape scaled by 1/32 into a bounded 8-beat export region. The
-                // source stays low enough that gain moves the amp's RMS
+                // The source stays low enough that gain moves the amp's RMS
                 // monotonically, so each window's direction is an observable.
                 const movingPoints = [
                     { beat: 0, value: 2.8, curve: 'linear' as const, tension: 0 },

@@ -33,35 +33,41 @@ const ReverbLayout = ({ device, trackId, parameters }: DeviceLayoutProps): React
 
     return (
         <Stack gap={3}>
-            <SectionHeader title="Impulse Response" />
-            <FitWidth fallbackWidth={240}>
-                {(width) => (
-                    <ReverbDecay
-                        size={pv['rev-size'] ?? 0.5}
-                        decay={pv['rev-decay'] ?? 2}
-                        damping={pv['rev-damping'] ?? 0.5}
-                        predelay={pv['rev-predelay'] ?? 10}
-                        width={width}
-                        height={70}
-                    />
-                )}
-            </FitWidth>
-            <SectionHeader title="Controls" />
-            <ParamCardGrid>
-                {filterParams(parameters, ['rev-size', 'rev-decay']).map((param) => (
-                    <Param key={param.id} param={param} device={device} trackId={trackId} />
-                ))}
-            </ParamCardGrid>
-            <ParamCardGrid>
-                {filterParams(parameters, ['rev-damping', 'rev-predelay']).map((param) => (
-                    <Param key={param.id} param={param} device={device} trackId={trackId} />
-                ))}
-            </ParamCardGrid>
-            <ParamCardGrid>
-                {filterParams(parameters, ['rev-lowcut', 'rev-mix']).map((param) => (
-                    <Param key={param.id} param={param} device={device} trackId={trackId} />
-                ))}
-            </ParamCardGrid>
+            <div>
+                <SectionHeader title="Impulse Response" />
+                <FitWidth fallbackWidth={240}>
+                    {(width) => (
+                        <ReverbDecay
+                            size={pv['rev-size'] ?? 0.5}
+                            decay={pv['rev-decay'] ?? 2}
+                            damping={pv['rev-damping'] ?? 0.5}
+                            predelay={pv['rev-predelay'] ?? 10}
+                            width={width}
+                            height={70}
+                        />
+                    )}
+                </FitWidth>
+            </div>
+            <div>
+                <SectionHeader title="Controls" />
+                <Stack gap={3}>
+                    <ParamCardGrid>
+                        {filterParams(parameters, ['rev-size', 'rev-decay']).map((param) => (
+                            <Param key={param.id} param={param} device={device} trackId={trackId} />
+                        ))}
+                    </ParamCardGrid>
+                    <ParamCardGrid>
+                        {filterParams(parameters, ['rev-damping', 'rev-predelay']).map((param) => (
+                            <Param key={param.id} param={param} device={device} trackId={trackId} />
+                        ))}
+                    </ParamCardGrid>
+                    <ParamCardGrid>
+                        {filterParams(parameters, ['rev-lowcut', 'rev-mix']).map((param) => (
+                            <Param key={param.id} param={param} device={device} trackId={trackId} />
+                        ))}
+                    </ParamCardGrid>
+                </Stack>
+            </div>
         </Stack>
     );
 };

@@ -1,31 +1,30 @@
 #!/usr/bin/env node
 /**
  * electron-builder `afterPack` hook: flip the Electron fuses, then read them
- * back off the packed binary (REQ-010).
+ * back off the packed binary.
  *
  * Fuses are bytes patched into the shipped Electron binary — on macOS into
- * `Electron Framework`, not the app's own executable — so they are the only
- * hardening in this repository that cannot be expressed in code the shell
- * runs. Four are set here:
+ * the Electron framework binary, not the app's own executable — so they are
+ * the only hardening in this repository that cannot be expressed in code the
+ * shell runs. The fuses set here:
  *
  * - `RunAsNode: false` — `ELECTRON_RUN_AS_NODE=1` in the environment otherwise
  *   turns the signed, entitled app bundle into a general-purpose Node
  *   interpreter. Plugin scanning's leaf worker used to depend on exactly that
- *   re-entry — re-executing this binary as Node to run `scanWorker.js` once
- *   per candidate plugin — which this fuse silently broke: the child started
+ *   re-entry — re-executing this binary as Node to run a worker once per
+ *   candidate plugin — which this fuse silently broke: the child started
  *   the full Electron application instead, every candidate burned its bound,
- *   and the scan budget expired before a musician's plugin was ever reached
- *   (jcosta33/sourdaw#3488). The leaf now runs in
- *   `sourdaw-plugin-scan-helper`, a native executable the application ships
- *   and the Rust scan policy launches directly, so this fuse holds with no
+ *   and the scan budget expired before a musician's plugin was ever reached.
+ *   The leaf now runs in a native plugin-scan helper the application ships and
+ *   the Rust scan policy launches directly, so this fuse holds with no
  *   exception: nothing in the shell needs `ELECTRON_RUN_AS_NODE` any more.
- * - `OnlyLoadAppFromAsar: true` — collapses Electron's `app.asar` → `app` →
- *   `default_app.asar` search to a single entry, so dropping an unpacked `app`
- *   directory beside the archive cannot substitute code for the shipped app.
- * - `EnableEmbeddedAsarIntegrityValidation: true` — validates `app.asar`
- *   against the hash electron-builder writes into `Info.plist`, which the code
- *   signature covers. Only meaningful together with the fuse above; with both
- *   set, a tampered archive refuses to boot.
+ * - `OnlyLoadAppFromAsar: true` — collapses Electron's archive search to a
+ *   single entry, so dropping an unpacked app directory beside the archive
+ *   cannot substitute code for the shipped app.
+ * - `EnableEmbeddedAsarIntegrityValidation: true` — validates the app archive
+ *   against the hash electron-builder writes into the app bundle's property
+ *   list, which the code signature covers. Only meaningful together with the
+ *   fuse above; with both set, a tampered archive refuses to boot.
  * - `EnableCookieEncryption: true` — Chromium's cookie store is plaintext
  *   SQLite by default. Collaboration session cookies live there.
  * - `EnableNodeOptionsEnvironmentVariable: false` and
@@ -66,6 +65,11 @@ import {
     electronReleaseTarget,
     type ElectronRuntimeContract,
 } from './electronRuntimeContract.ts';
+import {
+    replaceExtractedElectronFfmpeg,
+    verifyPackagedElectronFfmpeg,
+    type ReplaceExtractedElectronFfmpeg,
+} from './patentFreeElectronFfmpeg.ts';
 import { verifyPackagedNativeArtifacts } from './verifyPackagedNativeArtifacts.ts';
 
 /**
@@ -108,8 +112,8 @@ export const resolvePackagedResourcesPath = (context: AfterPackContext): string 
 };
 
 // electron-builder cleans up the extracted distribution before afterExtract: macOS moves both
-// legal files into Electron.app/Contents/Resources, while other platforms retain them at appOutDir.
-// All platforms rename LICENSE to LICENSE.electron.txt during that cleanup.
+// legal files into the app bundle's resource directory, while other platforms retain them at
+// appOutDir. All platforms rename the extracted license file during that cleanup.
 export const stageElectronLegalFiles = async (
     context: AfterPackContext,
     contract: ElectronRuntimeContract = ELECTRON_RUNTIME_CONTRACT
@@ -148,9 +152,14 @@ export const stageElectronLegalFiles = async (
 };
 
 export const createAfterExtract =
-    (contract: ElectronRuntimeContract = ELECTRON_RUNTIME_CONTRACT) =>
-    (context: AfterPackContext): Promise<void> =>
-        stageElectronLegalFiles(context, contract);
+    (
+        contract: ElectronRuntimeContract = ELECTRON_RUNTIME_CONTRACT,
+        replaceFfmpeg: ReplaceExtractedElectronFfmpeg = replaceExtractedElectronFfmpeg
+    ) =>
+    async (context: AfterPackContext): Promise<void> => {
+        await stageElectronLegalFiles(context, contract);
+        await replaceFfmpeg(context, contract);
+    };
 
 export const afterExtract = createAfterExtract();
 
@@ -239,6 +248,7 @@ export const createAfterPack =
             context.arch
         );
         await verifyStagedElectronLegalFiles(context, contract);
+        await verifyPackagedElectronFfmpeg(context, contract);
         await flipFuses(binaryPath, {
             version: FuseVersion.V1,
             [FuseV1Options.RunAsNode]: false,

@@ -32,6 +32,17 @@ function countTrigonometry<T>(read: () => T) {
     }
 }
 
+function referenceBesselI0(value: number): number {
+    let sum = 1;
+    let term = 1;
+    for (let order = 1; order <= 60; order++) {
+        term *= (value * value) / (4 * order * order);
+        sum += term;
+    }
+    return sum;
+}
+
+/** Kaiser-windowed sinc with its stopband at the lower Nyquist, from the design formulas. */
 function referenceSample(input: {
     inputRate: number;
     outputRate: number;
@@ -41,27 +52,54 @@ function referenceSample(input: {
 }): number {
     const position = (input.frame * input.inputRate) / input.outputRate;
     const base = Math.floor(position);
-    const cutoff = Math.min(1, input.outputRate / input.inputRate);
+    const nyquist = Math.min(input.inputRate, input.outputRate) / 2;
+    const passbandEdge = nyquist * (20000 / 22050);
+    const cutoff = (passbandEdge + nyquist) / input.inputRate;
+    const transition = (2 * Math.PI * (nyquist - passbandEdge)) / input.inputRate;
+    const half = Math.ceil(Math.ceil((105 - 7.95) / (2.285 * transition)) / 2);
+    const beta = 0.1102 * (105 - 8.7);
     let sum = 0;
-    for (let tap = -63; tap <= 64; tap++) {
+    for (let tap = 1 - half; tap <= half; tap++) {
         const sourceFrame = base + tap;
         const sample = sourceFrame < 0 || sourceFrame >= input.length ? 0 : input.sampleAt(sourceFrame);
-        const distance = sourceFrame - position;
+        // `position - base` is exact, so the distance survives indices near the safe-integer limit.
+        const distance = tap - (position - base);
         const scaledDistance = cutoff * distance;
         const sinc =
             Math.abs(scaledDistance) < 1e-12 ? 1 : Math.sin(Math.PI * scaledDistance) / (Math.PI * scaledDistance);
         const window =
-            0.42 + 0.5 * Math.cos((Math.PI * distance) / 64) + 0.08 * Math.cos((2 * Math.PI * distance) / 64);
+            referenceBesselI0(beta * Math.sqrt(Math.max(0, 1 - (distance / half) ** 2))) / referenceBesselI0(beta);
         sum += (Number.isFinite(sample) ? sample : 0) * cutoff * sinc * window;
     }
     return Math.fround(sum);
 }
 
+/** Whole output power of a one second 96000 -> 44100 tone, relative to the input tone, away from the edges. */
+function downsampledGainDb(hz: number): number {
+    // Cosine phase: a sine at exactly the output Nyquist samples to silence and would prove nothing.
+    const input = Float32Array.from(
+        { length: 96000 },
+        (_, frame) => 0.5 * Math.cos((2 * Math.PI * hz * frame) / 96000)
+    );
+    const converted = createDeliveryPcmSource({ source: source(96000, [input]), sampleRate: 44100, channels: 1 });
+    let power = 0;
+    let count = 0;
+    for (let start = 256; start < converted.length - 256; start += 4096) {
+        const length = Math.min(4096, converted.length - 256 - start);
+        for (const sample of readExportPcmBlock({ source: converted, start, length })[0]!) {
+            power += sample * sample;
+            count++;
+        }
+    }
+    return 10 * Math.log10(power / count / (0.5 ** 2 / 2));
+}
+
 describe('delivery PCM source', () => {
     it.each([
-        [48000, 44100],
-        [44100, 96000],
-    ])('reuses bounded exact phase weights across channels and replays for %i -> %i', (inputRate, outputRate) => {
+        [48000, 44100, 147, 160],
+        [44100, 96000, 320, 146],
+    ])('reuses phase weights across channels, replays and splits for %i -> %i', (...row) => {
+        const [inputRate, outputRate, phases, taps] = row;
         const input = Float32Array.from({ length: 10000 }, (_, frame) => ((frame % 127) - 63) / 64);
         const channelCalls = [];
         for (const channels of [1, 2]) {
@@ -74,9 +112,10 @@ describe('delivery PCM source', () => {
                 channels,
             });
             const whole = countTrigonometry(() => readExportPcmBlock({ source: converted, start: 0, length: 4096 }));
-            // IEEE division gives several exact binary fractions per rational phase. Even with
-            // those variants, the supported rates need far fewer kernels than output frames.
-            expect(whole.calls).toBeLessThanOrEqual(320 * 8 * 128 * 3);
+            // One sine per tap of each distinct phase. IEEE division gives several exact binary
+            // fractions per rational phase (at most 8 across this block), still far fewer than
+            // one kernel per output frame.
+            expect(whole.calls).toBeLessThanOrEqual(phases * 8 * taps);
             const replay = countTrigonometry(() => readExportPcmBlock({ source: converted, start: 0, length: 4096 }));
             const split = countTrigonometry(() => {
                 const a = readExportPcmBlock({ source: converted, start: 0, length: 2053 });
@@ -105,49 +144,52 @@ describe('delivery PCM source', () => {
         [88200, 44100],
         [48000, 96000],
         [96000, 48000],
-    ])(
-        'preserves the original IEEE kernel at long indices and the padded tail for %i -> %i',
-        (inputRate, outputRate) => {
-            let length = Number.MAX_SAFE_INTEGER;
-            if (inputRate < outputRate) {
-                length = Math.floor(Number.MAX_SAFE_INTEGER / (outputRate / inputRate)) - 4096;
+    ])('matches the reference kernel at long indices and the padded tail for %i -> %i', (inputRate, outputRate) => {
+        let length = Number.MAX_SAFE_INTEGER;
+        if (inputRate < outputRate) {
+            length = Math.floor(Number.MAX_SAFE_INTEGER / (outputRate / inputRate)) - 4096;
+        }
+        const sampleAt = (channel: number, frame: number) => {
+            if (frame % 31 === 0) {
+                return Number.NaN;
             }
-            const sampleAt = (channel: number, frame: number) => {
-                if (frame % 31 === 0) {
-                    return Number.NaN;
-                }
-                return Math.fround(((((frame % 1021) + channel * 137) % 1021) - 510) / 512);
-            };
-            const converted = createDeliveryPcmSource({
-                source: {
-                    length,
-                    sampleRate: inputRate,
-                    numberOfChannels: 2,
-                    readChannels: (start, count) =>
-                        Array.from({ length: 2 }, (_, channel) =>
-                            Float32Array.from({ length: count }, (_, frame) => sampleAt(channel, start + frame))
-                        ),
-                },
-                sampleRate: outputRate,
-                channels: 2,
-            });
-            for (const start of [0, 2 ** 32 + 37, converted.length - 8]) {
-                const actual = readExportPcmBlock({ source: converted, start, length: 8 });
-                for (let channel = 0; channel < 2; channel++) {
-                    const expected = Float32Array.from({ length: 8 }, (_, frame) =>
-                        referenceSample({
-                            inputRate,
-                            outputRate,
-                            length,
-                            frame: start + frame,
-                            sampleAt: (sourceFrame) => sampleAt(channel, sourceFrame),
-                        })
-                    );
-                    expect(actual[channel]).toEqual(expected);
-                }
+            if (frame % 37 === 5) {
+                return Number.POSITIVE_INFINITY;
+            }
+            if (frame % 41 === 11) {
+                return Number.NEGATIVE_INFINITY;
+            }
+            return Math.fround(((((frame % 1021) + channel * 137) % 1021) - 510) / 512);
+        };
+        const converted = createDeliveryPcmSource({
+            source: {
+                length,
+                sampleRate: inputRate,
+                numberOfChannels: 2,
+                readChannels: (start, count) =>
+                    Array.from({ length: 2 }, (_, channel) =>
+                        Float32Array.from({ length: count }, (_, frame) => sampleAt(channel, start + frame))
+                    ),
+            },
+            sampleRate: outputRate,
+            channels: 2,
+        });
+        for (const start of [0, 2 ** 32 + 37, converted.length - 8]) {
+            const actual = readExportPcmBlock({ source: converted, start, length: 8 });
+            for (let channel = 0; channel < 2; channel++) {
+                const expected = Float32Array.from({ length: 8 }, (_, frame) =>
+                    referenceSample({
+                        inputRate,
+                        outputRate,
+                        length,
+                        frame: start + frame,
+                        sampleAt: (sourceFrame) => sampleAt(channel, sourceFrame),
+                    })
+                );
+                expect(actual[channel]).toEqual(expected);
             }
         }
-    );
+    });
     it('borrows valid unchanged rates and channel layouts before restricting conversions', () => {
         const original = source(
             32000,
@@ -234,42 +276,53 @@ describe('delivery PCM source', () => {
                     squaredSignal += expected ** 2;
                 }
             }
-            expect(10 * Math.log10(squaredError / squaredSignal)).toBeLessThan(-60);
+            expect(10 * Math.log10(squaredError / squaredSignal)).toBeLessThan(-90);
         }
     );
-    it('keeps the passband within0.1dB and rejects aliases by60dB away from transition', () => {
-        for (const hz of [1000, 10000, 17640, 30000]) {
-            const input = Float32Array.from(
-                { length: 96000 },
-                (_, frame) => 0.5 * Math.sin((2 * Math.PI * hz * frame) / 96000)
-            );
+    it.each([1000, 10000, 17640, 20000])('keeps the passband within 0.1 dB at %i Hz for 96000 -> 44100', (hz) => {
+        expect(Math.abs(downsampledGainDb(hz))).toBeLessThanOrEqual(0.1);
+    });
+    it.each([22050, 22250, 24000, 30000])('rejects the %i Hz alias by 90 dB for 96000 -> 44100', (hz) => {
+        expect(downsampledGainDb(hz)).toBeLessThanOrEqual(-90);
+    });
+    it('duplicates a rate-converted mono source into both stereo channels', () => {
+        const input = Float32Array.from({ length: 1000 }, (_, frame) => ((frame % 127) - 63) / 64);
+        const convert = (channels: number) => {
             const converted = createDeliveryPcmSource({
-                source: source(96000, [input]),
+                source: source(48000, [input]),
                 sampleRate: 44100,
+                channels,
+            });
+            return readExportPcmBlock({ source: converted, start: 0, length: converted.length });
+        };
+        const [mono] = convert(1);
+        const stereo = convert(2);
+        expect(Math.max(...mono!.map(Math.abs))).toBeGreaterThan(0.5);
+        expect(stereo).toEqual([mono, mono]);
+    });
+    it('treats frames outside the source as zeros', () => {
+        const samples = Float32Array.from({ length: 200 }, (_, frame) => ((frame % 17) - 8) / 16);
+        const padded = new Float32Array(samples.length + 1024);
+        padded.set(samples, 512);
+        const convert = (input: Float32Array) => {
+            const converted = createDeliveryPcmSource({
+                source: source(48000, [input]),
+                sampleRate: 96000,
                 channels: 1,
             });
-            let power = 0;
-            let count = 0;
-            for (let start = 256; start < converted.length - 256; start += 4096) {
-                const n = Math.min(4096, converted.length - 256 - start);
-                for (const sample of readExportPcmBlock({ source: converted, start, length: n })[0]!) {
-                    power += sample * sample;
-                    count++;
-                }
-            }
-            const gainDb = 10 * Math.log10(power / count / (0.5 ** 2 / 2));
-            if (hz < 20000) {
-                expect(Math.abs(gainDb)).toBeLessThanOrEqual(0.1);
-            } else {
-                expect(gainDb).toBeLessThanOrEqual(-60);
-            }
-        }
+            return readExportPcmBlock({ source: converted, start: 0, length: converted.length })[0]!;
+        };
+        const original = convert(samples);
+        // 512 input frames of padding shift the output by exactly 1024 frames.
+        expect(convert(padded).slice(1024, 1024 + original.length)).toEqual(original);
     });
-    it('uses zero padded edges and refuses unbounded converted read requests', () => {
-        const original = source(48000, [new Float32Array([1, 0, 0])]);
-        const converted = createDeliveryPcmSource({ source: original, sampleRate: 44100, channels: 1 });
-        const values = readExportPcmBlock({ source: converted, start: 0, length: converted.length })[0]!;
-        expect(values.every(Number.isFinite)).toBe(true);
-        expect(() => readExportPcmBlock({ source: { ...converted, length: 8192 }, start: 0, length: 8192 })).toThrow();
+    it('refuses a converted read longer than one block', () => {
+        const converted = createDeliveryPcmSource({
+            source: source(48000, [new Float32Array(8192)]),
+            sampleRate: 44100,
+            channels: 1,
+        });
+        expect(readExportPcmBlock({ source: converted, start: 0, length: 4096 })[0]).toHaveLength(4096);
+        expect(() => readExportPcmBlock({ source: converted, start: 0, length: 4097 })).toThrow(/window/i);
     });
 });

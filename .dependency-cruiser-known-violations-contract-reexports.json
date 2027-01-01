@@ -101,7 +101,7 @@
   {
     "type": "contract-reexport",
     "from": "src/modules/Fermenter/useCases/fermenterQueries/FERMENTER_PARAMS.ts",
-    "to": "src/modules/Fermenter/models/FermenterPatch.ts",
+    "to": "src/modules/Fermenter/models/FermenterParams.ts",
     "rule": {
       "severity": "error",
       "name": "no-models-repos-transformers-in-contract-folders"
@@ -165,15 +165,6 @@
     "type": "contract-reexport",
     "from": "src/modules/ProjectVersioning/stores/versionControlStore.ts",
     "to": "src/modules/ProjectVersioning/models/ProjectVersion.ts",
-    "rule": {
-      "severity": "error",
-      "name": "no-models-repos-transformers-in-contract-folders"
-    }
-  },
-  {
-    "type": "contract-reexport",
-    "from": "src/modules/TimelineEditor/presentations/views/Inspector/deviceLayoutRegistry.ts",
-    "to": "src/modules/TimelineEditor/models/TrackViewTypes.ts",
     "rule": {
       "severity": "error",
       "name": "no-models-repos-transformers-in-contract-folders"

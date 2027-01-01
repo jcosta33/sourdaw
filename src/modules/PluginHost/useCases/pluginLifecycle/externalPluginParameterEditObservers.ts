@@ -3,7 +3,7 @@
  * from the plugin's own editor or from the host's own control surface.
  *
  * camelCase, and named for the instance rather than the wire: the snake_case DTO
- * stays inside `repositories/pluginBridge`, like every other bridge shape.
+ * stays inside the bridge, like every other bridge shape.
  *
  * `value` is present only on a `value` edit. A gesture boundary reports that the
  * user took hold of a control in the plugin's editor or let go of it, and

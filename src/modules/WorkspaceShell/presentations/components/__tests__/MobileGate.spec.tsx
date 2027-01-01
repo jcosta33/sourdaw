@@ -122,7 +122,7 @@ describe('MobileGate', () => {
 
         expect(screen.queryByTestId('child')).toBeNull();
         expect(childMounted).not.toHaveBeenCalled();
-        expect(screen.getByText(/This dough needs more room/)).toBeTruthy();
+        expect(screen.getByText(/Open it on a larger screen/)).toBeTruthy();
     });
 
     it('should keep the notice on a coarse-pointer phone screen in landscape', () => {
@@ -136,7 +136,7 @@ describe('MobileGate', () => {
 
         expect(screen.queryByTestId('child')).toBeNull();
         expect(childMounted).not.toHaveBeenCalled();
-        expect(screen.getByText(/This dough needs more room/)).toBeTruthy();
+        expect(screen.getByText(/Open it on a larger screen/)).toBeTruthy();
     });
 
     it('should not mount children while a phone rotates to landscape and back', () => {
@@ -153,7 +153,7 @@ describe('MobileGate', () => {
 
         expect(screen.queryByTestId('child')).toBeNull();
         expect(childMounted).not.toHaveBeenCalled();
-        expect(screen.getByText(/This dough needs more room/)).toBeTruthy();
+        expect(screen.getByText(/Open it on a larger screen/)).toBeTruthy();
     });
 
     it('should mount children on a coarse-pointer tablet screen in portrait', () => {
@@ -166,7 +166,7 @@ describe('MobileGate', () => {
         );
 
         expect(screen.getByTestId('child')).toBeTruthy();
-        expect(screen.queryByText(/This dough needs more room/)).toBeNull();
+        expect(screen.queryByText(/Open it on a larger screen/)).toBeNull();
     });
 
     it('should mount children on a fine-pointer desktop with a narrow window', () => {
@@ -179,7 +179,7 @@ describe('MobileGate', () => {
         );
 
         expect(screen.getByTestId('child')).toBeTruthy();
-        expect(screen.queryByText(/This dough needs more room/)).toBeNull();
+        expect(screen.queryByText(/Open it on a larger screen/)).toBeNull();
     });
 });
 
@@ -188,14 +188,15 @@ describe('MobileGate — mobile view content', () => {
         setDevice(PHONE_PORTRAIT);
     });
 
-    it('should show Sourdaw branding text', () => {
+    it('should name the gate with the product name and no decorative lines', () => {
         render(
             <MobileGate>
                 <span />
             </MobileGate>
         );
-        expect(screen.getByText('Sourdaw')).toBeTruthy();
-        expect(screen.getByText('Desktop DAW')).toBeTruthy();
+        expect(screen.getByRole('heading', { name: 'Sourdaw' })).toBeTruthy();
+        expect(screen.queryByText('Desktop DAW')).toBeNull();
+        expect(screen.queryByText(/room to rise/)).toBeNull();
     });
 
     it('should show the full message about larger screens', () => {
@@ -219,7 +220,9 @@ describe('MobileGate — mobile view content', () => {
         );
         expectExternalProjectLink(
             screen.getByRole('link', { name: /Report a bug/ }),
-            'https://github.com/jcosta33/sourdaw/discussions/categories/general'
+            'https://github.com/jcosta33/sourdaw/discussions/categories/bugs'
         );
+        expect(screen.getByRole('link', { name: /Discussions/ })).toHaveAttribute('data-size', 'xl');
+        expect(screen.getByRole('link', { name: /Report a bug/ })).toHaveAttribute('data-size', 'xl');
     });
 });

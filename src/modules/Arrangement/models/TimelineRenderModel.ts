@@ -1,3 +1,5 @@
+import type { WarpStateLike } from '#/utils/audioWarpMap';
+
 export type TimelineRenderModel = {
     dataDirty: boolean;
     tracks: TrackRenderModel[];
@@ -25,12 +27,15 @@ export type TrackRenderModel = {
     id: string;
     name: string;
     index: number;
-    kind: 'audio' | 'midi' | 'bus' | 'master' | 'folder';
+    kind: 'audio' | 'midi' | 'bus' | 'master' | 'folder' | 'vca';
     color: string;
+    /** Drawn as silent: muted itself, or silenced by another track's solo. */
     muted: boolean;
     soloed: boolean;
     height: number;
     clips: ClipRenderModel[];
+    /** `clips` in the order they are drawn, set only while a drag preview changes that order. */
+    drawnClips?: ClipRenderModel[];
     /** H3: Visible alternative lanes */
     variationLanes?: {
         id: string;
@@ -58,6 +63,7 @@ export type MiniNoteRenderModel = {
     pitch: number;
     startBeat: number;
     duration: number;
+    velocity: number;
 };
 
 export type ClipRenderModel = {
@@ -69,6 +75,8 @@ export type ClipRenderModel = {
     type: 'audio' | 'midi';
     muted: boolean;
     midiNotes: MiniNoteRenderModel[];
+    /** The notes play a drum instrument, so a closed clip draws them by velocity rather than pitch. */
+    drumNotes?: boolean;
     audioBufferId?: string;
     /** Beats into the audio buffer at which playback starts. Needed by the
      *  waveform renderer so that trimmed or split clips show the correct
@@ -86,11 +94,16 @@ export type ClipRenderModel = {
     /** Source seconds consumed per destination second while stretch is enabled. */
     stretchRatio?: number;
     stretchMode?: 'off' | 'repitch' | 'timestretch';
+    warp?: WarpStateLike;
     loopEnabled?: boolean;
     loopLength?: number;
     midiOffsetBeats?: number;
     fadeInBeats: number;
     fadeOutBeats: number;
+    fadeInStartGain?: number;
+    fadeInEndGain?: number;
+    fadeOutStartGain?: number;
+    fadeOutEndGain?: number;
     generating?: boolean;
     isGhost?: boolean;
     isLinkedInstance?: boolean;
@@ -110,6 +123,7 @@ export type AudioWaveformProgrammePart = Pick<
     | 'clipStartTempo'
     | 'stretchRatio'
     | 'stretchMode'
+    | 'warp'
     | 'loopEnabled'
     | 'loopLength'
 >;

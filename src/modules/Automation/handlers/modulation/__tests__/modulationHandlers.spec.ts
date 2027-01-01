@@ -70,7 +70,21 @@ describe('handleAddModulator', () => {
         expect(action.payload.modulatorId).toBe(id);
         expect(spec.name).toBe('Wobble');
         const { inverseAction } = handleAddModulator.describe(action);
-        expect(inverseAction).toEqual({ type: 'removeModulator', payload: { modulatorId: id } });
+        expect(inverseAction).toEqual({
+            type: 'removeModulator',
+            payload: {
+                modulatorId: id,
+                expectedModulator: {
+                    id,
+                    name: 'Wobble',
+                    trackId: 't-drums',
+                    kind: 'lfo',
+                    config: priorModulator.config,
+                    mappings: [],
+                    enabled: true,
+                },
+            },
+        });
     });
 
     it('reuses an explicit modulatorId', async () => {
@@ -156,7 +170,11 @@ describe('handleUpdateModulator', () => {
         });
         expect(inverseAction).toEqual({
             type: 'updateModulator',
-            payload: { modulatorId: 'mod-lfo-1', patch: { name: 'Filter wobble', enabled: true } },
+            payload: {
+                modulatorId: 'mod-lfo-1',
+                patch: { name: 'Filter wobble', enabled: true },
+                expectedPatch: { name: 'Renamed', enabled: false },
+            },
         });
     });
 });
@@ -176,6 +194,7 @@ describe('handleAddMapping', () => {
             payload: {
                 modulatorId: 'mod-lfo-1',
                 target: { targetTrackId: 't-bass', targetDeviceId: 'dev-2', targetParamId: 'res' },
+                expectedMapping: mapping,
             },
         });
     });
@@ -214,7 +233,7 @@ describe('handleRemoveMapping', () => {
         });
         expect(inverseAction).toEqual({
             type: 'addMapping',
-            payload: { modulatorId: 'mod-lfo-1', mapping: priorModulator.mappings[0] },
+            payload: { modulatorId: 'mod-lfo-1', mapping: priorModulator.mappings[0], expectedAbsent: true },
         });
     });
 });

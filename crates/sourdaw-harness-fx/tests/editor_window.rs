@@ -29,11 +29,12 @@ use support::InstalledPlugin;
 const BLOCK_FRAMES: usize = 64;
 
 /// One call the host made on the editor's window.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 enum WindowCall {
     Show,
     Hide,
     SetResizable(bool),
+    SetAspectRatio(Option<f64>),
     Destroy,
 }
 
@@ -63,6 +64,10 @@ impl EditorWindowHost for RecordingWindow {
 
     fn set_resizable(&self, resizable: bool) {
         self.push(WindowCall::SetResizable(resizable));
+    }
+
+    fn set_aspect_ratio(&self, aspect_ratio: Option<f64>) {
+        self.push(WindowCall::SetAspectRatio(aspect_ratio));
     }
 
     fn destroy(&self) {
@@ -187,7 +192,13 @@ fn the_window_follows_the_plugins_resizability_each_time_its_hints_change() {
     command(&mut wrapper, GuiCommand::ToggleResizable);
     answer_asks(&mut wrapper);
     assert!(gui_record(&wrapper).can_resize);
-    assert_eq!(window.calls(), [WindowCall::SetResizable(true)]);
+    assert_eq!(
+        window.calls(),
+        [
+            WindowCall::SetResizable(true),
+            WindowCall::SetAspectRatio(None),
+        ]
+    );
 
     command(&mut wrapper, GuiCommand::ToggleResizable);
     answer_asks(&mut wrapper);
@@ -196,7 +207,9 @@ fn the_window_follows_the_plugins_resizability_each_time_its_hints_change() {
         window.calls(),
         [
             WindowCall::SetResizable(true),
-            WindowCall::SetResizable(false)
+            WindowCall::SetAspectRatio(None),
+            WindowCall::SetResizable(false),
+            WindowCall::SetAspectRatio(None),
         ]
     );
 }
@@ -211,7 +224,13 @@ fn hints_refusing_both_axes_make_the_window_not_resizable_though_the_plugin_can_
     command(&mut wrapper, GuiCommand::ToggleResizable);
     answer_asks(&mut wrapper);
     assert!(gui_record(&wrapper).can_resize);
-    assert_eq!(window.calls(), [WindowCall::SetResizable(true)]);
+    assert_eq!(
+        window.calls(),
+        [
+            WindowCall::SetResizable(true),
+            WindowCall::SetAspectRatio(None),
+        ]
+    );
 
     command(&mut wrapper, GuiCommand::ToggleAxesRefused);
     answer_asks(&mut wrapper);
@@ -223,7 +242,54 @@ fn hints_refusing_both_axes_make_the_window_not_resizable_though_the_plugin_can_
         window.calls(),
         [
             WindowCall::SetResizable(true),
-            WindowCall::SetResizable(false)
+            WindowCall::SetAspectRatio(None),
+            WindowCall::SetResizable(false),
+            WindowCall::SetAspectRatio(None),
+        ]
+    );
+}
+
+#[test]
+fn the_window_follows_aspect_ratio_hints_and_clears_them_when_disabled_or_non_resizable() {
+    let plugin = InstalledPlugin::create("editor-aspect-ratio");
+    let mut wrapper = editor_instance(&plugin);
+    let window = Arc::new(RecordingWindow::default());
+    open_into(&mut wrapper, &window);
+    assert_eq!(wrapper.editor_aspect_ratio(), None);
+
+    command(&mut wrapper, GuiCommand::ToggleResizable);
+    answer_asks(&mut wrapper);
+    assert_eq!(wrapper.editor_aspect_ratio(), None);
+
+    command(&mut wrapper, GuiCommand::ToggleAspectRatio);
+    answer_asks(&mut wrapper);
+    assert_eq!(wrapper.editor_aspect_ratio(), Some(16.0 / 9.0));
+
+    command(&mut wrapper, GuiCommand::ToggleAspectRatio);
+    answer_asks(&mut wrapper);
+    assert_eq!(wrapper.editor_aspect_ratio(), None);
+
+    command(&mut wrapper, GuiCommand::ToggleAspectRatio);
+    answer_asks(&mut wrapper);
+    assert_eq!(wrapper.editor_aspect_ratio(), Some(16.0 / 9.0));
+
+    command(&mut wrapper, GuiCommand::ToggleResizable);
+    answer_asks(&mut wrapper);
+    assert_eq!(wrapper.editor_aspect_ratio(), None);
+
+    assert_eq!(
+        window.calls(),
+        [
+            WindowCall::SetResizable(true),
+            WindowCall::SetAspectRatio(None),
+            WindowCall::SetResizable(true),
+            WindowCall::SetAspectRatio(Some(16.0 / 9.0)),
+            WindowCall::SetResizable(true),
+            WindowCall::SetAspectRatio(None),
+            WindowCall::SetResizable(true),
+            WindowCall::SetAspectRatio(Some(16.0 / 9.0)),
+            WindowCall::SetResizable(false),
+            WindowCall::SetAspectRatio(None),
         ]
     );
 }

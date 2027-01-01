@@ -12,14 +12,21 @@ describe('DawSwatchButton — color and active state', () => {
         expect(btn.style.backgroundColor).toBe('rgb(255, 0, 0)');
     });
 
-    it('active state adds ring class', () => {
+    it('active state keeps selection ring without hover ring', () => {
         render(<DawSwatchButton color="#00ff00" active />);
-        expect(screen.getByRole('button').className).toContain('ring-2');
+        const className = screen.getByRole('button').className;
+        expect(className).toContain('ring-2');
+        expect(className).toContain('ring-swatch-ring');
+        expect(className).not.toContain('hover:ring-1');
+        expect(className).not.toContain('hover:ring-foreground/30');
     });
 
-    it('inactive state does not have ring-2', () => {
+    it('inactive state uses hover ring instead of ring-2', () => {
         render(<DawSwatchButton color="#00ff00" active={false} />);
-        expect(screen.getByRole('button').className).not.toContain('ring-2');
+        const className = screen.getByRole('button').className;
+        expect(className).toContain('hover:ring-1');
+        expect(className).toContain('hover:ring-foreground/30');
+        expect(className).not.toContain('ring-2');
     });
 
     it('size sm renders size-3.5 class', () => {

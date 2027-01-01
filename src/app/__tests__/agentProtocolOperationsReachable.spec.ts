@@ -30,9 +30,9 @@ type RunnableRegistration = Pick<ReturnType<typeof getExecutableCommandRegistrat
 };
 
 /**
- * What an agent can run, read from neither contract under check: a visible executable registration
- * (the rule `agentProtocolHiddenCommands.spec.ts` applies) that the AI runtime vocabulary also
- * names. An interim-unsupported type has no executable registration, so it is already outside.
+ * What an agent can run, derived from neither contract under check: a visible executable
+ * registration that the AI runtime vocabulary also names. An interim-unsupported type has no
+ * executable registration, so it is already outside.
  */
 function deriveRunnableNames(
     registrations: readonly RunnableRegistration[],

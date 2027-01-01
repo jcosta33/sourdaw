@@ -1,10 +1,9 @@
 /**
- * Pure helpers for the nightly export-conformance suites.
+ * Pure helpers for the nightly export-conformance checks.
  *
- * This file must never import a product module as a value: a PR run that collects a gated
- * conformance spec must load no product code. The only product import is the type-only
- * `streamExport` signature, which is erased at runtime. The function itself is reached by the
- * specs and handed to `exportBytes`.
+ * Must never import a product module as a value: loading this module must not load product code.
+ * The only product import is the type-only `streamExport` signature, which is erased at
+ * runtime; callers pass the real stream function to `exportBytes`.
  */
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
@@ -13,10 +12,6 @@ import { pathToFileURL } from 'node:url';
 import { vi } from 'vitest';
 
 import type { streamExport as productStreamExport } from '../streamExport';
-
-// ---------------------------------------------------------------------------
-// Signal generators
-// ---------------------------------------------------------------------------
 
 /** mulberry32: a small seeded PRNG returning uniform values in [0, 1). */
 export function createRng(seed: number): () => number {
@@ -80,10 +75,6 @@ export function sampleSweep(input: {
     const { sweep, amplitude, rate, frames } = input;
     return Float32Array.from({ length: frames }, (_, frame) => amplitude * Math.sin(sweep.phaseAt(frame / rate)));
 }
-
-// ---------------------------------------------------------------------------
-// Measurement
-// ---------------------------------------------------------------------------
 
 export function rms(values: ArrayLike<number>): number {
     let sum = 0;
@@ -294,14 +285,26 @@ export function fitSine(input: {
     };
 }
 
+/** `signal` minus `sin*sin(w n) + cos*cos(w n)`, the component a `fitSine` over frame 0 onwards found. */
+export function removeSine(input: {
+    signal: ArrayLike<number>;
+    hz: number;
+    rate: number;
+    sin: number;
+    cos: number;
+}): Float64Array {
+    const { signal, hz, rate, sin, cos } = input;
+    const step = (2 * Math.PI * hz) / rate;
+    return Float64Array.from(
+        { length: signal.length },
+        (_, index) => signal[index]! - sin * Math.sin(step * index) - cos * Math.cos(step * index)
+    );
+}
+
 /** Print a measured number so a passing nightly run still records how much margin it had. */
 export function reportMeasurement(label: string, detail: string): void {
     console.info(`[export-conformance] ${label}: ${detail}`);
 }
-
-// ---------------------------------------------------------------------------
-// Product-facing plumbing (no product value import)
-// ---------------------------------------------------------------------------
 
 export type DitherSettings = { mode: 'tpdf' | 'none'; seed?: number };
 
@@ -314,7 +317,7 @@ type CapturedBrowserDestination = {
 };
 
 /**
- * Stub `window.showSaveFilePicker` the way the product's browser tests do, run an export
+ * Stub `window.showSaveFilePicker` with the browser save-picker contract, run an export
  * against the destination it hands out, and return the single raw file's committed bytes.
  */
 async function captureBrowserExport(input: {
@@ -365,7 +368,7 @@ export type ShippedDecoder = {
     };
 };
 
-/** Load the shipped symphonia decoder from `public/wasm`, as the product's own tests do. */
+/** Load the shipped symphonia decoder. */
 export async function loadShippedDecoder(): Promise<ShippedDecoder> {
     const url = pathToFileURL(resolve('public/wasm/daw-wasm-decoder/daw_wasm_decoder.js'));
     const module: ShippedDecoder & { initSync: (input: { module: Uint8Array }) => unknown } = await import(
@@ -374,10 +377,6 @@ export async function loadShippedDecoder(): Promise<ShippedDecoder> {
     module.initSync({ module: await readFile(new URL('daw_wasm_decoder_bg.wasm', url)) });
     return module;
 }
-
-// ---------------------------------------------------------------------------
-// Any-format export plumbing
-// ---------------------------------------------------------------------------
 
 export type DeliveryFormat = 'wav' | 'mp3' | 'flac' | 'ogg' | 'opus';
 
@@ -548,10 +547,6 @@ export function correlationLag(input: {
     return bestLag;
 }
 
-// ---------------------------------------------------------------------------
-// Container parsers: read the written bytes, not the product's intent
-// ---------------------------------------------------------------------------
-
 function ascii(bytes: Uint8Array, offset: number, length: number): string {
     return String.fromCharCode(...bytes.subarray(offset, offset + length));
 }
@@ -575,6 +570,8 @@ type WavFile = {
     dataSize: number;
     /** Offset of the first data byte. */
     dataOffset: number;
+    /** `dwSampleLength` of the `fact` chunk, when the file has one. */
+    factSampleLength: number | undefined;
 };
 
 /** Walk the RIFF chunk list of a WAV file. */
@@ -587,6 +584,7 @@ export function parseWav(bytes: Uint8Array): WavFile {
     let fmt: WavFile['fmt'] | undefined;
     let dataSize: number | undefined;
     let dataOffset = 0;
+    let factSampleLength: number | undefined;
     let offset = 12;
     while (offset + 8 <= bytes.length) {
         const id = ascii(bytes, offset, 4);
@@ -601,6 +599,8 @@ export function parseWav(bytes: Uint8Array): WavFile {
                 blockAlign: view.getUint16(offset + 20, true),
                 bitsPerSample: view.getUint16(offset + 22, true),
             };
+        } else if (id === 'fact') {
+            factSampleLength = view.getUint32(offset + 8, true);
         } else if (id === 'data') {
             dataSize = size;
             dataOffset = offset + 8;
@@ -610,7 +610,8 @@ export function parseWav(bytes: Uint8Array): WavFile {
     if (!fmt || dataSize === undefined) {
         throw new Error('WAV file lacks a fmt or data chunk.');
     }
-    return { riffSize: view.getUint32(4, true), fileLength: bytes.length, chunkIds, fmt, dataSize, dataOffset };
+    const riffSize = view.getUint32(4, true);
+    return { riffSize, fileLength: bytes.length, chunkIds, fmt, dataSize, dataOffset, factSampleLength };
 }
 
 /** The STREAMINFO block that follows "fLaC": sample rate (20 bits), channels-1 (3), bps-1 (5), samples (36). */

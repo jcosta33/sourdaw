@@ -31,7 +31,7 @@ const NATIVE_BUILTIN_PARAMETER_NAMES: Record<NativeDspDeviceType, EngineParamete
     // `nativeBodyVocabularyRegistry`, registered by `registerDeviceEnginePorts`.
     fermenter: null,
     // Kit and pad control writes carry the engine's own names already; the body
-    // table maps its `parameterValues` ids through `ToasterKitParamNames.ts`.
+    // table maps its `parameterValues` ids through its own mapper.
     toaster: null,
     // The sampler's panel writes reach the engine through
     // `writeNativeBuiltinParameters`, so Levain imports AudioEngine and its own
@@ -52,7 +52,7 @@ const NATIVE_BUILTIN_PARAMETER_NAMES: Record<NativeDspDeviceType, EngineParamete
 
 /**
  * The engine's own name for one project-side parameter id of a native built-in
- * body, or `null` for an id that body does not address (#3124).
+ * body, or `null` for an id that body does not address.
  *
  * Registered as `AudioDeviceRuntimeSink.nativeBuiltinParameterName`. The body
  * table asks through the sink so a device module may deliver its live writes

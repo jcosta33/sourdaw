@@ -18,6 +18,7 @@ vi.mock('#/components/daw/DawBlockedState', () => ({
 }));
 
 vi.mock('#/modules/Command/useCases', () => ({
+    isAppActionConflictError: vi.fn(() => false),
     commitUndoEntry: vi.fn(),
     createUndoEntry: vi.fn(),
     resetActionReplayAuthority: () => {
@@ -33,22 +34,29 @@ vi.mock('#/modules/Command/useCases', () => ({
 
 // Mirrors the lanes' private coordinate math so click targets are derived, never
 // hand-computed magic numbers.
-const beatFromX = (x: number, beatWidth: number): number => Math.max(0, (x - 8) / beatWidth);
-const valueFromY = (y: number, height: number): number =>
-    Math.round(Math.max(0, Math.min(127, ((height - y - 4) / (height - 8)) * 127)));
+const beatFromX = (x: number, beatWidth: number): number => Math.max(0, x / beatWidth);
+// Lanes from 60px leave 17px free on top of the value scale, and point lanes 4px under it.
+const scaleFromY = (y: number, height: number): number =>
+    Math.max(0, Math.min(127, (1 - (y - 17) / (height - 4 - 17)) * 127));
+const valueFromY = (y: number, height: number): number => Math.round(scaleFromY(y, height));
 
-// Click target: x 48 → beat 1, y 40 → value 64. Drag target: x 88 → beat 2, y 20 → value 99.
-const CLICK = { clientX: 48, clientY: 40 };
-const DRAGGED = { clientX: 88, clientY: 20 };
+// Click target: x 40 → beat 1. Drag target: x 80 → beat 2.
+const CLICK = { clientX: 40, clientY: 40 };
+const DRAGGED = { clientX: 80, clientY: 20 };
 const clickBeat = beatFromX(CLICK.clientX, 40);
-const clickValue = valueFromY(CLICK.clientY, 80);
+const clickValue = valueFromY(CLICK.clientY, 84);
 const draggedBeat = beatFromX(DRAGGED.clientX, 40);
-const draggedValue = valueFromY(DRAGGED.clientY, 80);
-// The pitch-bend lane writes the signed wire delta, 0 at the vertical centre.
+const draggedValue = valueFromY(DRAGGED.clientY, 84);
+// Where a seeded point at beat 0 sits, so that a drag from it ends where the pointer does.
+const atScale = (value: number): { clientX: number; clientY: number } => ({
+    clientX: 0,
+    clientY: 17 + (1 - value / 127) * (84 - 4 - 17),
+});
+// The pitch-bend lane writes the signed wire delta, 0 at the middle of the value scale.
 const pitchBendFromY = (y: number, height: number): number =>
-    Math.max(-8192, Math.min(8191, Math.round(((height / 2 - y) / ((height - 8) / 2)) * 8192)));
-const clickPitchBend = pitchBendFromY(CLICK.clientY, 80);
-const draggedPitchBend = pitchBendFromY(DRAGGED.clientY, 80);
+    Math.max(-8192, Math.min(8191, Math.round((scaleFromY(y, height) / 63.5 - 1) * 8192)));
+const clickPitchBend = pitchBendFromY(CLICK.clientY, 84);
+const draggedPitchBend = pitchBendFromY(DRAGGED.clientY, 84);
 
 const storedCCs = (): MidiCC[] => midiStore.value?.ccByClipId['clip-1'] ?? [];
 const storedPBs = (): MidiPitchBend[] => midiStore.value?.pitchBendByClipId['clip-1'] ?? [];
@@ -81,7 +89,7 @@ describe('lane undo round-trips (#4795)', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         midiStore.set({ notesByClipId: {}, ccByClipId: {}, pitchBendByClipId: {} });
-        vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 800, 80));
+        vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 800, 84));
     });
 
     afterEach(() => {
@@ -90,7 +98,8 @@ describe('lane undo round-trips (#4795)', () => {
 
     describe('CCLane', () => {
         const renderLane = (): void => {
-            render(<CCLane clipId="clip-1" controller={1} beatWidth={40} contentWidth={800} />);
+            const scrollRef = { current: null };
+            render(<CCLane clipId="clip-1" controller={1} beatWidth={40} contentWidth={800} scrollRef={scrollRef} />);
         };
 
         it('add: undo -> redo -> undo -> redo restores the same point identity', () => {
@@ -157,7 +166,7 @@ describe('lane undo round-trips (#4795)', () => {
             const point = document.querySelector('[data-cc-point="true"]');
             expect(point).not.toBeNull();
 
-            fireEvent.pointerDown(point!, { pointerId: 2, button: 0, clientX: 8, clientY: 76 });
+            fireEvent.pointerDown(point!, { pointerId: 2, button: 0, ...atScale(20) });
             fireEvent.pointerMove(point!, { pointerId: 2, clientX: DRAGGED.clientX, clientY: DRAGGED.clientY });
             fireEvent.pointerUp(point!, { pointerId: 2, clientX: DRAGGED.clientX, clientY: DRAGGED.clientY });
 
@@ -239,7 +248,8 @@ describe('lane undo round-trips (#4795)', () => {
 
     describe('PitchBendLane', () => {
         const renderLane = (): void => {
-            render(<PitchBendLane clipId="clip-1" beatWidth={40} contentWidth={800} />);
+            const scrollRef = { current: null };
+            render(<PitchBendLane clipId="clip-1" beatWidth={40} contentWidth={800} scrollRef={scrollRef} />);
         };
 
         it('add: undo -> redo -> undo -> redo restores the same point identity', () => {
@@ -329,6 +339,27 @@ describe('lane undo round-trips (#4795)', () => {
             expect(storedPBs()).toEqual([recorded]);
         });
 
+        it('remove: undo restores an MPE switch point with its noteStartOnly mark', () => {
+            const switchRow = { id: 'pb-switch', value: 0, beat: 2, channel: 0, noteStartOnly: true };
+            midiStore.set({ notesByClipId: {}, ccByClipId: {}, pitchBendByClipId: { 'clip-1': [switchRow] } });
+            renderLane();
+            const point = document.querySelector('[data-pb-point="true"]');
+            expect(point).not.toBeNull();
+
+            fireEvent.doubleClick(point!);
+            expect(storedPBs()).toEqual([]);
+            const entry = lastEntry();
+
+            entry.undo();
+            expect(storedPBs()).toEqual([switchRow]);
+
+            entry.redo();
+            expect(storedPBs()).toEqual([]);
+
+            entry.undo();
+            expect(storedPBs()).toEqual([switchRow]);
+        });
+
         it('remove: undo re-creates the removed point under its own id, and redo still removes it', () => {
             midiStore.set({
                 notesByClipId: {},
@@ -366,24 +397,26 @@ describe('lane undo round-trips (#4795)', () => {
             const point = document.querySelector('[data-pb-point="true"]');
             expect(point).not.toBeNull();
 
-            fireEvent.pointerDown(point!, { pointerId: 2, button: 0, clientX: 8, clientY: 76 });
+            // A bend of 20 sits this far up the 0 to 127 scale.
+            fireEvent.pointerDown(point!, { pointerId: 2, button: 0, ...atScale((20 / 8192 + 1) * 63.5) });
             fireEvent.pointerMove(point!, { pointerId: 2, clientX: DRAGGED.clientX, clientY: DRAGGED.clientY });
             fireEvent.pointerUp(point!, { pointerId: 2, clientX: DRAGGED.clientX, clientY: DRAGGED.clientY });
 
-            expect(storedPBs()).toEqual([{ id: 'pb-a', value: draggedPitchBend, beat: draggedBeat, channel: 0 }]);
+            const moved = { id: 'pb-a', value: draggedPitchBend, beat: draggedBeat, channel: 0 };
+            expect(storedPBs()).toEqual([moved]);
             const entry = lastEntry();
 
             entry.undo();
             expect(storedPBs()).toEqual([{ id: 'pb-a', value: 20, beat: 0, channel: 0 }]);
 
             entry.redo();
-            expect(storedPBs()).toEqual([{ id: 'pb-a', value: draggedPitchBend, beat: draggedBeat, channel: 0 }]);
+            expect(storedPBs()).toEqual([moved]);
 
             entry.undo();
             expect(storedPBs()).toEqual([{ id: 'pb-a', value: 20, beat: 0, channel: 0 }]);
 
             entry.redo();
-            expect(storedPBs()).toEqual([{ id: 'pb-a', value: draggedPitchBend, beat: draggedBeat, channel: 0 }]);
+            expect(storedPBs()).toEqual([moved]);
         });
     });
 });

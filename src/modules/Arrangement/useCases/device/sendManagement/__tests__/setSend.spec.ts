@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
     engineSetSend: vi.fn(),
     engineRemoveSend: vi.fn(),
     ensureSendTargetLiveStrip: vi.fn(),
+    applySoloLogic: vi.fn(),
     getTrackStrip: vi.fn<(trackId: string) => { trackId: string } | undefined>(),
     getAllSidechainRoutes: vi.fn(),
 }));
@@ -27,6 +28,10 @@ vi.mock('../../../../repositories/track/updateTrack', () => ({
 
 vi.mock('../ensureSendTargetLiveStrip', () => ({
     ensureSendTargetLiveStrip: mocks.ensureSendTargetLiveStrip,
+}));
+
+vi.mock('../../../toggleTrackState/applySoloLogic', () => ({
+    applySoloLogic: mocks.applySoloLogic,
 }));
 
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
@@ -63,6 +68,7 @@ describe('setSend', () => {
         expect(updater({ sends: [] })).toEqual({ sends: [{ busId: 'bus1', level: 0.5, preFader: true }] });
 
         expect(mocks.engineSetSend).toHaveBeenCalledWith('t1', 'bus1', 0.5, true);
+        expect(mocks.applySoloLogic).toHaveBeenCalledTimes(1);
         expect(didWrite).toBe(true);
     });
 
@@ -97,6 +103,7 @@ describe('setSend', () => {
         expect(mocks.ensureSendTargetLiveStrip.mock.invocationCallOrder[0]).toBeLessThan(
             mocks.engineSetSend.mock.invocationCallOrder[0]!
         );
+        expect(mocks.applySoloLogic).toHaveBeenCalledTimes(1);
 
         source.sends = [{ busId: 'bus1', level: 0.7, preFader: true }];
         runtimeEffect.afterAmbiguousCommit();
@@ -106,6 +113,7 @@ describe('setSend', () => {
         expect(mocks.ensureSendTargetLiveStrip.mock.invocationCallOrder[1]).toBeLessThan(
             mocks.engineSetSend.mock.invocationCallOrder[1]!
         );
+        expect(mocks.applySoloLogic).toHaveBeenCalledTimes(2);
     });
 
     it('updates an existing send maintaining preFader state', () => {

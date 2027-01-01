@@ -1,3 +1,5 @@
+import { type TrackKind } from '../models/Track';
+
 type TrackEligibility = {
     acceptsClipAdd: boolean;
     acceptsClipUpdate: boolean;
@@ -21,7 +23,7 @@ type TrackEligibility = {
     exportsStem: boolean;
 };
 
-type TrackEligibilityKind = 'audio' | 'midi' | 'bus' | 'master' | 'folder' | 'vca';
+type TrackEligibilityKind = TrackKind;
 
 type LiveStripTrack = {
     kind: TrackEligibilityKind;
@@ -65,6 +67,7 @@ const TRACK_ELIGIBILITY: Readonly<Record<TrackEligibilityKind, Readonly<TrackEli
     },
     bus: {
         ...ELIGIBLE_FOR_ALL_AUDIO_BEARING_WRITES,
+        acceptsFreeze: false,
         removesMidiFxProjectResidue: false,
         rendersTrackContent: false,
         createsLiveStrip: true,
@@ -135,9 +138,9 @@ export function getTrackEligibility(kind: TrackEligibilityKind): Readonly<TrackE
 }
 
 /**
- * A folder track holding a device that hosts one output per pad (Toaster) drives
- * its child tracks, so it gets a live strip. Which device type does that is
- * AudioEngine's answer (ADR 0063); the caller passes it in because a store may
+ * A folder track holding a device that hosts one output per pad (Toaster)
+ * drives its child tracks, so it gets a live strip. The engine owns which
+ * device type does that; the caller passes the answer in because a store may
  * not reach a use case.
  */
 export function shouldCreateLiveTrackStrip(

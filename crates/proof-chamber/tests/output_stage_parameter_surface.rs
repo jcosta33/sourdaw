@@ -1,17 +1,16 @@
 //! Does moving Hi Cut, Lo Cut or Width change what each algorithm renders?
 //!
-//! `ProofChamberPanel` gates nothing on `params.algorithm`, so all three
-//! controls render on every algorithm. Until now only the plate answered to
-//! them: `FdnReverb`, `SpringReverb` and `ReverseReverb` dropped all three
-//! through `_ => {}`, which #1495's per-engine descriptor weld recorded as
-//! eight of its forty-three gaps.
+//! `FdnReverb`, `SpringReverb` and `ReverseReverb` share the tone stage and
+//! must answer to both tone filters rather than drop them through `_ => {}`.
+//! Reverse is structurally width-less, so the panel gates Width there and
+//! only stereo engines must answer to it.
 //!
-//! Per ADR 0015 the load-bearing assertion is an offline render **delta**, and
-//! **per engine**: a stage that works on the FDN and not the spring is exactly
-//! the defect this file exists to catch, so every measurement runs the same
+//! The load-bearing assertion is an offline render **delta**, and **per
+//! engine**: a stage that works on the FDN and not the spring is exactly the
+//! defect this file exists to catch, so every measurement runs the same
 //! stimulus through every algorithm and asserts on each independently. A guard
-//! that rendered one algorithm would have passed against the whole gap table,
-//! because the plate was already correct.
+//! that rendered one algorithm would have passed even with the stage broken on
+//! the others, because the plate was already correct.
 //!
 //! Three blindness shapes are covered explicitly:
 //!
@@ -22,7 +21,7 @@
 //!   would otherwise look alive.
 //! * **The shipped default itself.** Each engine is also rendered untouched
 //!   and compared against the documented defaults written explicitly, so a
-//!   constructor drifting away from `NativeDspDescriptors.ts` is visible.
+//!   constructor drifting away from the descriptor default is visible.
 
 #![allow(clippy::unwrap_used, reason = "tests assert by unwrapping")]
 
@@ -84,10 +83,8 @@ fn stimulus_block(index: usize, out: &mut [f32]) {
     }
 }
 
-/// A parameter write applied before rendering.
 type Write = (&'static str, f32);
 
-/// One rendered stereo buffer.
 struct Render {
     left: Vec<f32>,
     right: Vec<f32>,
@@ -206,10 +203,6 @@ fn identical(a: &Render, b: &Render) -> bool {
             .all(|(x, y)| x.to_bits() == y.to_bits())
 }
 
-// ---------------------------------------------------------------------------
-// high_cut
-// ---------------------------------------------------------------------------
-
 #[test]
 fn high_cut_darkens_every_algorithm_across_its_interior() {
     // Interior settings inside the declared 1 000–20 000 Hz range, none of
@@ -253,10 +246,6 @@ fn high_cut_defaults_to_the_documented_value_on_every_algorithm() {
     }
 }
 
-// ---------------------------------------------------------------------------
-// low_cut
-// ---------------------------------------------------------------------------
-
 #[test]
 fn low_cut_thins_every_algorithm_across_its_interior() {
     for (algorithm, name) in TONE_ENGINES {
@@ -294,10 +283,6 @@ fn low_cut_defaults_to_the_documented_value_on_every_algorithm() {
         );
     }
 }
-
-// ---------------------------------------------------------------------------
-// width
-// ---------------------------------------------------------------------------
 
 #[test]
 fn width_scales_the_stereo_difference_on_every_stereo_algorithm() {
@@ -347,16 +332,12 @@ fn width_defaults_to_neutral_on_every_stereo_algorithm() {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Reverse: why width is withheld rather than wired
-// ---------------------------------------------------------------------------
-
 #[test]
 fn the_reverse_engines_wet_path_is_mono_so_a_width_matrix_would_be_inert() {
-    // This is the whole justification for leaving `width` on `reverse` in
-    // `KNOWN_ENGINE_GAPS`. If the reverse engine ever grows a stereo buffer
-    // pair this test reds, and the gap row becomes a defect to close rather
-    // than a structural fact to record.
+    // This is the whole justification for withholding `width` on reverse. If
+    // the reverse engine ever grows a stereo buffer pair this test reds, and
+    // the exclusion becomes a defect to close rather than a structural fact to
+    // record.
     let rendered = render(REVERSE, &[]);
     assert_eq!(
         max_delta(&rendered.left, &rendered.right),
@@ -373,10 +354,6 @@ fn the_reverse_engines_wet_path_is_mono_so_a_width_matrix_would_be_inert() {
         max_delta(&rendered.left, &widened.left)
     );
 }
-
-// ---------------------------------------------------------------------------
-// Advertised surface
-// ---------------------------------------------------------------------------
 
 #[test]
 fn every_algorithm_advertises_the_stage_parameters_it_now_answers_to() {

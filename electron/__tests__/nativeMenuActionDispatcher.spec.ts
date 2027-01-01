@@ -27,6 +27,7 @@ describe('native menu action dispatcher', () => {
         'project:new',
         'project:import-project',
         'project:open-recent',
+        'project:open-all',
         'project:save',
         'project:discard',
         'view:preferences',

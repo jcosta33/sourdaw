@@ -1,43 +1,49 @@
-name: Prepare Ubuntu guest kernel archives
-description: Resolve the generic image and matching modules through APT and verify the archive pair.
+name: Prepare Ubuntu guest archives
+description: Resolve one set of the sequencer guest's Ubuntu archives through APT and verify it.
 inputs:
+  set:
+    description: "'kernel' for the generic image and its modules, 'tools' for what installing the guest tools would add."
+    default: kernel
   seed-cache:
     description: Look up the main cache and populate it on a miss.
     default: 'false'
 outputs:
   kernel:
-    description: Generic guest kernel release.
+    description: Generic guest kernel release, for the kernel set.
     value: ${{ steps.resolve.outputs.kernel }}
   directory:
-    description: Directory with the two verified archives for the guest.
+    description: Directory with the set's verified archives.
     value: ${{ steps.acquire.outputs.directory }}
 runs:
   using: composite
   steps:
-    - name: Resolve the guest kernel archive identity
+    - name: Resolve the guest archive identity
       id: resolve
       shell: bash
-      run: /usr/bin/python3 scripts/guestKernelArchives.py resolve
+      env:
+        ARCHIVE_SET: ${{ inputs.set }}
+      run: /usr/bin/python3 scripts/guestKernelArchives.py resolve --set "$ARCHIVE_SET"
 
-    - name: Look up the exact guest kernel archive cache
+    - name: Look up the exact guest archive cache
       id: archives
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       env:
         SEGMENT_DOWNLOAD_TIMEOUT_MINS: '2'
       with:
-        path: ${{ runner.temp }}/guest-kernel-archives
+        path: ${{ runner.temp }}/guest-${{ inputs.set }}-archives
         key: ${{ steps.resolve.outputs.key }}
         lookup-only: ${{ inputs.seed-cache }}
 
-    - name: Verify or download the guest kernel archives
+    - name: Verify or download the guest archives
       if: inputs.seed-cache != 'true' || steps.archives.outputs.cache-hit != 'true'
       id: acquire
       shell: bash
       env:
+        ARCHIVE_SET: ${{ inputs.set }}
         SEED_CACHE: ${{ inputs.seed-cache }}
         CACHE_HIT: ${{ steps.archives.outputs.cache-hit }}
       run: |
-        args=()
+        args=(--set "$ARCHIVE_SET")
         if [ "$SEED_CACHE" = true ]; then args+=(--seed); fi
         if [ "$CACHE_HIT" = true ]; then args+=(--cache-hit); fi
         /usr/bin/python3 scripts/guestKernelArchives.py acquire "${args[@]}"
@@ -46,5 +52,5 @@ runs:
       if: inputs.seed-cache == 'true' && github.ref == 'refs/heads/main' && steps.archives.outputs.cache-hit != 'true'
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
-        path: ${{ runner.temp }}/guest-kernel-archives
+        path: ${{ runner.temp }}/guest-${{ inputs.set }}-archives
         key: ${{ steps.resolve.outputs.key }}

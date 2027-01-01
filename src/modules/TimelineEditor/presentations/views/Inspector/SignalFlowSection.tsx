@@ -5,7 +5,12 @@ import { ChevronRight, ChevronDown } from 'lucide-react';
 import { DawHeaderBand } from '#/components/daw/DawHeaderBand';
 import { Button } from '#/components/ui/button';
 import { RoutingGraph } from '#/modules/Routing/presentations/views';
+import { cn } from '#/utils/Styles/cn';
 
+import {
+    CLOSED_CHEVRON_CLASS_NAME,
+    OPEN_CHEVRON_CLASS_NAME,
+} from '../../components/Inspector/disclosureChevronClassNames';
 import { SurfaceCard } from '../../components/Inspector/SurfaceCard';
 
 type SignalFlowSectionProps = {
@@ -16,21 +21,21 @@ type SignalFlowSectionProps = {
 export const SignalFlowSection = ({ expanded, onExpandedChange }: SignalFlowSectionProps): ReactElement => {
     return (
         <div>
-            <DawHeaderBand compact className="mb-2 rounded-sm">
+            <DawHeaderBand compact placement="inPanel">
                 <Button
                     variant="bare"
                     size="bare"
                     type="button"
-                    className="flex w-full items-center gap-1"
+                    className="-ml-1 flex w-full items-center justify-start gap-1 pl-1"
                     onClick={() => {
                         onExpandedChange(!expanded);
                     }}
                     aria-expanded={expanded}
                 >
                     {expanded ? (
-                        <ChevronDown className="size-3 text-muted-foreground" />
+                        <ChevronDown className={cn('size-3 text-muted-foreground', OPEN_CHEVRON_CLASS_NAME)} />
                     ) : (
-                        <ChevronRight className="size-3 text-muted-foreground" />
+                        <ChevronRight className={cn('size-3 text-muted-foreground', CLOSED_CHEVRON_CLASS_NAME)} />
                     )}
                     <span
                         className="text-[10px] font-medium text-muted-foreground uppercase tracking-wider"

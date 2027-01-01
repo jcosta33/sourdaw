@@ -40,7 +40,6 @@ import {
     toggleWarpMarkerLock,
 } from '#/modules/Arrangement/useCases';
 import { audioBufferCache } from '#/modules/AudioEngine/stores';
-import { getFinalFeatureHandlers } from '#/modules/AudioEngine/useCases';
 import { clearHandlerRegistry, registerHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
@@ -85,9 +84,11 @@ import { defaultElasticAudioState, elasticAudioStore } from '../../../stores/ela
 import { detectElasticEditorTransients } from '../../../useCases/elasticAudio/detectElasticEditorTransients';
 import { detectTransients } from '../../../useCases/elasticAudio/detectTransients';
 import { setElasticSensitivityRootIdentityCapture } from '../../../useCases/elasticAudio/elasticSensitivityDependencies';
+import { initElasticEditorSelectionFollow } from '../../../useCases/elasticAudio/initElasticEditorSelectionFollow';
 import { openElasticEditor } from '../../../useCases/elasticAudio/openElasticEditor';
 import { setElasticRootIdentityProvider } from '../../../useCases/elasticAudio/setElasticRootIdentityProvider';
 import { setElasticSensitivity } from '../../../useCases/elasticAudio/setElasticSensitivity';
+import { getElasticAudioHandlers } from '../../../useCases/getElasticAudioHandlers';
 import { ElasticEditorPanel } from '../ElasticEditorPanel';
 
 beforeEach(() => {
@@ -112,6 +113,11 @@ function holdMaterializationReply() {
 
 class MaterializationWorker extends NativePreparationWorker {
     static instances: MaterializationWorker[] = [];
+    static replyWaiters: (() => void)[] = [];
+    /** Arm before the action that starts the preparation, so a fast reply cannot be missed. */
+    static nextReplyDispatched(): Promise<void> {
+        return new Promise((resolve) => MaterializationWorker.replyWaiters.push(resolve));
+    }
     lateErrors: unknown[] = [];
     completion: Promise<void> = Promise.resolve();
     terminated = false;
@@ -147,6 +153,9 @@ class MaterializationWorker extends NativePreparationWorker {
                     }
                     if (!this.terminated) {
                         dispatch?.(reply);
+                        for (const resolve of MaterializationWorker.replyWaiters.splice(0)) {
+                            resolve();
+                        }
                     }
                 })
                 .catch((error: unknown) => {
@@ -242,7 +251,7 @@ function expectCanonicalWarpAbsence(): void {
     expect(warpStateStore.value?.states[CLIP_ID]).toBeUndefined();
 }
 
-/** The editor's waveform paint frames are requested from `ElasticEditorPanel.tsx`; no other frame is. */
+/** The editor's waveform paint frames are the only frames requested from the editor component. */
 function requestedByEditorPaint(): boolean {
     const limit = Error.stackTraceLimit;
     Error.stackTraceLimit = Infinity;
@@ -317,6 +326,9 @@ function holdAnimationFrames() {
     };
 }
 
+/** Every held completion's delivery, so teardown can release the ones a case left behind. */
+const heldDeliveries: (() => void)[] = [];
+
 function holdCompletionTasks(shouldHold: () => boolean, failures: { scheduling?: number } = {}) {
     const NativeMessageChannel = MessageChannel;
     const tasks: {
@@ -325,6 +337,7 @@ function holdCompletionTasks(shouldHold: () => boolean, failures: { scheduling?:
         closeFirst: MockInstance<() => void>;
         closeSecond: MockInstance<() => void>;
     }[] = [];
+    const heldWaiters: { count: number; resolve: () => void }[] = [];
     vi.stubGlobal(
         'MessageChannel',
         class {
@@ -345,12 +358,19 @@ function holdCompletionTasks(shouldHold: () => boolean, failures: { scheduling?:
                         return;
                     }
                     const receiver = channel.port1.onmessage;
+                    const deliver = () => receiver?.call(channel.port1, new MessageEvent('message', { data: message }));
                     tasks.push({
                         failDelivery: () => failedReceiver.call(channel.port1, new MessageEvent('messageerror')),
-                        deliver: () => receiver?.call(channel.port1, new MessageEvent('message', { data: message })),
+                        deliver,
                         closeFirst: vi.spyOn(channel.port1, 'close'),
                         closeSecond: vi.spyOn(channel.port2, 'close'),
                     });
+                    heldDeliveries.push(deliver);
+                    for (const waiter of heldWaiters) {
+                        if (tasks.length >= waiter.count) {
+                            waiter.resolve();
+                        }
+                    }
                     if ((failures.scheduling ?? 0) > 0) {
                         failures.scheduling = (failures.scheduling ?? 0) - 1;
                         throw new Error('Completion scheduling failed');
@@ -359,12 +379,22 @@ function holdCompletionTasks(shouldHold: () => boolean, failures: { scheduling?:
             }
         }
     );
-    return tasks;
+    return Object.assign(tasks, {
+        whenHeld: (count: number): Promise<void> =>
+            new Promise((resolve) => {
+                if (tasks.length >= count) {
+                    resolve();
+                    return;
+                }
+                heldWaiters.push({ count, resolve });
+            }),
+    });
 }
 
 describe('locked transient markers through the real Elastic editor', () => {
     beforeEach(() => {
         MaterializationWorker.instances = [];
+        MaterializationWorker.replyWaiters = [];
         vi.stubGlobal('Worker', MaterializationWorker);
         materialization.mockReset();
         materialization.mockResolvedValue(undefined);
@@ -383,7 +413,7 @@ describe('locked transient markers through the real Elastic editor', () => {
         clipSelectionStore.set(defaultClipSelectionState);
         clearHandlerRegistry();
         clearUndoHistory();
-        registerHandlerMap({ ...getArrangementHandlers(), ...getFinalFeatureHandlers() });
+        registerHandlerMap({ ...getArrangementHandlers(), ...getElasticAudioHandlers() });
         projectStore.set({ ...defaultProjectStoreState, initialized: true, loading: false });
         worker.mockImplementation(async ({ channels, sampleRate, sensitivity }) => {
             const copied = structuredClone(channels, {
@@ -445,6 +475,22 @@ describe('locked transient markers through the real Elastic editor', () => {
             expect(instance.lateErrors).toEqual([]);
         }
         await settleNativePreparationWorkers();
+        // A completion still held keeps its window listener, which a later case's pagehide would fire.
+        // Deliver here, while the document, stores and notification bus the resumed work writes to
+        // are still this case's, and after the workers, whose last replies can still reach a completion.
+        while (heldDeliveries.length > 0) {
+            await act(async () => {
+                for (const deliver of heldDeliveries.splice(0)) {
+                    deliver();
+                }
+            });
+        }
+        // Not in the case's `finally`: a case that times out on an event never reaches it.
+        setActionHistoryMetadataPort({
+            record: () => [],
+            markReverted: () => ({ status: 'unavailable' }),
+            clear: () => undefined,
+        });
         resetPreferences();
         cleanup();
         vi.restoreAllMocks();
@@ -499,6 +545,7 @@ describe('locked transient markers through the real Elastic editor', () => {
                 settled = true;
             });
             try {
+                await tasks.whenHeld(1);
                 await waitFor(() => expect(undoHistoryStore.value?.past).toHaveLength(1));
                 expect(rawWarpState().markers).toHaveLength(2);
                 expect(getWarpState(CLIP_ID)).toEqual(rawWarpState());
@@ -529,11 +576,6 @@ describe('locked transient markers through the real Elastic editor', () => {
                     task.deliver();
                 }
                 await execution;
-                setActionHistoryMetadataPort({
-                    record: () => [],
-                    markReverted: () => ({ status: 'unavailable' }),
-                    clear: () => undefined,
-                });
             }
         }
     );
@@ -562,6 +604,7 @@ describe('locked transient markers through the real Elastic editor', () => {
                     key: 'ArrowRight',
                 });
             }
+            await tasks.whenHeld(1);
             await waitFor(() => expect(tasks).toHaveLength(1));
             expect(screen.getByRole('status')).toHaveTextContent('Detecting');
             expect(rawWarpState().markers).toHaveLength(2);
@@ -610,7 +653,7 @@ describe('locked transient markers through the real Elastic editor', () => {
                 tasks[0]!.deliver();
             });
             await waitFor(() => expect(screen.getByRole('status')).not.toHaveTextContent('Detecting'));
-            expect(elasticAudioStore.value?.detected).toBe(false);
+            expect(elasticAudioStore.value?.redetectingClipId).toBeNull();
             expect(screen.getByRole('status')).not.toHaveTextContent('Detection complete');
             expect(JSON.stringify(getCrdtDoc('root'))).toBe(replaced);
         }
@@ -648,8 +691,9 @@ describe('locked transient markers through the real Elastic editor', () => {
         };
         render(<ElasticEditorPanel />);
         start(caller);
+        await tasks.whenHeld(1);
         await waitFor(() => expect(tasks).toHaveLength(1));
-        expect(elasticAudioStore.value?.detected).toBe(false);
+        expect(elasticAudioStore.value?.redetectingClipId).toBe(caller === 'sensitivity' ? CLIP_ID : null);
         expect(notices).toEqual([]);
         hold = false;
         const result = Promise.withResolvers<TransientOnsetWorkerResult>();
@@ -664,6 +708,7 @@ describe('locked transient markers through the real Elastic editor', () => {
         }
         const committed = JSON.stringify(getCrdtDoc('root'));
         const history = JSON.stringify(undoHistoryStore.value);
+        const successorReplied = MaterializationWorker.nextReplyDispatched();
         try {
             await act(async () => {
                 tasks[0]!.deliver();
@@ -672,11 +717,11 @@ describe('locked transient markers through the real Elastic editor', () => {
             expect(JSON.stringify(undoHistoryStore.value)).toBe(history);
             expect(notices).toEqual([{ message: 'Detected 1 transients (1 preserved)', level: 'success' }]);
             if (successor === 'none') {
-                expect(elasticAudioStore.value?.detected).toBe(true);
+                expect(elasticAudioStore.value?.redetectingClipId).toBeNull();
                 expect(screen.getByRole('status')).not.toHaveTextContent('Detecting');
             } else {
                 expect(screen.getByRole('status')).toHaveTextContent('Detecting');
-                expect(elasticAudioStore.value?.detected).toBe(false);
+                expect(elasticAudioStore.value?.redetectingClipId).toBe(successor === 'sensitivity' ? CLIP_ID : null);
             }
         } finally {
             await act(async () => {
@@ -684,8 +729,9 @@ describe('locked transient markers through the real Elastic editor', () => {
             });
         }
         if (successor !== 'none') {
+            await successorReplied;
             await waitFor(() => expect(screen.getByRole('status')).not.toHaveTextContent('Detecting'));
-            expect(elasticAudioStore.value?.detected).toBe(true);
+            expect(elasticAudioStore.value?.redetectingClipId).toBeNull();
             expect(rawWarpState()).toEqual(getWarpState(CLIP_ID));
             expect(rawWarpState().markers).toContainEqual(
                 expect.objectContaining({ originalBeat: (512 / SAMPLE_RATE) * 2 })
@@ -736,9 +782,10 @@ describe('locked transient markers through the real Elastic editor', () => {
             });
             await started.promise;
         });
+        const directReplied = MaterializationWorker.nextReplyDispatched();
         try {
             expect(screen.getByRole('status')).toHaveTextContent('Detecting');
-            expect(elasticAudioStore.value?.detected).toBe(false);
+            expect(elasticAudioStore.value?.redetectingClipId).toBeNull();
             expectCanonicalWarpAbsence();
             expect(undoHistoryStore.value?.past).toHaveLength(0);
             expect(notices).toEqual([{ message: 'Detected 0 transients (0 preserved)', level: 'success' }]);
@@ -747,8 +794,8 @@ describe('locked transient markers through the real Elastic editor', () => {
                 result.resolve({ status: 'complete', hits: [{ sampleOffset: 512, confidence: 1 }] });
             });
         }
+        await directReplied;
         await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Detection complete'));
-        expect(elasticAudioStore.value?.detected).toBe(true);
         expect(undoHistoryStore.value?.past).toHaveLength(1);
         expect(notices).toEqual([
             { message: 'Detected 0 transients (0 preserved)', level: 'success' },
@@ -780,13 +827,14 @@ describe('locked transient markers through the real Elastic editor', () => {
         const tasks = holdCompletionTasks(() => (undoHistoryStore.value?.past.length ?? 0) > 0);
         const view = render(<ElasticEditorPanel />);
         fireEvent.click(screen.getByRole('button', { name: 'Detect' }));
+        await tasks.whenHeld(1);
         await waitFor(() => expect(tasks).toHaveLength(1));
         view.unmount();
         const committed = JSON.stringify(getCrdtDoc('root'));
         await act(async () => {
             tasks[0]!.deliver();
         });
-        expect(elasticAudioStore.value?.detected).toBe(false);
+        expect(elasticAudioStore.value?.redetectingClipId).toBeNull();
         expect(JSON.stringify(getCrdtDoc('root'))).toBe(committed);
         expect(undoHistoryStore.value?.past).toHaveLength(1);
     });
@@ -830,6 +878,7 @@ describe('locked transient markers through the real Elastic editor', () => {
         ).then(() => {
             settled = true;
         });
+        await tasks.whenHeld(1);
         await waitFor(() => expect(tasks).toHaveLength(1));
         expect(settled).toBe(false);
         expect(rawWarpState().markers).toHaveLength(2);
@@ -947,6 +996,7 @@ describe('locked transient markers through the real Elastic editor', () => {
                 }
             );
             if (failure !== 'scheduling') {
+                await tasks.whenHeld(1);
                 await waitFor(() => expect(tasks).toHaveLength(1));
                 if (failure === 'delivery') {
                     tasks[0]!.failDelivery();
@@ -954,6 +1004,7 @@ describe('locked transient markers through the real Elastic editor', () => {
                     tasks[0]!.deliver();
                 }
             }
+            await tasks.whenHeld(2);
             await waitFor(() => expect(tasks).toHaveLength(2));
             expect(notices).toEqual([]);
             expect(rawWarpState().markers).toHaveLength(2);
@@ -1001,8 +1052,10 @@ describe('locked transient markers through the real Elastic editor', () => {
                 'Action committed but post-commit processing failed: detectTransients'
             );
             if (failure === 'notification') {
+                await tasks.whenHeld(1);
                 await waitFor(() => expect(tasks).toHaveLength(1));
                 tasks[0]!.deliver();
+                await tasks.whenHeld(2);
                 await waitFor(() => expect(tasks).toHaveLength(2));
                 tasks[1]!.deliver();
             }
@@ -1043,7 +1096,7 @@ describe('locked transient markers through the real Elastic editor', () => {
                 await executeAppAction({ type: 'detectTransients', payload: { clipId: CLIP_ID, sensitivity: 0.5 } });
             } else {
                 await setElasticSensitivity(0.5);
-                expect(elasticAudioStore.value?.detected).toBe(true);
+                expect(elasticAudioStore.value?.redetectingClipId).toBeNull();
             }
             const current = getCrdtDoc('root');
             if (!current) {
@@ -1075,7 +1128,7 @@ describe('locked transient markers through the real Elastic editor', () => {
                 await executeAppAction({ type: 'detectTransients', payload: { clipId: CLIP_ID, sensitivity: 0.5 } });
             } else {
                 await setElasticSensitivity(0.5);
-                expect(elasticAudioStore.value?.detected).toBe(true);
+                expect(elasticAudioStore.value?.redetectingClipId).toBeNull();
             }
             expect(getWarpState(CLIP_ID)).toEqual(defaults);
             expectCanonicalWarpAbsence();
@@ -1173,7 +1226,7 @@ describe('locked transient markers through the real Elastic editor', () => {
             flushAutomergeStorageWrites();
             clearUndoHistory();
             await setElasticSensitivity(0.5);
-            expect(elasticAudioStore.value?.detected).toBe(true);
+            expect(elasticAudioStore.value?.redetectingClipId).toBeNull();
             const before = toJS(getCrdtDoc('root')!);
             const actualHandler = getArrangementHandlers().detectTransients;
             if (actualHandler.previewExecution !== 'unsupported-external') {
@@ -1191,18 +1244,29 @@ describe('locked transient markers through the real Elastic editor', () => {
             clearHandlerRegistry();
             registerHandlerMap({
                 ...getArrangementHandlers(),
-                ...getFinalFeatureHandlers(),
+                ...getElasticAudioHandlers(),
                 detectTransients: { ...actualHandler, execute: refuse },
             });
             await expect(setElasticSensitivity(0.9)).resolves.toBeUndefined();
-            expect(elasticAudioStore.value?.detected).toBe(false);
+            expect(elasticAudioStore.value?.redetectingClipId).toBeNull();
             expect(toJS(getCrdtDoc('root')!)).toEqual(before);
             expectCanonicalWarpAbsence();
             expect(undoHistoryStore.value?.past).toHaveLength(0);
+            const eventBus = createEventBus<{
+                'ui.notify': NotifyPayload;
+                'ui.confirm': ConfirmPayload;
+                'ui.prompt': PromptPayload;
+            }>();
+            const notices: NotifyPayload[] = [];
+            eventBus.on('ui.notify', (notice) => {
+                notices.push(notice);
+            });
+            injectDependencies(notifyUser, { eventBus });
             clearHandlerRegistry();
-            registerHandlerMap({ ...getArrangementHandlers(), ...getFinalFeatureHandlers() });
+            registerHandlerMap({ ...getArrangementHandlers(), ...getElasticAudioHandlers() });
             await setElasticSensitivity(0.4);
-            expect(elasticAudioStore.value?.detected).toBe(true);
+            expect(elasticAudioStore.value?.redetectingClipId).toBeNull();
+            expect(notices.filter((notice) => notice.level === 'error' || notice.level === 'warning')).toEqual([]);
             expectCanonicalWarpAbsence();
             expect(undoHistoryStore.value?.past).toHaveLength(0);
         }
@@ -1224,7 +1288,9 @@ describe('locked transient markers through the real Elastic editor', () => {
             const slider = screen.getByRole('slider', { name: 'Transient detection sensitivity' });
             expect(slider).toBeVisible();
             expect(rawWarpState().markers).toEqual([lockedMarker, selectedUserMarker]);
+            const replied = MaterializationWorker.nextReplyDispatched();
             fireEvent.keyDown(slider, { key: 'End' });
+            await replied;
             await waitFor(() => expect(rawWarpState().markers.length).toBeGreaterThan(2));
             flushAutomergeStorageWrites();
             expect(rawWarpState().markers).toEqual(getWarpState(CLIP_ID).markers);
@@ -1298,7 +1364,7 @@ describe('locked transient markers through the real Elastic editor', () => {
                 });
                 flushAutomergeStorageWrites();
                 expect(getCrdtDoc('root')).toEqual(before);
-                expect(elasticAudioStore.value?.detected).toBe(false);
+                expect(elasticAudioStore.value?.redetectingClipId).toBeNull();
                 expect(samples).toEqual(original);
                 const fresh = setElasticSensitivity(0.4);
                 await act(async () => {
@@ -1365,13 +1431,13 @@ describe('locked transient markers through the real Elastic editor', () => {
             flushAutomergeStorageWrites();
             expect(toJS(getCrdtDoc('root')!)).toEqual(before);
             expect(undoHistoryStore.value).toEqual(history);
-            expect(elasticAudioStore.value?.detected).toBe(false);
+            expect(elasticAudioStore.value?.redetectingClipId).toBeNull();
             expect(rawWarpState().markers).toEqual([lockedMarker, selectedUserMarker]);
             expect(rawWarpState('other-clip')).toEqual(otherWarpState);
             expect(samples).toEqual(originalSamples);
             const fresh = setElasticSensitivity(0.4);
             await fresh;
-            expect(elasticAudioStore.value?.detected).toBe(true);
+            expect(elasticAudioStore.value?.redetectingClipId).toBeNull();
             expect(rawWarpState().markers.length).toBeGreaterThan(2);
             expect(rawWarpState().markers).toEqual(getWarpState(CLIP_ID).markers);
             expect(rawWarpState().markers).toContainEqual(lockedMarker);
@@ -1394,7 +1460,9 @@ describe('locked transient markers through the real Elastic editor', () => {
         render(<ElasticEditorPanel />);
         expect(screen.getByTestId('elastic-detail-strip')).toHaveTextContent('1 transient, 0 user, 1 locked');
 
+        const replied = MaterializationWorker.nextReplyDispatched();
         fireEvent.click(screen.getByRole('button', { name: 'Detect' }));
+        await replied;
         await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Detection complete'));
         flushAutomergeStorageWrites();
 
@@ -1413,15 +1481,17 @@ describe('locked transient markers through the real Elastic editor', () => {
         const samples = new Float32Array(SAMPLE_RATE);
         supplyBuffer(samples);
         render(<ElasticEditorPanel />);
-        expect(elasticAudioStore.value?.detected).toBe(false);
+        expect(elasticAudioStore.value?.redetectingClipId).toBeNull();
 
+        const replied = MaterializationWorker.nextReplyDispatched();
         fireEvent.keyDown(screen.getByRole('slider', { name: 'Transient detection sensitivity' }), {
             key: 'ArrowRight',
         });
 
         expect(preferencesStore.value?.elasticTransientSensitivity).toBe(0.51);
-        expect(elasticAudioStore.value?.detected).toBe(false);
-        await waitFor(() => expect(elasticAudioStore.value?.detected).toBe(true));
+        expect(elasticAudioStore.value?.redetectingClipId).toBe(CLIP_ID);
+        await replied;
+        await waitFor(() => expect(elasticAudioStore.value?.redetectingClipId).toBeNull());
         flushAutomergeStorageWrites();
         expect(rawWarpState().markers).toEqual([lockedMarker]);
         expect(getWarpState(CLIP_ID).markers).toEqual([lockedMarker]);
@@ -1441,7 +1511,7 @@ describe('locked transient markers through the real Elastic editor', () => {
         const before = toJS(root);
         const history = undoHistoryStore.value?.past.length ?? 0;
         await setElasticSensitivity(0.5);
-        expect(elasticAudioStore.value?.detected).toBe(true);
+        expect(elasticAudioStore.value?.redetectingClipId).toBeNull();
         const current = getCrdtDoc('root');
         if (!current) {
             throw new Error('Expected completed native root');
@@ -1474,8 +1544,10 @@ describe('locked transient markers through the real Elastic editor', () => {
         const moveTo = vi.spyOn(context, 'moveTo');
         render(<ElasticEditorPanel />);
         const slider = screen.getByRole('slider', { name: 'Transient detection sensitivity' });
+        const lowReplied = MaterializationWorker.nextReplyDispatched();
         fireEvent.keyDown(slider, { key: 'Home' });
-        await waitFor(() => expect(elasticAudioStore.value?.detected).toBe(true));
+        await lowReplied;
+        await waitFor(() => expect(elasticAudioStore.value?.redetectingClipId).toBeNull());
         const lowCount = getWarpState(CLIP_ID).markers.length;
         expect(lowCount).toBeGreaterThan(1);
         expect(screen.getByTestId('elastic-detail-strip')).toHaveTextContent(
@@ -1484,7 +1556,9 @@ describe('locked transient markers through the real Elastic editor', () => {
 
         const lowIds = new Set(getWarpState(CLIP_ID).markers.map((marker) => marker.id));
         moveTo.mockClear();
+        const highReplied = MaterializationWorker.nextReplyDispatched();
         fireEvent.keyDown(slider, { key: 'End' });
+        await highReplied;
         await waitFor(() => expect(getWarpState(CLIP_ID).markers.length).toBeGreaterThan(lowCount));
         const highCount = getWarpState(CLIP_ID).markers.length;
         expect(screen.getByTestId('elastic-detail-strip')).toHaveTextContent(
@@ -1599,7 +1673,9 @@ describe('locked transient markers through the real Elastic editor', () => {
             flushAutomergeStorageWrites();
             render(<ElasticEditorPanel />);
 
+            const retainedReplied = MaterializationWorker.nextReplyDispatched();
             fireEvent.click(screen.getByRole('button', { name: 'Detect' }));
+            await retainedReplied;
             await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Detection complete'));
             flushAutomergeStorageWrites();
 
@@ -1607,7 +1683,9 @@ describe('locked transient markers through the real Elastic editor', () => {
             expect(getWarpState(CLIP_ID).markers).toEqual([retained]);
             expect(screen.getByTestId('elastic-detail-strip')).toHaveTextContent('1 transient, 0 user, 1 locked');
             await act(async () => toggleWarpMarkerLock(CLIP_ID, first.id));
+            const replacementReplied = MaterializationWorker.nextReplyDispatched();
             fireEvent.click(screen.getByRole('button', { name: 'Detect' }));
+            await replacementReplied;
             await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Detection complete'));
             flushAutomergeStorageWrites();
 
@@ -1635,7 +1713,6 @@ describe('locked transient markers through the real Elastic editor', () => {
         expect(JSON.stringify(getCrdtDoc('root'))).toBe(original);
         expect(getWarpState(CLIP_ID)).toEqual(originalProjection);
         expect(undoHistoryStore.value?.past).toHaveLength(0);
-        // Simulate a concurrent edit while Detect holds its frame.
         addWarpMarker(CLIP_ID, 1.5, 1.5, { origin: 'user' });
         toggleHeldMarker(CLIP_ID, lockedMarker.id);
         // A direct write on purpose: an action would queue behind the Detect that is holding its frame.
@@ -1726,7 +1803,7 @@ describe('locked transient markers through the real Elastic editor', () => {
             expect(additions).toHaveLength(1);
             expect(additions[0]?.actor).toBe(actor);
             const dependencies = additions[0]?.deps ?? [];
-            expect([...dependencies].sort()).toEqual([...previousHeads, ...ownHeads].sort());
+            expect([...dependencies].sort()).toEqual([...previousHeads].sort());
             const after = structuredClone(rawWarpState());
             expect(after.markers).toHaveLength(4);
             const created = after.markers.filter((marker) => !retainedIds.includes(marker.id));
@@ -1917,7 +1994,52 @@ describe('locked transient markers through the real Elastic editor', () => {
         expect(rawWarpState()).toEqual(after);
     });
 
-    it.each(['abort', 'editor disposal', 'editor switch', 'preference reset', 'pagehide', 'successor'] as const)(
+    it('completes a detection named for one clip after the selection moves the open editor to another', async () => {
+        supplyBuffer(burstSamples());
+        clipSelectionStore.set({ ...defaultClipSelectionState, selectedClipId: CLIP_ID });
+        const stopFollowing = initElasticEditorSelectionFollow();
+        try {
+            const frames = holdAnimationFrames();
+            const execution = executeAppAction({ type: 'detectTransients', payload: { clipId: CLIP_ID } });
+            const heldFrame = await frames.next();
+
+            clipSelectionStore.set({ ...defaultClipSelectionState, selectedClipId: 'other-clip' });
+            expect(elasticAudioStore.value?.openClipId).toBe('other-clip');
+            heldFrame(performance.now());
+            await frames.complete(execution);
+
+            expect(rawWarpState().markers).toHaveLength(2);
+            expect(rawWarpState('other-clip')).toEqual(otherWarpState);
+        } finally {
+            stopFollowing();
+        }
+    });
+
+    it("cancels the pane's Detect when the selection moves the editor to another clip", async () => {
+        supplyBuffer(burstSamples());
+        clipSelectionStore.set({ ...defaultClipSelectionState, selectedClipId: CLIP_ID });
+        const stopFollowing = initElasticEditorSelectionFollow();
+        try {
+            const frames = holdAnimationFrames();
+            render(<ElasticEditorPanel />);
+            const before = JSON.stringify(getCrdtDoc('root'));
+            fireEvent.click(screen.getByRole('button', { name: 'Detect' }));
+            const heldFrame = await frames.next();
+
+            act(() => {
+                clipSelectionStore.set({ ...defaultClipSelectionState, selectedClipId: 'other-clip' });
+            });
+            await waitFor(() => expect(frames.cancelled).toHaveBeenCalled());
+            heldFrame(performance.now());
+
+            expect(JSON.stringify(getCrdtDoc('root'))).toBe(before);
+            expect(undoHistoryStore.value?.past).toHaveLength(0);
+        } finally {
+            stopFollowing();
+        }
+    });
+
+    it.each(['abort', 'editor disposal', 'preference reset', 'pagehide', 'successor'] as const)(
         'settles a held frame on %s without releasing it or writing',
         async (reason) => {
             supplyBuffer(burstSamples());
@@ -1942,9 +2064,6 @@ describe('locked transient markers through the real Elastic editor', () => {
             }
             if (reason === 'editor disposal') {
                 cleanup();
-            }
-            if (reason === 'editor switch') {
-                openElasticEditor('other-clip');
             }
             if (reason === 'preference reset') {
                 resetPreferences();
@@ -2269,14 +2388,14 @@ describe('locked transient markers through the real Elastic editor', () => {
         );
         await started;
         expect(settled).toBe(false);
-        expect(elasticAudioStore.value?.detected).toBe(false);
+        expect(elasticAudioStore.value?.redetectingClipId).toBe(CLIP_ID);
         await executeAppAction({
             type: 'renameTrack',
             payload: { trackId: 'audio-track', name: 'During sensitivity' },
         });
         finish?.({ status: 'complete', hits: [{ sampleOffset: 1024, confidence: 1 }] });
         await execution;
-        expect(elasticAudioStore.value?.detected).toBe(true);
+        expect(elasticAudioStore.value?.redetectingClipId).toBeNull();
         expect(rawWarpState().markers).toEqual(getWarpState(CLIP_ID).markers);
         expect(getWarpState(CLIP_ID).markers).toContainEqual(lockedMarker);
         await undo();

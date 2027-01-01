@@ -1,4 +1,4 @@
-import { type ExportAudioSource, type ExportByteWriter } from '../../models/ExportAudioSource';
+import { type ExportAudioSource, type ExportByteWriter, type ExportEncodeResult } from '../../models/ExportAudioSource';
 import { OGG_CODEC_BLOCK_FRAMES } from '../../models/OggCodecWorkerProtocol';
 
 import { createOggCodecWorker } from './createOggCodecWorker';
@@ -11,7 +11,7 @@ export async function encodeOggAudio(input: {
     writer: ExportByteWriter;
     onProgress?: (fraction: number) => void;
     signal?: AbortSignal;
-}) {
+}): Promise<ExportEncodeResult> {
     const { source, writer, signal } = input;
     if (signal?.aborted) {
         throw new Error('Export cancelled');
@@ -41,13 +41,14 @@ export async function encodeOggAudio(input: {
                 }
                 return channel;
             });
-            await encoder.encode(channels);
+            await encoder.encodeOwned(channels);
             input.onProgress?.((start + block.length) / Math.max(1, source.length));
         }
         writer.checkCancelled?.();
         await encoder.flush();
         writer.checkCancelled?.();
         input.onProgress?.(1);
+        return { overGain: pcm.gain };
     } finally {
         encoder.close();
     }

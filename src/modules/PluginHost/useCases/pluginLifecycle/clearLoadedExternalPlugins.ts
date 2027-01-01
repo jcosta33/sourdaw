@@ -9,16 +9,29 @@ import {
 } from '../../stores/externalPluginParameterStore';
 import { resetExternalPluginTails } from '../../stores/externalPluginTailStore';
 
+import {
+    acceptedExternalPluginStates,
+    failedExternalPluginRestoreChunks,
+    locallyEditedExternalInstances,
+} from './acceptedExternalPluginStates';
 import { externalLatencyReporters } from './externalLatencyReporters';
 import {
     externalPluginActivationEpoch,
     externalPluginActivationOutcomes,
     externalPluginActivationTasks,
 } from './externalPluginActivationTasks';
+import { externalPluginEditorTouchState } from './externalPluginEditorTouchState';
+import { externalPluginRemoteStateMessages } from './externalPluginRemoteStateMessages';
 import { externalPluginRestoreFailures, warnedExternalPluginRestoreFailures } from './externalPluginRestoreFailures';
 import { externalPluginServiceMessages } from './externalPluginServiceMessages';
 import { externalPluginStateCaptureAuthority } from './externalPluginStateCaptureAuthority';
-import { loadedExternalInstancePluginIds, loadedExternalInstances } from './loadedExternalInstances';
+import {
+    loadedExternalInstancePluginIds,
+    loadedExternalInstancePluginNames,
+    loadedExternalInstancePortableIds,
+    loadedExternalInstances,
+} from './loadedExternalInstances';
+import { setExternalPluginEditorTouchActivation } from './setExternalPluginEditorTouchActivation';
 import { tailRevisionsDuringLoad } from './tailRevisionsDuringLoad';
 
 /**
@@ -31,9 +44,14 @@ import { tailRevisionsDuringLoad } from './tailRevisionsDuringLoad';
  * pushes into a registry entry for a device that no longer exists.
  */
 export function clearLoadedExternalPlugins(): void {
+    for (const instanceId of externalPluginEditorTouchState.activations.keys()) {
+        setExternalPluginEditorTouchActivation(instanceId, undefined);
+    }
     externalPluginStateCaptureAuthority.invalidateAll();
     loadedExternalInstances.clear();
     loadedExternalInstancePluginIds.clear();
+    loadedExternalInstancePluginNames.clear();
+    loadedExternalInstancePortableIds.clear();
     externalLatencyReporters.clear();
     externalPluginActivationEpoch.current += 1;
     externalPluginActivationTasks.clear();
@@ -50,4 +68,8 @@ export function clearLoadedExternalPlugins(): void {
     tailRevisionsDuringLoad.clear();
     // And the out-of-service messages written to their slots.
     externalPluginServiceMessages.clear();
+    acceptedExternalPluginStates.clear();
+    locallyEditedExternalInstances.clear();
+    externalPluginRemoteStateMessages.clear();
+    failedExternalPluginRestoreChunks.clear();
 }

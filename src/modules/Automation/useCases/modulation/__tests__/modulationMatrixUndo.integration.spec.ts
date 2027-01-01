@@ -11,7 +11,6 @@ import {
 } from '#/infra/store/storage/createAutomergeStorage';
 import { defaultTrackState, markerStore, trackStore } from '#/modules/Arrangement/stores';
 import { createTrack, setArrangementEventBus, setTrackStoreState } from '#/modules/Arrangement/useCases';
-import { automationStore } from '#/modules/Automation/stores';
 import { clearHandlerRegistry, macroStore, undoHistoryStore } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
@@ -38,6 +37,7 @@ import {
 } from '#/utils/Notification/notificationEventBus';
 
 import { type Modulator } from '../../../models/Modulator';
+import { automationStore } from '../../../stores/automationStore';
 import { modulationStore, type ModulationStoreState } from '../../../stores/modulationStore';
 
 beforeEach(() => {

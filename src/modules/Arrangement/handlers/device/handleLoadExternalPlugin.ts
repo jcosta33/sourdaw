@@ -108,6 +108,8 @@ function createPluginRuntimeEffect(
         const reloadIdentity = captureHostedPluginReloadIdentity(projectId, committedTrackId, committedDevice);
         const activation = await activateExternalPlugin({
             pluginId: externalPluginId,
+            portableId: committedDevice.externalPluginPortableId,
+            pluginName: committedDevice.name,
             instanceId: externalInstanceId,
             reloadIdentity,
             onLatencyMs: (latencyMs) => reportLatency(committedDevice.id, latencyMs),

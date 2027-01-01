@@ -98,7 +98,7 @@ test('Crust numeric keyboard and pointer gestures undo without removing the effe
         .filter({ has: page.getByText('MIDI 1', { exact: true }) })
         .first();
     await expect(row).toBeVisible();
-    await row.click();
+    await row.click({ position: { x: 8, y: 8 } });
     const seeded = await capture(page);
     const { selectedTrackId } = seeded;
     if (typeof selectedTrackId !== 'string') {
@@ -114,7 +114,7 @@ test('Crust numeric keyboard and pointer gestures undo without removing the effe
         .filter({ has: page.getByText('Crust', { exact: true }) })
         .click();
     await expect(page.getByRole('button', { name: 'Close Crust', exact: true })).toBeVisible();
-    const gain = page.getByRole('slider', { name: 'Input gain', exact: true });
+    const gain = page.getByRole('slider', { name: 'Push, input gain', exact: true });
     await expect(gain).toHaveAttribute('aria-valuenow', '0');
     const before = await capture(page);
     expect(before.devices).toHaveLength(1);
@@ -185,15 +185,16 @@ test('Crust numeric keyboard and pointer gestures undo without removing the effe
     await expect(gain).toHaveAttribute('aria-valuenow', '0');
     const start = await capture(page);
     const box = await gain.boundingBox();
-    if (!box) {
-        throw new Error('Input gain has no physical bounds');
+    const slider = await page.locator('[data-slot="slider"]').filter({ has: gain }).boundingBox();
+    if (!box || !slider) {
+        throw new Error('Push fader has no physical bounds');
     }
     const x = box.x + box.width / 2;
-    const y = box.y + box.height * 0.8;
+    const y = box.y + box.height / 2;
     await page.mouse.move(x, y);
     await page.mouse.down();
-    await page.mouse.move(x, y - box.height * 0.1);
-    await page.mouse.move(x, y - box.height * 0.25);
+    await page.mouse.move(x + slider.width * 0.1, y);
+    await page.mouse.move(x + slider.width * 0.25, y);
     await expect(gain).not.toHaveAttribute('aria-valuenow', '0');
     const preview = await capture(page);
     expect(preview.raw).toBe(start.raw);

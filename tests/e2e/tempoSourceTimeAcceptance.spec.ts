@@ -9,9 +9,11 @@ import { stringify } from 'superjson';
 
 import { expect, test } from './e2eTest';
 import {
+    choose_view_entry,
     enable_direct_e2e_viewport,
     launch_new_project,
     setupWorkspace,
+    show_variation_lanes,
     wait_for_launch_first_paint,
     wait_for_workspace_ready,
 } from './e2eUtils';
@@ -140,13 +142,19 @@ function songSeconds(beat: number, thirdEvent = true): number {
     return beat / 2 - 1 / 20;
 }
 
+function songSecondsBetween(fromBeat: number, toBeat: number, thirdEvent = true): number {
+    if (thirdEvent && fromBeat >= 0.45 && toBeat >= 0.45) {
+        return (toBeat - fromBeat) / 2;
+    }
+    return songSeconds(toBeat, thirdEvent) - songSeconds(fromBeat, thirdEvent);
+}
+
 function expectFrame(actual: number, expected: number, label: string): void {
     expect(actual, `${label}: expected frame ${expected}, observed ${actual}`).toBe(expected);
 }
 
 function expectDecodedPcm16(actual: number, encoded: number, label: string): void {
-    // Chromium's WAV decoder maps positive full scale by 32767; the fixture is authenticated within one PCM16 LSB.
-    expect(Math.abs(actual - encoded / 32_768), label).toBeLessThanOrEqual(1 / 32_768);
+    expect(actual, label).toBe(encoded / 32_768);
 }
 
 function trackRow(page: Page): Locator {
@@ -303,7 +311,7 @@ function expectSourceWindow(snapshot: Snapshot, startBeat: number, endBeat: numb
     expect(clip.startBeat).toBeCloseTo(startBeat, 5);
     expect(clip.endBeat).toBeCloseTo(endBeat, 5);
     expect(sourceEntrySeconds(clip)).toBeCloseTo(sourceEntry, 8);
-    const exclusive = sourceEntry + songSeconds(endBeat) - songSeconds(startBeat);
+    const exclusive = sourceEntry + songSecondsBetween(startBeat, endBeat);
     expectFrame(Math.round(exclusive * SAMPLE_RATE), EXCLUSIVE_SOURCE_FRAME, 'clip exclusive source end');
 }
 
@@ -397,7 +405,7 @@ async function dragEdge(page: Page, clip: SourceClip, side: 'left' | 'right', de
 }
 
 async function addTempoEvent(page: Page, beat: number, bpm: number, before: Snapshot): Promise<Snapshot> {
-    const dialog = page.getByRole('dialog', { name: 'Tempo map editor' });
+    const dialog = page.getByRole('region', { name: 'Tempo map editor' });
     await dialog.getByRole('spinbutton', { name: 'New tempo change beat' }).fill(String(beat));
     await dialog.getByRole('spinbutton', { name: 'New tempo change BPM' }).fill(String(bpm));
     await dialog.getByRole('combobox', { name: 'New tempo change curve type' }).selectOption('instant');
@@ -423,7 +431,7 @@ async function addTempoEvent(page: Page, beat: number, bpm: number, before: Snap
 }
 
 async function createComp(page: Page, snapshot: Snapshot): Promise<Snapshot> {
-    await trackRow(page).getByRole('button', { name: 'Variation lanes for Audio 1' }).click();
+    await show_variation_lanes(page, trackRow(page));
     await page.getByRole('button', { name: 'Add take', exact: true }).click();
     const promote = page.getByRole('button', { name: 'Promote Take 1 to main take', exact: true });
     await expect(promote).toBeVisible();
@@ -565,10 +573,10 @@ async function exportPcm(page: Page): Promise<ReturnType<typeof pcm24Wav>> {
         await page.keyboard.press(`${MOD}+Shift+E`);
         const bakery = page.getByRole('dialog').filter({ hasText: /Export audio/i });
         await expect(bakery).toBeVisible();
-        await bakery.getByRole('button', { name: '48.0k', exact: true }).click();
-        await bakery.getByRole('button', { name: '24-bit', exact: true }).click();
-        await bakery.getByRole('button', { name: 'As mixed', exact: true }).click();
-        await bakery.getByRole('button', { name: 'Off', exact: true }).click();
+        await bakery.getByRole('radio', { name: '48.0k', exact: true }).click();
+        await bakery.getByRole('radio', { name: '24-bit', exact: true }).click();
+        await bakery.getByRole('radio', { name: 'As mixed', exact: true }).click();
+        await bakery.getByRole('radio', { name: 'Off', exact: true }).click();
         await expect(bakery.getByRole('radio', { name: 'Whole project' })).toBeChecked();
         const pickerFilename = capture.pickerFilename;
         await bakery.getByRole('button', { name: 'Export mixdown' }).click();
@@ -580,7 +588,7 @@ async function exportPcm(page: Page): Promise<ReturnType<typeof pcm24Wav>> {
         expect(capture.bytesWritten()).toBeGreaterThan(0);
         expect(capture.abortCount()).toBe(0);
         const pcm = pcm24Wav(await readFile(capture.path));
-        await bakery.getByRole('button', { name: 'Close' }).click();
+        await expect(bakery).toBeHidden({ timeout: 10_000 });
         return pcm;
     } finally {
         await capture.dispose();
@@ -700,6 +708,7 @@ async function bootOwnedSourceProject(page: Page, info: TestInfo): Promise<Page>
     await setupWorkspace(page);
     await launch_new_project(page);
     await page.getByRole('button', { name: 'Untitled Project' }).click();
+    await page.getByRole('menuitem', { name: 'Rename…', exact: true }).click();
     await page.locator('input:focus').fill(PROJECT_NAME);
     await page.locator('input:focus').press('Enter');
     // New-project switching deliberately clears session ownership. Establish
@@ -788,7 +797,7 @@ async function setFixtureStretch(page: Page, clipId: string, rate: number): Prom
 }
 
 async function interiorMap(page: Page, before: Snapshot): Promise<Snapshot> {
-    await page.getByRole('button', { name: 'Toggle tempo map' }).click();
+    await page.getByTestId('transport-tempo').click();
     let state = before;
     for (const [beat, bpm] of [
         [0, 120],
@@ -797,7 +806,7 @@ async function interiorMap(page: Page, before: Snapshot): Promise<Snapshot> {
     ]) {
         state = await addTempoEvent(page, beat, bpm, state);
     }
-    await page.getByRole('button', { name: 'Toggle tempo map' }).click();
+    await page.getByTestId('transport-tempo').click();
     expect(state.raw.tempo.map(({ beat, tempo }) => [beat, tempo])).toEqual([
         [0, 120],
         [1, 240],
@@ -810,7 +819,7 @@ async function interiorMap(page: Page, before: Snapshot): Promise<Snapshot> {
 }
 
 async function zeroCrossingPreference(page: Page, enabled: boolean): Promise<void> {
-    await page.getByTestId('toggle-preferences').click();
+    await choose_view_entry(page, 'toggle-preferences');
     const dialog = page.getByRole('dialog').filter({ hasText: /Preferences/i });
     await expect(dialog).toBeVisible();
     await dialog.getByRole('button', { name: 'General', exact: true }).click();
@@ -820,7 +829,7 @@ async function zeroCrossingPreference(page: Page, enabled: boolean): Promise<voi
         await control.click();
     }
     await expect(control).toHaveAttribute('aria-checked', String(enabled));
-    await dialog.getByRole('button', { name: 'Done', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Close', exact: true }).click();
     await expect(dialog).toBeHidden();
 }
 
@@ -937,14 +946,14 @@ async function splitAtPointer(page: Page, clip: SourceClip, beat: number): Promi
 }
 
 async function quarterEntryWithInteriorMap(page: Page, before: Snapshot): Promise<Snapshot> {
-    await page.getByRole('button', { name: 'Toggle tempo map' }).click();
+    await page.getByTestId('transport-tempo').click();
     const state = await addTempoEvent(page, 0, 120, before);
-    await page.getByRole('button', { name: 'Toggle tempo map' }).click();
+    await page.getByTestId('transport-tempo').click();
     await slipGesture(page, state, 0.5, 0.25);
-    await page.getByRole('button', { name: 'Toggle tempo map' }).click();
+    await page.getByTestId('transport-tempo').click();
     await page.getByRole('button', { name: 'Remove tempo change at beat 0', exact: true }).click();
     await expect.poll(async () => (await readSnapshot(page)).raw.tempo.length).toBe(0);
-    await page.getByRole('button', { name: 'Toggle tempo map' }).click();
+    await page.getByTestId('transport-tempo').click();
     return interiorMap(page, await readSnapshot(page));
 }
 
@@ -1093,8 +1102,8 @@ test('keeps the selected source frame through tempo edits, comp, playback, expor
     });
 
     await test.step('visible instant tempo rows preserve the signed source clock on both replay legs', async () => {
-        await page.getByRole('button', { name: 'Toggle tempo map' }).click();
-        const dialog = page.getByRole('dialog', { name: 'Tempo map editor' });
+        await page.getByTestId('transport-tempo').click();
+        const dialog = page.getByRole('region', { name: 'Tempo map editor' });
         await expect(dialog).toBeVisible();
         for (const [beat, bpm] of [
             [0, 120],
@@ -1108,7 +1117,7 @@ test('keeps the selected source frame through tempo edits, comp, playback, expor
             [0.25, 240],
             [0.45, 120],
         ]);
-        await page.getByRole('button', { name: 'Toggle tempo map' }).click();
+        await page.getByTestId('transport-tempo').click();
         expect(songSeconds(0.25)).toBe(0.125);
         expect(songSeconds(0.45)).toBe(0.175);
         expect(songSeconds(0.5)).toBe(0.2);
@@ -1187,9 +1196,9 @@ test('keeps the selected source frame through tempo edits, comp, playback, expor
         throw new Error('Visible take selection has no persisted region');
     }
     const compStart = region.startBeat;
-    const selectedSourceStart = 0.1 + songSeconds(compStart) - songSeconds(1.5);
-    const baseDuration = songSeconds(compStart) - songSeconds(1.5);
-    const selectedDuration = songSeconds(2) - songSeconds(compStart);
+    const baseDuration = songSecondsBetween(1.5, compStart);
+    const selectedSourceStart = 0.1 + baseDuration;
+    const selectedDuration = songSecondsBetween(compStart, 2);
     const beforeTrim = state;
     await test.step('render, Web Audio and Bakery consume the same selected and base-gap source windows', async () => {
         const rendered = await waveform(page, state.trackId, onlyClip(state).id);
@@ -1231,7 +1240,8 @@ test('keeps the selected source frame through tempo edits, comp, playback, expor
         const trimStart = onlyClip(state).startBeat;
         expect(trimStart).toBeLessThan(1.78);
         expect(trimStart).toBeGreaterThanOrEqual(compStart);
-        const trimEntry = 0.1 + songSeconds(trimStart) - songSeconds(1.5);
+        const trimEntry = 0.1 + songSecondsBetween(1.5, trimStart);
+        const trimDuration = songSecondsBetween(trimStart, 2);
         expectSourceWindow(state, trimStart, 2, trimEntry);
         const trimmed = await waveform(page, state.trackId, onlyClip(state).id);
         expect(trimmed.programme).toHaveLength(1);
@@ -1239,7 +1249,7 @@ test('keeps the selected source frame through tempo edits, comp, playback, expor
         expect(trimmed.occurrences).toHaveLength(1);
         expect(trimmed.occurrences[0].startSample).toBe(Math.floor(trimEntry * SAMPLE_RATE));
         expect(trimmed.occurrences[0].endSample).toBe(EXCLUSIVE_SOURCE_FRAME);
-        await observeStarts(page, state.buffer.id, trimStart, [[trimEntry, songSeconds(2) - songSeconds(trimStart)]]);
+        await observeStarts(page, state.buffer.id, trimStart, [[trimEntry, trimDuration]]);
         expectExportEnd(await exportPcm(page), Math.round((songSeconds(trimStart) + 0.05) * SAMPLE_RATE));
         const trimmedState = state;
         let fresh = await saveAndReopen(page, info, trimmedState);
@@ -1263,7 +1273,7 @@ test('keeps the selected source frame through tempo edits, comp, playback, expor
         expect(state.projected).toEqual(trimmedState.projected);
         const redoneWave = await waveform(fresh, state.trackId, onlyClip(state).id);
         expect(redoneWave.occurrences[0]?.endSample).toBe(EXCLUSIVE_SOURCE_FRAME);
-        await observeStarts(fresh, state.buffer.id, trimStart, [[trimEntry, songSeconds(2) - songSeconds(trimStart)]]);
+        await observeStarts(fresh, state.buffer.id, trimStart, [[trimEntry, trimDuration]]);
         expectExportEnd(await exportPcm(fresh), Math.round((songSeconds(trimStart) + 0.05) * SAMPLE_RATE));
         await info.attach('source-time-final-owners', {
             body: JSON.stringify(state, null, 2),
@@ -1298,9 +1308,9 @@ test('slips canonical media and manual comp snapshots from authoritative seconds
             })
         )
         .toBe(80);
-    await page.getByRole('button', { name: 'Toggle tempo map' }).click();
+    await page.getByTestId('transport-tempo').click();
     state = await addTempoEvent(page, 0, 120, state);
-    await page.getByRole('button', { name: 'Toggle tempo map' }).click();
+    await page.getByTestId('transport-tempo').click();
 
     state = await slipGesture(page, state, 0.5, 0.25);
     expect(onlyClip(state).audioOffsetBeats).toBeCloseTo(0.5, 10);
@@ -1310,14 +1320,14 @@ test('slips canonical media and manual comp snapshots from authoritative seconds
     await observeStarts(page, state.buffer.id, 0, [[0.35, 1]]);
     expectSlipPcm(await exportPcm(page), 0.35, 1);
 
-    await page.getByRole('button', { name: 'Toggle tempo map' }).click();
-    const tempoDialog = page.getByRole('dialog', { name: 'Tempo map editor' });
+    await page.getByTestId('transport-tempo').click();
+    const tempoDialog = page.getByRole('region', { name: 'Tempo map editor' });
     await tempoDialog.getByRole('button', { name: '120 BPM at beat 0. Click to edit.', exact: true }).click();
     const tempoInput = tempoDialog.getByRole('spinbutton', { name: 'Edit tempo at beat 0', exact: true });
     await tempoInput.fill('60');
     await tempoInput.press('Enter');
     await expect.poll(async () => (await readSnapshot(page)).raw.tempo[0]?.tempo).toBe(60);
-    await page.getByRole('button', { name: 'Toggle tempo map' }).click();
+    await page.getByTestId('transport-tempo').click();
     state = await readSnapshot(page);
     expect(onlyClip(state).audioOffsetSeconds).toBeCloseTo(0.35, 10);
     expect(onlyClip(state).audioUnwrappedOffsetSeconds).toBeCloseTo(0.35, 10);
@@ -1426,17 +1436,36 @@ test('snaps real menu splits to source-frame zero crossings through interior tem
         [108_002, -12_288],
         [108_003, 12_288],
     ]);
-    await page.getByRole('button', { name: 'Toggle tempo map' }).click();
+    await page.getByTestId('transport-tempo').click();
     state = await addTempoEvent(page, 0, 120, state);
-    await page.getByRole('button', { name: 'Toggle tempo map' }).click();
+    await page.getByTestId('transport-tempo').click();
     await slipGesture(page, state, 0.5, 0.25);
     // Remove the flat setup row through the real UI before installing the three-event map.
-    await page.getByRole('button', { name: 'Toggle tempo map' }).click();
+    await page.getByTestId('transport-tempo').click();
     await page.getByRole('button', { name: 'Remove tempo change at beat 0', exact: true }).click();
     await expect.poll(async () => (await readSnapshot(page)).raw.tempo.length).toBe(0);
-    await page.getByRole('button', { name: 'Toggle tempo map' }).click();
+    await page.getByTestId('transport-tempo').click();
     state = await interiorMap(page, await readSnapshot(page));
+    await zeroCrossingPreference(page, false);
+    const beforeUnsnapped = state;
+    const unsnapped = await splitAtPointer(page, onlyClip(state), 1.5);
+    const unsnappedParts = [...unsnapped.raw.clips].sort((a, b) => a.startBeat - b.startBeat);
+    expect(unsnappedParts[0]?.endBeat).toBe(1.5);
+    expect(unsnappedParts[1]?.startBeat).toBe(1.5);
+    expect(unsnappedParts[1]?.audioOffsetSeconds).toBe(42_000 / SAMPLE_RATE);
+    page = await saveAndReopen(page, info, unsnapped);
     await zeroCrossingPreference(page, true);
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect.poll(async () => (await readSnapshot(page)).raw.clips.length).toBe(1);
+    state = await readSnapshot(page);
+    expect(state.raw).toEqual(beforeUnsnapped.raw);
+    await page.getByRole('button', { name: 'Redo', exact: true }).click();
+    await expect.poll(async () => (await readSnapshot(page)).raw.clips.length).toBe(2);
+    expect((await readSnapshot(page)).raw).toEqual(unsnapped.raw);
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect.poll(async () => (await readSnapshot(page)).raw.clips.length).toBe(1);
+    state = await readSnapshot(page);
+    expect(state.raw).toEqual(beforeUnsnapped.raw);
 
     const controls = [
         {
@@ -1720,10 +1749,7 @@ test('retains stereo-only Strip Silence islands through menu export and saved Un
             return planes;
         }, source.audioBufferId!);
         for (const plane of decoded) {
-            expect(
-                plane.maxError,
-                'every decoded frame follows the literal independent stereo oracle'
-            ).toBeLessThanOrEqual(1 / 32_768);
+            expect(plane.maxError, 'every decoded frame follows the literal independent stereo oracle').toBe(0);
         }
         return decoded;
     };
@@ -1922,7 +1948,7 @@ test('left trims rate2 across an interior tempo event with exact source ending a
     state = await trimPhysicalHead(page, before, 1.5, 60_000);
     const trimmed = onlyClip(state);
     expect([trimmed.startBeat, trimmed.endBeat, trimmed.audioOffsetSeconds]).toEqual([1.5, 4, 1.25]);
-    expect(trimmed.audioUnwrappedOffsetSeconds).toBe(0.625);
+    expect(trimmed.audioUnwrappedOffsetSeconds).toBe(1.25);
     const rendered = await waveform(page, state.trackId, trimmed.id);
     expectFrame(rendered.occurrences[0].startSample, 60_000, 'rate2 trimmed head');
     expectFrame(rendered.occurrences.at(-1)?.endSample ?? -1, 168_000, 'rate2 exclusive source end');
@@ -2061,11 +2087,12 @@ async function renderPcmHash(page: Page, bufferId: string, startFrame = 0, frame
 async function expectedRenderHash(page: Page, reversed: boolean, frames = SAMPLE_RATE * 8) {
     return page.evaluate(
         async ({ reversed, frames, wav }) => {
-            // Authenticate every decoded frame against an independent genuine browser WAV decode.
-            // Chromium's signed PCM16 normalization is not a bitwise division by32768.
             const bytes = Uint8Array.from(atob(wav), (character) => character.charCodeAt(0));
-            const decoded = await new OfflineAudioContext(1, 1, 48_000).decodeAudioData(bytes.buffer);
-            const samples = decoded.getChannelData(0).slice(0, frames);
+            const view = new DataView(bytes.buffer);
+            const samples = Float32Array.from(
+                { length: frames },
+                (_, frame) => view.getInt16(44 + frame * 2, true) / 32_768
+            );
             if (reversed) {
                 samples.reverse();
             }
@@ -2410,7 +2437,7 @@ test('source-render UI Consolidate admits unchanged source with an unrelated tra
     await holdGenuineOfflineRender(page);
     await palette(page, 'Consolidate Selection');
     await expect.poll(() => page.evaluate(() => Reflect.get(window, '__renderAdmissionEntered'))).toBe(true);
-    await peer.getByText('Audio 2', { exact: true }).dblclick();
+    await peer.getByText('Audio 2', { exact: true }).dblclick({ position: { x: 4, y: 6 } });
     const rename = page.getByRole('textbox', { name: 'Rename track Audio 2', exact: true });
     await rename.fill('Unrelated renamed peer');
     await rename.press('Enter');

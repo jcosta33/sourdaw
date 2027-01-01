@@ -5,8 +5,7 @@
  * and on an operator cancelling the run.
  *
  * Both drivers that speak to the shipped artefact use this: the latency
- * measurement (`desktopLatencyProcess.ts`) and the agent-workspace proof
- * (`proveDesktopAgentWorkspace.ts`). A second copy of the spawn and teardown
+ * measurement and the agent-workspace proof. A second copy of the spawn and teardown
  * would let the two drift onto different profiles, different override
  * stripping, or different signal handling, and a harness that launches the
  * app differently than the measurement did is no longer measuring the same
@@ -15,14 +14,17 @@
  * Most of this file spawns a real process and drives a live `Page`, so — like
  * the drivers themselves — it is not unit-testable without Playwright.
  * `stripPayloadOverrides` is pure and `removeProfileDir` is testable because
- * its file-system call is injectable; both carry their own specs.
+ * its file-system call is injectable; both carry their own tests.
  */
 
+import assert from 'node:assert/strict';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { rmSync } from 'node:fs';
 import { createServer } from 'node:net';
 
 import { chromium, type Browser, type Page } from 'playwright';
+
+import { type SourdawBridge } from '../electron/channels.ts';
 
 import { printDiagnostics, subscribeDiagnostics, type Diagnostics } from './desktopLatencyDiagnostics.ts';
 import { findAppPageTarget, type AppPageTarget } from './desktopLatencyReadings.ts';
@@ -37,32 +39,32 @@ const APP_URL_PREFIX = 'app://sourdaw/';
 export const STEP_TIMEOUT_MS = 15_000;
 
 /**
- * `electron/main.ts`'s own default window size. The runner's screen can clamp
+ * The packaged app's own default window size. The runner's screen can clamp
  * the window Electron asks for, and a renderer laid out narrower than the app
  * ever ships collapses responsive surfaces into compact variants no driver
- * here is written against — the exact way the nightly job silently dropped the
- * app into the status bar's compact layout on 2026-09-09. Viewport emulation
- * over CDP changes only what the renderer lays out; it does not touch the
- * native engine's audio rendering or the OS audio device stream.
+ * here is written against. Viewport emulation over CDP changes only what the
+ * renderer lays out; it does not touch the native engine's audio rendering or
+ * the OS audio device stream.
  */
 const DEFAULT_WINDOW_VIEWPORT = { width: 1440, height: 900 } as const;
 
 /**
  * The env vars that redirect the packaged app to files
- * `readPayloadIdentity` (`desktopLatencyRecord.ts`) never hashed:
- * `electron/native.ts`'s `NATIVE_ADDON_PATH_ENV` and
+ * `readPayloadIdentity` never hashed: `NATIVE_ADDON_PATH_ENV` and
  * `NATIVE_SCAN_HELPER_PATH_ENV` override where the native addon and the
- * plugin-scan helper are loaded from, and `electron/scanWorker.ts`'s
- * `SCAN_WORKER_COMMAND_ENV` carries a leaf-launch command that can itself
- * name a different scan helper binary. A run that inherited any of these
- * from the operator's own shell would drive a binary the record's payload
- * identity says nothing about.
+ * plugin-scan helper are loaded from, and `SCAN_WORKER_COMMAND_ENV` carries a
+ * leaf-launch command that can itself name a different scan helper binary. A run
+ * that inherited any of these from the operator's own shell would drive a binary
+ * the record's payload identity says nothing about.
  */
 const PAYLOAD_OVERRIDE_ENV_KEYS = [
     'SOURDAW_NATIVE_ADDON',
     'SOURDAW_PLUGIN_SCAN_HELPER',
     'SOURDAW_PLUGIN_SCAN_WORKER_COMMAND',
 ] as const;
+
+/** The renderer's `window`, as code evaluated in the packaged page sees it. */
+export type DesktopWindow = Window & { readonly sourdaw?: SourdawBridge };
 
 export type StrippedEnv = { env: NodeJS.ProcessEnv; dropped: string[] };
 
@@ -72,7 +74,7 @@ export type StrippedEnv = { env: NodeJS.ProcessEnv; dropped: string[] };
  * than silently driving a different binary than the one it printed.
  *
  * Pure — takes the environment as an argument and returns a copy rather than
- * mutating `process.env` in place, which is what lets a spec exercise it
+ * mutating `process.env` in place, which is what lets a test exercise it
  * without touching the real process environment.
  */
 export function stripPayloadOverrides(env: NodeJS.ProcessEnv): StrippedEnv {
@@ -82,6 +84,42 @@ export function stripPayloadOverrides(env: NodeJS.ProcessEnv): StrippedEnv {
         Object.entries(env).filter(([key]) => !droppedKeys.has(key))
     );
     return { env: stripped, dropped };
+}
+
+/** What one launch adds to the shared arguments and the inherited environment. */
+export type PackagedLaunchOptions = {
+    readonly args?: readonly string[];
+    readonly env?: Readonly<Record<string, string>>;
+};
+
+/** The arguments and environment one launch spawns with. Overrides are stripped from the merged environment. */
+export function packagedLaunchCommand(
+    port: number,
+    profileDir: string,
+    inherited: NodeJS.ProcessEnv,
+    options: PackagedLaunchOptions = {}
+): StrippedEnv & { args: string[] } {
+    const addedArgs = options.args ?? [];
+    return {
+        args: [`--remote-debugging-port=${String(port)}`, `--user-data-dir=${profileDir}`, ...addedArgs],
+        ...stripPayloadOverrides({ ...inherited, ...options.env }),
+    };
+}
+
+/** `commandLine` and `environment` are a process's command line and environment as the OS reports them. */
+export function verifyLaunchReachedBrowser(
+    launch: PackagedLaunchOptions,
+    observed: { commandLine: string; environment: string }
+): void {
+    // Chromium may rewrite its title into one space-separated string.
+    const args = observed.commandLine.split(/[\0 ]/u);
+    for (const arg of launch.args ?? []) {
+        assert(args.includes(arg), `the browser process is running without ${arg}`);
+    }
+    const environment = observed.environment.split('\0');
+    for (const [name, value] of Object.entries(launch.env ?? {})) {
+        assert(environment.includes(`${name}=${value}`), `the browser process is running without ${name}=${value}`);
+    }
 }
 
 export type ProfileRemoval = { removed: true } | { removed: false; reason: string };
@@ -94,7 +132,7 @@ export type ProfileRemoval = { removed: true } | { removed: false; reason: strin
  * `ENOTEMPTY`, and `EPERM`, which is enough for a process that is already
  * exiting to finish clearing its own files. Node 24's `fs.rmSync` sleeps
  * `i * retryDelay / 1000` whole seconds between retries on POSIX (integer
- * division in `src/node_file.cc`), so `retryDelay` only takes effect in
+ * division in Node's implementation), so `retryDelay` only takes effect in
  * whole-second increments; the values below give two attempts, at 0 s and
  * after a 1 s sleep, then a 2 s sleep before the throw, so a removal that
  * never succeeds costs 3 s.
@@ -171,9 +209,9 @@ async function quitApp(child: ChildProcess, timeoutMs?: number): Promise<void> {
  * An operator cancelling a run sends the driver SIGINT or SIGTERM. Node
  * installs no default handler for either that also tears down what the
  * driver itself started: with none registered here, the signal's default
- * action terminates the driver immediately, leaving `Sourdaw.app` holding
- * the audio device and the temporary profile directory behind in
- * `$TMPDIR`. The handler removes itself and re-raises the same signal once
+ * action terminates the driver immediately, leaving the packaged app holding
+ * the audio device and the temporary profile directory behind. The handler
+ * removes itself and re-raises the same signal once
  * `quitApp` and the profile removal have run, so the process still ends the
  * way the operator asked — the default terminating behaviour is restored,
  * never swallowed.
@@ -205,7 +243,7 @@ let activeStep = '';
  */
 export async function step<Result>(
     name: string,
-    run: () => Promise<Result>,
+    run: (startedAt: number) => Promise<Result>,
     timeoutMs: number = STEP_TIMEOUT_MS
 ): Promise<Result> {
     activeStep = name;
@@ -217,7 +255,7 @@ export async function step<Result>(
         }, timeoutMs);
     });
     try {
-        const result = await Promise.race([run(), expiry]);
+        const result = await Promise.race([run(startedAt), expiry]);
         process.stdout.write(`  step: ${name} … ${String(Date.now() - startedAt)} ms\n`);
         return result;
     } catch (error) {
@@ -337,7 +375,7 @@ async function findAppPage(browser: Browser): Promise<Page> {
     throw new Error(`no page at ${APP_URL_PREFIX} appeared within ${APP_READY_TIMEOUT_MS} ms`);
 }
 
-type ConnectedRenderer = { browser: Browser; page: Page; version: CdpVersion };
+type ConnectedRenderer = { browser: Browser; page: Page; version: CdpVersion; pageAppearedAt: number };
 
 async function connectToRenderer(
     port: number,
@@ -345,6 +383,7 @@ async function connectToRenderer(
     signal: AbortSignal
 ): Promise<ConnectedRenderer> {
     const target = await waitForAppPageTarget(port, signal);
+    const pageAppearedAt = performance.now();
     process.stdout.write(`page              ${target.url} "${target.title}"\n`);
 
     const version = await readCdpVersion(port, signal);
@@ -356,7 +395,7 @@ async function connectToRenderer(
         const page = await findAppPage(browser);
         await page.setViewportSize(DEFAULT_WINDOW_VIEWPORT);
         subscribeDiagnostics(page, diagnostics, () => activeStep);
-        return { browser, page, version };
+        return { browser, page, version, pageAppearedAt };
     } catch (error) {
         await browser.close();
         throw error;
@@ -410,6 +449,10 @@ export function capturePackagedAppOutput(child: ChildProcess) {
 export type PackagedApp = {
     page: Page;
     version: CdpVersion;
+    /** The process this session started: its id and the arguments it was given. */
+    spawned: { readonly pid: number | undefined; readonly args: readonly string[] };
+    /** From spawning the binary to its first page being listed. */
+    firstPageMs: number;
     /** Everything the packaged process has written to stdout and stderr so far. */
     output: () => string;
     /** Resolves after both output streams end, or yields no evidence if they fail to drain. */
@@ -433,16 +476,18 @@ export async function launchPackagedApp(
     binary: string,
     profileDir: string,
     diagnostics: Diagnostics,
-    cwd?: string
+    cwd?: string,
+    launchOptions?: PackagedLaunchOptions
 ): Promise<PackagedApp> {
     const port = await pickFreePort();
-    const { env: spawnEnv, dropped } = stripPayloadOverrides(process.env);
+    const { args, env: spawnEnv, dropped } = packagedLaunchCommand(port, profileDir, process.env, launchOptions);
     if (dropped.length > 0) {
         process.stdout.write(
             `dropped override(s) ${dropped.join(', ')} — the packaged app loads only what its payload identity hashed\n`
         );
     }
-    const child = spawn(binary, [`--remote-debugging-port=${String(port)}`, `--user-data-dir=${profileDir}`], {
+    const spawnedAt = performance.now();
+    const child = spawn(binary, args, {
         stdio: ['ignore', 'pipe', 'pipe'],
         env: spawnEnv,
         cwd,
@@ -501,6 +546,8 @@ export async function launchPackagedApp(
     return {
         page: connected.page,
         version: connected.version,
+        spawned: { pid: child.pid, args },
+        firstPageMs: Math.round(connected.pageAppearedAt - spawnedAt),
         output,
         outputAfterClose,
         quitObserved: async () => {

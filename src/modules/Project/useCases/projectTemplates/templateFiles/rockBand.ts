@@ -1,5 +1,4 @@
 import { addDeviceChain } from '../templateHelpers/addDeviceChain';
-import { addMarkers } from '../templateHelpers/addMarkers';
 import { addSections } from '../templateHelpers/addSections';
 import { addSend } from '../templateHelpers/addSend';
 import { createAudioTrack } from '../templateHelpers/createAudioTrack';
@@ -322,14 +321,6 @@ export async function createRockBandTemplate(): Promise<void> {
         { startBeat: 40, endBeat: 48, name: 'Solo', color: 'oklch(0.40 0.08 70)' },
         { startBeat: 48, endBeat: 56, name: 'Chorus', color: 'oklch(0.38 0.09 20)' },
         { startBeat: 56, endBeat: totalBeats, name: 'Outro', color: 'oklch(0.38 0.08 270)' },
-    ]);
-    addMarkers([
-        { beat: 0, name: 'Intro' },
-        { beat: 8, name: 'Verse' },
-        { beat: 24, name: 'Chorus' },
-        { beat: 40, name: 'Solo' },
-        { beat: 48, name: 'Chorus' },
-        { beat: 56, name: 'Outro' },
     ]);
 
     setMasterChain(masterTrack, 'rock');

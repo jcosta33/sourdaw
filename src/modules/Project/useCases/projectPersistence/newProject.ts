@@ -18,7 +18,6 @@ import {
 } from '#/modules/CrdtDocument/useCases';
 import { settleProjectSwitchPluginTeardown, unloadPluginsBeforeProjectSwitch } from '#/modules/PluginHost/useCases';
 import { ensureTrackStrips, stopPlayback } from '#/modules/Transport/useCases';
-import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { removeProjectJson } from '../../repositories/project/removeProjectJson';
 import { arrangementStore, defaultArrangementStoreState } from '../../stores/arrangementStore';
@@ -27,6 +26,7 @@ import { projectStore, type ProjectStoreState } from '../../stores/projectStore'
 import { createFreshProjectMetadata } from '../createFreshProjectMetadata';
 
 import { setAutoSaveHandle } from './helpers/autoSaveHandle';
+import { forgetPreviousProjectFolder } from './helpers/forgetPreviousProjectFolder';
 import { markOutgoingProjectDirtyAfterAbort } from './helpers/markOutgoingProjectDirtyAfterAbort';
 import {
     resetCrdtProjectWithTransportStopped,
@@ -385,13 +385,10 @@ async function activateNewProject(input: ActivateNewProjectInput): Promise<boole
     if (!committed) {
         return false;
     }
-    const { projectDirectoryBinding } = await import('../../repositories/project/projectDirectoryBinding');
-    try {
-        await projectDirectoryBinding.clearLastProjectDirectoryBinding(projectStore.value?.projectId);
-    } catch (error) {
-        logger.warn('Previous project folder binding could not be cleared:', error);
-        notifyUser('New project opened, but this browser could not update its startup folder.', 'warning');
-    }
+    await forgetPreviousProjectFolder(
+        projectStore.value?.projectId,
+        'New project opened, but this browser could not update its startup folder.'
+    );
     return true;
 }
 

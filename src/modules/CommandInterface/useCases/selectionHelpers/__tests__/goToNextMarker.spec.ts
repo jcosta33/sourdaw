@@ -1,13 +1,14 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+import { defaultTransportState, setGestureClockSource, transportStore } from '#/modules/Transport/stores';
+
 import { goToNextMarker } from '../goToNextMarker';
 
 import type { getMarkerState } from '#/modules/Arrangement/useCases';
-import type { getTransportState, seekPlayhead } from '#/modules/Transport/useCases';
+import type { seekPlayhead } from '#/modules/Transport/useCases';
 
 const mocks = vi.hoisted(() => ({
     getMarkerState: vi.fn<typeof getMarkerState>(),
-    getTransportState: vi.fn<typeof getTransportState>(),
     seekPlayhead: vi.fn<typeof seekPlayhead>(),
 }));
 
@@ -23,14 +24,18 @@ vi.mock('#/modules/Transport/useCases', async (importOriginal) => {
     const mod = await importOriginal<typeof import('#/modules/Transport/useCases')>();
     return {
         ...mod,
-        getTransportState: mocks.getTransportState,
         seekPlayhead: mocks.seekPlayhead,
     };
 });
 
+const playheadAt = (playheadPosition: number): void => {
+    transportStore.set({ ...defaultTransportState, playheadPosition });
+};
+
 describe('goToNextMarker', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        playheadAt(0);
     });
 
     it('does nothing when there are no markers', () => {
@@ -58,11 +63,22 @@ describe('goToNextMarker', () => {
             ],
             sections: [],
         });
-        mocks.getTransportState.mockReturnValue({ playheadPosition: 6 } as ReturnType<typeof getTransportState>);
+        playheadAt(6);
 
         goToNextMarker();
 
         expect(mocks.seekPlayhead).toHaveBeenCalledWith(8);
+    });
+
+    it('counts from where playback has reached, not from where it started', () => {
+        mocks.getMarkerState.mockReturnValue({ markers: [marker(8), marker(16)], sections: [] });
+        // The store keeps the beat playback started on; only the engine's cursor has moved.
+        transportStore.set({ ...defaultTransportState, isPlaying: true, playheadPosition: 2 });
+        setGestureClockSource({ getAudioTimeSeconds: () => 0, readNativeCursorBeats: () => 12 });
+
+        goToNextMarker();
+
+        expect(mocks.seekPlayhead).toHaveBeenCalledExactlyOnceWith(16);
     });
 
     it('does not seek when every marker is at or before the playhead', () => {
@@ -73,11 +89,47 @@ describe('goToNextMarker', () => {
             ],
             sections: [],
         });
-        mocks.getTransportState.mockReturnValue({ playheadPosition: 8 } as ReturnType<typeof getTransportState>);
+        playheadAt(8);
 
         goToNextMarker();
 
         expect(mocks.seekPlayhead).not.toHaveBeenCalled();
+    });
+
+    const section = (startBeat: number) => ({
+        id: `s${startBeat}`,
+        startBeat,
+        endBeat: startBeat + 8,
+        name: 'S',
+        color: 'x',
+    });
+    const marker = (beat: number) => ({ id: `m${beat}`, beat, name: 'M', color: 'x' });
+
+    it('stops at section starts where there are no markers', () => {
+        mocks.getMarkerState.mockReturnValue({ markers: [], sections: [section(16), section(8)] });
+        playheadAt(0);
+
+        goToNextMarker();
+
+        expect(mocks.seekPlayhead).toHaveBeenCalledExactlyOnceWith(8);
+    });
+
+    it('counts a marker and a section on one beat as one stop', () => {
+        mocks.getMarkerState.mockReturnValue({ markers: [marker(8)], sections: [section(8), section(16)] });
+        playheadAt(8);
+
+        goToNextMarker();
+
+        expect(mocks.seekPlayhead).toHaveBeenCalledExactlyOnceWith(16);
+    });
+
+    it('stops at a marker between two sections', () => {
+        mocks.getMarkerState.mockReturnValue({ markers: [marker(12)], sections: [section(8), section(16)] });
+        playheadAt(8);
+
+        goToNextMarker();
+
+        expect(mocks.seekPlayhead).toHaveBeenCalledExactlyOnceWith(12);
     });
 
     it('treats a missing transport snapshot as playhead 0', () => {
@@ -85,7 +137,7 @@ describe('goToNextMarker', () => {
             markers: [{ id: 'a', beat: 4, name: 'A', color: 'x' }],
             sections: [],
         });
-        mocks.getTransportState.mockReturnValue(null);
+        transportStore.set(null);
 
         goToNextMarker();
 

@@ -12,7 +12,7 @@ import {
     restoreTrackAtIndex,
     setTrackStoreState,
 } from '#/modules/Arrangement/useCases';
-import { cacheAudioBuffer } from '#/modules/AudioEngine/useCases';
+import { cacheAudioBuffer, ensureCachedAudioBuffersDurable } from '#/modules/AudioEngine/useCases';
 import { pushUndoEntry, REDO_NOT_APPLIED } from '#/modules/Command/useCases';
 import { readBeatAtSamples, readSecondsAtBeat } from '#/modules/Transport/stores';
 
@@ -26,6 +26,8 @@ export type RenderToClipInput = {
     tailSeconds: number;
     buffer: AudioBuffer;
     name: string;
+    /** Re-checked after rendered PCM lands in storage so a cancelled export never places its clip. */
+    shouldCommit?: () => boolean;
 };
 
 export type RenderToClipOutput = {
@@ -91,9 +93,38 @@ function restoreCreatedTrack(trackId: string, capture: CreatedTrackCapture | nul
     return true;
 }
 
-export function renderToClip(input: RenderToClipInput): RenderToClipOutput | null {
+// One failed barrier does not certify a write, and a transient IDB abort or witness
+// change is retried on a fresh barrier (audioBufferCache retries failed sources).
+const RENDER_PCM_DURABILITY_ATTEMPTS = 3;
+
+async function ensureRenderedBufferDurable(bufferId: string): Promise<boolean> {
+    for (let attempt = 0; attempt < RENDER_PCM_DURABILITY_ATTEMPTS; attempt += 1) {
+        const receipt = await ensureCachedAudioBuffersDurable([bufferId]);
+        if (receipt.status !== 'durable') {
+            continue;
+        }
+        try {
+            if (receipt.isCurrent()) {
+                return true;
+            }
+        } finally {
+            receipt.release();
+        }
+    }
+    return false;
+}
+
+/**
+ * A completed inline render makes its PCM durable in IndexedDB before its clip enters
+ * the arrangement: autosave serializes the clip immediately and fails required-audio
+ * preflight if the fire-and-forget cache write has not landed.
+ */
+export async function renderToClip(input: RenderToClipInput): Promise<RenderToClipOutput | null> {
     const audioBufferId = `rendered-${crypto.randomUUID()}`;
     cacheAudioBuffer({ buffer: input.buffer, bufferId: audioBufferId });
+    if (!(await ensureRenderedBufferDurable(audioBufferId)) || input.shouldCommit?.() === false) {
+        return null;
+    }
 
     const createdNewTrack = input.targetTrackId === 'new';
     let trackId: string;

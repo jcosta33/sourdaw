@@ -5,7 +5,7 @@ import { assertHandbackDeliveryProof } from './handbackDeliveryProof.ts';
 import { LANE_CHANGE_TYPES, LEGACY_LANE_BRANCH_PREFIX, fail, parseLaneBranch } from './prContract.ts';
 
 import type { Gh } from './claimTrackerIssue.ts';
-import type { HandbackClaimEvent, HandbackProof, HandbackRequest } from './trackerIssueHandback.ts';
+import type { HandbackClaim, HandbackProof, HandbackRequest } from './trackerIssueHandback.ts';
 
 type Row = Record<string, unknown>;
 function row(value: unknown): Row {
@@ -44,7 +44,7 @@ function paged(gh: Gh, endpoint: string): Row[] {
     return pages(parseJson<unknown>(gh(['api', '--paginate', '--slurp', endpoint]), 'handback admission pages'));
 }
 
-export function verifyHandbackDelivery(request: HandbackRequest, claim: HandbackClaimEvent, gh: Gh): HandbackProof {
+export function verifyHandbackDelivery(request: HandbackRequest, claim: HandbackClaim, gh: Gh): HandbackProof {
     const root = `repos/${REQUIRED_REPOSITORY}`;
     const evidence = stable(() => {
         const pr = get(gh, `${root}/pulls/${request.pullRequest}`);
@@ -154,7 +154,12 @@ function assertNoSuccessorWorktree(
         }
         seenPaths.add(path);
         if (head === proof.head || branch === proof.branch) {
-            fail('handback delivered worktree requires native cleanup');
+            fail(
+                'handback delivered worktree requires native cleanup; ' +
+                    'run pnpm lane:cleanup --status from the protected primary checkout; ' +
+                    'preserve the lane and claim, ask the lane owner to reconcile the reported blocker, then ' +
+                    'replay the same handback only after native cleanup succeeds'
+            );
         }
         if (branch === undefined) {
             continue;

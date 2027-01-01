@@ -76,10 +76,17 @@ vi.mock('#/modules/Transport/stores', async (importOriginal) => ({
     transportStore: mockTransportStoreRef,
 }));
 
+vi.mock('#/modules/Arrangement/presentations/views', () => ({
+    TimelineLaneGrid: () => null,
+}));
+
 vi.mock('../../../helpers/automationViewHelpers', () => ({
     LANE_HEIGHT: 120,
     buildCurvePath: vi.fn(() => ''),
 }));
+
+const liftedLabel = (container: HTMLElement): Element | null =>
+    container.querySelector('[data-point-value-label="lifted"]');
 
 /**
  * Cutoff lane: beat 0 is 440 Hz, beat 4 is 4400 Hz, so the beat-2 midpoint is
@@ -230,7 +237,7 @@ describe('AutomationLaneRow descriptor-unit readout', () => {
     it('paints the initial cutoff readout in Hz', () => {
         render(<AutomationLaneRow {...laneProps} />);
 
-        expect(screen.getByText('440 Hz')).toBeInTheDocument();
+        expect(screen.getByText('440 Hz', { ignore: 'text' })).toBeInTheDocument();
         expect(screen.queryByText('44000%')).not.toBeInTheDocument();
     });
 
@@ -250,12 +257,12 @@ describe('AutomationLaneRow descriptor-unit readout', () => {
 
         render(<AutomationLaneRow {...laneProps} lane={delayLane} />);
 
-        expect(screen.getByText('250 ms')).toBeInTheDocument();
+        expect(screen.getByText('250 ms', { ignore: 'text' })).toBeInTheDocument();
     });
 
     it('repaints the cutoff readout in kHz when a discrete seek moves the playhead', () => {
         const { rerender } = render(<AutomationLaneRow {...laneProps} />);
-        expect(screen.getByText('440 Hz')).toBeInTheDocument();
+        expect(screen.getByText('440 Hz', { ignore: 'text' })).toBeInTheDocument();
 
         playheadPositionRef.current = 2;
         mockTransportState.playheadPosition = 2;
@@ -263,20 +270,20 @@ describe('AutomationLaneRow descriptor-unit readout', () => {
             rerender(<AutomationLaneRow {...laneProps} />);
         });
 
-        expect(screen.getByText('2.4 kHz')).toBeInTheDocument();
+        expect(screen.getByText('2.4 kHz', { ignore: 'text' })).toBeInTheDocument();
     });
 
     it('updates the cutoff readout from the high-frequency playhead ref while playing', () => {
         mockTransportState.isPlaying = true;
         render(<AutomationLaneRow {...laneProps} />);
-        expect(screen.getByText('440 Hz')).toBeInTheDocument();
+        expect(screen.getByText('440 Hz', { ignore: 'text' })).toBeInTheDocument();
 
         playheadPositionRef.current = 2;
         act(() => {
             frameCallbacks[0]!(1000);
         });
 
-        expect(screen.getByText('2.4 kHz')).toBeInTheDocument();
+        expect(screen.getByText('2.4 kHz', { ignore: 'text' })).toBeInTheDocument();
     });
 
     it('formats a fixture point value in Hz on hover', () => {
@@ -288,7 +295,7 @@ describe('AutomationLaneRow descriptor-unit readout', () => {
         expect(highPointHitTarget).not.toBeNull();
         fireEvent.mouseEnter(highPointHitTarget!);
 
-        expect(screen.getByText('10.3 kHz')).toBeInTheDocument();
+        expect(liftedLabel(container)).toHaveTextContent('10.3 kHz');
     });
 
     it('shows the Y-zoom range in Hz and kHz', () => {
@@ -312,7 +319,7 @@ describe('AutomationLaneRow descriptor-unit readout', () => {
 
         render(<AutomationLaneRow {...laneProps} lane={gainLane} />);
 
-        expect(screen.getByText('0.0 dB')).toBeInTheDocument();
+        expect(screen.getByText('0.0 dB', { ignore: 'text' })).toBeInTheDocument();
         expect(screen.getByText('Y:-6.0 dB–6.0 dB')).toBeInTheDocument();
     });
 
@@ -334,7 +341,7 @@ describe('AutomationLaneRow descriptor-unit readout', () => {
         expect(screen.getByText('Y:100L–100R')).toBeInTheDocument();
     });
 
-    it('keeps the percent fallback when the resolved descriptor unit is empty', () => {
+    it('displays raw values when a non-normalized descriptor parameter has an empty unit', () => {
         const unitlessLane: AutomationLane = {
             ...cutoffLane,
             id: 'lane-filter-resonance',
@@ -350,7 +357,8 @@ describe('AutomationLaneRow descriptor-unit readout', () => {
 
         render(<AutomationLaneRow {...laneProps} lane={unitlessLane} />);
 
-        expect(screen.getByText('50%')).toBeInTheDocument();
+        expect(screen.getByText('0.5', { ignore: 'text' })).toBeInTheDocument();
+        expect(screen.queryByText('50%')).not.toBeInTheDocument();
     });
 
     it("keeps the percent fallback for a VST3 parameter whose descriptor unit is '%'", () => {
@@ -372,7 +380,7 @@ describe('AutomationLaneRow descriptor-unit readout', () => {
 
         render(<AutomationLaneRow {...laneProps} lane={vst3Lane} />);
 
-        expect(screen.getByText('25%')).toBeInTheDocument();
+        expect(screen.getByText('25%', { ignore: 'text' })).toBeInTheDocument();
         expect(screen.queryByText('0%')).not.toBeInTheDocument();
     });
 
@@ -395,11 +403,11 @@ describe('AutomationLaneRow descriptor-unit readout', () => {
 
         render(<AutomationLaneRow {...laneProps} lane={vst3Lane} />);
 
-        expect(screen.getByText('50%')).toBeInTheDocument();
+        expect(screen.getByText('50%', { ignore: 'text' })).toBeInTheDocument();
         expect(screen.queryByText('0.5 Hz')).not.toBeInTheDocument();
     });
 
-    it('keeps tiny unitless values visible as fractions of a percent', () => {
+    it('keeps tiny non-normalized unitless values visible without multiplying by 100', () => {
         const tinyLane: AutomationLane = {
             ...cutoffLane,
             id: 'lane-filter-resonance-tiny',
@@ -415,11 +423,11 @@ describe('AutomationLaneRow descriptor-unit readout', () => {
 
         const { container } = render(<AutomationLaneRow {...laneProps} lane={tinyLane} />);
 
-        expect(screen.getByText('0.4%')).toBeInTheDocument();
+        expect(screen.getByText('0.004', { ignore: 'text' })).toBeInTheDocument();
         const secondPointHitTarget = container.querySelectorAll('[data-auto-point="true"]')[1]?.querySelector('circle');
         expect(secondPointHitTarget).not.toBeNull();
         fireEvent.mouseEnter(secondPointHitTarget!);
-        expect(screen.getByText('12.6%')).toBeInTheDocument();
+        expect(liftedLabel(container)).toHaveTextContent('0.126');
     });
 
     it('keeps small normalized VST3 values visible as fractions of a percent', () => {
@@ -441,11 +449,11 @@ describe('AutomationLaneRow descriptor-unit readout', () => {
 
         const { container } = render(<AutomationLaneRow {...laneProps} lane={tinyVst3Lane} />);
 
-        expect(screen.getByText('0.4%')).toBeInTheDocument();
+        expect(screen.getByText('0.4%', { ignore: 'text' })).toBeInTheDocument();
         const secondPointHitTarget = container.querySelectorAll('[data-auto-point="true"]')[1]?.querySelector('circle');
         expect(secondPointHitTarget).not.toBeNull();
         fireEvent.mouseEnter(secondPointHitTarget!);
-        expect(screen.getByText('12.6%')).toBeInTheDocument();
+        expect(liftedLabel(container)).toHaveTextContent('12.6%');
     });
 
     it('updates readout, hover, and Y range when an external plugin snapshot arrives after mount', () => {
@@ -454,31 +462,31 @@ describe('AutomationLaneRow descriptor-unit readout', () => {
         const { container } = render(
             <AutomationLaneRow {...laneProps} lane={{ ...externalLane, viewMinValue: 20, viewMaxValue: 20000 }} />
         );
-        expect(screen.getByText('44000%')).toBeInTheDocument();
-        expect(screen.getByText('Y:2000–2000000%')).toBeInTheDocument();
+        expect(screen.getByText('440', { ignore: 'text' })).toBeInTheDocument();
+        expect(screen.getByText('Y:20–20000')).toBeInTheDocument();
 
         const pointGroups = container.querySelectorAll('[data-auto-point="true"]');
         expect(pointGroups).toHaveLength(2);
         const secondPointHitTarget = pointGroups[1]!.querySelector('circle');
         expect(secondPointHitTarget).not.toBeNull();
         fireEvent.mouseEnter(secondPointHitTarget!);
-        expect(screen.getByText('440000%')).toBeInTheDocument();
+        expect(liftedLabel(container)).toHaveTextContent('4400');
 
         act(() => {
             seedExternalSnapshot([externalParameter()]);
         });
 
-        expect(screen.getByText('440 Hz')).toBeInTheDocument();
-        expect(screen.getByText('4.4 kHz')).toBeInTheDocument();
+        expect(screen.getByText('440 Hz', { ignore: 'text' })).toBeInTheDocument();
+        expect(liftedLabel(container)).toHaveTextContent('4.4 kHz');
         expect(screen.getByText('Y:20 Hz–20.0 kHz')).toBeInTheDocument();
-        expect(screen.queryByText('44000%')).not.toBeInTheDocument();
+        expect(screen.queryByText('440')).not.toBeInTheDocument();
     });
 
     it('updates the readout when the track store gains the matching device after mount', () => {
         const track = createTrack({ id: 'track-1', name: 'Track', kind: 'audio' });
         trackStore.set({ tracks: [track], selectedTrackId: 'track-1', ghostClips: [] });
         render(<AutomationLaneRow {...laneProps} />);
-        expect(screen.getByText('44000%')).toBeInTheDocument();
+        expect(screen.getByText('440', { ignore: 'text' })).toBeInTheDocument();
 
         act(() => {
             track.devices.push({
@@ -491,27 +499,27 @@ describe('AutomationLaneRow descriptor-unit readout', () => {
             trackStore.set({ tracks: [track], selectedTrackId: 'track-1', ghostClips: [] });
         });
 
-        expect(screen.getByText('440 Hz')).toBeInTheDocument();
-        expect(screen.queryByText('44000%')).not.toBeInTheDocument();
+        expect(screen.getByText('440 Hz', { ignore: 'text' })).toBeInTheDocument();
+        expect(screen.queryByText('440')).not.toBeInTheDocument();
     });
 
-    it('rewrites a plain-domain unit to the percent fallback when scan metadata identifies VST3', () => {
+    it('rewrites a plain-domain unit when scan metadata identifies VST3', () => {
         seedExternalPluginTrack();
         seedExternalSnapshot([externalParameter()]);
         pluginScanStore.set({ ...defaultPluginScanState, scannedPlugins: [scannedPlugin('clap')] });
         render(<AutomationLaneRow {...laneProps} lane={externalLane} />);
-        expect(screen.getByText('440 Hz')).toBeInTheDocument();
+        expect(screen.getByText('440 Hz', { ignore: 'text' })).toBeInTheDocument();
 
         act(() => {
             pluginScanStore.set({ ...defaultPluginScanState, scannedPlugins: [scannedPlugin('vst3')] });
         });
-        expect(screen.getByText('44000%')).toBeInTheDocument();
+        expect(screen.getByText('440', { ignore: 'text' })).toBeInTheDocument();
         expect(screen.queryByText('440 Hz')).not.toBeInTheDocument();
 
         act(() => {
             pluginScanStore.set({ ...defaultPluginScanState, scannedPlugins: [scannedPlugin('clap')] });
         });
-        expect(screen.getByText('440 Hz')).toBeInTheDocument();
+        expect(screen.getByText('440 Hz', { ignore: 'text' })).toBeInTheDocument();
     });
 
     it('keeps painting the live unit after metadata arrives while the playhead is running', () => {
@@ -521,22 +529,75 @@ describe('AutomationLaneRow descriptor-unit readout', () => {
         playheadPositionRef.current = 0;
 
         render(<AutomationLaneRow {...laneProps} lane={externalLane} />);
-        expect(screen.getByText('44000%')).toBeInTheDocument();
+        expect(screen.getByText('440', { ignore: 'text' })).toBeInTheDocument();
 
         act(() => {
             seedExternalSnapshot([externalParameter()]);
         });
-        expect(screen.getByText('440 Hz')).toBeInTheDocument();
+        expect(screen.getByText('440 Hz', { ignore: 'text' })).toBeInTheDocument();
 
         // If parameterUnit is missing from the effect dependencies this callback is the
-        // stale loop captured at mount, and its next paint restores '44000%'.
+        // stale loop captured at mount, and its next paint restores '440'.
         const latestFrame = frameCallbacks[frameCallbacks.length - 1];
         expect(latestFrame).toBeDefined();
         act(() => {
             latestFrame!(1000);
         });
 
-        expect(screen.getByText('440 Hz')).toBeInTheDocument();
-        expect(screen.queryByText('44000%')).not.toBeInTheDocument();
+        expect(screen.getByText('440 Hz', { ignore: 'text' })).toBeInTheDocument();
+        expect(screen.queryByText('440')).not.toBeInTheDocument();
+    });
+
+    it('displays Grinder Gain automation on the amp 0-10 scale in tooltip and playhead readout', () => {
+        const track = createTrack({ id: 'track-1', name: 'Guitar', kind: 'audio' });
+        track.devices.push({
+            id: 'device-grinder',
+            name: 'Grinder',
+            type: 'grinder',
+            bypassed: false,
+            parameterValues: { gain: 6.467 },
+        });
+        trackStore.set({ tracks: [track], selectedTrackId: 'track-1', ghostClips: [] });
+
+        const grinderGainLane: AutomationLane = {
+            ...cutoffLane,
+            id: 'lane-grinder-gain',
+            parameterId: 'device-grinder:gain',
+            parameterName: 'Grinder → Gain',
+            minValue: 0,
+            maxValue: 10,
+            viewMinValue: 2,
+            viewMaxValue: 8,
+            points: [
+                { beat: 0, value: 6.467, curve: 'linear', tension: 0 },
+                { beat: 4, value: 3.862, curve: 'linear', tension: 0 },
+            ],
+        };
+
+        mockTransportState.isPlaying = true;
+        const { container } = render(<AutomationLaneRow {...laneProps} lane={grinderGainLane} />);
+
+        expect(screen.getByText('6.467', { ignore: 'text' })).toBeInTheDocument();
+        expect(screen.queryByText('646.7%')).not.toBeInTheDocument();
+        expect(screen.getByText('Y:2–8')).toBeInTheDocument();
+        expect(screen.queryByText('Y:200–800%')).not.toBeInTheDocument();
+
+        const pointGroups = container.querySelectorAll('[data-auto-point="true"]');
+        expect(pointGroups).toHaveLength(2);
+        const firstPointHitTarget = pointGroups[0]!.querySelector('circle');
+        expect(firstPointHitTarget).not.toBeNull();
+        fireEvent.mouseEnter(firstPointHitTarget!);
+        expect(screen.getAllByText('6.467')).toHaveLength(2);
+        expect(screen.queryByText('646.7%')).not.toBeInTheDocument();
+
+        playheadPositionRef.current = 4;
+        const latestFrame = frameCallbacks[frameCallbacks.length - 1];
+        expect(latestFrame).toBeDefined();
+        act(() => {
+            latestFrame!(1000);
+        });
+
+        expect(screen.getByText('3.862', { ignore: 'text' })).toBeInTheDocument();
+        expect(screen.queryByText('386.2%')).not.toBeInTheDocument();
     });
 });

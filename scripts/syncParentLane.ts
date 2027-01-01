@@ -1,19 +1,9 @@
 #!/usr/bin/env node
-import { randomUUID } from 'node:crypto';
-import { linkSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { mkdirSync, realpathSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import {
-    assertTrustedExecutingBlob,
-    authenticateRole,
-    GITHUB_HTTPS_REMOTE,
-    githubAuthorizationGitEnv,
-    originMainBlob,
-    spawnCapture,
-    spawnRun,
-    type GhSession,
-} from './githubAppIdentity.ts';
+import { authenticateRole, GITHUB_HTTPS_REMOTE, spawnCapture, spawnRun, type GhSession } from './githubAppIdentity.ts';
 import { type GitRunner, withIsolatedGitTransport } from './isolatedGitTransport.ts';
 import {
     checkedNativeParentCompletion,
@@ -51,6 +41,18 @@ import {
     type StackReadPort,
     type StackParent,
 } from './stackedLanes.ts';
+import {
+    createSyncFailureShellHooks,
+    handleSyncFailureCliGate,
+    installExclusiveJson,
+} from './syncParentFailureAccounting.ts';
+import {
+    assertPortNoActiveSyncFailure,
+    handleNonConflictMergeFailure,
+    parseRecoverFailureArg,
+    type SyncFailurePortHooks,
+} from './syncParentFailureManifest.ts';
+import { bindSyncParentLauncher } from './trustedLauncherBinding.ts';
 
 export { checkedNativeParentCompletion, nativeParentInspectionInvocation } from './laneStackForkMarkers.ts';
 export { parseHistoricalStackObservation } from './stackedLanes.ts';
@@ -62,9 +64,8 @@ export type {
     HistoricalStackObservation,
 } from './stackedLanes.ts';
 
-// @see ../.agents/skills/delivery-orchestration/historical-stack-admission.md
 export const SYNC_PARENT_USAGE =
-    'usage: pnpm lane:sync-parent --lane <absolute-child-lane> [--admit-historical --child-pr <number> --parent-pr <number> --expected-head <sha> [--legacy-fork <sha> | --superseded-parent-replacement <number> [--parent-origin-main]]]';
+    'usage: pnpm lane:sync-parent --lane <absolute-child-lane> [--recover-failure <failure-id> | --admit-historical --child-pr <number> --parent-pr <number> --expected-head <sha> [--legacy-fork <sha> | --superseded-parent-replacement <number> [--parent-origin-main]]]';
 
 const fullSha = /^[0-9a-f]{40}$/;
 
@@ -206,25 +207,6 @@ export function admitHistoricalStack(input: HistoricalAdmissionInput, port: Hist
     return descriptor;
 }
 
-function installExclusiveJson(path: string, value: unknown): void {
-    mkdirSync(join(path, '..'), { recursive: true });
-    const raw = `${JSON.stringify(value, null, 2)}\n`;
-    const temporary = `${path}.${randomUUID()}.tmp`;
-    writeFileSync(temporary, raw, { flag: 'wx', mode: 0o600 });
-    try {
-        linkSync(temporary, path);
-    } catch (error) {
-        if (
-            !(error instanceof Error) ||
-            !('code' in error) ||
-            error.code !== 'EEXIST' ||
-            readFileSync(path, 'utf8') !== raw
-        ) {
-            throw error;
-        }
-    }
-}
-
 function historicalPullRequestArgument(value: string | undefined): number {
     if (value === undefined || !/^[1-9][0-9]*$/.test(value) || !Number.isSafeInteger(Number(value))) {
         fail(SYNC_PARENT_USAGE);
@@ -285,6 +267,7 @@ function parseHistoricalAdmissionArgs(args: string[]): Omit<HistoricalAdmissionI
 export function parseSyncParentArgs(args: string[]): {
     lane: string;
     admission?: Omit<HistoricalAdmissionInput, 'branch'>;
+    recoverFailureId?: string;
 } {
     const lane = args[1];
     if (args[0] !== '--lane' || lane === undefined || !isAbsolute(lane)) {
@@ -292,6 +275,9 @@ export function parseSyncParentArgs(args: string[]): {
     }
     if (args.length === 2) {
         return { lane };
+    }
+    if (args[2] === '--recover-failure') {
+        return parseRecoverFailureArg(args, SYNC_PARENT_USAGE);
     }
     if (
         (args.length !== 9 && args.length !== 11 && args.length !== 12) ||
@@ -398,15 +384,16 @@ export function historicalAdmissionShellPort(
     };
 }
 
-export type SyncParentPort = StackReadPort & {
-    head: () => string;
-    clean: () => boolean;
-    main: () => string;
-    fetchParent: (branch: string, head: string) => void;
-    merge: (head: string) => void;
-    conflicts: () => string[];
-    save: (descriptor: LaneStack) => void;
-};
+export type SyncParentPort = StackReadPort &
+    SyncFailurePortHooks & {
+        head: () => string;
+        clean: () => boolean;
+        main: () => string;
+        fetchParent: (branch: string, head: string) => void;
+        merge: (head: string) => void;
+        conflicts: () => string[];
+        save: (descriptor: LaneStack) => void;
+    };
 
 function assertParentUnchanged(descriptor: LaneStack, parent: StackParent, port: StackReadPort): void {
     const currentParent = resolveStackParent(descriptor, port);
@@ -415,7 +402,7 @@ function assertParentUnchanged(descriptor: LaneStack, parent: StackParent, port:
     }
 }
 
-function mergeStackTarget(target: string, previousHead: string, port: SyncParentPort): string {
+function mergeStackTarget(descriptor: LaneStack, target: string, previousHead: string, port: SyncParentPort): string {
     try {
         if (!port.isAncestor(target, previousHead)) {
             port.merge(target);
@@ -427,6 +414,7 @@ function mergeStackTarget(target: string, previousHead: string, port: SyncParent
                 `stack synchronization conflict; resolve and commit in this child, then rerun lane:sync-parent:\n${conflicts.join('\n')}`
             );
         }
+        handleNonConflictMergeFailure(port, { descriptor, target, headBefore: previousHead, error });
         throw error;
     }
     const head = port.head();
@@ -436,7 +424,8 @@ function mergeStackTarget(target: string, previousHead: string, port: SyncParent
     return head;
 }
 
-export function syncParentLane(descriptor: LaneStack, port: SyncParentPort): string {
+export function syncParentLane(descriptor: LaneStack, port: SyncParentPort, lanePath?: string): string {
+    assertPortNoActiveSyncFailure(port, lanePath);
     if (!port.clean()) {
         fail('stack child has uncommitted changes; resolve and commit before synchronizing');
     }
@@ -469,7 +458,7 @@ export function syncParentLane(descriptor: LaneStack, port: SyncParentPort): str
         if (port.head() !== head || !port.clean()) {
             fail('stack child changed before synchronization');
         }
-        head = mergeStackTarget(target, head, port);
+        head = mergeStackTarget(pinned, target, head, port);
     }
     assertParentUnchanged(pinned, parent, port);
     port.save({ ...pinned, parentHead: parent.headSha });
@@ -492,6 +481,7 @@ export function syncParentShellPort(input: {
     const capture = input.capture ?? spawnCapture;
     const run = input.run ?? spawnRun;
     const local = (args: string[]) => capture(gitPath, args, { cwd: lane, env: localEnv });
+    const localRaw = (args: string[]) => capture(gitPath, args, { cwd: lane, env: localEnv, trim: false });
     const primaryGit: GitRunner = {
         capture: (args) => capture(gitPath, args, { cwd: primaryRoot, env: session.env }),
         run: (args) => run(gitPath, args, { cwd: primaryRoot, env: session.env }),
@@ -536,6 +526,7 @@ export function syncParentShellPort(input: {
             }),
         conflicts: () => local(['diff', '--name-only', '--diff-filter=U', '-z']).split('\0').filter(Boolean),
         save: (next) => writeLaneStack(primaryRoot, next),
+        ...createSyncFailureShellHooks({ primaryRoot, lane, branch: input.branch, local, localRaw }),
     };
 }
 
@@ -547,15 +538,7 @@ export async function runSyncParentCli(args: string[]): Promise<number> {
     const parsed = parseSyncParentArgs(args);
     const lanePath = parsed.lane;
     const runtime = trustedPublishRuntime();
-    if (realpathSync(process.cwd()) !== realpathSync(runtime.primaryRoot)) {
-        fail('lane:sync-parent requires the protected primary checkout');
-    }
-    const env = githubAuthorizationGitEnv();
-    assertTrustedExecutingBlob(
-        'scripts/syncParentLane.ts',
-        fileURLToPath(import.meta.url),
-        originMainBlob('scripts/syncParentLane.ts', runtime.primaryRoot, env, runtime.gitPath, runtime.originCommit)
-    );
+    const env = bindSyncParentLauncher(runtime);
     const trees = parsePublishWorktrees(
         spawnCapture(runtime.gitPath, ['worktree', 'list', '--porcelain', '-z'], { cwd: runtime.primaryRoot, env })
     );
@@ -572,8 +555,8 @@ export async function runSyncParentCli(args: string[]): Promise<number> {
     if (descriptor !== undefined) {
         assertStackAcyclic(descriptor, (branch) => readLaneStack(runtime.primaryRoot, branch));
     }
-    if (local(['status', '--porcelain=v1', '--untracked-files=all']) !== '') {
-        fail('stack child has uncommitted changes');
+    if (handleSyncFailureCliGate(parsed, runtime.primaryRoot, lane, descriptor, runtime.gitPath, env, spawnCapture)) {
+        return 0;
     }
     const auth = await authenticateRole({ primaryRoot: runtime.primaryRoot, role: 'author' });
     try {
@@ -602,7 +585,7 @@ export async function runSyncParentCli(args: string[]): Promise<number> {
         if (descriptor === undefined) {
             fail('lane has no recorded parent');
         }
-        const head = syncParentLane(descriptor, syncParentShellPort(shell));
+        const head = syncParentLane(descriptor, syncParentShellPort(shell), lane.path);
         console.log(`synchronized ${lane.branch} at ${head}; publish through lane:publish`);
         return 0;
     } finally {

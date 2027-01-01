@@ -226,6 +226,49 @@ describe('active root installations', () => {
         expect(notifications).toEqual([1]);
     });
 
+    it('marks a root install as preserving live playback only for declared continuity content', async () => {
+        ControlledWorker.onPostMessage = (worker, request) => {
+            if (request.type === 'loadBundle') {
+                queueMicrotask(() => respondToLoad(worker, request));
+            }
+        };
+        const { automergeRepository: repository } = await import('../automergeRepository');
+        repository.createProject('continuity');
+        const observed: boolean[] = [];
+        repository.onRootInstallation((installation) => {
+            observed.push(installation.kind === 'installed' && installation.preservesLivePlayback === true);
+        });
+
+        repository.replaceRootPreservingLivePlayback(init());
+        expect(observed.at(-1)).toBe(true);
+        repository.replaceDoc('root', init());
+        expect(observed.at(-1)).toBe(false);
+
+        const loaded = change(init<{ value?: number }>(), (document) => {
+            document.value = 3;
+        });
+        await expect(
+            repository.loadAll({
+                bundle: new Map([['root', save(loaded)]]),
+                preservesLivePlayback: true,
+                preservedRoot: loaded,
+            })
+        ).resolves.toBe(true);
+        expect(observed.at(-1)).toBe(true);
+
+        const foreign = change(init<{ value?: number }>(), (document) => {
+            document.value = 4;
+        });
+        await expect(
+            repository.loadAll({
+                bundle: new Map([['root', save(foreign)]]),
+                preservesLivePlayback: true,
+                preservedRoot: loaded,
+            })
+        ).resolves.toBe(true);
+        expect(observed.at(-1)).toBe(false);
+    });
+
     it('reports a changed existing root installed before a later worker entry fails', async () => {
         let mergeRequest: { worker: ControlledWorker; request: MergeBundleRequest } | undefined;
         ControlledWorker.onPostMessage = (worker, request) => {

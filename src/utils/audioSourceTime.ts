@@ -1,4 +1,4 @@
-import { resolveClipLoopOriginAdvance } from './clipLoopOrigin';
+import { CLIP_LOOP_WINDOW_BEAT_TOLERANCE, resolveClipLoopOriginAdvance } from './clipLoopOrigin';
 import { boundStretchRatio } from './stretchRatioBound';
 import { isRecord } from './structuralEquality';
 
@@ -125,7 +125,7 @@ export function resolveAudioTakeSource(
     const depth = take.sourceOffsetSeconds ?? ((take.sourceOffsetBeats ?? 0) * 60) / tempo;
     const entry = resolveAudioUnwrappedOffsetSeconds(clip, tempo) + depth;
     const offsetSecondsAt = (beat: number) =>
-        entry + timeline.secondsAtBeat(beat) - timeline.secondsAtBeat(clip.startBeat);
+        entry + (timeline.secondsAtBeat(beat) - timeline.secondsAtBeat(clip.startBeat)) * rate;
     return {
         earliestBeat: clip.startBeat,
         sourceStartBeat: clip.startBeat - (take.sourceOffsetBeats ?? 0),
@@ -608,15 +608,18 @@ export function projectAudioLoopPassAnchoredSegments({
     const phase = ((advance % loopLengthBeats) + loopLengthBeats) % loopLengthBeats;
     const segments: AudioLoopPassAnchoredSegment[] = [];
     let cursor = iterationStartBeat;
-    let passIndex = Math.floor((cursor - passOrigin) / loopLengthBeats);
     while (cursor < iterationEndBeat) {
+        // Callers rebuild window beats with their own arithmetic, so a bound can round to either side of a seam.
+        const lookupBeat = cursor + CLIP_LOOP_WINDOW_BEAT_TOLERANCE;
+        const passIndex = Math.floor((lookupBeat - passOrigin) / loopLengthBeats);
         const passStart = passOrigin + passIndex * loopLengthBeats;
         const passEnd = passOrigin + (passIndex + 1) * loopLengthBeats;
         const wrapBeat = passEnd - phase;
-        const isHead = phase === 0 || cursor < wrapBeat;
+        const isHead = phase === 0 || lookupBeat < wrapBeat;
         const partStart = isHead ? passStart : wrapBeat;
         const partEnd = isHead ? wrapBeat : passEnd;
-        const endBeat = Math.min(iterationEndBeat, partEnd);
+        const reachesWindowEnd = partEnd > iterationEndBeat - CLIP_LOOP_WINDOW_BEAT_TOLERANCE;
+        const endBeat = reachesWindowEnd ? iterationEndBeat : partEnd;
         if (!(endBeat > cursor)) {
             return [];
         }
@@ -627,21 +630,19 @@ export function projectAudioLoopPassAnchoredSegments({
             isHead ? source.audioLoopPassEntrySeconds : source.audioLoopStartSeconds
         );
         const beatAnchor = isFirstVisiblePart ? clip.startBeat : partStart;
+        const readBeat = Math.max(cursor, partStart);
         segments.push({
             startOffsetBeats: cursor - iterationStartBeat,
             endOffsetBeats: endBeat - iterationStartBeat,
             sourceStartSeconds: getAudioSourcePositionSeconds(
                 sourceAnchor,
-                secondsAtBeat(cursor) - secondsAtBeat(beatAnchor),
+                secondsAtBeat(readBeat) - secondsAtBeat(beatAnchor),
                 stretchRatio
             ),
             anchorBeat: beatAnchor,
             anchorSourceSeconds: sourceAnchor,
         });
         cursor = endBeat;
-        if (cursor === passEnd) {
-            passIndex += 1;
-        }
     }
     return segments;
 }

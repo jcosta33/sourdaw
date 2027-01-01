@@ -1,11 +1,12 @@
-import { sha256 } from '@noble/hashes/sha2';
-import { bytesToHex } from '@noble/hashes/utils';
+import { sha256 } from '@noble/hashes/sha2.js';
+import { bytesToHex } from '@noble/hashes/utils.js';
 
 import { logger } from '#/infra/logger/appLogger';
 import { base64ToBytes } from '#/utils/base64';
 import { desktopInvoke, isDesktopRuntime } from '#/utils/desktopBridge';
 
 import { type PluginInstance } from './types';
+import { withoutInvokePrefix } from './withoutInvokePrefix';
 
 type ReloadIdentity = {
     projectId: string;
@@ -57,8 +58,12 @@ export async function loadPlugin(
         deviceId: identity.deviceId,
         savedStateSha256: savedStateDigest(identity.stateChunk),
     };
-    return desktopInvoke(
-        'load_plugin',
-        reload ? { pluginId, instanceId, reload } : { pluginId, instanceId }
-    ) as Promise<PluginInstance>;
+    try {
+        return (await desktopInvoke(
+            'load_plugin',
+            reload ? { pluginId, instanceId, reload } : { pluginId, instanceId }
+        )) as PluginInstance;
+    } catch (error) {
+        throw withoutInvokePrefix(error);
+    }
 }

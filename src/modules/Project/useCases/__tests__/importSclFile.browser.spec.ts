@@ -13,6 +13,10 @@ const mocks = vi.hoisted(() => ({
     notifyUser: vi.fn(),
     projectStore: { value: null as ProjectStoreState | null, set: vi.fn() },
     registerTuningTable: vi.fn(),
+    executeAppAction: vi.fn(),
+    isAppActionCommittedError: vi.fn(() => false),
+    isAppActionConflictError: vi.fn(() => false),
+    describeAppActionRefusal: vi.fn((actionType: string) => `Refused ${actionType}`),
 }));
 
 vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: mocks.notifyUser }));
@@ -21,7 +25,13 @@ vi.mock('#/modules/AudioEngine/useCases', () => ({
     cancelPendingAudioBufferImport: vi.fn(),
     registerTuningTable: mocks.registerTuningTable,
 }));
-vi.mock('#/modules/Command/useCases', () => ({ resetActionReplayAuthority: vi.fn() }));
+vi.mock('#/modules/Command/useCases', () => ({
+    describeAppActionRefusal: mocks.describeAppActionRefusal,
+    executeAppAction: mocks.executeAppAction,
+    isAppActionCommittedError: mocks.isAppActionCommittedError,
+    isAppActionConflictError: mocks.isAppActionConflictError,
+    resetActionReplayAuthority: vi.fn(),
+}));
 
 function createProjectState(): ProjectStoreState {
     return {
@@ -51,8 +61,15 @@ function selectBrowserFile(file: File | null) {
     return vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(function (this: HTMLInputElement) {
         expect(this.type).toBe('file');
         expect(this.accept).toBe('.scl');
-        Object.defineProperty(this, 'files', { configurable: true, value: file ? [file] : [] });
-        this.dispatchEvent(new Event(file ? 'change' : 'cancel'));
+        if (file) {
+            Object.defineProperty(this, 'files', { configurable: true, value: [file] });
+            this.dispatchEvent(new Event('change'));
+            return;
+        }
+        // The dialog took the window's focus before the user cancelled it.
+        window.dispatchEvent(new Event('blur'));
+        Object.defineProperty(this, 'files', { configurable: true, value: [] });
+        this.dispatchEvent(new Event('cancel'));
     });
 }
 
@@ -113,6 +130,39 @@ describe('importSclFile browser', () => {
         mocks.projectStore.set.mockImplementation((project: ProjectStoreState) => {
             mocks.projectStore.value = project;
         });
+        mocks.isAppActionCommittedError.mockReturnValue(false);
+        mocks.isAppActionConflictError.mockReturnValue(false);
+        mocks.describeAppActionRefusal.mockImplementation((actionType: string) => `Refused ${actionType}`);
+        mocks.executeAppAction.mockImplementation(
+            async (
+                action: { type: string; payload?: { tuning?: ProjectStoreState['tuning'] } },
+                options?: { shouldExecute?: () => boolean; shouldCommit?: () => boolean; onCommitted?: () => void }
+            ) => {
+                if (action.type !== 'setProjectTuning' || !action.payload?.tuning) {
+                    return;
+                }
+                if (options?.shouldExecute && !options.shouldExecute()) {
+                    return;
+                }
+                const project = mocks.projectStore.value;
+                if (!project) {
+                    return;
+                }
+                mocks.projectStore.set({
+                    ...project,
+                    tuning: action.payload.tuning,
+                });
+                if (options?.shouldCommit && !options.shouldCommit()) {
+                    mocks.projectStore.value = project;
+                    return;
+                }
+                options?.onCommitted?.();
+                const after = mocks.projectStore.value;
+                if (after && !after.loading && !after.dirty) {
+                    mocks.projectStore.set({ ...after, dirty: true });
+                }
+            }
+        );
     });
 
     afterEach(() => {

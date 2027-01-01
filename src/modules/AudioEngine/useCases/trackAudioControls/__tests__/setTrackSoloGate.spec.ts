@@ -32,4 +32,15 @@ describe('setTrackSoloGate', () => {
         expect(engineSetTrackSoloGate).toHaveBeenCalledTimes(1);
         expect(engineSetTrackSoloGate).toHaveBeenCalledWith('track-2', false);
     });
+
+    it('should forward send-audition gate options when supplied', () => {
+        const { engine, engineSetTrackSoloGate } = createEngine();
+        const run = injectDependencies(setTrackSoloGate, { audioEngine: engine });
+        const options = { directOutputMuted: true, allowedSendBusIds: new Set(['room']) };
+
+        run('track-3', false, options);
+
+        expect(engineSetTrackSoloGate).toHaveBeenCalledTimes(1);
+        expect(engineSetTrackSoloGate).toHaveBeenCalledWith('track-3', false, options);
+    });
 });

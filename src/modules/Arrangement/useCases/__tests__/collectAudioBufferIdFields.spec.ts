@@ -81,4 +81,18 @@ describe('collectAudioBufferIdFields', () => {
             'shared-buffer',
         ]);
     });
+
+    it('reads committed loop slot buffers in an undo restore payload', () => {
+        const action = {
+            type: 'restoreTrack',
+            payload: {
+                committedLoopSlots: [
+                    { id: 'loop-slots', audioBufferId: 'first-loop-pcm' },
+                    { id: 'loop-slots-2', audioBufferId: 'second-loop-pcm' },
+                ],
+            },
+        };
+
+        expect(collectAudioBufferIdFields(action).toSorted()).toEqual(['first-loop-pcm', 'second-loop-pcm']);
+    });
 });

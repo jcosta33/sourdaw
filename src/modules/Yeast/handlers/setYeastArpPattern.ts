@@ -6,6 +6,7 @@ import { type ArpStep, decodeArpPatternParams } from '../models/ArpPattern';
 import { setYeastArpPattern } from '../useCases/setYeastArpPattern';
 
 import { admitsBatchYeastEdit } from './admitsBatchYeastEdit';
+import { projectBatchYeastProcessor } from './projectBatchYeastProcessor';
 import {
     bindFreshRackDevice,
     editsSameRack,
@@ -16,6 +17,7 @@ import {
     resolveNoopProcessorRack,
     withRackDevice,
 } from './rackState';
+import { isSetYeastArpPatternSessionEntry } from './yeastSessionEntryValidators';
 
 type ArpPatternAction = Extract<AppAction, { type: 'setYeastArpPattern' }>;
 
@@ -49,7 +51,8 @@ export const handleSetYeastArpPattern = createHandler<'setYeastArpPattern'>({
     // on it.
     canReportConflict: true,
     validate: (action, context) => {
-        const processor = findRackProcessor(resolveProcessorRack(action.payload, context), action.payload.processorId);
+        const rack = resolveProcessorRack(action.payload, context);
+        const processor = projectBatchYeastProcessor(rack, action.payload.processorId, context);
         if (processor?.type !== 'arpeggiator') {
             return false;
         }
@@ -75,7 +78,14 @@ export const handleSetYeastArpPattern = createHandler<'setYeastArpPattern'>({
         // The use case writes the store before its first await, so the write
         // lands inside the dispatch's storage transaction; the awaited tail
         // only pushes the runtime projection to the worker.
-        const grooveChanged = await setYeastArpPattern(rack.deviceId, action.payload.processorId, action.payload.steps);
+        let grooveChanged: boolean;
+        if (context?.executionMode === 'isolated-preview') {
+            grooveChanged = await setYeastArpPattern(rack.deviceId, action.payload.processorId, action.payload.steps, {
+                deferRuntime: true,
+            });
+        } else {
+            grooveChanged = await setYeastArpPattern(rack.deviceId, action.payload.processorId, action.payload.steps);
+        }
         if (!grooveChanged) {
             return { status: 'written' };
         }
@@ -98,24 +108,26 @@ export const handleSetYeastArpPattern = createHandler<'setYeastArpPattern'>({
     canReapplyAfterDivergence: (action) => action.payload.expectedSteps !== undefined,
     describe: (action, context) => {
         const rack = resolveDescribedProcessorRack(action.payload, context);
-        const processor = findRackProcessor(rack, action.payload.processorId);
+        const processor = projectBatchYeastProcessor(rack, action.payload.processorId, context);
         const liveSteps = processor ? decodeArpPatternParams(processor.params) : [];
         const previousSteps = context ? plannedSteps(liveSteps, context, action) : liveSteps;
+        let inverseAction: Extract<AppAction, { type: 'setYeastArpPattern' }> | null = null;
+        if (!isSameSnapshot(previousSteps, action.payload.steps)) {
+            inverseAction = {
+                type: 'setYeastArpPattern',
+                payload: withRackDevice(
+                    {
+                        processorId: action.payload.processorId,
+                        steps: previousSteps,
+                        expectedSteps: action.payload.steps,
+                    },
+                    rack
+                ),
+            };
+        }
         return {
             label: 'Set arp pattern',
-            inverseAction: isSameSnapshot(previousSteps, action.payload.steps)
-                ? null
-                : {
-                      type: 'setYeastArpPattern',
-                      payload: withRackDevice(
-                          {
-                              processorId: action.payload.processorId,
-                              steps: previousSteps,
-                              expectedSteps: action.payload.steps,
-                          },
-                          rack
-                      ),
-                  },
+            inverseAction,
             // Redo runs against the post-undo state, whose pattern is exactly
             // the pre-execution pattern read here.
             redoAction: {
@@ -135,5 +147,6 @@ export const handleSetYeastArpPattern = createHandler<'setYeastArpPattern'>({
         bindFreshRackDevice(action.payload, context);
     },
     materializeCommandArgumentsAt: 'admission',
+    validateSessionEntry: isSetYeastArpPatternSessionEntry,
     undoable: true,
 });

@@ -3,6 +3,7 @@ import { act, cleanup, render, screen, fireEvent, within, createEvent } from '@t
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { fillCommittedLoopSlotsPort } from '#/app/__tests__/fillCommittedLoopSlotsPort';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { TooltipProvider } from '#/components/ui/tooltip';
 import {
@@ -10,6 +11,7 @@ import {
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
 import { audioBufferCache } from '#/modules/AudioEngine/stores';
+import { getAudioDevices } from '#/modules/AudioEngine/useCases';
 import { clearHandlerRegistry, registerHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
@@ -31,36 +33,48 @@ import {
     removeCrdtDoc,
     transactSnapshot,
 } from '#/modules/CrdtDocument/useCases';
-import { ArrangementSelector } from '#/modules/Project/presentations/views';
-import { arrangementStore } from '#/modules/Project/stores';
+import { RecentProjectsMenu } from '#/modules/Project/presentations/views';
+import {
+    arrangementStore,
+    defaultProjectStoreState,
+    projectLoadFailureStore,
+    projectStore,
+} from '#/modules/Project/stores';
 import { captureProjectTransitionAuthority } from '#/modules/Project/useCases';
 import { workspaceStore } from '#/modules/WorkspaceShell/stores';
 import { confirmUser } from '#/utils/Notification/confirmUser';
 import { notifyUser } from '#/utils/Notification/notifyUser';
+import { MENU_MARGIN_SLOT_CLASS_NAME } from '#/utils/Styles/menuShape';
+import { TRACK_COLOR_PRESETS } from '#/utils/UI/colorPresets';
 
 import { TrackDummy } from '../../../__tests__/TrackDummy';
-import { takeLaneStore, trackStore, type Track } from '../../../stores';
-import { getArrangementHandlers } from '../../../useCases';
+import { takeLaneStore } from '../../../stores/takeLaneStore';
+import { trackStore } from '../../../stores/trackStore';
 import { addClip } from '../../../useCases/clip/addClip';
 import { bounceTrack } from '../../../useCases/freezeBounce/bounceTrack';
 import { cancelFreezeTrack } from '../../../useCases/freezeBounce/cancelFreezeTrack';
+import { getArrangementHandlers } from '../../../useCases/getArrangementHandlers';
 import { getTrackStoreState } from '../../../useCases/getTrackStoreState';
 import { importAudioClipToTrack } from '../../../useCases/importAudioClipToTrack';
 import { importMidiFile } from '../../../useCases/importMidiFile';
 import { removeTrack } from '../../../useCases/removeTrack';
 import { saveTrackAsTemplate } from '../../../useCases/saveTrackAsTemplate';
 import { setInputMonitoring } from '../../../useCases/setTrackGainPan/setInputMonitoring';
+import { setTrackInput } from '../../../useCases/setTrackInput';
+import { soloTrack } from '../../../useCases/toggleTrackState/soloTrack';
 import { toggleVariationLanes } from '../../../useCases/toggleTrackState/toggleVariationLanes';
 import { useTracks } from '../../hooks/useTracks';
 import { TrackContextMenu } from '../TrackContextMenu';
 
 import type { actionHistoryStore } from '#/modules/CrdtDocument/stores';
+import type { Track } from '../../../stores/trackStore';
 
 beforeEach(() => {
     fillCommandRegisteredPorts();
 });
 
 registerDeviceEnginePorts();
+fillCommittedLoopSlotsPort();
 
 // Mock external dependencies
 vi.mock('../../../useCases/removeTrack', () => ({
@@ -77,6 +91,10 @@ vi.mock('#/utils/Notification/notifyUser', () => ({
 
 vi.mock('../../../useCases/getTrackStoreState', () => ({
     getTrackStoreState: vi.fn(),
+}));
+
+vi.mock('../../../useCases/toggleTrackState/soloTrack', () => ({
+    soloTrack: vi.fn(),
 }));
 
 vi.mock('../../../useCases/toggleTrackState/toggleVariationLanes', () => ({
@@ -114,6 +132,15 @@ vi.mock('../../../useCases/setTrackGainPan/setInputMonitoring', () => ({
 
 vi.mock('../../../useCases/importMidiFile', () => ({
     importMidiFile: vi.fn(),
+}));
+
+vi.mock('../../../useCases/setTrackInput', () => ({
+    setTrackInput: vi.fn(),
+}));
+
+vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/AudioEngine/useCases')>()),
+    getAudioDevices: vi.fn(() => Promise.resolve([])),
 }));
 
 vi.mock('../../hooks/useTracks', () => ({
@@ -231,8 +258,8 @@ describe('TrackContextMenu', () => {
         );
         const track = screen.getByTestId('track');
         fireEvent.contextMenu(track);
-        expect(screen.getByText('Import Audio...')).toBeInTheDocument();
-        expect(screen.getByText('Import MIDI...')).toBeInTheDocument();
+        expect(screen.getByText('Import Audio…')).toBeInTheDocument();
+        expect(screen.getByText('Import MIDI…')).toBeInTheDocument();
     });
 
     it('should render Arm for Recording menu item', () => {
@@ -265,7 +292,56 @@ describe('TrackContextMenu', () => {
         );
         const track = screen.getByTestId('track');
         fireEvent.contextMenu(track);
-        expect(screen.getByText('Bounce...')).toBeInTheDocument();
+        expect(screen.getByText('Bounce…')).toBeInTheDocument();
+    });
+
+    it('offers Bounce without Freeze on an unfrozen bus', () => {
+        const bus = TrackDummy.create({ id: 'bus1', kind: 'bus' });
+        renderWithTooltip(
+            <TrackContextMenu track={bus}>
+                <div data-testid="track">Bus</div>
+            </TrackContextMenu>
+        );
+        fireEvent.contextMenu(screen.getByTestId('track'));
+        expect(screen.queryByText('Freeze')).not.toBeInTheDocument();
+        expect(screen.getByText('Bounce…')).toBeInTheDocument();
+    });
+
+    it.each(['frozen', 'stale'] as const)('unfreezes a legacy %s bus from the menu', (status) => {
+        const bus = TrackDummy.create({ id: 'bus1', kind: 'bus', frozen: true, freezeState: { status } });
+        renderWithTooltip(
+            <TrackContextMenu track={bus}>
+                <div data-testid="track">Bus</div>
+            </TrackContextMenu>
+        );
+        fireEvent.contextMenu(screen.getByTestId('track'));
+        fireEvent.click(screen.getByText('Unfreeze'));
+        expect(executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
+            type: 'unfreezeTrack',
+            payload: { trackId: 'bus1' },
+        });
+    });
+
+    it('omits audio-path actions and Solo Safe for VCA tracks', () => {
+        const vcaTrack = TrackDummy.create({ id: 'vca-1', name: 'Drums VCA', kind: 'vca' });
+        vi.mocked(useTracks).mockReturnValue({ tracks: [vcaTrack], selectedTrackId: vcaTrack.id });
+        renderWithTooltip(
+            <TrackContextMenu track={vcaTrack}>
+                <div data-testid="track">VCA Content</div>
+            </TrackContextMenu>
+        );
+        fireEvent.contextMenu(screen.getByTestId('track'));
+
+        expect(screen.queryByText('Solo Safe')).not.toBeInTheDocument();
+        expect(screen.queryByText('Add Clip')).not.toBeInTheDocument();
+        expect(screen.queryByText('Import Audio…')).not.toBeInTheDocument();
+        expect(screen.queryByText('Import MIDI…')).not.toBeInTheDocument();
+        expect(screen.queryByText('Arm for Recording')).not.toBeInTheDocument();
+        expect(screen.queryByText('Freeze')).not.toBeInTheDocument();
+        expect(screen.queryByText('Bounce…')).not.toBeInTheDocument();
+        expect(screen.getByText('Duplicate Track')).toBeInTheDocument();
+        expect(screen.getByText('Rename…')).toBeInTheDocument();
+        expect(screen.getByText('Delete Track')).toBeInTheDocument();
     });
 
     it('should submit the default bounce options for the current track', () => {
@@ -276,7 +352,7 @@ describe('TrackContextMenu', () => {
         );
 
         fireEvent.contextMenu(screen.getByText('Track Content'));
-        fireEvent.click(screen.getByRole('menuitem', { name: 'Bounce...' }));
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Bounce…' }));
 
         const dialog = screen.getByRole('dialog', { name: 'Bounce Test Track' });
         fireEvent.click(within(dialog).getByRole('button', { name: 'Render' }));
@@ -311,9 +387,11 @@ describe('TrackContextMenu', () => {
         );
         const track = screen.getByTestId('track');
         fireEvent.contextMenu(track);
-        const colorButton = screen.getByText('Track Color...');
+        const colorButton = screen.getByText('Track Color');
         fireEvent.click(colorButton);
         expect(screen.getByText('Track Color')).toBeInTheDocument();
+        expect(screen.queryByRole('menuitem', { name: 'Track Color' })).not.toBeInTheDocument();
+        expect(screen.getAllByRole('button', { name: /^Set color / })).toHaveLength(TRACK_COLOR_PRESETS.length);
     });
 
     it('should show input monitoring options for audio/midi tracks', () => {
@@ -473,12 +551,15 @@ describe('TrackContextMenu', () => {
     it('waits for confirmation before flattening a frozen track', () => {
         vi.mocked(confirmUser).mockReturnValue(new Promise<boolean>(() => {}));
         openFrozenMenu();
-        const confirmation: unknown = vi.mocked(confirmUser).mock.calls[0]?.[0];
-        expect(confirmation).toMatchObject({ confirmLabel: 'Flatten' });
-        if (!confirmation || typeof confirmation !== 'object') {
-            throw new Error('Flatten confirmation options were not supplied');
-        }
-        expect('message' in confirmation ? confirmation.message : undefined).toMatch(/clips.*devices/i);
+        expect(vi.mocked(confirmUser).mock.calls[0]?.[0]).toMatchObject({
+            title: expect.stringMatching(/^Flatten “.+”\?$/),
+            fate: {
+                removes: { what: 'Its clips and devices', detail: 'One rendered audio clip takes their place' },
+                undo: 'Only until you leave this arrangement, branch or project',
+            },
+            confirmLabel: 'Flatten',
+            variant: 'danger',
+        });
         expect(vi.mocked(executeUserAppAction)).not.toHaveBeenCalled();
         expect(screen.queryByRole('menu')).not.toBeInTheDocument();
     });
@@ -642,7 +723,7 @@ describe('TrackContextMenu', () => {
     ])('shows one failure notice for a %s without retrying Flatten', async (kind, error) => {
         vi.mocked(confirmUser).mockResolvedValue(true);
         vi.mocked(getTrackStoreState).mockReturnValue({ tracks: [frozenTrack], selectedTrackId: frozenTrack.id });
-        vi.mocked(executeUserAppAction).mockRejectedValue(error);
+        vi.mocked(executeUserAppAction).mockRejectedValueOnce(error);
         const original = structuredClone(frozenTrack);
         openFrozenMenu();
         await vi.waitFor(() =>
@@ -713,7 +794,7 @@ describe('TrackContextMenu', () => {
             </TrackContextMenu>
         );
         fireEvent.contextMenu(screen.getByTestId('track'));
-        fireEvent.click(screen.getByText('Rename'));
+        fireEvent.click(screen.getByText('Rename…'));
         const input = screen.getByDisplayValue('Test Track');
         fireEvent.change(input, { target: { value: '  Renamed  ' } });
         fireEvent.keyDown(input, { key: 'Enter' });
@@ -730,7 +811,7 @@ describe('TrackContextMenu', () => {
             </TrackContextMenu>
         );
         fireEvent.contextMenu(screen.getByTestId('track'));
-        fireEvent.click(screen.getByText('Rename'));
+        fireEvent.click(screen.getByText('Rename…'));
         const input = screen.getByDisplayValue('Test Track');
         fireEvent.change(input, { target: { value: '   ' } });
         fireEvent.keyDown(input, { key: 'Enter' });
@@ -746,8 +827,255 @@ describe('TrackContextMenu', () => {
         fireEvent.contextMenu(screen.getByTestId('track'));
         fireEvent.click(screen.getByText(/Input Monitor:/));
         // Pick the "On" option (mockTrack defaults to 'auto').
-        fireEvent.click(screen.getByRole('menuitem', { name: 'On' }));
+        fireEvent.click(screen.getByRole('menuitemradio', { name: 'On' }));
         expect(vi.mocked(setInputMonitoring)).toHaveBeenCalledWith('track1', 'on');
+    });
+
+    const openMenu = (track: Track): void => {
+        renderWithTooltip(
+            <TrackContextMenu track={track}>
+                <div data-testid="track">Track Content</div>
+            </TrackContextMenu>
+        );
+        fireEvent.contextMenu(screen.getByTestId('track'));
+    };
+
+    it.each([
+        ['audio', 'Test Track · Audio track'],
+        ['midi', 'Test Track · MIDI track'],
+        ['bus', 'Test Track · Bus track'],
+        ['vca', 'Test Track · VCA'],
+    ] as const)('names the %s track and its kind first', (kind, line) => {
+        openMenu({ ...mockTrack, kind });
+        expect(screen.getByRole('menu').firstElementChild).toHaveTextContent(line);
+    });
+
+    const expectChecked = (item: HTMLElement, checked: boolean): void => {
+        expect(item).toHaveAttribute('aria-checked', String(checked));
+        expect(item.querySelector('.lucide-check') !== null).toBe(checked);
+    };
+
+    it.each(['auto', 'on', 'off'] as const)('ticks the chosen input monitoring value alone: %s', (chosen) => {
+        openMenu({ ...mockTrack, inputMonitoring: chosen });
+        fireEvent.click(screen.getByText(/Input Monitor:/));
+
+        const items = screen.getAllByRole('menuitemradio');
+
+        expect(items.map((item) => item.getAttribute('aria-checked'))).toEqual(
+            ['auto', 'on', 'off'].map((value) => String(value === chosen))
+        );
+        expect(items.map((item) => item.querySelector('.lucide-check') !== null)).toEqual(
+            ['auto', 'on', 'off'].map((value) => value === chosen)
+        );
+    });
+
+    it.each(['Track Color', 'Input Monitor: Auto', 'Audio Input'])('marks %s as opening a second view', (name) => {
+        openMenu(mockTrack);
+
+        const item = screen.getByRole('menuitem', { name });
+
+        expect(item.querySelector('.lucide-chevron-right')).toHaveAttribute('aria-hidden', 'true');
+    });
+
+    it('puts a checked switch tick in the left margin slot', () => {
+        openMenu({ ...mockTrack, muted: true });
+        const item = screen.getByRole('menuitemcheckbox', { name: 'Mute' });
+        const tick = item.querySelector('.lucide-check');
+        expect(tick).not.toBeNull();
+        expect(tick?.parentElement).toHaveClass(MENU_MARGIN_SLOT_CLASS_NAME);
+    });
+
+    it.each([false, true])('checks Variation Lanes while the lanes are shown: %s', (shown) => {
+        openMenu({ ...mockTrack, showVariationLanes: shown });
+        const item = screen.getByRole('menuitemcheckbox', { name: 'Variation Lanes' });
+        expectChecked(item, shown);
+
+        fireEvent.click(item);
+
+        expect(vi.mocked(toggleVariationLanes)).toHaveBeenCalledWith('track1');
+        expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    });
+
+    it.each([false, true])('mutes and unmutes from a Mute item that says the state: %s', (muted) => {
+        // Earlier cases leave a rejecting implementation behind; clearing mocks does not remove it.
+        vi.mocked(executeUserAppAction).mockResolvedValue(undefined);
+        openMenu({ ...mockTrack, muted });
+        const item = screen.getByRole('menuitemcheckbox', { name: 'Mute' });
+        expectChecked(item, muted);
+
+        fireEvent.click(item);
+
+        expect(vi.mocked(executeUserAppAction)).toHaveBeenCalledWith(
+            { type: 'muteTrack', payload: { trackId: 'track1', muted: !muted, expectedMuted: muted } },
+            expect.objectContaining({ skipUndo: true })
+        );
+        expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    });
+
+    it.each([false, true])('solos and unsolos this track alone from a Solo item: %s', (soloed) => {
+        openMenu({ ...mockTrack, soloed });
+        const item = screen.getByRole('menuitemcheckbox', { name: 'Solo' });
+        expectChecked(item, soloed);
+
+        fireEvent.click(item);
+
+        expect(vi.mocked(soloTrack)).toHaveBeenCalledWith('track1', !soloed);
+        expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    });
+
+    const padHost = { id: 'd1', name: 'Toaster', type: 'toaster', bypassed: false, parameterValues: {} };
+
+    it.each([
+        { folder: 'that hosts pad outputs', devices: [padHost], muted: false, offered: true },
+        { folder: 'with no live strip', devices: [], muted: false, offered: false },
+        { folder: 'muted with no live strip, to unmute it,', devices: [], muted: true, offered: true },
+    ])('offers Mute on a folder $folder: $offered', ({ devices, muted, offered }) => {
+        openMenu({ ...mockTrack, kind: 'folder', devices, muted });
+
+        expect(screen.queryByRole('menuitemcheckbox', { name: 'Mute' }) !== null).toBe(offered);
+    });
+
+    it('offers a folder no Solo or Variation Lanes', () => {
+        openMenu({ ...mockTrack, kind: 'folder' });
+
+        expect(screen.queryByRole('menuitemcheckbox', { name: 'Solo' })).not.toBeInTheDocument();
+        expect(screen.queryByRole('menuitemcheckbox', { name: 'Variation Lanes' })).not.toBeInTheDocument();
+    });
+
+    it('offers a VCA, which holds no clips, no Variation Lanes', () => {
+        openMenu({ ...mockTrack, kind: 'vca' });
+
+        expect(screen.getByRole('menuitemcheckbox', { name: 'Mute' })).toBeInTheDocument();
+        expect(screen.queryByRole('menuitemcheckbox', { name: 'Variation Lanes' })).not.toBeInTheDocument();
+    });
+
+    const inputDevices = [
+        { id: 'mic', kind: 'audioinput' as const, label: 'Room Microphone' },
+        { id: 'out', kind: 'audiooutput' as const, label: 'Speakers' },
+    ];
+
+    const openInputs = (): void => {
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Audio Input' }));
+    };
+
+    it('asks for the audio devices only once the Audio Input view opens', async () => {
+        vi.mocked(getAudioDevices).mockResolvedValue(inputDevices);
+        openMenu(mockTrack);
+        expect(vi.mocked(getAudioDevices)).not.toHaveBeenCalled();
+
+        openInputs();
+
+        expect(vi.mocked(getAudioDevices)).toHaveBeenCalledTimes(1);
+        expect(await screen.findByRole('menuitemradio', { name: 'Room Microphone' })).toBeInTheDocument();
+    });
+
+    it('shows a stored input that is not on this machine as checked, once the list has loaded', async () => {
+        let loaded!: (devices: typeof inputDevices) => void;
+        vi.mocked(getAudioDevices).mockReturnValueOnce(
+            new Promise((resolve) => {
+                loaded = resolve;
+            })
+        );
+        openMenu({ ...mockTrack, inputId: 'gone' });
+        openInputs();
+        expect(screen.queryByRole('menuitemradio', { name: 'Unavailable device' })).not.toBeInTheDocument();
+
+        await act(async () => loaded(inputDevices));
+
+        expect(screen.getByRole('menuitemradio', { name: 'Unavailable device' })).toHaveAttribute(
+            'aria-checked',
+            'true'
+        );
+    });
+
+    it.each([null, 'mic'])('shows no unavailable row for the stored input %s', async (inputId) => {
+        vi.mocked(getAudioDevices).mockResolvedValue(inputDevices);
+        openMenu({ ...mockTrack, inputId });
+        openInputs();
+
+        await screen.findByRole('menuitemradio', { name: 'Room Microphone' });
+        expect(screen.queryByRole('menuitemradio', { name: 'Unavailable device' })).not.toBeInTheDocument();
+    });
+
+    it.each([
+        ['Room Microphone', null, 'mic'],
+        ['Default', 'mic', null],
+    ])('chooses the %s input from the sub-view', async (choice, inputId, expected) => {
+        vi.mocked(getAudioDevices).mockResolvedValue(inputDevices);
+        openMenu({ ...mockTrack, inputId });
+        openInputs();
+
+        expect(screen.getByRole('menu')).toContainElement(document.activeElement as HTMLElement);
+        // The outputs come in the same read as the inputs, so only a loaded list can show one is left out.
+        await screen.findByRole('menuitemradio', { name: 'Room Microphone' });
+        expect(screen.queryByRole('menuitemradio', { name: 'Speakers' })).not.toBeInTheDocument();
+        fireEvent.click(screen.getByRole('menuitemradio', { name: choice }));
+
+        expect(vi.mocked(setTrackInput)).toHaveBeenCalledWith('track1', expected);
+    });
+
+    it('checks a stored input that is on this machine under its own label, not Default', async () => {
+        vi.mocked(getAudioDevices).mockResolvedValue(inputDevices);
+        openMenu({ ...mockTrack, inputId: 'mic' });
+        openInputs();
+
+        const stored = await screen.findByRole('menuitemradio', { name: 'Room Microphone' });
+
+        expect(stored).toHaveAttribute('aria-checked', 'true');
+        expect(screen.getByRole('menuitemradio', { name: 'Default' })).toHaveAttribute('aria-checked', 'false');
+        expectChecked(stored, true);
+        expectChecked(screen.getByRole('menuitemradio', { name: 'Default' }), false);
+    });
+
+    it('lists no device the browser leaves nameless, as it does while permission is refused', async () => {
+        vi.mocked(getAudioDevices).mockResolvedValue([
+            { id: '', kind: 'audioinput', label: '' },
+            { id: 'mic', kind: 'audioinput', label: 'Room Microphone' },
+        ]);
+        openMenu(mockTrack);
+        openInputs();
+
+        await screen.findByRole('menuitemradio', { name: 'Room Microphone' });
+        expect(screen.getAllByRole('menuitemradio').map((item) => item.textContent)).toEqual([
+            'Default',
+            'Room Microphone',
+        ]);
+    });
+
+    const noInputs = 'No audio inputs found';
+
+    it('says no input was found only once the read ends with none, under the choices', async () => {
+        let loaded!: (devices: typeof inputDevices) => void;
+        vi.mocked(getAudioDevices).mockReturnValueOnce(
+            new Promise((resolve) => {
+                loaded = resolve;
+            })
+        );
+        openMenu({ ...mockTrack, inputId: 'gone' });
+        openInputs();
+        expect(screen.queryByText(noInputs)).not.toBeInTheDocument();
+
+        await act(async () => loaded([{ id: 'out', kind: 'audiooutput', label: 'Speakers' }]));
+
+        const line = screen.getByText(noInputs);
+        const stored = screen.getByRole('menuitemradio', { name: 'Unavailable device' });
+        expect(stored.compareDocumentPosition(line)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+        expect(line).not.toHaveAttribute('role');
+        expect(line).not.toHaveAttribute('tabindex');
+    });
+
+    it('does not say no input was found when the read holds one', async () => {
+        vi.mocked(getAudioDevices).mockResolvedValue(inputDevices);
+        openMenu(mockTrack);
+        openInputs();
+
+        await screen.findByRole('menuitemradio', { name: 'Room Microphone' });
+        expect(screen.queryByText(noInputs)).not.toBeInTheDocument();
+    });
+
+    it.each(['midi', 'bus'] as const)('offers no audio input on a %s track', (kind) => {
+        openMenu({ ...mockTrack, kind });
+        expect(screen.queryByRole('menuitem', { name: /^Audio Input/ })).not.toBeInTheDocument();
     });
 
     it('keeps a forwarded audio continuation bound to its picker epoch', async () => {
@@ -763,8 +1091,8 @@ describe('TrackContextMenu', () => {
             </TrackContextMenu>
         );
         fireEvent.contextMenu(screen.getByTestId('track'));
-        fireEvent.click(screen.getByText('Import Audio...'));
-        const fileInputs = Array.from(document.querySelectorAll('input[type=file]')) as HTMLInputElement[];
+        fireEvent.click(screen.getByText('Import Audio…'));
+        const fileInputs = Array.from(document.querySelectorAll<HTMLInputElement>('input[type=file]'));
         const audioInput = fileInputs.find((i) => i.accept === 'audio/*')!;
         const file = new File(['data'], 'clip.wav', { type: 'audio/wav' });
         Object.defineProperty(audioInput, 'files', { value: [file], configurable: true });
@@ -783,7 +1111,7 @@ describe('TrackContextMenu', () => {
         await Promise.resolve();
 
         fireEvent.contextMenu(screen.getByTestId('track'));
-        fireEvent.click(screen.getByText('Import Audio...'));
+        fireEvent.click(screen.getByText('Import Audio…'));
         const successorFile = new File(['data'], 'successor.wav', { type: 'audio/wav' });
         Object.defineProperty(audioInput, 'files', { value: [successorFile], configurable: true });
         fireEvent.change(audioInput);
@@ -806,14 +1134,17 @@ describe('TrackContextMenu', () => {
             </TrackContextMenu>
         );
         fireEvent.contextMenu(screen.getByTestId('track'));
-        fireEvent.click(screen.getByText('Import MIDI...'));
-        const fileInputs = Array.from(document.querySelectorAll('input[type=file]')) as HTMLInputElement[];
+        fireEvent.click(screen.getByText('Import MIDI…'));
+        const fileInputs = Array.from(document.querySelectorAll<HTMLInputElement>('input[type=file]'));
         const midiInput = fileInputs.find((i) => i.accept.includes('.mid'))!;
         const file = new File(['data'], 'song.mid', { type: 'audio/midi' });
         Object.defineProperty(midiInput, 'files', { value: [file], configurable: true });
         fireEvent.change(midiInput);
         await vi.waitFor(() => {
-            expect(vi.mocked(importMidiFile)).toHaveBeenCalledWith(file, { shouldContinue: expect.any(Function) });
+            expect(vi.mocked(importMidiFile)).toHaveBeenCalledWith(file, {
+                shouldContinue: expect.any(Function),
+                targetTrackId: mockTrack.id,
+            });
         });
         const originalOptions = vi.mocked(importMidiFile).mock.calls[0]?.[1];
         expect(originalOptions?.shouldContinue()).toBe(true);
@@ -823,7 +1154,7 @@ describe('TrackContextMenu', () => {
         resolveImport('superseded');
 
         fireEvent.contextMenu(screen.getByTestId('track'));
-        fireEvent.click(screen.getByText('Import MIDI...'));
+        fireEvent.click(screen.getByText('Import MIDI…'));
         const successorFile = new File(['data'], 'successor.mid', { type: 'audio/midi' });
         Object.defineProperty(midiInput, 'files', { value: [successorFile], configurable: true });
         fireEvent.change(midiInput);
@@ -840,7 +1171,7 @@ describe('TrackContextMenu', () => {
             </TrackContextMenu>
         );
         fireEvent.contextMenu(screen.getByTestId('track'));
-        fireEvent.click(screen.getByText('Import Audio...'));
+        fireEvent.click(screen.getByText('Import Audio…'));
         projectEpoch.advance();
         expect(projectEpoch.latest()?.isCurrent()).toBe(false);
         expect(projectEpoch.currentAuthority().isCurrent()).toBe(true);
@@ -857,7 +1188,7 @@ describe('TrackContextMenu', () => {
         expect(importAudioClipToTrack).not.toHaveBeenCalled();
 
         fireEvent.contextMenu(screen.getByTestId('track'));
-        fireEvent.click(screen.getByText('Import Audio...'));
+        fireEvent.click(screen.getByText('Import Audio…'));
         const successorFile = new File(['data'], 'successor.wav', { type: 'audio/wav' });
         Object.defineProperty(audioInput, 'files', { value: [successorFile], configurable: true });
         fireEvent.change(audioInput);
@@ -870,19 +1201,68 @@ describe('TrackContextMenu', () => {
         expect(captureProjectTransitionAuthority).toHaveBeenCalledTimes(2);
     });
 
-    it('applies a color from the color picker', () => {
+    it("presses only the chip of the track's own color", () => {
+        const own = 2;
+        renderWithTooltip(
+            <TrackContextMenu track={{ ...mockTrack, color: TRACK_COLOR_PRESETS[own]! }}>
+                <div data-testid="track">Track Content</div>
+            </TrackContextMenu>
+        );
+        fireEvent.contextMenu(screen.getByTestId('track'));
+        fireEvent.click(screen.getByText('Track Color'));
+
+        const chips = screen.getAllByRole('button', { name: /^Set color / });
+
+        expect(chips.map((chip) => chip.getAttribute('aria-pressed'))).toEqual(
+            TRACK_COLOR_PRESETS.map((_, index) => String(index === own))
+        );
+    });
+
+    it('names each color chip apart', () => {
         renderWithTooltip(
             <TrackContextMenu track={mockTrack}>
                 <div data-testid="track">Track Content</div>
             </TrackContextMenu>
         );
         fireEvent.contextMenu(screen.getByTestId('track'));
-        fireEvent.click(screen.getByText('Track Color...'));
-        const swatches = screen.getAllByRole('button', { name: 'Set color' });
-        fireEvent.click(swatches[0]!);
-        expect(vi.mocked(executeUserAppAction)).toHaveBeenCalledWith({
+        fireEvent.click(screen.getByText('Track Color'));
+
+        const chips = screen.getAllByRole('button', { name: /^Set color / });
+
+        expect(chips.map((chip) => chip.getAttribute('aria-label'))).toEqual([
+            'Set color steel blue',
+            'Set color muted coral',
+            'Set color sage green',
+            'Set color dusty amber',
+            'Set color muted plum',
+            'Set color dusty rose',
+            'Set color slate teal',
+            'Set color warm terracotta',
+            'Set color muted mint',
+            'Set color muted indigo',
+            'Set color olive sage',
+            'Set color muted brick',
+        ]);
+    });
+
+    it.each([
+        { name: 'steel blue', color: 'oklch(0.42 0.07 250)' },
+        { name: 'muted coral', color: 'oklch(0.40 0.07 20)' },
+        { name: 'muted brick', color: 'oklch(0.40 0.07 0)' },
+    ])('writes $color when the $name chip is picked', ({ name, color }) => {
+        renderWithTooltip(
+            <TrackContextMenu track={mockTrack}>
+                <div data-testid="track">Track Content</div>
+            </TrackContextMenu>
+        );
+        fireEvent.contextMenu(screen.getByTestId('track'));
+        fireEvent.click(screen.getByText('Track Color'));
+
+        fireEvent.click(screen.getByRole('button', { name: `Set color ${name}` }));
+
+        expect(vi.mocked(executeUserAppAction)).toHaveBeenCalledExactlyOnceWith({
             type: 'setTrackColor',
-            payload: { trackId: 'track1', color: expect.any(String) },
+            payload: { trackId: 'track1', color },
         });
     });
 
@@ -954,7 +1334,7 @@ describe('TrackContextMenu', () => {
         const toggleBtn = screen.getByLabelText('Variation lanes for Test Track');
         toggleBtn.focus();
         fireEvent.contextMenu(toggleBtn);
-        fireEvent.click(screen.getByText('Rename'));
+        fireEvent.click(screen.getByText('Rename…'));
 
         const input = screen.getByDisplayValue('Test Track');
         fireEvent.change(input, { target: { value: 'Renamed Track' } });
@@ -996,7 +1376,7 @@ describe('TrackContextMenu', () => {
         const toggleBtn = screen.getByLabelText('Variation lanes for Test Track');
         toggleBtn.focus();
         fireEvent.contextMenu(toggleBtn);
-        fireEvent.click(screen.getByText('Rename'));
+        fireEvent.click(screen.getByText('Rename…'));
 
         const input = screen.getByDisplayValue('Test Track');
         fireEvent.change(input, { target: { value: 'Different Track' } });
@@ -1035,7 +1415,7 @@ describe('TrackContextMenu', () => {
         const toggleBtn = screen.getByLabelText('Variation lanes for Test Track');
         toggleBtn.focus();
         fireEvent.contextMenu(toggleBtn);
-        fireEvent.click(screen.getByText('Rename'));
+        fireEvent.click(screen.getByText('Rename…'));
 
         const input = screen.getByDisplayValue('Test Track');
         fireEvent.change(input, { target: { value: 'Renamed Track Again' } });
@@ -1077,7 +1457,7 @@ describe('TrackContextMenu', () => {
         const toggleBtn = screen.getByLabelText('Variation lanes for Test Track');
         toggleBtn.focus();
         fireEvent.contextMenu(toggleBtn);
-        fireEvent.click(screen.getByText('Rename'));
+        fireEvent.click(screen.getByText('Rename…'));
 
         const input = screen.getByDisplayValue('Test Track');
         const escapeEvent = createEvent.keyDown(input, { key: 'Escape', cancelable: true });
@@ -1325,6 +1705,8 @@ describe('TrackContextMenu Flatten failure with canonical project truth', () => 
         removeCrdtDoc('root');
         createCrdtDoc('root');
         registerCrdtStorageRuntime();
+        projectStore.set({ ...structuredClone(defaultProjectStoreState), initialized: true, loading: false });
+        projectLoadFailureStore.set(null);
         clearHandlerRegistry();
         const handlers = getArrangementHandlers();
         registerHandlerMap({
@@ -1604,11 +1986,17 @@ describe('TrackContextMenu Flatten failure with canonical project truth', () => 
         });
         renderWithTooltip(
             <>
-                <ArrangementSelector />
+                <RecentProjectsMenu name="Song" shortcuts={{ save: '', exportAudio: '' }} onRename={() => undefined} />
                 <CommandPalette />
             </>
         );
-        fireEvent.click(screen.getByRole('button', { name: 'Arrangement selector' }));
+        const openArrangementMenu = (): void => {
+            fireEvent.pointerDown(screen.getByTestId('project-name'), { pointerId: 1, button: 0 });
+            const arrangementEntry = screen.getByRole('menuitem', { name: /^Arrangement: / });
+            act(() => arrangementEntry.focus());
+            fireEvent.keyDown(arrangementEntry, { key: 'ArrowRight' });
+        };
+        openArrangementMenu();
         fireEvent.click(screen.getByRole('menuitem', { name: 'Duplicate Current' }));
         const successorId = arrangementStore.value!.activeArrangementId;
         trackStore.set({
@@ -1618,7 +2006,11 @@ describe('TrackContextMenu Flatten failure with canonical project truth', () => 
             ),
         });
         flushAutomergeStorageWrites();
-        fireEvent.click(screen.getByRole('button', { name: 'Arrangement selector' }));
+        expect(projectStore.value?.loading).toBe(false);
+        expect(projectLoadFailureStore.value).toBeNull();
+        // The menu closed by Duplicate hands focus back a tick later, which would dismiss a menu opened before it.
+        await vi.waitFor(() => expect(screen.getByTestId('project-name')).toHaveFocus());
+        openArrangementMenu();
         fireEvent.click(screen.getByTitle('Arrangement A'));
         await vi.waitFor(() => expect(arrangementStore.value?.activeArrangementId).toBe(source.id));
         const entered = Promise.withResolvers<void>();
@@ -1630,6 +2022,8 @@ describe('TrackContextMenu Flatten failure with canonical project truth', () => 
         });
         fireEvent.click(screen.getByTitle('Arrangement A (Copy)'));
         await entered.promise;
+        // Escape closes both menus, leaving the palette reachable.
+        fireEvent.keyDown(screen.getByRole('menu', { name: 'Arrangement menu' }), { key: 'Escape' });
         const decision = Promise.withResolvers<boolean>();
         vi.mocked(confirmUser).mockReturnValue(decision.promise);
         await act(async () => {

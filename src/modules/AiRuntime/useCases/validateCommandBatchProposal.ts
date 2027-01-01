@@ -1,9 +1,10 @@
 import { MAX_LLM_ACTIONS_PER_BATCH } from '../models/LlmActionLimits';
 import { type RetainedCompilation } from '../models/RetainedCompilation';
 import { SEMANTIC_COMMAND_LIST_MAX_ITEMS } from '../models/SemanticCommandList';
-import { PROPOSAL_REFINES_MAX_LENGTH } from '../models/ThreadContext';
+import { PENDING_CREATION_COMMAND_ID_MAX_LENGTH, PROPOSAL_REFINES_MAX_LENGTH } from '../models/ThreadContext';
 import { normalizeAgentPlanProposal } from '../transformers/normalizeAgentPlanProposal';
 import { type ToolCallResult } from '../transformers/toolCallParser';
+import { readToolPerceptualConstraintReading } from '../validators/readToolPerceptualConstraintReading';
 
 import { getAgentToolCatalogEntries } from './getAgentToolCatalogEntries';
 
@@ -24,6 +25,9 @@ const COMMAND_BATCH_PROPOSAL_KEYS: ReadonlySet<string> = new Set([
     'plan',
     'compiledCallIds',
     'refines',
+    'removePendingCreations',
+    'requiresConfirmation',
+    'constraints',
 ]);
 
 function validReferences(
@@ -58,11 +62,7 @@ function validCommand(command: unknown, allowedKeys: readonly string[]): command
     );
 }
 
-function validateCommands(
-    commands: unknown[],
-    hasPrimitiveCommands: boolean,
-    disclosedCommandSchemas: ReadonlyMap<string, string>
-): string | null {
+function validateCommands(commands: unknown[], hasPrimitiveCommands: boolean): string | null {
     const allowedKeys = ['name', 'arguments'];
     if (!hasPrimitiveCommands) {
         allowedKeys.push('id', 'selector', 'repeat', 'dependsOn');
@@ -71,17 +71,13 @@ function validateCommands(
         if (!validCommand(command, allowedKeys)) {
             return STRICT_CATALOG_REFUSAL;
         }
-        const disclosedSchema = disclosedCommandSchemas.get(command.name);
-        if (disclosedSchema === undefined) {
-            return 'Provider command proposal referenced an undiscovered catalog command.';
-        }
         try {
             const currentEntry = getAgentToolCatalogEntries({
                 category: 'command',
                 names: [command.name],
             }).items[0];
-            if (currentEntry === undefined || JSON.stringify(currentEntry) !== disclosedSchema) {
-                return 'Provider command proposal referenced a stale catalog command schema.';
+            if (currentEntry === undefined) {
+                return 'Provider command proposal referenced an unavailable catalog command.';
             }
         } catch {
             return 'Provider command proposal referenced an unavailable catalog command.';
@@ -95,6 +91,21 @@ function validRefinement(refines: unknown): boolean {
         refines === undefined ||
         refines === null ||
         (typeof refines === 'string' && refines.length > 0 && refines.length <= PROPOSAL_REFINES_MAX_LENGTH)
+    );
+}
+
+function validPendingCreationRemovals(value: unknown): boolean {
+    if (value === undefined || value === null) {
+        return true;
+    }
+    return (
+        Array.isArray(value) &&
+        value.length > 0 &&
+        value.length <= MAX_LLM_ACTIONS_PER_BATCH &&
+        value.every(
+            (id) => typeof id === 'string' && id.length > 0 && id.length <= PENDING_CREATION_COMMAND_ID_MAX_LENGTH
+        ) &&
+        new Set(value).size === value.length
     );
 }
 
@@ -114,9 +125,20 @@ function readProposalCommands(
     return { commands: listItems, kind: 'list' };
 }
 
+function validProposalControls(call: ToolCallResult): boolean {
+    return !(
+        Object.keys(call.arguments).some((key) => !COMMAND_BATCH_PROPOSAL_KEYS.has(key)) ||
+        !validRefinement(call.arguments.refines) ||
+        !validPendingCreationRemovals(call.arguments.removePendingCreations) ||
+        (call.arguments.requiresConfirmation !== undefined &&
+            call.arguments.requiresConfirmation !== null &&
+            call.arguments.requiresConfirmation !== true) ||
+        readToolPerceptualConstraintReading(call.arguments.constraints) === null
+    );
+}
+
 export function validateCommandBatchProposal(
     call: ToolCallResult,
-    disclosedCommandSchemas: ReadonlyMap<string, string>,
     retainedCompilations: ReadonlyMap<string, RetainedCompilation>
 ): string | null {
     const references = call.arguments.compiledCallIds;
@@ -125,10 +147,7 @@ export function validateCommandBatchProposal(
     }
     const selectedCount =
         references?.reduce((count, callId) => count + (retainedCompilations.get(callId)?.commands.length ?? 0), 0) ?? 0;
-    if (
-        Object.keys(call.arguments).some((key) => !COMMAND_BATCH_PROPOSAL_KEYS.has(key)) ||
-        !validRefinement(call.arguments.refines)
-    ) {
+    if (!validProposalControls(call)) {
         return STRICT_CATALOG_REFUSAL;
     }
     const proposal = readProposalCommands(call.arguments);
@@ -145,5 +164,5 @@ export function validateCommandBatchProposal(
     ) {
         return 'Provider command proposal exceeds the command budget.';
     }
-    return validateCommands(commands, hasPrimitiveCommands, disclosedCommandSchemas);
+    return validateCommands(commands, hasPrimitiveCommands);
 }

@@ -12,7 +12,14 @@ import {
     captureProjectRevision,
 } from '#/modules/CrdtDocument/useCases';
 import { readTempoAtBeat, readTempoMapEditTargets } from '#/modules/Transport/stores';
-import { isTransportIdle, stopPlayback, waitUntilRecordingClosed } from '#/modules/Transport/useCases';
+import {
+    hasActiveRecording,
+    isTransportIdle,
+    reconcileRuntimeStripsFromProject,
+    stopActiveRecording,
+    stopPlayback,
+    waitUntilRecordingClosed,
+} from '#/modules/Transport/useCases';
 
 type KernelPorts = {
     legacyInverseReplayAdmission: Parameters<typeof legacyInverseReplayAdmission.configure>[0];
@@ -23,6 +30,16 @@ type KernelPorts = {
 
 let productionPorts: KernelPorts | null = null;
 
+async function reconcileAfterBranchSwitch(): Promise<void> {
+    const result = await reconcileRuntimeStripsFromProject();
+    if (result.status === 'failed') {
+        const failedIds = result.failedTrackIds.length > 0 ? result.failedTrackIds.join(', ') : 'unknown';
+        throw new Error(
+            `Audio strip reconciliation failed after branch switch (${failedIds}): ${result.reason}. Repair the audio graph or switch branches again to retry.`
+        );
+    }
+}
+
 function buildProductionPorts(): KernelPorts {
     return {
         legacyInverseReplayAdmission: { getLegacyTrimInverseReplayFailure },
@@ -31,7 +48,13 @@ function buildProductionPorts(): KernelPorts {
             readTempoMapEditTargets,
             readAutomationLanes: () => automationStore.value?.lanes,
         },
-        branchSwitchTransport: { isIdle: isTransportIdle, stop: stopPlayback },
+        branchSwitchTransport: {
+            isIdle: isTransportIdle,
+            stop: stopPlayback,
+            hasActiveRecording,
+            stopRecording: stopActiveRecording,
+            reconcileAfterBranchSwitch,
+        },
         commandProjectMutationAuthority: {
             revisionProvider: captureProjectRevision,
             captureMutationAuthorization: captureProjectMutationAuthorization,
@@ -44,9 +67,9 @@ function buildProductionPorts(): KernelPorts {
  * legacy trim admission undo replays through and the tempo and automation
  * state macro replay reads reach Command, and the transport a branch switch
  * stops reaches CrdtDocument, through ports this composition root fills.
- * Called by `bootstrapApplication` and by `main.tsx` before it first renders
- * `App`, beside `registerSupportingServicePorts`, because `main.tsx` loads the
- * two independently; registering the same ports twice is a no-op.
+ * The renderer entry calls this before the first `App` render, and the
+ * application bootstrap calls it too because they load independently;
+ * registering the same ports twice is a no-op.
  */
 export function registerKernelPorts(): void {
     productionPorts ??= buildProductionPorts();

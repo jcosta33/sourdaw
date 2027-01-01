@@ -305,7 +305,7 @@ describe('bounded audio comp source promotion', () => {
             return Math.round(fragment.audioOffsetSeconds * 48000);
         };
         const beforeFrame = entryFrame();
-        expect(beforeFrame).toBe((2 + 6 / 2) * 48000);
+        expect(beforeFrame).toBe((2 + (6 / 2) * 2) * 48000);
         const current = lane();
         const baseTiles = resolveClipsWithComping('audio', trackStore.value!.tracks[0]!.clips)
             .filter(
@@ -410,8 +410,8 @@ describe('bounded audio comp source promotion', () => {
         const entry = resolveClipsWithComping('audio', trackStore.value!.tracks[0]!.clips).find(
             (part) => part.startBeat === 6
         );
-        expect(entry?.audioOffsetSeconds).toBe(5);
-        expect(lane().activeCompRegions.every((region) => region.audioSource?.audioOffsetSeconds === 5)).toBe(true);
+        expect(entry?.audioOffsetSeconds).toBe(8);
+        expect(lane().activeCompRegions.every((region) => region.audioSource?.audioOffsetSeconds === 8)).toBe(true);
         flushAutomergeStorageWrites();
         expect(doc.takeLanes).toEqual(takeLaneStore.value);
         expect(doc.transport.tempo).toBe(240);
@@ -866,6 +866,41 @@ describe('bounded audio comp source promotion', () => {
         expect(lane()).toEqual(before);
         expect(undoStore.value?.future).toHaveLength(1);
         expect(undoStore.value?.past).toHaveLength(0);
+        authority();
+    });
+
+    it('swipes a comp region cleanly after promoting an audio pass with empty activeCompRegions', async () => {
+        takeLaneStore.set({
+            lanes: [
+                {
+                    ...lane(),
+                    takes: lane().takes.map((take) => {
+                        if (take.id === 'a') {
+                            return { ...take, selected: true, sourceOffsetBeats: 4 };
+                        }
+                        return { ...take, selected: false };
+                    }),
+                    activeCompRegions: [],
+                },
+            ],
+        });
+        authority();
+
+        await executeAppAction({
+            type: 'setCompRegion',
+            payload: { trackId: 'audio', startBeat: 1, endBeat: 2, takeId: 'b' },
+        });
+
+        expect(lane().activeCompRegions).toEqual([expect.objectContaining({ startBeat: 1, endBeat: 2, takeId: 'b' })]);
+        expect(lane().baseGapAudioSources).toBeUndefined();
+        const clips = trackStore.value!.tracks[0]!.clips;
+        const programme = resolveClipsWithComping('audio', clips);
+        const leftGap = programme.find((part) => part.id === 'source' && part.startBeat === 0 && part.endBeat === 1);
+        const swiped = programme.find((part) => part.id === 'source' && part.startBeat === 1 && part.endBeat === 2);
+        const rightGap = programme.find((part) => part.id === 'source' && part.startBeat === 2 && part.endBeat === 8);
+        expect(leftGap).toMatchObject({ sourceStartBeat: 0, audioOffsetBeats: 0 });
+        expect(swiped).toMatchObject({ sourceStartBeat: -8, audioOffsetBeats: 10 });
+        expect(rightGap).toMatchObject({ sourceStartBeat: 0, audioOffsetBeats: 4 });
         authority();
     });
 });

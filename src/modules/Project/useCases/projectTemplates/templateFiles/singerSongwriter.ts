@@ -1,5 +1,4 @@
 import { addDeviceChain } from '../templateHelpers/addDeviceChain';
-import { addMarkers } from '../templateHelpers/addMarkers';
 import { addSections } from '../templateHelpers/addSections';
 import { addSend } from '../templateHelpers/addSend';
 import { createAudioTrack } from '../templateHelpers/createAudioTrack';
@@ -192,13 +191,6 @@ export async function createSingerSongwriterTemplate(): Promise<void> {
         { startBeat: 32, endBeat: 40, name: 'Verse', color: 'oklch(0.40 0.07 200)' },
         { startBeat: 40, endBeat: 48, name: 'Bridge', color: 'oklch(0.38 0.08 300)' },
         { startBeat: 48, endBeat: totalBeats, name: 'Chorus', color: 'oklch(0.38 0.09 20)' },
-    ]);
-    addMarkers([
-        { beat: 0, name: 'Verse' },
-        { beat: 16, name: 'Chorus' },
-        { beat: 32, name: 'Verse' },
-        { beat: 40, name: 'Bridge' },
-        { beat: 48, name: 'Chorus' },
     ]);
 
     setMasterChain(masterTrack, 'songwriter');

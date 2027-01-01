@@ -10,7 +10,13 @@ import {
 } from '../handbackTrackerAdmission.ts';
 
 const request = { issue: 7, pullRequest: 8, claim: 'token', disposition: 'ready' } as const;
-const claim = { id: 'claim', kind: 'claim', token: 'token', createdAt: '2026-01-01T00:00:00Z' } as const;
+const claim = {
+    commentId: 1,
+    token: 'token',
+    version: 'v2',
+    released: false,
+    createdAt: '2026-01-01T00:00:00Z',
+} as const;
 const head = 'a'.repeat(40);
 const branch = 'fix/7/finished';
 const body = '### 📌 Related issues & additional notes\nRelated #7';
@@ -103,9 +109,19 @@ describe('handback admission', () => {
         inventory(branch, 'c'.repeat(40)),
         `worktree /lane\0HEAD ${head}\0detached\0\0`,
     ])('refuses a surviving delivered worktree', (worktree) => {
-        expect(() => assertNoHandbackSuccessor(request, proof, openGh([[]], 0), () => worktree)).toThrow(
-            /requires native cleanup/
-        );
+        let error: unknown;
+        try {
+            assertNoHandbackSuccessor(request, proof, openGh([[]], 0), () => worktree);
+        } catch (error_) {
+            error = error_;
+        }
+        expect(error).toBeInstanceOf(Error);
+        const message = error instanceof Error ? error.message : '';
+        expect(message).toContain('handback delivered worktree requires native cleanup');
+        expect(message).toContain('pnpm lane:cleanup --status from the protected primary checkout');
+        expect(message).toContain('preserve the lane and claim');
+        expect(message).toContain('ask the lane owner to reconcile the reported blocker');
+        expect(message).toContain('replay the same handback only after native cleanup succeeds');
     });
     it('accepts detached records with normal optional metadata', () => {
         const detached = `worktree /other\0HEAD ${'c'.repeat(40)}\0detached\0locked reason\0prunable reason\0\0`;

@@ -6,7 +6,6 @@ test.describe('Full workflow integration — EDM template', () => {
         test.setTimeout(120000);
         await setupWorkspace(page);
         await page.getByLabel('Sourdaw — start a project').waitFor({ state: 'visible' });
-        await page.locator('#launch-from-template').click();
         await page.getByRole('button', { name: 'EDM' }).click();
         await wait_for_workspace_ready(page);
     });
@@ -56,7 +55,10 @@ test.describe('Full workflow integration — EDM template', () => {
 
     test('open inspector, see gain/pan, close inspector', async ({ page }) => {
         const trackList = page.getByRole('grid', { name: /Track list/i }).first();
-        await trackList.getByRole('row').first().click();
+        await trackList
+            .getByRole('row')
+            .first()
+            .click({ position: { x: 8, y: 8 } });
         await page.waitForTimeout(300);
 
         const inspector = page.getByTestId('toggle-inspector');

@@ -1,4 +1,4 @@
-import { addMarker, zoomTimelineBy } from '#/modules/Arrangement/useCases';
+import { zoomTimelineBy } from '#/modules/Arrangement/useCases';
 import { transportStore, playheadPositionRef } from '#/modules/Transport/stores';
 import {
     zoomToFit,
@@ -196,8 +196,10 @@ export const viewCommands: CallableCommandEntry[] = [
         category: 'Timeline',
         action: (onCommitted?: () => void) => {
             const beat = transportStore.value ? playheadPositionRef.current : 0;
-            addMarker(Math.floor(beat), `Marker ${Math.floor(beat) + 1}`);
-            onCommitted?.();
+            void executeCommandAction(onCommitted, {
+                type: 'addMarker',
+                payload: { beat: Math.floor(beat), name: `Marker ${Math.floor(beat) + 1}` },
+            });
         },
     },
 
@@ -249,6 +251,8 @@ export const viewCommands: CallableCommandEntry[] = [
         description: 'Switch between linear inserts and a Fusion-style node graph view',
         category: 'View',
         action: { type: 'toggleNodeView' },
+        getInapplicabilityReason: () =>
+            'Node-based insert routing view is unavailable; use Mixer inserts or Routing and Signal Flow.',
     },
 
     // ── Onboarding ─────────────────────────────────────────────

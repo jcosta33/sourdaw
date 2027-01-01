@@ -6,6 +6,8 @@ import { type AppAction } from '#/utils/handlerContract';
 import { type Clip, createTrack, type Track } from '../../models/Track';
 import { projectTrackAction, trackProjectionByActionType } from '../projectTrackAction';
 
+type RestoredTrackClipState = Extract<AppAction, { type: 'restoreTrackClipStates' }>['payload']['replacement'][number];
+
 const base: Track = {
     ...createTrack({ id: 't', kind: 'midi', name: 'T' }),
     sends: [{ busId: 'bus', level: 0.5, preFader: false }],
@@ -36,6 +38,26 @@ function project(actions: readonly AppAction[]): Track {
     return track;
 }
 
+function restoredClipState(trackId: string, kind: Track['kind']): RestoredTrackClipState {
+    return {
+        trackId,
+        clips: [],
+        trackFields: {
+            kind,
+            devices: [],
+            frozen: false,
+            freezeState: { status: 'unfrozen' },
+            activeAlternativeId: 'alt-1',
+            alternatives: [{ id: 'alt-1', name: 'Alternative 1', clips: [] }],
+        },
+        midiNotesByClipId: {},
+        midiCcByClipId: {},
+        midiPitchBendByClipId: {},
+        clipSatellites: [],
+        clipAutomationLanes: [],
+    };
+}
+
 describe('projectTrackAction', () => {
     it('marks the projected track for exactly these actions', () => {
         const keep = trackProjectionByActionType.selectTrack;
@@ -43,18 +65,25 @@ describe('projectTrackAction', () => {
         const marking = markingEntries.map(([type]) => type).sort();
         expect(marking).toEqual(
             [
+                'armTrack',
+                'clearSolos',
                 'discardDuplicatedClip',
+                'discardDrawnClip',
                 'lockClip',
                 'muteClip',
                 'nudgeClip',
                 'removeClip',
                 'renameClip',
+                'restoreClip',
+                'restoreTrack',
+                'restoreTrackClipStates',
                 'setClipColor',
                 'setClipFade',
                 'slipClipContent',
                 'trimClipEnd',
                 'trimClipStart',
                 'setTrackGain',
+                'setTrackVca',
                 'renameTrack',
                 'setTrackColor',
                 'setTrackPan',
@@ -62,6 +91,9 @@ describe('projectTrackAction', () => {
                 'muteTrack',
                 'soloTrack',
                 'setTrackOutput',
+                'setMidiOutput',
+                'clearMidiOutput',
+                'restoreMidiOutput',
                 'addSend',
                 'setSend',
                 'setClipGain',
@@ -74,8 +106,14 @@ describe('projectTrackAction', () => {
                 'setTrackHeight',
                 'zoomTracksVertical',
                 'restoreTrackHeights',
+                'restoreTrackSoloStates',
                 'freezeTrack',
                 'unfreezeTrack',
+                'restoreFreezeState',
+                'addMidiFx',
+                'removeMidiFx',
+                'bypassMidiFx',
+                'updateMidiFxParam',
             ].sort()
         );
     });
@@ -109,6 +147,22 @@ describe('projectTrackAction', () => {
         });
     });
 
+    it('projects MIDI output routing set, clear and restore actions', () => {
+        expect(
+            project([{ type: 'setMidiOutput', payload: { trackId: 't', destinationTrackId: 'destination' } }])
+                .midiOutputTrackId
+        ).toBe('destination');
+        expect(project([{ type: 'clearMidiOutput', payload: { trackId: 't' } }]).midiOutputTrackId).toBeNull();
+        expect(
+            project([
+                {
+                    type: 'restoreMidiOutput',
+                    payload: { trackId: 't', expected: 'destination', replacement: 'previous-destination' },
+                },
+            ]).midiOutputTrackId
+        ).toBe('previous-destination');
+    });
+
     it('projects a freeze and an unfreeze onto the track', () => {
         const frozen = project([{ type: 'freezeTrack', payload: { trackId: 't' } }]);
         expect(frozen.frozen).toBe(true);
@@ -117,6 +171,42 @@ describe('projectTrackAction', () => {
             { type: 'unfreezeTrack', payload: { trackId: 't' } },
         ]);
         expect(unfrozen.frozen).toBe(false);
+    });
+
+    it('projects a restoreFreezeState as the whole replacement freeze aggregate', () => {
+        const replacement: Extract<AppAction, { type: 'restoreFreezeState' }>['payload']['replacement'] = {
+            frozen: true,
+            frozenBufferId: 'freeze-buffer-1',
+            freezeState: {
+                status: 'frozen',
+                freezeId: 'freeze-1',
+                frozenBufferId: 'freeze-buffer-1',
+                sourceContentHash: 'hash-1',
+                compensationSeconds: 0.125,
+                renderSettings: {
+                    sampleRate: 48000,
+                    bitDepth: 32,
+                    channelCount: 2,
+                    tailLengthSeconds: 1.5,
+                    bakeVersion: 1,
+                },
+                renderedAt: 1700000000000,
+            },
+        };
+        const restored = project([
+            {
+                type: 'restoreFreezeState',
+                payload: {
+                    trackId: 't',
+                    expected: { frozen: false, freezeState: { status: 'unfrozen' } },
+                    replacement,
+                },
+            },
+        ]);
+        expect(restored.frozen).toBe(true);
+        expect(restored.frozenBufferId).toBe('freeze-buffer-1');
+        expect(restored.freezeState).toEqual(replacement.freezeState);
+        expect(restored.freezeState.renderSettings).not.toBe(replacement.freezeState.renderSettings);
     });
 
     it('adds, adjusts and removes a send', () => {
@@ -176,6 +266,55 @@ describe('projectTrackAction', () => {
         expect(untouched).toEqual(project([]));
     });
 
+    it('adds, updates parameters, bypasses, restores, and removes midiFx on the matching track', () => {
+        const added = project([
+            { type: 'addMidiFx', payload: { trackId: 't', fxType: 'arp', name: 'Arpeggiator', fxId: 'fx-1' } },
+            { type: 'updateMidiFxParam', payload: { trackId: 't', fxId: 'fx-1', paramId: 'rate', value: 0.5 } },
+            { type: 'bypassMidiFx', payload: { trackId: 't', fxId: 'fx-1', bypassed: true } },
+        ]);
+        expect(added.midiFx).toEqual([
+            { id: 'fx-1', name: 'Arpeggiator', type: 'arp', bypassed: true, parameterValues: { rate: 0.5 } },
+        ]);
+
+        const deletedParam = structuredClone(added);
+        projectTrackAction(deletedParam, {
+            type: 'updateMidiFxParam',
+            payload: { trackId: 't', fxId: 'fx-1', paramId: 'rate', value: 0.5, deleteParameter: true },
+        });
+        expect(deletedParam.midiFx[0]?.parameterValues).toEqual({});
+
+        const removed = structuredClone(added);
+        projectTrackAction(removed, { type: 'removeMidiFx', payload: { trackId: 't', fxId: 'fx-1' } });
+        expect(removed.midiFx).toEqual([]);
+
+        const restored = structuredClone(removed);
+        projectTrackAction(restored, {
+            type: 'addMidiFx',
+            payload: {
+                trackId: 't',
+                fxType: 'arp',
+                restore: {
+                    fx: {
+                        id: 'fx-1',
+                        name: 'Arpeggiator',
+                        type: 'arp',
+                        bypassed: true,
+                        parameterValues: { rate: 0.5 },
+                    },
+                    atIndex: 0,
+                },
+            },
+        });
+        expect(restored.midiFx).toEqual(added.midiFx);
+
+        const foreign = structuredClone(added);
+        projectTrackAction(foreign, {
+            type: 'bypassMidiFx',
+            payload: { trackId: 'other-track', fxId: 'fx-1', bypassed: false },
+        });
+        expect(foreign.midiFx).toEqual(added.midiFx);
+    });
+
     describe('removeClip', () => {
         const withClips: Track = {
             ...base,
@@ -213,5 +352,241 @@ describe('projectTrackAction', () => {
         it('leaves the track alone when it does not hold the clip', () => {
             expect(projectRemoval({ clipId: 'absent', ripple: true })).toEqual(withClips);
         });
+    });
+
+    describe('restoreClip', () => {
+        function createAudioClip(overrides: Partial<Clip>): Clip {
+            return {
+                ...clipAt('clip-id', 0.8),
+                ...overrides,
+            };
+        }
+
+        function createRestoreClipAction(
+            overrides: Partial<Extract<AppAction, { type: 'restoreClip' }>['payload']> = {}
+        ): Extract<AppAction, { type: 'restoreClip' }> {
+            const removed = createAudioClip({ id: 'a', startBeat: 0, endBeat: 4 });
+            return {
+                type: 'restoreClip',
+                payload: {
+                    clipId: removed.id,
+                    trackId: 't',
+                    clipSnapshot: removed,
+                    clipIndex: 0,
+                    clipOrder: ['a', 'b'],
+                    ripplePlan: null,
+                    midiNotesSnapshot: null,
+                    midiCcSnapshot: null,
+                    midiPitchBendSnapshot: null,
+                    retiredTakeLanes: [],
+                    ...overrides,
+                },
+            };
+        }
+
+        it('restores a clip with ripplePlan, un-shifting neighbor clip bounds, loopOriginBeat, and audio source fields', () => {
+            const removed = createAudioClip({ id: 'a', startBeat: 0, endBeat: 4 });
+            const shiftedAfterRemoval = createAudioClip({
+                id: 'b',
+                startBeat: 0,
+                endBeat: 4,
+                loopOriginBeat: 0,
+                audioOffsetSeconds: 1.5,
+                audioLoopPassOriginBeat: 2,
+            });
+            const track: Track = { ...structuredClone(base), clips: [shiftedAfterRemoval] };
+            const action = createRestoreClipAction({
+                ripplePlan: {
+                    removedClips: [removed],
+                    shiftedClips: [{ clipId: 'b', origStartBeat: 4, origEndBeat: 8, automationDelta: -4 }],
+                    clipSatellites: [],
+                    clipAutomationLanes: [],
+                },
+            });
+
+            projectTrackAction(track, action);
+
+            expect(track.clips.map((clip) => clip.id)).toEqual(['a', 'b']);
+            expect(track.clips[0]).toEqual(removed);
+            expect(track.clips[1]).toMatchObject({
+                id: 'b',
+                startBeat: 4,
+                endBeat: 8,
+                loopOriginBeat: 4,
+                audioOffsetSeconds: 1.5,
+                audioLoopPassOriginBeat: 6,
+            });
+        });
+
+        it('leaves projected.clips unchanged on wrong track, duplicate clip, or mismatched snapshot', () => {
+            const existing = createAudioClip({ id: 'a', startBeat: 0, endBeat: 4 });
+            const trackWithA: Track = { ...structuredClone(base), clips: [existing] };
+
+            const wrongTrack = structuredClone(trackWithA);
+            projectTrackAction(
+                wrongTrack,
+                createRestoreClipAction({
+                    trackId: 'other-track',
+                    clipId: 'b',
+                    clipSnapshot: createAudioClip({ id: 'b', trackId: 'other-track' }),
+                })
+            );
+            expect(wrongTrack.clips).toEqual([existing]);
+
+            const duplicate = structuredClone(trackWithA);
+            projectTrackAction(duplicate, createRestoreClipAction());
+            expect(duplicate.clips).toEqual([existing]);
+
+            const mismatchedSnapshot = structuredClone(trackWithA);
+            projectTrackAction(
+                mismatchedSnapshot,
+                createRestoreClipAction({
+                    clipId: 'b',
+                    clipSnapshot: createAudioClip({ id: 'b', trackId: 'other-track' }),
+                })
+            );
+            expect(mismatchedSnapshot.clips).toEqual([existing]);
+        });
+    });
+
+    describe('restoreTrack', () => {
+        function createRestoreTrackAction(
+            overrides: Partial<Extract<AppAction, { type: 'restoreTrack' }>['payload']> = {}
+        ): Extract<AppAction, { type: 'restoreTrack' }> {
+            const restored = createTrack({ id: 'gone', kind: 'bus', name: 'Gone' });
+            return {
+                type: 'restoreTrack',
+                payload: {
+                    trackId: restored.id,
+                    trackSnapshot: restored,
+                    trackName: restored.name,
+                    trackKind: restored.kind,
+                    trackGain: restored.gain,
+                    trackParentId: restored.parentId,
+                    trackIndex: 1,
+                    wasSelected: false,
+                    routingPatches: [
+                        {
+                            trackId: 't',
+                            expected: { midiOutputTrackId: null, outputId: 'master', sends: base.sends },
+                            replacement: {
+                                midiOutputTrackId: null,
+                                outputId: 'gone',
+                                sends: [{ busId: 'gone', level: 0.75, preFader: true }],
+                            },
+                        },
+                    ],
+                    automationLaneSnapshots: [],
+                    clipSatellites: [],
+                    midiNotesByClipId: {},
+                    midiCcByClipId: {},
+                    midiPitchBendByClipId: {},
+                    takeLaneSnapshots: [],
+                    sidechainRouteSnapshots: [],
+                    ownedModulatorSnapshots: [],
+                    incomingModulationMappingSnapshots: [],
+                    ...overrides,
+                },
+            };
+        }
+
+        it('applies routingPatches onto the projected track and skips when batchRestoreTracks includes it', () => {
+            const patched = project([createRestoreTrackAction()]);
+            expect(patched.outputId).toBe('gone');
+            expect(patched.sends).toEqual([{ busId: 'gone', level: 0.75, preFader: true }]);
+
+            const skipped = project([
+                createRestoreTrackAction({
+                    batchRestoreTracks: [{ trackId: 't', trackIndex: 0 }],
+                }),
+            ]);
+            expect(skipped.outputId).toBe('master');
+            expect(skipped.sends).toEqual(base.sends);
+        });
+
+        it('leaves the projected MIDI route untouched when a legacy routing patch omits the field', () => {
+            const routed = { ...base, midiOutputTrackId: 'preserved-destination' };
+            projectTrackAction(
+                routed,
+                createRestoreTrackAction({
+                    routingPatches: [
+                        {
+                            trackId: 't',
+                            expected: { outputId: 'master', sends: base.sends },
+                            replacement: {
+                                outputId: 'gone',
+                                sends: [{ busId: 'gone', level: 0.75, preFader: true }],
+                            },
+                        },
+                    ],
+                })
+            );
+
+            expect(routed.outputId).toBe('gone');
+            expect(routed.midiOutputTrackId).toBe('preserved-destination');
+        });
+
+        it('clears the projected MIDI route when a routing patch carries an explicit null', () => {
+            const routed = { ...base, midiOutputTrackId: 'cleared-destination' };
+            projectTrackAction(
+                routed,
+                createRestoreTrackAction({
+                    routingPatches: [
+                        {
+                            trackId: 't',
+                            expected: {
+                                outputId: 'master',
+                                sends: base.sends,
+                                midiOutputTrackId: 'cleared-destination',
+                            },
+                            replacement: { outputId: 'gone', sends: [], midiOutputTrackId: null },
+                        },
+                    ],
+                })
+            );
+
+            expect(routed.midiOutputTrackId).toBeNull();
+        });
+    });
+
+    it('projects the kind carried by a restored track clip state', () => {
+        const track = project([
+            {
+                type: 'restoreTrackClipStates',
+                payload: {
+                    expected: [restoredClipState('t', 'midi')],
+                    replacement: [restoredClipState('t', 'audio')],
+                },
+            },
+        ]);
+
+        expect(track.kind).toBe('audio');
+    });
+
+    it('projects routing patches carried by a restored track clip state', () => {
+        const track = project([
+            {
+                type: 'restoreTrackClipStates',
+                payload: {
+                    expected: [restoredClipState('t', 'midi')],
+                    replacement: [restoredClipState('t', 'midi')],
+                    routingPatches: [
+                        {
+                            trackId: 't',
+                            expected: { outputId: 'master', sends: [], midiOutputTrackId: null },
+                            replacement: {
+                                outputId: 'bus-9',
+                                sends: [{ busId: 'bus-9', level: 0.25, preFader: true }],
+                                midiOutputTrackId: 'dest',
+                            },
+                        },
+                    ],
+                },
+            },
+        ]);
+
+        expect(track.outputId).toBe('bus-9');
+        expect(track.sends).toEqual([{ busId: 'bus-9', level: 0.25, preFader: true }]);
+        expect(track.midiOutputTrackId).toBe('dest');
     });
 });

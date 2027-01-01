@@ -1,6 +1,7 @@
 import { type Clip, type Track } from '#/modules/Arrangement/stores';
 import { type MidiStoreState } from '#/modules/MIDI/stores';
 import { captureAudioSourceState, hasValidAudioSourceState } from '#/utils/audioSourceTime';
+import { copyPartialFadeEndpoints } from '#/utils/clipFadeEnvelope';
 import { projectClipLoopExpansion } from '#/utils/clipLoopProjection';
 
 import { type ProjectClip, type ProjectTrack, type ProjectTrackAlternative } from '../../../models/ProjectData';
@@ -8,17 +9,18 @@ import { type ProjectClip, type ProjectTrack, type ProjectTrackAlternative } fro
 import { serializeProjectMidiNote } from './serializeProjectMidiNote';
 
 /**
- * This file is the authority for track, clip, and automation field names on the
- * wire. `hydrateArrangementTracks.ts` is its inverse and must move with it.
+ * This module is the authority for track and clip field names on the wire,
+ * including the track's `automationMode`. Its hydration inverse must move with
+ * it. Project automation lanes belong to the separate `ProjectAutomation`
+ * project-data shape.
  *
- * The Rust side deliberately does not mirror these names: `crates/daw-collab`'s
- * `schema.rs` owns the root document's keys only. A second definition of the
- * same shape in another language is not checked against this one, so a rename
- * there would keep compiling and only surface when a user opens a shared
- * project and finds fields missing.
+ * `daw-collab`'s `DocumentStore` deliberately does not mirror these names: its
+ * `schema` module owns the root document's keys only. Adding a Rust copy of
+ * these names would create a second definition that no compiler or test checks
+ * against this one: a rename on either side would keep compiling and surface
+ * only when a user opens a shared project and finds fields missing.
  */
 
-/** Per-clip note map as exported alongside the arrangement. */
 type NotesByClipId = MidiStoreState['notesByClipId'];
 
 /**
@@ -27,15 +29,13 @@ type NotesByClipId = MidiStoreState['notesByClipId'];
  *
  * The two clip types diverge on audio fields: the runtime store names the
  * sample reference `audioBufferId` and its in-clip offset `audioOffsetBeats`,
- * while the serialized schema names them `bufferId` and `sampleStartBeat`. The
- * export previously wrote the runtime clip straight into the serialized slot, so
- * the import's `clip.bufferId` lookup never resolved and no audio buffers were
- * restored from IDB. Mapping the field names here is what makes the import side
- * resolve referenced buffer ids.
+ * while the serialized schema names them `bufferId` and `sampleStartBeat`.
+ * Mapping the field names here is what makes the import resolve referenced
+ * buffer ids.
  *
  * Runtime clips carry no inline MIDI notes — a clip's notes live in the MIDI
  * store keyed by clip id. The optional `notesByClipId` map supplies them so the
- * exported clip carries its notes inline (mirroring the import-side read).
+ * exported clip carries its notes inline.
  */
 function serializeClip(clip: Clip, notesByClipId?: NotesByClipId): ProjectClip {
     const notes = notesByClipId?.[clip.id];
@@ -54,7 +54,7 @@ function serializeClip(clip: Clip, notesByClipId?: NotesByClipId): ProjectClip {
             0
         );
     }
-    return {
+    const serialized: ProjectClip = {
         id: clip.id,
         trackId: clip.trackId,
         name: clip.name,
@@ -90,6 +90,20 @@ function serializeClip(clip: Clip, notesByClipId?: NotesByClipId): ProjectClip {
         notes: notes ? notes.map(serializeProjectMidiNote) : undefined,
         kneadState: clip.kneadState,
     };
+    if (clip.originalAudioBufferId !== undefined) {
+        serialized.originalAudioBufferId = clip.originalAudioBufferId;
+    }
+    if (clip.denoisedAudioBufferId !== undefined) {
+        serialized.denoisedAudioBufferId = clip.denoisedAudioBufferId;
+    }
+    if (clip.skipMicroFadeIn === true) {
+        serialized.skipMicroFadeIn = true;
+    }
+    if (clip.skipMicroFadeOut === true) {
+        serialized.skipMicroFadeOut = true;
+    }
+    copyPartialFadeEndpoints(clip, serialized);
+    return serialized;
 }
 
 function serializeAlternative(
@@ -108,6 +122,27 @@ function serializeTrack(track: Track, notesByClipId?: NotesByClipId): ProjectTra
     // project settles a freezing track to unfrozen, so writing the number would only make the
     // snapshot's `arrangement` section and its active `arrangements` copy disagree after a tick.
     const { renderProgress: _renderProgress, ...freezeState } = track.freezeState;
+    if (track.kind === 'vca') {
+        return {
+            ...track,
+            armed: false,
+            pan: 0,
+            clips: [],
+            devices: [],
+            sends: [],
+            midiFx: [],
+            frozen: false,
+            frozenBufferId: undefined,
+            freezeState: { status: 'unfrozen' },
+            inputId: null,
+            outputId: '',
+            soloSafe: false,
+            vcaGroupId: null,
+            midiOutputTrackId: null,
+            followChordTrack: false,
+            alternatives: track.alternatives.map((alt) => ({ id: alt.id, name: alt.name, clips: [] })),
+        };
+    }
     return {
         ...track,
         freezeState,

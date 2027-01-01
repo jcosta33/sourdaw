@@ -19,48 +19,51 @@ test.describe('Crust metering layout', () => {
         await inspector.getByText('Crust', { exact: false }).first().click();
     });
 
-    test('keeps the widest integrated target readout inside its card', async ({ page }) => {
-        const targetButton = page
-            .locator('button[aria-haspopup="listbox"]')
-            .filter({ hasText: /Target/i })
-            .first();
+    test('shows one processed peak and keeps the widest readouts inside the screen', async ({ page }) => {
+        const controls = page.getByRole('region', { name: 'Crust controls' });
+        await expect(controls.getByRole('meter', { name: 'Processed peak' })).toBeVisible();
+        await expect(controls.getByRole('meter')).toHaveCount(1);
+        const targetButton = page.getByRole('button', { name: /^Loudness target:/ });
         await expect(targetButton).toBeVisible();
         await targetButton.click();
-        const listbox = page.getByRole('listbox', { name: 'Streaming loudness targets' });
-        await listbox.getByRole('option').first().click();
+        await page.getByRole('menu').getByRole('menuitemradio').first().click();
 
-        const integrated = page.locator('[aria-label^="Integrated LUFS:"]');
-        await expect(integrated).toBeVisible();
-        const line = integrated.locator('..');
-        await line.evaluate((element) => {
-            const spans = [...element.querySelectorAll('span')];
-            const value = spans.at(0);
-            const unit = spans.at(1);
-            const delta = spans.at(2);
-            if (!value || !unit || !delta) {
-                throw new Error('Expected integrated value, unit and target delta');
-            }
-            value.textContent = '-100.0';
-            delta.textContent = '(+100.0)';
-        });
-
-        const geometry = await line.evaluate((element) => {
-            const card = element.closest('section');
-            if (!card) {
-                throw new Error('Expected the loudness card');
-            }
-            const cardStyle = getComputedStyle(card);
-            const contentRight = card.getBoundingClientRect().right - Number.parseFloat(cardStyle.paddingRight);
-            const children = Array.from(element.querySelectorAll('span'), (child) => {
+        const screen = controls.getByRole('group', { name: /^Output level over the last four seconds/ });
+        await expect(screen).toBeVisible();
+        const geometry = await screen.evaluate((element) => {
+            const widest = ['98.9 dB', '98.9 LU', '18.0 dB', '−98.9 dBTP'];
+            const readouts = Array.from(element.querySelectorAll('dl > div'), (row, index) => {
+                const label = row.querySelector('dt');
+                const value = row.querySelector('dd > span');
+                if (!label || !value) {
+                    throw new Error('Expected a readout label and value');
+                }
+                value.textContent = widest[index] ?? '';
+                return {
+                    labelRight: label.getBoundingClientRect().right,
+                    valueLeft: value.getBoundingClientRect().left,
+                };
+            });
+            // Text that is not drawn has an all-zero box, which would read as lying off the screen.
+            const drawn = Array.from(element.querySelectorAll('span, dt')).filter(
+                (child) => child.getClientRects().length > 0
+            );
+            const texts = drawn.map((child) => {
                 const rect = child.getBoundingClientRect();
                 return { left: rect.left, right: rect.right };
             });
-            return { contentRight, contentLeft: element.getBoundingClientRect().left, children };
+            const { left, right } = element.getBoundingClientRect();
+            return { left, right, readouts, texts };
         });
 
-        for (const child of geometry.children) {
-            expect(child.left).toBeGreaterThanOrEqual(geometry.contentLeft - 1);
-            expect(child.right).toBeLessThanOrEqual(geometry.contentRight + 1);
+        expect(geometry.readouts).toHaveLength(4);
+        for (const readout of geometry.readouts) {
+            expect(readout.valueLeft).toBeGreaterThanOrEqual(readout.labelRight - 1);
+        }
+        expect(geometry.texts.length).toBeGreaterThan(geometry.readouts.length);
+        for (const text of geometry.texts) {
+            expect(text.left).toBeGreaterThanOrEqual(geometry.left - 1);
+            expect(text.right).toBeLessThanOrEqual(geometry.right + 1);
         }
     });
 });

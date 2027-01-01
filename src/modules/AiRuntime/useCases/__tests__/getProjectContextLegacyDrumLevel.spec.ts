@@ -17,7 +17,7 @@ import {
     resetCrdtProjectAuthority,
 } from '#/modules/CrdtDocument/useCases';
 
-import { buildLlmActionUserMessage } from '../../transformers/llmActionBridge';
+import { buildLlmActionUserMessage } from '../../transformers/llmActionMessages';
 import { bridgeDeviceToolCall } from '../../transformers/llmActionStrategies/deviceStrategy';
 import { getProjectContext } from '../getProjectContext';
 import { materializeActionStateGuards } from '../materializeActionStateGuards';

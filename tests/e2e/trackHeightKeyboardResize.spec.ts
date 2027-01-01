@@ -1,6 +1,7 @@
 import { env } from 'node:process';
 
 import { isBuiltE2eShardRun } from '../../scripts/e2eServerIdentity';
+import { DEFAULT_NEW_TRACK_HEIGHT } from '../../src/utils/trackHeightLimits';
 
 import { expect, test } from './e2eTest';
 import { launch_new_project, setupWorkspace } from './e2eUtils';
@@ -11,11 +12,6 @@ const HYDRATION_ENTRY = isBuiltE2eShardRun(env)
 
 test('keyboard height resize keeps the nested audio track selected and grid arrows navigate', async ({ page }) => {
     await page.setViewportSize({ width: 1600, height: 680 });
-    await page.addInitScript(() => {
-        Object.defineProperty(navigator.mediaDevices, 'enumerateDevices', {
-            value: async () => [{ kind: 'audioinput', deviceId: 'room-mic', label: 'Room Microphone', groupId: '' }],
-        });
-    });
     await setupWorkspace(page);
     await launch_new_project(page);
     const app = page;
@@ -35,24 +31,21 @@ test('keyboard height resize keeps the nested audio track selected and grid arro
     const kick = grid.locator('[data-track-id="resize-kick"]');
     const clap = grid.locator('[data-track-id="resize-clap"]');
     const resize = kick.getByRole('separator', { name: 'Resize Kick height' });
-    const input = kick.getByRole('combobox', { name: 'Audio input device' });
     await kick.click({ position: { x: 6, y: 8 } });
     await expect(kick).toHaveAttribute('aria-selected', 'true');
-    await expect(input).toBeVisible();
     await resize.focus();
     await expect(resize).toBeFocused();
-    await expect(resize).toHaveAttribute('aria-valuenow', '80');
+    await expect(resize).toHaveAttribute('aria-valuenow', String(DEFAULT_NEW_TRACK_HEIGHT));
 
     for (const [key, height] of [
-        ['ArrowDown', '90'],
-        ['ArrowUp', '80'],
+        ['ArrowDown', DEFAULT_NEW_TRACK_HEIGHT + 10],
+        ['ArrowUp', DEFAULT_NEW_TRACK_HEIGHT],
     ] as const) {
         await page.keyboard.press(key);
-        await expect(resize).toHaveAttribute('aria-valuenow', height);
+        await expect(resize).toHaveAttribute('aria-valuenow', String(height));
         await expect(kick).toHaveAttribute('aria-selected', 'true');
         await expect(clap).toHaveAttribute('aria-selected', 'false');
         await expect(resize).toBeFocused();
-        await expect(input).toBeVisible();
     }
 
     await kick.focus();

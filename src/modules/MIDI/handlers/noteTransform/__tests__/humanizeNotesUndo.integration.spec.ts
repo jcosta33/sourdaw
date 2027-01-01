@@ -16,6 +16,7 @@ import {
     clearUndoHistory,
     executeAppAction,
     registerProductionCommandHandlers,
+    redo,
     resetActionReplayAuthority,
     setActionHistoryMetadataPort,
     undo,
@@ -26,13 +27,14 @@ import {
     removeCrdtDoc,
     resetCrdtProjectAuthority,
 } from '#/modules/CrdtDocument/useCases';
-import { midiStore } from '#/modules/MIDI/stores';
 import {
     type ConfirmPayload,
     type NotifyPayload,
     type PromptPayload,
     setNotificationEventBus,
 } from '#/utils/Notification/notificationEventBus';
+
+import { midiStore } from '../../../stores/midiStore';
 
 beforeEach(() => {
     fillCommandRegisteredPorts();
@@ -138,5 +140,108 @@ describe('humanizeNotes undo', () => {
 
         expect.soft(midiStore.value?.notesByClipId['clip-groove']?.map((note) => note.startBeat)).toEqual([0, 1, 2, 3]);
         expect.soft(trackStore.value?.tracks.find((track) => track.id === 't-drums')?.color).toBe('#222222');
+    });
+
+    it('leaves the clip unchanged for an explicitly empty selection', async () => {
+        const clip = addClip({
+            id: 'clip-empty-selection',
+            trackId: 't-drums',
+            startBeat: 0,
+            endBeat: 4,
+            name: 'Phrase',
+            type: 'midi',
+        });
+        if (clip === null) {
+            throw new Error('Expected MIDI clip fixture');
+        }
+        const original = [{ id: 'note', pitch: 60, startBeat: 1, duration: 0.5, velocity: 80 }];
+        midiStore.set({ ...midiStore.value!, notesByClipId: { 'clip-empty-selection': original } });
+        flushAutomergeStorageWrites();
+
+        await executeAppAction({
+            type: 'humanizeNotes',
+            payload: { clipId: 'clip-empty-selection', amount: 1, seed: 17, noteIds: [] },
+        });
+        expect(midiStore.value?.notesByClipId['clip-empty-selection']).toEqual(original);
+    });
+
+    it('keeps an existing negative selected start at zero timing strength', async () => {
+        const clip = addClip({
+            id: 'clip-negative',
+            trackId: 't-drums',
+            startBeat: 0,
+            endBeat: 4,
+            name: 'Phrase',
+            type: 'midi',
+        });
+        if (clip === null) {
+            throw new Error('Expected MIDI clip fixture');
+        }
+        const original = [{ id: 'note', pitch: 60, startBeat: -2, duration: 0.5, velocity: 80 }];
+        midiStore.set({ ...midiStore.value!, notesByClipId: { 'clip-negative': original } });
+        flushAutomergeStorageWrites();
+
+        await executeAppAction({
+            type: 'humanizeNotes',
+            payload: { clipId: 'clip-negative', amount: 0, seed: 17, noteIds: ['note'] },
+        });
+        expect(midiStore.value?.notesByClipId['clip-negative']).toEqual(original);
+    });
+
+    it('humanizes a selected rising phrase deterministically and replays it through history', async () => {
+        const clip = addClip({
+            id: 'clip-phrase',
+            trackId: 't-drums',
+            startBeat: 0,
+            endBeat: 4,
+            name: 'Phrase',
+            type: 'midi',
+        });
+        if (clip === null) {
+            throw new Error('Expected MIDI clip fixture');
+        }
+        const original = [
+            { id: 'high', pitch: 72, startBeat: 2, duration: 0.5, velocity: 80 },
+            { id: 'untouched', pitch: 48, startBeat: 0.001, duration: 0.75, velocity: 70, probability: 81, channel: 2 },
+            { id: 'low', pitch: 60, startBeat: 0.5, duration: 0.5, velocity: 80 },
+            { id: 'middle', pitch: 66, startBeat: 1, duration: 0.5, velocity: 80 },
+        ];
+        midiStore.set({ ...midiStore.value!, notesByClipId: { 'clip-phrase': original } });
+        flushAutomergeStorageWrites();
+
+        await executeAppAction({ type: 'setTrackColor', payload: { trackId: 't-drums', color: '#222222' } });
+        const payload = { clipId: 'clip-phrase', amount: 1, seed: 17, noteIds: ['low', 'middle', 'high'] };
+        await executeAppAction({ type: 'humanizeNotes', payload });
+        const first = structuredClone(midiStore.value!.notesByClipId['clip-phrase']!);
+        expect(first.find((note) => note.id === 'untouched')).toEqual(original[1]);
+
+        const low = first.find((note) => note.id === 'low')!;
+        const middle = first.find((note) => note.id === 'middle')!;
+        const high = first.find((note) => note.id === 'high')!;
+        expect(low.velocity).toBeLessThan(middle.velocity);
+        expect(middle.velocity).toBeLessThan(high.velocity);
+        for (const note of [low, middle, high]) {
+            const source = original.find((entry) => entry.id === note.id)!;
+            expect(Math.abs(note.startBeat - source.startBeat)).toBeLessThanOrEqual(payload.amount * 0.125);
+        }
+
+        await undo();
+        expect(midiStore.value?.notesByClipId['clip-phrase']).toEqual(original);
+        expect(trackStore.value?.tracks.find((track) => track.id === 't-drums')?.color).toBe('#222222');
+        await redo();
+        expect(midiStore.value?.notesByClipId['clip-phrase']).toEqual(first);
+
+        await undo();
+        await executeAppAction({ type: 'humanizeNotes', payload });
+        expect(midiStore.value?.notesByClipId['clip-phrase']).toEqual(first);
+
+        await undo();
+        expect(midiStore.value?.notesByClipId['clip-phrase']).toEqual(original);
+        await executeAppAction({ type: 'humanizeNotes', payload: { ...payload, seed: 18 } });
+        const second = midiStore.value!.notesByClipId['clip-phrase']!;
+        expect(second.find((note) => note.id === 'untouched')).toEqual(original[1]);
+        expect(second.filter((note) => payload.noteIds.includes(note.id)).map((note) => note.startBeat)).not.toEqual(
+            first.filter((note) => payload.noteIds.includes(note.id)).map((note) => note.startBeat)
+        );
     });
 });

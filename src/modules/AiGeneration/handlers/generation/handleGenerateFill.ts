@@ -14,9 +14,8 @@ import { findDrumMidiTrack } from './generationHandlerHelpers';
 type GenerateFillAction = Extract<AppAction, { type: 'generateFill' }>;
 
 /**
- * #3765 — the generator result is actually placed: one MIDI clip on the
- * resolved drum track spanning the fill plus the closing crash beat, written
- * through the normal undoable action path (see `fillPlacement.ts`).
+ * One MIDI clip on the resolved drum track spans the fill plus the closing
+ * crash beat, written through the normal undoable action path.
  */
 function buildFillPlan(alpha: GenerateFillAction): FillPlacementPlan | FillPlacementRefusal {
     const atBeat = alpha.payload.atBeat;
@@ -53,5 +52,6 @@ export const handleGenerateFill = createHandler<'generateFill'>({
         }),
     describe: (alpha) =>
         describeFillPlacement({ action: alpha, label: 'Generate Fill', buildPlan: () => buildFillPlan(alpha) }),
+    canReportConflict: true,
     undoable: true,
 });

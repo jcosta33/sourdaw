@@ -3,8 +3,8 @@ import { type ReactElement, useId, useRef, useState } from 'react';
 import { DawContextMenuSurface } from '#/components/daw/DawContextMenuSurface';
 import { DawMenuInlineEditor } from '#/components/daw/DawMenuInlineEditor';
 import { DawMenuButton, DawMenuMutedRow, DawMenuSeparator } from '#/components/daw/DawMenuParts';
-import { DawSwatchButton } from '#/components/daw/DawSwatchButton';
-import { Row } from '#/components/layout';
+import { DawSwatchRow } from '#/components/daw/DawSwatchRow';
+import { Tooltip, TooltipContent, TooltipTrigger } from '#/components/ui/tooltip';
 import { logger } from '#/infra/logger/appLogger';
 import { useStore } from '#/infra/store/useStore';
 import { handleAiDenoiseClip } from '#/modules/AiGeneration/useCases';
@@ -17,9 +17,10 @@ import {
 } from '#/modules/CrdtDocument/useCases';
 import { setWorkspaceMode } from '#/modules/WorkspaceShell/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
+import { MENU_MARGIN_SLOT_CLASS_NAME } from '#/utils/Styles/menuShape';
 import { useContextMenuDismiss } from '#/utils/UI/useContextMenuDismiss';
 
-import { CLIP_COLOR_OPTIONS } from '../../models/ColorPalette';
+import { CLIP_COLOR_NAMES, CLIP_COLOR_OPTIONS } from '../../models/ColorPalette';
 import { clipSelectionStore, defaultClipSelectionState } from '../../stores/clipSelectionStore';
 import { trackStore, defaultTrackState } from '../../stores/trackStore';
 import { deleteClips } from '../../useCases/clip/deleteClips';
@@ -28,6 +29,26 @@ import { copySelectedClip } from '../../useCases/clipboard/copySelectedClip';
 import { toggleInlineEditing } from '../../useCases/clipEditing/toggleInlineEditing';
 import { selectClip } from '../../useCases/clipSelection/selectClip';
 import { exportMidiClip } from '../../useCases/exportMidiClip';
+
+const getClipChipLabel = (color: (typeof CLIP_COLOR_OPTIONS)[number]): string => {
+    if (color === '') {
+        return CLIP_COLOR_NAMES[color];
+    }
+    return `Set color ${CLIP_COLOR_NAMES[color]}`;
+};
+
+/** A clip with no colour of its own is stored as `''`, which paints nothing, so that chip names its paint. */
+const CLIP_SWATCHES = CLIP_COLOR_OPTIONS.map((color) => ({
+    value: color,
+    label: getClipChipLabel(color),
+    paint: color ? undefined : 'var(--color-text-secondary)',
+}));
+
+const readClipColor = (clip: { color: string } | undefined): string | undefined => clip?.color;
+
+/** The MIDI export entry's tooltip and its accessible description, so both read one sentence. */
+const MIDI_EXPORT_DISCLOSURE =
+    'Exported MIDI uses song positions from beat 0, so a later clip keeps the silence before it. Pitch bends are omitted.';
 
 type ClipContextMenuProps = {
     x: number;
@@ -47,6 +68,7 @@ export const ClipContextMenu = ({ x, y, clipId, splitBeat, onClose }: ClipContex
     const clip = trackState.tracks.flatMap((track) => track.clips).find((candidate) => candidate.id === clipId);
     const [isRenaming, setIsRenaming] = useState(false);
     const [newName, setNewName] = useState(clip?.name ?? '');
+    const [isMidiExportTooltipOpen, setIsMidiExportTooltipOpen] = useState(false);
     const midiExportDisclosureId = useId();
     const isMidi = clip?.type === 'midi';
     const isAudio = clip?.type === 'audio';
@@ -57,6 +79,11 @@ export const ClipContextMenu = ({ x, y, clipId, splitBeat, onClose }: ClipContex
 
     const act = (fn: () => void) => () => {
         fn();
+        onClose();
+    };
+
+    const setClipColor = (color: string): void => {
+        void executeUserAppAction({ type: 'setClipColor', payload: { clipId, color } });
         onClose();
     };
 
@@ -155,9 +182,9 @@ export const ClipContextMenu = ({ x, y, clipId, splitBeat, onClose }: ClipContex
             >
                 Detect Key
             </DawMenuButton>
-            <DawMenuSeparator className="border-border/50" />
-            <DawMenuMutedRow className="flex items-center gap-1 font-medium text-muted-foreground/70">
-                <span className="inline-block size-2.5 rounded-full bg-[var(--color-accent-cyan)]/60" />
+            <DawMenuSeparator />
+            <DawMenuMutedRow tone="strong">
+                <span className={MENU_MARGIN_SLOT_CLASS_NAME} />
                 AI
             </DawMenuMutedRow>
             <DawMenuButton
@@ -197,15 +224,10 @@ export const ClipContextMenu = ({ x, y, clipId, splitBeat, onClose }: ClipContex
                 role="menuitem"
                 leadingContent={<span className="text-[var(--color-accent-cyan)]">✦</span>}
                 onClick={act(() => {
-                    // handleAiDenoiseClip keys the cache on a bufferId (source
-                    // lookup + `${id}-denoised` write); the Inspector A/B reads
-                    // `${clip.audioBufferId}-denoised` — pass the audioBufferId,
-                    // not the clip id, and gate like Detect Tempo/Key above.
                     if (!clip?.audioBufferId) {
                         return;
                     }
-                    const audioBufferId = clip.audioBufferId;
-                    void runAiActionWithToast(() => handleAiDenoiseClip(audioBufferId, 0.7), {
+                    void runAiActionWithToast(() => handleAiDenoiseClip(clip.id, 0.7), {
                         startMsg: 'Denoising audio…',
                         successMsg: 'Audio denoised',
                         successDetails: ['Noise reduction applied to clip'],
@@ -271,20 +293,21 @@ export const ClipContextMenu = ({ x, y, clipId, splitBeat, onClose }: ClipContex
             >
                 Reverse (Retrograde)
             </DawMenuButton>
-            <DawMenuMutedRow id={midiExportDisclosureId} className="max-w-[260px] whitespace-normal">
-                Exported MIDI uses song positions from beat 0, so a later clip keeps the silence before it. Pitch bends
-                are omitted.
-            </DawMenuMutedRow>
-            <DawMenuButton
-                role="menuitem"
-                aria-describedby={midiExportDisclosureId}
-                onClick={act(() => exportMidiClip(clipId))}
-            >
-                Export as MIDI…
-            </DawMenuButton>
-            <DawMenuSeparator className="border-border/50" />
-            <DawMenuMutedRow className="flex items-center gap-1 font-medium text-muted-foreground/70">
-                <span className="inline-block size-2.5 rounded-full bg-[var(--color-accent-cyan)]/60" />
+            <Tooltip open={isMidiExportTooltipOpen} onOpenChange={setIsMidiExportTooltipOpen}>
+                {/* Radix appends the open tooltip's id, so the hidden copy is referenced only while closed. */}
+                <TooltipTrigger asChild aria-describedby={isMidiExportTooltipOpen ? undefined : midiExportDisclosureId}>
+                    <DawMenuButton role="menuitem" onClick={act(() => exportMidiClip(clipId))}>
+                        Export as MIDI…
+                    </DawMenuButton>
+                </TooltipTrigger>
+                <TooltipContent side="right">{MIDI_EXPORT_DISCLOSURE}</TooltipContent>
+            </Tooltip>
+            <span id={midiExportDisclosureId} hidden>
+                {MIDI_EXPORT_DISCLOSURE}
+            </span>
+            <DawMenuSeparator />
+            <DawMenuMutedRow tone="strong">
+                <span className={MENU_MARGIN_SLOT_CLASS_NAME} />
                 AI
             </DawMenuMutedRow>
             <DawMenuButton
@@ -302,7 +325,7 @@ export const ClipContextMenu = ({ x, y, clipId, splitBeat, onClose }: ClipContex
                     );
                 })}
             >
-                Continue MIDI…
+                Continue MIDI
             </DawMenuButton>
             <DawMenuButton
                 role="menuitem"
@@ -368,7 +391,7 @@ export const ClipContextMenu = ({ x, y, clipId, splitBeat, onClose }: ClipContex
             onClose={onClose}
             x={x}
             y={y}
-            xClampOffset={200}
+            xClampOffset={260}
             yClampOffset={400}
             className="max-h-[80vh] min-w-[180px] overflow-y-auto"
             role="menu"
@@ -412,7 +435,7 @@ export const ClipContextMenu = ({ x, y, clipId, splitBeat, onClose }: ClipContex
                             setNewName(clip?.name ?? '');
                         }}
                     >
-                        Rename Clip
+                        Rename Clip…
                     </DawMenuButton>
 
                     <DawMenuButton
@@ -444,7 +467,7 @@ export const ClipContextMenu = ({ x, y, clipId, splitBeat, onClose }: ClipContex
                         </DawMenuButton>
                     ) : null}
 
-                    <DawMenuSeparator className="border-border/50" />
+                    <DawMenuSeparator />
 
                     <DawMenuButton
                         role="menuitem"
@@ -476,7 +499,7 @@ export const ClipContextMenu = ({ x, y, clipId, splitBeat, onClose }: ClipContex
                         Paste
                     </DawMenuButton>
 
-                    <DawMenuSeparator className="border-border/50" />
+                    <DawMenuSeparator />
 
                     {isAudio ? renderAudioActions() : null}
                     {isMidi ? renderMidiActions() : null}
@@ -504,27 +527,14 @@ export const ClipContextMenu = ({ x, y, clipId, splitBeat, onClose }: ClipContex
                         {isLocked ? 'Unlock Clip' : 'Lock Clip'}
                     </DawMenuButton>
 
-                    <DawMenuSeparator className="border-border/50" />
+                    <DawMenuSeparator />
 
                     <DawMenuMutedRow>Color</DawMenuMutedRow>
-                    <Row align="stretch" gap={1} className="px-3 py-1">
-                        {CLIP_COLOR_OPTIONS.map((color) => (
-                            <DawSwatchButton
-                                key={color || 'default'}
-                                color={color || 'var(--color-muted)'}
-                                active={clip?.color === color}
-                                onClick={act(() => {
-                                    void executeUserAppAction({
-                                        type: 'setClipColor',
-                                        payload: { clipId, color },
-                                    });
-                                })}
-                                aria-label={color || 'Default color'}
-                            />
-                        ))}
-                    </Row>
+                    <div className="pl-[26px] pr-2 pt-1 pb-1.5">
+                        <DawSwatchRow colors={CLIP_SWATCHES} value={readClipColor(clip)} onChange={setClipColor} />
+                    </div>
 
-                    <DawMenuSeparator className="border-border/50" />
+                    <DawMenuSeparator />
 
                     <DawMenuButton role="menuitem" tone="danger" shortcut="⌫" onClick={act(deleteSelected)}>
                         Delete{multiSelected ? ` (${selectedIds.length})` : ''}

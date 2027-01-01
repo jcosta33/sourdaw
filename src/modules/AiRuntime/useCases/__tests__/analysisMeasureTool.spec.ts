@@ -12,7 +12,7 @@ import { digest } from '#/utils/canonicalDigest';
 
 import { type ProjectContext, type ProjectContextSection } from '../../models/ProjectContext';
 import { type ToolCallResult } from '../../models/ToolCallResult';
-import { tryCompoundFastPath, tryParameterizedPath, tryPresetMatch } from '../../transformers/promptParser/parsing';
+import { tryPresetMatch } from '../../transformers/promptParser/parsing';
 import { ANALYSIS_MEASURE_TOOL_NAME } from '../agentToolCatalog';
 import { runApplicationOwnedToolLoop } from '../applicationOwnedToolLoop';
 import { executeAnalysisMeasure } from '../executeAnalysisMeasure';
@@ -54,8 +54,6 @@ vi.mock('../../transformers/promptParser/parsing', async (importOriginal) => {
     return {
         ...original,
         tryPresetMatch: vi.fn(original.tryPresetMatch),
-        tryParameterizedPath: vi.fn(original.tryParameterizedPath),
-        tryCompoundFastPath: vi.fn(original.tryCompoundFastPath),
     };
 });
 
@@ -238,8 +236,6 @@ beforeEach(() => {
     crdt.projectRevisionMatchesLiveIgnoringSaveWrites.mockReset().mockReturnValue(true);
     vi.mocked(generateToolPlanningOutcome).mockReset();
     vi.mocked(tryPresetMatch).mockReturnValue([]);
-    vi.mocked(tryParameterizedPath).mockReturnValue([]);
-    vi.mocked(tryCompoundFastPath).mockReturnValue(null);
     sidechainStore.set({ routes: [] });
     setProject(projectTracks());
     clearAgentMeasurementArtifacts();
@@ -701,7 +697,7 @@ describe('analysis.measure', () => {
         });
     });
 
-    it('retains one artifact for the same audio measured twice', async () => {
+    it('cites one content address for the same audio measured twice and keeps none of it', async () => {
         const buffer = fourClicksBuffer();
         engine.renderOffline.mockResolvedValue(buffer);
 
@@ -711,6 +707,7 @@ describe('analysis.measure', () => {
         const contentAddress = await getAudioBufferContentAddress(buffer);
         expect(first.receipt.data).toMatchObject({ targets: [{ artifact: { contentAddress } }] });
         expect(second.receipt.data).toMatchObject({ targets: [{ artifact: { contentAddress } }] });
-        expect(getAgentMeasurementArtifacts().map((artifact) => artifact.contentAddress)).toEqual([contentAddress]);
+        // Nothing plays a project measurement's audio, so none of it may displace a card's comparison.
+        expect(getAgentMeasurementArtifacts()).toEqual([]);
     });
 });

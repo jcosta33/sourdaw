@@ -7,7 +7,12 @@
  */
 import { type ReactElement, useRef, useEffect, useLayoutEffect } from 'react';
 
+import { type ClosedProps } from '#/components/closedProps';
+import { useFontRevision } from '#/components/useFontRevision';
+import { useThemeRevision } from '#/components/useThemeRevision';
 import { resolveToken } from '#/utils/UI/resolveToken';
+
+import { visualizerFont, visualizerLabelColor } from './visualizerText';
 
 type ADSREnvelopeProps = {
     attack: number; // seconds (0–2)
@@ -27,6 +32,36 @@ type ADSREnvelopeProps = {
 type BreakpointId = 'attack' | 'decay' | 'sustain' | 'release';
 
 type ReleaseDrag = { startClientX: number; startValue: number; secondsPerPixel: number };
+
+/** The least distance between the centres of two phase letters, so a very short phase keeps both. */
+const PHASE_LABEL_SPACING = 9;
+const PHASE_LABEL_HALF_WIDTH = 4;
+const PHASE_LABEL_CAP_HEIGHT = 8;
+
+type PhaseLabel = { name: string; centre: number };
+
+/**
+ * Places each letter at its phase's centre, then moves it only as far as needed to stay at or after
+ * `firstMin`, apart from its neighbours and at or before `lastMax`.
+ */
+function placePhaseLabels(
+    labels: PhaseLabel[],
+    { firstMin, lastMax }: { firstMin: number; lastMax: number }
+): { name: string; x: number }[] {
+    let previousX = firstMin - PHASE_LABEL_SPACING;
+    return labels.map(({ name, centre }, index) => {
+        previousX = Math.max(centre, previousX + PHASE_LABEL_SPACING);
+        const roomForTheRest = (labels.length - 1 - index) * PHASE_LABEL_SPACING;
+        return { name, x: Math.min(previousX, lastMax - roomForTheRest) };
+    });
+}
+
+/** The sustain figure's baseline: over its dot, or under it near the top edge, and clear of the phase letters. */
+function sustainLabelY(sustainY: number, height: number): number {
+    const above = sustainY - 8;
+    const baseline = above < 9 ? sustainY + 16 : above;
+    return Math.min(baseline, height - 25);
+}
 
 type EnvelopeGesture = {
     pointerId: number;
@@ -75,10 +110,12 @@ export const ADSREnvelope = ({
     onGestureStart,
     onGestureCommit,
     onGestureCancel,
-}: ADSREnvelopeProps): ReactElement => {
+}: ClosedProps<ADSREnvelopeProps>): ReactElement => {
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const gestureRef = useRef<EnvelopeGesture | null>(null);
     const isInteractive = !!onParamChange;
+    const fontRevision = useFontRevision();
+    const themeRevision = useThemeRevision();
 
     // Store computed breakpoint positions for hit testing
     const breakpointsRef = useRef<{ id: BreakpointId; x: number; y: number }[]>([]);
@@ -204,30 +241,41 @@ export const ADSREnvelope = ({
         }
 
         // Phase labels
-        ctx.fillStyle = resolveToken('--color-text-disabled', '#3a3a3a');
-        ctx.font = '7px monospace';
+        ctx.fillStyle = visualizerLabelColor();
+        ctx.font = visualizerFont('sans');
         ctx.textAlign = 'center';
 
-        const labelY = height - 1;
-        ctx.fillText('A', (pad + aX) / 2, labelY);
-        ctx.fillText('D', (aX + dX) / 2, labelY);
-        ctx.fillText('S', (dX + sX) / 2, labelY);
-        ctx.fillText('R', (sX + rX) / 2, labelY);
+        // Above the row of dots along the foot.
+        const labelY = height - 14;
+        const phases = [
+            { name: 'A', centre: (pad + aX) / 2 },
+            { name: 'D', centre: (aX + dX) / 2 },
+            { name: 'S', centre: (dX + sX) / 2 },
+            { name: 'R', centre: (sX + rX) / 2 },
+        ];
+        // "A" stays right of where the attack line passes its top, plus half the 2px line and a 1px gap.
+        const riseToLetterTop = (bottomY - (labelY - PHASE_LABEL_CAP_HEIGHT)) / (bottomY - topY);
+        const attackLineX = pad + (aX - pad) * riseToLetterTop;
+        const placed = placePhaseLabels(phases, {
+            firstMin: attackLineX + PHASE_LABEL_HALF_WIDTH + 2,
+            lastMax: width - PHASE_LABEL_HALF_WIDTH,
+        });
+        for (const label of placed) {
+            ctx.fillText(label.name, label.x, labelY);
+        }
 
         // Sustain level label
-        ctx.fillStyle = `${accent}80`;
-        ctx.font = '8px monospace';
+        ctx.font = visualizerFont('mono');
         ctx.textAlign = 'right';
-        ctx.fillText(`${(sustain * 100).toFixed(0)}%`, width - pad, sustainY - 4);
+        ctx.fillText(`${(sustain * 100).toFixed(0)}%`, width - pad, sustainLabelY(sustainY, height));
 
-        // "drag to adjust" hint
+        // "Drag to adjust" hint
         if (isInteractive && !gestureRef.current) {
-            ctx.fillStyle = 'rgba(255,255,255,0.25)';
-            ctx.font = '7px monospace';
+            ctx.font = visualizerFont('sans');
             ctx.textAlign = 'center';
-            ctx.fillText('drag to adjust', width / 2, pad + 10);
+            ctx.fillText('Drag to adjust', width / 2, pad + 10);
         }
-    }, [attack, decay, sustain, release, color, width, height, isInteractive]);
+    }, [attack, decay, sustain, release, color, width, height, isInteractive, fontRevision, themeRevision]);
 
     useLayoutEffect(() => {
         const cancel = (): void => finishGesture(gestureRef, false);

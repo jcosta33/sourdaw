@@ -1,8 +1,10 @@
-import { type ReactElement, useRef, useEffect, useLayoutEffect, lazy, Suspense } from 'react';
+import { type ReactElement, useId, useRef, useState, useEffect, useLayoutEffect } from 'react';
 
 import { Row, Stack } from '#/components/layout';
+import { useThemeRevision } from '#/components/useThemeRevision';
 import { useStore } from '#/infra/store/useStore';
 import { useStoreSelector } from '#/infra/store/useStoreSelector';
+import { getPendingAudioClipPreviewSource } from '#/modules/AiRuntime/useCases';
 import { automationStore } from '#/modules/Automation/stores';
 import { preferencesStore } from '#/modules/Preferences/stores';
 import { transportStore, playheadPositionRef, tempoMapStore, timeSignatureMapStore } from '#/modules/Transport/stores';
@@ -14,6 +16,7 @@ import { getRenderedTrackExtent, getRenderedTrackTops } from '../../models/Timel
 import { previewDirtyFlag } from '../../stores/clipDragPreviewRef';
 import { clipSelectionStore, defaultClipSelectionState } from '../../stores/clipSelectionStore';
 import { markerStore } from '../../stores/markerStore';
+import { soloModeStore } from '../../stores/soloModeStore';
 import { takeLaneStore } from '../../stores/takeLaneStore';
 import { timelineEditingStore } from '../../stores/timelineEditingStore';
 import {
@@ -24,25 +27,50 @@ import {
     timelineViewStore,
 } from '../../stores/timelineViewStore';
 import { trackStore } from '../../stores/trackStore';
+import { warpStateStore } from '../../stores/warpStates';
 import { buildTimelineRenderModel } from '../../useCases/buildTimelineRenderModel';
 import { getTimelineSurfaceMinimumHeight } from '../../useCases/getTimelineSurfaceMinimumHeight';
 import { resolvePlayheadFollowScroll } from '../../useCases/resolvePlayheadFollowScroll';
 import { useTimelineInteractions } from '../hooks/useTimelineInteractions';
-import { createTimelineRenderer } from '../renderers/createTimelineRenderer';
+import { createTimelineRenderer, type TimelineRendererOptions } from '../renderers/createTimelineRenderer';
 
 import { ClipContextMenu } from './ClipContextMenu';
+import { PendingGainAutomationOverlay } from './PendingGainAutomationOverlay';
+import { PendingMidiClipOverlay } from './PendingMidiClipOverlay';
+import { PresenceOverlayHost } from './PresenceOverlayHost';
+import { TimelineCanvas } from './TimelineCanvas';
 import { TimelineEmptyMenu } from './TimelineEmptyMenu';
+import { TimelineVScrollbar } from './TimelineVScrollbar';
 
-const PresenceOverlayLazy = lazy(() =>
-    import('#/modules/Collaboration/presentations/views').then((module) => ({
-        default: module.PresenceOverlay,
-    }))
-);
+const GPU_LOSS_FALLBACK_WINDOW_MS = 10_000;
+const pendingAudioClipSource = getPendingAudioClipPreviewSource();
+
+const DIRTY_STORES: readonly { subscribe: (listener: () => void) => () => void }[] = [
+    transportStore,
+    timelineViewStore,
+    trackStore,
+    preferencesStore,
+    clipSelectionStore,
+    markerStore,
+    tempoMapStore,
+    timeSignatureMapStore,
+    takeLaneStore,
+    warpStateStore,
+    timelineEditingStore,
+    soloModeStore,
+];
 
 export const TimelineSurface = (): ReactElement => {
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const containerRef = useRef<HTMLDivElement>(null);
+    const containerId = useId();
     const rendererRef = useRef<TimelineRenderer | null>(null);
+    const markDirtyRef = useRef<(() => void) | null>(null);
+    const lastGpuLossAtRef = useRef<number | null>(null);
+    const preferCanvas2dRef = useRef(false);
+    const refocusCanvasRef = useRef(false);
+    const [canvasGeneration, setCanvasGeneration] = useState(0);
+    const themeRevision = useThemeRevision();
     const clipSelection = useStore(clipSelectionStore, defaultClipSelectionState);
     const marqueeSelection = clipSelection.marqueeSelection;
     const timelineView = useStoreSelector(timelineViewStore, (view) => view);
@@ -76,28 +104,25 @@ export const TimelineSurface = (): ReactElement => {
         showHiddenTracks
     );
 
-    const {
-        handleMouseDown,
-        handleMouseMove,
-        handleMouseUp,
-        handleMouseLeave,
-        handleDoubleClick,
-        handleContextMenu,
-        handlePointerDown,
-        handlePointerMove,
-        handlePointerUp,
-        handlePointerCancel,
-        handleFileDrop,
-        getCursor,
-        setIsDragOver,
-        isDragOver,
-        isImporting,
-        rubberBand,
-        contextMenu,
-        setContextMenu,
-    } = useTimelineInteractions(canvasRef);
+    const interactions = useTimelineInteractions(canvasRef, canvasGeneration);
+    const { rubberBand, contextMenu, setContextMenu } = interactions;
 
     const closeContextMenu = () => setContextMenu(null);
+
+    // The band's start is a beat and a content y, so it stays on them while the view moves.
+    const rubberBandStyle = (() => {
+        if (!rubberBand) {
+            return null;
+        }
+        const startX = rubberBand.start.beat * currentViewStore.pixelsPerBeat - currentViewStore.scrollX;
+        const startY = rubberBand.start.contentY - currentViewStore.scrollY;
+        return {
+            left: Math.min(startX, rubberBand.end.x),
+            top: Math.min(startY, rubberBand.end.y),
+            width: Math.abs(rubberBand.end.x - startX),
+            height: Math.abs(rubberBand.end.y - startY),
+        };
+    })();
 
     const marqueeStyle = (() => {
         if (!marqueeSelection || !currentViewStore || !currentTrackStore) {
@@ -109,7 +134,7 @@ export const TimelineSurface = (): ReactElement => {
         const scrollY = currentViewStore.scrollY ?? 0;
 
         const left = Math.max(0, marqueeSelection.startBeat * pixelsPerBeat - scrollX);
-        const width = (marqueeSelection.endBeat - marqueeSelection.startBeat) * pixelsPerBeat;
+        const right = marqueeSelection.endBeat * pixelsPerBeat - scrollX;
 
         // The marquee spans the same rendered rows as the canvas.
         const rows = buildTimelineRenderModel(inlineAutomation, heightMode).tracks;
@@ -125,7 +150,7 @@ export const TimelineSurface = (): ReactElement => {
             }
         }
 
-        if (topRow === -1) {
+        if (topRow === -1 || right <= 0) {
             return null;
         }
 
@@ -135,7 +160,7 @@ export const TimelineSurface = (): ReactElement => {
         return {
             left,
             top: top - scrollY,
-            width,
+            width: right - left,
             height: bottom - top,
         };
     })();
@@ -248,7 +273,15 @@ export const TimelineSurface = (): ReactElement => {
             return undefined;
         }
 
+        if (refocusCanvasRef.current) {
+            refocusCanvasRef.current = false;
+            canvas.focus({ preventScroll: true });
+        }
+
         let disposed = false;
+        let rendererInstance: TimelineRenderer | null = null;
+        let pendingRecovery: 'none' | 'retry' | 'canvas2d' = 'none';
+        let recoveryTriggered = false;
         let dirty = true;
         let lastPlayheadBeat = playheadPositionRef.current;
         let lastFrameWasPlaying = transportStore.value?.isPlaying ?? false;
@@ -257,38 +290,83 @@ export const TimelineSurface = (): ReactElement => {
         const markDirty = () => {
             dirty = true;
         };
+        markDirtyRef.current = markDirty;
 
-        const unsubTransport = transportStore.subscribe(markDirty);
-        const unsubView = timelineViewStore.subscribe(markDirty);
-        const unsubTracks = trackStore.subscribe(markDirty);
-        const unsubPreferences = preferencesStore.subscribe(markDirty);
-        const unsubWorkspace = clipSelectionStore.subscribe(markDirty);
-        const unsubMarkers = markerStore.subscribe(markDirty);
-        const unsubTempoMap = tempoMapStore.subscribe(markDirty);
-        const unsubTimeSigMap = timeSignatureMapStore.subscribe(markDirty);
-        const unsubTakeLanes = takeLaneStore.subscribe(markDirty);
-        const unsubEditing = timelineEditingStore.subscribe(markDirty);
-        const unsubAutomation = automationStore.subscribe(() => {
-            if (timelineEditingStore.value?.automationVisibility === 'overlay') {
-                markDirty();
+        const unsubs = DIRTY_STORES.map((store) => store.subscribe(markDirty));
+        unsubs.push(pendingAudioClipSource.subscribeReact(markDirty));
+        unsubs.push(
+            automationStore.subscribe(() => {
+                if (timelineEditingStore.value?.automationVisibility === 'overlay') {
+                    markDirty();
+                }
+            })
+        );
+
+        const recoverFromDeviceLoss = (forceCanvas2d = false) => {
+            if (disposed || recoveryTriggered) {
+                return;
             }
-        });
+            recoveryTriggered = true;
+            if (rendererRef.current === rendererInstance) {
+                rendererRef.current = null;
+            }
+            rendererInstance?.dispose();
+            rendererInstance = null;
+            if (document.activeElement === canvas) {
+                refocusCanvasRef.current = true;
+            }
+            if (forceCanvas2d) {
+                preferCanvas2dRef.current = true;
+            } else {
+                const now = performance.now();
+                if (lastGpuLossAtRef.current !== null && now - lastGpuLossAtRef.current < GPU_LOSS_FALLBACK_WINDOW_MS) {
+                    preferCanvas2dRef.current = true;
+                } else {
+                    lastGpuLossAtRef.current = now;
+                }
+            }
+            setCanvasGeneration((generation) => generation + 1);
+        };
+
+        const scheduleRecovery = (mode: 'retry' | 'canvas2d') => {
+            if (disposed) {
+                return;
+            }
+            if (!rendererInstance) {
+                if (mode === 'canvas2d' || pendingRecovery === 'none') {
+                    pendingRecovery = mode;
+                }
+                return;
+            }
+            recoverFromDeviceLoss(mode === 'canvas2d');
+        };
+        const onDeviceLost = () => scheduleRecovery('retry');
+        const onWebGpuContextLocked = () => scheduleRecovery('canvas2d');
 
         const initRenderer = async () => {
-            const renderer = await createTimelineRenderer(canvas);
+            const opts: TimelineRendererOptions = { onDeviceLost, onWebGpuContextLocked };
+            if (preferCanvas2dRef.current) {
+                opts.preferredBackend = 'canvas2d';
+            }
+            const renderer = await createTimelineRenderer(canvas, opts);
 
             if (disposed) {
                 renderer.dispose();
                 return;
             }
 
+            rendererInstance = renderer;
             rendererRef.current = renderer;
+            if (pendingRecovery !== 'none') {
+                recoverFromDeviceLoss(pendingRecovery === 'canvas2d');
+                return;
+            }
 
             const rect = container.getBoundingClientRect();
             renderer.resize(rect.width, rect.height);
 
             const renderLoop = () => {
-                if (disposed) {
+                if (disposed || recoveryTriggered) {
                     return;
                 }
 
@@ -336,7 +414,7 @@ export const TimelineSurface = (): ReactElement => {
                     lastPlayheadBeat = playheadBeat;
                     lastFrameWasPlaying = isPlaying;
 
-                    const model = buildTimelineRenderModel();
+                    const model = buildTimelineRenderModel(undefined, undefined, pendingAudioClipSource.getSnapshot());
                     renderer.render(model);
                 }
             };
@@ -363,7 +441,7 @@ export const TimelineSurface = (): ReactElement => {
             // flag would only trigger a redraw on the NEXT animation frame,
             // leaving the canvas blank for one frame.
             if (rendererRef.current) {
-                const model = buildTimelineRenderModel();
+                const model = buildTimelineRenderModel(undefined, undefined, pendingAudioClipSource.getSnapshot());
                 rendererRef.current.render(model);
                 dirty = false;
             }
@@ -376,128 +454,110 @@ export const TimelineSurface = (): ReactElement => {
             resizeObserver.disconnect();
             rendererRef.current?.dispose();
             rendererRef.current = null;
-            unsubTransport();
-            unsubView();
-            unsubTracks();
-            unsubPreferences();
-            unsubWorkspace();
-            unsubMarkers();
-            unsubTempoMap();
-            unsubTimeSigMap();
-            unsubTakeLanes();
-            unsubEditing();
-            unsubAutomation();
+            for (const unsub of unsubs) {
+                unsub();
+            }
         };
-    }, []);
+    }, [canvasGeneration]);
+
+    // A stopped timeline repaints only when marked dirty, and no store changes with the theme.
+    useEffect(() => {
+        markDirtyRef.current?.();
+    }, [themeRevision]);
 
     return (
         <div
             ref={containerRef}
+            id={containerId}
             className="relative flex-1 overflow-hidden"
+            data-onboarding="timeline"
             style={{ minHeight: timelineMinimumHeight }}
             onDragOver={(e) => {
                 e.preventDefault();
                 e.dataTransfer.dropEffect = 'copy';
-                setIsDragOver(true);
+                interactions.setIsDragOver(true);
             }}
             onDragLeave={(e) => {
                 if (e.currentTarget === e.target || !e.currentTarget.contains(e.relatedTarget as Node)) {
-                    setIsDragOver(false);
+                    interactions.setIsDragOver(false);
                 }
             }}
-            onDrop={handleFileDrop}
+            onDrop={interactions.handleFileDrop}
         >
-            {isDragOver ? (
+            {interactions.isDragOver ? (
                 <Stack
                     align="center"
                     justify="center"
-                    gap={2}
-                    className="absolute inset-0 z-10 bg-primary/10 border-2 border-dashed border-primary pointer-events-none"
+                    className="absolute inset-0 z-10 bg-lit/10 border-2 border-dashed border-lit pointer-events-none"
                     role="status"
                     aria-live="polite"
                 >
-                    <span className="text-sm font-medium text-primary">Drop audio or MIDI files here</span>
-                    <span className="text-xs text-primary/60">WAV, MP3, FLAC, AIFF, OGG, MIDI</span>
+                    <Stack align="center" gap={2} className="daw-floating-surface rounded-lg px-4 py-3">
+                        <span className="text-sm font-medium text-lit">Drop audio or MIDI files here</span>
+                        <span className="text-xs text-text-secondary">WAV, MP3, FLAC, AIFF, OGG, MIDI</span>
+                    </Stack>
                 </Stack>
             ) : null}
-            {isImporting ? (
+            {interactions.isImporting ? (
                 <Row
                     justify="center"
                     className="absolute inset-0 z-20 bg-surface-base/60 pointer-events-none"
                     role="status"
                     aria-live="polite"
                 >
-                    <Row gap={2} className="daw-floating-surface rounded-md px-4 py-2">
+                    <Row gap={2} className="daw-floating-surface rounded-lg px-4 py-2">
                         {/* Decorative spinner: only animate when the user has not
                             requested reduced motion (prefers-reduced-motion). */}
-                        <div className="size-4 motion-safe:animate-spin rounded-full border-2 border-primary border-t-transparent" />
+                        <div className="size-4 motion-safe:animate-spin rounded-full border-2 border-lit border-t-transparent" />
                         <span className="text-sm font-medium text-foreground">Importing audio…</span>
                     </Row>
                 </Row>
             ) : null}
-            <canvas
-                ref={canvasRef}
-                className="absolute inset-0 touch-none"
-                style={{ cursor: getCursor() }}
-                aria-label="Timeline editor surface"
-                aria-description="Arrangement timeline showing tracks, clips, and playhead position. Scroll to pan, Ctrl+scroll to zoom. Click to set playhead. Click clips to select. Double-click clip to edit."
-                tabIndex={0}
-                onMouseDown={(e) => {
-                    closeContextMenu();
-                    handleMouseDown(e);
-                }}
-                onMouseMove={handleMouseMove}
-                onMouseUp={handleMouseUp}
-                onMouseLeave={handleMouseLeave}
-                onDoubleClick={handleDoubleClick}
-                onContextMenu={handleContextMenu}
-                onPointerDown={handlePointerDown}
-                onPointerMove={handlePointerMove}
-                onPointerUp={handlePointerUp}
-                onPointerCancel={handlePointerCancel}
+            <TimelineCanvas
+                key={canvasGeneration}
+                canvasRef={canvasRef}
+                interactions={interactions}
+                closeContextMenu={closeContextMenu}
             />
 
-            <Suspense fallback={null}>
-                <PresenceOverlayLazy
-                    beatToX={(beat) => {
-                        if (!timelineView) {
-                            return 0;
-                        }
-                        return beat * timelineView.pixelsPerBeat - timelineView.scrollX;
-                    }}
-                    trackIdToCenterY={(trackId) => {
-                        if (!timelineView) {
-                            return null;
-                        }
-                        const model = buildTimelineRenderModel(inlineAutomation, heightMode);
-                        const scrollY = timelineView.scrollY ?? 0;
-                        let y = 0;
-                        for (const track of model.tracks) {
-                            if (track.id === trackId) {
-                                return y + track.height / 2 - scrollY;
-                            }
-                            y += getRenderedTrackExtent(track);
-                        }
+            <PresenceOverlayHost
+                beatToX={(beat) => {
+                    if (!timelineView) {
+                        return 0;
+                    }
+                    return beat * timelineView.pixelsPerBeat - timelineView.scrollX;
+                }}
+                trackIdToCenterY={(trackId) => {
+                    if (!timelineView) {
                         return null;
-                    }}
-                />
-            </Suspense>
+                    }
+                    const model = buildTimelineRenderModel(inlineAutomation, heightMode);
+                    const scrollY = timelineView.scrollY ?? 0;
+                    let y = 0;
+                    for (const track of model.tracks) {
+                        if (track.id === trackId) {
+                            return y + track.height / 2 - scrollY;
+                        }
+                        y += getRenderedTrackExtent(track);
+                    }
+                    return null;
+                }}
+            />
 
-            {rubberBand ? (
+            <PendingMidiClipOverlay />
+            <PendingGainAutomationOverlay />
+            <TimelineVScrollbar controlsId={containerId} canvasRef={canvasRef} />
+
+            {rubberBandStyle ? (
                 <div
-                    className="absolute border border-[var(--color-accent-cyan)]/60 bg-[var(--color-accent-cyan)]/10 pointer-events-none z-10"
-                    style={{
-                        left: Math.min(rubberBand.startX, rubberBand.endX),
-                        top: Math.min(rubberBand.startY, rubberBand.endY),
-                        width: Math.abs(rubberBand.endX - rubberBand.startX),
-                        height: Math.abs(rubberBand.endY - rubberBand.startY),
-                    }}
+                    className="absolute border border-solid border-state-selection bg-state-selection/10 pointer-events-none z-10"
+                    style={rubberBandStyle}
                 />
             ) : null}
 
             {marqueeStyle ? (
                 <div
-                    className="absolute border border-primary/60 bg-primary/10 pointer-events-none z-10"
+                    className="absolute border border-dashed border-lit bg-lit/10 pointer-events-none z-10"
                     style={marqueeStyle}
                 />
             ) : null}

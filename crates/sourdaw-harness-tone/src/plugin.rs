@@ -3,13 +3,20 @@
 //! itself (`crate::tone::Tone`) stays free of FFI.
 
 use crate::audio_ports::AUDIO_PORTS;
+#[cfg(target_os = "linux")]
+use crate::gui::GUI;
+use crate::instance::Instance;
 use crate::params::{LEVEL_PARAM_ID, PARAMS};
+use crate::report::report_process_environment;
 use crate::tone::{Tone, LEVEL_MAX, LEVEL_MIN};
 use clap_sys::events::{
     clap_event_param_value, clap_input_events, CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_PARAM_VALUE,
 };
 use clap_sys::ext::audio_ports::CLAP_EXT_AUDIO_PORTS;
+#[cfg(target_os = "linux")]
+use clap_sys::ext::gui::CLAP_EXT_GUI;
 use clap_sys::ext::params::CLAP_EXT_PARAMS;
+use clap_sys::ext::state::CLAP_EXT_STATE;
 use clap_sys::plugin::clap_plugin;
 use clap_sys::process::{
     clap_process, clap_process_status, CLAP_PROCESS_CONTINUE, CLAP_PROCESS_ERROR,
@@ -18,21 +25,19 @@ use std::ffi::{c_char, c_void, CStr};
 use std::mem::size_of;
 use std::ptr;
 
-/// The `Tone` behind a `clap_plugin`'s `plugin_data`, or `None` for a null
-/// plugin or an instance the factory never attached one to.
+/// The `Instance` behind a `clap_plugin`'s `plugin_data`, or `None` for a
+/// null plugin or an instance the factory never attached one to.
 ///
 /// Shared, never exclusive: the main thread can call `clap.params.get_value`
 /// at the same moment the audio thread is inside `process`, so this returns
-/// `&Tone` rather than `&mut Tone` and no caller may claim exclusivity over
-/// it — `Tone`'s own methods already serialise the state that needs it
-/// (`Cell` for the fields only `[audio-thread]` and `[main-thread & !active]`
-/// callbacks touch) or share it safely (`AtomicU64` for `level`).
+/// `&Instance` rather than `&mut Instance` and no caller may claim
+/// exclusivity over it.
 ///
 /// # Safety
 /// `plugin`, when non-null, must point to a live `clap_plugin` created by
-/// `factory::create_plugin`, whose `plugin_data` is a live `Box<Tone>` for
-/// the duration of this reference.
-pub(crate) unsafe fn tone_from_plugin<'a>(plugin: *const clap_plugin) -> Option<&'a Tone> {
+/// `factory::create_plugin`, whose `plugin_data` is a live `Box<Instance>`
+/// for the duration of this reference.
+pub(crate) unsafe fn instance_from_plugin<'a>(plugin: *const clap_plugin) -> Option<&'a Instance> {
     if plugin.is_null() {
         return None;
     }
@@ -43,38 +48,58 @@ pub(crate) unsafe fn tone_from_plugin<'a>(plugin: *const clap_plugin) -> Option<
         return None;
     }
     // SAFETY: `data` is non-null (checked above) and, per this function's
-    // `# Safety` contract, is the live `Box<Tone>` `factory::create_plugin`
-    // attached, so it is aligned and initialised. Only shared references to
-    // it are ever created (see above), so no `&mut Tone` aliases this one.
-    Some(unsafe { &*(data as *const Tone) })
+    // `# Safety` contract, is the live `Box<Instance>`
+    // `factory::create_plugin` attached, so it is aligned and initialised.
+    // Only shared references to it are ever created (see above), so no
+    // `&mut Instance` aliases this one.
+    Some(unsafe { &*(data as *const Instance) })
+}
+
+/// The instance's `Tone`. Its own methods already serialise the state that
+/// needs it (`Cell` for the fields only `[audio-thread]` and
+/// `[main-thread & !active]` callbacks touch) or share it safely
+/// (`AtomicU64` for `level`).
+///
+/// # Safety
+/// `plugin` must satisfy `instance_from_plugin`'s `# Safety` contract.
+pub(crate) unsafe fn tone_from_plugin<'a>(plugin: *const clap_plugin) -> Option<&'a Tone> {
+    // SAFETY: this function's `# Safety` contract passes on
+    // `instance_from_plugin`'s requirement on `plugin` unchanged.
+    unsafe { instance_from_plugin(plugin) }.map(|instance| &instance.tone)
 }
 
 pub(crate) unsafe extern "C" fn init(_plugin: *const clap_plugin) -> bool {
+    report_process_environment();
     true
 }
 
-/// Free the `Tone` and the `clap_plugin` itself. CLAP calls `destroy` at
+/// Free the `Instance` and the `clap_plugin` itself. CLAP calls `destroy` at
 /// most once per instance, after processing has stopped, so this is the only
-/// place either allocation is freed.
+/// place either allocation is freed. Dropping the `Instance` also releases an
+/// editor the host never destroyed.
 ///
 /// # Safety
 /// `plugin`, when non-null, must be a `clap_plugin` returned by
 /// `factory::create_plugin` that has not been destroyed, and no other
 /// callback for this instance may run during or after this call, as
-/// `clap/plugin.h` requires of the host's `destroy` call.
+/// the CLAP plugin interface requires of the host's `destroy` call.
 pub(crate) unsafe extern "C" fn destroy(plugin: *const clap_plugin) {
     if plugin.is_null() {
         return;
     }
-    // SAFETY: `plugin` is non-null (checked above) and, per this function's
-    // `# Safety` contract, a live `clap_plugin` from `factory::create_plugin`.
+    #[cfg(target_os = "linux")]
+    // SAFETY: destruction has exclusive access to this live instance.
+    unsafe {
+        crate::gesture::close(plugin, true)
+    };
+    // SAFETY: the non-null plugin is live until this unique destruction completes.
     let data = unsafe { (*plugin).plugin_data };
     if !data.is_null() {
         // SAFETY: a non-null `plugin_data` is the pointer
-        // `factory::create_plugin` took from `Box::into_raw(Box::new(Tone))`,
+        // `factory::create_plugin` took from `Box::into_raw` of an `Instance`,
         // and the `# Safety` contract guarantees this is its only release and
         // that no reference into it outlives this call.
-        drop(unsafe { Box::from_raw(data as *mut Tone) });
+        drop(unsafe { Box::from_raw(data as *mut Instance) });
     }
     // SAFETY: `plugin` is the pointer `factory::create_plugin` took from
     // `Box::into_raw(Box::new(clap_plugin { .. }))`, and the `# Safety`
@@ -85,7 +110,7 @@ pub(crate) unsafe extern "C" fn destroy(plugin: *const clap_plugin) {
 
 /// # Safety
 /// `plugin` must satisfy `tone_from_plugin`'s `# Safety` contract, as
-/// `clap/plugin.h` guarantees for every callback the host makes on a live
+/// CLAP guarantees for every callback the host makes on a live
 /// instance.
 pub(crate) unsafe extern "C" fn activate(
     plugin: *const clap_plugin,
@@ -123,7 +148,7 @@ pub(crate) unsafe extern "C" fn stop_processing(_plugin: *const clap_plugin) {}
 ///
 /// # Safety
 /// `plugin` must satisfy `tone_from_plugin`'s `# Safety` contract, as
-/// `clap/plugin.h` guarantees for every callback the host makes on a live
+/// CLAP guarantees for every callback the host makes on a live
 /// instance.
 pub(crate) unsafe extern "C" fn reset(plugin: *const clap_plugin) {
     // SAFETY: this function's `# Safety` contract passes on
@@ -133,16 +158,25 @@ pub(crate) unsafe extern "C" fn reset(plugin: *const clap_plugin) {
     }
 }
 
-/// No main-thread work queued by this plugin, so there is nothing to react
-/// to when the host invites it to run some.
-pub(crate) unsafe extern "C" fn on_main_thread(_plugin: *const clap_plugin) {}
+pub(crate) unsafe extern "C" fn on_main_thread(plugin: *const clap_plugin) {
+    #[cfg(target_os = "linux")]
+    // SAFETY: the host delivers this notification on a live plugin's main thread.
+    if let Some(instance) = unsafe { instance_from_plugin(plugin) } {
+        if let Some(gesture) = &instance.gesture {
+            gesture.on_main_thread();
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = plugin;
+}
 
 /// # Safety
+/// `plugin` must point to a live instance created by this factory.
 /// `extension_id`, when non-null, must point to a NUL-terminated C string
-/// that stays live and unmodified for the call, as `clap/plugin.h` requires
-/// of the host's `get_extension` argument.
+/// that stays live and unmodified for the call, as the CLAP plugin interface
+/// requires of the host's `get_extension` argument.
 pub(crate) unsafe extern "C" fn get_extension(
-    _plugin: *const clap_plugin,
+    plugin: *const clap_plugin,
     extension_id: *const c_char,
 ) -> *const c_void {
     if extension_id.is_null() {
@@ -158,6 +192,25 @@ pub(crate) unsafe extern "C" fn get_extension(
     if id == CLAP_EXT_PARAMS {
         return &raw const PARAMS as *const c_void;
     }
+    if id == CLAP_EXT_STATE {
+        // SAFETY: the host queries extensions on a live plugin instance.
+        let state_witness = unsafe { instance_from_plugin(plugin) }
+            .is_some_and(|instance| instance.transport_observations.is_some());
+        if !state_witness {
+            return ptr::null();
+        }
+        return &raw const crate::state::STATE as *const c_void;
+    }
+    #[cfg(target_os = "linux")]
+    if id == CLAP_EXT_GUI {
+        return &raw const GUI as *const c_void;
+    }
+    #[cfg(target_os = "linux")]
+    {
+        // SAFETY: extension queries carry a live plugin instance.
+        unsafe { crate::gesture::extension(plugin, id) }
+    }
+    #[cfg(not(target_os = "linux"))]
     ptr::null()
 }
 
@@ -165,8 +218,8 @@ pub(crate) unsafe extern "C" fn get_extension(
 /// `plugin` must satisfy `tone_from_plugin`'s `# Safety` contract, and
 /// `process`, when non-null, must point to a `clap_process` that is live for
 /// the call, whose `in_events` satisfies `apply_parameter_events`'s contract
-/// and whose buffers satisfy `render_block`'s, as `clap/process.h` requires
-/// of the host's `process` arguments.
+/// and whose buffers satisfy `render_block`'s, as the CLAP process contract
+/// requires of the host's `process` arguments.
 pub(crate) unsafe extern "C" fn process(
     plugin: *const clap_plugin,
     process: *const clap_process,
@@ -175,17 +228,25 @@ pub(crate) unsafe extern "C" fn process(
         return CLAP_PROCESS_ERROR;
     }
     // SAFETY: this function's `# Safety` contract passes on
-    // `tone_from_plugin`'s requirement on `plugin` unchanged.
-    let Some(tone) = (unsafe { tone_from_plugin(plugin) }) else {
+    // `instance_from_plugin`'s requirement on `plugin` unchanged.
+    let Some(instance) = (unsafe { instance_from_plugin(plugin) }) else {
         return CLAP_PROCESS_ERROR;
     };
+    let tone = &instance.tone;
     // SAFETY: `process` is non-null (checked above) and, per this function's
     // `# Safety` contract, points to a `clap_process` live for the call; the
     // plugin never writes through it, so a shared reference is sound.
     let process_ref = unsafe { &*process };
+    // SAFETY: the process transport is null or live for this callback.
+    unsafe { crate::state::observe_transport(instance, process_ref.transport) };
     // SAFETY: this function's `# Safety` contract guarantees `in_events`
     // satisfies `apply_parameter_events`'s requirement.
     unsafe { apply_parameter_events(tone, process_ref.in_events) };
+    #[cfg(target_os = "linux")]
+    if let Some(gesture) = &instance.gesture {
+        // SAFETY: the host provides the output list for this process call.
+        unsafe { gesture.drain(tone, process_ref.out_events) };
+    }
     // SAFETY: this function's `# Safety` contract guarantees the buffers
     // satisfy `render_block`'s requirement.
     unsafe { render_block(tone, process_ref) };
@@ -201,8 +262,7 @@ pub(crate) unsafe extern "C" fn process(
 /// `size`/`get` callbacks are valid for the duration of this call, and whose
 /// `get(index)` for every `index < size()` returns null or the header of a
 /// live event of the concrete type its `space_id` and `type_` name — the
-/// contract `process` and `clap.params.flush` both receive it under
-/// (`clap/events.h`).
+/// contract `process` and `clap.params.flush` both receive it under.
 pub(crate) unsafe fn apply_parameter_events(tone: &Tone, in_events: *const clap_input_events) {
     if in_events.is_null() {
         return;
@@ -259,7 +319,7 @@ pub(crate) unsafe fn apply_parameter_events(tone: &Tone, in_events: *const clap_
 /// during the call; when that buffer's `data32` is non-null it must point to
 /// `channel_count` channel pointers, each null or valid for writes of
 /// `process.frames_count` `f32`s that no other pointer aliases during the
-/// call, as `clap/process.h` and `clap/audio-buffer.h` require of the host.
+/// call, as the CLAP process and audio-buffer contracts require of the host.
 unsafe fn render_block(tone: &Tone, process: &clap_process) {
     if process.audio_outputs.is_null() || process.audio_outputs_count == 0 {
         return;

@@ -4,6 +4,8 @@ import { XIcon } from 'lucide-react';
 import { Dialog as DialogPrimitive } from 'radix-ui';
 
 import { Button } from '#/components/ui/button';
+import { carryDialogTabToNotice, DialogNoticeBranch, isNoticeEvent } from '#/components/ui/dialogNotice';
+import { leaveEscapeToPendingEdit } from '#/components/ui/pending-edit-escape';
 import { cn } from '#/utils/Styles/cn';
 
 export function Dialog({ ...props }: ComponentProps<typeof DialogPrimitive.Root>) {
@@ -40,10 +42,7 @@ export function DialogOverlay({ className, ...props }: ComponentProps<typeof Dia
     return (
         <DialogPrimitive.Overlay
             data-slot="dialog-overlay"
-            className={cn(
-                'fixed inset-0 z-50 bg-bg-scrim backdrop-blur-[2px] data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:animate-in data-[state=open]:fade-in-0',
-                className
-            )}
+            className={cn('fixed inset-0 z-50 bg-bg-scrim', className)}
             {...props}
         />
     );
@@ -138,8 +137,15 @@ function useFocusReturn({
 
 const DIALOG_SIZE_CLASS_NAMES = {
     default: '',
+    lg: 'sm:max-w-[640px]',
     workspace:
-        'h-[680px] max-h-[calc(100dvh-4rem)] w-[920px] max-w-[calc(100vw-4rem)] gap-0 overflow-hidden bg-surface-raised p-0 sm:max-w-[calc(100vw-4rem)]',
+        'h-[640px] max-h-[calc(100dvh-4rem)] w-[920px] max-w-[calc(100vw-4rem)] gap-0 overflow-hidden p-0 sm:max-w-[calc(100vw-4rem)]',
+} as const;
+
+const DIALOG_FRAME_CLASS_NAMES = {
+    sheet: 'daw-floating-surface [--sheet-edge:var(--color-edge-sheet)] [--sheet-shadow:var(--shadow-sheet-dialog)]',
+    flush: 'daw-floating-surface p-0 gap-0 overflow-hidden [--sheet-edge:var(--color-edge-sheet)] [--sheet-shadow:var(--shadow-sheet-dialog)]',
+    none: 'p-0 border-none bg-transparent bg-none shadow-none',
 } as const;
 
 export function DialogContent({
@@ -148,13 +154,18 @@ export function DialogContent({
     overlayClassName,
     showCloseButton = true,
     size = 'default',
+    frame = 'sheet',
     onCloseAutoFocus,
+    onKeyDown,
+    onEscapeKeyDown,
     ...props
 }: ComponentProps<typeof DialogPrimitive.Content> & {
     /** Classes for the scrim, which has to share a raised layer with its content. */
     overlayClassName?: string;
     showCloseButton?: boolean;
     size?: keyof typeof DIALOG_SIZE_CLASS_NAMES;
+    /** `sheet` draws the card; `flush` drops its padding for a body that fills it; `none` leaves the card to the caller. */
+    frame?: keyof typeof DIALOG_FRAME_CLASS_NAMES;
 }) {
     const focusReturn = useFocusReturn({ onCloseAutoFocus });
 
@@ -165,17 +176,31 @@ export function DialogContent({
                 data-slot="dialog-content"
                 {...focusReturn}
                 className={cn(
-                    'fixed top-[50%] left-[50%] z-50 grid w-full max-w-[calc(100%-2rem)] translate-x-[-50%] translate-y-[-50%] gap-4 rounded-md border border-black/40 border-t-[var(--color-light-edge)] bg-surface-dialog p-6 shadow-elevation-modal duration-200 outline-none data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 sm:max-w-lg',
+                    'fixed top-[50%] left-[50%] z-50 grid w-full max-w-[calc(100%-2rem)] translate-x-[-50%] translate-y-[-50%] gap-4 rounded-lg p-6 outline-none sm:max-w-lg',
                     DIALOG_SIZE_CLASS_NAMES[size],
+                    DIALOG_FRAME_CLASS_NAMES[frame],
                     className
                 )}
                 {...props}
+                onKeyDown={(event) => {
+                    onKeyDown?.(event);
+                    carryDialogTabToNotice(event);
+                }}
+                onEscapeKeyDown={(event) => {
+                    // On the notice, Escape is the notice's to answer.
+                    if (isNoticeEvent(event)) {
+                        event.preventDefault();
+                        return;
+                    }
+                    leaveEscapeToPendingEdit(onEscapeKeyDown)(event);
+                }}
             >
+                <DialogNoticeBranch />
                 {children}
                 {showCloseButton ? (
                     <DialogPrimitive.Close
                         data-slot="dialog-close"
-                        className="absolute top-4 right-4 rounded-xs opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus:ring-2 focus:ring-ring focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none data-[state=open]:bg-accent data-[state=open]:text-muted-foreground [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4"
+                        className="absolute top-[22px] right-4 rounded-xs opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus:ring-1 focus:ring-ring focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none data-[state=open]:bg-accent data-[state=open]:text-muted-foreground [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4"
                     >
                         <XIcon />
                         <span className="sr-only">Close</span>
@@ -213,7 +238,7 @@ export function DialogFooter({
             {children}
             {showCloseButton ? (
                 <DialogPrimitive.Close asChild>
-                    <Button variant="outline">Close</Button>
+                    <Button variant="default">Close</Button>
                 </DialogPrimitive.Close>
             ) : null}
         </div>
@@ -222,11 +247,7 @@ export function DialogFooter({
 
 export function DialogTitle({ className, ...props }: ComponentProps<typeof DialogPrimitive.Title>) {
     return (
-        <DialogPrimitive.Title
-            data-slot="dialog-title"
-            className={cn('text-lg leading-none font-semibold', className)}
-            {...props}
-        />
+        <DialogPrimitive.Title data-slot="dialog-title" className={cn('text-lg leading-none', className)} {...props} />
     );
 }
 

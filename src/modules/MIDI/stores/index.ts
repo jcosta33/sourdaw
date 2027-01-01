@@ -1,5 +1,4 @@
-// MIDI/stores — public contract surface for cross-module store access.
-// Re-exports only from files within this folder. See docs/architecture/03-typescript-module.md §3.3.
+// Re-exports only from files within this folder.
 
 export {
     defaultMidiStoreState,
@@ -28,6 +27,9 @@ export type { ChordTrackState } from './chordTrackStore';
 
 export { stepRecordStore, defaultStepRecordState } from './stepRecordStore';
 export type { StepRecordState } from './stepRecordStore';
+
+export { pianoRollGridStore, defaultPianoRollGridState } from './pianoRollGridStore';
+export type { PianoRollGridState } from './pianoRollGridStore';
 
 export { webMidiStore, defaultWebMidiState } from './webMidiStore';
 export { isFrozenMidiTakeSource } from './isFrozenMidiTakeSource';

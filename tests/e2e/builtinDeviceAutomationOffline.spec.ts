@@ -1,6 +1,7 @@
 import { expect, test } from './e2eTest';
+import { launch_new_project, setupWorkspace } from './e2eUtils';
 
-import type { AutomationLane } from '../../src/modules/Automation/models/Automation';
+import type { AutomationLane } from '#/modules/Automation/stores';
 
 const SAMPLE_RATE = 48_000;
 const DURATION_SECONDS = 0.5;
@@ -299,3 +300,162 @@ for (const input of CASES) {
         expect(metrics.residualPeakDbfs).toBeLessThanOrEqual(RESIDUAL_BUDGET_DBFS);
     });
 }
+
+test('public offline PCM follows a gain step during a held built-in synth note', async ({ page }, testInfo) => {
+    test.setTimeout(120_000);
+    await setupWorkspace(page);
+    await launch_new_project(page);
+
+    const measured = await page.evaluate(
+        async (urls) => {
+            const command: typeof import('../../src/modules/Command/useCases') = await import(urls.command);
+            const audio: typeof import('../../src/modules/AudioEngine/useCases') = await import(urls.audio);
+            if (typeof OfflineAudioContext !== 'function') {
+                throw new TypeError('The synth gain render requires real Web Audio');
+            }
+
+            const sampleRate = 48_000;
+            const trackId = crypto.randomUUID();
+            const deviceId = crypto.randomUUID();
+            const clipId = crypto.randomUUID();
+            const laneId = crypto.randomUUID();
+            await command.executeAppAction({ type: 'setTempo', payload: { bpm: 120 } });
+            await command.executeAppAction({
+                type: 'addTrack',
+                payload: { id: trackId, name: 'Held synth gain step', kind: 'midi', initialDeviceId: deviceId },
+            });
+
+            async function setParameter(paramId: string, value: number): Promise<void> {
+                await command.executeAppAction({
+                    type: 'setDeviceParameter',
+                    payload: { deviceId, paramId, value, automationRecordingPolicy: 'suppressed' },
+                });
+            }
+
+            for (const [paramId, value] of Object.entries({
+                waveform: 0,
+                attack: 0.01,
+                decay: 0.01,
+                sustain: 1,
+                release: 0.01,
+                gain: 0.15,
+                osc2Mix: 0,
+                subOscLevel: 0,
+                noiseLevel: 0,
+                vibratoDepth: 0,
+                filterEnvAmount: 0,
+            })) {
+                await setParameter(paramId, value);
+            }
+            await command.executeAppAction({
+                type: 'addClip',
+                payload: { id: clipId, trackId, name: 'Held A4', type: 'midi', startBeat: 0, endBeat: 2 },
+            });
+            await command.executeAppAction({
+                type: 'addNotes',
+                payload: { clipId, notes: [{ pitch: 69, startBeat: 0.25, duration: 1.5, velocity: 100 }] },
+            });
+            await command.executeAppAction({ type: 'setAutomationMode', payload: { trackId, mode: 'read' } });
+            await command.executeAppAction({
+                type: 'addAutomationLane',
+                payload: { trackId, parameterId: `${deviceId}:gain`, parameterName: 'Synth Gain', laneId },
+            });
+            for (const [beat, value] of [
+                [0, 0.15],
+                [1, 0.6],
+            ]) {
+                await command.executeAppAction({
+                    type: 'addAutomationPoint',
+                    payload: { laneId, beat, value, curve: 'step' },
+                });
+            }
+
+            const warnings: string[] = [];
+            async function render(): Promise<AudioBuffer> {
+                return audio.renderOffline({
+                    startBeat: 0,
+                    durationBeats: 2,
+                    sampleRate,
+                    tailSeconds: 0,
+                    onWarning: (message) => warnings.push(message),
+                });
+            }
+
+            const automated = await render();
+            await command.executeAppAction({
+                type: 'setAutomationLaneEnabled',
+                payload: { laneId, enabled: false },
+            });
+            const staticLow = await render();
+            await setParameter('gain', 0.6);
+            const staticHigh = await render();
+
+            function rms(buffer: AudioBuffer, startFrame: number, endFrame: number): number {
+                let energy = 0;
+                for (let channel = 0; channel < buffer.numberOfChannels; channel++) {
+                    const samples = buffer.getChannelData(channel);
+                    for (let frame = startFrame; frame < endFrame; frame++) {
+                        energy += samples[frame] * samples[frame];
+                    }
+                }
+                return Math.sqrt(energy / ((endFrame - startFrame) * buffer.numberOfChannels));
+            }
+
+            // The voice follows a note-relative 5 ms grid and ramps into its next reading.
+            const stepFrame = 24_000;
+            const windows = [
+                { name: 'low', startFrame: stepFrame - 480, endFrame: stepFrame - 288 },
+                { name: 'ramp', startFrame: stepFrame - 144, endFrame: stepFrame - 96 },
+                { name: 'high', startFrame: stepFrame + 48, endFrame: stepFrame + 288 },
+            ];
+            return {
+                warnings,
+                shapes: [automated, staticLow, staticHigh].map((buffer) => ({
+                    frames: buffer.length,
+                    channels: buffer.numberOfChannels,
+                    sampleRate: buffer.sampleRate,
+                    finite: Array.from({ length: buffer.numberOfChannels }, (_, channel) =>
+                        buffer.getChannelData(channel).every(Number.isFinite)
+                    ).every(Boolean),
+                })),
+                windows: windows.map(({ name, startFrame, endFrame }) => ({
+                    name,
+                    startFrame,
+                    endFrame,
+                    automatedRms: rms(automated, startFrame, endFrame),
+                    lowRms: rms(staticLow, startFrame, endFrame),
+                    highRms: rms(staticHigh, startFrame, endFrame),
+                })),
+            };
+        },
+        {
+            command: '/src/modules/Command/useCases/index.ts',
+            audio: '/src/modules/AudioEngine/useCases/index.ts',
+        }
+    );
+
+    await testInfo.attach('held-synth-gain-step-pcm', {
+        body: JSON.stringify(measured, null, 2),
+        contentType: 'application/json',
+    });
+    expect(measured.warnings).toEqual([]);
+    expect(measured.shapes).toHaveLength(3);
+    for (const shape of measured.shapes) {
+        expect(shape).toEqual({ frames: 48_000, channels: 2, sampleRate: SAMPLE_RATE, finite: true });
+    }
+    for (const window of measured.windows) {
+        expect(window.lowRms).toBeGreaterThan(0.001);
+        expect(window.highRms / window.lowRms).toBeCloseTo(4, 3);
+        expect(Number.isFinite(window.automatedRms)).toBe(true);
+        const ratio = window.automatedRms / window.lowRms;
+        if (window.name === 'low') {
+            expect(ratio).toBeCloseTo(1, 3);
+        } else if (window.name === 'ramp') {
+            expect(ratio).toBeGreaterThan(1.5);
+            expect(ratio).toBeLessThan(3.5);
+        } else {
+            expect(window.name).toBe('high');
+            expect(window.automatedRms / window.highRms).toBeCloseTo(1, 3);
+        }
+    }
+});

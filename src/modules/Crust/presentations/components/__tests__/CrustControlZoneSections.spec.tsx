@@ -1,8 +1,9 @@
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, within } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 
 import { type CrustPatch, DEFAULT_CRUST_PATCH } from '../../../models/CrustPatch';
-import { CrustControlZone, CrustStyleControls } from '../CrustControlZone';
+import { CrustControlZone } from '../CrustControlZone';
+import { CrustLimiterModeControls } from '../CrustLimiterModeControls';
 
 function selectSection(name: string): void {
     fireEvent.change(screen.getByRole('combobox', { name: 'Crust section' }), { target: { value: name } });
@@ -29,30 +30,19 @@ function renderZone(
     return { ...rendered, setParam };
 }
 
-describe('Crust style', () => {
-    it('marks the tile matching the current style as pressed and forwards clicks to setParam', () => {
-        const setParam = vi.fn();
-        render(<CrustStyleControls patch={{ ...DEFAULT_CRUST_PATCH, style: 'punchy' }} setParam={setParam} />);
-
-        expect(screen.getByRole('button', { name: 'Style PUNCHY' })).toHaveAttribute('aria-pressed', 'true');
-        expect(screen.getByRole('button', { name: 'Style TRANSPARENT' })).toHaveAttribute('aria-pressed', 'false');
-
-        fireEvent.click(screen.getByRole('button', { name: 'Style LOUD' }));
-
-        // Style→algorithm sync lives on setCrustParamWithAudio so a Style click does not
-        // schedule a second engine algorithm write.
-        expect(setParam).toHaveBeenCalledTimes(1);
-        expect(setParam).toHaveBeenCalledWith('style', 'loud');
-        expect(setParam).not.toHaveBeenCalledWith('algorithm', expect.anything());
-    });
-});
-
 describe('CrustControlZone Limiter', () => {
     it('marks Wall pressed when the patch style is loud and algorithm is wall', () => {
-        renderZone('Limiter', { style: 'loud', algorithm: 'wall' });
+        render(
+            <CrustLimiterModeControls
+                patch={{ ...DEFAULT_CRUST_PATCH, style: 'loud', algorithm: 'wall' }}
+                setParam={vi.fn()}
+            />
+        );
 
-        expect(screen.getByRole('button', { name: 'Wall' })).toHaveAttribute('aria-pressed', 'true');
-        expect(screen.getByRole('button', { name: 'Transparent' })).toHaveAttribute('aria-pressed', 'false');
+        expect(screen.getByRole('group', { name: 'Limiter algorithm' })).toBeInTheDocument();
+        const algorithm = within(screen.getByRole('group', { name: 'Limiter algorithm' }));
+        expect(algorithm.getByRole('button', { name: 'Wall' })).toHaveAttribute('aria-pressed', 'true');
+        expect(algorithm.getByRole('button', { name: 'Transparent' })).toHaveAttribute('aria-pressed', 'false');
     });
 });
 
@@ -60,7 +50,7 @@ describe('CrustControlZone Saturation', () => {
     it('disables saturation algorithms and knobs when saturation is off', () => {
         const { setParam } = renderZone('Saturation', { satEnabled: false });
 
-        for (const name of ['soft', 'hard', 'tape', 'tube', 'fold']) {
+        for (const name of ['Soft', 'Hard', 'Tape', 'Tube', 'Fold']) {
             expect(screen.getByRole('button', { name })).toBeDisabled();
         }
         for (const name of ['Drive', 'Mix']) {
@@ -85,46 +75,22 @@ describe('CrustControlZone Saturation', () => {
     });
 });
 
-describe('CrustControlZone Routing', () => {
-    it('forwards the multi-band selection to setParam', () => {
-        const { setParam } = renderZone('Routing', { multiBand: 'wideband' });
-
-        fireEvent.click(screen.getByRole('button', { name: '3band' }));
-
-        expect(setParam).toHaveBeenCalledWith('multiBand', '3band');
-    });
-
+describe('CrustControlZone sidechain high-pass', () => {
     it('only renders the sidechain HPF knob once scHpfEnabled is on', () => {
-        const off = renderZone('Routing', { scHpfEnabled: false });
+        const off = renderZone('Limiter', { scHpfEnabled: false });
         expect(off.queryByText('HPF')).not.toBeInTheDocument();
         off.unmount();
 
-        renderZone('Routing', { scHpfEnabled: true });
+        renderZone('Limiter', { scHpfEnabled: true });
         expect(screen.getByText('HPF')).toBeInTheDocument();
     });
-});
 
-describe('CrustControlZone Dither', () => {
-    it('hides the output-bit-depth chips while dither is off', () => {
-        renderZone('Dither', { dither: 'off' });
+    it('forwards the sidechain HPF switch to setParam', () => {
+        const { setParam } = renderZone('Limiter', { scHpfEnabled: false });
 
-        expect(screen.queryByRole('button', { name: '24-bit' })).not.toBeInTheDocument();
-    });
+        fireEvent.click(screen.getByRole('switch', { name: 'Sidechain HPF' }));
 
-    it('shows the output-bit-depth chips once dither is enabled and forwards clicks to setParam', () => {
-        const { setParam } = renderZone('Dither', { dither: 'tpdf24', outputBitDepth: 16 });
-
-        fireEvent.click(screen.getByRole('button', { name: '24-bit' }));
-
-        expect(setParam).toHaveBeenCalledWith('outputBitDepth', 24);
-    });
-
-    it('forwards the dither selection to setParam', () => {
-        const { setParam } = renderZone('Dither', { dither: 'off' });
-
-        fireEvent.change(screen.getByRole('combobox', { name: /dither mode/i }), { target: { value: 'powr2' } });
-
-        expect(setParam).toHaveBeenCalledWith('dither', 'powr2');
+        expect(setParam).toHaveBeenCalledWith('scHpfEnabled', true);
     });
 });
 
@@ -144,9 +110,26 @@ describe('CrustControlZone Loudness', () => {
     it('uses an opaque semantic role for every loudness label', () => {
         renderZone('Loudness');
 
-        for (const label of ['Integrated', 'ST Max', 'MOM Max', 'LRA', 'TP Max', 'GR Max']) {
+        for (const label of ['Integrated', 'ST Live', 'MOM Live', 'LRA', 'TP Max', 'GR Live']) {
             expect(screen.getByText(label)).toHaveClass('text-muted-foreground');
             expect(screen.getByText(label)).not.toHaveClass('text-muted-foreground/40');
+        }
+    });
+
+    it('labels live readings separately from the held true peak', () => {
+        renderZone('Loudness');
+
+        for (const [label, value] of [
+            ['ST Live', '-13.6 LUFS'],
+            ['MOM Live', '-12.1 LUFS'],
+            ['GR Live', '-2.3 dB'],
+            ['TP Max', '-0.8 dBTP'],
+        ] as const) {
+            expect(screen.getByText(label).parentElement).toHaveTextContent(value);
+        }
+
+        for (const label of ['ST Max', 'MOM Max', 'GR Max']) {
+            expect(screen.queryByText(label)).not.toBeInTheDocument();
         }
     });
 
@@ -162,10 +145,8 @@ describe('CrustControlZone Loudness', () => {
 });
 
 it.each([
-    ['Limiter', ['Algorithm', 'Clean ceiling, no color', 'Lookahead', 'Attack', 'Release', 'Link Trans', 'Link Rel']],
+    ['Limiter', ['Lookahead', 'Attack', 'Release', 'Link Trans', 'Link Rel', 'SC HPF', 'HPF']],
     ['Saturation', ['Drive', 'Mix']],
-    ['Routing', ['Multi-band', 'Stereo', 'SC HPF', 'HPF']],
-    ['Dither', ['Dithering']],
 ])('uses opaque semantic foregrounds for %s control labels', (section, labels) => {
     renderZone(section, { scHpfEnabled: true });
 

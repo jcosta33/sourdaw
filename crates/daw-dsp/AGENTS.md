@@ -66,10 +66,9 @@ the sample once every float is written; none of the three allocates or frees aft
 chunk ceiling is enforced here, in the window and in the commit, not trusted to the host.
 `commit_sample_frames` is `unsafe` because only the host knows it wrote the floats it counts. An
 abort moves the open sample into the retired slot with the staged bank, and a commit refuses while
-one is open. `LevainInstance::add_sample` stays for the native host and the pinned wasm measurement
-recipes (`benches/wasm/deviceRecipes.js`, whose source digest the reference-machine measurement
-pins), but the worklet never calls it: copying a whole sample is exactly the message-sized cost the
-chunks remove. `tests/levain_sample_upload.rs` counts allocations, `device_process_rt.rs` guards the chunk path with
+one is open. `LevainInstance::add_sample` stays native-only (outside `#[wasm_bindgen]`) for the
+native host and native tests/benches, and is no longer exported to WASM: copying a whole sample is
+exactly the message-sized cost the chunks remove. `tests/levain_sample_upload.rs` counts allocations, `device_process_rt.rs` guards the chunk path with
 `assert_no_alloc`.
 
 A Levain bank's zone tables reach the worklet's engine the same way, computed elsewhere.

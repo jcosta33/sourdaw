@@ -13,9 +13,7 @@ type NormalizeExportBufferInput = {
 
 /**
  * Normalize a rendered export to a loudness target under a true-peak ceiling.
- *
- * Public boundary over the normalization repository — consumers depend on this
- * use case rather than reaching into `repositories/audioEncoders/`.
+ * This is the public boundary over the normalization repository.
  */
 export function normalizeExportBuffer(input: NormalizeExportBufferInput): ApplyExportNormalizationOutput {
     return applyExportNormalization(input);

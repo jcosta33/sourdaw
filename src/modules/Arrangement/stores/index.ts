@@ -5,7 +5,8 @@ export { clipSelectionStore, defaultClipSelectionState } from './clipSelectionSt
 export type { ClipSelectionState, MarqueeSelection } from './clipSelectionStore';
 export { deviceSelectionStore, defaultDeviceSelectionState } from './deviceSelectionStore';
 export type { DeviceSelectionState } from './deviceSelectionStore';
-export { markerStore } from './markerStore';
+export { findSectionAtBeat } from './findSectionAtBeat';
+export { markerStore, defaultMarkerStoreState } from './markerStore';
 export type { MarkerStoreState } from './markerStore';
 export { readMusicalRange } from './readMusicalRange';
 export { readMusicalRangeInputs } from './readMusicalRangeInputs';
@@ -13,6 +14,7 @@ export { readMusicalRangeInputs } from './readMusicalRangeInputs';
 export { scratchPadStore } from './scratchPadStore';
 export type { ScratchPadStoreState } from './scratchPadStore';
 
+export { getHeldClips } from './getHeldClips';
 export { isValidTakePlacement } from './isValidTakePlacement';
 export { isValidTakeRange } from './isValidTakeRange';
 export { takeLaneStore } from './takeLaneStore';
@@ -36,7 +38,8 @@ export type { TimelineEditingState, AutomationVisibility } from './timelineEditi
 export { activeRecordingRef } from './activeRecordingRef';
 export type { RecordingMidiAdmission } from './activeRecordingRef';
 
-export { trackStore, defaultTrackState, sanitizeTrackSnapshot } from './trackStore';
+export { trackStore, defaultTrackState } from './trackStore';
+export { sanitizeTrackSnapshot } from './trackSnapshotDecode';
 export type {
     TrackStoreState,
     Track,
@@ -63,6 +66,7 @@ export { isFrozenTrackRefusingRecording } from './frozenTrackRecording';
 // solo planner into a per-track audibility map the offline exporter consumes,
 // closing the store-vs-engine solo split without duplicating the math (OE-4).
 export { deriveEffectiveAudibility, hasActiveSolo } from './effectiveAudibility';
+export { readSoloPadWithholding, readSoloWithheldPadTrackIds } from './readSoloWithheldPadTrackIds';
 export type { EffectiveAudibility, EffectiveAudibilityInput } from './effectiveAudibility';
 export { soloModeStore, defaultSoloModeState } from './soloModeStore';
 export type { SoloModeState } from './soloModeStore';
@@ -77,7 +81,7 @@ export type {
     AdjustmentRegion,
 } from './adjustmentLayer';
 
-export { vcaGroupStore, defaultVcaGroupState, deriveVcaMultiplier, getVcaGroupsState } from './vcaGroupStore';
+export { vcaGroupStore, defaultVcaGroupState, deriveVcaMultiplier, findActiveVcaTrack } from './vcaGroupStore';
 export type { VcaGroupState } from './vcaGroupStore';
 
 export { grooveStore } from './grooveStore';
@@ -106,5 +110,8 @@ export {
 } from './warpStates';
 export type { WarpStateStoreState } from './warpStates';
 
+export { mixerSnapshotProjectRevisionStore } from './mixerSnapshotProjectRevisionStore';
 export { mixerSnapshotStore } from './mixerSnapshotStore';
-export type { MixerSnapshotState } from './mixerSnapshotStore';
+export { isLosslessMixerSnapshotState } from './isLosslessMixerSnapshotState';
+
+export { readDeviceParameterPreview, subscribeDeviceParameterPreview } from './deviceParameterGesturePreview';

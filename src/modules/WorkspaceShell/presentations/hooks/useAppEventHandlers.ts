@@ -1,10 +1,12 @@
 import { useEffect } from 'react';
 
 import { type OpenPreferencesPayload } from '../../events/WorkspaceEvents';
+import { onDialogOpenAllProjects } from '../../useCases/dialogs/onDialogOpenAllProjects';
 import { onDialogOpenExport } from '../../useCases/dialogs/onDialogOpenExport';
 import { onDialogOpenPreferences } from '../../useCases/dialogs/onDialogOpenPreferences';
 
 type AppEventCallbacks = {
+    onOpenAllProjects: () => void;
     onOpenExport: () => void;
     onOpenPreferences: (request: OpenPreferencesPayload) => void;
 };
@@ -12,9 +14,14 @@ type AppEventCallbacks = {
 /**
  * Subscribes to typed EventBus events dispatched by menus and other parts of the app.
  */
-export const useAppEventHandlers = ({ onOpenExport, onOpenPreferences }: AppEventCallbacks): void => {
+export const useAppEventHandlers = ({
+    onOpenAllProjects,
+    onOpenExport,
+    onOpenPreferences,
+}: AppEventCallbacks): void => {
     useEffect(() => {
         const unsubs = [
+            onDialogOpenAllProjects(() => onOpenAllProjects()),
             onDialogOpenExport(() => onOpenExport()),
             onDialogOpenPreferences((request) => onOpenPreferences(request)),
         ];
@@ -23,5 +30,5 @@ export const useAppEventHandlers = ({ onOpenExport, onOpenPreferences }: AppEven
                 unsub();
             }
         };
-    }, [onOpenExport, onOpenPreferences]);
+    }, [onOpenAllProjects, onOpenExport, onOpenPreferences]);
 };

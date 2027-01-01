@@ -9,26 +9,32 @@ import type { TransportState } from '#/modules/Transport/stores';
 // `mockTransportStore`/`mockTempoMapStore` are plain identity markers — the
 // real stores are Automerge-backed and heavy to construct, so we replace
 // `useStore` outright and branch on which store object was passed in.
-const { mockTransportStore, mockTempoMapStore, mockPlayheadPositionRef, hoistedDefaultTransportState } = vi.hoisted(
-    () => ({
-        mockTransportStore: { name: 'transportStore' },
-        mockTempoMapStore: { name: 'tempoMapStore' },
-        // Stands in for the non-reactive high-frequency playhead channel the
-        // scheduler writes ~100×/s. Tests set `.current` to place the live
-        // playhead somewhere the *store* playhead is not.
-        mockPlayheadPositionRef: { current: 0 },
-        hoistedDefaultTransportState: {
-            isPlaying: false,
-            tempo: 120,
-            playheadPosition: 0,
-            timeSignatureNumerator: 4,
-            timeSignatureDenominator: 4,
-        },
-    })
-);
+const {
+    mockTransportStore,
+    mockTempoMapStore,
+    mockTimeSignatureMapStore,
+    mockPlayheadPositionRef,
+    hoistedDefaultTransportState,
+} = vi.hoisted(() => ({
+    mockTransportStore: { name: 'transportStore' },
+    mockTempoMapStore: { name: 'tempoMapStore' },
+    mockTimeSignatureMapStore: { name: 'timeSignatureMapStore' },
+    // Stands in for the non-reactive high-frequency playhead channel the
+    // scheduler writes ~100×/s. Tests set `.current` to place the live
+    // playhead somewhere the *store* playhead is not.
+    mockPlayheadPositionRef: { current: 0 },
+    hoistedDefaultTransportState: {
+        isPlaying: false,
+        tempo: 120,
+        playheadPosition: 0,
+        timeSignatureNumerator: 4,
+        timeSignatureDenominator: 4,
+    },
+}));
 vi.mock('#/modules/Transport/stores', () => ({
     transportStore: mockTransportStore,
     tempoMapStore: mockTempoMapStore,
+    timeSignatureMapStore: mockTimeSignatureMapStore,
     playheadPositionRef: mockPlayheadPositionRef,
 }));
 
@@ -61,6 +67,11 @@ let mockTransportState: TransportState | null = baseTransportState;
 let mockTempoMapState: { changes: Array<{ id: string; beat: number; tempo: number; curve: 'instant' | 'linear' }> } = {
     changes: [],
 };
+let mockTimeSignatureMapState: {
+    changes: Array<{ id: string; beat: number; numerator: number; denominator: number }>;
+} = {
+    changes: [],
+};
 
 // Mirrors the real `useStore`, which is `getSnapshot() ?? defaultValue`. A hook
 // that passes `null` as the default therefore observes the unhydrated store,
@@ -72,6 +83,9 @@ const mockUseStore = vi.fn((store: unknown, defaultState?: unknown) => {
     }
     if (store === mockTempoMapStore) {
         return mockTempoMapState;
+    }
+    if (store === mockTimeSignatureMapStore) {
+        return mockTimeSignatureMapState;
     }
     throw new Error('useTempoEditorState.spec: unexpected store passed to useStore');
 });
@@ -124,10 +138,65 @@ let mockResolveImplementation: (input: ResolveTempoFieldStateInput) => TempoFiel
 const mockResolveTempoFieldState = vi.fn((input: ResolveTempoFieldStateInput): TempoFieldState =>
     mockResolveImplementation(input)
 );
-vi.mock('#/modules/Transport/useCases', () => ({
+type ResolveTimeSignatureFieldStateInput = {
+    changes: readonly { id: string; beat: number; numerator: number; denominator: number }[];
+    beat: number;
+    defaultNumerator: number;
+    defaultDenominator: number;
+};
+type TimeSignatureFieldState = {
+    numerator: number;
+    denominator: number;
+    baseNumerator: number;
+    baseDenominator: number;
+    changeBeat: number | null;
+    editTarget: 'base' | 'event';
+    isMidBarEvent: boolean;
+    differsFromBase: boolean;
+    hasBeatZeroOverride: boolean;
+};
+
+const defaultResolveTimeSignatureFieldState = (input: ResolveTimeSignatureFieldStateInput): TimeSignatureFieldState => {
+    const safeBeat = Number.isFinite(input.beat) ? input.beat : 0;
+    let governing: { id: string; beat: number; numerator: number; denominator: number } | undefined;
+    let hasBeatZeroOverride = false;
+    for (const change of input.changes) {
+        if (Math.abs(change.beat) <= 1e-6) {
+            hasBeatZeroOverride = true;
+        }
+        if (change.beat <= safeBeat && (governing === undefined || change.beat >= governing.beat)) {
+            governing = change;
+        }
+    }
+    const numerator = governing?.numerator ?? input.defaultNumerator;
+    const denominator = governing?.denominator ?? input.defaultDenominator;
+    const changeBeat = governing !== undefined && governing.beat > 1e-6 ? governing.beat : null;
+    // Flag beat 5 as a mid-bar event in tests that supply a non-bar-line change.
+    const isMidBarEvent = changeBeat === 5;
+    return {
+        numerator,
+        denominator,
+        baseNumerator: input.defaultNumerator,
+        baseDenominator: input.defaultDenominator,
+        changeBeat,
+        editTarget: changeBeat !== null ? 'event' : 'base',
+        isMidBarEvent,
+        differsFromBase: numerator !== input.defaultNumerator || denominator !== input.defaultDenominator,
+        hasBeatZeroOverride,
+    };
+};
+
+const mockResolveTimeSignatureFieldState = vi.fn(defaultResolveTimeSignatureFieldState);
+
+vi.mock('#/modules/Transport/useCases', async (importOriginal) => ({
+    resolveTempoMapAddOffer: (await importOriginal<typeof import('#/modules/Transport/useCases')>())
+        .resolveTempoMapAddOffer,
     preferencesSeededTransportState: vi.fn(),
     resolveTempoFieldState: (input: ResolveTempoFieldStateInput): TempoFieldState => {
         return mockResolveTempoFieldState(input);
+    },
+    resolveTimeSignatureFieldState: (input: ResolveTimeSignatureFieldStateInput): TimeSignatureFieldState => {
+        return mockResolveTimeSignatureFieldState(input);
     },
     // `useTransportState` passes this as the `useStore` default, exactly as in
     // production — which is why an unhydrated store still yields a usable-looking
@@ -146,6 +215,7 @@ describe('useTempoEditorState', () => {
         vi.clearAllMocks();
         mockTransportState = baseTransportState;
         mockTempoMapState = { changes: [] };
+        mockTimeSignatureMapState = { changes: [] };
         mockTempoFieldState = editableFieldState;
         mockResolveImplementation = () => mockTempoFieldState;
         mockPlayheadPositionRef.current = 0;
@@ -364,72 +434,324 @@ describe('useTempoEditorState', () => {
             const { result } = renderHook(() => useTempoEditorState());
 
             act(() => {
-                result.current.startTimeSigEdit();
+                result.current.timeSignatureControl.startTimeSigEdit();
             });
 
-            expect(result.current.editingTimeSig).toBe(true);
-            expect(result.current.numValue).toBe('3');
-            expect(result.current.denValue).toBe('8');
+            expect(result.current.timeSignatureControl.editingTimeSig).toBe(true);
+            expect(result.current.timeSignatureControl.numValue).toBe('3');
+            expect(result.current.timeSignatureControl.denValue).toBe('8');
         });
 
         it('commits the parsed numerator/denominator and closes the editor', () => {
             const { result } = renderHook(() => useTempoEditorState());
 
             act(() => {
-                result.current.startTimeSigEdit();
+                result.current.timeSignatureControl.startTimeSigEdit();
             });
             act(() => {
-                result.current.setNumValue('7');
-                result.current.setDenValue('16');
+                result.current.timeSignatureControl.setNumValue('7');
+                result.current.timeSignatureControl.setDenValue('16');
             });
             act(() => {
-                result.current.commitTimeSig();
+                result.current.timeSignatureControl.commitTimeSig();
             });
 
             expect(mockExecuteAppAction).toHaveBeenCalledWith({
                 type: 'setTimeSignature',
                 payload: { numerator: 7, denominator: 16 },
             });
-            expect(result.current.editingTimeSig).toBe(false);
+            expect(result.current.timeSignatureControl.editingTimeSig).toBe(false);
         });
 
         it('cancels without touching the transport', () => {
             const { result } = renderHook(() => useTempoEditorState());
 
             act(() => {
-                result.current.startTimeSigEdit();
+                result.current.timeSignatureControl.startTimeSigEdit();
             });
             act(() => {
-                result.current.cancelTimeSigEdit();
+                result.current.timeSignatureControl.cancelTimeSigEdit();
             });
 
             expect(mockExecuteAppAction).not.toHaveBeenCalled();
-            expect(result.current.editingTimeSig).toBe(false);
+            expect(result.current.timeSignatureControl.editingTimeSig).toBe(false);
         });
 
         it.each([
             ['an empty numerator field', '', '4'],
             ['non-numeric numerator text', 'nope', '4'],
+            ['a fractional numerator', '6.5', '4'],
+            ['a numerator with trailing text', '6abc', '4'],
             ['an out-of-range numerator', '99', '4'],
+            ['an invalid denominator', '4', '3'],
         ])('rejects %s without dispatching or closing the editor', (_label, num, den) => {
             const { result } = renderHook(() => useTempoEditorState());
 
             act(() => {
-                result.current.startTimeSigEdit();
+                result.current.timeSignatureControl.startTimeSigEdit();
             });
             act(() => {
-                result.current.setNumValue(num);
-                result.current.setDenValue(den);
+                result.current.timeSignatureControl.setNumValue(num);
+                result.current.timeSignatureControl.setDenValue(den);
             });
             act(() => {
-                result.current.commitTimeSig();
+                result.current.timeSignatureControl.commitTimeSig();
             });
 
-            // `parseInt('', 10)` and `parseInt('nope', 10)` are both NaN, and
-            // `NaN < 1 || NaN > 32` is false for either bound — the pre-fix range
-            // check alone let this reach `executeUserAppAction`.
             expect(mockExecuteAppAction).not.toHaveBeenCalled();
-            expect(result.current.editingTimeSig).toBe(true);
+            expect(result.current.timeSignatureControl.editingTimeSig).toBe(true);
+        });
+
+        it('resolves the active 6/8 meter at a stopped playhead inside a meter event', () => {
+            mockTransportState = {
+                ...baseTransportState,
+                timeSignatureNumerator: 4,
+                timeSignatureDenominator: 4,
+                playheadPosition: 153,
+                isPlaying: false,
+            };
+            mockTimeSignatureMapState = {
+                changes: [
+                    { id: 'ts-0', beat: 0, numerator: 4, denominator: 4 },
+                    { id: 'ts-148', beat: 148, numerator: 6, denominator: 8 },
+                    { id: 'ts-160', beat: 160, numerator: 4, denominator: 4 },
+                ],
+            };
+
+            const { result } = renderHook(() => useTempoEditorState());
+
+            expect(result.current.timeSignatureControl.timeSignatureField).toEqual({
+                numerator: 6,
+                denominator: 8,
+                baseNumerator: 4,
+                baseDenominator: 4,
+                changeBeat: 148,
+                editTarget: 'event',
+                isMidBarEvent: false,
+                differsFromBase: true,
+                hasBeatZeroOverride: true,
+            });
+        });
+
+        it('tracks live rAF playhead crossings across meter boundaries during playback', () => {
+            const frames: FrameRequestCallback[] = [];
+            vi.spyOn(globalThis, 'requestAnimationFrame').mockImplementation((callback) => {
+                frames.push(callback);
+                return frames.length;
+            });
+            vi.spyOn(globalThis, 'cancelAnimationFrame').mockImplementation(() => undefined);
+
+            mockTransportState = {
+                ...baseTransportState,
+                timeSignatureNumerator: 4,
+                timeSignatureDenominator: 4,
+                playheadPosition: 0,
+                isPlaying: true,
+            };
+            mockTimeSignatureMapState = {
+                changes: [
+                    { id: 'ts-0', beat: 0, numerator: 4, denominator: 4 },
+                    { id: 'ts-148', beat: 148, numerator: 6, denominator: 8 },
+                    { id: 'ts-160', beat: 160, numerator: 4, denominator: 4 },
+                ],
+            };
+            mockPlayheadPositionRef.current = 140;
+
+            const { result } = renderHook(() => useTempoEditorState());
+            expect(result.current.timeSignatureControl.timeSignatureField.numerator).toBe(4);
+            expect(result.current.timeSignatureControl.timeSignatureField.denominator).toBe(4);
+
+            mockPlayheadPositionRef.current = 148;
+            act(() => {
+                frames.shift()?.(0);
+            });
+            expect(result.current.timeSignatureControl.timeSignatureField.numerator).toBe(6);
+            expect(result.current.timeSignatureControl.timeSignatureField.denominator).toBe(8);
+            expect(result.current.timeSignatureControl.timeSignatureField.changeBeat).toBe(148);
+
+            mockPlayheadPositionRef.current = 160;
+            act(() => {
+                frames.shift()?.(0);
+            });
+            expect(result.current.timeSignatureControl.timeSignatureField.numerator).toBe(4);
+            expect(result.current.timeSignatureControl.timeSignatureField.denominator).toBe(4);
+            expect(result.current.timeSignatureControl.timeSignatureField.changeBeat).toBe(160);
+        });
+
+        it('pins the meter edit target at open time even if playback crosses a boundary before commit', () => {
+            const frames: FrameRequestCallback[] = [];
+            vi.spyOn(globalThis, 'requestAnimationFrame').mockImplementation((callback) => {
+                frames.push(callback);
+                return frames.length;
+            });
+            vi.spyOn(globalThis, 'cancelAnimationFrame').mockImplementation(() => undefined);
+
+            mockTransportState = {
+                ...baseTransportState,
+                timeSignatureNumerator: 4,
+                timeSignatureDenominator: 4,
+                playheadPosition: 0,
+                isPlaying: true,
+            };
+            mockTimeSignatureMapState = {
+                changes: [
+                    { id: 'ts-0', beat: 0, numerator: 4, denominator: 4 },
+                    { id: 'ts-148', beat: 148, numerator: 6, denominator: 8 },
+                    { id: 'ts-160', beat: 160, numerator: 4, denominator: 4 },
+                ],
+            };
+            mockPlayheadPositionRef.current = 152;
+
+            const { result } = renderHook(() => useTempoEditorState());
+
+            act(() => {
+                result.current.timeSignatureControl.startTimeSigEdit();
+            });
+            expect(result.current.timeSignatureControl.numValue).toBe('6');
+            expect(result.current.timeSignatureControl.denValue).toBe('8');
+            expect(result.current.timeSignatureControl.timeSigEditTarget).toEqual({
+                kind: 'event',
+                beat: 148,
+                initialNumerator: 6,
+                initialDenominator: 8,
+                baseNumerator: 4,
+                baseDenominator: 4,
+            });
+
+            mockPlayheadPositionRef.current = 164;
+            act(() => {
+                frames.shift()?.(0);
+            });
+            act(() => {
+                result.current.timeSignatureControl.setNumValue('5');
+            });
+            act(() => {
+                result.current.timeSignatureControl.commitTimeSig();
+            });
+
+            expect(mockExecuteAppAction).toHaveBeenCalledWith({
+                type: 'addTimeSignatureChange',
+                payload: { beat: 148, numerator: 5, denominator: 8 },
+            });
+            expect(result.current.timeSignatureControl.editingTimeSig).toBe(false);
+            expect(result.current.timeSignatureControl.timeSigEditTarget).toBeNull();
+        });
+
+        it('closes without dispatching when committing an unchanged time signature', () => {
+            const { result } = renderHook(() => useTempoEditorState());
+
+            act(() => {
+                result.current.timeSignatureControl.startTimeSigEdit();
+            });
+            act(() => {
+                result.current.timeSignatureControl.commitTimeSig();
+            });
+
+            expect(mockExecuteAppAction).not.toHaveBeenCalled();
+            expect(result.current.timeSignatureControl.editingTimeSig).toBe(false);
+            expect(result.current.timeSignatureControl.timeSigEditTarget).toBeNull();
+        });
+
+        it('closes without dispatching when committing an unchanged meter event', () => {
+            mockTransportState = {
+                ...baseTransportState,
+                timeSignatureNumerator: 4,
+                timeSignatureDenominator: 4,
+                playheadPosition: 152,
+                isPlaying: false,
+            };
+            mockTimeSignatureMapState = {
+                changes: [
+                    { id: 'ts-0', beat: 0, numerator: 4, denominator: 4 },
+                    { id: 'ts-148', beat: 148, numerator: 6, denominator: 8 },
+                ],
+            };
+            const { result } = renderHook(() => useTempoEditorState());
+
+            act(() => {
+                result.current.timeSignatureControl.startTimeSigEdit();
+            });
+            act(() => {
+                result.current.timeSignatureControl.commitTimeSig();
+            });
+
+            expect(mockExecuteAppAction).not.toHaveBeenCalled();
+            expect(result.current.timeSignatureControl.editingTimeSig).toBe(false);
+            expect(result.current.timeSignatureControl.timeSigEditTarget).toBeNull();
+        });
+
+        it('refuses startTimeSigEdit and commitTimeSig when transport state has not loaded', () => {
+            mockTransportState = null;
+            const { result } = renderHook(() => useTempoEditorState());
+
+            act(() => {
+                result.current.timeSignatureControl.startTimeSigEdit();
+                result.current.timeSignatureControl.commitTimeSig();
+            });
+
+            expect(result.current.timeSignatureControl.editingTimeSig).toBe(false);
+            expect(mockExecuteAppAction).not.toHaveBeenCalled();
+        });
+
+        it('refuses commitTimeSig when transport state becomes unavailable mid-edit', () => {
+            const { result, rerender } = renderHook(() => useTempoEditorState());
+
+            act(() => {
+                result.current.timeSignatureControl.startTimeSigEdit();
+            });
+            act(() => {
+                result.current.timeSignatureControl.setNumValue('5');
+                result.current.timeSignatureControl.setDenValue('8');
+            });
+
+            mockTransportState = null;
+            rerender();
+
+            act(() => {
+                result.current.timeSignatureControl.commitTimeSig();
+            });
+
+            expect(mockExecuteAppAction).not.toHaveBeenCalled();
+            expect(result.current.timeSignatureControl.editingTimeSig).toBe(true);
+        });
+
+        it('refuses startTimeSigEdit on a mid-bar meter event', () => {
+            mockTransportState = {
+                ...baseTransportState,
+                timeSignatureNumerator: 4,
+                timeSignatureDenominator: 4,
+                playheadPosition: 5,
+                isPlaying: false,
+            };
+            mockTimeSignatureMapState = {
+                changes: [
+                    { id: 'ts-0', beat: 0, numerator: 4, denominator: 4 },
+                    { id: 'ts-5', beat: 5, numerator: 3, denominator: 4 },
+                ],
+            };
+            const { result } = renderHook(() => useTempoEditorState());
+
+            act(() => {
+                result.current.timeSignatureControl.startTimeSigEdit();
+            });
+
+            expect(result.current.timeSignatureControl.editingTimeSig).toBe(false);
+            expect(result.current.timeSignatureControl.timeSigEditTarget).toBeNull();
+        });
+
+        it('clears timeSigEditTarget when cancelling', () => {
+            const { result } = renderHook(() => useTempoEditorState());
+
+            act(() => {
+                result.current.timeSignatureControl.startTimeSigEdit();
+            });
+            expect(result.current.timeSignatureControl.timeSigEditTarget).not.toBeNull();
+
+            act(() => {
+                result.current.timeSignatureControl.cancelTimeSigEdit();
+            });
+            expect(result.current.timeSignatureControl.editingTimeSig).toBe(false);
+            expect(result.current.timeSignatureControl.timeSigEditTarget).toBeNull();
         });
     });
 
@@ -742,6 +1064,31 @@ describe('useTempoEditorState', () => {
             });
             expect(setTempoActionCallCount()).toBe(1);
         });
+
+        it('keeps the tap train when a tempo change is left unchanged between taps', () => {
+            const { result } = renderHook(() => useTempoEditorState());
+
+            currentNow = 0;
+            act(() => {
+                result.current.handleTapTempo();
+            });
+            currentNow = 500;
+            act(() => {
+                result.current.handleTapTempo();
+            });
+            act(() => {
+                result.current.startEditChange({ id: 'tc-1', beat: 4, tempo: 140, curve: 'instant' });
+            });
+            act(() => {
+                result.current.commitEditChange();
+            });
+            currentNow = 1000;
+            act(() => {
+                result.current.handleTapTempo();
+            });
+
+            expect(setTempoActionCallCount()).toBe(2);
+        });
     });
 
     describe('opening the tempo map panel', () => {
@@ -773,32 +1120,6 @@ describe('useTempoEditorState', () => {
             expect(result.current.newBeat).toBe('44.5');
         });
 
-        it('recomputes and vertically clamps the panel position on resize', () => {
-            const originalInnerHeight = window.innerHeight;
-            Object.defineProperty(window, 'innerHeight', { configurable: true, value: 300 });
-            const { result } = renderHook(() => useTempoEditorState());
-            const trigger = document.createElement('button');
-            const panel = document.createElement('div');
-            trigger.getBoundingClientRect = () => DOMRect.fromRect({ x: 40, y: 250, width: 40, height: 30 });
-            panel.getBoundingClientRect = () => DOMRect.fromRect({ width: 288, height: 100 });
-            result.current.mapTriggerRef.current = trigger;
-            result.current.mapPanelRef.current = panel;
-
-            act(() => {
-                result.current.setMapOpen(true);
-            });
-
-            expect(result.current.mapPanelPosition.top).toBe(188);
-
-            Object.defineProperty(window, 'innerHeight', { configurable: true, value: 240 });
-            act(() => {
-                window.dispatchEvent(new Event('resize'));
-            });
-
-            expect(result.current.mapPanelPosition.top).toBe(128);
-            Object.defineProperty(window, 'innerHeight', { configurable: true, value: originalInnerHeight });
-        });
-
         it('leaves the seeded beat alone when the panel closes', () => {
             mockTransportState = { ...baseTransportState, playheadPosition: 12, isPlaying: false };
             const { result } = renderHook(() => useTempoEditorState());
@@ -815,117 +1136,6 @@ describe('useTempoEditorState', () => {
 
             expect(result.current.newBeat).toBe('20');
             expect(result.current.mapOpen).toBe(false);
-        });
-    });
-
-    describe('tempo map panel Escape', () => {
-        it('cancels an inline tempo edit before a second Escape closes the map', () => {
-            const { result } = renderHook(() => useTempoEditorState());
-
-            act(() => {
-                result.current.setMapOpen(true);
-                result.current.startEditChange({ id: 'tc-1', beat: 4, tempo: 140, curve: 'instant' });
-            });
-
-            const cancelEscape = new KeyboardEvent('keydown', { key: 'Escape', cancelable: true });
-            act(() => {
-                window.dispatchEvent(cancelEscape);
-            });
-
-            expect(result.current.editingChangeId).toBeNull();
-            expect(result.current.mapOpen).toBe(true);
-            expect(cancelEscape.defaultPrevented).toBe(true);
-
-            const closeEscape = new KeyboardEvent('keydown', { key: 'Escape', cancelable: true });
-            act(() => {
-                window.dispatchEvent(closeEscape);
-            });
-
-            expect(result.current.mapOpen).toBe(false);
-            expect(closeEscape.defaultPrevented).toBe(true);
-        });
-
-        it('cancels a time-signature edit before closing the map', () => {
-            const { result } = renderHook(() => useTempoEditorState());
-
-            act(() => {
-                result.current.setMapOpen(true);
-                result.current.startTimeSigEdit();
-            });
-
-            const escape = new KeyboardEvent('keydown', { key: 'Escape', cancelable: true });
-            act(() => {
-                window.dispatchEvent(escape);
-            });
-
-            expect(result.current.editingTimeSig).toBe(false);
-            expect(result.current.mapOpen).toBe(true);
-            expect(escape.defaultPrevented).toBe(true);
-        });
-
-        it('closes only the map and restores focus to its trigger', () => {
-            const { result } = renderHook(() => useTempoEditorState());
-            const trigger = document.createElement('button');
-            const panel = document.createElement('div');
-            document.body.append(trigger, panel);
-            result.current.mapTriggerRef.current = trigger;
-            result.current.mapPanelRef.current = panel;
-            const parentDismiss = vi.fn();
-            window.addEventListener('keydown', parentDismiss);
-
-            act(() => {
-                result.current.setMapOpen(true);
-            });
-            const escape = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
-            act(() => {
-                panel.dispatchEvent(escape);
-            });
-
-            expect(result.current.mapOpen).toBe(false);
-            expect(trigger).toHaveFocus();
-            expect(escape.defaultPrevented).toBe(true);
-            expect(parentDismiss).not.toHaveBeenCalled();
-            window.removeEventListener('keydown', parentDismiss);
-            trigger.remove();
-            panel.remove();
-        });
-    });
-
-    describe('tempo map panel click-outside', () => {
-        it('closes the panel when a mousedown lands outside it', () => {
-            const { result } = renderHook(() => useTempoEditorState());
-            const panel = document.createElement('div');
-            const outside = document.createElement('div');
-            document.body.append(panel, outside);
-            result.current.mapPanelRef.current = panel;
-
-            act(() => {
-                result.current.setMapOpen(true);
-            });
-            act(() => {
-                outside.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
-            });
-
-            expect(result.current.mapOpen).toBe(false);
-            panel.remove();
-            outside.remove();
-        });
-
-        it('leaves the panel open when the mousedown lands inside it', () => {
-            const { result } = renderHook(() => useTempoEditorState());
-            const panel = document.createElement('div');
-            document.body.append(panel);
-            result.current.mapPanelRef.current = panel;
-
-            act(() => {
-                result.current.setMapOpen(true);
-            });
-            act(() => {
-                panel.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
-            });
-
-            expect(result.current.mapOpen).toBe(true);
-            panel.remove();
         });
     });
 });

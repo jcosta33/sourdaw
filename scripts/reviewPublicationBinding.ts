@@ -1,11 +1,11 @@
 /**
- * Bundle-side dossier work for review publication (#3375, spec #3367 AC-004; ADR 0054, ADR 0070):
- * the advisory review-round escalation, deriving the canonical dossier from review.json before the
- * POST, replaying an already-recorded publication instead of re-posting, and binding the landed
- * review's public ids into the record after the POST.
+ * Bundle-side dossier work for review publication: the advisory review-round escalation,
+ * deriving the canonical dossier from the review document before the POST, replaying an
+ * already-recorded publication instead of re-posting, and binding the landed review's public ids
+ * into the record after the POST.
  *
- * Split out of publishReview.ts to keep that module under the script-file line ceiling; the
- * publication flow itself stays there.
+ * Split from the publication flow to keep that module under the script-file line ceiling; the
+ * publication entry point stays there.
  */
 
 import { join } from 'node:path';
@@ -17,11 +17,12 @@ import {
     reviewBundlePath,
     type ReviewBundleContext,
 } from './prepareReview.ts';
+import { approvalCanAuthorize } from './reviewApprovalAuthorization.ts';
 import { renderReviewDocumentBody } from './reviewApprovalFormat.ts';
 import { changedReviewPaths } from './reviewDiffSummary.ts';
 import { REVIEW_DOSSIER_FORMAT, appendReviewDossierEvents, parseReviewDossier } from './reviewDossier.ts';
 import { serializeReviewDossier } from './reviewDossierChain.ts';
-import { buildReviewDossier, persistedReviewDossier } from './reviewDossierPublication.ts';
+import { buildReviewDossier, exhaustionFallbackInput, persistedReviewDossier } from './reviewDossierPublication.ts';
 import {
     acceptedFindings,
     completedStances,
@@ -36,22 +37,22 @@ import {
     serializeNativeReviewDossier,
 } from './reviewGeneralDossier.ts';
 import { prepareGeneralDossierPublication } from './reviewGeneralPublication.ts';
-import { recordedReviewStands } from './reviewPublicationRemoteInspection.ts';
+import { publishedCommentMatchesDocument, recordedReviewStands } from './reviewPublicationRemoteInspection.ts';
 import { parseReviewRiskPlan, planReviewRisk, type ReviewRiskPlan } from './reviewRiskPolicy.ts';
 import { assertReviewDrawFloor, assertReviewEvidenceClaimsSafe } from './reviewStructuralAdmission.ts';
 
 import type { PublishReviewPort } from './publishReview.ts';
-import type { ReviewState } from './pullRequestReviewState.ts';
 import type { DeliveryAuthorization, ReviewDocument } from './reviewDocumentParser.ts';
+import type { AuthorshipLabel } from './reviewerModelDiversity.ts';
 
 export const REVIEW_RISK_PLAN_NAME = 'risk-plan.json';
 /**
- * The merge of #4399, when `review:prepare` began writing risk plans. A pull request opened at or
- * after it has always been prepared with a plan, so a plan-less bundle for it is a deleted plan.
+ * The point when risk plans began being written. A pull request opened at or after it
+ * has always been prepared with a plan, so a plan-less bundle for it is a deleted plan.
  */
 export const PLANLESS_REVIEW_BUNDLE_CUTOVER = '2026-09-19T06:51:45Z';
 const REVIEW_DOSSIER_NAME = 'dossier.json';
-/** Caller documents the retired contract required; ADR 0054 reads none of them. */
+/** Caller documents the retired contract required; nothing here reads them. */
 const RETIRED_CALLER_DOCUMENTS = ['stances.json', 'discarded.json', 'reassessment.json'] as const;
 
 type BundleFileRead = { present: true; value: unknown } | { present: false };
@@ -98,11 +99,11 @@ function assertReviewRiskPlanBindsBundle(number: number, head: string, plan: Rev
 
 /**
  * A fresh publication binds the bundle to live git objects and recomputes the plan from them with
- * the planner `review:prepare` used, so neither a hand-edited `risk-plan.json`, a replaced
- * `diff.patch`, nor a moved `baseSha` can lower the floor it is held to or steer the comment
- * preflight. The plan's `baseSha` is already bound to the manifest; here it must equal the live
- * merge base. Replays and recovered bindings are exempt: they post nothing and answer to the record
- * they bound.
+ * the same planner that prepared the bundle, so neither a hand-edited risk plan, a replaced patch,
+ * nor a moved `baseSha` can lower the floor it is held to or steer the comment preflight. The
+ * plan's `baseSha` is already bound to the manifest; here it must equal the live merge base.
+ * Replays and recovered bindings are exempt: they post nothing and answer to the record they
+ * bound.
  */
 function assertReviewRiskPlanMatchesLiveDiff(
     number: number,
@@ -153,8 +154,8 @@ export function persistCanonicalReviewDossier(
 
 /**
  * Whether this run replays a review its plan-carrying bundle already records. A replay posts
- * nothing: reviewer diversity already admitted the recorded review, and `recordedPublicationReplay`
- * proves it still stands exact. The escalation warning is not logged again for a replay.
+ * nothing: the recorded review was already admitted, and `recordedPublicationReplay` proves it
+ * still stands exact. The escalation warning is not logged again for a replay.
  */
 export function bundleReplaysRecordedPublication(
     bundle: string,
@@ -169,8 +170,8 @@ export function bundleReplaysRecordedPublication(
 
 /**
  * One log line naming the retired caller documents a bundle still carries, so an operator following
- * the old procedure learns they changed nothing. A `dossier.json` that is not the canonical record
- * is a retired caller input too; the derived record replaces it.
+ * the old procedure learns they changed nothing. A dossier that is not the canonical record is a
+ * retired caller input too; the derived record replaces it.
  */
 function logIgnoredCallerDocuments(
     bundle: string,
@@ -189,7 +190,7 @@ function logIgnoredCallerDocuments(
 /**
  * Whether the bundle carries a risk plan, and so a risk plan's gate. The plan's presence is what
  * distinguishes a bundle prepared under the current contract from a legacy one, whose dossier the
- * escalation warning must not read on its behalf (#4754).
+ * escalation warning must not read on its behalf.
  */
 export function hasRiskPlan(bundle: string, port: PublishReviewPort): boolean {
     return readBundleFile(port, join(bundle, REVIEW_RISK_PLAN_NAME)).present;
@@ -197,7 +198,7 @@ export function hasRiskPlan(bundle: string, port: PublishReviewPort): boolean {
 
 /**
  * Whether a plan-carrying bundle's dossier already records its publication. A retired caller input
- * in `dossier.json`, or a persisted record whose POST never landed its binding, records no
+ * for the dossier, or a persisted record whose POST never landed its binding, records no
  * publication and answers false.
  * The dossier's own presence gates the read, so a legacy bundle that carries none answers false
  * without the caller having to establish the risk plan first.
@@ -232,6 +233,8 @@ type DossierPublicationContext = {
     bundle: string;
     document: ReviewDocument;
     port: PublishReviewPort;
+    /** The live pull request's authorship fences; admission and the dossier read this same set. */
+    authorLabels?: readonly AuthorshipLabel[];
     freshAdmission?: (base: string | undefined) => void;
     roundBundle?: string;
     general?: boolean;
@@ -269,8 +272,8 @@ export function readReviewDossierBuildInput(
     const planPath = join(input.bundle, REVIEW_RISK_PLAN_NAME);
     const planRead = readBundleFile(input.port, planPath);
     if (!planRead.present) {
-        // Legacy compatibility: a bundle whose manifest was prepared before `review:prepare` wrote
-        // risk plans records no such generated file, so it publishes exactly as before.
+        // Legacy compatibility: a bundle whose manifest was prepared before risk plans were written
+        // records no such generated file, so it publishes exactly as before.
         if (readBundleGeneratedSet(input.bundle)?.has(REVIEW_RISK_PLAN_NAME) === true) {
             fail(`missing review risk plan at ${planPath}; the bundle manifest records generating it`);
         }
@@ -290,6 +293,11 @@ export function readReviewDossierBuildInput(
         evidence: input.document.evidence?.claims ?? [],
         comments: input.document.comments,
         recommendation: input.document.event === 'APPROVE' ? 'approve' : 'request-changes',
+        ...exhaustionFallbackInput(
+            input.document,
+            input.authorLabels,
+            () => input.port.sameModelBlindSessionsPolicy?.(plan.baseSha) === true
+        ),
     };
 }
 
@@ -350,14 +358,14 @@ export function assertGeneralDossierContext(
 }
 
 /**
- * The dossier's recorded publication for this head, replayed (#3375, spec #3367 AC-004): when the
- * persisted record already binds a review id, the exact same review must stand live — same actor,
- * head, state, body, and comments — and every accepted finding must carry its public comment
- * binding. The run then reports that id instead of posting a duplicate. A recorded publication that
- * no longer stands, or stands differently, is corrupt evidence and fails closed before any write.
- * Returns undefined while the bundle records no publication: a legacy bundle (no risk plan) or a
- * dossier whose POST has not completed. Only recovery passes `recoveryLiveHead`, which lets a
- * reviewer approval that a later push dismissed stand as the recorded publication (#5046).
+ * The dossier's recorded publication for this head, replayed: when the persisted record already
+ * binds a review id, the exact same review must stand live — same actor, head, state, body, and
+ * comments — and every accepted finding must carry its public comment binding. The run then
+ * reports that id instead of posting a duplicate. A recorded publication that no longer stands, or
+ * stands differently, is corrupt evidence and fails closed before any write. Returns undefined
+ * while the bundle records no publication: a legacy bundle (no risk plan) or a dossier whose POST
+ * has not completed. Only recovery passes `recoveryLiveHead`, which lets a reviewer approval that
+ * a later push dismissed stand as the recorded publication.
  */
 export function recordedPublicationReplay(
     number: number,
@@ -428,16 +436,6 @@ export function recordedPublicationReplay(
     return recorded;
 }
 
-function assertCompleteReviewerIdentityForBinding(state: ReviewState, reviewId: number): void {
-    if (
-        state.latestReviewerCommitOid === null ||
-        state.latestReviewerCommitOid === undefined ||
-        (state.latestReviewerStateOnHead === 'APPROVED' && state.latestReviewerReviewDatabaseId === null)
-    ) {
-        fail(`review ${reviewId} has incomplete reviewer approval identity; retry when the live state is complete`);
-    }
-}
-
 function assertExpectedGeneralFormat(
     dossier: ReturnType<typeof parseNativeReviewDossier>,
     expectedGeneral: boolean
@@ -471,15 +469,15 @@ function requiresPublicationBinding(
 }
 
 /**
- * Appends the landed publication's public ids to the head's dossier (#3375, spec #3367 AC-004):
- * one `review-published` and one `finding-published` per posted comment, matched to the review
- * document positionally after a path/line/side correspondence check. An APPROVE for a plan-carrying
- * bundle then appends one `delivery-authorized` event in the same write, binding the just-posted
- * reviewer review to the dossier digest when that review remains the latest independent approval
- * on the head and no review threads remain unresolved — the reviewer publication is the delivery
- * authorization (#4584). The record was persisted before the POST; this binding is the record's
- * only post-write step, and it re-validates the whole chain before persisting. Legacy bundles carry
- * no dossier and bind nothing.
+ * Appends the landed publication's public ids to the head's dossier: one `review-published` and
+ * one `finding-published` per posted comment, matched to the review document positionally by
+ * review-time line, side, and composed body with a non-empty descriptive path. An APPROVE for a
+ * plan-carrying bundle then appends one `delivery-authorized` event in the same write, binding the
+ * just-posted reviewer review to the dossier digest when that review remains the latest
+ * independent approval on the head and no review threads remain unresolved — the reviewer
+ * publication is the delivery authorization. The record was persisted before the POST; this
+ * binding is the record's only post-write step, and it re-validates the whole chain before
+ * persisting. Legacy bundles carry no dossier and bind nothing.
  */
 export function recordPublicationBindings(
     number: number,
@@ -520,13 +518,7 @@ export function recordPublicationBindings(
         );
     }
     const bindings = posted.map((comment, index) => {
-        const expected = document.comments[index];
-        if (
-            expected === undefined ||
-            comment.path !== expected.path ||
-            comment.line !== expected.line ||
-            comment.side !== expected.side
-        ) {
+        if (!publishedCommentMatchesDocument(comment, document.comments[index])) {
             fail(
                 `review ${reviewId} comment ${index} (${comment.path}:${comment.line}:${comment.side}) does not match the document`
             );
@@ -535,21 +527,11 @@ export function recordPublicationBindings(
     });
     let bound = appendNativeReviewDossierEvents(dossier, [{ kind: 'review-published', reviewId }, ...bindings]);
     if (document.event === 'APPROVE' && authorizeDelivery) {
-        if (port.reviewState === undefined) {
-            fail(
-                `review ${reviewId} approved a plan-carrying bundle but the port has no review-state reader to bind its delivery authorization`
-            );
+        const rootApprovalId = roundBundle === undefined ? undefined : bundleRecordedPublicationId(bundle, port);
+        if (roundBundle !== undefined && rootApprovalId === undefined) {
+            fail('supplemental approval binding requires its recorded original approval');
         }
-        const state = port.reviewState(number, head);
-        assertCompleteReviewerIdentityForBinding(state, reviewId);
-        const currentPullRequest = port.pullRequest(number);
-        if (
-            currentPullRequest.state === 'OPEN' &&
-            currentPullRequest.head === head &&
-            state.latestReviewerStateOnHead === 'APPROVED' &&
-            state.latestReviewerReviewDatabaseId === reviewId &&
-            state.unresolvedThreads === 0
-        ) {
+        if (approvalCanAuthorize(number, head, reviewId, bundle, port, rootApprovalId)) {
             bound = appendNativeReviewDossierEvents(bound, [
                 {
                     kind: 'delivery-authorized',
@@ -569,11 +551,11 @@ export function recordPublicationBindings(
 }
 
 /**
- * Acceptance-time accounting gate (#3375, spec #3367 AC-004): the orchestrator may not accept a
- * head whose dossier records the review round incompletely. When the bundle carries a risk plan,
- * the dossier must exist, must name the landed publication, and must bind every accepted finding
- * to exactly one public comment; parsing the record re-validates its whole chain. A legacy bundle
- * prepared before dossiers existed carries neither file and is accepted exactly as before.
+ * Acceptance-time accounting gate: the orchestrator may not accept a head whose dossier records
+ * the review round incompletely. When the bundle carries a risk plan, the dossier must exist, must
+ * name the landed publication, and must bind every accepted finding to exactly one public comment;
+ * parsing the record re-validates its whole chain. A legacy bundle prepared before dossiers
+ * existed carries neither file and is accepted exactly as before.
  */
 export function assertAcceptanceDossierAccounting(number: number, head: string, port: PublishReviewPort): void {
     const bundle = reviewBundlePath(port.primaryRoot(), number, head);
@@ -636,12 +618,12 @@ function readBundleDossier(
 }
 
 /**
- * Acceptance authorization gate (#3376, spec #3367 AC-005): a plan-carrying bundle's acceptance
- * must declare the authorization block, and every field must match the durable record and the
- * observed live state — the reviewer App's recorded publication id, the observed unresolved-thread
- * count, and the dossier's own evidence-manifest digest. A dossier already carrying the
- * authorization refuses a duplicate. A legacy bundle carries no evidence manifest to bind, so it
- * must not declare the block and is accepted exactly as before.
+ * Acceptance authorization gate: a plan-carrying bundle's acceptance must declare the
+ * authorization block, and every field must match the durable record and the observed live state —
+ * the reviewer App's recorded publication id, the observed unresolved-thread count, and the
+ * dossier's own evidence-manifest digest. A dossier already carrying the authorization refuses a
+ * duplicate. A legacy bundle carries no evidence manifest to bind, so it must not declare the
+ * block and is accepted exactly as before.
  */
 export function assertAcceptanceAuthorization(
     number: number,
@@ -691,9 +673,9 @@ export function assertAcceptanceAuthorization(
 }
 
 /**
- * Appends the landed acceptance's delivery authorization to the head's dossier (#3376, spec #3367
- * AC-005), re-validating the whole chain before persisting — the same post-write binding pattern
- * as the reviewer publication. Legacy bundles carry no dossier and record nothing.
+ * Appends the landed acceptance's delivery authorization to the head's dossier, re-validating the
+ * whole chain before persisting — the same post-write binding pattern as the reviewer publication.
+ * Legacy bundles carry no dossier and record nothing.
  */
 export function recordAcceptanceAuthorization(
     number: number,

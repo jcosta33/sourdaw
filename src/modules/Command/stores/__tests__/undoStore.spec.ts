@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest';
 
 import { getMidiNoteTransformHandlers } from '#/modules/MIDI/useCases';
 
@@ -74,6 +74,54 @@ describe('deferred boot session restore', () => {
         expect(pending.subject.undoStore.value?.past.map((entry) => entry.id)).toEqual(['saved-tempo']);
     });
 
+    it('hydrates the captured bytes even when the stored mirror changes before reconcile', async () => {
+        const pending = await pendingRestore();
+        sessionStorage.setItem(
+            UNDO_SESSION_KEY,
+            JSON.stringify({ past: [], future: [], projectId: 'saved-project', witness: 'saved-root' })
+        );
+        pending.installDocument();
+        pending.subject.reconcileUndoStoreForProject('saved-project', () => 'saved-root');
+        expect(pending.subject.undoStore.value?.past.map((entry) => entry.id)).toEqual(['saved-tempo']);
+    });
+
+    it('keeps live history usable when session storage refuses access', async () => {
+        vi.resetModules();
+        const get = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+            throw new Error('denied');
+        });
+        const set = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+            throw new Error('denied');
+        });
+        const remove = vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(() => {
+            throw new Error('denied');
+        });
+        try {
+            const subject = await import('../undoStore');
+            subject.hydrateUndoStoreFromSession([], true);
+            subject.reconcileUndoStoreForProject('live-project', () => 'live-root');
+            const entry = {
+                id: 'live',
+                kind: 'callback' as const,
+                label: 'Live',
+                timestamp: 1,
+                source: 'manual' as const,
+                undo: () => {},
+                redo: () => {},
+            };
+            subject.pushUndo(entry);
+            await flushPersistence();
+            expect(get).toHaveBeenCalledWith(UNDO_SESSION_KEY);
+            expect(set).toHaveBeenCalledWith(UNDO_SESSION_KEY, expect.any(String));
+            expect(remove).toHaveBeenCalledWith(UNDO_SESSION_KEY);
+            expect(subject.undoStore.value?.past).toEqual([entry]);
+        } finally {
+            get.mockRestore();
+            set.mockRestore();
+            remove.mockRestore();
+        }
+    });
+
     it.each([
         ['other-project', 'saved-root'],
         ['saved-project', 'divergent-root'],
@@ -144,6 +192,95 @@ describe('deferred boot session restore', () => {
         pending.installDocument();
         pending.subject.reconcileUndoStoreForProject('saved-project', () => 'saved-root');
         expect(pending.subject.undoStore.value).toEqual({ past: [], future: [] });
+    });
+});
+
+describe('undoStore / pre-MIDI-routing restoreTrack session entries', () => {
+    const routingPatch = {
+        trackId: 'survivor',
+        expected: { outputId: 'master', sends: [] },
+        replacement: { outputId: 'track-1', sends: [] },
+    };
+    const legacyPayload = {
+        trackId: 'track-1',
+        trackSnapshot: { id: 'track-1' },
+        trackName: 'Track 1',
+        trackKind: 'audio',
+        trackGain: 0.8,
+        trackParentId: null,
+        trackIndex: 0,
+        wasSelected: false,
+        routingPatches: [routingPatch],
+        automationLaneSnapshots: [],
+        clipSatellites: [],
+        midiNotesByClipId: {},
+        midiCcByClipId: {},
+        midiPitchBendByClipId: {},
+        takeLaneSnapshots: [],
+        sidechainRouteSnapshots: [],
+        ownedModulatorSnapshots: [],
+        incomingModulationMappingSnapshots: [],
+    };
+
+    function storedEntry(payload: unknown) {
+        return {
+            id: 'legacy-restore-track',
+            kind: 'action',
+            label: 'Restore track',
+            timestamp: 1,
+            source: 'manual',
+            actionOperationVersion: 1,
+            action: { type: 'restoreTrack', payload },
+            inverseAction: null,
+        };
+    }
+
+    afterEach(() => {
+        sessionStorage.removeItem(UNDO_SESSION_KEY);
+    });
+
+    async function hydrate(payload: unknown) {
+        vi.resetModules();
+        sessionStorage.setItem(
+            UNDO_SESSION_KEY,
+            JSON.stringify({
+                past: [storedEntry(payload)],
+                future: [],
+                projectId: 'legacy-project',
+                witness: 'legacy-root',
+            })
+        );
+        const { hydrateUndoStoreFromSession, undoStore } = await import('../undoStore');
+        const { validateVersionedCommandArguments } = await import('../../useCases/versionedCommandArgumentKeys');
+        hydrateUndoStoreFromSession([
+            {
+                actionType: 'restoreTrack',
+                operationVersion: 1,
+                role: 'forward',
+                validateArguments: (value: unknown) => validateVersionedCommandArguments('restoreTrack', value),
+            },
+        ]);
+        return undoStore.value;
+    }
+
+    it('hydrates a persisted entry whose routing patches predate midiOutputTrackId', async () => {
+        const hydrated = await hydrate(legacyPayload);
+
+        expect(hydrated?.past.map((entry) => entry.id)).toEqual(['legacy-restore-track']);
+    });
+
+    it('still refuses a supplied non-nullable MIDI output value during hydration', async () => {
+        const hydrated = await hydrate({
+            ...legacyPayload,
+            routingPatches: [
+                {
+                    ...routingPatch,
+                    replacement: { ...routingPatch.replacement, midiOutputTrackId: 42 },
+                },
+            ],
+        });
+
+        expect(hydrated).toEqual({ past: [], future: [] });
     });
 });
 
@@ -225,6 +362,11 @@ function stubQuotaLimitedSessionStorage() {
 }
 
 describe('undoStore / pushUndo', () => {
+    // The first load of the Arrangement graph can outlast a case limit on a busy machine.
+    beforeAll(async () => {
+        await import('#/modules/Arrangement/useCases');
+    }, 180_000);
+
     beforeEach(() => {
         sessionStorage.removeItem(UNDO_SESSION_KEY);
     });
@@ -712,6 +854,26 @@ describe('undoStore / pushUndo', () => {
         });
     });
 
+    it('keeps a valid forward origin and drops an unknown one on both mirror edges', async () => {
+        const { createUndoEntry, undoStore } = await loadSubject();
+        const valid = createUndoEntry('Reverted trim', { type: 'togglePlayback' }, { type: 'togglePlayback' });
+        valid.forwardOrigin = 'revert';
+        const invalid = createUndoEntry('Unknown origin', { type: 'togglePlayback' }, { type: 'togglePlayback' });
+        Reflect.set(invalid, 'forwardOrigin', 'future');
+        undoStore.set({ past: [invalid, valid], future: [] });
+
+        await flushPersistence();
+
+        const parsed = parsePersistedUndoState(sessionStorage.getItem(UNDO_SESSION_KEY));
+        expect(parsed.past).toEqual([expect.objectContaining({ id: valid.id, forwardOrigin: 'revert' })]);
+        expect(parsed.future).toEqual([]);
+        const reloaded = await loadSubject();
+        expect(reloaded.undoStore.value?.past).toEqual([
+            expect.objectContaining({ id: valid.id, forwardOrigin: 'revert' }),
+        ]);
+        expect(reloaded.undoStore.value?.future).toEqual([]);
+    });
+
     it('persists a guarded selectTake undo entry and rehydrates it (#4072)', async () => {
         const { createUndoEntry, pushUndo } = await loadSubject();
         const action = {
@@ -888,6 +1050,16 @@ describe('undoStore / pushUndo', () => {
                 inverseActionOperationVersion: 2,
                 timestamp: 2009,
                 source: 'ai',
+            },
+            {
+                id: 'undo-unknown-forward-origin',
+                kind: 'action',
+                label: 'Unknown forward origin',
+                action: { type: 'togglePlayback' },
+                inverseAction: { type: 'togglePlayback' },
+                forwardOrigin: 'future',
+                timestamp: 2010,
+                source: 'manual',
             },
         ];
         sessionStorage.setItem(

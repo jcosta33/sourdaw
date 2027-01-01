@@ -1,30 +1,33 @@
 /**
  * The store binding for the live automation projection, and specifically what
  * it does with the composition-root seam that carries Arrangement's
- * hosted-plugin law (#3568).
+ * hosted-plugin law.
  *
- * AudioEngine may not import `Arrangement/useCases`, so the law arrives through
- * `offlineDeviceParameterLawState`, which the composition root fills. An unset
- * seam is not "no law to apply" — it is a projection that cannot tell an
- * automatable plugin parameter from one the plugin never declared, and cannot
- * clamp what it stamps to the instance's published bounds. Admitting a
+ * AudioEngine may not import Arrangement's use cases, so the law arrives
+ * through `offlineDeviceParameterLawState`, which the composition root fills.
+ * An unset seam is not "no law to apply" — it is a projection that cannot tell
+ * an automatable plugin parameter from one the plugin never declared, and
+ * cannot clamp what it stamps to the instance's published bounds. Admitting a
  * parameter on that footing sends the engine a value nobody bounded, for an id
  * nobody accepted.
  *
- * The projection arithmetic itself belongs to `projectLiveAutomationWrites` and
- * is pinned there; what this file owns is which law reaches it.
+ * The projection arithmetic itself belongs to `projectLiveAutomationWrites`;
+ * what this test owns is which law reaches it.
  */
 
 import { describe, expect, it, beforeEach, afterEach, vi } from 'vitest';
 
+import { registerCompoundModulationRestore } from '#/app/registerCompoundModulationRestore';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
-import { type Device, type Track } from '#/modules/Arrangement/stores';
+import { defaultTrackState, type Device, type Track } from '#/modules/Arrangement/stores';
 import {
     clampDeviceParameterValue,
     isDeviceParameterAutomatable,
     quantiseDeviceParameterValue,
+    setTrackStoreState,
 } from '#/modules/Arrangement/useCases';
-import { automationStore } from '#/modules/Automation/stores';
+import { automationStore, modulationStore } from '#/modules/Automation/stores';
+import { setModulationDependencies } from '#/modules/Automation/useCases';
 
 vi.mock('../../latencyCompensation/compensation/getCompensationDelay', () => ({
     getCompensationDelay: vi.fn(() => 0),
@@ -137,8 +140,8 @@ const PUBLISHED_CEILING = 0.5;
 /**
  * A seam that can say no.
  *
- * An accept-all predicate and an identity clamp would let every case in this
- * file pass whether the projection consulted the law or ignored it — the whole
+ * An accept-all predicate and an identity clamp would let every case here pass
+ * whether the projection consulted the law or ignored it — the whole
  * point of the seam is that Arrangement, not AudioEngine, decides which ids are
  * automatable and what bounds their values are held to. So this one accepts a
  * single declared id and publishes a ceiling the lane's own curve exceeds.
@@ -244,6 +247,7 @@ function readOneRegion(): ReturnType<typeof readLiveAutomationWrites> {
 }
 
 beforeEach(() => {
+    registerCompoundModulationRestore();
     offlinePpqEndpointProjectorState.project = projectPpqEndpoints;
     automationStore.set({ lanes: [HOSTED_LANE, UNDECLARED_LANE] });
     // The session is sounding this plugin: the two other conditions a hosted
@@ -257,6 +261,8 @@ afterEach(() => {
     offlinePpqEndpointProjectorState.project = null;
     emptySeam();
     automationStore.set({ lanes: [] });
+    modulationStore.set({ modulators: [] });
+    setTrackStoreState(structuredClone(defaultTrackState));
     nativeLiveGraphSession.carriedStripIds = new Set();
     nativeLiveGraphSession.downstreamStripIds = new Set();
     nativeLiveGraphSession.nativeChainByStripId = new Map();
@@ -290,7 +296,7 @@ describe('readLiveAutomationWrites', () => {
         const shifted = hostedTimes(readOneRegion(), '7');
 
         // The opening write is held at the region's first frame whatever the delay, and stated
-        // again where the delay ends (#7610); the rest move.
+        // again where the delay ends; the rest move.
         const [opening = 0, ...later] = unshifted;
         expect(later.length).toBeGreaterThan(0);
         expect(shifted).toEqual([opening, opening + 0.25, ...later.map((time) => time + 0.25)]);
@@ -398,7 +404,7 @@ describe('readLiveAutomationWrites', () => {
 });
 
 /**
- * The other family the engine can be stamped for (#3893): a built-in whose body
+ * The other family the engine can be stamped for: a built-in whose body
  * `daw-engine` builds, admitted on the device *type*'s declared law rather than
  * on a plugin instance's, and addressed in the vocabulary that body answers to
  * rather than the one project truth stores.
@@ -469,6 +475,54 @@ describe('readLiveAutomationWrites — carried built-in devices', () => {
         );
     }
 
+    it('omits only the modulated Gluten leaf and restores its native lane on release', () => {
+        const device: Device = {
+            id: 'gluten-1',
+            name: 'Gluten',
+            type: 'gluten',
+            bypassed: false,
+            parameterValues: { threshold: -18, ratio: 4 },
+        };
+        const track = { ...TRACK, devices: [device] };
+        setTrackStoreState({ ...defaultTrackState, tracks: [track] });
+        setModulationDependencies({
+            updateDeviceParam: () => {},
+            getPluginParamRange: () => ({ min: -60, max: 0, defaultValue: -18, automatable: true }),
+            quantiseValue: ({ value }) => value,
+        });
+        fillBuiltinSeam();
+        carry([device]);
+        automationStore.set({
+            lanes: [
+                { ...HOSTED_LANE, id: 'threshold', parameterId: 'gluten-1:threshold', minValue: -60, maxValue: 0 },
+                { ...HOSTED_LANE, id: 'ratio', parameterId: 'gluten-1:ratio', minValue: 1, maxValue: 20 },
+            ],
+        });
+        modulationStore.set({
+            modulators: [
+                {
+                    id: 'lfo',
+                    name: 'LFO',
+                    trackId: TRACK.id,
+                    kind: 'lfo',
+                    config: { kind: 'lfo', waveform: 'sine', rate: 4, sync: true, phase: 0, depth: 1 },
+                    mappings: [
+                        { targetTrackId: TRACK.id, targetDeviceId: device.id, targetParamId: 'threshold', amount: 0.5 },
+                    ],
+                    enabled: true,
+                },
+            ],
+        });
+        expect(deviceTargets(readStrip([device]))).toEqual([{ deviceId: device.id, parameterId: 'ratio' }]);
+        modulationStore.set({ modulators: [] });
+        expect(deviceTargets(readStrip([device]))).toEqual(
+            expect.arrayContaining([
+                { deviceId: device.id, parameterId: 'threshold' },
+                { deviceId: device.id, parameterId: 'ratio' },
+            ])
+        );
+    });
+
     it('stamps a carried Fermenter lane under the name the instrument answers to', () => {
         fillBuiltinSeam();
         carry([FERMENTER_DEVICE]);
@@ -523,6 +577,57 @@ describe('readLiveAutomationWrites — carried built-in devices', () => {
         });
 
         expect(deviceTargets(result)).toEqual([{ deviceId: eq.id, parameterId: 'high_gain' }]);
+    });
+
+    it('omits retained Bacteria routing while stamping safe output gain', () => {
+        offlineDeviceParameterLawState.isAutomatable = isDeviceParameterAutomatable;
+        offlineDeviceParameterLawState.clampValue = clampDeviceParameterValue;
+        offlineDeviceParameterLawState.quantiseValue = quantiseDeviceParameterValue;
+        const bacteria: Device = {
+            id: 'bacteria-1',
+            name: 'Bacteria',
+            type: 'bacteria',
+            bypassed: false,
+            parameterValues: { globalRouting: 1, outputGain: 0 },
+        };
+        carry([bacteria]);
+        const routingId = `${bacteria.id}:globalRouting`;
+        const gainId = `${bacteria.id}:outputGain`;
+        automationStore.set({
+            lanes: [
+                {
+                    ...HOSTED_LANE,
+                    id: routingId,
+                    parameterId: routingId,
+                    parameterName: routingId,
+                    minValue: 0,
+                    maxValue: 2,
+                    points: [
+                        { beat: 0, value: 1, curve: 'step', tension: 0 },
+                        { beat: 1, value: 0, curve: 'step', tension: 0 },
+                        { beat: 2, value: 1, curve: 'step', tension: 0 },
+                    ],
+                },
+                {
+                    ...HOSTED_LANE,
+                    id: gainId,
+                    parameterId: gainId,
+                    parameterName: gainId,
+                    minValue: -24,
+                    maxValue: 24,
+                    points: [
+                        { beat: 0, value: 0, curve: 'step', tension: 0 },
+                        { beat: 1, value: 3, curve: 'step', tension: 0 },
+                    ],
+                },
+            ],
+        });
+        const result = readStrip([bacteria]);
+        expect(deviceTargets(result)).toEqual([{ deviceId: bacteria.id, parameterId: 'outputGain' }]);
+        expect(result.exclusions.some((exclusion) => exclusion.subjectId === routingId)).toBe(true);
+        expect(hostedValues(result, 'outputGain')[0]).toBe(0);
+        expect(hostedValues(result, 'outputGain').at(-1)).toBeGreaterThan(2.9);
+        expect(hostedTimes(result, 'outputGain').at(-1)).toBeGreaterThan(0.5);
     });
 
     it('stamps Filter Cutoff and Resonance while omitting a stored Type lane', () => {
@@ -625,7 +730,7 @@ describe('readLiveAutomationWrites — carried built-in devices', () => {
     // The descriptor law fails open on a name its descriptor never declares —
     // Knead's own descriptor declares no parameters at all — so an accept-all
     // law is exactly the case that would let a lane the device does not hold
-    // through if the presence check were missing (#3893).
+    // through if the presence check were missing.
     it('refuses a carried Knead lane the device does not hold', () => {
         const KNEAD_WITHOUT_PARAMETERS: Device = { ...KNEAD_DEVICE, parameterValues: {} };
         fillBuiltinSeam();
@@ -640,10 +745,9 @@ describe('readLiveAutomationWrites — carried built-in devices', () => {
     // the body still cannot resolve. For Knead that key would fail
     // `DeviceParam::from_name` and refuse the whole `write-device-parameter`
     // batch it travels in; for the Fermenter fixture used here, `bogus` is
-    // shape-valid (`builtin_named_parameter` in
-    // `crates/sourdaw-native/src/commands/graph.rs` only checks shape), so the
-    // wire accepts it and this body silently drops it instead — neither is a
-    // write the lane meant.
+    // shape-valid (`builtin_named_parameter` only checks shape), so the wire
+    // accepts it and this body silently drops it instead — neither is a write
+    // the lane meant.
     it('refuses a parameter the body does not resolve even when the device holds it', () => {
         const FERMENTER_WITH_BOGUS: Device = {
             ...FERMENTER_DEVICE,

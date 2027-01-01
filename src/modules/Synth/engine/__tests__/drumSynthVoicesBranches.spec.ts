@@ -3,10 +3,7 @@ import { describe, it, expect } from 'vitest';
 import { scheduleDrumVoice } from '../drumSynthVoices';
 
 /**
- * Voice-specific behavior specs. The existing drumSynthVoices.spec.ts only tests
- * teardown disconnection. These specs upgrade the fake context to record
- * setValueAtTime / exponentialRampToValueAtTime calls and assert per-voice
- * scheduling correctness: hi-hat open vs closed decay, tom/conga pitch→freq
+ * Covers per-voice scheduling: hi-hat open vs closed decay, tom/conga pitch
  * maps, velocity scaling, and oscillator types.
  */
 
@@ -185,7 +182,6 @@ describe('scheduleDrumVoice — hi-hat open vs closed decay', () => {
     it('closed hi-hat has a short 0.06s decay', () => {
         const rec = makeFakeContext();
         scheduleDrumVoice(rec.ctx, DEST, 'closed-hh', 0, 100);
-        // The gain envelope's exponentialRamp target time reveals decayTime.
         const gainCalls = findGainCalls(rec, 0);
         const ramp = gainCalls.find((c) => c.method === 'exponentialRampToValueAtTime' && c.value === 0.001);
         expect(ramp).toBeDefined();
@@ -338,6 +334,14 @@ describe('scheduleDrumVoice — kick pitch sweep', () => {
     });
 });
 
+function sampleWaveShaper(curve: Float32Array, input: number): number {
+    const pos = ((input + 1) / 2) * (curve.length - 1);
+    const lowIndex = Math.floor(pos);
+    const highIndex = Math.min(curve.length - 1, lowIndex + 1);
+    const frac = pos - lowIndex;
+    return curve[lowIndex]! * (1 - frac) + curve[highIndex]! * frac;
+}
+
 describe('scheduleDrumVoice — kick WaveShaper curve', () => {
     it('creates a 256-sample distortion curve with 2x oversampling', () => {
         const rec = makeFakeContext();
@@ -346,12 +350,34 @@ describe('scheduleDrumVoice — kick WaveShaper curve', () => {
         expect(rec.shapers[0]!.curve!.length).toBe(256);
         expect(rec.shapers[0]!.oversample).toBe('2x');
     });
+
+    it('is exactly odd-symmetric and maps silence to zero', () => {
+        const rec = makeFakeContext();
+        scheduleDrumVoice(rec.ctx, DEST, 'kick', 0, 100);
+        const curve = rec.shapers[0]!.curve!;
+        const lastIndex = curve.length - 1;
+
+        expect(sampleWaveShaper(curve, 0)).toBe(0);
+        expect(curve[0]).toBe(-1);
+        expect(curve[lastIndex]).toBe(1);
+        expect(curve[0]).toBe(-curve[lastIndex]!);
+
+        let firstMismatch: { index: number; left: number; right: number } | null = null;
+        for (let i = 0; i < curve.length / 2; i++) {
+            const left = curve[i]!;
+            const right = curve[lastIndex - i]!;
+            if (left !== -right) {
+                firstMismatch = { index: i, left, right };
+                break;
+            }
+        }
+        expect(firstMismatch).toBeNull();
+    });
 });
 
 describe('scheduleDrumVoice — unknown voice type is a no-op', () => {
     it('does not create any nodes for an unrecognized voice type', () => {
         const rec = makeFakeContext();
-        // The switch has no default case; an unknown type falls through silently.
         scheduleDrumVoice(rec.ctx, DEST, 'nonexistent' as never, 0, 100);
         expect(rec.oscillators.length).toBe(0);
         expect(rec.bufferSources.length).toBe(0);

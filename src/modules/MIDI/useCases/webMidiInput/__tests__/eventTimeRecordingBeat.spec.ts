@@ -17,6 +17,7 @@ import { resetNativeMidiTimeAnchor } from '../../../repositories/webMidi/resetNa
 import { setMpeEnabledInternal } from '../../../repositories/webMidi/setMpeEnabledInternal';
 import { setTargetTrackId } from '../../../repositories/webMidi/setTargetTrackId';
 import { activeNotes } from '../../../repositories/webMidi/state';
+import { captureBrowserEventPositionAt } from '../captureBrowserEventPositionAt';
 
 beforeEach(() => {
     fillMidiRegisteredPorts();
@@ -30,6 +31,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
     const engine_double = { context: audio_clock, ensureTrackStrip: ensure_track_strip };
     return {
+        readSoloWithheldPadIndexes: actual.readSoloWithheldPadIndexes,
         resolveStoredControllerHosting: actual.resolveStoredControllerHosting,
         findPadOutputHost: actual.findPadOutputHost,
         hasPadOutputHost: actual.hasPadOutputHost,
@@ -38,6 +40,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         isBypassedNoteReceiver: actual.isBypassedNoteReceiver,
         resolveDrumKitBy: actual.resolveDrumKitBy,
         resolveDrumKitOutputGain: actual.resolveDrumKitOutputGain,
+        resolveDrumKitVoice: actual.resolveDrumKitVoice,
         resolveLiveNoteControls: actual.resolveLiveNoteControls,
         resolveNoteReceivingInstrument: actual.resolveNoteReceivingInstrument,
         AudioEngineToken: engine_double,
@@ -62,7 +65,9 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
 vi.mock('#/modules/PluginHost/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/PluginHost/useCases')>();
     return {
+        captureExternalPluginAttachment: () => null,
         isFaustModule: actual.isFaustModule,
+        findScannedPluginForDevice: actual.findScannedPluginForDevice,
         compileFaustDSP: actual.compileFaustDSP,
         createFaustNode: actual.createFaustNode,
         forgetRetiredPluginInstances: actual.forgetRetiredPluginInstances,
@@ -170,6 +175,46 @@ describe('event-time recording beat (#4875)', () => {
         playheadClockRef.hold = null;
         playheadClockRef.pendingLoopSeam = null;
         performance_now.mockRestore();
+    });
+
+    it('observes the dying pass across a published browser seam and projects future observations', () => {
+        playTransport({ isLooping: true, loopStart: 0, loopEnd: 8, playheadPosition: 6 });
+        setGestureClockSource({
+            getAudioTimeSeconds: () => audio_clock.currentTime,
+            readNativeCursorBeats: () => null,
+        });
+        playheadClockRef.beat = 7.99;
+        playheadClockRef.audioTimeSeconds = 1.08;
+        playheadClockRef.pendingLoopSeam = {
+            generation: playheadClockRef.generation,
+            anchorBeat: 7.99,
+            anchorAudioTimeSeconds: 1.08,
+            tempo: 120,
+            tempoMapChanges: tempoMapStore.value?.changes ?? null,
+            audioTimeSeconds: 1.085,
+            loopStart: 0,
+            loopEnd: 8,
+            passIndex: 1,
+        };
+        expect(captureBrowserEventPositionAt(1.08)?.beat).toBeCloseTo(7.99, 9);
+        playheadClockRef.pendingLoopSeam = null;
+        playheadClockRef.beat = 0.04;
+        playheadClockRef.audioTimeSeconds = 1.105;
+        audio_clock.currentTime = 1.105;
+        wrapsSinceEpochStart(1);
+        expect(captureBrowserEventPositionAt(1.08)?.beat).toBeCloseTo(7.99, 9);
+        expect(captureBrowserEventPositionAt(1.125)?.beat).toBeCloseTo(0.08, 9);
+    });
+
+    it('declines parked, held and native browser observations', () => {
+        playTransport({ isPlaying: false });
+        expect(captureBrowserEventPositionAt(1)).toBeNull();
+        transportStore.set({ ...transportStore.value!, isPlaying: true });
+        playheadClockRef.hold = { generation: playheadClockRef.generation, beat: 0 };
+        expect(captureBrowserEventPositionAt(1)).toBeNull();
+        playheadClockRef.hold = null;
+        cursorAt(1);
+        expect(captureBrowserEventPositionAt(1)).toBeNull();
     });
 
     it.each([0, 2])('keeps current and delayed incoming events exact before arrival on wrap %i', async (wraps) => {

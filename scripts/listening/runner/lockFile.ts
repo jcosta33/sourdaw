@@ -1,4 +1,5 @@
-import { closeSync, mkdirSync, openSync, readFileSync, unlinkSync, writeSync } from 'node:fs';
+import { createHash, randomUUID } from 'node:crypto';
+import { linkSync, mkdirSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 
 import { isRecord } from '../dsp';
@@ -63,22 +64,49 @@ export type HeldLock = {
     release: () => void;
 };
 
-function tryCreate(path: string, content: LockContent): boolean {
-    let descriptor: number;
+/**
+ * Why the lock was refused: `live`, someone holds it, is taking it over or just did; `invalid`,
+ * the file is not a lock; `stale`, an interrupted takeover left a claim to remove by hand.
+ */
+export class LockRefusal extends HarnessError {
+    readonly kind: 'live' | 'invalid' | 'stale';
+
+    constructor(kind: LockRefusal['kind'], message: string) {
+        super(message);
+        this.kind = kind;
+    }
+}
+
+function hasCode(error: unknown, code: string): boolean {
+    return error instanceof Error && 'code' in error && error.code === code;
+}
+
+/** Creates the file with its whole content or not at all; false when it already exists. */
+function createExclusive(path: string, content: LockContent): boolean {
+    const temporary = `${path}.${process.pid}.${randomUUID()}.tmp`;
     try {
-        descriptor = openSync(path, 'wx');
+        writeFileSync(temporary, `${JSON.stringify(content)}\n`, { flag: 'wx' });
+        linkSync(temporary, path);
+        return true;
     } catch (error) {
-        if (error instanceof Error && 'code' in error && error.code === 'EEXIST') {
+        if (hasCode(error, 'EEXIST')) {
             return false;
         }
         throw error;
-    }
-    try {
-        writeSync(descriptor, `${JSON.stringify(content)}\n`);
     } finally {
-        closeSync(descriptor);
+        rmSync(temporary, { force: true });
     }
-    return true;
+}
+
+function readIfPresent(path: string): string | null {
+    try {
+        return readFileSync(path, 'utf8');
+    } catch (error) {
+        if (hasCode(error, 'ENOENT')) {
+            return null;
+        }
+        throw error;
+    }
 }
 
 function describeHolder(holder: LockContent): string {
@@ -100,6 +128,63 @@ function releaseLock(path: string, isAlive: (pid: number) => boolean): void {
     }
 }
 
+function releasedWhileChecked(path: string): LockRefusal {
+    return new LockRefusal('live', `${path} was released while it was being checked; run again.`);
+}
+
+/** Why a claim that already exists stops this takeover. */
+function refuseExistingClaim(path: string, claim: string, isAlive: (pid: number) => boolean): LockRefusal {
+    const text = readIfPresent(claim);
+    if (text === null) {
+        return new LockRefusal(
+            'live',
+            `Another process is taking over the stale lock ${path}; run again after it ends.`
+        );
+    }
+    const state = classifyLock(text, isAlive);
+    const interrupted = `A takeover of the stale lock ${path} was interrupted`;
+    if (state.kind === 'unreadable') {
+        return new LockRefusal(
+            'stale',
+            `${interrupted}. Check that no listening run is alive, then remove ${claim} by hand and run again.`
+        );
+    }
+    const { pid } = state.holder;
+    if (state.kind === 'live') {
+        return new LockRefusal(
+            'live',
+            `Another process (pid ${pid}) appears to be taking over the stale lock ${path}; run again after it ends. If pid ${pid} is not a listening run (\`ps -p ${pid} -o command\`), remove ${claim} by hand and run again.`
+        );
+    }
+    return new LockRefusal(
+        'stale',
+        `${interrupted} by pid ${pid}, which is gone. Remove ${claim} by hand, then run again.`
+    );
+}
+
+function takeOverStale(path: string, staleText: string, content: LockContent, isAlive: (pid: number) => boolean): void {
+    // The claim is named after the dead lock's text, so only its creator may replace that text,
+    // and a later claimer of it reads different text. The lock path is never absent meanwhile,
+    // so no fresh create can slip in.
+    const claim = `${path}.takeover-${createHash('sha256').update(staleText).digest('hex').slice(0, 16)}`;
+    if (!createExclusive(claim, content)) {
+        throw refuseExistingClaim(path, claim, isAlive);
+    }
+    try {
+        const current = readIfPresent(path);
+        if (current === null) {
+            throw releasedWhileChecked(path);
+        }
+        if (current !== staleText) {
+            throw new LockRefusal('live', `Another process took over ${path} first; run again after it ends.`);
+        }
+        renameSync(claim, path);
+    } catch (error) {
+        rmSync(claim, { force: true });
+        throw error;
+    }
+}
+
 export function acquireLock(path: string, scenario: string, isAlive = isProcessAlive): HeldLock {
     if (path === LIVE_CAPTURE_LOCK) {
         refuseUnderTest('Taking the host-wide live-capture lock');
@@ -107,20 +192,24 @@ export function acquireLock(path: string, scenario: string, isAlive = isProcessA
     mkdirSync(dirname(path), { recursive: true });
     const content: LockContent = { pid: process.pid, startedAt: new Date().toISOString(), scenario };
     let tookOverStale: LockContent | null = null;
-    if (!tryCreate(path, content)) {
-        const state = classifyLock(readFileSync(path, 'utf8'), isAlive);
+    if (!createExclusive(path, content)) {
+        const text = readIfPresent(path);
+        if (text === null) {
+            throw releasedWhileChecked(path);
+        }
+        const state = classifyLock(text, isAlive);
         if (state.kind === 'live') {
-            throw new HarnessError(`Another live capture holds ${path}: ${describeHolder(state.holder)}.`);
+            throw new LockRefusal('live', `Another live capture holds ${path}: ${describeHolder(state.holder)}.`);
         }
         if (state.kind === 'unreadable') {
-            throw new HarnessError(`${path} exists but is not a valid lock; remove it by hand after checking.`);
+            throw new LockRefusal(
+                'invalid',
+                `${path} exists but is not a valid lock; remove it by hand after checking.`
+            );
         }
+        takeOverStale(path, text, content, isAlive);
         console.error(`Stale live-capture lock from ${describeHolder(state.holder)}; taking it over.`);
         tookOverStale = state.holder;
-        unlinkSync(path);
-        if (!tryCreate(path, content)) {
-            throw new HarnessError(`Lost the race for ${path} while taking over a stale lock.`);
-        }
     }
     return {
         path,

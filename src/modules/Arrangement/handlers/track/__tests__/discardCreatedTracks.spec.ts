@@ -209,6 +209,22 @@ describe('handleDiscardCreatedTracks', () => {
             expect(liveTrackIds()).toEqual(['sibling', 'created-1', 'created-2']);
         });
 
+        it('certifies divergence reapplication only when every track has a unique guard', () => {
+            const guarded = guardedDiscard(['created-1', 'created-2']);
+            const unguarded = { type: 'discardCreatedTracks' as const, payload: { trackIds: ['created-1'] } };
+            const malformed = {
+                ...guarded,
+                payload: {
+                    ...guarded.payload,
+                    generatedMidiStateGuards: [guarded.payload.generatedMidiStateGuards[0]!],
+                },
+            };
+
+            expect(handleDiscardCreatedTracks.canReapplyAfterDivergence?.(guarded)).toBe(true);
+            expect(handleDiscardCreatedTracks.canReapplyAfterDivergence?.(unguarded)).toBe(false);
+            expect(handleDiscardCreatedTracks.canReapplyAfterDivergence?.(malformed)).toBe(false);
+        });
+
         it('keeps discarding by id alone for an entry recorded without guards', () => {
             editTrack('created-1', (track) => ({ ...track, name: 'Edited' }));
             const action = { type: 'discardCreatedTracks' as const, payload: { trackIds: ['created-1'] } };

@@ -146,7 +146,7 @@ const FaustInstrumentLayout = ({ device, trackId, parameters }: DeviceLayoutProp
 
     if (parameters.length === 0) {
         return (
-            <div className="px-1">
+            <div>
                 <p className="text-[10px] text-muted-foreground">
                     This instrument is loading. Parameters will appear shortly.
                 </p>
@@ -236,7 +236,7 @@ const FaustInstrumentLayout = ({ device, trackId, parameters }: DeviceLayoutProp
                 return (
                     <div key={title} className="mb-4">
                         <SectionHeader title={title} />
-                        <ParamCardGrid className="mt-1">
+                        <ParamCardGrid>
                             {params.map((param) => (
                                 <Param key={param.id} param={param} device={device} trackId={trackId} />
                             ))}

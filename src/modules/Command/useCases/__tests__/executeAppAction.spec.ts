@@ -959,6 +959,48 @@ describe('executeAppAction', () => {
         expect(mutations).toEqual([]);
     });
 
+    it.each([
+        {
+            label: 'project conflict',
+            handler: {
+                execute: () => ({ status: 'conflict' as const, reason: 'Already shown', reported: true as const }),
+            },
+            expected: { name: 'AppActionConflictError', reason: 'Already shown', reported: true },
+        },
+        {
+            label: 'project blocked conflict',
+            handler: {
+                execute: () => ({
+                    status: 'conflict' as const,
+                    reason: 'Already shown',
+                    blocked: true as const,
+                    reported: true as const,
+                }),
+            },
+            expected: { name: 'AppActionConflictError', reason: 'Already shown', reported: true },
+        },
+        {
+            label: 'runtime conflict',
+            handler: {
+                executionKind: 'runtime' as const,
+                undoable: false,
+                execute: () => ({ status: 'conflict' as const, reason: 'Runtime shown', reported: true as const }),
+            },
+            expected: { name: 'AppActionConflictError', reason: 'Runtime shown', reported: true },
+        },
+        {
+            label: 'unreported default',
+            handler: { execute: () => ({ status: 'conflict' as const, reason: 'Unreported' }) },
+            expected: { name: 'AppActionConflictError', reason: 'Unreported', reported: false },
+        },
+    ])('propagates reported flag for $label', async ({ handler, expected }) => {
+        const action: SetEditingToolAction = { type: 'setEditingTool', payload: { tool: 'marquee' } };
+
+        registerHandlerMap({ [action.type]: create_mock_handler<SetEditingToolAction>(handler) });
+
+        await expect(executeAppAction(action)).rejects.toMatchObject(expected);
+    });
+
     it('aborts storage writes when the handler throws', async () => {
         const action: SetEditingToolAction = { type: 'setEditingTool', payload: { tool: 'marquee' } };
         const cause = new Error('handler failed after write');

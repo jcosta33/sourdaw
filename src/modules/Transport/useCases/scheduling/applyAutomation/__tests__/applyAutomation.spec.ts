@@ -11,6 +11,8 @@ import {
     scheduleSendAutomation,
     scheduleTrackGain,
     scheduleTrackPan,
+    scheduleTrackVcaMultiplier,
+    setTrackVcaMultiplier,
     updateDeviceParam,
     updateMidiFxParam,
 } from '#/modules/AudioEngine/useCases';
@@ -30,6 +32,7 @@ import { tempoMapStore } from '../../../../stores/tempoMapStore';
 import { transportStore } from '../../../../stores/transportStore';
 import { schedulerSession } from '../../../playheadScheduler/schedulerSession';
 import { applyAutomation } from '../applyAutomation';
+import { applyVcaGains } from '../applyVcaGains';
 import { deviceReadBeatByTrack } from '../deviceReadBeatByTrack';
 
 registerDeviceEnginePorts();
@@ -89,6 +92,8 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         scheduleSendAutomation: vi.fn(),
         scheduleTrackGain: vi.fn(),
         scheduleTrackPan: vi.fn(),
+        scheduleTrackVcaMultiplier: vi.fn(),
+        setTrackVcaMultiplier: vi.fn(),
         getCurrentTime: vi.fn(() => 5),
         getCompensationDelay: vi.fn(() => 0),
         holdWebFallbackDeviceParam: vi.fn(),
@@ -233,13 +238,13 @@ describe('applyAutomation', () => {
         vi.mocked(getCompensationDelay).mockReturnValue(0);
         vi.mocked(deriveVcaMultiplier).mockReturnValue(1);
         vi.mocked(isDeviceCarriedByNativeSession).mockReturnValue(false);
-        // #4684: the tempo map is a real (unmocked) singleton shared across
-        // every case in this file; reset it so a case that mutates it cannot
-        // leak into the next regardless of run order.
+        // The tempo map is a real (unmocked) singleton shared across every case
+        // in this file; reset it so a case that mutates it cannot leak into the
+        // next regardless of run order.
         tempoMapStore.set({ changes: [] });
         // The same is true of the transport region and the scheduler's last
         // seam instant: a case that leaves either standing would map-back the
-        // next case's compensated reads (#4784).
+        // next case's compensated reads.
         transportStore.set(null);
         schedulerSession.lastLoopSeamAudioTime = null;
     });
@@ -327,7 +332,7 @@ describe('applyAutomation', () => {
         applyAutomation(0);
         applyAutomation(1);
 
-        // Two writes: the scope-entry tick (#4741) writes the opening value,
+        // Two writes: the scope-entry tick writes the opening value,
         // the moving tick writes the glide — both through the stripped id.
         expect(updateDeviceParam).toHaveBeenCalledTimes(2);
         expect(updateDeviceParam).toHaveBeenCalledWith('track-1', 'device-eq1', 'eq-low-gain', expect.any(Number));
@@ -397,9 +402,8 @@ describe('applyAutomation', () => {
 
             applyAutomation(0);
 
-            // Before RT-5 this landed at getCurrentTime() (12), leading the
-            // compensated audio by the track latency; it must now be shifted by
-            // exactly the compensation delay.
+            // The write must be shifted by exactly the compensation delay so it
+            // lands on the same clock as the compensated audio.
             expect(scheduleTrackGain).toHaveBeenCalledWith('track-1', 0.75, 12.25);
             expect(scheduleTrackGain).not.toHaveBeenCalledWith('track-1', 0.75, 12);
         });
@@ -429,10 +433,39 @@ describe('applyAutomation', () => {
             applyAutomation(0);
 
             expect(getCompensationDelay).toHaveBeenCalledTimes(1);
-            expect(getCompensationDelay).toHaveBeenCalledWith('track-1');
+            expect(getCompensationDelay).toHaveBeenCalledWith('track-1', undefined, undefined, { livePass: true });
         });
 
-        it('composes the VCA multiplier into the gain write so a member lane scales with its group instead of nullifying it', () => {
+        it('shares a maximum only within each tick while scheduling current delays', () => {
+            seedDeviceLane({ devices: [], laneParameterId: 'gain', duplicateOwner: true });
+            mutableAutomationStore.value.lanes.push({
+                id: 'lane-2',
+                trackId: 'track-2',
+                parameterId: 'pan',
+                minValue: 0,
+                points: [{ beat: 0, value: 0.75 }],
+            });
+            vi.mocked(getCompensationDelay).mockReturnValue(0.25);
+            applyAutomation(0);
+            const firstCalls = vi.mocked(getCompensationDelay).mock.calls;
+            expect(firstCalls).toHaveLength(2);
+            expect(firstCalls[0]![3]).toBe(firstCalls[1]![3]);
+            const firstPass = firstCalls[0]![3];
+            expect(scheduleTrackGain).toHaveBeenCalledWith('track-1', 0.75, 5.25);
+            expect(scheduleTrackPan).toHaveBeenCalledWith('track-2', 37.5, 5.25);
+
+            vi.mocked(getCompensationDelay).mockClear();
+            vi.mocked(getCompensationDelay).mockReturnValue(0.5);
+            applyAutomation(0);
+            const secondCalls = vi.mocked(getCompensationDelay).mock.calls;
+            expect(secondCalls).toHaveLength(2);
+            expect(secondCalls[0]![3]).toBe(secondCalls[1]![3]);
+            expect(secondCalls[0]![3]).not.toBe(firstPass);
+            expect(scheduleTrackGain).toHaveBeenLastCalledWith('track-1', 0.75, 5.5);
+            expect(scheduleTrackPan).toHaveBeenLastCalledWith('track-2', 37.5, 5.5);
+        });
+
+        it('writes the raw member gain to faderNode without folding VCA multiplier into the fader', () => {
             seedDeviceLane({ devices: [], laneParameterId: 'gain' });
             vi.mocked(getCurrentTime).mockReturnValue(2);
             vi.mocked(getCompensationDelay).mockReturnValue(0);
@@ -440,10 +473,9 @@ describe('applyAutomation', () => {
 
             applyAutomation(0);
 
-            // Composed 0.75 × 0.5 = 0.375, NOT the un-composed 0.75 the pre-fix path
-            // wrote (whose VCA our cancelScheduledValues would then have erased).
-            expect(scheduleTrackGain).toHaveBeenCalledWith('track-1', 0.375, 2);
-            expect(scheduleTrackGain).not.toHaveBeenCalledWith('track-1', 0.75, 2);
+            // VCA scaling lives on the dedicated post-fader `vcaGainNode`, so
+            // member gain automation drives `faderNode` with the raw lane gain.
+            expect(scheduleTrackGain).toHaveBeenCalledWith('track-1', 0.75, 2);
         });
 
         it('returns the gain-owned track ids so applyVcaGains defers to the composed write', () => {
@@ -478,14 +510,11 @@ describe('applyAutomation', () => {
             vi.mocked(getAutomationValueAtBeat).mockImplementation((_laneId, beat) => (beat < 4 ? 0 : 1));
 
             // Establish this case's own discontinuity baseline instead of
-            // relying on `automationState.lastDiscontinuityEpoch` already
-            // being set by an earlier case in the file: that module-private
-            // state starts `undefined`, and the first-ever apply call never
-            // treats itself as a discontinuity (the `!== undefined` guard in
-            // applyAutomation.ts), so without this seed tick the case passes
-            // only when it runs after another case has already applied once.
-            // Filtered alone (`-t 4684`) it was the very first apply of the
-            // module and failed.
+            // relying on module state already being set by an earlier case:
+            // that state starts `undefined`, and the first-ever apply call
+            // never treats itself as a discontinuity (the `!== undefined`
+            // guard), so without this seed tick the case passes only when it
+            // runs after another case has already applied once.
             schedulerSession.discontinuityEpoch = 100;
             applyAutomation(0);
 
@@ -526,16 +555,17 @@ describe('applyAutomation', () => {
             vi.mocked(getCompensationDelay).mockReturnValue(0.25);
             vi.mocked(getAutomationValueAtBeat).mockImplementation((_laneId, beat) => (beat < 4 ? 0 : 1));
 
-            // Baseline tick establishes this case's own discontinuity epoch —
-            // see the order-independence comment on the first case above.
+            // Baseline tick establishes this case's own discontinuity epoch: the
+            // module state starts undefined, so the first apply never treats
+            // itself as a discontinuity.
             schedulerSession.discontinuityEpoch = 199;
             applyAutomation(0);
 
             // The scheduler just landed (play/resume, seek while playing, loop
-            // wrap, or follow-action jump) on beat 4: `scheduleAudioClips.ts`
-            // backdates a clip spanning that beat by the 0.25s (0.5 beat @ 120
-            // BPM) compensation, so the audio entering the devices right after
-            // the landing is the backdated 3.75, not the landing beat itself.
+            // wrap, or follow-action jump) on beat 4: it backdates a clip spanning
+            // that beat by the 0.25s (0.5 beat @ 120 BPM) compensation, so the
+            // audio entering the devices right after the landing is the backdated
+            // 3.75, not the landing beat itself.
             schedulerSession.discontinuityEpoch = 200;
             applyAutomation(4.25);
             expect(getAutomationValueAtBeat).toHaveBeenCalledWith('lane-1', 3.75);
@@ -645,13 +675,12 @@ describe('applyAutomation', () => {
             expect(updateDeviceParam).toHaveBeenCalledWith('track-1', 'device-eq1', 'eq-low-gain', 0);
         });
 
-        // #4784 — across a live loop wrap the dying pass's tail is what a
-        // compensated track is fed for the first `compensation` seconds: the
-        // fence now spares it (schedulerSession) and the wrap-floor in
-        // scheduleAudioClips holds the incoming pass until it is done. The read
-        // must follow that material — mapped back across the region — rather
-        // than the wrapped-domain beat, which sits before loopStart in that
-        // window and names material nothing plays.
+        // Across a live loop wrap the dying pass's tail is what a compensated
+        // track is fed for the first `compensation` seconds: the fence spares it
+        // and the wrap-floor in `scheduleAudioClips` holds the incoming pass
+        // until it is done. The read must follow that material — mapped back
+        // across the region — rather than the wrapped-domain beat, which sits
+        // before loopStart in that window and names material nothing plays.
         it('maps the compensated read back across a fresh loop wrap onto the dying pass for the first compensation window', () => {
             seedDeviceLane({
                 devices: [{ id: 'device-eq1', type: 'builtin-eq', parameterValues: { 'eq-low-gain': 0 } }],
@@ -701,10 +730,10 @@ describe('applyAutomation', () => {
             expect(getAutomationValueAtBeat).toHaveBeenCalledWith('lane-1', expect.closeTo(4.3, 9));
         });
 
-        // #4784 review — the wrap-back must follow the dying tail through the
-        // tempo map, not add the region's beat span: with a tempo change inside
-        // the region, the beat-space addition names a beat half a compensation
-        // window away from the material the track is actually fed.
+        // The wrap-back must follow the dying tail through the tempo map, not
+        // add the region's beat span: with a tempo change inside the region, the
+        // beat-space addition names a beat half a compensation window away from
+        // the material the track is actually fed.
         it('maps the wrap-back through the tempo map in seconds when a tempo change sits inside the region', () => {
             seedDeviceLane({
                 devices: [{ id: 'device-eq1', type: 'builtin-eq', parameterValues: { 'eq-low-gain': 0 } }],
@@ -742,12 +771,12 @@ describe('applyAutomation', () => {
             expect(updateDeviceParam).toHaveBeenCalledWith('track-1', 'device-eq1', 'eq-low-gain', 1);
         });
 
-        // #4784 review — a region that begins at the arrangement origin made
-        // the wrap-back gate dead: the compensated read is clamped with
+        // A region that begins at the arrangement origin would make the
+        // wrap-back gate dead: the compensated read is clamped with
         // Math.max(0, …) upstream, so at loopStart 0 the clamped beat could
-        // never sit below loopStart and the gate never fired. The gate reads
-        // the UNCLAMPED compensated read instead, so a region at [0, 8] maps
-        // back onto the dying pass exactly as a region at [4, 8] does.
+        // never sit below loopStart and the gate would never fire. The gate
+        // reads the UNCLAMPED compensated read, so a region at [0, 8] maps back
+        // onto the dying pass exactly as a region at [4, 8] does.
         it('maps the wrap-back across a region starting at beat 0, whose clamped read can never sit below loopStart', () => {
             seedDeviceLane({
                 devices: [{ id: 'device-eq1', type: 'builtin-eq', parameterValues: { 'eq-low-gain': 0 } }],
@@ -798,7 +827,7 @@ describe('applyAutomation', () => {
             applyAutomation(4.25);
             expect(updateDeviceParam).not.toHaveBeenCalled();
             // The clip gate skipped this lane, but its compensated read beat
-            // must still land in deviceReadBeatByTrack (#4684) so modulation
+            // must still land in deviceReadBeatByTrack so modulation
             // agrees this track wrote nothing this tick, rather than falling
             // back to the raw playhead beat and reading a value applyAutomation
             // itself never wrote.
@@ -811,13 +840,12 @@ describe('applyAutomation', () => {
         });
 
         it('records the compensated read beat for every compensated track, gain-only or lane-less included (#4790)', () => {
-            // #4684: this is the hand-off applyModulationToEngine reads so its
-            // own clip gate and curve read agree with this pass's clock. #4790
-            // widened the seeding from "tracks with a device-family lane" to
-            // "tracks with device compensation", lane or no lane: a compensated
-            // track without a qualifying lane has no other source for its
-            // modulators' read beat, and a gain-only track's own devices still
-            // sit behind the same delay.
+            // This is the hand-off applyModulationToEngine reads so its own clip
+            // gate and curve read agree with this pass's clock. The seeding
+            // covers tracks with device compensation, lane or no lane: a
+            // compensated track without a qualifying lane has no other source
+            // for its modulators' read beat, and a gain-only track's own devices
+            // still sit behind the same delay.
             mutableTrackStore.value = {
                 tracks: [
                     {
@@ -880,10 +908,9 @@ describe('applyAutomation', () => {
         });
 
         it('drops a track from deviceReadBeatByTrack on the tick its device lane stops driving', () => {
-            // #4684: the map is cleared and rebuilt every tick (see
-            // deviceReadBeatByTrack.ts), so a track with no currently-driving
-            // device-family lane must not carry a stale entry from an earlier
-            // tick forward.
+            // The map is cleared and rebuilt every tick, so a track with no
+            // currently-driving device-family lane must not carry a stale entry
+            // from an earlier tick forward.
             seedDeviceLane({
                 devices: [{ id: 'device-eq1', type: 'builtin-eq', parameterValues: { 'eq-low-gain': 0 } }],
                 laneParameterId: 'builtin-eq:eq-low-gain',
@@ -901,12 +928,12 @@ describe('applyAutomation', () => {
         });
     });
 
-    // #4790: the map was seeded only in applyAutomation's lane loop, so a
-    // track with device compensation but no qualifying automation lane — the
-    // issue's shape, an LFO with no automation beneath it — had no entry, and
-    // applyModulationToEngine evaluated its modulators on that track at the
-    // raw playhead, D beats ahead of the audio they shape. These cases run the
-    // real hand-off: applyAutomation seeds, applyModulationToEngine reads.
+    // A track with device compensation but no qualifying automation lane — an
+    // LFO with no automation beneath it — still needs an entry in the read
+    // beat: applyModulationToEngine evaluates its modulators on that track, and
+    // without the entry it would use the raw playhead, D beats ahead of the
+    // audio they shape. These cases run the real hand-off: applyAutomation
+    // seeds, applyModulationToEngine reads.
     describe('#4790 a compensated track with no automation lane still times its modulators', () => {
         const LFO_DEVICE = { id: 'device-eq1', type: 'builtin-eq', parameterValues: { 'eq-low-gain': 0 } };
 
@@ -924,8 +951,6 @@ describe('applyAutomation', () => {
                     },
                 ],
             };
-            // No automation lanes anywhere: the old seeding never wrote an
-            // entry for this track.
             mutableAutomationStore.value = { lanes: [] };
         }
 
@@ -1045,7 +1070,7 @@ describe('applyAutomation', () => {
             ];
             (mutableAutomationStore.value.lanes as Array<{ clipId?: string }>)[0]!.clipId = 'clip-1';
 
-            applyAutomation(0); // beat 0 < clip startBeat 4
+            applyAutomation(0);
 
             expect(scheduleTrackGain).not.toHaveBeenCalled();
         });
@@ -1057,7 +1082,7 @@ describe('applyAutomation', () => {
             ];
             (mutableAutomationStore.value.lanes as Array<{ clipId?: string }>)[0]!.clipId = 'clip-1';
 
-            applyAutomation(10); // beat 10 > clip endBeat 8
+            applyAutomation(10);
 
             expect(scheduleTrackGain).not.toHaveBeenCalled();
         });
@@ -1069,7 +1094,7 @@ describe('applyAutomation', () => {
             ];
             (mutableAutomationStore.value.lanes as Array<{ clipId?: string }>)[0]!.clipId = 'clip-1';
 
-            applyAutomation(6); // 4 <= 6 <= 8
+            applyAutomation(6);
 
             expect(scheduleTrackGain).toHaveBeenCalledWith('track-1', expect.any(Number), expect.any(Number));
         });
@@ -1145,13 +1170,13 @@ describe('applyAutomation', () => {
         });
 
         // The native session stamps a carried device's parameters from the
-        // engine's own queue, block-accurately and ahead of the playhead
-        // (#3568). The tick-grid IPC write is then a second, later writer on one
+        // engine's own queue, block-accurately and ahead of the playhead. The
+        // tick-grid IPC write is then a second, later writer on one
         // parameter: it lands after the stamp it duplicates and drags the value
         // back to where the curve was a tick ago.
         it.each([
             [true, 0],
-            // Two: the scope-entry tick (#4741) and the moving tick both
+            // Two: the scope-entry tick and the moving tick both
             // reach the uncarried full door.
             [false, 2],
         ])(
@@ -1294,7 +1319,7 @@ describe('applyAutomation', () => {
             applyAutomation(1);
 
             expect(updateDeviceParam).not.toHaveBeenCalled();
-            // Two fallback holds: the scope-entry tick (#4741) at the curve's
+            // Two fallback holds: the scope-entry tick at the curve's
             // own opening value, then the moving tick one glide later.
             expect(holdWebFallbackDeviceParam).toHaveBeenCalledTimes(2);
             expect(holdWebFallbackDeviceParam).toHaveBeenNthCalledWith(1, 'track-1', 'device-k1', 'mix', 0);
@@ -1324,7 +1349,7 @@ describe('applyAutomation', () => {
 
             expect(updateDeviceParam).toHaveBeenCalledWith('track-1', 'device-k1', 'mix', 0.8);
             // The release went through the full door. The only fallback hold
-            // is the pre-release scope-entry tick (#4741) at 0.2, on the node
+            // is the pre-release scope-entry tick at 0.2, on the node
             // the engine is not driving.
             expect(holdWebFallbackDeviceParam).toHaveBeenCalledTimes(1);
             expect(holdWebFallbackDeviceParam).toHaveBeenCalledWith('track-1', 'device-k1', 'mix', 0.2);
@@ -1370,7 +1395,7 @@ describe('applyAutomation', () => {
             applyAutomation(1);
 
             expect(applyFermenterRuntimeParam).not.toHaveBeenCalled();
-            // Two fallback holds: the scope-entry tick (#4741) resting at the
+            // Two fallback holds: the scope-entry tick resting at the
             // curve's own 5_000, then the moving tick one glide later.
             expect(holdWebFallbackDeviceParam).toHaveBeenCalledTimes(2);
             expect(holdWebFallbackDeviceParam).toHaveBeenNthCalledWith(1, 'track-1', 'device-f2', 'cutoff', 5_000);
@@ -1404,8 +1429,8 @@ describe('applyAutomation', () => {
                 expect.objectContaining({ deviceId: 'device-f1', paramId: 'filterCutoff', value: 5_000 })
             );
             // The release went through the runtime use case. The only
-            // fallback hold is the pre-release scope-entry tick (#4741) at
-            // 1_000, on the node the engine is not driving.
+            // fallback hold is the pre-release scope-entry tick at 1_000, on
+            // the node the engine is not driving.
             expect(holdWebFallbackDeviceParam).toHaveBeenCalledTimes(1);
             expect(holdWebFallbackDeviceParam).toHaveBeenCalledWith('track-1', 'device-f1', 'cutoff', 1_000);
         });
@@ -1549,15 +1574,15 @@ describe('applyAutomation', () => {
             seedRestorableDeviceLane('lane-restore-off');
             applyAutomation(0);
             applyAutomation(1);
-            // The scope-entry tick (#4741) and the moving tick.
+            // The scope-entry tick and the moving tick.
             expect(updateDeviceParam).toHaveBeenCalledTimes(2);
 
             setAutomationMode('off');
             applyAutomation(2);
 
             // 0.2 is the device's own persisted parameterValues entry — the manual
-            // value 'off' is supposed to play. Before this, the parameter simply
-            // froze wherever the ride left it (~0.3 from the slew above).
+            // value 'off' is supposed to play. Without the restore the parameter
+            // would freeze wherever the ride left it (~0.3 from the slew above).
             expect(updateDeviceParam).toHaveBeenLastCalledWith('track-1', 'eq-restore', 'eq-low-gain', 0.2);
         });
 
@@ -1825,9 +1850,9 @@ describe('applyAutomation', () => {
             applyAutomation(0);
             applyAutomation(1);
 
-            // Key presence alone used to be the whole test, and the key is
-            // present here — a stored lane, a preset or a project file puts it
-            // there whether or not the picker would ever have offered it.
+            // Key presence alone would be the whole test, and the key is present
+            // here — a stored lane, a preset or a project puts it there
+            // whether or not the picker would ever have offered it.
             expect(updateDeviceParam).not.toHaveBeenCalled();
         });
 
@@ -1884,10 +1909,8 @@ describe('applyAutomation', () => {
          * merge or legacy/preset data — the add-lane action folds track-level
          * duplicates. Every export family resolves such duplicates through the
          * automation merges, where the later single-point lane compiles to a
-         * lone zero-length terminator covering no span and contributes nothing
-         * (pinned as the agreement target by
-         * offlineScheduler `trackLaneSinglePointDuplicateParity.spec.ts`). The
-         * live apply resolves the same duplicates the same way: the no-span
+         * lone zero-length terminator covering no span and contributes nothing.
+         * The live apply resolves the same duplicates the same way: the no-span
          * lane stands down in favour of the sibling whose curve has material.
          */
         type DuplicateLaneSeed = {
@@ -1930,6 +1953,30 @@ describe('applyAutomation', () => {
         ];
         const HELD_POINTS = [{ beat: 4, value: 0.9 }];
 
+        it('keeps a suppressed fader lane from restoring over the material fader when a device has gain', () => {
+            const devices = [{ id: 'crust-id', type: 'crust', parameterValues: { gain: 0 } }];
+            const lanes = [
+                { id: 'lane-ramp', parameterId: 'gain', points: RAMP_POINTS },
+                {
+                    id: 'lane-held',
+                    parameterId: 'gain',
+                    points: [
+                        { beat: 0, value: 0.9 },
+                        { beat: 16, value: 0.9 },
+                    ],
+                },
+                { id: 'device', parameterId: 'crust-id:gain', points: RAMP_POINTS },
+            ];
+            seedDuplicateTrackLanes(devices, lanes);
+            voiceLaneCurves({ 'lane-ramp': () => 0.2, 'lane-held': () => 0.9, device: () => 0.3 });
+            applyAutomation(0);
+            vi.mocked(scheduleTrackGain).mockClear();
+            seedDuplicateTrackLanes(devices, [lanes[0]!, { ...lanes[1]!, points: HELD_POINTS }, lanes[2]!]);
+            applyAutomation(1);
+            expect(vi.mocked(scheduleTrackGain).mock.calls.map((call) => call[1])).toEqual([0.2]);
+            expect(updateDeviceParam).toHaveBeenCalledWith('track-1', 'crust-id', 'gain', expect.any(Number));
+        });
+
         it('gain: voices the earlier material lane and never the later single-point lane', () => {
             seedDuplicateTrackLanes(
                 [],
@@ -1962,7 +2009,7 @@ describe('applyAutomation', () => {
                 'lane-held': () => 0.9,
             });
 
-            // The scope-entry snap (#4741) on the first tick and the epoch
+            // The scope-entry snap on the first tick and the epoch
             // bump on the second deliver exact curve values instead of slew
             // glides, so the delivered sequence is assertable as written.
             schedulerSession.discontinuityEpoch = 900;
@@ -2064,6 +2111,109 @@ describe('applyAutomation', () => {
             applyAutomation(0);
 
             expect(scheduleTrackGain).toHaveBeenLastCalledWith('track-1', 0.7, 5);
+        });
+    });
+
+    describe('canonical VCA track gain automation and per-member PDC restore', () => {
+        it('drives and restores member vcaGainNode using each member track PDC delay', () => {
+            vi.mocked(getCompensationDelay).mockImplementation((trackId) => {
+                if (trackId === 'member-a') {
+                    return 0.25;
+                }
+                if (trackId === 'member-b') {
+                    return 0.5;
+                }
+                return 0;
+            });
+            mutableTrackStore.value = {
+                tracks: [
+                    {
+                        id: 'vca-1',
+                        kind: 'vca',
+                        gain: 0.4,
+                        pan: 0,
+                        disabled: false,
+                        automationMode: 'read',
+                        devices: [],
+                        clips: [],
+                        sends: [],
+                    },
+                    {
+                        id: 'member-a',
+                        kind: 'audio',
+                        gain: 0.8,
+                        pan: 0,
+                        vcaGroupId: 'vca-1',
+                        automationMode: 'read',
+                        devices: [],
+                        clips: [],
+                        sends: [],
+                    },
+                    {
+                        id: 'member-b',
+                        kind: 'audio',
+                        gain: 0.7,
+                        pan: 0,
+                        vcaGroupId: 'vca-1',
+                        automationMode: 'read',
+                        devices: [],
+                        clips: [],
+                        sends: [],
+                    },
+                ],
+            };
+            mutableAutomationStore.value = {
+                lanes: [
+                    {
+                        id: 'lane-vca',
+                        trackId: 'vca-1',
+                        parameterId: 'gain',
+                        minValue: 0,
+                        points: [{ beat: 0, value: 0.9 }],
+                    },
+                ],
+            };
+            vi.mocked(getAutomationValueAtBeat).mockReturnValue(0.9);
+
+            const driven = applyAutomation(0);
+            expect(driven.has('vca-1')).toBe(true);
+            expect(scheduleTrackGain).not.toHaveBeenCalled();
+            expect(scheduleTrackVcaMultiplier).toHaveBeenCalledWith('member-a', 0.9, 5.25);
+            expect(scheduleTrackVcaMultiplier).toHaveBeenCalledWith('member-b', 0.9, 5.5);
+
+            vi.mocked(scheduleTrackVcaMultiplier).mockClear();
+            // Switch VCA track automationMode to 'off' -> restore static VCA gain (0.4) per member PDC
+            // AND keep vca-1 in the returned set so applyVcaGains does not overwrite it at `now`!
+            mutableTrackStore.value = {
+                tracks: (mutableTrackStore.value.tracks as Array<{ id: string; automationMode: string }>).map((t) =>
+                    t.id === 'vca-1' ? { ...t, automationMode: 'off' } : t
+                ),
+            };
+            const restoredOff = applyAutomation(1);
+            expect(restoredOff.has('vca-1')).toBe(true);
+            vi.mocked(setTrackVcaMultiplier).mockClear();
+            applyVcaGains(restoredOff);
+            expect(setTrackVcaMultiplier).not.toHaveBeenCalled();
+            expect(scheduleTrackVcaMultiplier).toHaveBeenCalledWith('member-a', 0.4, 5.25);
+            expect(scheduleTrackVcaMultiplier).toHaveBeenCalledWith('member-b', 0.4, 5.5);
+
+            // Re-engage, then remove the VCA gain lane -> restore static VCA gain per member PDC
+            // AND keep vca-1 in the returned set on the removal tick too!
+            mutableTrackStore.value = {
+                tracks: (mutableTrackStore.value.tracks as Array<{ id: string; automationMode: string }>).map((t) =>
+                    t.id === 'vca-1' ? { ...t, automationMode: 'read' } : t
+                ),
+            };
+            applyAutomation(2);
+            vi.mocked(scheduleTrackVcaMultiplier).mockClear();
+            vi.mocked(setTrackVcaMultiplier).mockClear();
+            mutableAutomationStore.value = { lanes: [] };
+            const restoredRemoved = applyAutomation(3);
+            expect(restoredRemoved.has('vca-1')).toBe(true);
+            applyVcaGains(restoredRemoved);
+            expect(setTrackVcaMultiplier).not.toHaveBeenCalled();
+            expect(scheduleTrackVcaMultiplier).toHaveBeenCalledWith('member-a', 0.4, 5.25);
+            expect(scheduleTrackVcaMultiplier).toHaveBeenCalledWith('member-b', 0.4, 5.5);
         });
     });
 });

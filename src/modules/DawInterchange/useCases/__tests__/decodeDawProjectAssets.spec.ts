@@ -168,6 +168,11 @@ describe('decodeDawProjectAssets', () => {
         shouldContinue = false;
         finishSecondDecode?.(secondBuffer);
 
-        await expect(decoding).resolves.toEqual({ audioBuffers: {}, bufferIdsByPath: new Map(), failedPaths: [] });
+        await expect(decoding).resolves.toEqual({
+            audioBuffers: {},
+            bufferIdsByPath: new Map(),
+            assetHashesByPath: new Map(),
+            failedPaths: [],
+        });
     });
 });

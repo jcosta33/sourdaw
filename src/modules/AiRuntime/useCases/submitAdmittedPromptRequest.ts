@@ -1,23 +1,17 @@
 import { logger } from '#/infra/logger/appLogger';
 import { parseVersionedCommandBatchEnvelope } from '#/modules/Command/useCases';
-import {
-    captureProjectIdentity,
-    captureProjectRootIdentity,
-    settlePendingProjectWritesAndCaptureRevision,
-} from '#/modules/CrdtDocument/useCases';
-import { canonicalJson } from '#/utils/canonicalDigest';
+import { captureProjectIdentity, settlePendingProjectWritesAndCaptureRevision } from '#/modules/CrdtDocument/useCases';
 import { type AppAction } from '#/utils/handlerContract';
 
 import { AiProposalInvalidatedError } from '../errors/AiProposalInvalidatedError';
-import { type AgentExecutionMode } from '../models/AgentExecutionMode';
 import { describeAgentRunCreationRefusal } from '../models/AgentResourceLimits';
-import { getCreativeSelectionSnapshot } from '../models/CreativeInterpretation';
 import { type ModelProviderResult } from '../models/ModelProviderProtocol';
+import { aiBackendPreferenceStore } from '../stores/aiBackendPreferenceStore';
 import { appendChatMessage } from '../stores/chatStore';
 import { describePlanningOutcome } from '../transformers/describePlanningOutcome';
-import { buildPresetContext } from '../transformers/promptParser/parsing';
+import { describePlanningRejection } from '../transformers/describePlanningRejection';
+import { unionProtectedObjects } from '../transformers/unionProtectedObjects';
 
-import { preparedStemImportResources } from './agentReference/registerPreparedStemImportResources';
 import { persistPromptActionConfirmation } from './agentRequestOrchestration/persistPromptActionConfirmation';
 import {
     AGENT_RUN_CANCELLATION_PERSISTENCE_WARNING,
@@ -29,19 +23,23 @@ import { agentRunWorkLease } from './agentRunWorkLease';
 import { agentWorkBudget } from './agentWorkBudget';
 import { agentRunCancellation } from './cancelAgentRun';
 import { compileAgentActionExecution } from './compileAgentActionExecution';
-import { describeAgentRunPlanBoundRefusal } from './describeAgentRunPlanBoundRefusal';
 import { describePlannedAction } from './describePlannedAction';
 import { executePromptActionGroup } from './executePromptActionGroup';
+import { formatEmptyBatchNotice } from './formatEmptyBatchNotice';
 import { getProjectContext } from './getProjectContext';
 import { handPromptRequestToChat } from './handPromptRequestToChat';
 import { notifyAiAnswer } from './notifyAiAnswer';
 import { notifyAiChange } from './notifyAiChange';
-import { parsePromptToActions } from './parsePromptToActions';
+import { type parsePromptToActions } from './parsePromptToActions';
+import { planAndRecordPromptBarRun } from './planAndRecordPromptBarRun';
 import { type PlannedPromptActions, planPromptActions } from './planPromptActions';
+import { planSelectedPresetRequest } from './planSelectedPresetRequest';
+import { unionProposalProtectionFacts } from './proposalShape/proposalGroundingBasis';
 import { recordAgentProviderUsage } from './recordAgentProviderUsage';
-import { recordPromptBarRunPlan } from './recordPromptBarRunPlan';
 import { settledProjectContentMatches } from './settledProjectContentMatches';
+import { preparedStemImportResources } from './stemImport/registerPreparedStemImportResources';
 import { stopMeasuredPreviewAudition } from './stopMeasuredPreviewAudition';
+import { getApplicationProtectedObjects } from './workflowScopes/getApplicationProtectedObjects';
 
 export type PromptRequestSource = 'prompt-bar' | 'preset';
 
@@ -63,11 +61,59 @@ export type SubmitAdmittedPromptRequestResult =
           runId: string;
       }
     | { status: 'awaiting-approval'; runId: string; confirmationId: string }
+    | { status: 'needs-user-decision'; runId: string }
     /** The request runs in the agent chat instead; the Prompt Bar shows no approval of its own. */
     | { status: 'handed-off'; runId: string };
 
-function getPromptRunMode(_source: PromptRequestSource): AgentExecutionMode {
-    return 'apply';
+const getRequestedProviderRoute = (canPlanWithProvider: boolean) =>
+    canPlanWithProvider ? (aiBackendPreferenceStore.value ?? 'auto') : undefined;
+
+function resolvePromptBarProtections(planned: PlannedPromptActions): {
+    targetIds: string[];
+    names: Map<string, string>;
+} {
+    const protectedUnchanged = unionProtectedObjects(
+        getApplicationProtectedObjects({
+            actions: planned.result.actions,
+            context: planned.context,
+            workflowCapabilityId: planned.result.workflowCapabilityId,
+        }),
+        planned.result.protectionFacts?.protectedUnchanged ?? []
+    );
+    return {
+        targetIds: protectedUnchanged.map((object) => object.id),
+        names: new Map(protectedUnchanged.map((object) => [object.id, object.name])),
+    };
+}
+
+function mapProtectedTargets(
+    protectedTargetIds: readonly string[],
+    protectedNames: ReadonlyMap<string, string>
+): Array<{ id: string; name: string }> {
+    return protectedTargetIds.map((id) => ({ id, name: protectedNames.get(id) ?? id }));
+}
+
+function parseCompiledBatchEnvelope(commandBatch: {
+    serialized: string;
+    authority: Parameters<typeof parseVersionedCommandBatchEnvelope>[1];
+}) {
+    const parsed = parseVersionedCommandBatchEnvelope(commandBatch.serialized, commandBatch.authority);
+    if (parsed.status === 'invalid') {
+        throw new Error(parsed.reason);
+    }
+    return parsed;
+}
+
+async function finishUnrecordedPlanOutcome(
+    status: 'rejected' | 'needs-user-decision',
+    runId: string,
+    signal: AbortSignal | undefined,
+    cancelAfterAbort: () => Promise<void>
+): Promise<SubmitAdmittedPromptRequestResult> {
+    if (signal?.aborted) {
+        await cancelAfterAbort();
+    }
+    return { status, runId };
 }
 
 function transitionTerminalRun(runId: string, phase: 'completed' | 'failed' | 'cancelled'): void {
@@ -75,41 +121,6 @@ function transitionTerminalRun(runId: string, phase: 'completed' | 'failed' | 'c
     if (run && !['completed', 'failed', 'cancelled', 'partially-completed'].includes(run.phase)) {
         agentRunLifecycle.transitionPhase({ runId, phase });
     }
-}
-
-async function planSelectedPresetRequest(
-    input: Pick<SubmitAdmittedPromptRequestInput, 'prompt' | 'preset' | 'signal'> & {
-        preset: NonNullable<SubmitAdmittedPromptRequestInput['preset']>;
-    },
-    projectRevision: string
-): Promise<PlannedPromptActions> {
-    const projectRoot = captureProjectRootIdentity();
-    const context = getProjectContext();
-    const selection = canonicalJson(getCreativeSelectionSnapshot(context));
-    const presetContext = canonicalJson(buildPresetContext(context));
-    if (!settledProjectContentMatches(projectRevision)) {
-        throw new AiProposalInvalidatedError();
-    }
-    const result = await parsePromptToActions({
-        prompt: input.prompt,
-        context,
-        projectRevision,
-        preset: input.preset,
-        signal: input.signal,
-        providerPlanning: 'disabled',
-    });
-    if (!input.signal?.aborted) {
-        const currentContext = getProjectContext();
-        if (
-            captureProjectRootIdentity() !== projectRoot ||
-            !settledProjectContentMatches(projectRevision) ||
-            canonicalJson(getCreativeSelectionSnapshot(currentContext)) !== selection ||
-            canonicalJson(buildPresetContext(currentContext)) !== presetContext
-        ) {
-            throw new AiProposalInvalidatedError();
-        }
-    }
-    return { context, result, projectRevision };
 }
 
 /**
@@ -123,11 +134,13 @@ export async function submitAdmittedPromptRequest(
     const prompt = input.prompt.trim();
     const runId = `agent-run-${crypto.randomUUID()}`;
     const createdRevision = settlePendingProjectWritesAndCaptureRevision();
+    const canPlanWithProvider = input.actions === undefined && input.preset === undefined;
     const admission = agentRunLifecycle.create({
         runId,
         request: prompt,
-        mode: getPromptRunMode(input.source),
+        mode: 'apply',
         createdRevision,
+        requestedRoute: getRequestedProviderRoute(canPlanWithProvider),
     });
     if (admission.status === 'hard-limit-reached') {
         notifyAiChange(describeAgentRunCreationRefusal(admission.reason), []);
@@ -220,7 +233,7 @@ export async function submitAdmittedPromptRequest(
             notifyAiChange('Command not executed: a selected preset cannot include caller actions.', []);
             return { status: 'rejected', runId };
         }
-        if (input.actions === undefined && input.preset === undefined) {
+        if (canPlanWithProvider) {
             const claim = agentRunWorkLease.claim({
                 runId,
                 workId: 'provider-planning',
@@ -376,7 +389,7 @@ export async function submitAdmittedPromptRequest(
         if (planned.result.rejectionReason) {
             transitionTerminalRun(runId, 'failed');
             await releasePlanOwnedStemResources();
-            notifyAiChange(`Command not executed: ${planned.result.rejectionReason}`, []);
+            notifyAiChange(`Command not executed: ${describePlanningRejection(planned.result.rejectionReason)}`, []);
             return { status: 'rejected', runId };
         }
         // The prompt bar approves and executes one batch. Its planner hands a schedule to the chat above;
@@ -402,13 +415,16 @@ export async function submitAdmittedPromptRequest(
         if (planned.result.actions.length === 0) {
             transitionTerminalRun(runId, 'completed');
             await releasePlanOwnedStemResources();
-            notifyAiChange(describePlanningOutcome(planned.result.planningOutcome) ?? NO_PROMPT_ACTIONS_NOTICE, []);
+            const baseText = describePlanningOutcome(planned.result.planningOutcome) ?? NO_PROMPT_ACTIONS_NOTICE;
+            const args = { baseText, outcome: planned.result.planningOutcome, prompt, context: planned.context };
+            notifyAiChange(formatEmptyBatchNotice(args), []);
             return { status: 'no-op', runId };
         }
 
         const actionLabels = planned.result.actions.map((action) =>
             describePlannedAction({ action, context: planned.context })
         );
+        const protections = resolvePromptBarProtections(planned);
         const compiled = compileAgentActionExecution({
             actions: planned.result.actions,
             metricGoalState: planned.result.metricGoalState,
@@ -419,42 +435,30 @@ export async function submitAdmittedPromptRequest(
             group: { groupId: `prompt-${runId}`, groupLabel: 'Prompt action' },
             intent: prompt,
             projectRevision: planned.projectRevision,
+            protectedTargetIds: protections.targetIds,
             runId,
             mode: 'apply',
             requiresConfirmation: planned.result.requiresConfirmation || input.requiresConfirmation === true,
         });
-        const parsed = parseVersionedCommandBatchEnvelope(
-            compiled.commandBatch.serialized,
-            compiled.commandBatch.authority
-        );
-        if (parsed.status === 'invalid') {
-            throw new Error(parsed.reason);
-        }
+        const parsed = parseCompiledBatchEnvelope(compiled.commandBatch);
         const authority = compiled.commandBatch.authority;
-        const planRefusal = recordPromptBarRunPlan({
+        const planOutcome = await planAndRecordPromptBarRun({
             runId,
+            prompt,
             actionLabels,
             metricGoalState: compiled.metricGoalState,
-            receipts: planned.result.applicationToolReceipts,
+            requiresConfirmation: compiled.requiresConfirmation,
+            plannedResult: planned.result,
             envelope: parsed.envelope,
             authority,
             revision: planned.projectRevision,
+            signal: input.signal,
+            transitionFailed: () => transitionTerminalRun(runId, 'failed'),
+            releasePlanOwnedStemResources,
         });
-        if (planRefusal !== null) {
-            transitionTerminalRun(runId, 'failed');
-            await releasePlanOwnedStemResources();
-            notifyAiChange(`Command not executed: ${describeAgentRunPlanBoundRefusal(planRefusal)}`, []);
-            return { status: 'rejected', runId };
+        if (planOutcome !== 'recorded') {
+            return finishUnrecordedPlanOutcome(planOutcome, runId, input.signal, cancelAfterAbort);
         }
-        agentRunLifecycle.recordBatch({
-            runId,
-            batch: {
-                batchId: parsed.envelope.batchId,
-                commandIds: parsed.envelope.commands.map((command) => command.commandId),
-                status: compiled.requiresConfirmation ? 'waiting-for-approval' : 'planned',
-                receiptIdentity: null,
-            },
-        });
 
         const execute = async (
             successVerb?: 'Confirmed',
@@ -468,6 +472,7 @@ export async function submitAdmittedPromptRequest(
                 executionMode: planned.result.executionMode,
                 signal,
                 runId,
+                unplannedChordNotice: null,
                 // The allow path carries its compiled approval separately from
                 // the confirmation-flow approval; either one binds the batch to
                 // an observer-capable approval binding.
@@ -484,7 +489,9 @@ export async function submitAdmittedPromptRequest(
                 content: prompt,
                 timestamp: Date.now(),
                 isCommandAction: true,
+                agentRunId: runId,
             });
+            const protectedUnchanged = mapProtectedTargets(authority.scope.protectedTargetIds, protections.names);
             const confirmationId = persistPromptActionConfirmation({
                 runId,
                 prompt,
@@ -495,8 +502,11 @@ export async function submitAdmittedPromptRequest(
                 commandBatch: compiled.commandBatch,
                 agentApproval: compiled.agentApproval,
                 affectedIds: [...authority.scope.targetIds],
-                protectedUnchanged: authority.scope.protectedTargetIds.map((id) => ({ id, name: id })),
-                protectionFacts: planned.result.protectionFacts,
+                protectedUnchanged,
+                protectionFacts: unionProposalProtectionFacts(planned.result.protectionFacts, {
+                    protectedUnchanged,
+                    protectedControls: [],
+                }),
                 matchSelectorPredicates: planned.result.matchSelectorPredicates,
                 adoptedRecipes: planned.result.adoptedRecipes,
                 measuredPreview: planned.result.measuredPreview,

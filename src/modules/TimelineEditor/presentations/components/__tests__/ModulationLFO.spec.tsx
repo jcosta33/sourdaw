@@ -1,6 +1,8 @@
 import { render } from '@testing-library/react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 
+import { resetResolvedTokenCache } from '#/utils/UI/resolveToken';
+
 import { ModulationLFO } from '../ModulationLFO';
 
 type GetContext2d = (contextId: '2d', options?: CanvasRenderingContext2DSettings) => CanvasRenderingContext2D | null;
@@ -66,6 +68,10 @@ describe('ModulationLFO', () => {
         const roundRectSpy = vi.spyOn(ctx, 'roundRect');
         const fillTextSpy = vi.spyOn(ctx, 'fillText');
         const strokeSpy = vi.spyOn(ctx, 'stroke');
+        // Only '1' is narrow-advance 3px; every other glyph measures 2px, so the widest digit sets a 3px digit cell.
+        vi.spyOn(ctx, 'measureText').mockImplementation(
+            (text: string) => ({ width: text === '1' ? 3 : 2 }) as TextMetrics
+        );
 
         const draw = callbacks.at(0);
         if (!draw) {
@@ -75,9 +81,33 @@ describe('ModulationLFO', () => {
 
         expect(clearRectSpy).toHaveBeenCalledWith(0, 0, 20, 20);
         expect(roundRectSpy).toHaveBeenCalledWith(0, 0, 20, 20, 4);
-        expect(fillTextSpy).toHaveBeenCalledWith('2.5 Hz', 16, 17);
+        // The rate is drawn glyph by glyph so its digits are tabular; the glyphs spell the same label.
+        expect(fillTextSpy.mock.calls.map(([text]) => text)).toEqual(['2', '.', '5', ' ', 'H', 'z']);
+        expect(fillTextSpy.mock.calls.every(([, , y]) => y === 17)).toBe(true);
+        // Advances: digits 3px each, others 2px, total 14px. Right-aligned at x=16 gives a start of 2.
+        // Each digit is centred in its 3px cell: '2' at 2 + (3-2)/2 = 2.5, '5' at 7 + (3-2)/2 = 7.5.
+        expect(fillTextSpy.mock.calls.map(([, x]) => x)).toEqual([2.5, 5, 7.5, 10, 12, 14]);
         // Background fill, center line, waveform stroke, waveform fill: the path is stroked at least twice.
         expect(strokeSpy.mock.calls.length).toBeGreaterThanOrEqual(2);
+    });
+
+    it('draws its rate label in the app mono font at its size weight', () => {
+        document.documentElement.style.setProperty('--font-mono', "'Made Up Mono', monospace");
+        resetResolvedTokenCache();
+        const ctx = make2dContext();
+        spyOnGetContext(ctx);
+        const { callbacks } = captureAnimationFrames();
+
+        render(<ModulationLFO rate={2.5} depth={0.5} shape="sine" width={20} height={20} />);
+        const draw = callbacks.at(0);
+        if (!draw) {
+            throw new Error('Expected the effect to schedule a draw frame');
+        }
+        draw(0);
+
+        expect(ctx.font).toBe("500 7px 'Made Up Mono', monospace");
+        document.documentElement.style.removeProperty('--font-mono');
+        resetResolvedTokenCache();
     });
 
     it('produces distinct waveform samples for sine, triangle, and square shapes at the same phase', () => {

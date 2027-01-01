@@ -29,13 +29,17 @@ import {
 } from '#/modules/Project/stores';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
-import { trackStore, type Track } from '../../../stores';
+import { trackStore } from '../../../stores/trackStore';
+import { setArrangementEventBus } from '../../arrangementEventBus';
+import { addClip } from '../../clip/addClip';
 import { createTrack } from '../../createTrack';
-import { addClip, getArrangementHandlers, setArrangementEventBus } from '../../index';
+import { getArrangementHandlers } from '../../getArrangementHandlers';
 import { runtimeGraphTopology } from '../../runtimeGraphTopology';
 import { cancelFreezeTrack } from '../cancelFreezeTrack';
 import { renderTrackOffline } from '../renderOffline';
 import { unfreezeTrack } from '../unfreezeTrack';
+
+import type { Track } from '../../../stores/trackStore';
 
 registerSupportingServicePorts();
 

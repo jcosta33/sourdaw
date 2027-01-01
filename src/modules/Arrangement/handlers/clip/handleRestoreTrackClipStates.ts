@@ -2,6 +2,7 @@ import { midiStore } from '#/modules/MIDI/stores';
 import { removeMidiClipData, restoreMidiClipData } from '#/modules/MIDI/useCases';
 import { createHandler } from '#/utils/createHandler';
 import { type AppAction } from '#/utils/handlerContract';
+import { areMidiOutputRoutesStructurallyValid } from '#/utils/midiOutputRouting';
 
 import {
     type ClipSatelliteEntrySnapshot,
@@ -15,6 +16,7 @@ import {
     type TrackCollectionFieldsSnapshot,
 } from '../../events/arrangementTrackSnapshots';
 import { type DeviceSnapshot } from '../../models/DeviceSnapshot';
+import { withSaveWrittenDeviceFieldsFrom } from '../../models/SaveWrittenDeviceFields';
 import { getHeldClips } from '../../models/TrackAlternativeClips';
 import {
     normalizeClipSatelliteEntry,
@@ -23,16 +25,60 @@ import {
 } from '../../stores/clipSatelliteState';
 import { type Clip, type Device, type Track, type TrackAlternative } from '../../stores/trackStore';
 import { applyClipAutomationLaneTransition } from '../../useCases/clip/applyClipAutomationLaneTransition';
+import { applyTrackMixerAutomationLaneTransition } from '../../useCases/clip/applyTrackMixerAutomationLaneTransition';
 import { removeTakesForClips } from '../../useCases/comping/removeTakesForClips';
 import { restoreTakesForClip } from '../../useCases/comping/restoreTakesForClip';
 import { freezeStateSnapshotMatches } from '../../useCases/freezeBounce/freezeStateSnapshotMatches';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
+import { hasExpectedRoutingState } from '../../useCases/hasExpectedRoutingState';
+import { restoredRoutingFromPatch } from '../../useCases/restoredRoutingFromPatch';
 import { updateTrack } from '../../useCases/updateTrack';
 
 import { clipsMatch, notCompared, structuralValueMatches } from './clipSnapshotMatches';
 import { pairedInverseForRedo } from './takeRetirementRedo';
 
 type RestoreTrackClipStatesAction = Extract<AppAction, { type: 'restoreTrackClipStates' }>;
+type RoutingPatch = NonNullable<RestoreTrackClipStatesAction['payload']['routingPatches']>[number];
+
+function applyRoutingPatch(track: Track, patch: RoutingPatch): Track {
+    return { ...track, ...restoredRoutingFromPatch(patch) };
+}
+
+function applyRoutingPatches(routingPatches: readonly RoutingPatch[]): void {
+    for (const patch of routingPatches) {
+        updateTrack(patch.trackId, (track) => applyRoutingPatch(track, patch));
+    }
+}
+
+function routingReplacementsMatchLive(action: RestoreTrackClipStatesAction, tracks: readonly Track[]): boolean {
+    const routingPatches = action.payload.routingPatches ?? [];
+    return routingPatches.every((patch) => {
+        const track = tracks.find((candidate) => candidate.id === patch.trackId);
+        return track !== undefined && hasExpectedRoutingState(track, patch.replacement);
+    });
+}
+
+function routingPatchesAreApplicable(action: RestoreTrackClipStatesAction, tracks: readonly Track[]): boolean {
+    const routingPatches = action.payload.routingPatches ?? [];
+    if (routingPatches.length === 0) {
+        return true;
+    }
+    const patchesByTrackId = new Map(routingPatches.map((patch) => [patch.trackId, patch]));
+    for (const patch of routingPatches) {
+        const track = tracks.find((candidate) => candidate.id === patch.trackId);
+        if (track === undefined || !hasExpectedRoutingState(track, patch.expected)) {
+            return false;
+        }
+    }
+    const kindByTrackId = new Map(action.payload.replacement.map((entry) => [entry.trackId, entry.trackFields.kind]));
+    const restoredTracks = tracks.map((track) => {
+        const kind = kindByTrackId.get(track.id);
+        const trackWithKind = kind === undefined ? track : { ...track, kind };
+        const patch = patchesByTrackId.get(track.id);
+        return patch ? applyRoutingPatch(trackWithKind, patch) : trackWithKind;
+    });
+    return areMidiOutputRoutesStructurallyValid(restoredTracks);
+}
 
 /**
  * `undefined` is admitted on both sides defensively rather than because a live device
@@ -86,17 +132,18 @@ function deviceStateMatches(
  * churn, and restoring a stale pair would point a live device at the wrong plugin
  * instance.
  *
- * `externalStateChunk` is the one exclusion, and it is preserved rather than restored:
- * `restoredDevices` keeps the live chunk on the written device, so this guard is not
- * being asked about a value the write replaces. Comparing it instead would refuse
+ * `externalStateChunk` and `externalPluginPortableId`, which Save writes, are the
+ * exclusions, and they are preserved rather than restored: `restoredDevices` keeps the
+ * live values on the written device, so this guard is not being asked about a value the
+ * write replaces. Comparing the chunk instead would refuse
  * undos against churn no user authored — a plugin's opaque chunk can change with no
  * gesture behind it — and that trade is never worth making, because a refused undo is
  * silent and costs the whole stack.
  *
- * Skipping the comparison is only sound *because* the write skips the field too. It
- * cannot be made sound by the save path: `captureExternalPluginStates` compares each
- * host read against `capturedNativePluginStateCache` — this peer's own last read —
- * and skips before it ever looks at the store, so a chunk rolled back in the store
+ * Skipping the comparison is only sound *because* the write skips the fields too. It
+ * cannot be made sound by the save path: `captureExternalPluginStates` commits nothing
+ * over a differing stored chunk when `capturedNativePluginStateCache` — this peer's own
+ * last read — already holds the host's answer, so a chunk rolled back in the store
  * alone is never re-committed and reaches disk stale.
  */
 function deviceMatches(live: Device, expected: DeviceSnapshot): boolean {
@@ -183,9 +230,15 @@ function alternativesMatch(
 }
 
 function freezeAggregateMatches(track: Track, expected: TrackCollectionFieldsSnapshot): boolean {
+    if (expected.frozenBufferId !== undefined) {
+        return freezeStateSnapshotMatches(track, {
+            frozen: expected.frozen,
+            frozenBufferId: expected.frozenBufferId,
+            freezeState: expected.freezeState,
+        });
+    }
     return freezeStateSnapshotMatches(track, {
         frozen: expected.frozen,
-        ...(expected.frozenBufferId === undefined ? {} : { frozenBufferId: expected.frozenBufferId }),
         freezeState: expected.freezeState,
     });
 }
@@ -209,6 +262,8 @@ type TrackFieldComparators = {
 const TRACK_FIELD_COMPARATORS: TrackFieldComparators = {
     kind: (track, expected) => track.kind === expected.kind,
     devices: (track, expected) => devicesMatch(track.devices, expected.devices),
+    gain: (track, expected) => expected.gain === undefined || Object.is(track.gain, expected.gain),
+    pan: (track, expected) => expected.pan === undefined || Object.is(track.pan, expected.pan),
     frozen: freezeAggregateMatches,
     frozenBufferId: freezeAggregateMatches,
     freezeState: freezeAggregateMatches,
@@ -294,6 +349,9 @@ const SNAPSHOT_ENTRY_GUARDS: SnapshotEntryGuards = {
     // there has written nothing. Comparing it a second time here would only duplicate
     // that check against the same live state.
     clipAutomationLanes: notCompared,
+    // Guarded ahead of track writes by `applyTrackMixerAutomationLaneTransition` in
+    // `execute`, matching `clipAutomationLanes`.
+    mixerAutomationLanes: notCompared,
     // Excluded because the transition it describes reads no part of it: the redo
     // leg's only take-lane effect is `removeTakesForClips(retiringClipIds)`, a pure
     // removal derived from the clip-set difference between `expected` and
@@ -377,10 +435,11 @@ function liveClipsById(track: Track): Map<string, Clip> {
  * overwrite; skipping a write for a field the guard did compare is a silent failure to
  * restore. The two halves are one rule — a field this write replaces must be a field the
  * guard compared — and `restoredDevices` is that rule applied to the only other
- * uncompared field the write touches, `Device.externalStateChunk`. It differs only in
- * which value survives: this one leaves live state alone because the snapshot has
- * nothing there to restore, while that one leaves live state alone because the snapshot's
- * value has no authority over a field nothing checked.
+ * uncompared fields the write touches, `Device.externalStateChunk` and
+ * `Device.externalPluginPortableId`. It differs only in which value survives: this one
+ * leaves live state alone because the snapshot has nothing there to restore, while that
+ * one leaves live state alone because the snapshot's values have no authority over fields
+ * nothing checked.
  */
 function restoredClips(
     clips: readonly ClipStateSnapshot[],
@@ -409,23 +468,22 @@ function liveDevicesById(track: Track): Map<string, Device> {
 }
 
 /**
- * The devices to write, which is the snapshot's devices except for
- * `externalStateChunk`.
+ * The devices to write, which is the snapshot's devices except for the save-written
+ * fields (`SaveWrittenDeviceFields`).
  *
  * Same asymmetry as `restoredClips`, reached from the other direction and for the same
- * rule: `deviceMatches` does not compare this field, so the write must not replace it.
- * Here the snapshot always carries a value rather than sometimes lacking one, so the
- * live chunk wins outright — including when the live device has no chunk at all, which
- * is why the key is dropped rather than left at the snapshot's value.
+ * rule: `deviceMatches` does not compare these fields, so the write must not replace
+ * them. The live values win outright, including a live device that has none.
  *
  * A snapshot device with no live counterpart is a device this restore is reinstating.
- * There is no live chunk to preserve, and the snapshot's is the only one in existence,
+ * There is no live value to preserve, and the snapshot's is the only one in existence,
  * so it is written as captured.
  *
- * Spread-and-override rather than a rebuilt literal, deliberately: the snapshot's
- * elements are whole cloned `Device` objects that merely satisfy `DeviceSnapshot`, and
- * naming the fields here would silently drop any field added to `Device` later — the
- * exact loss the comparator tables above are shaped to make impossible.
+ * Copied from the whole snapshot device rather than a rebuilt literal, deliberately: the
+ * snapshot's elements are whole cloned `Device` objects that merely satisfy
+ * `DeviceSnapshot`, and naming the fields here would silently drop any field added to
+ * `Device` later, the exact loss the comparator tables above are shaped to make
+ * impossible.
  */
 function restoredDevices(
     devices: readonly DeviceSnapshot[],
@@ -433,13 +491,7 @@ function restoredDevices(
 ): DeviceSnapshot[] {
     return devices.map((device) => {
         const liveDevice = liveByDeviceId.get(device.id);
-        if (liveDevice === undefined) {
-            return device;
-        }
-        const { externalStateChunk: _capturedChunk, ...withoutChunk } = device;
-        return liveDevice.externalStateChunk === undefined
-            ? withoutChunk
-            : { ...withoutChunk, externalStateChunk: liveDevice.externalStateChunk };
+        return liveDevice === undefined ? device : withSaveWrittenDeviceFieldsFrom(device, liveDevice);
     });
 }
 
@@ -453,7 +505,7 @@ function writeTrackClipState(entry: TrackClipStateSnapshot): void {
     updateTrack(entry.trackId, (track) => {
         const liveByClipId = liveClipsById(track);
         const liveByDeviceId = liveDevicesById(track);
-        return {
+        const nextTrack: Track = {
             ...track,
             clips: restoredClips(entry.clips, liveByClipId),
             kind: entry.trackFields.kind,
@@ -469,6 +521,13 @@ function writeTrackClipState(entry: TrackClipStateSnapshot): void {
                 clips: restoredClips(alternative.clips, liveByClipId),
             })),
         };
+        if (entry.trackFields.gain !== undefined) {
+            nextTrack.gain = entry.trackFields.gain;
+        }
+        if (entry.trackFields.pan !== undefined) {
+            nextTrack.pan = entry.trackFields.pan;
+        }
+        return nextTrack;
     });
 
     const midiClipIds = new Set([
@@ -487,6 +546,22 @@ function writeTrackClipState(entry: TrackClipStateSnapshot): void {
 
     for (const satellite of entry.clipSatellites) {
         writeClipSatelliteEntry(satellite);
+    }
+}
+
+function retireExpectedTakeClipIds(
+    retiredTakeLanes: readonly RetiredTakeLaneSnapshot[],
+    entry: TrackClipStateSnapshot,
+    retiringClipIds: Set<string>
+): void {
+    const replacementActiveClipIds = new Set(entry.clips.map((clip) => clip.id));
+    for (const lane of retiredTakeLanes) {
+        const retiredIds = lane.retiredTakeIds ?? [];
+        for (const take of lane.lane.takes) {
+            if (retiredIds.includes(take.id) && !replacementActiveClipIds.has(take.clipId)) {
+                retiringClipIds.add(take.clipId);
+            }
+        }
     }
 }
 
@@ -520,7 +595,7 @@ function transitionRetiredTakeLanes(
     expectedEntries: readonly TrackClipStateSnapshot[],
     replacementEntries: readonly TrackClipStateSnapshot[]
 ): void {
-    const lanesToRestore = replacementEntries.flatMap((entry) => [...(entry.retiredTakeLanes ?? [])]);
+    const lanesToRestore = replacementEntries.flatMap((entry) => entry.retiredTakeLanes ?? []);
     if (lanesToRestore.length > 0) {
         restoreTakesForClip(lanesToRestore);
         return;
@@ -551,15 +626,7 @@ function transitionRetiredTakeLanes(
         // whose clip is absent from the replacement's ACTIVE collection —
         // identical to the universe diff for flatten, the only signal for
         // consolidate (#4518).
-        const replacementActiveClipIds = new Set(entry.clips.map((clip) => clip.id));
-        for (const lane of expectedEntry.retiredTakeLanes) {
-            const retiredIds = lane.retiredTakeIds ?? [];
-            for (const take of lane.lane.takes) {
-                if (retiredIds.includes(take.id) && !replacementActiveClipIds.has(take.clipId)) {
-                    retiringClipIds.add(take.clipId);
-                }
-            }
-        }
+        retireExpectedTakeClipIds(expectedEntry.retiredTakeLanes, entry, retiringClipIds);
     }
     if (retiringClipIds.size === 0) {
         return;
@@ -703,6 +770,46 @@ function clearMidiClipDataDroppedByRestore(
     }
 }
 
+function applyReplacementEntryAutomation(
+    expectedEntry: TrackClipStateSnapshot | undefined,
+    entry: TrackClipStateSnapshot
+): boolean {
+    if (!expectedEntry) {
+        // A replacement track with no expected counterpart was never guarded,
+        // so nothing proved its live automation is what the snapshot assumes.
+        return false;
+    }
+    if (
+        (expectedEntry.trackFields.gain === undefined) !== (entry.trackFields.gain === undefined) ||
+        (expectedEntry.trackFields.pan === undefined) !== (entry.trackFields.pan === undefined) ||
+        (expectedEntry.mixerAutomationLanes === undefined) !== (entry.mixerAutomationLanes === undefined)
+    ) {
+        return false;
+    }
+    const affectedClipIds = [...new Set([...clipIdsOf(expectedEntry), ...clipIdsOf(entry)])];
+    if (
+        !applyClipAutomationLaneTransition(
+            affectedClipIds,
+            expectedEntry.clipAutomationLanes,
+            entry.clipAutomationLanes
+        )
+    ) {
+        return false;
+    }
+    if (
+        expectedEntry.mixerAutomationLanes !== undefined &&
+        entry.mixerAutomationLanes !== undefined &&
+        !applyTrackMixerAutomationLaneTransition(
+            entry.trackId,
+            expectedEntry.mixerAutomationLanes,
+            entry.mixerAutomationLanes
+        )
+    ) {
+        return false;
+    }
+    return true;
+}
+
 /**
  * General guarded restore for whole-track clip-collection rewrites (cut, paste,
  * flatten, consolidate). Every named track must still match `expected` on
@@ -720,48 +827,43 @@ function clearMidiClipDataDroppedByRestore(
  * vacuously true on `[]`, and a `replacement` track nobody checked is an unguarded
  * overwrite of whatever is live there now.
  *
- * Clip-scoped automation lanes are the second guard, applied per replacement entry
- * in one pass with `applyClipAutomationLaneTransition`, which both validates and
- * writes each entry's lanes before moving to the next. With two or more replacement
- * entries — `consolidateAllTracks` is multi-track by construction — an earlier
- * entry's automation writes can already be live when a later entry refuses,
- * returning `conflict` after this loop has mutated the store. That is not a defect
- * in this loop: `executeAppAction` runs `execute` inside an ambient storage
- * transaction and calls `storage_transaction.abort()` on a `conflict` result before
- * throwing, which walks back every pending write this synchronous call made,
- * including the earlier entries' automation. The all-or-nothing guarantee is real
- * but inherited from the caller, not produced locally by this loop's ordering —
- * reordering the loop, adding an early return, or introducing an `await` would
- * silently remove it while leaving this comment's claim intact. If this handler
- * ever needs the guarantee to hold locally instead, `restoreStripSilenceState` and
- * `restoreClipGlueState` show the route: pre-flight every entry with
+ * Clip-scoped and track-level mixer automation lanes are the second guard,
+ * applied per replacement entry in one pass with
+ * `applyClipAutomationLaneTransition` and `applyTrackMixerAutomationLaneTransition`,
+ * which both validate and write each entry's lanes before moving to the next.
+ * With two or more replacement entries — `consolidateAllTracks` is multi-track
+ * by construction — an earlier entry's automation writes can already be live when
+ * a later entry refuses, returning `conflict` after this loop has mutated the
+ * store. That is not a defect in this loop: `executeAppAction` runs `execute`
+ * inside an ambient storage transaction and calls `storage_transaction.abort()`
+ * on a `conflict` result before throwing, which walks back every pending write
+ * this synchronous call made, including the earlier entries' automation. The
+ * all-or-nothing guarantee is real but inherited from the caller, not produced
+ * locally by this loop's ordering — reordering the loop, adding an early return,
+ * or introducing an `await` would silently remove it while leaving this
+ * comment's claim intact. If this handler ever needs the guarantee to hold
+ * locally instead, `restoreStripSilenceState` and `restoreClipGlueState` show
+ * the route: pre-flight every entry with
  * `clipAutomationLaneTransitionMatchesStore` before applying any of them.
  *
  * `undoable: false` — invoked only by undo/redo machinery; must not itself
  * create a new undo entry.
  */
 export const handleRestoreTrackClipStates = createHandler<'restoreTrackClipStates'>({
+    canReportConflict: true,
     execute: (action) => {
         if (!everyEntryMatchesLiveState(action.payload.expected)) {
+            return { status: 'conflict' };
+        }
+        const routingPatches = action.payload.routingPatches ?? [];
+        if (!routingPatchesAreApplicable(action, getTrackStoreState()?.tracks ?? [])) {
             return { status: 'conflict' };
         }
 
         const expectedByTrackId = new Map(action.payload.expected.map((entry) => [entry.trackId, entry]));
         for (const entry of action.payload.replacement) {
             const expectedEntry = expectedByTrackId.get(entry.trackId);
-            if (!expectedEntry) {
-                // A replacement track with no expected counterpart was never guarded,
-                // so nothing proved its live automation is what the snapshot assumes.
-                return { status: 'conflict' };
-            }
-            const affectedClipIds = [...new Set([...clipIdsOf(expectedEntry), ...clipIdsOf(entry)])];
-            if (
-                !applyClipAutomationLaneTransition(
-                    affectedClipIds,
-                    expectedEntry.clipAutomationLanes,
-                    entry.clipAutomationLanes
-                )
-            ) {
+            if (!applyReplacementEntryAutomation(expectedEntry, entry)) {
                 return { status: 'conflict' };
             }
         }
@@ -769,6 +871,7 @@ export const handleRestoreTrackClipStates = createHandler<'restoreTrackClipState
         for (const entry of action.payload.replacement) {
             writeTrackClipState(entry);
         }
+        applyRoutingPatches(routingPatches);
         clearSatelliteRecordsDroppedByRestore(action.payload.expected, action.payload.replacement);
         clearMidiClipDataDroppedByRestore(action.payload.expected, action.payload.replacement);
         transitionRetiredTakeLanes(action, action.payload.expected, action.payload.replacement);
@@ -779,7 +882,9 @@ export const handleRestoreTrackClipStates = createHandler<'restoreTrackClipState
     // restore has nothing to do, and reporting that keeps it off `execute`, which would
     // refuse it as unguarded and leave a conflicted entry sitting at the top of the undo
     // stack refusing every later press.
-    isNoop: (action) => everyEntryMatchesLiveState(action.payload.replacement),
+    isNoop: (action) =>
+        everyEntryMatchesLiveState(action.payload.replacement) &&
+        routingReplacementsMatchLive(action, getTrackStoreState()?.tracks ?? []),
     previewExecution: 'isolated-project',
     requiresAbortCompensation: false,
     undoable: false,

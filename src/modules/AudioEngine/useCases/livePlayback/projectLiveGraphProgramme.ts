@@ -64,6 +64,7 @@
  */
 
 import { clipHasActiveGainEnvelope, type Track } from '#/modules/Arrangement/stores';
+import { hasPartialFadeEndpoints } from '#/utils/clipFadeEnvelope';
 import { MICRO_FADE_SECONDS } from '#/utils/clipFadeScheduleClamp';
 
 import { type AudioGraphClipPlayback } from '../../models/AudioGraphBackend';
@@ -78,9 +79,10 @@ import { renderTempoTimeline } from '../offlineRender/renderTempoTimeline';
 import { resolveTrackClipsWithComping } from '../offlineRender/resolveTrackClipsWithComping';
 
 import { frozenBake } from './frozenBake';
+import { hasReplacedLocalInstrument } from './hasReplacedLocalInstrument';
 import { isLiveClip, LIVE_REGION_START_BEAT } from './isLiveClip';
 import { loopSeamFrames, type LoopSeconds } from './loopSeamFrames';
-import { nativeMidiNoteSink } from './nativeMidiNoteSink';
+import { projectLiveTrackCarrierRouting } from './projectLiveTrackCarrierRouting';
 import { splitPlaybackAtLoopSeam } from './splitPlaybackAtLoopSeam';
 
 export type LiveGraphProgrammeExclusion = Readonly<{
@@ -231,6 +233,20 @@ function clipPlayback(input: {
     };
 }
 
+function webOnlyClipReason(clip: Track['clips'][number], clipLabel: string): string | null {
+    // #2865 — the native wire has no envelope vocabulary, so a clip carrying an
+    // active gain envelope stays on the Web Audio carrier, which schedules the
+    // drawn curve. Sending it here would sound the clip at one flat level
+    // beside a gated-shut web twin that holds the real curve.
+    if (clipHasActiveGainEnvelope(clip.id)) {
+        return `clip "${clipLabel}" carries a gain envelope only the Web Audio carrier applies`;
+    }
+    if (hasPartialFadeEndpoints(clip)) {
+        return `clip "${clipLabel}" carries a partial fade only the Web Audio carrier applies`;
+    }
+    return null;
+}
+
 export function projectLiveGraphProgramme(input: LiveGraphProgrammeInput): LiveGraphProgramme {
     const {
         stripTracks,
@@ -271,8 +287,14 @@ export function projectLiveGraphProgramme(input: LiveGraphProgrammeInput): LiveG
     });
 
     const playbacksByStripId = new Map<string, AudioGraphClipPlayback[]>();
-    const bakedStripIds = new Set<string>();
-    const webVoicedStripIds = new Set<string>();
+    const carrierRouting = projectLiveTrackCarrierRouting({
+        clipTracks,
+        stripTracks,
+        attachedInstanceIds,
+        readBuffer,
+    });
+    const { bakesByTrackId, bakedStripIds } = carrierRouting;
+    const webVoicedStripIds = new Set(carrierRouting.webVoicedStripIds);
     const exclusions: LiveGraphProgrammeExclusion[] = [];
 
     function admit(stripId: string, playbacks: readonly AudioGraphClipPlayback[]): void {
@@ -300,14 +322,17 @@ export function projectLiveGraphProgramme(input: LiveGraphProgrammeInput): LiveG
 
     for (const track of clipTracks) {
         const compensationDelay = compensationDelaysByStripId.get(track.id) ?? 0;
-        const bake = frozenBake({ track, readBuffer });
+        const bake = bakesByTrackId.get(track.id);
         if (bake) {
-            bakedStripIds.add(track.id);
             const startTime = Math.max(0, projectBeatToSeconds(bake.startBeat) + compensationDelay - regionStartSec);
             admit(track.id, splitAtSeam(bakePlayback(track.id, bake, startTime), compensationDelay));
             continue;
         }
-        if (track.freezeState.status === 'frozen' && track.freezeState.frozenBufferId) {
+        if (
+            track.freezeState.status === 'frozen' &&
+            track.freezeState.frozenBufferId &&
+            !hasReplacedLocalInstrument(track, stripTracks)
+        ) {
             webVoicedStripIds.add(track.id);
             exclusions.push({
                 stripId: track.id,
@@ -316,10 +341,6 @@ export function projectLiveGraphProgramme(input: LiveGraphProgrammeInput): LiveG
             });
             continue;
         }
-
-        // Reaching here means no bake replaced this strip, so the qualification
-        // is asked against the set as it stands: this track is not in it.
-        const nativeVoicedMidi = nativeMidiNoteSink({ track, attachedInstanceIds, bakedStripIds }).outcome === 'voiced';
 
         // What the native strip has left to hold. Counted down across the
         // track's clips, because the engine's ceiling is the strip's and one
@@ -334,8 +355,9 @@ export function projectLiveGraphProgramme(input: LiveGraphProgrammeInput): LiveG
                 // An instrument the engine holds takes its notes through
                 // `schedule-midi` (#3892); every other instrument programme
                 // stays on the Web Audio path (#3122).
-                if (!nativeVoicedMidi) {
-                    webVoicedStripIds.add(track.id);
+                const webVoicedDestinationId = carrierRouting.webVoicedDestinationIdByTrackId.get(track.id);
+                if (webVoicedDestinationId !== undefined) {
+                    webVoicedStripIds.add(webVoicedDestinationId);
                 }
                 continue;
             }
@@ -353,13 +375,9 @@ export function projectLiveGraphProgramme(input: LiveGraphProgrammeInput): LiveG
                 exclusions.push({ stripId: track.id, subjectId: clip.id, reason });
             };
 
-            // #2865 — the native wire has no envelope vocabulary, so a clip
-            // carrying an active gain envelope stays on the Web Audio carrier,
-            // which schedules the drawn curve. Sending it here would sound the
-            // clip at one flat level beside a gated-shut web twin that holds
-            // the real curve.
-            if (clipHasActiveGainEnvelope(clip.id)) {
-                excludeClip(`clip "${clipLabel}" carries a gain envelope only the Web Audio carrier applies`);
+            const webOnlyReason = webOnlyClipReason(clip, clipLabel);
+            if (webOnlyReason) {
+                excludeClip(webOnlyReason);
                 continue;
             }
 

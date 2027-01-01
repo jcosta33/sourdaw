@@ -4,7 +4,12 @@ import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { asAudioNode, createMockAudioNode } from '#/helpers/__tests__/audioContext.mock';
 import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import { type Device, type Track, trackStore } from '#/modules/Arrangement/stores';
-import { createTrack, getArrangementHandlers, compileReorderDevicesAction } from '#/modules/Arrangement/useCases';
+import {
+    createTrack,
+    getArrangementHandlers,
+    compileReorderDevicesAction,
+    getPluginById,
+} from '#/modules/Arrangement/useCases';
 
 import { resolveNoteReceivingInstrument } from '../../../models/NoteReceivingInstrument';
 import { configureAudioDeviceRuntimeSink } from '../../configureAudioDeviceRuntimeSink';
@@ -36,22 +41,23 @@ const mocks = vi.hoisted(() => ({
 
 // Physical persistent nodes are fixtures. Both topology classification and the
 // native mirror, session queue, edit observer and MIDI writer are production code.
-vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
-    const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
+vi.mock('../../applyRuntimeGraphDelta', () => ({
+    applyRuntimeGraphDelta: mocks.applyRuntimeGraphDelta,
+}));
+vi.mock('../../deviceControls/updateDeviceParam', () => ({
+    updateDeviceParam: vi.fn(),
+}));
+vi.mock('../../getRuntimeGraphRevision', () => ({
+    getRuntimeGraphRevision: () => 7,
+}));
+vi.mock('../../engineAccess/getTrackStrip', () => ({
+    getTrackStrip: () => mocks.strip,
+}));
+vi.mock('../../matchesRuntimeDeviceChainTopology', async () => {
     const { matchesRuntimeDeviceChainTopology } = await import('../../../services/matchesRuntimeDeviceChainTopology');
-    const { mirrorDeviceChainDelta } = await import('../mirrorDeviceChainDelta');
-    const { createRuntimeGraphTopologyFingerprint } =
-        await import('../../../services/createRuntimeGraphTopologyFingerprint');
     return {
-        ...actual,
-        applyRuntimeGraphDelta: mocks.applyRuntimeGraphDelta,
-        updateDeviceParam: vi.fn(),
-        getRuntimeGraphRevision: () => 7,
-        getTrackStrip: () => mocks.strip,
         matchesRuntimeDeviceChainTopology: (expected: RuntimeGraphDeltaNode) =>
             matchesRuntimeDeviceChainTopology(mocks.strip, expected),
-        mirrorDeviceChainDelta,
-        createRuntimeGraphTopologyFingerprint,
     };
 });
 vi.mock('#/modules/CrdtDocument/useCases', async (importOriginal) => ({
@@ -108,10 +114,18 @@ function createBackend(): AudioGraphBackend {
 
 function persistentNode(device: Device): BuiltinDeviceNode {
     const node = asAudioNode(createMockAudioNode('gain'));
+    let parameterIds = Object.keys(device.parameterValues);
+    if (device.type === 'fermenter') {
+        const descriptor = getPluginById(device.type);
+        if (!descriptor) {
+            throw new Error('Expected the Fermenter descriptor');
+        }
+        parameterIds = descriptor.parameters.map(({ id }) => id);
+    }
     return {
         deviceId: device.id,
         type: device.type,
-        parameterIds: Object.keys(device.parameterValues).sort((left, right) => left.localeCompare(right)),
+        parameterIds: parameterIds.sort((left, right) => left.localeCompare(right)),
         nodes: [node],
         inputNode: node,
         outputNode: node,

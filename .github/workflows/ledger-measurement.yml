@@ -2,7 +2,7 @@ name: Ledger measurement
 
 # Measures one pull-request head merged into one main commit, against every
 # lint ledger, so `pnpm deliver` can admit a lint-ledger crossing without a full
-# Health gates run. Only `pnpm deliver` dispatches it, on the pair branch
+# gate run. Only `pnpm deliver` dispatches it, on the pair branch
 # `ledger-measurement/<head>/<main>` it creates at that main commit.
 #
 # The pair branch points at a commit of main, so the definition is main's and a
@@ -77,7 +77,7 @@ jobs:
       - name: Set up Node
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 26.13.1
+          node-version: 26.15.1
           package-manager-cache: false
 
       - name: Merge the head into the measured main
@@ -88,7 +88,7 @@ jobs:
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           git fetch --no-tags origin "$HEAD_INPUT"
           test "$(git rev-parse --verify --end-of-options 'FETCH_HEAD^{commit}')" = "$HEAD_INPUT"
-          # checkSizeBaselineShrinks.ts compares against origin/main.
+          # The size-baseline comparison reads origin/main, so pin it to the measured commit.
           git update-ref refs/remotes/origin/main "$GITHUB_SHA"
           git -c user.name=ledger-measurement -c user.email=ledger-measurement@users.noreply.github.com \
             merge --no-ff --no-edit "$HEAD_INPUT"
@@ -97,8 +97,11 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Lint
+        # ESLint auto concurrency starts worker threads that each build their own
+        # full type-aware program. One process keeps one program per tsconfig and
+        # fits the heap ceiling.
         env:
-          SOURDAW_LINT_CONCURRENCY: auto
+          SOURDAW_LINT_CONCURRENCY: 'off'
           SOURDAW_LINT_THREADS: '0'
         run: pnpm lint:full
 
@@ -108,7 +111,6 @@ jobs:
       - name: Validate the dependency graph
         run: pnpm deps:validate
 
-      # Every spec that reads a live ledger, as LEDGER_READERS in
-      # scripts/ledgerMeasurementWorkflowContract.ts classifies them.
+      # Every spec that reads a live ledger.
       - name: Ledger consistency specs
         run: pnpm test:run scripts/__tests__/lintSizeBaseline.spec.ts scripts/__tests__/oxlintPluginMigration.spec.ts scripts/__tests__/eslintWarnLevels.spec.ts scripts/__tests__/oxlintWarnLevels.spec.ts scripts/__tests__/eslintConfig.spec.ts scripts/__tests__/lintQualityIntegration.spec.ts scripts/__tests__/lintProductGuardrails.spec.ts scripts/__tests__/lintLedgerCrossing.spec.ts scripts/__tests__/runLint.spec.ts scripts/__tests__/quantumMeasurementCalibration.spec.ts scripts/oxlintCraft/__tests__/craftBaseline.spec.ts --maxWorkers=2

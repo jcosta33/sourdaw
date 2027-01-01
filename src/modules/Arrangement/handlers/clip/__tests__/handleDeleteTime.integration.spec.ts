@@ -20,6 +20,8 @@ import { clearHandlerRegistry, registerHandlerMap, undoHistoryStore as undoStore
 import {
     clearUndoHistory,
     executeAppAction,
+    executeAppActionBatch,
+    executeUserAppAction,
     redo,
     resetActionReplayAuthority,
     setActionHistoryMetadataPort,
@@ -49,7 +51,7 @@ import {
     prepareMidiTimeStateRestore,
 } from '#/modules/MIDI/useCases';
 import { getProjectHandlers } from '#/modules/Project/useCases';
-import { readTempoAtBeat, tempoMapStore } from '#/modules/Transport/stores';
+import { readTempoAtBeat, tempoMapStore, timeSignatureMapStore } from '#/modules/Transport/stores';
 import {
     getTransportHandlers,
     isValidTimelineMapStateRestorePlan,
@@ -68,15 +70,19 @@ import {
     readMapsAroundTimeEdit,
 } from '../../../__tests__/timeEditMapFixture';
 import { TrackDummy } from '../../../__tests__/TrackDummy';
+import { type GlobalTimeReplayPlan } from '../../../models/GlobalTimeReplayPlan';
 import { createTake, createTakeLane, type Take, type TakeLane } from '../../../models/TakeLane';
 import { gainEnvelopeStore } from '../../../stores/gainEnvelopeStore';
+import { markerStore } from '../../../stores/markerStore';
 import { takeLaneStore, type TakeLaneStoreState } from '../../../stores/takeLaneStore';
 import { trackStore, type TrackStoreState } from '../../../stores/trackStore';
 import { setWarpState, warpStateStore } from '../../../stores/warpStates';
 import { deleteTimeRange } from '../../../useCases/clipEditing/deleteTimeRange';
 import { getArrangementHandlers } from '../../../useCases/getArrangementHandlers';
 import { liveTempoTimeline } from '../../../useCases/liveTempoTimeline';
+import { readUndoHistoryAudioBufferIds } from '../../../useCases/readUndoHistoryAudioBufferIds';
 import { resolveClipsWithComping } from '../../../useCases/resolveComping';
+import { reverseRestorePlan } from '../../../useCases/timeOperations/reverseRestorePlan';
 import { setTimeOperationDependencies } from '../../../useCases/timeOperations/timeOperationDependencies';
 import { timeOperationStateCodec } from '../../../useCases/timeOperations/timeOperationStateCodec';
 import { validateTakeLaneTransitionPlan } from '../../../useCases/timeOperations/validateTakeLaneTransitionPlan';
@@ -287,11 +293,19 @@ async function removeTime(route: 'global' | 'selected', startBeat: number, endBe
     if (route === 'global') {
         await executeAppAction({ type: 'deleteTime', payload: { startBeat, endBeat } });
     } else {
-        // This is the selected-range UI entry; its callbacks replay through Command undo/redo.
-        deleteTimeRange(startBeat, endBeat, ['track-1']);
+        await deleteTimeRange(startBeat, endBeat, ['track-1']);
         flushAutomergeStorageWrites();
     }
     expect(undoStore.value?.past).toHaveLength(1);
+}
+
+function globalDeleteReplayPlan(startBeat: number, endBeat: number): GlobalTimeReplayPlan {
+    return {
+        version: 1,
+        operation: { type: 'delete', startBeat, endBeat },
+        clips: [],
+        midi: { version: 1, notes: [] },
+    };
 }
 
 async function peerComp(take: Take, startBeat: number, endBeat: number): Promise<void> {
@@ -383,7 +397,7 @@ describe('Delete Time take ownership through Command and CRDT', () => {
     });
 
     it('persists a real Delete Time entry across fresh projection reset and replays all owners', async () => {
-        expect(isExecutableAppActionType('deleteTime')).toBe(false);
+        expect(isExecutableAppActionType('deleteTime')).toBe(true);
         hydrateProductionContracts();
         arrangeJoinedOwners();
         setWarpState('gone', {
@@ -546,12 +560,12 @@ describe('Delete Time take ownership through Command and CRDT', () => {
         ['selected', 'shifted', 6, 8, 0.25, 0.25, 0.25, 6, 8],
         ['global', 'signed', 3, 8, -1, -0.5, -0.5, 2, 6],
         ['selected', 'signed', 3, 8, -1, -0.5, -0.5, 4, 8],
-        ['global', 'loop', 3, 11, 0.25, 1.25, 0.75, 2, 9],
-        ['selected', 'loop', 3, 11, 0.25, 1.25, 0.75, 4, 11],
-        ['global', 'implicit loop', 3, 11, 0.25, 1.25, 0.75, 2, 9],
-        ['selected', 'implicit loop', 3, 11, 0.25, 1.25, 0.75, 4, 11],
-        ['global', 'spanning loop', 0, 8, 0.25, 0.25, 2.25, 2, 6],
-        ['selected', 'spanning loop', 0, 8, 0.25, 0.25, 2.25, 4, 8],
+        ['global', 'loop', 3, 11, 0.25, 1.25, 1.25, 2, 9],
+        ['selected', 'loop', 3, 11, 0.25, 1.25, 1.25, 4, 11],
+        ['global', 'implicit loop', 3, 11, 0.25, 1.25, 1.25, 2, 9],
+        ['selected', 'implicit loop', 3, 11, 0.25, 1.25, 1.25, 4, 11],
+        ['global', 'spanning loop', 0, 8, 0.25, 0.25, 4.25, 2, 6],
+        ['selected', 'spanning loop', 0, 8, 0.25, 0.25, 4.25, 4, 8],
         ['global', 'tempo map', 3, 8, 0.25, 1.25, 1.25, 2, 6],
         ['selected', 'tempo map', 3, 8, 0.25, 1.25, 1.25, 4, 8],
     ] as const)(
@@ -605,7 +619,7 @@ describe('Delete Time take ownership through Command and CRDT', () => {
             if (changes) {
                 await removeTime(route, 2, 4);
             } else {
-                deleteTimeRange(2, 4, ['track-1']);
+                await deleteTimeRange(2, 4, ['track-1']);
                 flushAutomergeStorageWrites();
                 expect(undoStore.value?.past).toHaveLength(0);
             }
@@ -1221,12 +1235,16 @@ describe('Delete Time take ownership through Command and CRDT', () => {
         const entry = undoStore.value?.past[0];
         const deletedClips = structuredClone(clips());
         const deletedLane = structuredClone(lane());
-        await undo();
-        expect(entry?.kind).toBe('callback');
-        if (entry?.kind !== 'callback') {
-            throw new Error('Expected callback history');
+        expect(entry?.kind).toBe('action');
+        if (entry?.kind !== 'action') {
+            throw new Error('Expected action history');
         }
-        expect(entry.restoresBufferIds).toEqual(['source-buffer']);
+        expect(entry.action).toEqual({
+            type: 'deleteTime',
+            payload: { startBeat: 2, endBeat: 6, trackIds: ['track-1'] },
+        });
+        expect([...readUndoHistoryAudioBufferIds()]).toEqual(['source-buffer']);
+        await undo();
         expect(clips()).toEqual(originalClips);
         expect(lane()).toEqual(originalLane);
         expect(coverage()).toEqual([[0, 10]]);
@@ -1252,7 +1270,7 @@ describe('Delete Time take ownership through Command and CRDT', () => {
         });
         const before = structuredClone(getCrdtDoc<Project>('root'));
         const history = undoStore.value;
-        await expect(undo()).rejects.toThrow();
+        await expect(undo()).resolves.toEqual({ headConsumed: false });
         expect(getCrdtDoc<Project>('root')).toEqual(before);
         expect(undoStore.value).toBe(history);
         expectAuthority();
@@ -1597,7 +1615,7 @@ describe('Delete Time take ownership through Command and CRDT', () => {
         });
         flushAutomergeStorageWrites();
         const original = durableOwners();
-        deleteTimeRange(2, 6, ['track-1', 'midi-track']);
+        await deleteTimeRange(2, 6, ['track-1', 'midi-track']);
         flushAutomergeStorageWrites();
         const deleted = durableOwners();
         const deletedDocument = structuredClone(getCrdtDoc<Project>('root'));
@@ -1646,7 +1664,7 @@ describe('Delete Time take ownership through Command and CRDT', () => {
         const originalTracks = structuredClone(trackStore.value);
         const originalMidi = structuredClone(midiStore.value);
         const originalAutomation = structuredClone(automationStore.value);
-        deleteTimeRange(2, 6, ['track-1', 'midi-track']);
+        await deleteTimeRange(2, 6, ['track-1', 'midi-track']);
         flushAutomergeStorageWrites();
         expect(midiStore.value).not.toEqual(originalMidi);
         expect(automationStore.value?.lanes).toEqual([]);
@@ -1689,7 +1707,7 @@ describe('Delete Time take ownership through Command and CRDT', () => {
         'selected refuses a changed %s owner without overwriting peer truth',
         async (owner) => {
             arrangeJoinedOwners();
-            deleteTimeRange(2, 6, ['track-1', 'midi-track']);
+            await deleteTimeRange(2, 6, ['track-1', 'midi-track']);
             flushAutomergeStorageWrites();
             mutateCrdtDoc<Project>({
                 id: 'root',
@@ -1715,7 +1733,7 @@ describe('Delete Time take ownership through Command and CRDT', () => {
             });
             const before = structuredClone(getCrdtDoc<Project>('root'));
             const history = undoStore.value;
-            await expect(undo()).rejects.toThrow('Delete Time Range undo was not applied');
+            await expect(undo()).resolves.toEqual({ headConsumed: false });
             expectAuthority();
             expect(getCrdtDoc<Project>('root')).toEqual(before);
             expect(undoStore.value).toBe(history);
@@ -1746,5 +1764,1681 @@ describe('Delete Time take ownership through Command and CRDT', () => {
         expect(readMapsAroundTimeEdit()).toEqual(deleted);
         await undo();
         expect(readMapsAroundTimeEdit()).toEqual(original);
+    });
+
+    it('single dispatch rejects untrimmed, duplicate, and empty selected track ids without writes or history', async () => {
+        hydrateProductionContracts();
+        const clip = ClipDummy.create({
+            id: 'clip',
+            trackId: ' t1 ',
+            type: 'audio',
+            startBeat: 2,
+            endBeat: 8,
+            audioBufferId: 'buffer',
+        });
+        trackStore.set({
+            tracks: [TrackDummy.create({ id: ' t1 ', kind: 'audio', clips: [clip] })],
+            selectedTrackId: ' t1 ',
+            ghostClips: [],
+        });
+        flushAutomergeStorageWrites();
+        const originalState = structuredClone(trackStore.value);
+        const originalDoc = structuredClone(getCrdtDoc<Project>('root'));
+
+        for (const trackIds of [[' t1 '], [' t1 ', ' t1 '], ['']]) {
+            await executeUserAppAction({
+                type: 'deleteTime',
+                payload: { startBeat: 2, endBeat: 4, trackIds },
+            });
+            expect(trackStore.value).toEqual(originalState);
+            expect(getCrdtDoc<Project>('root')).toEqual(originalDoc);
+            expect(undoStore.value?.past).toHaveLength(0);
+            expect(undoStore.value?.future).toHaveLength(0);
+            expect(countUndoEntriesIn(sessionStorage.getItem('sourdaw-undo-session'))).toBe(0);
+        }
+    });
+
+    it.each([
+        { label: 'frozen track', frozen: true, clipLocked: false, refusal: 'frozen' },
+        { label: 'locked overlapping clip', frozen: false, clipLocked: true, refusal: 'locked' },
+    ])(
+        'single dispatch protection admission refuses an untrimmed selected target on a $label',
+        async ({ frozen, clipLocked, refusal }) => {
+            hydrateProductionContracts();
+            const clip = ClipDummy.create({
+                id: 'clip',
+                trackId: ' t1 ',
+                type: 'audio',
+                startBeat: 2,
+                endBeat: 8,
+                audioBufferId: 'buffer',
+                locked: clipLocked,
+            });
+            trackStore.set({
+                tracks: [TrackDummy.create({ id: ' t1 ', kind: 'audio', clips: [clip], frozen })],
+                selectedTrackId: ' t1 ',
+                ghostClips: [],
+            });
+            flushAutomergeStorageWrites();
+            const originalState = structuredClone(trackStore.value);
+            const originalDoc = structuredClone(getCrdtDoc<Project>('root'));
+
+            await expect(
+                executeAppAction({
+                    type: 'deleteTime',
+                    payload: { startBeat: 2, endBeat: 4, trackIds: [' t1 '] },
+                })
+            ).rejects.toThrow(refusal);
+            expect(trackStore.value).toEqual(originalState);
+            expect(getCrdtDoc<Project>('root')).toEqual(originalDoc);
+            expect(undoStore.value?.past).toHaveLength(0);
+            expect(undoStore.value?.future).toHaveLength(0);
+            expect(countUndoEntriesIn(sessionStorage.getItem('sourdaw-undo-session'))).toBe(0);
+        }
+    );
+
+    it('selected-track executeAppAction keeps its history payload free of a global replay plan', async () => {
+        hydrateProductionContracts();
+        arrangeJoinedOwners();
+        warpStateStore.set({ states: {} });
+        flushAutomergeStorageWrites();
+        const original = durableOwners();
+        const unselectedBefore = structuredClone({
+            tracks: trackStore.value!.tracks.filter((track) => track.id !== 'track-1'),
+            midi: midiStore.value,
+        });
+
+        await executeAppAction({
+            type: 'deleteTime',
+            payload: { startBeat: 2, endBeat: 6, trackIds: ['track-1'] },
+        });
+
+        const entry = undoStore.value?.past[0];
+        expect(entry?.kind).toBe('action');
+        if (entry?.kind !== 'action') {
+            throw new Error('Expected action history');
+        }
+        expect(entry.action).toEqual({
+            type: 'deleteTime',
+            payload: { startBeat: 2, endBeat: 6, trackIds: ['track-1'] },
+        });
+        expect(entry.action.payload).not.toHaveProperty('replayPlan');
+        expect(trackStore.value?.tracks.filter((track) => track.id !== 'track-1')).toEqual(unselectedBefore.tracks);
+        expect(midiStore.value).toEqual(unselectedBefore.midi);
+
+        const deleted = durableOwners();
+        expect(deleted.tracks).not.toEqual(original.tracks);
+        await undo();
+        expectDurableOwners(original);
+        await redo();
+        expectDurableOwners(deleted);
+        expectAuthority();
+    });
+
+    it('refuses selected-track single dispatch carrying a global replay plan without writes or history', async () => {
+        hydrateProductionContracts();
+        arrangeComp(0, 10);
+        const originalState = structuredClone(trackStore.value);
+        const originalLane = structuredClone(takeLaneStore.value);
+        const originalDoc = structuredClone(getCrdtDoc<Project>('root'));
+
+        await expect(
+            executeAppAction({
+                type: 'deleteTime',
+                payload: {
+                    startBeat: 2,
+                    endBeat: 6,
+                    trackIds: ['track-1'],
+                    replayPlan: globalDeleteReplayPlan(2, 6),
+                },
+            })
+        ).rejects.toThrow('Selected-track Delete Time cannot carry a global replay plan');
+        expect(trackStore.value).toEqual(originalState);
+        expect(takeLaneStore.value).toEqual(originalLane);
+        expect(getCrdtDoc<Project>('root')).toEqual(originalDoc);
+        expect(undoStore.value?.past).toHaveLength(0);
+        expect(undoStore.value?.future).toHaveLength(0);
+        expect(countUndoEntriesIn(sessionStorage.getItem('sourdaw-undo-session'))).toBe(0);
+    });
+
+    it('refuses selected-track batch validation carrying a global replay plan without writes or history', async () => {
+        hydrateProductionContracts();
+        arrangeComp(0, 10);
+        const originalState = structuredClone(trackStore.value);
+        const originalLane = structuredClone(takeLaneStore.value);
+        const originalDoc = structuredClone(getCrdtDoc<Project>('root'));
+
+        const result = await executeAppActionBatch([
+            {
+                type: 'deleteTime',
+                payload: {
+                    startBeat: 2,
+                    endBeat: 6,
+                    trackIds: ['track-1'],
+                    replayPlan: globalDeleteReplayPlan(2, 6),
+                },
+            },
+        ]);
+        expect(result).toMatchObject({
+            status: 'conflicted',
+            reason: expect.stringContaining('Selected-track Delete Time cannot carry a global replay plan'),
+        });
+        expect(trackStore.value).toEqual(originalState);
+        expect(takeLaneStore.value).toEqual(originalLane);
+        expect(getCrdtDoc<Project>('root')).toEqual(originalDoc);
+        expect(undoStore.value?.past).toHaveLength(0);
+        expect(undoStore.value?.future).toHaveLength(0);
+        expect(countUndoEntriesIn(sessionStorage.getItem('sourdaw-undo-session'))).toBe(0);
+    });
+
+    it('global deleteTime still materializes and records its replay plan', async () => {
+        hydrateProductionContracts();
+        arrangeJoinedOwners();
+
+        await executeAppAction({ type: 'deleteTime', payload: { startBeat: 2, endBeat: 6 } });
+
+        const entry = undoStore.value?.past[0];
+        expect(entry?.kind).toBe('action');
+        if (entry?.kind !== 'action') {
+            throw new Error('Expected action history');
+        }
+        expect(entry.action.type).toBe('deleteTime');
+        if (entry.action.type !== 'deleteTime') {
+            throw new Error('Expected deleteTime history');
+        }
+        const replayPlan = entry.action.payload.replayPlan;
+        expect(replayPlan).toMatchObject({
+            version: 1,
+            operation: { type: 'delete', startBeat: 2, endBeat: 6 },
+            midi: { version: 1 },
+        });
+        expect(Array.isArray(replayPlan?.clips)).toBe(true);
+    });
+
+    it('persists selected-track deleteTimeRange across CRDT save/load and rehydration while leaving unselected peer tracks untouched', async () => {
+        hydrateProductionContracts();
+        arrangeJoinedOwners();
+        const peerClip = ClipDummy.create({
+            id: 'peer-clip',
+            trackId: 'peer-track',
+            type: 'audio',
+            startBeat: 2,
+            endBeat: 8,
+            audioBufferId: 'peer-buffer',
+        });
+        trackStore.set({
+            tracks: [
+                ...trackStore.value!.tracks,
+                TrackDummy.create({ id: 'peer-track', kind: 'audio', clips: [peerClip] }),
+            ],
+            selectedTrackId: 'track-1',
+            ghostClips: [],
+        });
+        warpStateStore.set({ states: {} });
+        flushAutomergeStorageWrites();
+        const original = durableOwners();
+        const originalDoc = structuredClone(getCrdtDoc<Project>('root'));
+
+        await deleteTimeRange(2, 6, ['track-1']);
+        const entry = undoStore.value?.past[0];
+        expect(entry?.kind).toBe('action');
+        if (entry?.kind !== 'action') {
+            throw new Error('Expected action history');
+        }
+        expect(entry.action.payload).not.toHaveProperty('replayPlan');
+        await vi.waitFor(() => expect(countUndoEntriesIn(sessionStorage.getItem('sourdaw-undo-session'))).toBe(1));
+        flushAutomergeStorageWrites();
+
+        const saved: unknown = JSON.parse(sessionStorage.getItem('sourdaw-undo-session')!);
+        expect(saved).toMatchObject({
+            past: [
+                {
+                    action: {
+                        type: 'deleteTime',
+                        payload: { startBeat: 2, endBeat: 6, trackIds: ['track-1'] },
+                    },
+                },
+            ],
+        });
+
+        const deleted = durableOwners();
+        const deletedDoc = structuredClone(getCrdtDoc<Project>('root'));
+        // Unselected tracks (midi-track and peer-track) must remain untouched.
+        expect(deleted.tracks.find((t) => t.id === 'peer-track')?.clips).toEqual([peerClip]);
+        expect(deleted.tracks.find((t) => t.id === 'midi-track')).toEqual(
+            original.tracks.find((t) => t.id === 'midi-track')
+        );
+        expect(deleted.midi).toEqual(original.midi);
+
+        const reload = () => {
+            flushAutomergeStorageWrites();
+            const doc = getCrdtDoc<Project>('root')!;
+            replaceCrdtDocInLineage({ id: 'root', doc: Automerge.load<Project>(Automerge.save(doc)) });
+            projectCrdtToStores({ resetProjections: true });
+            hydrateProductionContracts();
+        };
+
+        reload();
+        expect(undoStore.value?.past).toHaveLength(1);
+        expect((await undo()).headConsumed).toBe(true);
+        flushAutomergeStorageWrites();
+        expectDurableOwners(original);
+        expect(getCrdtDoc<Project>('root')).toEqual(originalDoc);
+
+        await vi.waitFor(() => expect(undoStore.value?.future).toHaveLength(1));
+        reload();
+        expect(undoStore.value?.future).toHaveLength(1);
+        await redo();
+        flushAutomergeStorageWrites();
+        expectDurableOwners(deleted);
+        expect(getCrdtDoc<Project>('root')).toEqual(deletedDoc);
+    });
+
+    it('drops a selected-track Delete Time session entry when scope, trackIds, or unselected track state is tampered', async () => {
+        hydrateProductionContracts();
+        const peerClip = ClipDummy.create({
+            id: 'peer-clip',
+            trackId: 'peer-track',
+            type: 'audio',
+            startBeat: 2,
+            endBeat: 8,
+            audioBufferId: 'peer-buffer',
+        });
+        trackStore.set({
+            tracks: [
+                TrackDummy.create({
+                    id: 'track-1',
+                    kind: 'audio',
+                    clips: [ClipDummy.create({ id: 'sel-clip', trackId: 'track-1', startBeat: 2, endBeat: 6 })],
+                }),
+                TrackDummy.create({
+                    id: 'peer-track',
+                    kind: 'audio',
+                    clips: [peerClip],
+                }),
+            ],
+            selectedTrackId: 'track-1',
+            ghostClips: [],
+        });
+        flushAutomergeStorageWrites();
+
+        await deleteTimeRange(2, 6, ['track-1']);
+        await vi.waitFor(() => expect(countUndoEntriesIn(sessionStorage.getItem('sourdaw-undo-session'))).toBe(1));
+        const baselineRaw = sessionStorage.getItem('sourdaw-undo-session')!;
+
+        const requireObjectProp = (target: unknown, key: string): object => {
+            if (typeof target !== 'object' || target === null) {
+                throw new Error(`Expected object while reading ${key}`);
+            }
+            const value: unknown = Reflect.get(target, key);
+            if (typeof value !== 'object' || value === null) {
+                throw new Error(`Expected object property ${key}`);
+            }
+            return value;
+        };
+        const getFirstPastEntry = (raw: string): { root: unknown; entry: object } => {
+            const root: unknown = JSON.parse(raw);
+            const past = typeof root === 'object' && root !== null ? Reflect.get(root, 'past') : undefined;
+            if (!Array.isArray(past) || typeof past[0] !== 'object' || past[0] === null) {
+                throw new Error('Expected non-empty undo session past array');
+            }
+            const entry: object = past[0];
+            return { root, entry };
+        };
+
+        // 1. Tampered trackIds: empty, duplicate, untrimmed, or narrowed so an unselected track changed
+        for (const badTrackIds of [[], ['track-1', 'track-1'], [' track-1 '], ['other-only']]) {
+            const { root, entry } = getFirstPastEntry(baselineRaw);
+            const payload = requireObjectProp(requireObjectProp(entry, 'action'), 'payload');
+            Reflect.set(payload, 'trackIds', badTrackIds);
+            sessionStorage.setItem('sourdaw-undo-session', JSON.stringify(root));
+            projectCrdtToStores({ resetProjections: true });
+            hydrateProductionContracts();
+            expect(undoStore.value?.past).toEqual([]);
+        }
+
+        // 2. Tampered scope: global plan attached to selected-track deleteTime
+        const tamperedScope = getFirstPastEntry(baselineRaw);
+        const inversePlan = requireObjectProp(
+            requireObjectProp(requireObjectProp(tamperedScope.entry, 'inverseAction'), 'payload'),
+            'plan'
+        );
+        const redoPlan = requireObjectProp(
+            requireObjectProp(requireObjectProp(tamperedScope.entry, 'redoAction'), 'payload'),
+            'plan'
+        );
+        Reflect.set(inversePlan, 'scope', 'global');
+        Reflect.set(redoPlan, 'scope', 'global');
+        sessionStorage.setItem('sourdaw-undo-session', JSON.stringify(tamperedScope.root));
+        projectCrdtToStores({ resetProjections: true });
+        hydrateProductionContracts();
+        expect(undoStore.value?.past).toEqual([]);
+
+        // 3. Control: untampered entry still hydrates cleanly
+        sessionStorage.setItem('sourdaw-undo-session', baselineRaw);
+        projectCrdtToStores({ resetProjections: true });
+        hydrateProductionContracts();
+        expect(undoStore.value?.past).toHaveLength(1);
+    });
+
+    it('drops a selected-track Delete Time session entry when midi, automation, or takeLanes.retiredLanes touches unselected owners', async () => {
+        hydrateProductionContracts();
+        arrangeJoinedOwners();
+        const retiredTake = createTake('gone', 'Gone take', 3, 5);
+        const tileAudioSource = {
+            startBeat: 3,
+            audioOffsetSeconds: 0,
+            audioLoopStartSeconds: 0,
+            audioLoopPassEntrySeconds: 0,
+            audioLoopPassOriginBeat: 3,
+            loopOriginBeat: 3,
+            loopLength: 2,
+        };
+        takeLaneStore.set({
+            lanes: [
+                {
+                    ...lane(),
+                    takes: [retiredTake],
+                    activeCompRegions: [{ startBeat: 3, endBeat: 5, takeId: retiredTake.id }],
+                    baseGapAudioSources: [{ clipId: 'gone', startBeat: 3, endBeat: 5, audioSource: tileAudioSource }],
+                },
+            ],
+        });
+        const peerClip = ClipDummy.create({
+            id: 'peer-clip',
+            trackId: 'peer-track',
+            type: 'audio',
+            startBeat: 2,
+            endBeat: 8,
+            audioBufferId: 'peer-buffer',
+        });
+        const selectedMidiClip = ClipDummy.create({
+            id: 'sel-midi',
+            trackId: 'track-1',
+            type: 'midi',
+            startBeat: 3,
+            endBeat: 5,
+        });
+        const tracksWithSelMidi = trackStore.value!.tracks.map((track) =>
+            track.id === 'track-1' ? { ...track, clips: [...track.clips, selectedMidiClip] } : track
+        );
+        trackStore.set({
+            tracks: [...tracksWithSelMidi, TrackDummy.create({ id: 'peer-track', kind: 'audio', clips: [peerClip] })],
+            selectedTrackId: 'track-1',
+            ghostClips: [],
+        });
+        mutateCrdtDoc<Project>({
+            id: 'root',
+            changeFn: (project) => {
+                project.midi.notesByClipId['sel-midi'] = [
+                    { id: 'sel-note', pitch: 60, startBeat: 0.5, duration: 0.5, velocity: 90 },
+                ];
+                project.automation.lanes.push({
+                    id: 'peer-auto',
+                    trackId: 'peer-track',
+                    clipId: 'peer-clip',
+                    parameterId: 'pan',
+                    parameterName: 'Pan',
+                    points: [{ beat: 3, value: 0.25, curve: 'linear', tension: 0 }],
+                    objects: [],
+                    visible: true,
+                    enabled: true,
+                    collapsed: false,
+                    minValue: -1,
+                    maxValue: 1,
+                });
+            },
+        });
+        flushAutomergeStorageWrites();
+
+        await deleteTimeRange(2, 6, ['track-1']);
+        await vi.waitFor(() => expect(countUndoEntriesIn(sessionStorage.getItem('sourdaw-undo-session'))).toBe(1));
+        const baselineRaw = sessionStorage.getItem('sourdaw-undo-session')!;
+
+        const parseFirstEntry = (raw: string) => {
+            const root: Record<string, unknown> = JSON.parse(raw);
+            const past = root.past as Array<Record<string, unknown>>;
+            const entry = past[0]!;
+            const inversePayload = (entry.inverseAction as Record<string, unknown>).payload as Record<string, unknown>;
+            const redoPayload = (entry.redoAction as Record<string, unknown>).payload as Record<string, unknown>;
+            const inversePlan = inversePayload.plan as Record<string, unknown>;
+            return { root, entry, inversePlan, redoPayload };
+        };
+
+        const syncRedoAndReload = (
+            root: Record<string, unknown>,
+            inversePlan: Record<string, unknown>,
+            redoPayload: Record<string, unknown>
+        ) => {
+            redoPayload.plan = reverseRestorePlan(inversePlan);
+            expect(isRestoreTimeOperationSessionPayload({ plan: inversePlan })).toBe(true);
+            sessionStorage.setItem('sourdaw-undo-session', JSON.stringify(root));
+            projectCrdtToStores({ resetProjections: true });
+            hydrateProductionContracts();
+        };
+
+        const unwrapNodePlan = (rawPlan: unknown): Record<string, unknown> => {
+            const obj = rawPlan as Record<string, unknown>;
+            if (Object.hasOwn(obj, 'expected') && Object.hasOwn(obj, 'replacement')) {
+                return obj;
+            }
+            return timeOperationStateCodec.decodeOpaqueJsonPlan(rawPlan)!;
+        };
+
+        const rewrapNodePlan = (rawPlan: unknown, mutated: Record<string, unknown>): unknown => {
+            const obj = rawPlan as Record<string, unknown>;
+            if (Object.hasOwn(obj, 'expected') && Object.hasOwn(obj, 'replacement')) {
+                return mutated;
+            }
+            return timeOperationStateCodec.encodeOpaqueJsonPlan(mutated)!;
+        };
+
+        type MidiNode = {
+            type: string;
+            entries?: Array<{ key?: string; index?: number; value: MidiNode }>;
+            length?: number;
+            value?: unknown;
+        };
+        const findObjEntry = (node: MidiNode, key: string): MidiNode => {
+            const found = node.entries?.find((entry) => entry.key === key);
+            if (!found) {
+                throw new Error(`Missing MIDI node entry ${key}`);
+            }
+            return found.value;
+        };
+
+        // 1a. Tampered midi on unselected peer clip ('midi-source' on unselected 'midi-track')
+        {
+            const { root, inversePlan, redoPayload } = parseFirstEntry(baselineRaw);
+            const midiPlan = unwrapNodePlan(inversePlan.midi);
+            const expectedNode = structuredClone(midiPlan.expected) as MidiNode;
+            const notesByClip = findObjEntry(expectedNode, 'notesByClipId');
+            const peerClipNotes = findObjEntry(notesByClip, 'midi-source');
+            const firstNote = peerClipNotes.entries?.[0]?.value;
+            findObjEntry(firstNote!, 'pitch').value = 72;
+            midiPlan.expected = expectedNode;
+            inversePlan.midi = rewrapNodePlan(inversePlan.midi, midiPlan);
+            syncRedoAndReload(root, inversePlan, redoPayload);
+            expect(undoStore.value?.past).toEqual([]);
+        }
+
+        // 1b. Tampered midi probabilitySeed
+        {
+            const { root, inversePlan, redoPayload } = parseFirstEntry(baselineRaw);
+            const midiPlan = unwrapNodePlan(inversePlan.midi);
+            const expectedNode = structuredClone(midiPlan.expected) as MidiNode;
+            findObjEntry(expectedNode, 'probabilitySeed').value = 999;
+            midiPlan.expected = expectedNode;
+            inversePlan.midi = rewrapNodePlan(inversePlan.midi, midiPlan);
+            syncRedoAndReload(root, inversePlan, redoPayload);
+            expect(undoStore.value?.past).toEqual([]);
+        }
+
+        // 1c. Tampered midi migratedAbsoluteNoteClipIds referencing unselected peer clip
+        {
+            const { root, inversePlan, redoPayload } = parseFirstEntry(baselineRaw);
+            const midiPlan = unwrapNodePlan(inversePlan.midi);
+            const expectedNode = structuredClone(midiPlan.expected) as MidiNode;
+            const entries = expectedNode.entries ?? [];
+            const existing = entries.find((entry) => entry.key === 'migratedAbsoluteNoteClipIds');
+            const migratedValue: MidiNode = {
+                type: 'array',
+                length: 1,
+                entries: [{ index: 0, value: { type: 'string', value: 'midi-source' } }],
+            };
+            if (existing) {
+                existing.value = migratedValue;
+            } else {
+                entries.push({ key: 'migratedAbsoluteNoteClipIds', value: migratedValue });
+                entries.sort((left, right) => {
+                    if (left.key! < right.key!) {
+                        return -1;
+                    }
+                    return left.key! > right.key! ? 1 : 0;
+                });
+                expectedNode.entries = entries;
+            }
+            midiPlan.expected = expectedNode;
+            inversePlan.midi = rewrapNodePlan(inversePlan.midi, midiPlan);
+            syncRedoAndReload(root, inversePlan, redoPayload);
+            expect(undoStore.value?.past).toEqual([]);
+        }
+
+        // 2a. Tampered automation: track-level lane added to expected.lanes
+        {
+            const { root, inversePlan, redoPayload } = parseFirstEntry(baselineRaw);
+            const autoPlan = unwrapNodePlan(inversePlan.automation);
+            const expectedState = autoPlan.expected as { lanes: Array<Record<string, unknown>> };
+            expectedState.lanes.push({
+                id: 'track-level-tamper',
+                trackId: 'track-1',
+                parameterId: 'volume',
+                parameterName: 'Volume',
+                points: [{ beat: 0, value: 0.8, curve: 'linear', tension: 0 }],
+                objects: [],
+                visible: true,
+                enabled: true,
+                collapsed: false,
+                minValue: 0,
+                maxValue: 1,
+            });
+            inversePlan.automation = rewrapNodePlan(inversePlan.automation, autoPlan);
+            syncRedoAndReload(root, inversePlan, redoPayload);
+            expect(undoStore.value?.past).toEqual([]);
+        }
+
+        // 2b. Tampered automation: unselected peer-track lane modified
+        {
+            const { root, inversePlan, redoPayload } = parseFirstEntry(baselineRaw);
+            const autoPlan = unwrapNodePlan(inversePlan.automation);
+            const expectedState = autoPlan.expected as { lanes: Array<Record<string, unknown>> };
+            const peerLane = expectedState.lanes.find((candidate) => candidate.trackId === 'peer-track')!;
+            (peerLane.points as Array<{ value: number }>)[0]!.value = 0.75;
+            inversePlan.automation = rewrapNodePlan(inversePlan.automation, autoPlan);
+            syncRedoAndReload(root, inversePlan, redoPayload);
+            expect(undoStore.value?.past).toEqual([]);
+        }
+
+        // 3a. Tampered takeLanes.retiredLanes: lane.trackId targeting 'peer-track'
+        {
+            const { root, inversePlan, redoPayload } = parseFirstEntry(baselineRaw);
+            const takeLanes = inversePlan.takeLanes as { retiredLanes: Array<{ lane: { trackId: string } }> };
+            takeLanes.retiredLanes[0]!.lane.trackId = 'peer-track';
+            syncRedoAndReload(root, inversePlan, redoPayload);
+            expect(undoStore.value?.past).toEqual([]);
+        }
+
+        // 3b. Tampered takeLanes.retiredLanes: retiredTakeIds and retiredBaseGapAudioSources naming peer clip
+        {
+            const { root, inversePlan, redoPayload } = parseFirstEntry(baselineRaw);
+            const takeLanes = inversePlan.takeLanes as {
+                retiredLanes: Array<{
+                    lane: { takes: Array<Record<string, unknown>> };
+                    retiredTakeIds?: string[];
+                    retiredBaseGapAudioSources?: Array<{ clipId: string; startBeat: number; endBeat: number }>;
+                }>;
+            };
+            const peerTake = createTake('peer-clip', 'Peer take', 2, 4);
+            takeLanes.retiredLanes[0]!.lane.takes.push(peerTake);
+            takeLanes.retiredLanes[0]!.retiredTakeIds = [peerTake.id];
+            syncRedoAndReload(root, inversePlan, redoPayload);
+            expect(undoStore.value?.past).toEqual([]);
+        }
+
+        {
+            const { root, inversePlan, redoPayload } = parseFirstEntry(baselineRaw);
+            const takeLanes = inversePlan.takeLanes as {
+                retiredLanes: Array<{
+                    retiredBaseGapAudioSources?: AudioSourceTile[];
+                }>;
+            };
+            takeLanes.retiredLanes[0]!.retiredBaseGapAudioSources = [
+                { clipId: 'peer-clip', startBeat: 2, endBeat: 4, audioSource: tileAudioSource },
+            ];
+            syncRedoAndReload(root, inversePlan, redoPayload);
+            expect(undoStore.value?.past).toEqual([]);
+        }
+
+        // 3c. Tampered takeLanes.reKeyedLanes: trackId targeting 'peer-track' and mismatched unselected regions
+        {
+            const { root, inversePlan, redoPayload } = parseFirstEntry(baselineRaw);
+            const takeLanes = inversePlan.takeLanes as {
+                reKeyedLanes: Array<{ trackId: string }>;
+            };
+            expect(takeLanes.reKeyedLanes.length).toBeGreaterThan(0);
+            takeLanes.reKeyedLanes[0]!.trackId = 'peer-track';
+            syncRedoAndReload(root, inversePlan, redoPayload);
+            expect(undoStore.value?.past).toEqual([]);
+        }
+
+        {
+            const { root, inversePlan, redoPayload } = parseFirstEntry(baselineRaw);
+            const takeLanes = inversePlan.takeLanes as {
+                reKeyedLanes: Array<{
+                    takesBefore: Array<Record<string, unknown>>;
+                    takesAfter: Array<Record<string, unknown>>;
+                    regionsBefore: Array<{ startBeat: number; endBeat: number; takeId: string }>;
+                    regionsAfter: Array<{ startBeat: number; endBeat: number; takeId: string }>;
+                }>;
+            };
+            const peerTake = createTake('peer-clip', 'Peer take', 20, 22);
+            takeLanes.reKeyedLanes[0]!.takesBefore.push(peerTake);
+            takeLanes.reKeyedLanes[0]!.takesAfter.push(structuredClone(peerTake));
+            takeLanes.reKeyedLanes[0]!.regionsBefore.push({ startBeat: 20, endBeat: 22, takeId: peerTake.id });
+            syncRedoAndReload(root, inversePlan, redoPayload);
+            expect(undoStore.value?.past).toEqual([]);
+        }
+
+        {
+            const { root, inversePlan, redoPayload } = parseFirstEntry(baselineRaw);
+            const takeLanes = inversePlan.takeLanes as {
+                reKeyedLanes: Array<{
+                    takesBefore: Array<Record<string, unknown>>;
+                    takesAfter: Array<Record<string, unknown>>;
+                    regionsBefore: Array<{ startBeat: number; endBeat: number; takeId: string }>;
+                    regionsAfter: Array<{ startBeat: number; endBeat: number; takeId: string }>;
+                }>;
+            };
+            const peerTake = createTake('peer-clip', 'Peer take', 20, 22);
+            takeLanes.reKeyedLanes[0]!.takesBefore.push(peerTake);
+            takeLanes.reKeyedLanes[0]!.takesAfter.push(structuredClone(peerTake));
+            takeLanes.reKeyedLanes[0]!.regionsAfter.push({ startBeat: 20, endBeat: 22, takeId: peerTake.id });
+            syncRedoAndReload(root, inversePlan, redoPayload);
+            expect(undoStore.value?.past).toEqual([]);
+        }
+
+        // 3d. Tampered clipSatellites: entry targeting unselected 'peer-clip'
+        {
+            const { root, inversePlan, redoPayload } = parseFirstEntry(baselineRaw);
+            const satPlan = unwrapNodePlan(inversePlan.clipSatellites);
+            type SatEntry = { clipId: string; gainEnvelope: { clipId: string } | null };
+            const expectedState = satPlan.expected as { entries: SatEntry[] };
+            const replacementState = satPlan.replacement as { entries: SatEntry[] };
+            for (const entry of [expectedState.entries[0]!, replacementState.entries[0]!]) {
+                entry.clipId = 'peer-clip';
+                if (entry.gainEnvelope) {
+                    entry.gainEnvelope.clipId = 'peer-clip';
+                }
+            }
+            inversePlan.clipSatellites = rewrapNodePlan(inversePlan.clipSatellites, satPlan);
+            syncRedoAndReload(root, inversePlan, redoPayload);
+            expect(undoStore.value?.past).toEqual([]);
+        }
+
+        // 3d (pure scope guard). Identical peer entry passes satelliteWritesMatchDeletedRange and is rejected by clipSatellitesTouchesOnlySelected
+        {
+            const { root, inversePlan, redoPayload } = parseFirstEntry(baselineRaw);
+            const satPlan = unwrapNodePlan(inversePlan.clipSatellites);
+            type PeerSatEntry = { clipId: string; gainEnvelope: null; warpState: null };
+            const expectedState = satPlan.expected as { entries: PeerSatEntry[] };
+            const replacementState = satPlan.replacement as { entries: PeerSatEntry[] };
+            const peerEntry: PeerSatEntry = { clipId: 'peer-clip', gainEnvelope: null, warpState: null };
+            expectedState.entries.push(structuredClone(peerEntry));
+            replacementState.entries.push(structuredClone(peerEntry));
+            inversePlan.clipSatellites = rewrapNodePlan(inversePlan.clipSatellites, satPlan);
+            syncRedoAndReload(root, inversePlan, redoPayload);
+            expect(undoStore.value?.past).toEqual([]);
+        }
+
+        // 3e. Conflicting lane.id across retiredLanes and reKeyedLanes on 'track-1'
+        {
+            const { root, inversePlan, redoPayload } = parseFirstEntry(baselineRaw);
+            const takeLanes = inversePlan.takeLanes as {
+                retiredLanes: Array<{ lane: { id: string } }>;
+            };
+            takeLanes.retiredLanes[0]!.lane.id = 'conflicting-retired-lane';
+            syncRedoAndReload(root, inversePlan, redoPayload);
+            expect(undoStore.value?.past).toEqual([]);
+        }
+
+        // 3f. Duplicate take.id in takeLanes.retiredLanes[0].lane.takes
+        {
+            const { root, inversePlan, redoPayload } = parseFirstEntry(baselineRaw);
+            const takeLanes = inversePlan.takeLanes as {
+                retiredLanes: Array<{
+                    lane: { takes: Array<Record<string, unknown>> };
+                    retiredTakeIds?: string[];
+                }>;
+            };
+            const dupTake = { ...createTake('peer-clip', 'Peer dup take', 2, 4), id: retiredTake.id };
+            takeLanes.retiredLanes[0]!.lane.takes.unshift(dupTake);
+            takeLanes.retiredLanes[0]!.retiredTakeIds = [retiredTake.id];
+            syncRedoAndReload(root, inversePlan, redoPayload);
+            expect(undoStore.value?.past).toEqual([]);
+        }
+
+        // 3g. Duplicate take.id in takeLanes.reKeyedLanes[0].takesBefore / takesAfter
+        {
+            const { root, inversePlan, redoPayload } = parseFirstEntry(baselineRaw);
+            const takeLanes = inversePlan.takeLanes as {
+                reKeyedLanes: Array<{
+                    takesBefore: Array<Record<string, unknown>>;
+                    takesAfter: Array<Record<string, unknown>>;
+                }>;
+            };
+            const peerDup = { ...createTake('peer-clip', 'Peer dup rekey', 20, 22), id: 'dup-rekey-take' };
+            const selDup = { ...createTake('gone', 'Selected dup rekey', 3, 5), id: 'dup-rekey-take' };
+            takeLanes.reKeyedLanes[0]!.takesBefore.push(peerDup, selDup);
+            takeLanes.reKeyedLanes[0]!.takesAfter.push(structuredClone(peerDup), structuredClone(selDup));
+            syncRedoAndReload(root, inversePlan, redoPayload);
+            expect(undoStore.value?.past).toEqual([]);
+        }
+
+        // 3h. Duplicate take.id across a second retired lane with unique lane and track identities
+        {
+            const { root, inversePlan, redoPayload } = parseFirstEntry(baselineRaw);
+            const takeLanes = inversePlan.takeLanes as {
+                retiredLanes: Array<{
+                    laneIndex: number;
+                    lane: {
+                        id: string;
+                        trackId: string;
+                        takes: Array<Record<string, unknown>>;
+                        activeCompRegions: unknown[];
+                        baseGapAudioSources?: unknown[];
+                    };
+                    retiredTakeIds?: string[];
+                }>;
+            };
+            const duplicateLane = structuredClone(takeLanes.retiredLanes[0]!.lane);
+            duplicateLane.id = 'duplicate-retired-lane';
+            duplicateLane.trackId = 'peer-track';
+            duplicateLane.takes = [{ ...retiredTake, clipId: 'gone' }];
+            duplicateLane.activeCompRegions = [];
+            duplicateLane.baseGapAudioSources = [];
+            takeLanes.retiredLanes.push({
+                laneIndex: 1,
+                lane: duplicateLane,
+                retiredTakeIds: [retiredTake.id],
+            });
+            syncRedoAndReload(root, inversePlan, redoPayload);
+            expect(undoStore.value?.past).toEqual([]);
+        }
+
+        // 3i. The same take id owned by a different clip in the retired and re-keyed pre-state captures
+        {
+            const { root, inversePlan, redoPayload } = parseFirstEntry(baselineRaw);
+            const takeLanes = inversePlan.takeLanes as {
+                retiredLanes: Array<{ lane: { id: string } }>;
+                reKeyedLanes: Array<{
+                    laneId: string;
+                    takesBefore: Array<Record<string, unknown>>;
+                }>;
+            };
+            const retiredLaneId = takeLanes.retiredLanes[0]!.lane.id;
+            const transition = takeLanes.reKeyedLanes.find((candidate) => candidate.laneId === retiredLaneId);
+            if (!transition) {
+                throw new Error('Expected the retired take lane to have a re-keyed transition');
+            }
+            const reKeyedTake = transition.takesBefore.find((take) => take.id === retiredTake.id);
+            if (!reKeyedTake) {
+                throw new Error('Expected the re-keyed transition to contain the retired take');
+            }
+            reKeyedTake.clipId = 'sel-midi';
+            syncRedoAndReload(root, inversePlan, redoPayload);
+            expect(undoStore.value?.past).toEqual([]);
+        }
+
+        // 4. Control: untampered entry with active midi, automation, and takeLanes.retiredLanes still hydrates
+        sessionStorage.setItem('sourdaw-undo-session', baselineRaw);
+        projectCrdtToStores({ resetProjections: true });
+        hydrateProductionContracts();
+        expect(undoStore.value?.past).toHaveLength(1);
+    }, 15_000);
+
+    it('restores a take whose clip moved to a selected track after selected-range delete and reload', async () => {
+        hydrateProductionContracts();
+        const movedClip = ClipDummy.create({
+            id: 'moved-clip',
+            trackId: 'track-1',
+            type: 'audio',
+            startBeat: 0,
+            endBeat: 4,
+            audioBufferId: 'moved-buffer',
+        });
+        const movedTake = createTake('moved-clip', 'Moved take', 0, 4);
+        // The moveClips route carries the clip to track-1 and leaves its take
+        // lane on track-2, so the selected deletion retires the take from an
+        // unselected host lane while the clip itself belongs to track-1.
+        const oldTrackLane: TakeLane = {
+            ...createTakeLane('track-2'),
+            takes: [movedTake],
+            activeCompRegions: [{ startBeat: 0, endBeat: 4, takeId: movedTake.id }],
+        };
+        trackStore.set({
+            tracks: [
+                TrackDummy.create({ id: 'track-1', kind: 'audio', clips: [movedClip] }),
+                TrackDummy.create({ id: 'track-2', kind: 'audio', clips: [] }),
+            ],
+            selectedTrackId: 'track-1',
+            ghostClips: [],
+        });
+        takeLaneStore.set({ lanes: [oldTrackLane] });
+        midiStore.set(defaultMidiStoreState);
+        automationStore.set({ lanes: [] });
+        gainEnvelopeStore.set({ envelopes: {} });
+        warpStateStore.set({ states: {} });
+        flushAutomergeStorageWrites();
+        const original = durableOwners();
+
+        await deleteTimeRange(0, 4, ['track-1']);
+        await vi.waitFor(() => expect(countUndoEntriesIn(sessionStorage.getItem('sourdaw-undo-session'))).toBe(1));
+        flushAutomergeStorageWrites();
+        expect(trackStore.value?.tracks.find((track) => track.id === 'track-1')?.clips).toEqual([]);
+        expect(takeLaneStore.value?.lanes).toEqual([]);
+
+        const reload = () => {
+            flushAutomergeStorageWrites();
+            const doc = getCrdtDoc<Project>('root')!;
+            replaceCrdtDocInLineage({ id: 'root', doc: Automerge.load<Project>(Automerge.save(doc)) });
+            projectCrdtToStores({ resetProjections: true });
+            hydrateProductionContracts();
+        };
+
+        reload();
+        expect(undoStore.value?.past).toHaveLength(1);
+        expect(isDeleteTimeSessionEntry(undoStore.value?.past[0] as HandlerSessionActionEntry)).toBe(true);
+        expect((await undo()).headConsumed).toBe(true);
+        flushAutomergeStorageWrites();
+        expectDurableOwners(original);
+    });
+
+    it('trims an unselected-clip take region on a selected track by the deleted range across reload and undo', async () => {
+        hydrateProductionContracts();
+        const selectedClip = ClipDummy.create({
+            id: 'sel-clip',
+            trackId: 'track-1',
+            type: 'audio',
+            startBeat: 0,
+            endBeat: 10,
+            audioBufferId: 'sel-buffer',
+        });
+        const movedClip = ClipDummy.create({
+            id: 'moved-clip',
+            trackId: 'track-2',
+            type: 'audio',
+            startBeat: 0,
+            endBeat: 10,
+            audioBufferId: 'moved-buffer',
+        });
+        const movedTake = createTake('moved-clip', 'Moved take', 0, 10);
+        // moveClips left this take lane on the selected track after its clip
+        // moved away, so the deletion must trim the unselected-clip region.
+        const selectedTrackLane: TakeLane = {
+            ...createTakeLane('track-1'),
+            takes: [movedTake],
+            activeCompRegions: [{ startBeat: 0, endBeat: 10, takeId: movedTake.id }],
+        };
+        trackStore.set({
+            tracks: [
+                TrackDummy.create({ id: 'track-1', kind: 'audio', clips: [selectedClip] }),
+                TrackDummy.create({ id: 'track-2', kind: 'audio', clips: [movedClip] }),
+            ],
+            selectedTrackId: 'track-1',
+            ghostClips: [],
+        });
+        takeLaneStore.set({ lanes: [selectedTrackLane] });
+        midiStore.set(defaultMidiStoreState);
+        automationStore.set({ lanes: [] });
+        gainEnvelopeStore.set({ envelopes: {} });
+        warpStateStore.set({ states: {} });
+        flushAutomergeStorageWrites();
+        const original = durableOwners();
+
+        await deleteTimeRange(3, 7, ['track-1']);
+        await vi.waitFor(() => expect(countUndoEntriesIn(sessionStorage.getItem('sourdaw-undo-session'))).toBe(1));
+        flushAutomergeStorageWrites();
+        const trimmedLane = takeLaneStore.value?.lanes.find((lane) => lane.trackId === 'track-1');
+        expect(trimmedLane?.takes.map((take) => take.id)).toEqual([movedTake.id]);
+        expect(trimmedLane?.activeCompRegions).toEqual([
+            { startBeat: 0, endBeat: 3, takeId: movedTake.id },
+            { startBeat: 7, endBeat: 10, takeId: movedTake.id },
+        ]);
+
+        const reload = () => {
+            flushAutomergeStorageWrites();
+            const doc = getCrdtDoc<Project>('root')!;
+            replaceCrdtDocInLineage({ id: 'root', doc: Automerge.load<Project>(Automerge.save(doc)) });
+            projectCrdtToStores({ resetProjections: true });
+            hydrateProductionContracts();
+        };
+
+        reload();
+        expect(undoStore.value?.past).toHaveLength(1);
+        expect(isDeleteTimeSessionEntry(undoStore.value?.past[0] as HandlerSessionActionEntry)).toBe(true);
+        expect((await undo()).headConsumed).toBe(true);
+        flushAutomergeStorageWrites();
+        expectDurableOwners(original);
+    });
+
+    it('refuses live undo when a retired lane id collides with a different track lane in takeLaneStore', async () => {
+        hydrateProductionContracts();
+        const goneClip = ClipDummy.create({ id: 'gone', trackId: 'track-1', startBeat: 3, endBeat: 5 });
+        const peerClip = ClipDummy.create({ id: 'peer-clip', trackId: 'peer-track', startBeat: 2, endBeat: 8 });
+        const retiredTake = createTake('gone', 'Gone take', 3, 5);
+        trackStore.set({
+            tracks: [
+                TrackDummy.create({ id: 'track-1', kind: 'audio', clips: [goneClip] }),
+                TrackDummy.create({ id: 'peer-track', kind: 'audio', clips: [peerClip] }),
+            ],
+            selectedTrackId: 'track-1',
+            ghostClips: [],
+        });
+        takeLaneStore.set({
+            lanes: [
+                {
+                    ...createTakeLane('track-1'),
+                    id: 'shared-lane',
+                    takes: [retiredTake],
+                    activeCompRegions: [{ startBeat: 3, endBeat: 5, takeId: retiredTake.id }],
+                },
+            ],
+        });
+        midiStore.set(defaultMidiStoreState);
+        automationStore.set({ lanes: [] });
+        gainEnvelopeStore.set({ envelopes: {} });
+        warpStateStore.set({ states: {} });
+        flushAutomergeStorageWrites();
+
+        await deleteTimeRange(2, 6, ['track-1']);
+        flushAutomergeStorageWrites();
+        expect(takeLaneStore.value?.lanes).toEqual([]);
+        expect(undoStore.value?.past).toHaveLength(1);
+
+        const peerTake = createTake('peer-clip', 'Peer take', 2, 8);
+        const livePeerLane: TakeLane = {
+            ...createTakeLane('peer-track'),
+            id: 'shared-lane',
+            takes: [peerTake],
+            activeCompRegions: [{ startBeat: 2, endBeat: 8, takeId: peerTake.id }],
+        };
+        takeLaneStore.set({ lanes: [livePeerLane] });
+        flushAutomergeStorageWrites();
+        const afterPeerLane = durableOwners();
+
+        const undoResult = await undo();
+        flushAutomergeStorageWrites();
+        expect(undoResult.headConsumed).toBe(false);
+        expectDurableOwners(afterPeerLane);
+    });
+
+    async function verifySelectedSpanningSatelliteRoundTrip(
+        clipOverrides: Parameters<typeof ClipDummy.create>[0] = {}
+    ) {
+        hydrateProductionContracts();
+        const spanning = ClipDummy.create({
+            id: 'span-sat',
+            trackId: 'track-1',
+            type: 'audio',
+            startBeat: 0,
+            endBeat: 10,
+            audioBufferId: 'span-buffer',
+            ...clipOverrides,
+        });
+        const peerClip = ClipDummy.create({
+            id: 'peer-clip',
+            trackId: 'peer-track',
+            type: 'audio',
+            startBeat: 2,
+            endBeat: 8,
+            audioBufferId: 'peer-buffer',
+        });
+        trackStore.set({
+            tracks: [
+                TrackDummy.create({ id: 'track-1', kind: 'audio', clips: [spanning] }),
+                TrackDummy.create({ id: 'peer-track', kind: 'audio', clips: [peerClip] }),
+            ],
+            selectedTrackId: 'track-1',
+            ghostClips: [],
+        });
+        takeLaneStore.set({ lanes: [] });
+        midiStore.set(defaultMidiStoreState);
+        automationStore.set({ lanes: [] });
+        gainEnvelopeStore.set({
+            envelopes: {
+                'span-sat': {
+                    clipId: 'span-sat',
+                    enabled: true,
+                    points: [
+                        { id: 'p0', beatOffset: 0, gainDb: 0 },
+                        { id: 'p1', beatOffset: 8, gainDb: -6 },
+                    ],
+                },
+            },
+        });
+        setWarpState('span-sat', {
+            enabled: true,
+            markers: [
+                { id: 'w1', originalBeat: 1, warpedBeat: 1.5 },
+                { id: 'w2', originalBeat: 7, warpedBeat: 7.5 },
+            ],
+            stretchMode: 'phase-vocoder',
+            originalTempo: 120,
+        });
+        flushAutomergeStorageWrites();
+
+        const original = durableOwners();
+        const originalDoc = structuredClone(getCrdtDoc<Project>('root'));
+
+        await deleteTimeRange(2, 6, ['track-1']);
+        await vi.waitFor(() => expect(countUndoEntriesIn(sessionStorage.getItem('sourdaw-undo-session'))).toBe(1));
+        flushAutomergeStorageWrites();
+
+        const deleted = durableOwners();
+        const deletedDoc = structuredClone(getCrdtDoc<Project>('root'));
+        const rightFragment = deleted.tracks.find((t) => t.id === 'track-1')?.clips.find((c) => c.id !== 'span-sat');
+        if (!rightFragment) {
+            throw new Error('Expected spanning right fragment');
+        }
+        expect(deleted.gainEnvelopes.envelopes[rightFragment.id]).toBeDefined();
+        expect(deleted.warpStates.states[rightFragment.id]).toBeDefined();
+
+        const reload = () => {
+            flushAutomergeStorageWrites();
+            const doc = getCrdtDoc<Project>('root')!;
+            replaceCrdtDocInLineage({ id: 'root', doc: Automerge.load<Project>(Automerge.save(doc)) });
+            projectCrdtToStores({ resetProjections: true });
+            hydrateProductionContracts();
+        };
+
+        reload();
+        expect(undoStore.value?.past).toHaveLength(1);
+        expect((await undo()).headConsumed).toBe(true);
+        flushAutomergeStorageWrites();
+        expectDurableOwners(original);
+        expect(getCrdtDoc<Project>('root')).toEqual(originalDoc);
+
+        await vi.waitFor(() => expect(undoStore.value?.future).toHaveLength(1));
+        reload();
+        expect(undoStore.value?.future).toHaveLength(1);
+        await redo();
+        flushAutomergeStorageWrites();
+        expectDurableOwners(deleted);
+        return deletedDoc;
+    }
+
+    it('persists selected-track deleteTimeRange over a spanning clip carrying gainEnvelope and warpState across CRDT save/load and reload', async () => {
+        const deletedDoc = await verifySelectedSpanningSatelliteRoundTrip();
+        expect(getCrdtDoc<Project>('root')).toEqual(deletedDoc);
+    });
+
+    it('persists selected-track deleteTimeRange over a looping spanning clip without configured loopLength across CRDT save/load and reload', async () => {
+        const deletedDoc = await verifySelectedSpanningSatelliteRoundTrip({
+            loopEnabled: true,
+            loopLength: undefined,
+            loopOriginBeat: 0,
+        });
+        expect(getCrdtDoc<Project>('root')).toEqual(deletedDoc);
+    });
+
+    it('preserves disjoint peer tempo and meter edits across Delete Time undo, redo, and reload', async () => {
+        hydrateProductionContracts();
+        trackStore.set({
+            tracks: [
+                TrackDummy.create({
+                    id: 'track-1',
+                    kind: 'midi',
+                    clips: [
+                        ClipDummy.create({
+                            id: 'clip-after',
+                            trackId: 'track-1',
+                            type: 'midi',
+                            startBeat: 12,
+                            endBeat: 16,
+                        }),
+                    ],
+                }),
+            ],
+            selectedTrackId: 'track-1',
+            ghostClips: [],
+        });
+        const initialTempo = [
+            { id: 't0', beat: 0, tempo: 120, curve: 'instant' as const },
+            { id: 't-cut', beat: 5, tempo: 150, curve: 'instant' as const },
+            { id: 't-shift', beat: 12, tempo: 130, curve: 'instant' as const },
+        ];
+        const initialMeters = [
+            { id: 'm0', beat: 0, numerator: 4, denominator: 4 },
+            { id: 'm-cut', beat: 6, numerator: 3, denominator: 4 },
+            { id: 'm-shift', beat: 12, numerator: 5, denominator: 4 },
+        ];
+        tempoMapStore.set({ changes: initialTempo });
+        timeSignatureMapStore.set({ changes: initialMeters });
+        flushAutomergeStorageWrites();
+
+        await executeAppAction({ type: 'deleteTime', payload: { startBeat: 4, endBeat: 8 } });
+        const deletedTempo = structuredClone(tempoMapStore.value?.changes ?? []);
+        const deletedMeters = structuredClone(timeSignatureMapStore.value?.changes ?? []);
+        expect(deletedTempo.find((change) => change.id === 't-shift')?.beat).toBe(8);
+        expect(deletedMeters.find((change) => change.id === 'm-shift')?.beat).toBe(8);
+
+        mutateCrdtDoc<{
+            tempoMap: NonNullable<typeof tempoMapStore.value>;
+            timeSignatureMap: NonNullable<typeof timeSignatureMapStore.value>;
+        }>({
+            id: 'root',
+            changeFn: (project) => {
+                const firstTempo = project.tempoMap.changes[0];
+                if (!firstTempo) {
+                    throw new Error('Expected initial tempo change');
+                }
+                firstTempo.tempo = 100;
+                project.tempoMap.changes.push({ id: 'peer-t64', beat: 64, tempo: 95, curve: 'instant' });
+                project.timeSignatureMap.changes.push({ id: 'peer-m64', beat: 64, numerator: 6, denominator: 8 });
+            },
+        });
+
+        const expectedUndoneTempo = [
+            { id: 't0', beat: 0, tempo: 100, curve: 'instant' as const },
+            { id: 't-cut', beat: 5, tempo: 150, curve: 'instant' as const },
+            { id: 't-shift', beat: 12, tempo: 130, curve: 'instant' as const },
+            { id: 'peer-t64', beat: 64, tempo: 95, curve: 'instant' as const },
+        ];
+        const expectedUndoneMeters = [
+            { id: 'm0', beat: 0, numerator: 4, denominator: 4 },
+            { id: 'm-cut', beat: 6, numerator: 3, denominator: 4 },
+            { id: 'm-shift', beat: 12, numerator: 5, denominator: 4 },
+            { id: 'peer-m64', beat: 64, numerator: 6, denominator: 8 },
+        ];
+        const expectedRedoneTempo = [
+            ...deletedTempo.map((change) => (change.id === 't0' ? { ...change, tempo: 100 } : change)),
+            { id: 'peer-t64', beat: 64, tempo: 95, curve: 'instant' as const },
+        ];
+        const expectedRedoneMeters = [...deletedMeters, { id: 'peer-m64', beat: 64, numerator: 6, denominator: 8 }];
+
+        await expect(undo()).resolves.toEqual({ headConsumed: true });
+        expect(clips()[0]).toMatchObject({ startBeat: 12, endBeat: 16 });
+        expect(tempoMapStore.value?.changes).toEqual(expectedUndoneTempo);
+        expect(timeSignatureMapStore.value?.changes).toEqual(expectedUndoneMeters);
+
+        await redo();
+        expect(clips()[0]).toMatchObject({ startBeat: 8, endBeat: 12 });
+        expect(tempoMapStore.value?.changes).toEqual(expectedRedoneTempo);
+        expect(timeSignatureMapStore.value?.changes).toEqual(expectedRedoneMeters);
+
+        await vi.waitFor(() => expect(countUndoEntriesIn(sessionStorage.getItem('sourdaw-undo-session'))).toBe(1));
+        projectCrdtToStores({ resetProjections: true });
+        hydrateProductionContracts();
+        await expect(undo()).resolves.toEqual({ headConsumed: true });
+        expect(clips()[0]).toMatchObject({ startBeat: 12, endBeat: 16 });
+        expect(tempoMapStore.value?.changes).toEqual(expectedUndoneTempo);
+        expect(timeSignatureMapStore.value?.changes).toEqual(expectedUndoneMeters);
+    });
+
+    it.each([
+        {
+            name: 'peer edits carried tempo',
+            initialTempo: [
+                { id: 't0', beat: 0, tempo: 120, curve: 'instant' as const },
+                { id: 't-cut', beat: 6, tempo: 150, curve: 'instant' as const },
+            ],
+            initialMeters: [{ id: 'm0', beat: 0, numerator: 4, denominator: 4 }],
+            applyConflict: () => {
+                mutateCrdtDoc<{ tempoMap: NonNullable<typeof tempoMapStore.value> }>({
+                    id: 'root',
+                    changeFn: (project) => {
+                        const carried = project.tempoMap.changes.find((change) => change.beat === 4);
+                        if (!carried) {
+                            throw new Error('Expected carried tempo at beat 4');
+                        }
+                        carried.tempo = 160;
+                    },
+                });
+            },
+        },
+        {
+            name: 'peer edits carried meter',
+            initialTempo: [{ id: 't0', beat: 0, tempo: 120, curve: 'instant' as const }],
+            initialMeters: [
+                { id: 'm0', beat: 0, numerator: 4, denominator: 4 },
+                { id: 'm-cut', beat: 6, numerator: 3, denominator: 4 },
+            ],
+            applyConflict: () => {
+                mutateCrdtDoc<{ timeSignatureMap: NonNullable<typeof timeSignatureMapStore.value> }>({
+                    id: 'root',
+                    changeFn: (project) => {
+                        const carried = project.timeSignatureMap.changes.find((change) => change.beat === 5);
+                        if (!carried) {
+                            throw new Error('Expected carried 3/4 meter at beat 5');
+                        }
+                        carried.numerator = 7;
+                    },
+                });
+            },
+        },
+        {
+            name: 'peer edits shifted tempo',
+            initialTempo: [
+                { id: 't0', beat: 0, tempo: 120, curve: 'instant' as const },
+                { id: 't-shift', beat: 12, tempo: 130, curve: 'instant' as const },
+            ],
+            initialMeters: [{ id: 'm0', beat: 0, numerator: 4, denominator: 4 }],
+            applyConflict: () => {
+                mutateCrdtDoc<{ tempoMap: NonNullable<typeof tempoMapStore.value> }>({
+                    id: 'root',
+                    changeFn: (project) => {
+                        const shifted = project.tempoMap.changes.find((change) => change.id === 't-shift');
+                        if (!shifted) {
+                            throw new Error('Expected shifted tempo t-shift');
+                        }
+                        shifted.tempo = 145;
+                    },
+                });
+            },
+        },
+        {
+            name: 'peer edits shifted meter',
+            initialTempo: [{ id: 't0', beat: 0, tempo: 120, curve: 'instant' as const }],
+            initialMeters: [
+                { id: 'm0', beat: 0, numerator: 4, denominator: 4 },
+                { id: 'm-shift', beat: 12, numerator: 3, denominator: 4 },
+            ],
+            applyConflict: () => {
+                mutateCrdtDoc<{ timeSignatureMap: NonNullable<typeof timeSignatureMapStore.value> }>({
+                    id: 'root',
+                    changeFn: (project) => {
+                        const shifted = project.timeSignatureMap.changes.find((change) => change.id === 'm-shift');
+                        if (!shifted) {
+                            throw new Error('Expected shifted meter m-shift');
+                        }
+                        shifted.numerator = 5;
+                    },
+                });
+            },
+        },
+        {
+            name: 'peer edits governing meter predecessor before carried meter',
+            initialTempo: [{ id: 't0', beat: 0, tempo: 120, curve: 'instant' as const }],
+            initialMeters: [
+                { id: 'm0', beat: 0, numerator: 3, denominator: 4 },
+                { id: 'm-shift', beat: 10, numerator: 6, denominator: 8 },
+            ],
+            applyConflict: () => {
+                mutateCrdtDoc<{ timeSignatureMap: NonNullable<typeof timeSignatureMapStore.value> }>({
+                    id: 'root',
+                    changeFn: (project) => {
+                        const governing = project.timeSignatureMap.changes.find((change) => change.id === 'm0');
+                        if (!governing) {
+                            throw new Error('Expected governing meter m0');
+                        }
+                        governing.numerator = 4;
+                    },
+                });
+            },
+        },
+        {
+            name: 'peer inserts intervening meter before carried meter',
+            initialTempo: [{ id: 't0', beat: 0, tempo: 120, curve: 'instant' as const }],
+            initialMeters: [
+                { id: 'm0', beat: 0, numerator: 3, denominator: 4 },
+                { id: 'm-shift', beat: 10, numerator: 6, denominator: 8 },
+            ],
+            applyConflict: () => {
+                mutateCrdtDoc<{ timeSignatureMap: NonNullable<typeof timeSignatureMapStore.value> }>({
+                    id: 'root',
+                    changeFn: (project) => {
+                        project.timeSignatureMap.changes.splice(1, 0, {
+                            id: 'peer-m',
+                            beat: 2,
+                            numerator: 4,
+                            denominator: 4,
+                        });
+                    },
+                });
+            },
+        },
+        {
+            name: 'peer adds a tempo change on a deleted/carried beat',
+            initialTempo: [
+                { id: 't0', beat: 0, tempo: 120, curve: 'instant' as const },
+                { id: 't-cut', beat: 6, tempo: 150, curve: 'instant' as const },
+            ],
+            initialMeters: [{ id: 'm0', beat: 0, numerator: 4, denominator: 4 }],
+            applyConflict: () => {
+                mutateCrdtDoc<{ tempoMap: NonNullable<typeof tempoMapStore.value> }>({
+                    id: 'root',
+                    changeFn: (project) => {
+                        project.tempoMap.changes.push({ id: 'peer-on-cut', beat: 6, tempo: 110, curve: 'instant' });
+                    },
+                });
+            },
+        },
+        {
+            name: 'peer adds a meter change on a shifted beat',
+            initialTempo: [{ id: 't0', beat: 0, tempo: 120, curve: 'instant' as const }],
+            initialMeters: [
+                { id: 'm0', beat: 0, numerator: 4, denominator: 4 },
+                { id: 'm-shift', beat: 12, numerator: 3, denominator: 4 },
+            ],
+            applyConflict: () => {
+                mutateCrdtDoc<{ timeSignatureMap: NonNullable<typeof timeSignatureMapStore.value> }>({
+                    id: 'root',
+                    changeFn: (project) => {
+                        project.timeSignatureMap.changes.push({
+                            id: 'peer-on-shifted',
+                            beat: 8,
+                            numerator: 2,
+                            denominator: 4,
+                        });
+                    },
+                });
+            },
+        },
+        {
+            name: 'peer edits split linear ramp predecessor',
+            initialTempo: [
+                { id: 'ramp-start', beat: 0, tempo: 100, curve: 'linear' as const },
+                { id: 'ramp-end', beat: 12, tempo: 160, curve: 'instant' as const },
+            ],
+            initialMeters: [{ id: 'm0', beat: 0, numerator: 4, denominator: 4 }],
+            applyConflict: () => {
+                mutateCrdtDoc<{ tempoMap: NonNullable<typeof tempoMapStore.value> }>({
+                    id: 'root',
+                    changeFn: (project) => {
+                        const rampStart = project.tempoMap.changes[0];
+                        if (!rampStart) {
+                            throw new Error('Expected ramp-start tempo change');
+                        }
+                        rampStart.tempo = 110;
+                    },
+                });
+            },
+        },
+        {
+            name: 'peer inserts a tempo change inside a cut ramp',
+            initialTempo: [
+                { id: 'ramp-start', beat: 0, tempo: 100, curve: 'linear' as const },
+                { id: 'ramp-end', beat: 12, tempo: 160, curve: 'instant' as const },
+            ],
+            initialMeters: [{ id: 'm0', beat: 0, numerator: 4, denominator: 4 }],
+            applyConflict: () => {
+                mutateCrdtDoc<{ tempoMap: NonNullable<typeof tempoMapStore.value> }>({
+                    id: 'root',
+                    changeFn: (project) => {
+                        project.tempoMap.changes.splice(1, 0, {
+                            id: 'peer-mid-ramp',
+                            beat: 2,
+                            tempo: 112,
+                            curve: 'instant',
+                        });
+                    },
+                });
+            },
+        },
+    ])(
+        'refuses Delete Time undo with clips, maps, and history untouched when $name',
+        async ({ initialTempo, initialMeters, applyConflict }) => {
+            hydrateProductionContracts();
+            trackStore.set({
+                tracks: [
+                    TrackDummy.create({
+                        id: 'track-1',
+                        kind: 'midi',
+                        clips: [
+                            ClipDummy.create({
+                                id: 'clip-after',
+                                trackId: 'track-1',
+                                type: 'midi',
+                                startBeat: 12,
+                                endBeat: 16,
+                            }),
+                        ],
+                    }),
+                ],
+                selectedTrackId: 'track-1',
+                ghostClips: [],
+            });
+            tempoMapStore.set({ changes: initialTempo });
+            timeSignatureMapStore.set({ changes: initialMeters });
+            flushAutomergeStorageWrites();
+
+            await executeAppAction({ type: 'deleteTime', payload: { startBeat: 4, endBeat: 8 } });
+            applyConflict();
+
+            const tempoBeforeUndo = structuredClone(tempoMapStore.value);
+            const metersBeforeUndo = structuredClone(timeSignatureMapStore.value);
+            const clipsBeforeUndo = structuredClone(clips());
+            const historyBeforeUndo = undoStore.value;
+
+            await expect(undo()).resolves.toEqual({ headConsumed: false });
+            expect(clips()).toEqual(clipsBeforeUndo);
+            expect(tempoMapStore.value).toEqual(tempoBeforeUndo);
+            expect(timeSignatureMapStore.value).toEqual(metersBeforeUndo);
+            expect(undoStore.value).toBe(historyBeforeUndo);
+        }
+    );
+
+    it('preserves disjoint markers and sections across Delete Time undo, redo, and binary reopen', async () => {
+        type MarkerDoc = {
+            markers: NonNullable<typeof markerStore.value>;
+            tempoMap: NonNullable<typeof tempoMapStore.value>;
+            timeSignatureMap: NonNullable<typeof timeSignatureMapStore.value>;
+            tracks: TrackStoreState;
+        };
+
+        hydrateProductionContracts();
+        trackStore.set({
+            tracks: [
+                TrackDummy.create({
+                    id: 'track-1',
+                    kind: 'midi',
+                    clips: [
+                        ClipDummy.create({
+                            id: 'clip-after',
+                            trackId: 'track-1',
+                            type: 'midi',
+                            startBeat: 8,
+                            endBeat: 12,
+                        }),
+                    ],
+                }),
+            ],
+            selectedTrackId: 'track-1',
+            ghostClips: [],
+        });
+        markerStore.set({
+            markers: [
+                { id: 'm-1', beat: 1, name: 'Before', color: '#111111' },
+                { id: 'm-4', beat: 4, name: 'Inside', color: '#222222' },
+                { id: 'm-8', beat: 8, name: 'After', color: '#333333' },
+            ],
+            sections: [{ id: 'sec-span', startBeat: 0, endBeat: 10, name: 'Verse', color: '#444444' }],
+        });
+        tempoMapStore.set({
+            changes: [
+                { id: 't-0', beat: 0, tempo: 120, curve: 'linear' },
+                { id: 't-8', beat: 8, tempo: 180, curve: 'instant' },
+            ],
+        });
+        timeSignatureMapStore.set({
+            changes: [
+                { id: 'ts-0', beat: 0, numerator: 4, denominator: 4 },
+                { id: 'ts-8', beat: 8, numerator: 3, denominator: 4 },
+            ],
+        });
+        flushAutomergeStorageWrites();
+
+        const originalMarkers = structuredClone(markerStore.value!);
+        const originalTempo = structuredClone(tempoMapStore.value!);
+        const originalMeters = structuredClone(timeSignatureMapStore.value!);
+
+        await executeAppAction({ type: 'deleteTime', payload: { startBeat: 2, endBeat: 6 } });
+        const deletedMarkers = structuredClone(markerStore.value!);
+        expect(deletedMarkers.markers).toEqual([
+            { id: 'm-1', beat: 1, name: 'Before', color: '#111111' },
+            { id: 'm-8', beat: 4, name: 'After', color: '#333333' },
+        ]);
+        expect(deletedMarkers.sections).toHaveLength(2);
+        expect(deletedMarkers.sections[0]).toEqual({
+            id: 'sec-span',
+            startBeat: 0,
+            endBeat: 2,
+            name: 'Verse (L)',
+            color: '#444444',
+        });
+        expect(deletedMarkers.sections[1]).toMatchObject({
+            startBeat: 2,
+            endBeat: 6,
+            name: 'Verse (R)',
+            color: '#444444',
+        });
+        const deletedTempo = structuredClone(tempoMapStore.value!);
+        const deletedMeters = structuredClone(timeSignatureMapStore.value!);
+
+        await vi.waitFor(() => expect(countUndoEntriesIn(sessionStorage.getItem('sourdaw-undo-session'))).toBe(1));
+        const doc = getCrdtDoc<MarkerDoc>('root')!;
+        replaceCrdtDocInLineage({ id: 'root', doc: Automerge.load<MarkerDoc>(Automerge.save(doc)) });
+        projectCrdtToStores({ resetProjections: true });
+        hydrateProductionContracts();
+
+        await executeAppAction(
+            {
+                type: 'addMarker',
+                payload: { markerId: 'peer-m-05', beat: 0.5, name: 'Peer', color: '#555555' },
+            },
+            { skipUndo: true }
+        );
+        const peerSection = {
+            id: 'peer-sec',
+            startBeat: 12,
+            endBeat: 16,
+            name: 'Outro',
+            color: '#666666',
+        };
+        mutateCrdtDoc<MarkerDoc>({
+            id: 'root',
+            changeFn: (project) => {
+                project.markers.sections.push(peerSection);
+            },
+        });
+        flushAutomergeStorageWrites();
+
+        const expectedUndoneMarkers = {
+            markers: [...originalMarkers.markers, { id: 'peer-m-05', beat: 0.5, name: 'Peer', color: '#555555' }],
+            sections: [...originalMarkers.sections, peerSection],
+        };
+        const expectedRedoneMarkers = {
+            markers: [...deletedMarkers.markers, { id: 'peer-m-05', beat: 0.5, name: 'Peer', color: '#555555' }],
+            sections: [...deletedMarkers.sections, peerSection],
+        };
+
+        await expect(undo()).resolves.toEqual({ headConsumed: true });
+        expect(markerStore.value).toEqual(expectedUndoneMarkers);
+        expect(getCrdtDoc<MarkerDoc>('root')?.markers).toEqual(expectedUndoneMarkers);
+        expect(clips()[0]).toMatchObject({ id: 'clip-after', startBeat: 8, endBeat: 12 });
+        expect(tempoMapStore.value).toEqual(originalTempo);
+        expect(timeSignatureMapStore.value).toEqual(originalMeters);
+
+        await redo();
+        expect(markerStore.value).toEqual(expectedRedoneMarkers);
+        expect(getCrdtDoc<MarkerDoc>('root')?.markers).toEqual(expectedRedoneMarkers);
+        expect(clips()[0]).toMatchObject({ id: 'clip-after', startBeat: 4, endBeat: 8 });
+        expect(tempoMapStore.value).toEqual(deletedTempo);
+        expect(timeSignatureMapStore.value).toEqual(deletedMeters);
+    });
+
+    it.each([
+        {
+            name: 'peer edits a shifted marker',
+            applyConflict: () => {
+                mutateCrdtDoc<{ markers: NonNullable<typeof markerStore.value> }>({
+                    id: 'root',
+                    changeFn: (project) => {
+                        const shifted = project.markers.markers.find((m) => m.id === 'm-8');
+                        if (!shifted) {
+                            throw new Error('Expected shifted marker m-8');
+                        }
+                        shifted.name = 'Renamed';
+                    },
+                });
+            },
+        },
+        {
+            name: 'peer deletes a shifted marker',
+            applyConflict: () => {
+                mutateCrdtDoc<{ markers: NonNullable<typeof markerStore.value> }>({
+                    id: 'root',
+                    changeFn: (project) => {
+                        const index = project.markers.markers.findIndex((m) => m.id === 'm-8');
+                        if (index === -1) {
+                            throw new Error('Expected shifted marker m-8');
+                        }
+                        project.markers.markers.splice(index, 1);
+                    },
+                });
+            },
+        },
+        {
+            name: 'peer edits the left split section',
+            applyConflict: () => {
+                mutateCrdtDoc<{ markers: NonNullable<typeof markerStore.value> }>({
+                    id: 'root',
+                    changeFn: (project) => {
+                        const left = project.markers.sections.find((s) => s.id === 'sec-span');
+                        if (!left) {
+                            throw new Error('Expected left split section sec-span');
+                        }
+                        left.name = 'Edited L';
+                    },
+                });
+            },
+        },
+        {
+            name: 'peer edits the right split section',
+            applyConflict: () => {
+                mutateCrdtDoc<{ markers: NonNullable<typeof markerStore.value> }>({
+                    id: 'root',
+                    changeFn: (project) => {
+                        const right = project.markers.sections.find((s) => s.id !== 'sec-span');
+                        if (!right) {
+                            throw new Error('Expected right split section');
+                        }
+                        right.name = 'Edited R';
+                    },
+                });
+            },
+        },
+        {
+            name: 'peer deletes the right split section',
+            applyConflict: () => {
+                mutateCrdtDoc<{ markers: NonNullable<typeof markerStore.value> }>({
+                    id: 'root',
+                    changeFn: (project) => {
+                        const index = project.markers.sections.findIndex((s) => s.id !== 'sec-span');
+                        if (index === -1) {
+                            throw new Error('Expected right split section');
+                        }
+                        project.markers.sections.splice(index, 1);
+                    },
+                });
+            },
+        },
+    ])('refuses Delete Time undo atomically when $name', async ({ applyConflict }) => {
+        hydrateProductionContracts();
+        trackStore.set({
+            tracks: [
+                TrackDummy.create({
+                    id: 'track-1',
+                    kind: 'midi',
+                    clips: [
+                        ClipDummy.create({
+                            id: 'clip-after',
+                            trackId: 'track-1',
+                            type: 'midi',
+                            startBeat: 8,
+                            endBeat: 12,
+                        }),
+                    ],
+                }),
+            ],
+            selectedTrackId: 'track-1',
+            ghostClips: [],
+        });
+        markerStore.set({
+            markers: [
+                { id: 'm-1', beat: 1, name: 'Before', color: '#111111' },
+                { id: 'm-4', beat: 4, name: 'Inside', color: '#222222' },
+                { id: 'm-8', beat: 8, name: 'After', color: '#333333' },
+            ],
+            sections: [{ id: 'sec-span', startBeat: 0, endBeat: 10, name: 'Verse', color: '#444444' }],
+        });
+        flushAutomergeStorageWrites();
+
+        await executeAppAction({ type: 'deleteTime', payload: { startBeat: 2, endBeat: 6 } });
+        applyConflict();
+        flushAutomergeStorageWrites();
+
+        const markersBeforeUndo = structuredClone(markerStore.value);
+        const clipsBeforeUndo = structuredClone(clips());
+        const historyBeforeUndo = undoStore.value;
+        const docBeforeUndo = structuredClone(
+            getCrdtDoc<{ markers: NonNullable<typeof markerStore.value> }>('root')?.markers
+        );
+
+        await expect(undo()).resolves.toEqual({ headConsumed: false });
+        expect(markerStore.value).toEqual(markersBeforeUndo);
+        expect(getCrdtDoc<{ markers: NonNullable<typeof markerStore.value> }>('root')?.markers).toEqual(docBeforeUndo);
+        expect(clips()).toEqual(clipsBeforeUndo);
+        expect(undoStore.value).toBe(historyBeforeUndo);
     });
 });

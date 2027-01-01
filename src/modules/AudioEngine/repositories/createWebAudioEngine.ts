@@ -7,6 +7,7 @@ import { createDeviceReadinessDiagnostics } from '../engine/deviceReadinessDiagn
 import { stopInputMonitoring } from './audioRecorder/stopInputMonitoring';
 import { createAudioPreview } from './webAudioEngine/createAudioPreview';
 import { createAuditionOutput } from './webAudioEngine/createAuditionOutput';
+import { createCrumbsRootRetirement } from './webAudioEngine/createCrumbsRootRetirement';
 import { createEngineDeviceCollaborators } from './webAudioEngine/createEngineDeviceCollaborators';
 import { createEngineDiagnostics } from './webAudioEngine/createEngineDiagnostics';
 import { createEngineLifecycle } from './webAudioEngine/createEngineLifecycle';
@@ -18,6 +19,7 @@ import { createSendRouting } from './webAudioEngine/createSendRouting';
 import { createSidechainRouting } from './webAudioEngine/createSidechainRouting';
 import { createStripDeviceOperations } from './webAudioEngine/createStripDeviceOperations';
 import { createToasterPadRouting, type ToasterPadRoute } from './webAudioEngine/createToasterPadRouting';
+import { createTrackSpectrumTaps } from './webAudioEngine/createTrackSpectrumTaps';
 import { createTrackStrips } from './webAudioEngine/createTrackStrips';
 import { createTransportClock } from './webAudioEngine/createTransportClock';
 
@@ -162,6 +164,7 @@ export function composeWebAudioEngine(
     const toasterPads = createToasterPadRouting({ readTrackStrip });
     const sidechains = createSidechainRouting({ readContext, isFallback, readTrackStrip, mutateRuntimeGraph });
 
+    const spectrumTaps = createTrackSpectrumTaps({ lifecycle, getTrackStrip: readTrackStrip });
     const strips = createTrackStrips({
         lifecycle,
         runtimeGraph,
@@ -172,14 +175,19 @@ export function composeWebAudioEngine(
         deviceCollaborators: deviceCollaborators.collaborators,
         readTransportBuffer: transportClock.sharedBuffer,
         getAdjustmentBusForTrack: (trackId) => adjustmentRuntime.getBusInputForTrack(trackId),
+        onTrackStripRemoved: (trackId) => spectrumTaps.remove(trackId),
     });
     const { trackNodes, busNodes } = strips;
+
+    const crumbsRetirement = createCrumbsRootRetirement({ trackNodes, mutateRuntimeGraph: runtimeGraph.mutate });
 
     const runtimeGraphDeltas = createRuntimeGraphDeltaApplication({
         readRevision: () => runtimeGraph.current(),
         readProjectRevisionValidator: () => runtimeGraph.projectRevisionValidator(),
         readTopologyValidator: () => runtimeGraph.topologyValidator(),
         mutateRuntimeGraph: runtimeGraph.mutate,
+        recordRuntimeGraphMutation: runtimeGraph.recordMutation,
+        isCurrentCrumbsRetirement: crumbsRetirement.isCurrent,
         isFallback,
         readTrackNode: (trackId) => trackNodes.get(trackId),
         readToasterPadBinding: (trackId) => toasterPads.routes.get(trackId),
@@ -223,15 +231,16 @@ export function composeWebAudioEngine(
         deviceReadinessDiagnostics,
     });
 
-    function stopAllScheduled(): void {
+    function stopAllScheduled(editCutoff?: number): void {
         if (isFallback()) {
             return;
         }
-        scheduledSources.stopAll();
+        scheduledSources.stopAll(editCutoff);
         devices.releaseHeldNotes();
     }
 
     function resetProjectGraph(): void {
+        crumbsRetirement.reset();
         runtimeGraphDeltas.forgetWithheldDeviceNotices();
         // The carried set names tracks of the project being torn down; a strip
         // ensured for the next one must not inherit a closed gate from it.
@@ -263,6 +272,7 @@ export function composeWebAudioEngine(
                     ...sidechains.resetEffects(),
                     ...sends.resetEffects(),
                     ...toasterPads.resetEffects(),
+                    () => spectrumTaps.clear(),
                     ...Array.from(busNodes.values(), (node) => () => node.dispose()),
                     ...Array.from(trackNodes.values(), (node) => () => node.dispose()),
                     () => {
@@ -298,6 +308,7 @@ export function composeWebAudioEngine(
             return lifecycle.context();
         },
         set context(context: AudioContext) {
+            spectrumTaps.clear();
             output?.invalidate();
             lifecycle.replaceContext(context);
         },
@@ -312,6 +323,9 @@ export function composeWebAudioEngine(
         },
         get masterAnalyserRight() {
             return lifecycle.master().analyserRight;
+        },
+        get masterSpectrumAnalyser() {
+            return lifecycle.master().spectrumAnalyser;
         },
         get auditionMainOutput() {
             if (readContext() !== outputContext) {
@@ -383,19 +397,32 @@ export function composeWebAudioEngine(
         setUseCaseDeviceCollaborators: deviceCollaborators.setUseCaseCollaborators,
         applyRuntimeGraphDelta: (input) => runtimeGraphDeltas.apply(input),
         initializeTrackStripFromSnapshot: (input) => runtimeGraphDeltas.initializeTrackStripFromSnapshot(input),
+        retireCrumbsWorkletsForRootReplacement: crumbsRetirement.retire,
+        initializeRetiredCrumbsFromSnapshot: (input, token) =>
+            crumbsRetirement.initialize(input, token, runtimeGraphDeltas.initializeRetiredCrumbsFromSnapshot),
 
         ensureTrackStrip: strips.ensureTrackStrip,
         removeTrackStrip: strips.removeTrackStrip,
         deactivateTrackStrip: strips.deactivateTrackStrip,
         getTrackStrip: strips.getTrackStrip,
+        getTrackSpectrumAnalyser: spectrumTaps.get,
         setTrackGain: strips.setTrackGain,
+        setTrackVcaMultiplier: strips.setTrackVcaMultiplier,
         setTrackPan: strips.setTrackPan,
         scheduleTrackGain: strips.scheduleTrackGain,
+        scheduleTrackVcaMultiplier: strips.scheduleTrackVcaMultiplier,
         scheduleTrackPan: strips.scheduleTrackPan,
         cancelTrackAutomationRamps: strips.cancelTrackAutomationRamps,
         setTrackMute: strips.setTrackMute,
         setNativeCarriedTracks: strips.setNativeCarriedTracks,
-        setTrackSoloGate: strips.setTrackSoloGate,
+        setTrackSoloGate: (trackId, gated, options) => {
+            const wasSoloGated = strips.getTrackStrip(trackId)?.soloGated ?? false;
+            strips.setTrackSoloGate(trackId, gated, options?.directOutputMuted ?? false);
+            sends.setTrackAllowedSendBusIds(trackId, options?.allowedSendBusIds ?? null, {
+                snapCloseImmediate: wasSoloGated && !gated,
+                deferOpenToLanding: !wasSoloGated && gated,
+            });
+        },
         getTrackPeakLevel: strips.getTrackPeakLevel,
         ensureBusStrip: strips.ensureBusStrip,
         removeBusStrip: strips.removeBusStrip,
@@ -432,6 +459,28 @@ export function composeWebAudioEngine(
         removeSend: sends.removeSend,
         wireSidechainRoute: sidechains.wireRoute,
         refreshSidechainAlignment: sidechains.refreshAlignment,
+        refreshRouteDelays: (resolve) => {
+            if (isFallback()) {
+                return;
+            }
+            const { outputDelaySeconds, sendDelaySeconds, crossfade } = resolve({
+                sampleRate: readContext().sampleRate,
+            });
+            for (const [trackId, trackNode] of trackNodes) {
+                trackNode.setOutputRouteDelay(outputDelaySeconds(trackId, trackNode.strip.nativeCarried), {
+                    crossfade,
+                });
+            }
+            for (const send of sends.sendNodes.values()) {
+                const nativeCarried = trackNodes.get(send.sourceTrackId)?.strip.nativeCarried ?? false;
+                sends.setSendRouteDelay(
+                    send.sourceTrackId,
+                    send.busId,
+                    sendDelaySeconds(send.sourceTrackId, send.busId, nativeCarried),
+                    { crossfade }
+                );
+            }
+        },
         unwireSidechainRoute: sidechains.unwireRoute,
 
         scheduleOscillator: (frequency, startTime, duration, gain = 0.3) =>
@@ -452,6 +501,15 @@ export function composeWebAudioEngine(
         },
         resetAdjustmentLayers: () => adjustmentRuntime.reset(),
         listLiveAdjustmentBusKeys: () => adjustmentRuntime.listLiveBusKeys(),
+        listLiveTrackStripIds: () => Array.from(trackNodes.keys()),
+        listLiveBusStripIds: () => Array.from(busNodes.keys()),
+        listLiveSendEdges: () =>
+            Array.from(sends.sendNodes.values(), ({ sourceTrackId, busId }) => ({ sourceTrackId, busId })),
+        listLiveSidechainEdges: () => sidechains.listConnections(),
+        getToasterPadBinding: (trackId) => {
+            const route = toasterPads.routes.get(trackId);
+            return route ? { toasterParentTrackId: route.toasterParentTrackId, padIndex: route.padIndex } : undefined;
+        },
     };
 
     /**

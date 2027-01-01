@@ -43,12 +43,12 @@ function splitSnapshot(clipSatellites: readonly ClipSatelliteEntrySnapshot[] | u
 }
 
 describe('clipSatelliteReplacementByActionType', () => {
-    it('gives exactly the two clip restores a replacement', () => {
+    it('gives exactly the clip and track restores a replacement', () => {
         const withReplacement = Object.entries(clipSatelliteReplacementByActionType)
             .filter(([, read]) => read !== clipSatelliteReplacementByActionType.addTrack)
             .map(([type]) => type);
 
-        expect(withReplacement.toSorted()).toEqual(['restoreClip', 'restoreClipSplitState']);
+        expect(withReplacement.toSorted()).toEqual(['restoreClip', 'restoreClipSplitState', 'restoreTrack']);
     });
 
     it('reads the ripple plan satellites of a restoreClip', () => {
@@ -99,6 +99,34 @@ describe('clipSatelliteReplacementByActionType', () => {
                     rightClipId: 'c2',
                     expected: splitSnapshot(undefined),
                     replacement: splitSnapshot(satellites),
+                },
+            })
+        ).toBe(satellites);
+    });
+
+    it('reads the satellites of a restoreTrack', () => {
+        expect(
+            getClipSatelliteReplacements({
+                type: 'restoreTrack',
+                payload: {
+                    trackId: 't1',
+                    trackSnapshot: { id: 't1' },
+                    trackName: 'T1',
+                    trackKind: 'audio',
+                    trackGain: 0.8,
+                    trackParentId: null,
+                    trackIndex: 0,
+                    wasSelected: false,
+                    routingPatches: [],
+                    automationLaneSnapshots: [],
+                    clipSatellites: satellites,
+                    midiNotesByClipId: {},
+                    midiCcByClipId: {},
+                    midiPitchBendByClipId: {},
+                    takeLaneSnapshots: [],
+                    sidechainRouteSnapshots: [],
+                    ownedModulatorSnapshots: [],
+                    incomingModulationMappingSnapshots: [],
                 },
             })
         ).toBe(satellites);

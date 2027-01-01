@@ -1,5 +1,7 @@
 import { createRenderBusyError } from '../../errors/RenderBusyError';
 import { makeOfflineFrameScheduler } from '../../repositories/offlineScheduler/makeOfflineFrameScheduler';
+import { getOutputRouteDelaySeconds } from '../latencyCompensation/compensation/getOutputRouteDelaySeconds';
+import { getSendRouteDelaySeconds } from '../latencyCompensation/compensation/getSendRouteDelaySeconds';
 
 import { acquireRenderLock } from './acquireRenderLock';
 import { acquireRenderLockFromAgentRender } from './acquireRenderLockFromAgentRender';
@@ -33,15 +35,113 @@ function combineSignals(...signals: readonly (AbortSignal | undefined)[]): Abort
     return AbortSignal.any(present);
 }
 
-/** A declined native render leaves no buffer, and the Web Audio render that replaces it prints the plan's head. */
+/** A declined native render leaves no buffer, and the Web Audio render that replaces it prints the plan's head and dynamics warmup. */
 function readNativeRender(
     native: NativeOfflineRender | null,
     plan: ReturnType<typeof resolveOfflineMixPlan>
-): { buffer: AudioBuffer | undefined; compensationHeadFrameCount: number } {
+): {
+    buffer: AudioBuffer | undefined;
+    compensationHeadFrameCount: number;
+    dynamicsWarmupFrameCount: number;
+    alreadyCropped: boolean;
+} {
     if (native === null) {
-        return { buffer: undefined, compensationHeadFrameCount: plan.compensationHeadFrameCount };
+        return {
+            buffer: undefined,
+            compensationHeadFrameCount: plan.compensationHeadFrameCount,
+            dynamicsWarmupFrameCount: plan.dynamicsWarmupFrameCount,
+            alreadyCropped: false,
+        };
     }
-    return native;
+    return { ...native, dynamicsWarmupFrameCount: 0, alreadyCropped: native.cropped === true };
+}
+
+function renderedCropStartFrame(params: {
+    alreadyCropped: boolean;
+    historyFrameCount: number;
+    compensationHeadFrameCount: number;
+    dynamicsWarmupFrameCount: number;
+}): number {
+    return (
+        (params.alreadyCropped ? 0 : params.historyFrameCount) +
+        params.compensationHeadFrameCount +
+        params.dynamicsWarmupFrameCount
+    );
+}
+
+function createConfiguredOfflineBackend(params: {
+    offlineCtx: OfflineAudioContext;
+    masterGain: GainNode;
+    input: ReturnType<typeof captureOfflineRenderInput>;
+    onWarning: OfflineRenderOptions['onWarning'];
+    cancellationSignal: AbortSignal | undefined;
+    refuseFailedFaustDevices: boolean;
+}): WebAudioOfflineBackend {
+    const { offlineCtx, masterGain, input, onWarning, cancellationSignal, refuseFailedFaustDevices } = params;
+    const { sampleRate } = input;
+    return createOfflineRenderBackend({
+        context: offlineCtx,
+        masterNode: masterGain,
+        onWarning,
+        instruments: input.instruments,
+        loadedExternalInstanceIds: input.loadedExternalInstanceIds,
+        cancellationSignal,
+        refuseFailedFaustDevices,
+        deviceLatencyMs: input.scheduling.latency.deviceLatencyMs,
+        getOutputRouteDelaySeconds: (trackId) =>
+            getOutputRouteDelaySeconds(trackId, sampleRate, { input: input.scheduling.latency }),
+        getSendRouteDelaySeconds: (sourceTrackId, busId) =>
+            getSendRouteDelaySeconds(sourceTrackId, busId, sampleRate, { input: input.scheduling.latency }),
+    });
+}
+
+type WebAudioBackendSlot = { current: WebAudioOfflineBackend | undefined };
+
+async function renderWithWebAudioBackend(params: {
+    input: ReturnType<typeof captureOfflineRenderInput>;
+    plan: ReturnType<typeof resolveOfflineMixPlan>;
+    callbacks: Pick<OfflineRenderOptions, 'onProgress' | 'onWarning' | 'abortSignal' | 'bandLimitUnityAudioClips'>;
+    abortSignal: AbortSignal | undefined;
+    cancellationSignal: AbortSignal | undefined;
+    refuseFailedFaustDevices: boolean;
+    backend: WebAudioBackendSlot;
+}): Promise<AudioBuffer> {
+    const { input, plan, callbacks, abortSignal, cancellationSignal, refuseFailedFaustDevices, backend } = params;
+    const { sampleRate } = input;
+    const offlineCtx = new OfflineAudioContext(2, plan.frameCount, sampleRate);
+    // Device construction and every track share this context’s frame scheduler.
+    const scheduleFrame = makeOfflineFrameScheduler(offlineCtx);
+    const masterGain = offlineCtx.createGain();
+    masterGain.gain.value = plan.masterGainValue;
+    masterGain.connect(offlineCtx.destination);
+    const webAudioBackend = createConfiguredOfflineBackend({
+        offlineCtx,
+        masterGain,
+        input,
+        onWarning: callbacks.onWarning,
+        cancellationSignal,
+        refuseFailedFaustDevices,
+    });
+    backend.current = webAudioBackend;
+    const graph = await buildOfflineWebAudioGraph({
+        input,
+        plan,
+        offlineCtx,
+        backend: webAudioBackend,
+        masterNode: masterGain,
+        onWarning: callbacks.onWarning,
+        abortSignal,
+    });
+    return scheduleOfflineMix({
+        input,
+        plan,
+        graph,
+        offlineCtx,
+        masterGain,
+        scheduleFrame,
+        callbacks,
+        cancellationSignal,
+    });
 }
 
 /**
@@ -52,7 +152,10 @@ function readNativeRender(
  */
 export async function executeOfflineRender(
     capture: () => ReturnType<typeof captureOfflineRenderInput>,
-    options: Pick<OfflineRenderOptions, 'onProgress' | 'onWarning' | 'abortSignal' | 'lockHolder' | 'onRendered'> = {}
+    options: Pick<
+        OfflineRenderOptions,
+        'onProgress' | 'onWarning' | 'abortSignal' | 'lockHolder' | 'onRendered' | 'bandLimitUnityAudioClips'
+    > = {}
 ): Promise<AudioBuffer> {
     const holder = options.lockHolder ?? 'musician-export';
     // An agent render stops on this signal beside its caller's own stop, so a musician's export
@@ -69,7 +172,7 @@ export async function executeOfflineRender(
     const { abortSignal: callerSignal } = options;
     // The backend's device map is the scheduler's read model and the sole disposal root.
     // Assign it before any Web Audio preparation can yield or fail.
-    let backend: WebAudioOfflineBackend | undefined;
+    const backend: WebAudioBackendSlot = { current: undefined };
     try {
         const abortSignal =
             holder === 'musician-export' ? callerSignal : withPreemption(preemption.signal, callerSignal);
@@ -81,7 +184,7 @@ export async function executeOfflineRender(
         // Instrument setup stops at an export cancel or at this render's own stop, whichever comes first.
         const cancellationSignal = combineSignals(scopeSignal, abortSignal);
         const input = await resolveCapturedRenderLatency(capture());
-        const { sampleRate, historyFrameCount, outputFrameCount } = input;
+        const { historyFrameCount, outputFrameCount } = input;
         // A musician's export is the file they hear, so it prints the compensation every strip is held
         // by from the head and keeps its length (#7312). An agent render keeps the base span it measures.
         const plan = resolveOfflineMixPlan(input, callbacks.onWarning, {
@@ -89,38 +192,34 @@ export async function executeOfflineRender(
         });
         // An export's Cancel reaches a native render mid-flight through the signal instrument setup reads.
         const native = await tryNativeOfflineRender(input, plan, { ...callbacks, abortSignal: cancellationSignal });
-        let { buffer, compensationHeadFrameCount } = readNativeRender(native, plan);
+        let { buffer, compensationHeadFrameCount, dynamicsWarmupFrameCount, alreadyCropped } = readNativeRender(
+            native,
+            plan
+        );
         if (!buffer) {
-            const offlineCtx = new OfflineAudioContext(2, plan.frameCount, sampleRate);
-            // Device construction and every track share this context’s frame scheduler.
-            const scheduleFrame = makeOfflineFrameScheduler(offlineCtx);
-            const masterGain = offlineCtx.createGain();
-            masterGain.gain.value = plan.masterGainValue;
-            masterGain.connect(offlineCtx.destination);
-            backend = createOfflineRenderBackend({
-                context: offlineCtx,
-                masterNode: masterGain,
-                onWarning: callbacks.onWarning,
-                instruments: input.instruments,
-                loadedExternalInstanceIds: input.loadedExternalInstanceIds,
-                cancellationSignal,
-                refuseFailedFaustDevices: holder === 'musician-export',
-                deviceLatencyMs: input.scheduling.latency.deviceLatencyMs,
-            });
-            const graph = await buildOfflineWebAudioGraph({
+            buffer = await renderWithWebAudioBackend({
                 input,
                 plan,
-                offlineCtx,
-                backend,
-                masterNode: masterGain,
-                onWarning: callbacks.onWarning,
+                callbacks,
                 abortSignal,
+                cancellationSignal,
+                refuseFailedFaustDevices: holder === 'musician-export',
+                backend,
             });
-            buffer = await scheduleOfflineMix({ input, plan, graph, offlineCtx, masterGain, scheduleFrame, callbacks });
         }
         callbacks.onProgress?.(1);
-        // The printed head is rendered after the history and before the window, so both leave together.
-        const window = { buffer, historyFrameCount: historyFrameCount + compensationHeadFrameCount, outputFrameCount };
+        // The printed head and dynamics warmup sit between the history and the window, so all three leave together.
+        // A native render that filled only its output window already dropped
+        // the timeline history and printed head in bounded sections; a Web
+        // Audio render (and any native result that returns its whole span)
+        // still carries them at the front here.
+        const cropStart = renderedCropStartFrame({
+            alreadyCropped,
+            historyFrameCount,
+            compensationHeadFrameCount,
+            dynamicsWarmupFrameCount,
+        });
+        const window = { buffer, historyFrameCount: cropStart, outputFrameCount };
         if (options.onRendered) {
             await options.onRendered(cropHistoryFromRenderedBuffer({ ...window, borrowed: true }));
             return buffer;
@@ -141,7 +240,7 @@ export async function executeOfflineRender(
         if (holder === 'musician-export') {
             endExportCancellationScope();
         }
-        backend?.dispose();
+        backend.current?.dispose();
         releaseLock();
     }
 }

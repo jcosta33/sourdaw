@@ -13,6 +13,7 @@ type FreezeSnapshot = {
             readonly bitDepth: number;
             readonly channelCount: number;
             readonly tailLengthSeconds: number;
+            readonly printedLatencySeconds?: number;
             readonly bakeVersion?: number;
         };
         readonly compensationSeconds?: number;

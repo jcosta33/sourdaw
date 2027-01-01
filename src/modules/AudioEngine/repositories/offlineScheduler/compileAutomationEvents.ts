@@ -43,7 +43,7 @@ type ActiveWindowSeconds = { startSeconds: number; endSeconds: number };
  * segment the value came from.
  *
  * The bracket is a parameter rather than something the bound closes over
- * because live's bound is segment-local: `clampToLaneRange` raises a legacy
+ * because live's bound is segment-local: `boundAutomationLaneValue` raises a legacy
  * lane's ceiling only as far as the two points on either side of the beat it is
  * evaluating actually reach. A bound handed one ceiling for the whole lane is a
  * different function — on a lane whose peak sits in one segment and whose
@@ -55,10 +55,10 @@ type ActiveWindowSeconds = { startSeconds: number; endSeconds: number };
  */
 export type CompiledValueBound = (value: number, segmentFirstValue: number, segmentSecondValue: number) => number;
 export type CompileAutomationEventsOptions = {
-    // Device-param control slew (AU-2). Omit for gain/pan — they are a-rate and
+    // Device-param control slew. Omit for gain/pan — they are a-rate and
     // unslewed both live and offline.
     slew?: SlewConfig;
-    // Restrict emission to a clip's active span, in project seconds (AU-12). The
+    // Restrict emission to a clip's active span, in project seconds. The
     // event time origin stays the export region start; only visibility is cropped.
     activeWindowSeconds?: ActiveWindowSeconds;
     /**
@@ -68,15 +68,15 @@ export type CompileAutomationEventsOptions = {
      * the segment that value came from.
      *
      * Both of those positions are the whole of what this option is for, and
-     * both are the live path's. `getAutomationValueAtBeat` runs
-     * `clampToLaneRange(interpolated, lane, points[beforeIdx].value,
-     * points[beforeIdx + 1].value)` and *then* multiplies by the resolved link
-     * scale, because `minValue`/`maxValue` describe the source lane's own
-     * points rather than the scaled result — a `linkScale: -1` lane may
-     * legitimately land outside them. Folding this into `valueTransform` would
-     * bound the scaled value and flatten exactly that case; hoisting it out of
-     * the per-segment loop into one pass over the finished events would lose
-     * the bracket and bound a segment by a peak that is not in it.
+     * both are the live path's. `getAutomationValueAtBeat` calls
+     * `evaluateAutomationLaneAtBeat`, which runs `boundAutomationLaneValue`
+     * against the two points bracketing the beat and *then* multiplies by the
+     * resolved link scale, because `minValue`/`maxValue` describe the source
+     * lane's own points rather than the scaled result — a `linkScale: -1` lane
+     * may legitimately land outside them. Folding this into `valueTransform`
+     * would bound the scaled value and flatten exactly that case; hoisting it
+     * out of the per-segment loop into one pass over the finished events would
+     * lose the bracket and bound a segment by a peak that is not in it.
      *
      * Non-linear interpolation is why it is needed at all offline: 'smooth'
      * (Catmull-Rom) overshoots between control points by construction, and this
@@ -89,8 +89,8 @@ export type CompileAutomationEventsOptions = {
     // + valueOffset. This is how the live path applies a linked lane's linkScale
     // (and any device binding scale/offset) — it scales the *resolved scalar*
     // once, AFTER interpolation, so a bezier segment's cp1.y/cp2.y shape is
-    // evaluated unscaled and then scaled (AU-3). Applied before the slew; the IIR
-    // is affine so the order does not change the result.
+    // evaluated unscaled and then scaled. Applied before the slew; the IIR is
+    // affine so the order does not change the result.
     valueScale?: number;
     valueOffset?: number;
     /**
@@ -119,12 +119,11 @@ function interpolateValue(
     previous?: AutomationPoint,
     next?: AutomationPoint
 ): number {
-    // Curve math is the shared evaluateAutomationCurve kernel
-    // (#/utils/automationCurve) — the identical implementation the live apply
-    // path (Automation `interpolateAutomationPointValue`) routes through.
-    // Finding AU-1: the offline and live curve copies had drifted (`stairs`
-    // clamping) with no cross-conformance gate. Do not reintroduce local curve
-    // math here; the automation curve-conformance specs guard re-divergence.
+    // Curve math is the shared evaluateAutomationCurve kernel — the identical
+    // implementation the live apply path (`getAutomationValueAtBeat` →
+    // `evaluateAutomationLaneAtBeat`) uses. Do not reintroduce local curve math
+    // here; a forked copy can drift from the live curve, and a conformance gate
+    // guards re-divergence.
     return evaluateAutomationCurve({
         firstPoint: first,
         secondPoint: second,
@@ -316,7 +315,7 @@ function beatOnRamp(
  * jump where the live lookup (`getAutomationValueAtBeat`'s last-point-at-or-
  * before search) reads one. Collapsing a tie to its later point erases the
  * ramp into the jump and turns bounce, freeze and the native engine's segments
- * into one glide straight to the jump's target (#4654).
+ * into one glide straight to the jump's target.
  */
 function normalizePoints(points: AutomationPoint[]): AutomationPoint[] {
     return [...points].sort((alpha, beta) => alpha.beat - beta.beat);
@@ -361,7 +360,7 @@ function slewEvents(
     if (endTime <= startTime) {
         return clampAndQuantiseAll(events);
     }
-    // AU-2: replicate the live device-param slew offline. Resample x(t) on the
+    // Replicate the live device-param slew offline. Resample x(t) on the
     // slew tick grid and run the identical one-pole IIR (slewStep). The compiled
     // events already carry the true curve at <= tick resolution, so x[n] equals
     // what the live path reads and y[n] matches it sample-for-sample. Emit the
@@ -434,7 +433,7 @@ export function compileAutomationEvents(
     const normalized = normalizePoints(points);
     const timed = normalized.map((point) => ({ point, time: projectBeat(point.beat) }));
     const regionEndSeconds = regionStartSeconds + durationSeconds;
-    // AU-12: a clip-scoped lane emits only within its clip span. Intersect the
+    // A clip-scoped lane emits only within its clip span. Intersect the
     // clip window with the export region; the time origin stays regionStart so
     // emitted times remain relative to the export, matching clip audio.
     const windowStart = Math.max(
@@ -498,7 +497,7 @@ export function compileAutomationEvents(
             break;
         }
 
-        // A zero-width segment is one half of a hard automation jump (#4654):
+        // A zero-width segment is one half of a hard automation jump:
         // `current` is the array-earlier tied point, whose value the previous
         // segment's ramp already reached, and `next` is the array-later one
         // that takes over at and after the tie — exactly where the live
@@ -519,7 +518,7 @@ export function compileAutomationEvents(
             continue;
         }
         const relativeStart = visibleStart - regionStartSeconds;
-        // This segment's own bracket — the pair live hands `clampToLaneRange`
+        // This segment's own bracket — the pair live hands `boundAutomationLaneValue`
         // for every beat that resolves into it.
         const segmentFirstValue = current.point.value;
         const segmentSecondValue = next.point.value;

@@ -3,6 +3,7 @@ import { type ReactElement, useState } from 'react';
 import { Sparkles, Volume2, VolumeX, Loader2, Music, BarChart3 } from 'lucide-react';
 
 import { DawHeaderBand } from '#/components/daw/DawHeaderBand';
+import { DawKeySlot } from '#/components/daw/DawKeySlot';
 import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { Slider } from '#/components/ui/slider';
@@ -16,8 +17,9 @@ import {
     summarizeFeatures,
     audioToMidi,
 } from '#/modules/AudioAnalysis/useCases';
-import { getCachedAudioBuffer } from '#/modules/AudioEngine/useCases';
+import { executeUserAppAction } from '#/modules/Command/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
+import { READABLE_WHEN_UNAVAILABLE_CLASS_NAME } from '#/utils/Styles/readableText';
 
 import { type Clip } from '../../../models/TrackViewTypes';
 import { ControlHeader } from '../../components/Inspector/ControlHeader';
@@ -27,32 +29,64 @@ type ClipAudioAiSectionProps = {
     trackId: string;
 };
 
+function formatClipAnalysisSummary(summary: NonNullable<ReturnType<typeof summarizeFeatures>>): string {
+    const rms = Number.isFinite(summary.avgRms) ? summary.avgRms.toFixed(3) : 'unavailable';
+    const brightness = Number.isFinite(summary.avgSpectralCentroid)
+        ? `${summary.avgSpectralCentroid.toFixed(0)} Hz`
+        : 'unavailable';
+    let tonality = 'unavailable';
+    if (Number.isFinite(summary.avgSpectralFlatness)) {
+        tonality = Math.min(1, Math.max(0, 1 - summary.avgSpectralFlatness)).toFixed(2);
+    }
+
+    return `RMS: ${rms} | Brightness: ${brightness} | Tonality: ${tonality}`;
+}
+
 export const ClipAudioAiSection = ({ clip, trackId }: ClipAudioAiSectionProps): ReactElement => {
     const [denoiseStrength, setDenoiseStrength] = useState(70);
     const [isDenoising, setIsDenoising] = useState(false);
-    const [abMode, setAbMode] = useState<'original' | 'processed'>('original');
     const [isAnalyzing, setIsAnalyzing] = useState(false);
     const [isConvertingPoly, setIsConvertingPoly] = useState(false);
     const [analysisResult, setAnalysisResult] = useState<string | null>(null);
     const [pitchResult, setPitchResult] = useState<string | null>(null);
 
-    const hasDenoised = clip.audioBufferId
-        ? Boolean(getCachedAudioBuffer({ bufferId: `${clip.audioBufferId}-denoised` }))
-        : false;
+    const hasDenoised = Boolean(
+        clip.originalAudioBufferId &&
+        clip.denoisedAudioBufferId &&
+        (clip.audioBufferId === clip.originalAudioBufferId || clip.audioBufferId === clip.denoisedAudioBufferId)
+    );
+    const abMode: 'original' | 'processed' =
+        hasDenoised && clip.audioBufferId === clip.denoisedAudioBufferId ? 'processed' : 'original';
+
+    const switchDenoiseMode = (target: 'original' | 'processed'): void => {
+        if (!hasDenoised || !clip.audioBufferId || !clip.originalAudioBufferId || !clip.denoisedAudioBufferId) {
+            return;
+        }
+        const targetBufferId = target === 'processed' ? clip.denoisedAudioBufferId : clip.originalAudioBufferId;
+        void executeUserAppAction({
+            type: 'setClipDenoiseAudio',
+            payload: {
+                clipId: clip.id,
+                audioBufferId: targetBufferId,
+                originalAudioBufferId: clip.originalAudioBufferId,
+                denoisedAudioBufferId: clip.denoisedAudioBufferId,
+                expectedAudioBufferId: clip.audioBufferId,
+                expectedOriginalAudioBufferId: clip.originalAudioBufferId,
+                expectedDenoisedAudioBufferId: clip.denoisedAudioBufferId,
+            },
+        }).catch(() => {
+            notifyUser('Failed to switch clip audio', 'error');
+        });
+    };
 
     const handleDenoise = async (): Promise<void> => {
-        // Key the denoise on the clip's audioBufferId: the handler treats its
-        // argument as a cache bufferId (source lookup + `${id}-denoised` write),
-        // and the `hasDenoised` A/B check above reads `${clip.audioBufferId}-denoised`.
-        // Passing clip.id would orphan the result in the cache.
         if (!clip.audioBufferId) {
             notifyUser('Denoise failed', 'error');
             return;
         }
         setIsDenoising(true);
         try {
-            await handleAiDenoiseClip(clip.audioBufferId, denoiseStrength / 100);
-            setAbMode('processed');
+            await handleAiDenoiseClip(clip.id, denoiseStrength / 100);
             notifyAiChange('Denoise complete', [
                 `Applied ${denoiseStrength}% noise reduction`,
                 'Toggle A/B to compare original and processed',
@@ -70,16 +104,12 @@ export const ClipAudioAiSection = ({ clip, trackId }: ClipAudioAiSectionProps): 
             const bufferId = clip.audioBufferId ?? clip.id;
             const summary = summarizeFeatures(bufferId);
             const pitch = detectDominantPitch(bufferId);
-            if (summary) {
-                setAnalysisResult(
-                    `RMS: ${summary.avgRms.toFixed(3)} | Brightness: ${summary.avgSpectralCentroid.toFixed(0)} Hz | Tonality: ${(1 - summary.avgSpectralFlatness).toFixed(2)}`
-                );
-            }
-            if (pitch) {
-                setPitchResult(
-                    `Dominant: ${pitch.noteName} (${pitch.frequency.toFixed(1)} Hz, ${(pitch.clarity * 100).toFixed(0)}% clarity)`
-                );
-            }
+            setAnalysisResult(summary ? formatClipAnalysisSummary(summary) : null);
+            setPitchResult(
+                pitch
+                    ? `Dominant: ${pitch.noteName} (${pitch.frequency.toFixed(1)} Hz, ${(pitch.clarity * 100).toFixed(0)}% clarity)`
+                    : null
+            );
         } finally {
             setIsAnalyzing(false);
         }
@@ -113,7 +143,7 @@ export const ClipAudioAiSection = ({ clip, trackId }: ClipAudioAiSectionProps): 
         <section>
             <DawHeaderBand
                 compact
-                className="mb-2 rounded-sm"
+                placement="inPanel"
                 title="AI Actions"
                 startSlot={<Sparkles className="size-3 text-[var(--color-accent-lavender)]" aria-hidden="true" />}
             />
@@ -122,14 +152,14 @@ export const ClipAudioAiSection = ({ clip, trackId }: ClipAudioAiSectionProps): 
                     <Row justify="between">
                         <span className="text-[10px] font-medium text-foreground/90">Denoise</span>
                         {hasDenoised ? (
-                            <Row gap={0.5} className="bg-surface-base rounded-md p-0.5">
+                            <DawKeySlot>
                                 <Tooltip>
                                     <TooltipTrigger asChild>
                                         <Button
-                                            variant={abMode === 'original' ? 'secondary' : 'ghost'}
-                                            size="icon-xs"
-                                            className="h-5 w-7 text-[9px]"
-                                            onClick={() => setAbMode('original')}
+                                            variant="segment"
+                                            size="icon-sm"
+                                            aria-pressed={abMode === 'original'}
+                                            onClick={() => switchDenoiseMode('original')}
                                             aria-label="Listen to original audio"
                                         >
                                             <Volume2 className="size-3" />
@@ -140,10 +170,10 @@ export const ClipAudioAiSection = ({ clip, trackId }: ClipAudioAiSectionProps): 
                                 <Tooltip>
                                     <TooltipTrigger asChild>
                                         <Button
-                                            variant={abMode === 'processed' ? 'secondary' : 'ghost'}
-                                            size="icon-xs"
-                                            className="h-5 w-7 text-[9px]"
-                                            onClick={() => setAbMode('processed')}
+                                            variant="segment"
+                                            size="icon-sm"
+                                            aria-pressed={abMode === 'processed'}
+                                            onClick={() => switchDenoiseMode('processed')}
                                             aria-label="Listen to denoised audio"
                                         >
                                             <VolumeX className="size-3" />
@@ -151,7 +181,7 @@ export const ClipAudioAiSection = ({ clip, trackId }: ClipAudioAiSectionProps): 
                                     </TooltipTrigger>
                                     <TooltipContent>Denoised (B)</TooltipContent>
                                 </Tooltip>
-                            </Row>
+                            </DawKeySlot>
                         ) : null}
                     </Row>
                     <Stack gap={1}>
@@ -166,15 +196,16 @@ export const ClipAudioAiSection = ({ clip, trackId }: ClipAudioAiSectionProps): 
                         />
                     </Stack>
                     <Button
-                        variant="secondary"
+                        variant="default"
                         size="xs"
-                        className="w-full h-6 text-[10px] bg-[var(--color-accent-lavender)]/20 hover:bg-[var(--color-accent-lavender)]/40 text-[var(--color-accent-lavender)]"
+                        className="w-full h-6 bg-[var(--color-accent-lavender)]/(--label-tint-share) hover:bg-[var(--color-accent-lavender)]/(--label-tint-hover-share) text-[var(--color-accent-lavender)]"
                         onClick={handleDenoise}
                         disabled={isDenoising}
                     >
                         {isDenoising ? (
                             <>
-                                <Loader2 className="size-3 mr-1 animate-spin" /> Denoising…
+                                <Loader2 className="size-3 mr-1 animate-spin" />
+                                <span className={READABLE_WHEN_UNAVAILABLE_CLASS_NAME}>Denoising…</span>
                             </>
                         ) : (
                             <>
@@ -213,15 +244,16 @@ export const ClipAudioAiSection = ({ clip, trackId }: ClipAudioAiSectionProps): 
                         Neural network detects chords, melodies, and pitch bends.
                     </p>
                     <Button
-                        variant="secondary"
+                        variant="default"
                         size="xs"
-                        className="w-full h-6 text-[10px] bg-[var(--color-accent-lavender)]/20 hover:bg-[var(--color-accent-lavender)]/40 text-[var(--color-accent-lavender)]"
+                        className="w-full h-6 bg-[var(--color-accent-lavender)]/(--label-tint-share) hover:bg-[var(--color-accent-lavender)]/(--label-tint-hover-share) text-[var(--color-accent-lavender)]"
                         onClick={handlePolyMidi}
                         disabled={isConvertingPoly}
                     >
                         {isConvertingPoly ? (
                             <>
-                                <Loader2 className="size-3 mr-1 animate-spin" /> Converting…
+                                <Loader2 className="size-3 mr-1 animate-spin" />
+                                <span className={READABLE_WHEN_UNAVAILABLE_CLASS_NAME}>Converting…</span>
                             </>
                         ) : (
                             <>
@@ -237,15 +269,16 @@ export const ClipAudioAiSection = ({ clip, trackId }: ClipAudioAiSectionProps): 
                         <span className="text-[10px] font-medium text-foreground/90">Audio Analysis</span>
                     </Row>
                     <Button
-                        variant="secondary"
+                        variant="default"
                         size="xs"
-                        className="w-full h-6 text-[10px] bg-[var(--color-accent-lavender)]/20 hover:bg-[var(--color-accent-lavender)]/40 text-[var(--color-accent-lavender)]"
+                        className="w-full h-6 bg-[var(--color-accent-lavender)]/(--label-tint-share) hover:bg-[var(--color-accent-lavender)]/(--label-tint-hover-share) text-[var(--color-accent-lavender)]"
                         onClick={handleAnalyze}
                         disabled={isAnalyzing}
                     >
                         {isAnalyzing ? (
                             <>
-                                <Loader2 className="size-3 mr-1 animate-spin" /> Analyzing…
+                                <Loader2 className="size-3 mr-1 animate-spin" />
+                                <span className={READABLE_WHEN_UNAVAILABLE_CLASS_NAME}>Analyzing…</span>
                             </>
                         ) : (
                             <>
@@ -257,7 +290,9 @@ export const ClipAudioAiSection = ({ clip, trackId }: ClipAudioAiSectionProps): 
                         <p className="text-[9px] text-muted-foreground font-mono leading-relaxed">{analysisResult}</p>
                     ) : null}
                     {pitchResult ? (
-                        <p className="text-[9px] text-[var(--color-state-success)]/80 font-mono">{pitchResult}</p>
+                        <p className="text-[9px] text-[var(--color-state-success)]/(--label-soft-share) font-mono">
+                            {pitchResult}
+                        </p>
                     ) : null}
                 </Stack>
             </Stack>

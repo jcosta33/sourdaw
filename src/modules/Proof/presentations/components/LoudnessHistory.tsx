@@ -6,6 +6,9 @@
  */
 import { type ReactElement, useRef, useEffect } from 'react';
 
+import { useFontRevision } from '#/components/useFontRevision';
+import { canvasFont } from '#/utils/UI/canvasFont';
+
 type LoudnessHistoryProps = {
     /** Retained momentary-LUFS samples, oldest first. */
     samples: readonly number[];
@@ -31,6 +34,7 @@ export const LoudnessHistory = ({
     height,
 }: LoudnessHistoryProps): ReactElement => {
     const canvasRef = useRef<HTMLCanvasElement>(null);
+    const fontRevision = useFontRevision();
 
     useEffect(() => {
         const canvas = canvasRef.current;
@@ -104,7 +108,7 @@ export const LoudnessHistory = ({
 
             // Label
             ctx.fillStyle = 'rgba(76, 200, 200, 0.75)';
-            ctx.font = '8px system-ui';
+            ctx.font = canvasFont({ family: 'sans', sizePx: 8 });
             ctx.fillText(`${targetLufs} LUFS`, 4, ty - 3);
         }
 
@@ -166,13 +170,13 @@ export const LoudnessHistory = ({
 
         // dB scale labels
         ctx.fillStyle = 'rgba(255,255,255,0.2)';
-        ctx.font = '7px system-ui';
+        ctx.font = canvasFont({ family: 'sans', sizePx: 7 });
         ctx.textAlign = 'right';
         for (const db of [-6, -12, -18, -24, -36, -48]) {
             const y = ((db - MAX_DB) / (MIN_DB - MAX_DB)) * h;
             ctx.fillText(`${db}`, w - 3, y - 2);
         }
-    }, [samples, capacity, targetLufs, integratedLufs, width, height]);
+    }, [samples, capacity, targetLufs, integratedLufs, width, height, fontRevision]);
 
     return (
         <canvas

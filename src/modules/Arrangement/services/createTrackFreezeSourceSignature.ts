@@ -1,6 +1,8 @@
 import { canonicalJson } from '#/utils/canonicalDigest';
+import { hasPartialFadeEndpoints } from '#/utils/clipFadeEnvelope';
 import { resolveLoopAnchoredStartBeat } from '#/utils/clipLoopOrigin';
 
+import { type BacteriaModAssignmentsProjection } from '../models/BacteriaModAssignmentsProjection';
 import { deviceStateSignatureKind } from '../models/DeviceStateSignatureByDeviceType';
 import { encodeStoredDeviceParameterValues } from '../models/StoredDeviceParameterMigration';
 import { type Clip, type DeviceStateChunk } from '../models/Track';
@@ -10,11 +12,10 @@ import { type Clip, type DeviceStateChunk } from '../models/Track';
  * consumes directly or through `projectOfflineAudioClipPlaybacks` and the
  * MIDI note projection to decide what a clip sounds like. An edit to any of
  * them must change the freeze source signature, or a frozen track keeps
- * playing its stale buffer (audit #4591: mute, fades, slip and reverse all
- * left the old id/start/duration/hash/gain signature untouched). The loop
- * anchor belongs here because it can differ alone: a trim chain can return
- * every other listed field to its frozen value while `loopOriginBeat` — and
- * with it the loop region the render reads — moved (#4988).
+ * playing its stale buffer. The loop anchor belongs here because it can differ
+ * alone: a trim chain can return every other listed field to its frozen value
+ * while `loopOriginBeat` — and with it the loop region the render reads —
+ * moved.
  */
 type RenderAffectingClipFields = Pick<
     Clip,
@@ -39,9 +40,16 @@ type RenderAffectingClipFields = Pick<
     | 'loopEnabled'
     | 'loopLength'
     | 'loopOriginBeat'
+    | 'skipMicroFadeIn'
+    | 'skipMicroFadeOut'
+    | 'fadeInStartGain'
+    | 'fadeInEndGain'
+    | 'fadeOutStartGain'
+    | 'fadeOutEndGain'
+    | 'kneadState'
 >;
 
-type TrackFreezeSource = {
+export type TrackFreezeSource = {
     clips: readonly RenderAffectingClipFields[];
     devices: readonly {
         id: string;
@@ -53,6 +61,52 @@ type TrackFreezeSource = {
         deviceState?: DeviceStateChunk;
     }[];
 };
+
+function microFadeSignatureSuffix(
+    clip: Pick<
+        Clip,
+        | 'skipMicroFadeIn'
+        | 'skipMicroFadeOut'
+        | 'fadeInStartGain'
+        | 'fadeInEndGain'
+        | 'fadeOutStartGain'
+        | 'fadeOutEndGain'
+    >
+): string {
+    const partialFadeSuffix = hasPartialFadeEndpoints(clip)
+        ? `:pf=${clip.fadeInStartGain ?? ''},${clip.fadeInEndGain ?? ''},${clip.fadeOutStartGain ?? ''},${clip.fadeOutEndGain ?? ''}`
+        : '';
+    return `${clip.skipMicroFadeIn ? ':skipIn' : ''}${clip.skipMicroFadeOut ? ':skipOut' : ''}${partialFadeSuffix}`;
+}
+
+/**
+ * The offline Knead worklet reads the blob windows and pitch centers, the
+ * retune speed and the formant switch. A missing original center renders as
+ * zero shift, so it folds to the current center rather than marking that
+ * defaulted record stale.
+ */
+function kneadStateSignature(clip: Pick<Clip, 'kneadState'>): string {
+    const state = clip.kneadState;
+    if (!state) {
+        return '';
+    }
+    const blobs = state.blobs.map((blob) => {
+        const original = blob.originalPitchCenterCents;
+        const originalPitchCenterCents =
+            typeof original === 'number' && Number.isFinite(original) ? original : blob.pitchCenterCents;
+        return {
+            startTime: blob.startTime,
+            endTime: blob.endTime,
+            pitchCenterCents: blob.pitchCenterCents,
+            originalPitchCenterCents,
+        };
+    });
+    return `:knead=${canonicalJson({
+        blobs,
+        retuneSpeedMs: state.retuneSpeedMs,
+        formantPreserve: state.formantPreserve,
+    })}`;
+}
 
 function clipSignatureEntry(clip: RenderAffectingClipFields): string {
     const duration = clip.endBeat - clip.startBeat;
@@ -81,6 +135,7 @@ function clipSignatureEntry(clip: RenderAffectingClipFields): string {
         }
         sourceSignature = `:${canonicalJson(sourceFields)}`;
     }
+    const microFadeSuffix = microFadeSignatureSuffix(clip);
     return (
         [
             clip.id,
@@ -100,28 +155,32 @@ function clipSignatureEntry(clip: RenderAffectingClipFields): string {
             clip.loopEnabled ?? false,
             clip.loopLength ?? 0,
             loopAnchoredStartBeat,
-        ].join(':') + sourceSignature
+        ].join(':') +
+        sourceSignature +
+        microFadeSuffix +
+        kneadStateSignature(clip)
     );
 }
 
 /*
  * GRAND-BOULE CHUNK CANONICALIZATION — LOCAL PROJECTION.
  *
- * Source of truth: `src/modules/GrandBoule/models/GrandBouleDeviceState.ts` —
- * `fromGrandBouleDeviceState` (decode, absent-leaf defaults, wholesale-default
- * rejection) followed by `toGrandBouleDeviceState` (canonical leaf set). The
- * signature folds exactly that round-trip so a chunk carrying absent optional
- * leaves and the defaulted-present chunk a commit or undo writes back hash the
- * same — the offline render hydrates both identically, so they must not mark a
- * frozen track stale.
+ * Source of truth: `fromGrandBouleDeviceState` (decode,
+ * absent-leaf defaults, wholesale-default rejection) followed by
+ * `toGrandBouleDeviceState` (canonical leaf set). The signature folds exactly
+ * that round-trip so a chunk carrying absent optional leaves and the
+ * defaulted-present chunk a commit or undo writes back hash the same — the
+ * offline render hydrates both identically, so they must not mark a frozen
+ * track stale.
  *
  * This file cannot import the decoder: a cross-module import must target a
- * contract-folder barrel, `models/` is not one, and the `GrandBoule/useCases`
- * barrel transitively imports Arrangement stores (`commitGrandBouleDeviceState`
- * reads `trackStore`), so the edge would close an Arrangement→GrandBoule→
- * Arrangement cycle. The mirror below is therefore a standing drift risk: if
- * the decoder's leaf set, ranges, or defaults change, change them here in the
- * same commit or absent and defaulted leaves fold differently again.
+ * contract-folder barrel, the model exports are not one, and the use-case
+ * barrel transitively imports Arrangement stores
+ * (`commitGrandBouleDeviceState` reads `trackStore`), so the edge would close a
+ * cycle back into Arrangement. The mirror below is therefore a
+ * standing drift risk: if the decoder's leaf set, ranges, or defaults change,
+ * change them here in the same commit or absent and defaulted leaves fold
+ * differently again.
  */
 const GRAND_BOULE_CHUNK_VERSION = 1;
 const GRAND_BOULE_MODEL_IDS = new Set(['balanced-grand', 'mellow-grand', 'clear-grand', 'singing-grand']);
@@ -217,32 +276,65 @@ function decodedGrandBouleProjection(deviceState: DeviceStateChunk): string | nu
     return decodeGrandBouleLeaves(deviceState.data);
 }
 
+/*
+ * BACTERIA CHUNK RENDER PROJECTION.
+ *
+ * The offline render hydrates Bacteria's modulation routing from the shared
+ * `deviceState` chunk; `snapshots` and `exportMetadata` are siblings the render
+ * never reads. The caller supplies the owner's decode → map composition
+ * (`resolveNativeBacteriaModAssignments`), so invalid rows, the 64-row limit,
+ * the source/target grammar and the f32 mapping cannot drift from what the
+ * render applies. A chunk with no mapped rows — no table, only invalid rows,
+ * an unmappable row, or more rows than the live node accepts — signs as an
+ * absent chunk, because the render applies no routing either way.
+ */
+function decodedBacteriaProjection(
+    deviceState: DeviceStateChunk,
+    projection: BacteriaModAssignmentsProjection
+): string | null {
+    const mapped = projection(deviceState);
+    return mapped === null ? null : canonicalJson(mapped);
+}
+
 /**
  * A built-in device's state chunk is render state too: the offline render
  * hydrates the device from it (`prepareOfflineGrandBoule` restores
  * temperament and preset voicing from the chunk), so a chunk edit must mark
  * a frozen track stale exactly like a parameter edit. Absent stays absent —
  * a device that never wrote a chunk produces the signature it always did, so
- * pre-chunk tracks do not churn stale on this change.
+ * pre-chunk tracks do not churn stale.
  *
- * The Grand Boule family is discriminated by the device entry's type — the
- * exact `grand-boule` id the offline hydration (`prepareOfflineDeviceSetup`)
- * dispatches on, read through `deviceStateSignatureKind` — because `DeviceStateChunk` is
- * a generic `{version, data}` envelope other native devices write with their
- * own schemas. Inside the family every chunk is decoded to the canonical
- * projection above (an undecodable chunk hydrates as wholesale defaults, so
- * it signs as them); every other device's chunk hashes raw through
- * `canonicalJson` so key order never leaks into the signature, and the
- * leading delimiter rides the slot so a present chunk can never collide with
- * an absent one.
+ * `deviceStateSignatureKind` discriminates by the device entry's exact type
+ * because `DeviceStateChunk` is a generic `{version, data}` envelope that
+ * different native devices write with their own schemas:
+ * - `grand-boule-projection` decodes to the canonical Grand Boule leaves and
+ *   signs an undecodable chunk as the wholesale defaults the offline hydration
+ *   falls back to.
+ * - `bacteria-projection` decodes to the modulation-assignment table the
+ *   offline render applies and ignores sibling snapshot/export metadata. A
+ *   chunk with no renderable table (no rows, only invalid rows, an unmappable
+ *   row, or more rows than the live node accepts) deliberately signs with the
+ *   empty suffix of an absent chunk, because the render applies no routing
+ *   either way.
+ * - every other device's chunk hashes raw through `canonicalJson` so key order
+ *   never leaks into the signature, and the leading delimiter rides the slot
+ *   so a present chunk can never collide with an absent one.
  */
-function deviceStateSignature(deviceType: string, deviceState: DeviceStateChunk | undefined): string {
+function deviceStateSignature(
+    deviceType: string,
+    deviceState: DeviceStateChunk | undefined,
+    projection: BacteriaModAssignmentsProjection
+): string {
     if (deviceState === undefined) {
         return '';
     }
     if (deviceStateSignatureKind(deviceType) === 'grand-boule-projection') {
         const leaves = decodedGrandBouleProjection(deviceState);
         return `:${leaves ?? GRAND_BOULE_DEFAULT_PROJECTION}`;
+    }
+    if (deviceStateSignatureKind(deviceType) === 'bacteria-projection') {
+        const mapped = decodedBacteriaProjection(deviceState, projection);
+        return mapped === null ? '' : `:${mapped}`;
     }
     return `:${canonicalJson(deviceState)}`;
 }
@@ -252,15 +344,15 @@ function deviceStateSignature(deviceType: string, deviceState: DeviceStateChunk 
  * its clips' render-affecting fields and its devices.
  *
  * The clip field list above is restated from the renderers' reads, not
- * derived from them, and that restatement is this file's standing drift
+ * derived from them, and that restatement is the standing drift
  * risk: the offline render's one extraction
  * (`projectOfflineAudioClipPlaybacks`) folds region bounds, the tempo map
  * and buffer duration into destination-timeline seconds, so it cannot seed
  * a context-free content hash, and it covers audio clips only. A
  * render-affecting clip field added to a scheduler without extending the
- * list here re-opens audit #4591 — the frozen track silently replays its
- * stale buffer again; one context-free projection feeding both renderers
- * and this signature is the route that would close that for good.
+ * list here makes the frozen track silently replay its stale buffer again;
+ * one context-free projection feeding both renderers and this signature is the
+ * route that would close that for good.
  *
  * Deliberately outside: MIDI note content, clip gain envelopes
  * (`gainEnvelopeStore`) and warp markers (`warpStates`) live in stores
@@ -268,7 +360,10 @@ function deviceStateSignature(deviceType: string, deviceState: DeviceStateChunk 
  * signature never receives; note edits on frozen tracks are refused at the
  * handler instead.
  */
-export function createTrackFreezeSourceSignature(source: TrackFreezeSource): string {
+export function createTrackFreezeSourceSignature(
+    source: TrackFreezeSource,
+    projection: BacteriaModAssignmentsProjection
+): string {
     const clipSignatures = [...source.clips]
         .sort((alpha, buffer) => alpha.startBeat - buffer.startBeat || alpha.id.localeCompare(buffer.id))
         .map(clipSignatureEntry);
@@ -279,7 +374,11 @@ export function createTrackFreezeSourceSignature(source: TrackFreezeSource): str
             .sort(([alpha], [buffer]) => alpha.localeCompare(buffer))
             .map(([name, value]) => `${name}=${value}`)
             .join(',');
-        return `${device.id}:${device.type}:${parameters}:${device.bypassed}${deviceStateSignature(device.type, device.deviceState)}`;
+        return `${device.id}:${device.type}:${parameters}:${device.bypassed}${deviceStateSignature(
+            device.type,
+            device.deviceState,
+            projection
+        )}`;
     });
 
     return `${clipSignatures.join('|')}||${deviceSignatures.join('|')}`;

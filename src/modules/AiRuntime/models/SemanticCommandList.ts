@@ -1,3 +1,5 @@
+import { countCodePoints } from '#/utils/countCodePoints';
+
 import { DEFAULT_AGENT_RESOURCE_LIMITS } from './AgentResourceLimits';
 import { MAX_LLM_ACTIONS_PER_BATCH } from './LlmActionLimits';
 
@@ -476,6 +478,22 @@ function matchesType(value: unknown, type: unknown): boolean {
     return typeof type === 'string' && typeof value === type;
 }
 
+function matchesStringLength(value: string, schema: Record<string, unknown>): boolean {
+    const min = typeof schema.minLength === 'number' ? schema.minLength : undefined;
+    const max = typeof schema.maxLength === 'number' ? schema.maxLength : undefined;
+    if (min === undefined && max === undefined) {
+        return true;
+    }
+    const codePointLength = countCodePoints(value);
+    if (min !== undefined && codePointLength < min) {
+        return false;
+    }
+    if (max !== undefined && codePointLength > max) {
+        return false;
+    }
+    return true;
+}
+
 function matchesSchema(value: unknown, schema: unknown, depth = 0): boolean {
     if (depth > SEMANTIC_COMMAND_LIST_MAX_JSON_DEPTH || !isRecord(schema)) {
         return false;
@@ -486,13 +504,8 @@ function matchesSchema(value: unknown, schema: unknown, depth = 0): boolean {
     if (Array.isArray(schema.enum) && !schema.enum.some((entry) => jsonValuesEqual(entry, value))) {
         return false;
     }
-    if (typeof value === 'string') {
-        if (typeof schema.minLength === 'number' && value.length < schema.minLength) {
-            return false;
-        }
-        if (typeof schema.maxLength === 'number' && value.length > schema.maxLength) {
-            return false;
-        }
+    if (typeof value === 'string' && !matchesStringLength(value, schema)) {
+        return false;
     }
     if (typeof value === 'number') {
         if (typeof schema.minimum === 'number' && value < schema.minimum) {

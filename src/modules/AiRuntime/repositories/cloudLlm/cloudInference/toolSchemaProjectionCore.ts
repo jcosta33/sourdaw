@@ -3,24 +3,15 @@ import { ToolSchemaProjectionError } from './ToolSchemaProjectionError';
 /**
  * Keywords both hosted strict-schema dialects drop: Anthropic's structured-output
  * subset never accepted them, and Sourdaw keeps every numeric or string bound in
- * `validateActionPayload.ts` — one source of truth the wire schema never duplicates.
+ * payload validation — one source of truth the wire schema never duplicates.
  * `maxItems` and `uniqueItems` join this list; `minItems` gets its own clamp below
  * instead, since a value of 0 or 1 survives unstripped.
  *
- * Live-doc-verified 2026-09-18:
- * - Anthropic (`platform.claude.com/docs/en/build-with-claude/structured-outputs`,
- *   "Not supported"): "Array constraints beyond `minItems` of 0 or 1" — this covers
- *   both `maxItems` and `uniqueItems`; `minItems` itself is separately documented as
- *   "only values 0 and 1 supported".
- * - OpenAI (`developers.openai.com/api/docs/guides/structured-outputs`, "Supported
- *   array properties"): only `minItems` and `maxItems` are listed as supported array
- *   keywords — `uniqueItems` never appears in the supported list, so it 400s under
- *   `strict: true`. `minItems`/`maxItems` are supported for the models Sourdaw calls;
- *   the doc's "For fine-tuned models, we additionally do not support... `minItems`,
- *   `maxItems`" carve-out does not apply, since Sourdaw never calls a fine-tuned
- *   model. `minItems` therefore needs no OpenAI-specific stripping: the existing
- *   0/1 clamp below, written for Anthropic, is a stricter-than-required but
- *   harmless no-op for OpenAI's wider support.
+ * Anthropic documents only `minItems` values 0 and 1 and no array constraints beyond
+ * that; `uniqueItems` is absent from OpenAI's supported array properties, so it fails
+ * under strict mode. OpenAI accepts `minItems` and `maxItems` for the models Sourdaw
+ * calls; the shared 0/1 clamp still applies to `minItems`, and payload validation
+ * enforces the source bound after the call resolves.
  */
 const STRIPPED_BOUND_KEYWORDS = [
     'minimum',
@@ -42,14 +33,12 @@ const STRIPPED_BOUND_KEYWORD_SET = new Set<string>(STRIPPED_BOUND_KEYWORDS);
  * The only keywords `walkSchemaNode` forwards to a strict wire schema unchanged,
  * beside the keys it already rewrites or strips (bounds above, `properties`,
  * `required`, `additionalProperties`, `minItems`, `items`, `oneOf`, `anyOf`,
- * `allOf`, `$ref`). Both hosted dialects' live docs list `type`, `description`,
- * `enum`, and `const` as supported, and the production tool catalog carries no
- * other schema-node keyword (keyword inventory read against every registered tool
- * schema, 2026-09-26). Anything else — `not`, `dependentRequired`,
+ * `allOf`, `$ref`). Both hosted dialects list `type`, `description`, `enum`, and
+ * `const` as supported, and the production tool catalog carries no other
+ * schema-node keyword. Anything else — `not`, `dependentRequired`,
  * `dependentSchemas`, `if`/`then`/`else`, and any keyword neither dialect documents
- * as supported — must not reach the wire silently: `projectOpenAiStrictToolSchema`'s
- * own doc comment already names that same unsupported set. Add a keyword here only
- * once both providers' live docs list it as supported, with a citation.
+ * as supported — must not reach the wire silently. Add a keyword here only once
+ * both providers list it as supported.
  */
 const FORWARDED_KEYWORDS = new Set(['type', 'description', 'enum', 'const']);
 
@@ -201,6 +190,32 @@ function walkObjectMembers(
     };
 }
 
+/** Anthropic strict mode answers `anyOf` beside `type` with a 400, so a non-object node types each branch instead. */
+function moveTypeIntoAnyOfBranches(node: Record<string, unknown>): Record<string, unknown> {
+    const { type, anyOf, ...rest } = node;
+    if (isObjectSchemaNode(node) || type === undefined || !Array.isArray(anyOf)) {
+        return node;
+    }
+    const branches = anyOf.map((branch: unknown) => {
+        if (!isRecord(branch) || branch.type !== undefined) {
+            return branch;
+        }
+        return { type, ...branch };
+    });
+    return { ...rest, anyOf: branches };
+}
+
+/** Neither hosted provider documents an empty `enum` as accepted, so the description says no value exists. */
+function replaceEmptyEnumWithDescribedType(node: Record<string, unknown>): Record<string, unknown> {
+    const { enum: choices, ...rest } = node;
+    if (!Array.isArray(choices) || choices.length > 0) {
+        return node;
+    }
+    const absence = 'No value is available. Send an empty array instead of an item.';
+    const description = typeof rest.description === 'string' ? `${rest.description} ${absence}` : absence;
+    return { ...rest, type: rest.type ?? 'string', description };
+}
+
 /**
  * Projects one JSON-schema node into the bound-free, `additionalProperties: false`
  * shape a strict hosted tool call requires. Reads every field off `node` and
@@ -267,5 +282,5 @@ export function walkSchemaNode(
         projected.additionalProperties = false;
     }
 
-    return withBoundsDescription(node, projected);
+    return replaceEmptyEnumWithDescribedType(withBoundsDescription(node, moveTypeIntoAnyOfBranches(projected)));
 }

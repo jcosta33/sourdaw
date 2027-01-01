@@ -43,6 +43,7 @@ import {
     type AudioGraphClipWindow,
     type AudioGraphClearClipsCommand,
     type AudioGraphCommand,
+    type AudioGraphHostedParameterTouchCommand,
     type AudioGraphCorrelation,
     type AudioGraphDevice,
     type AudioGraphDeviceParameterTarget,
@@ -53,20 +54,16 @@ import {
     type AudioGraphLiveHold,
     type AudioGraphReleaseGrandBoulePreviewCommand,
     type AudioGraphReleaseLiveHoldsCommand,
-    type AudioGraphRouteTarget,
     type AudioGraphScheduleClipCommand,
     type AudioGraphScheduleMidiCommand,
     type AudioGraphScheduledMidiEvent,
     type AudioGraphSendMidiControlCommand,
-    type AudioGraphSendMidiChannelCommand,
     type AudioGraphSendMidiNoteCommand,
-    type AudioGraphSendTap,
     type AudioGraphClearMidiCommand,
     type AudioGraphSetDeviceBypassCommand,
     type AudioGraphSetDeviceModAssignmentsCommand,
     type AudioGraphSetDeviceParametersCommand,
     type AudioGraphSetGrinderModelCommand,
-    type AudioGraphSetTransportCommand,
     type AudioGraphStartGrandBoulePreviewCommand,
     type AudioGraphStripParameterTarget,
     type AudioGraphStripState,
@@ -75,7 +72,25 @@ import {
     type NativeModAssignmentRow,
 } from '../../models/AudioGraphBackend';
 
+import { serializeFade } from './serializeFade';
 import { serializeReleaseLiveHolds } from './serializeReleaseLiveHolds';
+import {
+    ROUTE_COMMAND_SET,
+    serializeRoutingCommand,
+    type AudioGraphRoutingCommand,
+    type NativeRoutingWireCommand,
+} from './serializeRoutingCommand';
+import {
+    serializeSessionCommand,
+    type AudioGraphSessionCommand,
+    type NativeSessionWireCommand,
+} from './serializeSessionCommand';
+import {
+    serializeVcaCommand,
+    VCA_COMMAND_SET,
+    type AudioGraphVcaCommand,
+    type NativeVcaWireCommand,
+} from './serializeVcaCommand';
 
 /** `DevicePayload` in `graph.rs`: project truth minus the opaque state. */
 export type NativeGraphWireDevice = Readonly<{
@@ -135,10 +150,13 @@ export type NativeGraphWireMidiChannelEvent = AudioGraphMidiChannelEvent;
 type NativeClapDetectorTarget = Readonly<{
     deviceId: string;
     instanceId: string;
-    enginePluginId: number;
     engineIncarnation: string;
     portId: number;
-}>;
+}> &
+    (
+        | Readonly<{ enginePluginId: number }>
+        | Readonly<{ projectEndpoint: Readonly<{ trackId: string; descriptorId: string; stoppedFence: number }> }>
+    );
 
 /**
  * `GraphCommandPayload` in `graph.rs`. Everything the contract already states
@@ -147,6 +165,7 @@ type NativeClapDetectorTarget = Readonly<{
  * to the native wire contract alone.
  */
 export type NativeGraphWireCommand =
+    | AudioGraphHostedParameterTouchCommand
     | Readonly<{
           kind: 'create-track-strip';
           trackId: string;
@@ -165,8 +184,7 @@ export type NativeGraphWireCommand =
           honorMuted: boolean;
           contributesAudio: boolean;
       }>
-    | Extract<AudioGraphCommand, { kind: 'connect-clap-aux-return' | 'disconnect-clap-aux-return' }>
-    | Readonly<{ kind: 'set-track-output'; trackId: string; target: AudioGraphRouteTarget }>
+    | NativeRoutingWireCommand
     | Readonly<{
           kind: 'connect-clap-detector';
           sourceStripId: string;
@@ -176,8 +194,6 @@ export type NativeGraphWireCommand =
     | Readonly<{ kind: 'disconnect-clap-detector'; target: NativeClapDetectorTarget }>
     | Readonly<{ kind: 'set-track-input-monitoring'; trackId: string; enabled: boolean }>
     | Readonly<{ kind: 'release-track-input-carrier'; trackId: string }>
-    | Readonly<{ kind: 'add-send'; trackId: string; busId: string; tap: AudioGraphSendTap; level: number }>
-    | Readonly<{ kind: 'remove-send'; trackId: string; busId: string }>
     | Readonly<{ kind: 'insert-device'; trackId: string; device: NativeGraphWireDevice; index: number }>
     | Readonly<{ kind: 'remove-device'; trackId: string; deviceId: string }>
     | Readonly<{ kind: 'clear-clips'; trackId: string }>
@@ -187,7 +203,7 @@ export type NativeGraphWireCommand =
           target: AudioGraphDeviceParameterTarget;
           write: AudioGraphWriteDeviceParameterCommand['write'];
       }>
-    | Readonly<{ kind: 'set-strip-vca-multiplier'; trackId: string; multiplier: number }>
+    | NativeVcaWireCommand
     | Readonly<{
           kind: 'set-device-parameters';
           trackId: string;
@@ -229,10 +245,11 @@ export type NativeGraphWireCommand =
           note: number;
           velocity: number;
           channel: number;
+          voiceId?: number;
           isNoteOn: boolean;
       }>
     | Readonly<{
-          kind: 'send-midi-channel';
+          kind: 'send-midi-channel' | 'chase-midi-channel';
           trackId: string;
           deviceId: string;
           channel: number;
@@ -264,9 +281,7 @@ export type NativeGraphWireCommand =
           channel: number;
       }>
     | Readonly<{ kind: 'clear-midi'; trackId: string; deviceId: string; fromTime: number; toTime: number | null }>
-    | Readonly<{ kind: 'set-transport'; playing: boolean; positionSeconds: number; locate?: boolean }>
-    | Readonly<{ kind: 'set-monitor-shadow'; shadowed: boolean }>
-    | Readonly<{ kind: 'set-master-gain'; gain: number }>;
+    | NativeSessionWireCommand;
 
 /** `GraphBatchPayload` in `graph.rs`. */
 export type NativeGraphWireBatch = Readonly<{
@@ -302,18 +317,6 @@ function serializeDevice(device: AudioGraphDevice): NativeGraphWireDevice {
     return wire;
 }
 
-function serializeFade(fade: AudioGraphClipFade): AudioGraphClipFade {
-    return {
-        ...(fade.fadeIn
-            ? { fadeIn: fade.fadeIn.reachesFullAt !== undefined ? { reachesFullAt: fade.fadeIn.reachesFullAt } : {} }
-            : {}),
-        ...(fade.fadeOut
-            ? { fadeOut: fade.fadeOut.beginsAt !== undefined ? { beginsAt: fade.fadeOut.beginsAt } : {} }
-            : {}),
-        microFadeSeconds: fade.microFadeSeconds,
-    };
-}
-
 function serializePlayback(playback: AudioGraphClipPlayback): NativeGraphWireClipPlayback {
     if (playback.envelope !== undefined) {
         // The native wire has no envelope vocabulary, and a dropped curve is a
@@ -347,12 +350,11 @@ function serializePlayback(playback: AudioGraphClipPlayback): NativeGraphWireCli
 }
 
 function serializeWindow(window: AudioGraphClipWindow): AudioGraphClipWindow {
-    return {
-        fromFrame: window.fromFrame,
-        toFrame: window.toFrame,
-        atFrame: window.atFrame,
-        sampleRate: window.sampleRate,
-    };
+    const { fromFrame, toFrame, atFrame, sampleRate, closingFadeFrames } = window;
+    if (closingFadeFrames === undefined) {
+        return { fromFrame, toFrame, atFrame, sampleRate };
+    }
+    return { fromFrame, toFrame, atFrame, sampleRate, closingFadeFrames };
 }
 
 /** A channel message carries a `message` and a note does not: the shape `graph.rs` tells them apart by. */
@@ -366,23 +368,32 @@ function serializeScheduledMidiEvent(
 }
 
 function serializeMidiNote(note: AudioGraphMidiNoteEvent): NativeGraphWireMidiNote {
-    return {
+    let wire: NativeGraphWireMidiNote = {
         time: note.time,
         note: note.note,
         velocity: note.velocity,
         channel: note.channel,
         isNoteOn: note.isNoteOn,
-        // Absence is the mirror's default on each of these, and the default is
-        // the meaning the contract gives an absent field, so only a stated one
-        // travels.
-        ...(note.probability !== undefined ? { probability: note.probability } : {}),
-        ...(note.clipIdHash !== undefined ? { clipIdHash: note.clipIdHash } : {}),
-        ...(note.eventIdHash !== undefined ? { eventIdHash: note.eventIdHash } : {}),
-        ...(note.absoluteOccurrenceIndex !== undefined
-            ? { absoluteOccurrenceIndex: note.absoluteOccurrenceIndex }
-            : {}),
-        ...(note.articulationId !== undefined ? { articulationId: note.articulationId } : {}),
     };
+    // Absence is the mirror's default on each of these, and the default is
+    // the meaning the contract gives an absent field, so only a stated one
+    // travels.
+    if (note.probability !== undefined) {
+        wire = { ...wire, probability: note.probability };
+    }
+    if (note.clipIdHash !== undefined) {
+        wire = { ...wire, clipIdHash: note.clipIdHash };
+    }
+    if (note.eventIdHash !== undefined) {
+        wire = { ...wire, eventIdHash: note.eventIdHash };
+    }
+    if (note.absoluteOccurrenceIndex !== undefined) {
+        wire = { ...wire, absoluteOccurrenceIndex: note.absoluteOccurrenceIndex };
+    }
+    if (note.articulationId !== undefined) {
+        wire = { ...wire, articulationId: note.articulationId };
+    }
+    return wire;
 }
 
 /**
@@ -454,7 +465,7 @@ function serializeTimelineMaterial(command: AudioGraphTimelineMaterialCommand): 
 type AudioGraphLiveInputCommand =
     | Extract<AudioGraphCommand, { kind: 'set-track-input-monitoring' | 'release-track-input-carrier' }>
     | AudioGraphSendMidiNoteCommand
-    | AudioGraphSendMidiChannelCommand
+    | Extract<AudioGraphCommand, { kind: 'send-midi-channel' | 'chase-midi-channel' }>
     | AudioGraphReleaseLiveHoldsCommand
     | AudioGraphSendMidiControlCommand
     | AudioGraphStartGrandBoulePreviewCommand
@@ -465,6 +476,7 @@ const LIVE_INPUT_COMMAND_KINDS: ReadonlySet<AudioGraphCommand['kind']> = new Set
     'release-track-input-carrier',
     'send-midi-note',
     'send-midi-channel',
+    'chase-midi-channel',
     'release-live-holds',
     'send-midi-control',
     'start-grand-boule-preview',
@@ -488,8 +500,8 @@ function serializeLiveInput(command: AudioGraphLiveInputCommand): NativeGraphWir
     }
     const target = { trackId: command.target.trackId, deviceId: command.target.deviceId };
     switch (command.kind) {
-        case 'send-midi-note':
-            return {
+        case 'send-midi-note': {
+            const note = {
                 kind: command.kind,
                 ...target,
                 note: command.note,
@@ -497,7 +509,13 @@ function serializeLiveInput(command: AudioGraphLiveInputCommand): NativeGraphWir
                 channel: command.channel,
                 isNoteOn: command.isNoteOn,
             };
+            if (command.voiceId === undefined) {
+                return note;
+            }
+            return { ...note, voiceId: command.voiceId };
+        }
         case 'send-midi-channel':
+        case 'chase-midi-channel':
             return { kind: command.kind, ...target, channel: command.channel, message: command.message };
         case 'send-midi-control':
             return {
@@ -529,22 +547,6 @@ function serializeLiveInput(command: AudioGraphLiveInputCommand): NativeGraphWir
 }
 
 /**
- * The transport command, whose `locate` is this file's one field that says
- * something by being absent.
- */
-function serializeTransport(command: AudioGraphSetTransportCommand): NativeGraphWireCommand {
-    return {
-        kind: 'set-transport',
-        playing: command.playing,
-        positionSeconds: command.positionSeconds,
-        // Absence is the contract's meaning of "this is a locate", and the
-        // native default matches it, so only the withheld locate travels — the
-        // same law `replaceTopology` follows.
-        ...(command.locate === false ? { locate: false } : {}),
-    };
-}
-
-/**
  * Every command that writes onto an already-inserted device, addressed either
  * by the contract's own `target` object (the two `write-*` commands, whose
  * mirror wants that target nested) or by a `target.{trackId,deviceId}` pair
@@ -556,6 +558,7 @@ function serializeDeviceWrite(
     command:
         | AudioGraphWriteParameterCommand
         | AudioGraphWriteDeviceParameterCommand
+        | AudioGraphHostedParameterTouchCommand
         | AudioGraphSetDeviceParametersCommand
         | AudioGraphSetGrinderModelCommand
         | AudioGraphSetDeviceBypassCommand
@@ -564,6 +567,16 @@ function serializeDeviceWrite(
     switch (command.kind) {
         case 'write-parameter':
             return { kind: 'write-parameter', target: { ...command.target }, write: { ...command.write } };
+        case 'hosted-parameter-touch':
+            return {
+                ...command,
+                target: {
+                    kind: command.target.kind,
+                    trackId: command.target.trackId,
+                    deviceId: command.target.deviceId,
+                    parameterId: command.target.parameterId,
+                },
+            };
         case 'write-device-parameter':
             return { kind: 'write-device-parameter', target: { ...command.target }, write: { ...command.write } };
         case 'set-grinder-model':
@@ -598,6 +611,7 @@ function serializeDeviceWrite(
 type AudioGraphDeviceWriteCommand =
     | AudioGraphWriteParameterCommand
     | AudioGraphWriteDeviceParameterCommand
+    | AudioGraphHostedParameterTouchCommand
     | AudioGraphSetDeviceParametersCommand
     | AudioGraphSetGrinderModelCommand
     | AudioGraphSetDeviceBypassCommand
@@ -606,6 +620,7 @@ type AudioGraphDeviceWriteCommand =
 const DEVICE_WRITE_COMMAND_KINDS: ReadonlySet<AudioGraphDeviceWriteCommand['kind']> = new Set([
     'write-parameter',
     'write-device-parameter',
+    'hosted-parameter-touch',
     'set-device-parameters',
     'set-grinder-model',
     'set-device-bypass',
@@ -632,53 +647,32 @@ function serializeGrinderModel(command: AudioGraphSetGrinderModelCommand): Nativ
     return { ...base, resetParameterIds: [...command.resetParameterIds] };
 }
 
-const ROUTE_COMMAND_KINDS = [
-    'connect-clap-aux-return',
-    'disconnect-clap-aux-return',
-    'set-track-output',
-    'add-send',
-    'remove-send',
-] as const;
-
-type AudioGraphRoutingCommand = Extract<AudioGraphCommand, { kind: (typeof ROUTE_COMMAND_KINDS)[number] }>;
-const ROUTE_COMMANDS: ReadonlySet<AudioGraphCommand['kind']> = new Set(ROUTE_COMMAND_KINDS);
-
 function isRoutingCommand(command: AudioGraphCommand): command is AudioGraphRoutingCommand {
-    return ROUTE_COMMANDS.has(command.kind);
+    return ROUTE_COMMAND_SET.has(command.kind);
 }
 
-function serializeRoutingCommand(command: AudioGraphRoutingCommand): NativeGraphWireCommand {
-    switch (command.kind) {
-        case 'connect-clap-aux-return': {
-            const { deviceId, instanceId, layoutWitness, portId } = command.source;
-            return {
-                kind: 'connect-clap-aux-return',
-                sourceTrackId: command.sourceTrackId,
-                busId: command.busId,
-                source: { deviceId, instanceId, layoutWitness, portId },
-            };
-        }
-        case 'disconnect-clap-aux-return':
-            // Native distinguishes a partial scope from a legacy disconnect.
-            return command;
-        case 'set-track-output':
-            return { kind: 'set-track-output', trackId: command.trackId, target: { ...command.target } };
-        case 'add-send':
-            return {
-                kind: 'add-send',
-                trackId: command.trackId,
-                busId: command.busId,
-                tap: command.tap,
-                level: command.level,
-            };
-        case 'remove-send':
-            return { kind: 'remove-send', trackId: command.trackId, busId: command.busId };
-    }
-    const unhandled: never = command;
-    throw new Error(`unhandled command: ${JSON.stringify(unhandled)}`);
+const SESSION_COMMANDS: ReadonlySet<AudioGraphCommand['kind']> = new Set<AudioGraphSessionCommand['kind']>([
+    'set-transport',
+    'set-transport-maps',
+    'set-monitor-shadow',
+    'set-master-gain',
+]);
+
+function isSessionCommand(command: AudioGraphCommand): command is AudioGraphSessionCommand {
+    return SESSION_COMMANDS.has(command.kind);
+}
+
+function isVcaCommand(command: AudioGraphCommand): command is AudioGraphVcaCommand {
+    return VCA_COMMAND_SET.has(command.kind);
 }
 
 export function serializeAudioGraphCommand(command: AudioGraphCommand): NativeGraphWireCommand {
+    if (isSessionCommand(command)) {
+        return serializeSessionCommand(command);
+    }
+    if (isVcaCommand(command)) {
+        return serializeVcaCommand(command);
+    }
     if (isDeviceWriteCommand(command)) {
         return serializeDeviceWrite(command);
     }
@@ -693,25 +687,19 @@ export function serializeAudioGraphCommand(command: AudioGraphCommand): NativeGr
     }
     switch (command.kind) {
         case 'create-track-strip':
-            return {
-                kind: 'create-track-strip',
-                trackId: command.trackId,
+        case 'create-bus-strip': {
+            const shared = {
                 name: command.name,
                 state: { ...command.state },
                 devices: command.devices.map(serializeDevice),
                 honorMuted: command.honorMuted,
                 contributesAudio: command.contributesAudio,
             };
-        case 'create-bus-strip':
-            return {
-                kind: 'create-bus-strip',
-                busId: command.busId,
-                name: command.name,
-                state: { ...command.state },
-                devices: command.devices.map(serializeDevice),
-                honorMuted: command.honorMuted,
-                contributesAudio: command.contributesAudio,
-            };
+            if (command.kind === 'create-bus-strip') {
+                return { kind: 'create-bus-strip', busId: command.busId, ...shared };
+            }
+            return { kind: 'create-track-strip', trackId: command.trackId, ...shared };
+        }
         case 'insert-device':
             return {
                 kind: 'insert-device',
@@ -721,18 +709,7 @@ export function serializeAudioGraphCommand(command: AudioGraphCommand): NativeGr
             };
         case 'remove-device':
             return { kind: 'remove-device', trackId: command.trackId, deviceId: command.deviceId };
-        case 'set-transport':
-            return serializeTransport(command);
-        case 'set-monitor-shadow':
-            return { kind: 'set-monitor-shadow', shadowed: command.shadowed };
-        case 'set-master-gain':
-            return { kind: 'set-master-gain', gain: command.gain };
-        case 'set-strip-vca-multiplier':
-            return { kind: 'set-strip-vca-multiplier', trackId: command.trackId, multiplier: command.multiplier };
     }
-    // Unreachable while the switch covers the union. Typed `never` so a command
-    // added to the contract fails the typecheck here rather than crossing the
-    // wire in a shape the Rust mirror never agreed to.
     const unhandled: never = command;
     throw new Error(`unhandled command: ${JSON.stringify(unhandled)}`);
 }

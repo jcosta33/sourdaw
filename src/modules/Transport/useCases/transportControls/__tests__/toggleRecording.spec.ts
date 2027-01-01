@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { logger } from '#/infra/logger/appLogger';
+import { readNativeClapAuxReturnRecordingRefusal } from '#/modules/AudioEngine/stores';
 
 import { secondsBetweenBeats, type TempoChange } from '../../../models/TempoMap';
 import { type TimeSignatureChange } from '../../../models/TimeSignatureMap';
@@ -9,10 +10,13 @@ import { getTransportState } from '../../../repositories/transport/getTransportS
 import { updateTransportState } from '../../../repositories/transport/updateTransportState';
 import { playheadClockRef } from '../../../stores/playheadClockRef';
 import { playheadPositionRef } from '../../../stores/playheadPositionRef';
+import { recordingStartStore } from '../../../stores/recordingStartStore';
 import { executePlayheadSeek } from '../executePlayheadSeek';
 import { recordingLifecycle } from '../recordingLifecycle';
 import { resolveRollStartBeat } from '../resolveRollStartBeat';
 import { toggleRecording } from '../toggleRecording';
+
+import type { EnsureTrackStripsResult } from '../../ensureTrackStrips';
 
 type TestRecordingBuffer = {
     duration: number;
@@ -59,7 +63,10 @@ const mocks = vi.hoisted(() => {
         scheduleClick: vi.fn<(...args: unknown[]) => void>(),
         resumeEngine: vi.fn<() => Promise<void>>(),
         notifyUser: vi.fn<(...args: unknown[]) => void>(),
-        ensureTrackStrips: vi.fn<() => void>(),
+        ensureTrackStrips: vi.fn<() => EnsureTrackStripsResult>(() => ({
+            status: 'ready',
+            externalPluginActivations: [],
+        })),
         getAudioContext: vi.fn<() => { currentTime: number; baseLatency: number; outputLatency: number }>(),
         getTrackStoreState: vi.fn<() => TestTrackState | null>(() => ({ tracks: [] })),
         commitRecording: vi.fn<
@@ -136,7 +143,6 @@ vi.mock('../../../stores/tempoMapStore', () => ({
     tempoMapStore: mocks.tempoMapStore,
 }));
 
-// Side-effecting collaborators of the count-in / recording paths.
 vi.mock('../../ensureTrackStrips', () => ({ ensureTrackStrips: mocks.ensureTrackStrips }));
 vi.mock('../startPlayback', () => ({
     startPlayback: async (onRoll?: (contextSeconds: number, beat: number) => void) => {
@@ -172,10 +178,16 @@ vi.mock('#/modules/Arrangement/useCases', () => ({
     observeRecordingPassEntry: vi.fn(),
     getTrackStoreState: mocks.getTrackStoreState,
     commitRecording: mocks.commitRecording,
+    placeRecordingClipStart: vi.fn((_clipId: string, openingBeat: number) => openingBeat),
     startRecording: mocks.startRecording,
     discardRecording: mocks.discardRecording,
 }));
+vi.mock('#/modules/AudioEngine/stores', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/AudioEngine/stores')>()),
+    readNativeClapAuxReturnRecordingRefusal: vi.fn(),
+}));
 vi.mock('#/modules/AudioEngine/useCases', () => ({
+    getCachedAudioBuffer: vi.fn(() => null),
     ensureCachedAudioBuffersDurable: vi.fn(),
     createNativeRecordingCaptureClock: () => ({ last: null, read: () => ({ carrier: 'browser' as const }) }),
     AudioEngineToken: {
@@ -232,20 +244,22 @@ describe('toggleRecording', () => {
 
     beforeEach(() => {
         vi.clearAllMocks();
+        vi.mocked(readNativeClapAuxReturnRecordingRefusal).mockReturnValue(null);
         previewIntents.reset();
         vi.useFakeTimers();
         mocks.panicYeastRuntime.mockResolvedValue(undefined);
         // resumeEngine returns Promise<void>; default to resolved so the `.catch`
         // chain in the count-in path has a thenable.
         mocks.resumeEngine.mockResolvedValue(undefined);
+        mocks.ensureTrackStrips.mockReturnValue({ status: 'ready', externalPluginActivations: [] });
         sampleZeroFrame = 0;
         mocks.startAudioRecording.mockImplementation(() => {
             sampleZeroFrame = Math.round(audioClock.currentTime * 48000);
             return Promise.resolve(true);
         });
         mocks.stopAudioRecording.mockResolvedValue(undefined);
-        // `startPlayback` now resolves when the transport has actually rolled,
-        // and the recording path waits on it; the default here is a roll that
+        // `startPlayback` resolves when the transport has actually rolled, and
+        // the recording path waits on it; the default here is a roll that
         // costs nothing.
         mocks.startPlayback.mockImplementation(async (onRoll) => {
             onRoll?.(audioClock.currentTime, 0);
@@ -289,6 +303,47 @@ describe('toggleRecording', () => {
 
         expect(update).not.toHaveBeenCalled();
     });
+
+    it('keeps recording admission held until the active take publishes', async () => {
+        mocks.getTrackStoreState.mockReturnValue({ tracks: armedAudioTrack() });
+        vi.mocked(getTransportState).mockReturnValue({ ...defaultTransportState, isPlaying: true });
+        const transitions: string[] = [];
+        const observe = recordingStartStore.subscribe((pending) => {
+            if (pending === false) {
+                transitions.push('pending released');
+            }
+        });
+        vi.mocked(updateTransportState).mockImplementationOnce(() => {
+            transitions.push('recording published');
+        });
+        try {
+            toggleRecording();
+            await vi.waitFor(() => expect(updateTransportState).toHaveBeenCalledWith({ isRecording: true }));
+            expect(transitions).toEqual(['recording published', 'pending released']);
+        } finally {
+            observe();
+        }
+    });
+
+    it.each(['pending', 'engaged'] as const)(
+        'lets Record cancel a %s start despite a native disconnect hold',
+        (phase) => {
+            vi.mocked(readNativeClapAuxReturnRecordingRefusal).mockReturnValue('CLAP return disconnect is in progress');
+            vi.mocked(getTransportState).mockReturnValue({
+                ...defaultTransportState,
+                isRecording: phase === 'engaged',
+            });
+            if (phase === 'pending') {
+                recordingLifecycle.beginPendingRecordingStart();
+            }
+
+            toggleRecording();
+
+            expect(mocks.stopActiveRecording).toHaveBeenCalledOnce();
+            expect(readNativeClapAuxReturnRecordingRefusal).not.toHaveBeenCalled();
+            expect(mocks.startAudioRecording).not.toHaveBeenCalled();
+        }
+    );
 
     it('retires an exclusive preview before a pending recording admission', () => {
         const events: string[] = [];
@@ -528,7 +583,7 @@ describe('toggleRecording', () => {
         toggleRecording();
 
         // Count-in clicks are still scheduled (resume is best-effort), but the
-        // rejection is no longer dropped — the user is warned to re-arm.
+        // rejection is not dropped — the user is warned to re-arm.
         expect(mocks.scheduleClick).toHaveBeenCalled();
         await vi.waitFor(() => {
             expect(mocks.notifyUser).toHaveBeenCalledWith(expect.stringContaining('suspended'), 'warning');
@@ -834,8 +889,8 @@ describe('toggleRecording', () => {
 
     it('places a take engaged mid-play on hardware latency alone, with no roll to wait for', async () => {
         // Record engaged while the transport is already rolling never calls
-        // `startPlayback`, so there is no wait to subtract: the placement is the
-        // 20 ms of hardware latency it always was — 4 - 0.02 * 2 at 120 BPM.
+        // `startPlayback`, so there is no wait to subtract: the placement is
+        // just the 20 ms of hardware latency — 4 - 0.02 * 2 at 120 BPM.
         const recordingClip = {
             id: 'clip-recording',
             trackId: 'track-audio',
@@ -1252,19 +1307,14 @@ describe('toggleRecording', () => {
         toggleRecording();
 
         expect(mocks.stopActiveRecording).toHaveBeenCalledOnce();
-        // Does not attempt to arm a new recording.
         expect(mocks.startAudioRecording).not.toHaveBeenCalled();
     });
 
     it('punch-in rolls the transport and leaves the record window to the scheduler', async () => {
-        // Was: "punch-in starts recording and playback even when no audio tracks
-        // are armed". That is the defect in audit M-255 — a recording opened
-        // here is anchored at the playhead rather than punchInBeat, and it makes
-        // the scheduler's punch-in gate (`!isRecording`) fail, so its punch-out
-        // branch never fires either. Record now arms the punch: the transport
-        // rolls and the region governs both ends. See
-        // `punchRecordArming.spec.ts` for the negatives that keep this from
-        // degenerating into "punch enabled means never record".
+        // Record arms the punch: the transport rolls and the region governs
+        // both ends. Opening a recording here would anchor it at the playhead
+        // rather than punchInBeat and fail the scheduler's punch-in gate
+        // (`!isRecording`), so its punch-out branch would never fire either.
         vi.mocked(getTransportState).mockReturnValue({
             ...defaultTransportState,
             isPlaying: false,
@@ -1316,9 +1366,9 @@ describe('toggleRecording', () => {
     it('refuses to record — without throwing — when the track store snapshot is null', async () => {
         // A null track store degrades to "no armed take target is knowable"
         // rather than throwing on the optional-chain; the admission guard
-        // (#3679) refuses the gesture and warns, and nothing recording-shaped
-        // starts. Punch is off here: this case is about the null store, and
-        // an armed punch region hands the record window to the scheduler (M-255).
+        // refuses the gesture and warns, and nothing recording-shaped starts.
+        // Punch is off here: this case is about the null store, and an armed
+        // punch region hands the record window to the scheduler.
         vi.mocked(getTransportState).mockReturnValue({
             ...defaultTransportState,
             isPlaying: true,
@@ -1339,7 +1389,7 @@ describe('toggleRecording', () => {
         // The buffer-ready callback can race ahead of startRecording() populating
         // the clip list. The `if (recClip)` guard must keep it a no-op rather than
         // caching a buffer for a clip that does not exist yet. Punch off: this
-        // case is about the callback race, not the punch region (M-255).
+        // case is about the callback race, not the punch region.
         vi.mocked(getTransportState).mockReturnValue({
             ...defaultTransportState,
             isPlaying: true,
@@ -1385,8 +1435,7 @@ describe('toggleRecording', () => {
             startBeat: 10,
             endBeat: 10,
         };
-        // Punch off: this case is about the tempo fallback, not the punch
-        // region (M-255).
+        // Punch off: this case is about the tempo fallback, not the punch region.
         vi.mocked(getTransportState).mockReturnValue({
             ...defaultTransportState,
             tempo: 60,
@@ -1428,10 +1477,10 @@ describe('toggleRecording', () => {
     });
 
     describe('recording admission (#3679)', () => {
-        // Record with nothing armed used to engage a recording transport that
-        // had no take target: no armed tracks, no recorder, `isRecording: true`,
-        // playback rolling. The admission guard refuses the gesture with
-        // arm-a-track guidance instead.
+        // Without the admission guard, Record with nothing armed would engage a
+        // recording transport with no take target: no armed tracks, no recorder,
+        // `isRecording: true`, playback rolling. The guard refuses the gesture
+        // with arm-a-track guidance instead.
         it('refuses the record gesture with arm guidance when no track is armed', async () => {
             vi.mocked(getTransportState).mockReturnValue({
                 ...defaultTransportState,
@@ -1712,6 +1761,83 @@ describe('toggleRecording', () => {
             });
             expect(mocks.startRecording).toHaveBeenCalledWith(undefined, expect.any(Function));
             expect(updateTransportState).toHaveBeenCalledWith({ isRecording: true });
+        });
+
+        it('rejects count-in recording when strip bootstrap fails without arming clicks or timers, and allows retry', async () => {
+            mocks.getTrackStoreState.mockReturnValue({ tracks: armedAudioTrack() });
+            vi.mocked(getTransportState).mockReturnValue({
+                ...defaultTransportState,
+                isPlaying: false,
+                isRecording: false,
+                countInEnabled: true,
+                countInBars: 1,
+                timeSignatureNumerator: 4,
+                timeSignatureDenominator: 4,
+                playheadPosition: 0,
+            });
+            mocks.ensureTrackStrips.mockReturnValueOnce({
+                status: 'failed',
+                reason: 'The project has an ambiguous bus owner',
+            });
+
+            toggleRecording();
+
+            expect(mocks.ensureTrackStrips).toHaveBeenCalledOnce();
+            expect(mocks.scheduleClick).not.toHaveBeenCalled();
+            expect(mocks.startAudioRecording).not.toHaveBeenCalled();
+            expect(mocks.startRecording).not.toHaveBeenCalled();
+            expect(mocks.startPlayback).not.toHaveBeenCalled();
+            expect(updateTransportState).not.toHaveBeenCalled();
+            expect(recordingLifecycle.hasPendingRecordingStart()).toBe(false);
+            expect(recordingLifecycle.countInTimerId).toBeNull();
+            expect(mocks.notifyUser).toHaveBeenCalledWith(
+                expect.stringContaining('The project has an ambiguous bus owner'),
+                'error'
+            );
+
+            elapse(2000);
+            await Promise.resolve();
+
+            expect(mocks.scheduleClick).not.toHaveBeenCalled();
+            expect(mocks.startRecording).not.toHaveBeenCalled();
+            expect(mocks.startAudioRecording).not.toHaveBeenCalled();
+            expect(mocks.startPlayback).not.toHaveBeenCalled();
+            expect(updateTransportState).not.toHaveBeenCalled();
+
+            toggleRecording();
+
+            expect(mocks.scheduleClick).toHaveBeenCalledTimes(4);
+            elapse(2000);
+            await vi.waitFor(() => expect(mocks.startRecording).toHaveBeenCalledOnce());
+            expect(mocks.startAudioRecording).toHaveBeenCalledOnce();
+        });
+
+        it('does not schedule count-in clicks after preview restoration when strip bootstrap failed', async () => {
+            const restored = Promise.withResolvers<void>();
+            previewIntents.beginExclusive();
+            previewIntents.holdRestoration(restored.promise);
+            mocks.getTrackStoreState.mockReturnValue({ tracks: armedAudioTrack() });
+            vi.mocked(getTransportState).mockReturnValue({
+                ...defaultTransportState,
+                isPlaying: false,
+                isRecording: false,
+                countInEnabled: true,
+                countInBars: 1,
+                timeSignatureNumerator: 4,
+                timeSignatureDenominator: 4,
+                playheadPosition: 0,
+            });
+            mocks.ensureTrackStrips.mockReturnValueOnce({
+                status: 'failed',
+                reason: 'The project has an ambiguous bus owner',
+            });
+
+            toggleRecording();
+            restored.resolve();
+            await vi.advanceTimersByTimeAsync(0);
+
+            expect(recordingLifecycle.hasPendingRecordingStart()).toBe(false);
+            expect(mocks.scheduleClick).not.toHaveBeenCalled();
         });
     });
 });

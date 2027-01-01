@@ -6,10 +6,11 @@ import { pathToFileURL } from 'node:url';
 import { Mp3Encoder } from '@breezystack/lamejs';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-import { type ExportAudioSource } from '../../../models/ExportAudioSource';
+import { type ExportAudioSource, type ExportEncodeResult } from '../../../models/ExportAudioSource';
 import { createDeliveryPcmSource } from '../createDeliveryPcmSource';
 import { audioBufferToFlac } from '../flacEncoder';
 import { audioBufferToMp3 } from '../mp3Encoder';
+import { readExportPcmBlock } from '../readExportPcmBlock';
 import { audioBufferToWav } from '../wavEncoder';
 
 /**
@@ -23,17 +24,21 @@ import { audioBufferToWav } from '../wavEncoder';
 
 const capturedMp3Blocks: Int16Array[] = [];
 
-vi.mock('@breezystack/lamejs', () => ({
-    Mp3Encoder: vi.fn().mockImplementation(function () {
-        return {
-            encodeBuffer: (left: Int16Array) => {
-                capturedMp3Blocks.push(Int16Array.from(left));
-                return new Uint8Array([1]);
-            },
-            flush: () => new Uint8Array([2]),
-        };
-    }),
-}));
+vi.mock('@breezystack/lamejs', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('@breezystack/lamejs')>();
+    return {
+        Mp3Encoder: vi.fn().mockImplementation(function (channels: number, rate: number, bitrate: number) {
+            const encoder = new actual.Mp3Encoder(channels, rate, bitrate);
+            return {
+                encodeBuffer: (left: Int16Array, right?: Int16Array) => {
+                    capturedMp3Blocks.push(Int16Array.from(left));
+                    return encoder.encodeBuffer(left, right);
+                },
+                flush: () => encoder.flush(),
+            };
+        }),
+    };
+});
 
 /** A deliberately hot mix: peaks at 1.8 (well over full scale) so per-format
  *  clip-vs-normalize divergence shows up as different sample values. */
@@ -203,12 +208,30 @@ async function shippedDecoder(): Promise<DecoderModule> {
     module.initSync({ module: await readFile(new URL('daw_wasm_decoder_bg.wasm', url)) });
     return module;
 }
-async function captureStream(encode: (write: (bytes: Uint8Array) => Promise<void>) => Promise<void>) {
+/** The scale-down a source needs: none up to full scale, else 1/peak of the samples it yields. */
+function expectedOverGain(source: ExportAudioSource): number {
+    let peak = 0;
+    for (let start = 0; start < source.length; start += 4096) {
+        const length = Math.min(4096, source.length - start);
+        for (const samples of readExportPcmBlock({ source, start, length })) {
+            for (const sample of samples) {
+                peak = Math.max(peak, Math.abs(sample));
+            }
+        }
+    }
+    return peak > 1 ? 1 / peak : 1;
+}
+
+async function captureStream(
+    encode: (write: (bytes: Uint8Array) => Promise<void>) => Promise<ExportEncodeResult>,
+    source: ExportAudioSource
+) {
     const chunks: Uint8Array[] = [];
-    await encode(async (bytes) => {
+    const { overGain } = await encode(async (bytes) => {
         expect(bytes.length).toBeLessThanOrEqual(65536);
         chunks.push(bytes.slice());
     });
+    expect(overGain).toBe(expectedOverGain(source));
     const result = new Uint8Array(chunks.reduce((sum, chunk) => sum + chunk.length, 0));
     let offset = 0;
     for (const chunk of chunks) {
@@ -218,7 +241,10 @@ async function captureStream(encode: (write: (bytes: Uint8Array) => Promise<void
     return result;
 }
 
-type StreamingMp3 = (source: ExportAudioSource, write: (bytes: Uint8Array) => Promise<void>) => Promise<void>;
+type StreamingMp3 = (
+    source: ExportAudioSource,
+    write: (bytes: Uint8Array) => Promise<void>
+) => Promise<ExportEncodeResult>;
 
 async function withRealMp3(run: (encode: StreamingMp3) => Promise<Uint8Array>): Promise<Uint8Array> {
     const actual = await vi.importActual<typeof import('@breezystack/lamejs')>('@breezystack/lamejs');
@@ -272,8 +298,7 @@ function expectRealMp3Bytes(
     expect(output.sample_rate).toBe(44100);
     expect(output.channels).toBe(channels);
     expect(output.decode_warning_count).toBe(0);
-    expect(output.total_frames).toBeGreaterThan(0);
-    expect(Math.abs(output.total_frames - 4608)).toBeLessThanOrEqual(2305);
+    expect(output.total_frames).toBe(4608);
     let frame = -1;
     for (let offset = 0; offset < bytes.length - 4; offset++) {
         if (bytes[offset] === 0xff && (bytes[offset + 1]! & 0xfe) === 0xfa) {
@@ -293,9 +318,15 @@ describe('real streaming codec bytes', () => {
         for (const depth of [16, 24] as const) {
             const dither = { mode: 'tpdf', seed: 9182 } as const;
             const legacy = await audioBufferToWav(buffer, depth, undefined, dither);
-            const wav = await captureStream((write) => audioBufferToWav(buffer, depth, undefined, dither, { write }));
+            const wav = await captureStream(
+                (write) => audioBufferToWav(buffer, depth, undefined, dither, { write }),
+                buffer
+            );
             expect(wav).toEqual(new Uint8Array(legacy));
-            const flac = await captureStream((write) => audioBufferToFlac(buffer, depth, undefined, dither, { write }));
+            const flac = await captureStream(
+                (write) => audioBufferToFlac(buffer, depth, undefined, dither, { write }),
+                buffer
+            );
             const shape = new DataView(flac.buffer).getBigUint64(18);
             expect(Number(shape & 0xfffffffffn)).toBe(buffer.length);
             expect(readFlacPcmMd5(flac)).toBe(md5Hex(wav.subarray(44)));
@@ -312,11 +343,11 @@ describe('real streaming codec bytes', () => {
         await withRealMp3(async (encode) => {
             const decoder = await shippedDecoder();
             const buffer = createHotBuffer(2, 44100);
-            const bytes = await captureStream((write) => encode(buffer, write));
+            const bytes = await captureStream((write) => encode(buffer, write), buffer);
             const decoded = decoder.decode_audio_bytes(bytes);
             expect(decoded.channels).toBe(2);
             expect(decoded.sample_rate).toBe(44100);
-            expect(Math.abs(decoded.total_frames - buffer.length)).toBeLessThan(2305);
+            expect(decoded.total_frames).toBe(buffer.length);
             const samples = decoded.take_samples();
             const rms = Math.sqrt(samples.reduce((sum, value) => sum + value * value, 0) / samples.length);
             expect(rms).toBeGreaterThan(0.6);
@@ -343,13 +374,16 @@ describe('real streaming codec bytes', () => {
         const secondAdmitted = createSignal();
         const releaseSecond = createSignal();
         const firstEncoderIndex = vi.mocked(Mp3Encoder).mock.calls.length;
+        const firstSource = createHotBuffer(1, 4608);
         const first = withRealMp3((encode) =>
-            captureStream((write) =>
-                encode(createHotBuffer(1, 4608), async (bytes) => {
-                    await write(bytes);
-                    firstWritten.release();
-                    await releaseFirst.promise;
-                })
+            captureStream(
+                (write) =>
+                    encode(firstSource, async (bytes) => {
+                        await write(bytes);
+                        firstWritten.release();
+                        await releaseFirst.promise;
+                    }),
+                firstSource
             )
         );
         await firstWritten.promise;
@@ -358,7 +392,8 @@ describe('real streaming codec bytes', () => {
         const second = withRealMp3(async (encode) => {
             secondAdmitted.release();
             await releaseSecond.promise;
-            return captureStream((write) => encode(createHotBuffer(2, 4608), write));
+            const source = createHotBuffer(2, 4608);
+            return captureStream((write) => encode(source, write), source);
         });
         await secondAdmitted.promise;
         try {
@@ -398,8 +433,14 @@ describe('replayable converted real codec bytes', () => {
                 channels: 1,
             });
             const dither = { mode: 'tpdf' as const, seed: 7821 };
-            const wav = await captureStream((write) => audioBufferToWav(source, depth, undefined, dither, { write }));
-            const flac = await captureStream((write) => audioBufferToFlac(source, depth, undefined, dither, { write }));
+            const wav = await captureStream(
+                (write) => audioBufferToWav(source, depth, undefined, dither, { write }),
+                source
+            );
+            const flac = await captureStream(
+                (write) => audioBufferToFlac(source, depth, undefined, dither, { write }),
+                source
+            );
             expect(readFlacPcmMd5(flac)).toBe(createHash('md5').update(wav.subarray(44)).digest('hex'));
             const a = decoder.decode_audio_bytes(wav);
             const b = decoder.decode_audio_bytes(flac);
@@ -440,12 +481,12 @@ describe('replayable converted real codec bytes', () => {
                 sampleRate: rate,
                 channels,
             });
-            const bytes = await captureStream((write) => encode(source, write));
+            const bytes = await captureStream((write) => encode(source, write), source);
             const output = decoder.decode_audio_bytes(bytes);
             expect(output.sample_rate).toBe(rate);
             expect(output.channels).toBe(channels);
             expect(output.decode_warning_count).toBe(0);
-            expect(Math.abs(output.total_frames - 2 * rate)).toBeLessThanOrEqual(2305);
+            expect(output.total_frames).toBe(2 * rate);
             const pcm = output.take_samples();
             const rms = Math.sqrt(pcm.reduce((sum, sample) => sum + sample * sample, 0) / pcm.length);
             expect(rms).toBeGreaterThan(0.12);

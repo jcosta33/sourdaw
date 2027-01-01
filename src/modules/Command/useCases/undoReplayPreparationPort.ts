@@ -3,6 +3,7 @@ import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { AppActionBlockedError } from '../errors/AppActionExecutionError';
 import { type UndoEntry } from '../models/UndoEntry';
+import { getUndoHistoryEpoch } from '../stores/undoHistoryEpoch';
 import { undoStore } from '../stores/undoStore';
 
 /**
@@ -35,10 +36,9 @@ let provider: UndoReplayPreparationProvider | null = null;
  * before an entry's inverse or redo runs the provider makes that buffer
  * resident and holds it until the replay settles, or refuses the replay when
  * it cannot. Command must not import the modules that own those resources, so
- * the composition root injects the provider. A replay that runs before
- * `initAudioBufferCacheAccess()` in `src/app/initAudioBufferCacheAccess.ts`
- * fills it throws: a replay that skipped its preparation would restore a clip
- * whose buffer is missing.
+ * the composition root injects the provider. A replay that runs before the
+ * provider is filled throws: a replay that skipped its preparation would
+ * restore a clip whose buffer is missing.
  */
 export const undoReplayPreparationPort = {
     setProvider(next: UndoReplayPreparationProvider): void {
@@ -81,16 +81,27 @@ async function runWithSiblingReplayObservers<Result>(
     }
 }
 
+export type StaleUndoReplayGuard<Result> = {
+    readonly startEpoch: number;
+    readonly onStale: () => Result;
+};
+
 /**
  * Runs `replay` once what it applies is ready, releasing what was readied when
  * it settles. A refused preparation runs nothing: the user is told why, and
  * the replay rejects with an `AppActionBlockedError`, the transient refusal
- * undo and redo keep their entry for and never step over.
+ * undo and redo keep their entry for and never step over. When `staleGuard` is
+ * given and the history epoch advances before or during preparation, nothing
+ * is notified, observed, or replayed and any readied resources are released.
  */
 export async function runPreparedUndoReplay<Result>(
     { entries = [], actions = [] }: UndoReplaySubjects,
-    replay: () => Promise<Result>
+    replay: () => Promise<Result>,
+    staleGuard?: StaleUndoReplayGuard<Result>
 ): Promise<Result> {
+    if (staleGuard && getUndoHistoryEpoch() !== staleGuard.startEpoch) {
+        return staleGuard.onStale();
+    }
     if (!provider) {
         throw new Error(
             'runPreparedUndoReplay: no replay preparation provider is registered; call undoReplayPreparationPort.setProvider() from initAudioBufferCacheAccess() in src/app/initAudioBufferCacheAccess.ts'
@@ -101,6 +112,12 @@ export async function runPreparedUndoReplay<Result>(
         return runWithSiblingReplayObservers(entries, replay);
     }
     const prepared = await preparation;
+    if (staleGuard && getUndoHistoryEpoch() !== staleGuard.startEpoch) {
+        if (prepared.status === 'ready') {
+            prepared.release();
+        }
+        return staleGuard.onStale();
+    }
     if (prepared.status === 'refused') {
         notifyUser(`Cannot replay this edit: ${prepared.reason}`, 'warning');
         throw new AppActionBlockedError('undoReplay', prepared.reason);

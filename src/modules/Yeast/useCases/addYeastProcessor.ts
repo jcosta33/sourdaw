@@ -8,6 +8,7 @@ type YeastProcessorIdentity = {
     processorId?: string;
     name?: string;
     recordedInitialParams?: Readonly<Record<string, number>>;
+    deferRuntime?: boolean;
 };
 
 /**
@@ -23,7 +24,12 @@ type YeastProcessorIdentity = {
 export function addYeastProcessor(
     deviceId: string | null,
     type: ProcessorType,
-    { processorId = `${type}-${crypto.randomUUID()}`, name, recordedInitialParams }: YeastProcessorIdentity = {}
+    {
+        processorId = `${type}-${crypto.randomUUID()}`,
+        name,
+        recordedInitialParams,
+        deferRuntime,
+    }: YeastProcessorIdentity = {}
 ): boolean {
     const state = readYeastDeviceRack(deviceId);
     if (!state) {
@@ -39,8 +45,9 @@ export function addYeastProcessor(
     } else {
         params = createInitialYeastProcessorParams(type);
     }
-    return commitYeastDeviceRack(deviceId, [
-        ...state.processors,
-        { id, type, name: resolvedName, bypassed: false, params },
-    ]);
+    const nextProcessors = [...state.processors, { id, type, name: resolvedName, bypassed: false, params }];
+    if (deferRuntime) {
+        return commitYeastDeviceRack(deviceId, nextProcessors, { deferRuntime: true });
+    }
+    return commitYeastDeviceRack(deviceId, nextProcessors);
 }

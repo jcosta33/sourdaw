@@ -2,7 +2,7 @@ import { cancelActiveAgentRuns } from '#/modules/AiRuntime/useCases';
 import {
     hydrateClipGainEnvelopes,
     hydrateClipWarpStates,
-    hydrateVcaGroups,
+    hydrateMixerSnapshots,
     resetArrangementStoresForProject,
     restoreAdjustmentLayerSnapshot,
 } from '#/modules/Arrangement/useCases';
@@ -27,7 +27,7 @@ import {
     restoreClapAuxReturnFromProject,
     setSidechainRoutes,
 } from '#/modules/Routing/useCases';
-import { resetLoopStationForProject } from '#/modules/SessionLauncher/useCases';
+import { resetLoopStationForProject, restoreCommittedLoopStationSnapshot } from '#/modules/SessionLauncher/useCases';
 import { resetToasterForProject } from '#/modules/Toaster/useCases';
 import {
     defaultTransportState,
@@ -51,7 +51,11 @@ function buildRoutingParticipant(): ProjectLifecycleParticipants[number] {
             restoreClapAuxReturnFromProject(null);
         },
         hydrateFromProjectData: (data) => {
-            setSidechainRoutes(data.sidechainRoutes ?? []);
+            if (data.clapDetectorRoute) {
+                setSidechainRoutes(data.sidechainRoutes ?? [], data.clapDetectorRoute);
+            } else {
+                setSidechainRoutes(data.sidechainRoutes ?? []);
+            }
             resetClapAuxReturnWitnesses();
             restoreClapAuxReturnFromProject(data.clapAuxReturn ?? null);
         },
@@ -66,7 +70,11 @@ function buildRoutingParticipant(): ProjectLifecycleParticipants[number] {
  */
 function buildProductionParticipants(): ProjectLifecycleParticipants {
     return [
-        { module: 'SessionLauncher', resetForProject: resetLoopStationForProject },
+        {
+            module: 'SessionLauncher',
+            resetForProject: resetLoopStationForProject,
+            hydrateFromProjectData: (data) => restoreCommittedLoopStationSnapshot(data.loopStation),
+        },
         { module: 'Arrangement', resetForProject: () => resetArrangementStoresForProject() },
         { module: 'Project', resetForProject: () => resetProjectStoresForProject() },
         {
@@ -147,9 +155,9 @@ function buildProductionParticipants(): ProjectLifecycleParticipants {
             module: 'Arrangement',
             part: 'mix state',
             hydrateFromProjectData: (data) => {
-                hydrateVcaGroups(data.vcaGroups);
                 hydrateClipGainEnvelopes(data.gainEnvelopes);
                 hydrateClipWarpStates(data.warpStates);
+                hydrateMixerSnapshots(data.mixerSnapshots);
             },
         },
         {

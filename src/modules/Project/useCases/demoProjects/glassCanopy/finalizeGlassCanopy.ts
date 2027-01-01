@@ -37,12 +37,7 @@ function addArrangementStructure(): void {
         { startBeat: SECTION.afterglow, endBeat: SECTION.end, name: 'Afterglow', color: 'oklch(0.5 0.07 290)' },
     ]);
     addMarkers([
-        { beat: SECTION.firstLight, name: 'First Light' },
-        { beat: SECTION.wovenBranches, name: 'Woven Branches' },
-        { beat: SECTION.openSky, name: 'Open Sky' },
-        { beat: SECTION.sunlitCanopy, name: 'Sunlit Canopy' },
         { beat: SECTION.fullOrchestra, name: 'Full Orchestra' },
-        { beat: SECTION.afterglow, name: 'Afterglow' },
         { beat: SECTION.finalTheme, name: 'Final Theme' },
     ]);
 }

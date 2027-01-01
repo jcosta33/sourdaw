@@ -15,16 +15,8 @@ Public surface: `useCases/index.ts`, `stores/index.ts`, `presentations/views/ind
 
 ## Invariants & Traps
 
-- **A/B comparison is runtime-only.** `setProofAbCompare` sends the listening switch to the engine without writing project truth. Saving it could reopen the project with a dry chain. Committed patch edits use Arrangement `persistDevicePatch`. Limiter ceiling gestures use the `setDeviceParameter` action.
+- **A/B comparison is runtime-only.** `setProofAbCompare` sends the listening switch (`ab_bypass`) to the engine without writing project truth; never persist `ab_bypass`, as saving it could reopen the project with a dry chain. Committed patch edits use Arrangement `persistDevicePatch`. Limiter ceiling gestures use the `setDeviceParameter` action.
 
 - Modular chain reordering must be verified by `isValidProofChainOrder` before pushing to the audio DSP node to prevent invalid processing graphs.
 - Dynamic EQ crossover frequencies must maintain strictly ascending frequency values (`isValidDynCrossoverFreqs`).
 - High-rate loudness and spectral metering write to dedicated history stores to avoid triggering full UI panel re-renders.
-
-## Verification
-
-PR CI owns broader unit and crate suites. Locally run only the exact changed spec or filtered Rust test.
-
-- `pnpm guard --profile focused -- pnpm test:run <changed-spec>`
-- `pnpm guard --profile focused -- pnpm cargo:test --package daw-dsp proof`
-- PR CI checks module boundaries; inspect that result after cross-module changes.

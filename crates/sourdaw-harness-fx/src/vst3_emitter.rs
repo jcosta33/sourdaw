@@ -20,18 +20,20 @@
 
 use crate::vst3_front::{write_chunk, write_tchar};
 use std::ptr;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicU8, Ordering};
+use std::sync::Mutex;
 use vst3::Steinberg::Vst::{
-    BusDirection, BusDirections_, BusInfo, BusInfo_::BusFlags_, BusTypes_, Event,
+    BusDirection, BusDirections_, BusInfo, BusInfo_::BusFlags_, BusTypes_, CtrlNumber, Event,
     Event_::EventTypes_, IAudioProcessor, IAudioProcessorTrait, IComponent, IComponentHandler,
-    IComponentTrait, IEditController, IEditControllerTrait, IEventListTrait, IParamValueQueueTrait,
-    IParameterChanges, IParameterChangesTrait, IoMode, MediaType, MediaTypes_, ParamID, ParamValue,
-    ParameterInfo, ParameterInfo_::ParameterFlags_, ProcessData, ProcessSetup, RoutingInfo,
+    IComponentHandlerTrait, IComponentTrait, IEditController, IEditControllerTrait,
+    IEventListTrait, IMidiMapping, IMidiMappingTrait, IParamValueQueueTrait, IParameterChanges,
+    IParameterChangesTrait, IoMode, MediaType, MediaTypes_, ParamID, ParamValue, ParameterInfo,
+    ParameterInfo_::ParameterFlags_, ProcessData, ProcessSetup, RestartFlags_, RoutingInfo,
     SpeakerArr, SpeakerArrangement, String128, SymbolicSampleSizes_, TChar,
 };
 use vst3::Steinberg::{
     int32, kInvalidArgument, kNotImplemented, kResultFalse, kResultOk, tresult, uint32, FIDString,
-    FUnknown, IBStream, IPlugView, IPluginBaseTrait, TBool, TUID,
+    FUnknown, IBStream, IBStreamTrait, IPlugView, IPluginBaseTrait, TBool, TUID,
 };
 use vst3::{uid, Class, ComPtr, ComRef, ComWrapper};
 
@@ -75,6 +77,40 @@ pub const WELL_FORMED_PITCH: i16 = 2;
 pub const FLOOD_PARAM_ID: ParamID = 26;
 /// More notes than a host should take from one call.
 pub const FLOOD_NOTES: usize = 1100;
+/// Writing this makes the processor report [`EXTRA_REPORT_COUNT`] further
+/// ids, from [`EXTRA_REPORT_BASE_ID`], before anything else in the call. None
+/// of them is a declared parameter.
+pub const EXTRA_REPORTS_PARAM_ID: ParamID = 27;
+/// The first of those ids.
+pub const EXTRA_REPORT_BASE_ID: ParamID = 1_000;
+/// More ids than one output list should have queues for.
+pub const EXTRA_REPORT_COUNT: u32 = 70;
+/// Writing this makes the processor end the call reporting 1.5 for `Drive`.
+/// Not a declared parameter.
+pub const ABOVE_RANGE_PARAM_ID: ParamID = 28;
+/// Writing this makes the processor end the call reporting -0.5 for `Drive`.
+/// Not a declared parameter.
+pub const BELOW_RANGE_PARAM_ID: ParamID = 29;
+/// Writing this makes the processor emit one note on each of channels 16, -1,
+/// 0 and 15, in that order. Not a declared parameter.
+pub const CHANNEL_NOTES_PARAM_ID: ParamID = 30;
+/// Writing this to the controller makes the meter writable (from 0.5 up) or
+/// read-only again, and raises `kParamTitlesChanged`.
+pub const METER_WRITABLE_PARAM_ID: ParamID = 31;
+/// Writing this to the controller moves CC1 to [`REMAPPED_PARAM_ID`] (from 0.5
+/// up) or back to `Drive`, and raises `kMidiCCAssignmentChanged`.
+pub const REMAP_CC1_PARAM_ID: ParamID = 32;
+/// Where CC1 goes once remapped: the processor reports a quarter of it for the
+/// modulated control. Not a declared parameter.
+pub const REMAPPED_PARAM_ID: ParamID = 33;
+/// Writing this to the controller (from 0.5 up) makes the saved state one that
+/// raises `kIoChanged` when it is restored.
+pub const IO_CHANGED_ON_RESTORE_PARAM_ID: ParamID = 34;
+
+/// The component state is two bytes: these flags, then the number of times the
+/// instance has been activated.
+const STATE_CC1_REMAPPED: u8 = 1;
+const STATE_RAISES_IO_CHANGED: u8 = 2;
 /// What a refused block reports for [`MODULATED_PARAM_ID`] before failing.
 pub const REFUSED_REPORT: ParamValue = 0.25;
 
@@ -97,16 +133,36 @@ pub(crate) fn create() -> Option<ComPtr<FUnknown>> {
 struct Emitter {
     /// Each parameter as the controller believes it, in `PARAMS` order.
     controller_values: [AtomicU64; PARAMS.len()],
+    meter_writable: AtomicBool,
+    /// The parameter CC1 drives.
+    cc1_target: AtomicU32,
+    io_changed_on_restore: AtomicBool,
+    activations: AtomicU8,
+    /// The host's handler, for restart requests. `process` never takes it.
+    handler: Mutex<Option<ComPtr<IComponentHandler>>>,
 }
 
 impl Class for Emitter {
-    type Interfaces = (IComponent, IAudioProcessor, IEditController);
+    type Interfaces = (IComponent, IAudioProcessor, IEditController, IMidiMapping);
 }
 
 impl Emitter {
     fn new() -> Self {
         Self {
             controller_values: std::array::from_fn(|_| AtomicU64::new(0f64.to_bits())),
+            meter_writable: AtomicBool::new(false),
+            cc1_target: AtomicU32::new(DRIVE_PARAM_ID),
+            io_changed_on_restore: AtomicBool::new(false),
+            activations: AtomicU8::new(0),
+            handler: Mutex::new(None),
+        }
+    }
+
+    fn restart(&self, flags: int32) {
+        let handler = self.handler.lock().ok().and_then(|handler| handler.clone());
+        if let Some(handler) = handler {
+            // SAFETY: the host's own handler, retained since `setComponentHandler`.
+            unsafe { handler.restartComponent(flags) };
         }
     }
 
@@ -243,6 +299,21 @@ pub fn held_as_f32(value: ParamValue) -> ParamValue {
 /// # Safety
 /// `data` must be the live `ProcessData` of the current call.
 unsafe fn emit_note(data: &ProcessData, pitch: i16, velocity: f32, sample_offset: int32) {
+    // SAFETY: forwarded from the caller.
+    unsafe { emit_note_on_channel(data, 0, pitch, velocity, sample_offset) };
+}
+
+/// [`emit_note`] on the given channel, valid or not.
+///
+/// # Safety
+/// `data` must be the live `ProcessData` of the current call.
+unsafe fn emit_note_on_channel(
+    data: &ProcessData,
+    channel: i16,
+    pitch: i16,
+    velocity: f32,
+    sample_offset: int32,
+) {
     // SAFETY: the output list is live for this call, or null.
     let Some(outputs) = (unsafe { ComRef::from_raw(data.outputEvents) }) else {
         return;
@@ -251,6 +322,7 @@ unsafe fn emit_note(data: &ProcessData, pitch: i16, velocity: f32, sample_offset
     let mut event: Event = unsafe { std::mem::zeroed() };
     event.r#type = EventTypes_::kNoteOnEvent as u16;
     event.sampleOffset = sample_offset;
+    event.__field0.noteOn.channel = channel;
     event.__field0.noteOn.pitch = pitch;
     event.__field0.noteOn.velocity = velocity;
     // SAFETY: a live list; `event` is a local the host copies.
@@ -407,17 +479,48 @@ impl IComponentTrait for Emitter {
         kResultOk
     }
 
-    unsafe fn setActive(&self, _state: TBool) -> tresult {
+    unsafe fn setActive(&self, state: TBool) -> tresult {
+        if state != 0 {
+            self.activations.fetch_add(1, Ordering::Relaxed);
+        }
         kResultOk
     }
 
-    unsafe fn setState(&self, _state: *mut IBStream) -> tresult {
+    /// Restores the flags byte and raises the restarts it names, as a plugin
+    /// does when a loaded state changes its mapping or its buses.
+    unsafe fn setState(&self, state: *mut IBStream) -> tresult {
+        // SAFETY: the host passes a live stream for this call, or null.
+        let Some(stream) = (unsafe { ComRef::from_raw(state) }) else {
+            return kInvalidArgument;
+        };
+        let mut flags = 0u8;
+        let mut read = 0;
+        // SAFETY: `flags` is one writable byte and `read` a local.
+        let result = unsafe { stream.read(ptr::from_mut(&mut flags).cast(), 1, &mut read) };
+        if result != kResultOk || read != 1 {
+            return kResultOk;
+        }
+        if flags & STATE_CC1_REMAPPED != 0 {
+            self.cc1_target.store(REMAPPED_PARAM_ID, Ordering::Relaxed);
+            self.restart(RestartFlags_::kMidiCCAssignmentChanged);
+        }
+        if flags & STATE_RAISES_IO_CHANGED != 0 {
+            self.restart(RestartFlags_::kIoChanged);
+        }
         kResultOk
     }
 
     unsafe fn getState(&self, state: *mut IBStream) -> tresult {
+        let mut flags = 0;
+        if self.cc1_target.load(Ordering::Relaxed) == REMAPPED_PARAM_ID {
+            flags |= STATE_CC1_REMAPPED;
+        }
+        if self.io_changed_on_restore.load(Ordering::Relaxed) {
+            flags |= STATE_RAISES_IO_CHANGED;
+        }
+        let chunk = [flags, self.activations.load(Ordering::Relaxed)];
         // SAFETY: the host passes a live stream for this call.
-        unsafe { write_chunk(state, &[]) }
+        unsafe { write_chunk(state, &chunk) }
     }
 }
 
@@ -508,6 +611,36 @@ impl IAudioProcessorTrait for Emitter {
             // SAFETY: the current call's live `ProcessData`.
             unsafe { emit_malformed_notes(data) };
         }
+        // SAFETY: as above.
+        let extra =
+            inputs.and_then(|changes| unsafe { last_written(changes, EXTRA_REPORTS_PARAM_ID) });
+        // SAFETY: as above.
+        let above =
+            inputs.and_then(|changes| unsafe { last_written(changes, ABOVE_RANGE_PARAM_ID) });
+        // SAFETY: as above.
+        let below =
+            inputs.and_then(|changes| unsafe { last_written(changes, BELOW_RANGE_PARAM_ID) });
+        // SAFETY: as above.
+        let channels =
+            inputs.and_then(|changes| unsafe { last_written(changes, CHANNEL_NOTES_PARAM_ID) });
+        // SAFETY: as above.
+        let remapped =
+            inputs.and_then(|changes| unsafe { last_written(changes, REMAPPED_PARAM_ID) });
+        if channels.is_some() {
+            for (pitch, channel) in [(1, 16), (2, -1), (3, 0), (4, 15)] {
+                // SAFETY: the current call's live `ProcessData`.
+                unsafe { emit_note_on_channel(data, channel, pitch, 1.0, 0) };
+            }
+        }
+        if extra.is_some() {
+            // SAFETY: the output list is live for this call, or null.
+            if let Some(changes) = unsafe { ComRef::from_raw(data.outputParameterChanges) } {
+                for index in 0..EXTRA_REPORT_COUNT {
+                    // SAFETY: the current call's live output list.
+                    unsafe { report(changes, EXTRA_REPORT_BASE_ID + index, 0.5) };
+                }
+            }
+        }
         if refuse.is_some() {
             // SAFETY: the output list is live for this call, or null.
             if let Some(changes) = unsafe { ComRef::from_raw(data.outputParameterChanges) } {
@@ -532,6 +665,19 @@ impl IAudioProcessorTrait for Emitter {
                 unsafe { report(changes, MODULATED_PARAM_ID, value * 0.5) };
                 // SAFETY: as above.
                 unsafe { claim_without_point(changes, EMPTY_CLAIM_PARAM_ID) };
+            }
+            // After the echo, so it replaces the point at the same offset.
+            if above.is_some() {
+                // SAFETY: the current call's live output list.
+                unsafe { report(changes, DRIVE_PARAM_ID, 1.5) };
+            }
+            if below.is_some() {
+                // SAFETY: the current call's live output list.
+                unsafe { report(changes, DRIVE_PARAM_ID, -0.5) };
+            }
+            if let Some(value) = remapped {
+                // SAFETY: the current call's live output list.
+                unsafe { report(changes, MODULATED_PARAM_ID, value * 0.25) };
             }
             // SAFETY: as above.
             unsafe { report(changes, METER_PARAM_ID, f64::from(peak.min(1.0))) };
@@ -581,8 +727,13 @@ impl IEditControllerTrait for Emitter {
         // SAFETY: `info` is a valid out parameter.
         let info = unsafe { &mut *info };
         info.id = id;
+        let meter_flags = if self.meter_writable.load(Ordering::Relaxed) {
+            ParameterFlags_::kCanAutomate
+        } else {
+            ParameterFlags_::kIsReadOnly
+        };
         let (title, flags) = match id {
-            METER_PARAM_ID => ("Meter", ParameterFlags_::kIsReadOnly),
+            METER_PARAM_ID => ("Meter", meter_flags),
             MODULATED_PARAM_ID => ("Modulated", ParameterFlags_::kCanAutomate),
             _ => ("Drive", ParameterFlags_::kCanAutomate),
         };
@@ -629,6 +780,26 @@ impl IEditControllerTrait for Emitter {
     }
 
     unsafe fn setParamNormalized(&self, id: ParamID, value: ParamValue) -> tresult {
+        if id == METER_WRITABLE_PARAM_ID {
+            self.meter_writable.store(value >= 0.5, Ordering::Relaxed);
+            self.restart(RestartFlags_::kParamTitlesChanged);
+            return kResultOk;
+        }
+        if id == REMAP_CC1_PARAM_ID {
+            let target = if value >= 0.5 {
+                REMAPPED_PARAM_ID
+            } else {
+                DRIVE_PARAM_ID
+            };
+            self.cc1_target.store(target, Ordering::Relaxed);
+            self.restart(RestartFlags_::kMidiCCAssignmentChanged);
+            return kResultOk;
+        }
+        if id == IO_CHANGED_ON_RESTORE_PARAM_ID {
+            self.io_changed_on_restore
+                .store(value >= 0.5, Ordering::Relaxed);
+            return kResultOk;
+        }
         let Some(slot) = Self::slot(id) else {
             return kInvalidArgument;
         };
@@ -636,11 +807,34 @@ impl IEditControllerTrait for Emitter {
         kResultOk
     }
 
-    unsafe fn setComponentHandler(&self, _handler: *mut IComponentHandler) -> tresult {
+    unsafe fn setComponentHandler(&self, handler: *mut IComponentHandler) -> tresult {
+        let Ok(mut held) = self.handler.lock() else {
+            return kResultFalse;
+        };
+        // SAFETY: null or the host's live handler; `to_com_ptr` takes the
+        // reference that keeps it alive.
+        *held = unsafe { ComRef::from_raw(handler) }.map(|handler| handler.to_com_ptr());
         kResultOk
     }
 
     unsafe fn createView(&self, _name: FIDString) -> *mut IPlugView {
         ptr::null_mut()
+    }
+}
+
+impl IMidiMappingTrait for Emitter {
+    unsafe fn getMidiControllerAssignment(
+        &self,
+        bus_index: int32,
+        channel: i16,
+        number: CtrlNumber,
+        id: *mut ParamID,
+    ) -> tresult {
+        if bus_index != 0 || channel != 0 || number != 1 || id.is_null() {
+            return kResultFalse;
+        }
+        // SAFETY: non-null (checked above); the host's own out-parameter.
+        unsafe { *id = self.cc1_target.load(Ordering::Relaxed) };
+        kResultOk
     }
 }

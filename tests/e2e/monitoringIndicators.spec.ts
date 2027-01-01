@@ -5,11 +5,10 @@ import { test, expect } from './e2eTest';
 import { enable_direct_e2e_viewport, launch_new_project } from './e2eUtils';
 
 /**
- * Resilient workspace setup. Mirrors e2eUtils.setupWorkspace (same onboarding /
- * alpha-notice localStorage flags) but navigates with `domcontentloaded` instead
- * of the default `load`: in dev mode the `load` event can hang on first-run
- * worker compilation, while the app is fully interactive after DOM ready. The
- * element-based `launch_new_project` readiness gate is unchanged.
+ * Resilient workspace setup that seeds the onboarding / alpha-notice
+ * localStorage flags but navigates with `domcontentloaded` instead of the
+ * default `load`: in dev mode the `load` event can hang on first-run worker
+ * compilation, while the app is fully interactive after DOM ready.
  */
 async function setup_workspace_dom_ready(page: Page): Promise<void> {
     const alphaDismissed = superjsonStringify(true);
@@ -25,9 +24,7 @@ async function setup_workspace_dom_ready(page: Page): Promise<void> {
 }
 
 /**
- * Runs a command from the command palette by its exact label. Mirrors the
- * palette idiom proven in commandPalette.spec.ts: open with Cmd/Ctrl+K, type
- * the label, then invoke the matching option and wait for the palette to close.
+ * Runs a command from the command palette by its exact label.
  */
 async function run_palette_command(page: Page, label: string): Promise<void> {
     const isMac = await page.evaluate(() => navigator.platform.toUpperCase().includes('MAC'));
@@ -56,7 +53,6 @@ test.describe('Monitoring status indicators', () => {
     test('Control-room mono/dim commands surface a live status-bar badge', async ({ page }) => {
         const statusBar = page.getByRole('contentinfo', { name: 'Application status' });
 
-        // Invisibility evidence: nothing reflects monitoring state before the command runs.
         await expect(statusBar.getByLabel(/^Monitoring:/)).toHaveCount(0);
 
         await run_palette_command(page, 'Toggle Mono Monitoring');
@@ -69,7 +65,6 @@ test.describe('Monitoring status indicators', () => {
         await expect(bothBadge).toBeVisible();
         await expect(bothBadge).toHaveText('Mono · Dim');
 
-        // Toggling mono back off must leave only the dim reflection.
         await run_palette_command(page, 'Toggle Mono Monitoring');
         const dimBadge = statusBar.getByLabel('Monitoring: Dim active');
         await expect(dimBadge).toBeVisible();
@@ -79,7 +74,6 @@ test.describe('Monitoring status indicators', () => {
     test('Adding CV/Gate outputs surfaces a status-bar badge with a live count', async ({ page }) => {
         const statusBar = page.getByRole('contentinfo', { name: 'Application status' });
 
-        // Invisibility evidence: no CV/Gate reflection before any output is added.
         await expect(statusBar.getByLabel(/CV\/Gate output/)).toHaveCount(0);
 
         await run_palette_command(page, 'Add CV Pitch Output');

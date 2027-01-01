@@ -412,3 +412,48 @@ describe('serializeProjectXml — markers + devices + escaping', () => {
         expect(xml).toContain('<Pan value="0.75"/>');
     });
 });
+
+describe('serializeProjectXml — duplicate track ids', () => {
+    it('terminates without RangeError and renders all tracks once with unique ids on crossed-parent duplicate ids', () => {
+        const project = buildProjectFixture();
+        const base = project.arrangement.tracks[0]!;
+        const clipForA2 = { ...base.clips[0]!, id: 'clip-a2', trackId: 'a', name: 'A2 Clip' };
+        project.arrangement.tracks = [
+            { ...base, id: 'a', name: 'A1', parentId: 'b', clips: [] },
+            { ...base, id: 'b', name: 'B1', parentId: 'a', clips: [] },
+            { ...base, id: 'a', name: 'A2', parentId: 'missing', clips: [clipForA2] },
+            { ...base, id: 'b', name: 'B2', parentId: null, clips: [] },
+        ];
+
+        const xml = serializeProjectXml({ project, audioPathByBufferId: new Map([['buf-drums', 'x.wav']]) });
+        const trackMatches = [...xml.matchAll(/<Track id="([^"]+)" name="([^"]+)"/g)];
+        const ids = trackMatches.map((match) => match[1]);
+        const names = trackMatches.map((match) => match[2]);
+
+        expect(trackMatches).toHaveLength(4);
+        expect(new Set(ids).size).toBe(4);
+        expect(names.toSorted()).toEqual(['A1', 'A2', 'B1', 'B2']);
+
+        const a2Id = trackMatches.find((match) => match[2] === 'A2')?.[1];
+        expect(a2Id).toBeDefined();
+        expect(xml).toContain(`<Clips track="${a2Id!}" timeUnit="beats">`);
+    });
+
+    it('renders both non-cyclic duplicate-id tracks once each without dropping the first', () => {
+        const project = buildProjectFixture();
+        const base = project.arrangement.tracks[0]!;
+        project.arrangement.tracks = [
+            { ...base, id: 'a', name: 'First', parentId: null, clips: [] },
+            { ...base, id: 'a', name: 'Second', parentId: null, clips: [] },
+        ];
+
+        const xml = serializeProjectXml({ project, audioPathByBufferId: new Map() });
+        const trackMatches = [...xml.matchAll(/<Track id="([^"]+)" name="([^"]+)"/g)];
+        const ids = trackMatches.map((match) => match[1]);
+        const names = trackMatches.map((match) => match[2]);
+
+        expect(trackMatches).toHaveLength(2);
+        expect(new Set(ids).size).toBe(2);
+        expect(names).toEqual(['First', 'Second']);
+    });
+});

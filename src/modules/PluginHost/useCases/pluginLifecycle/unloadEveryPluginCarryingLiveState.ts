@@ -17,7 +17,7 @@ import { unloadEveryPluginKeepingCarries } from './unloadEveryPluginKeepingCarri
  */
 export async function unloadEveryPluginCarryingLiveState(
     ordering: 'inside-lifecycle' | 'scheduled',
-    lostPlugins: Set<string>
+    lostPlugins: Set<string | undefined>
 ): Promise<void> {
     const loadedBeforeUnload = [...loadedExternalInstances];
     const reads = await readLiveStatesForTeardown(loadedBeforeUnload, ordering);
@@ -25,8 +25,8 @@ export async function unloadEveryPluginCarryingLiveState(
         await unloadEveryPluginKeepingCarries();
     } finally {
         const tornDown = loadedBeforeUnload.filter((instanceId) => !loadedExternalInstances.has(instanceId));
-        for (const pluginId of carryTeardownReads(reads, tornDown)) {
-            lostPlugins.add(pluginId);
+        for (const deviceName of carryTeardownReads(reads, tornDown)) {
+            lostPlugins.add(deviceName);
         }
     }
 }

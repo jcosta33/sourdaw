@@ -1,12 +1,13 @@
 /**
  * `projectNativeClipFade` must obey the same schedule law as both Web Audio
- * legs (#3068): `src/utils/clipFadeScheduleClamp.ts` is the single source of
- * truth for how long a scheduled fade may occupy, and this projector's job is
- * only to convert its duration/start vocabulary into the absolute endpoints
- * `schedule-clip` takes — never to re-derive the arithmetic.
+ * legs: the shared fade clamp (`clampClipFadeInDurationSeconds` /
+ * `clampClipFadeOutStartSeconds`) is the single source of truth for how long a
+ * scheduled fade may occupy, and this projector's job is only to convert its
+ * duration/start vocabulary into the absolute endpoints `schedule-clip` takes —
+ * never to re-derive the arithmetic.
  *
  * The parity table (`describe('agrees with the shared schedule law')`) is the
- * test that actually enforces "do not fork the util": it recomputes each
+ * test that actually enforces "do not fork the fade clamp": it recomputes each
  * endpoint from `clampClipFadeInDurationSeconds` /
  * `clampClipFadeOutStartSeconds` directly and asserts the projector produced
  * exactly that number, so a native-side reimplementation that merely looks
@@ -131,9 +132,9 @@ describe('projectNativeClipFade', () => {
     });
 
     describe('agrees with the shared schedule law', () => {
-        // Each row recomputes the endpoint straight from the same util the Web
-        // Audio legs call, so this fails if the projector ever re-derives the
-        // arithmetic instead of calling through.
+        // Each row recomputes the endpoint straight from the same fade-clamp
+        // functions the Web Audio legs call, so this fails if the projector ever
+        // re-derives the arithmetic instead of calling through.
         const rows: ReadonlyArray<{
             readonly name: string;
             readonly startSec: number;

@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 
 import { type ProjectContext } from '../../models/ProjectContext';
-import { tryCompoundFastPath, tryParameterizedPath, tryPresetMatch } from '../../transformers/promptParser/parsing';
+import { tryPresetMatch } from '../../transformers/promptParser/parsing';
 import { runApplicationOwnedToolLoop } from '../applicationOwnedToolLoop';
 import { getAgentToolCatalogEntries } from '../getAgentToolCatalogEntries';
 import { parsePromptToActions } from '../parsePromptToActions';
@@ -39,8 +39,6 @@ vi.mock('../../transformers/promptParser/parsing', async (importOriginal) => {
     return {
         ...original,
         tryPresetMatch: vi.fn(original.tryPresetMatch),
-        tryParameterizedPath: vi.fn(original.tryParameterizedPath),
-        tryCompoundFastPath: vi.fn(original.tryCompoundFastPath),
     };
 });
 
@@ -79,8 +77,6 @@ describe('agent reconstruction boundary (AC-048)', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         vi.mocked(tryPresetMatch).mockReturnValue([]);
-        vi.mocked(tryParameterizedPath).mockReturnValue([]);
-        vi.mocked(tryCompoundFastPath).mockReturnValue(null);
         vi.stubGlobal('fetch', runtimeMocks.fetch);
     });
 

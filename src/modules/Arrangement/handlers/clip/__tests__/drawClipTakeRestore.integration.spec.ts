@@ -6,7 +6,6 @@ import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
-import { takeLaneStore, trackStore } from '#/modules/Arrangement/stores';
 import { clearHandlerRegistry, macroStore, undoHistoryStore } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
@@ -30,7 +29,9 @@ import { ClipDummy } from '../../../__tests__/ClipDummy';
 import { TrackDummy } from '../../../__tests__/TrackDummy';
 import { createTake, createTakeLane, type TakeLane } from '../../../models/TakeLane';
 import { type Clip } from '../../../models/Track';
+import { takeLaneStore } from '../../../stores/takeLaneStore';
 import { defaultTimelineEditingState, timelineEditingStore } from '../../../stores/timelineEditingStore';
+import { trackStore } from '../../../stores/trackStore';
 
 beforeEach(() => {
     fillCommandRegisteredPorts();

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { type AppAction } from '#/utils/handlerContract';
 
+import { createTrack } from '../../models/Track';
 import { projectTrackNames, trackNameProjectionByActionType } from '../projectTrackNames';
 
 const rows = [
@@ -59,5 +60,36 @@ describe('projectTrackNames', () => {
 
     it('leaves the names of an unrelated action alone', () => {
         expect(projectTrackNames(rows, { type: 'selectTrack', payload: { trackId: 'a' } })).toBe(rows);
+    });
+
+    it('projects a restored vca track followed by a default-named addTrack without throwing', () => {
+        const restoreVca: AppAction = {
+            type: 'restoreTrack',
+            payload: {
+                trackId: 'vca-1',
+                trackSnapshot: createTrack({ id: 'vca-1', name: 'VCA 1', kind: 'vca' }),
+                trackName: 'VCA 1',
+                trackKind: 'vca',
+                trackGain: 1,
+                trackParentId: null,
+                trackIndex: 2,
+                wasSelected: false,
+                routingPatches: [],
+                automationLaneSnapshots: [],
+                clipSatellites: [],
+                midiNotesByClipId: {},
+                midiCcByClipId: {},
+                midiPitchBendByClipId: {},
+                takeLaneSnapshots: [],
+                sidechainRouteSnapshots: [],
+                ownedModulatorSnapshots: [],
+                incomingModulationMappingSnapshots: [],
+            },
+        };
+        const afterRestore = projectTrackNames(rows, restoreVca);
+        expect(afterRestore.at(-1)).toEqual({ id: 'vca-1', kind: 'vca', name: 'VCA 1' });
+
+        const afterAdd = projectTrackNames(afterRestore, { type: 'addTrack', payload: { id: 'vca-2', kind: 'vca' } });
+        expect(afterAdd.at(-1)).toEqual({ id: 'vca-2', kind: 'vca', name: 'VCA 2' });
     });
 });

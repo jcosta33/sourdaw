@@ -351,7 +351,8 @@ export function projectFrozenMidiTakeWindow({
         return { ...empty, notes: folded };
     }
     if (
-        Math.abs(visibleEndBeat - fragment.endBeat) <= LOOP_MODULO_NOISE_TOLERANCE &&
+        repeat.endsFragment &&
+        repeat.endBeat - visibleEndBeat <= LOOP_MODULO_NOISE_TOLERANCE &&
         Math.abs(window.visibleEndBeat + window.beatOffset - fragment.endBeat) <= SAME_BEAT_TOLERANCE
     ) {
         window.closingLineBeat = fragment.endBeat;

@@ -3,6 +3,7 @@ import { recordedControllerTakeState } from '../../repositories/webMidi/recorded
 import { clipMediaOriginBeat } from '../../services/clipMediaOriginBeat';
 import { pitchBendLaneKey } from '../../services/pitchBendLaneKey';
 
+import { declareOverdubRegisteredState } from './declareOverdubRegisteredState';
 import { planPedalLifts } from './planPedalLifts';
 
 /** The clip a take's rows are planned for, as the timeline holds it. */
@@ -54,26 +55,38 @@ function isRecordedAtBeatZero<TRow extends { beat: number }>(
  * engaged (`planPedalLifts`), on the clip's closing line. Empty for a clip with nothing buffered or whose commit already
  * took its buffer.
  *
- * Reads only. The recording commit asks for this while it describes its redo
- * snapshot, ahead of the write that lands the same rows with the same ids.
+ * For an opened carried-over clip, declares any undeclared carried-over rows
+ * into the buffer once so the commit and its redo snapshot carry those
+ * declarations with the same ids. Does not consume the buffer.
  */
+function readOpenedSeed<TRow>(opened: boolean, seeds: ReadonlyMap<string, readonly TRow[]>, clipId: string) {
+    if (!opened) {
+        return [];
+    }
+    return seeds.get(clipId) ?? [];
+}
+
 export function planRecordedControllers({ clip }: PlanRecordedControllersInput): RecordedControllerPlan {
-    const { buffers, openedClipIds, heldPedalSeeds, bendRangeSeeds, heldWheelSeeds } = recordedControllerTakeState;
+    const { buffers, openedClipIds, carriedOverClips, heldPedalSeeds, bendRangeSeeds, heldWheelSeeds } =
+        recordedControllerTakeState;
+    const opened = openedClipIds.has(clip.id);
+    if (opened && carriedOverClips.has(clip.id)) {
+        declareOverdubRegisteredState(clip.id);
+    }
     const buffer = buffers.get(clip.id);
     const recordedCc = buffer?.cc ?? [];
     const recordedPitchBend = buffer?.pitchBend ?? [];
-    const opened = openedClipIds.has(clip.id);
-    const seedRows = ((opened ? heldPedalSeeds.get(clip.id) : undefined) ?? []).filter(
+    const seedRows = readOpenedSeed(opened, heldPedalSeeds, clip.id).filter(
         (seed) =>
             !isRecordedAtBeatZero(
                 recordedCc,
                 (row) => row.controller === seed.controller && row.channel === seed.channel
             )
     );
-    const wheelRows = ((opened ? heldWheelSeeds.get(clip.id) : undefined) ?? []).filter(
+    const wheelRows = readOpenedSeed(opened, heldWheelSeeds, clip.id).filter(
         (seed) => !isRecordedAtBeatZero(recordedPitchBend, (row) => pitchBendLaneKey(row) === pitchBendLaneKey(seed))
     );
-    const bendRangeRows = (opened ? bendRangeSeeds.get(clip.id) : undefined) ?? [];
+    const bendRangeRows = readOpenedSeed(opened, bendRangeSeeds, clip.id);
     const takenRows = [...bendRangeRows, ...seedRows, ...recordedCc];
 
     const lifts = planPedalLifts({

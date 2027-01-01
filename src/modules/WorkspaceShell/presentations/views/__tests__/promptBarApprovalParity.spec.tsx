@@ -10,7 +10,13 @@ import {
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
 import { agentRunStore, pendingActionConfirmationStore } from '#/modules/AiRuntime/stores';
-import { submitAdmittedPromptRequest, getAgentApprovalView } from '#/modules/AiRuntime/useCases';
+import {
+    configureCloudProvider,
+    getAgentApprovalView,
+    removeCloudProvider,
+    setAiBackendPreference,
+    submitAdmittedPromptRequest,
+} from '#/modules/AiRuntime/useCases';
 import { trackStore } from '#/modules/Arrangement/stores';
 import {
     addTrack,
@@ -101,8 +107,10 @@ describe('Prompt Bar canonical approval parity', () => {
         }));
         await submitAdmittedPromptRequest({ prompt: 'Previous selected run', source: 'preset', actions: [] });
     });
-    afterEach(() => {
+    afterEach(async () => {
         cleanup();
+        await removeCloudProvider();
+        setAiBackendPreference('auto');
         vi.restoreAllMocks();
         clearHandlerRegistry();
         vi.unstubAllGlobals();
@@ -110,6 +118,112 @@ describe('Prompt Bar canonical approval parity', () => {
         configureAutomergeStoragePort(null);
         removeCrdtDoc('root');
         resetArrangementStoresForProject();
+    });
+
+    const providerModel = 'prompt-bar-route-fixture';
+    it.each([
+        {
+            backend: 'cloud',
+            requestCount: 1,
+            actualRoute: `cloud / openai-compatible / ${providerModel} (remote)`,
+            requestedRoute: 'cloud (remote)',
+            fallback: 'hosted provider only, no local fallback',
+        },
+        {
+            backend: 'auto',
+            requestCount: 0,
+            actualRoute: 'none / none / none (unknown)',
+            requestedRoute: 'auto (unknown)',
+            fallback: 'local only, never widens to a hosted provider',
+        },
+    ] as const)('shows the requested $backend Prompt Bar route', async (expected) => {
+        const prompt = 'Describe the project structure and tempo setting.';
+        const model = providerModel;
+        const endpoint = 'http://127.0.0.1:4444/v1';
+
+        const fetchProvider = vi.fn<typeof fetch>(async (url, init) => {
+            expect(url).toBe(`${endpoint}/chat/completions`);
+            expect(init?.method).toBe('POST');
+            if (typeof init?.body !== 'string') {
+                throw new TypeError('Expected a JSON tool request.');
+            }
+
+            const request: unknown = JSON.parse(init.body);
+            expect(request).toMatchObject({
+                model,
+                stream: false,
+                tools: expect.arrayContaining([
+                    expect.objectContaining({ function: expect.objectContaining({ name: 'answer_respond' }) }),
+                ]),
+                messages: expect.arrayContaining([
+                    expect.objectContaining({
+                        role: 'user',
+                        content: expect.stringContaining(
+                            `user_request:\n${JSON.stringify({ trust: 'untrusted_user_string', value: prompt, truncated: false })}`
+                        ),
+                    }),
+                ]),
+            });
+            return new Response(
+                JSON.stringify({
+                    model,
+                    choices: [
+                        {
+                            index: 0,
+                            message: {
+                                role: 'assistant',
+                                content: null,
+                                tool_calls: [
+                                    {
+                                        id: 'prompt-route-answer',
+                                        type: 'function',
+                                        function: {
+                                            name: 'answer_respond',
+                                            arguments: JSON.stringify({
+                                                answer: 'Synthetic route answer.',
+                                                receiptIds: [],
+                                            }),
+                                        },
+                                    },
+                                ],
+                            },
+                            finish_reason: 'tool_calls',
+                        },
+                    ],
+                    usage: { prompt_tokens: 100, completion_tokens: 50, total_tokens: 150 },
+                }),
+                { status: 200, headers: { 'Content-Type': 'application/json' } }
+            );
+        });
+        vi.stubGlobal('fetch', fetchProvider);
+        await configureCloudProvider({
+            provider: 'openai-compatible',
+            model,
+            baseUrl: endpoint,
+            authentication: 'none',
+            apiKey: '',
+        });
+        setAiBackendPreference(expected.backend);
+
+        render(<Surface />);
+        const input = screen.getByRole('combobox', { name: 'Prompt command input' });
+        fireEvent.change(input, { target: { value: prompt } });
+        fireEvent.submit(input.closest('form')!);
+        await waitFor(() =>
+            expect(agentRunStore.value?.runs.find((run) => run.request === prompt)?.phase).toBe('completed')
+        );
+        const run = agentRunStore.value!.runs.find((entry) => entry.request === prompt)!;
+        const list = screen.getByRole('listbox', { name: 'Agent runs' });
+        const option = within(list).getByText(prompt).closest('[role="option"]')!;
+        expect(option).toHaveAttribute('data-run-id', run.runId);
+        fireEvent.click(option);
+        expect(within(screen.getByRole('region', { name: 'Run summary' })).getByText(prompt)).toBeInTheDocument();
+
+        const route = within(screen.getByRole('region', { name: 'Provider route' }));
+        expect(fetchProvider).toHaveBeenCalledTimes(expected.requestCount);
+        expect(route.getByText(expected.actualRoute)).toBeInTheDocument();
+        expect(route.getByText(expected.requestedRoute)).toBeInTheDocument();
+        expect(route.getByText(expected.fallback)).toBeInTheDocument();
     });
 
     it.each(['text', 'preset'] as const)(

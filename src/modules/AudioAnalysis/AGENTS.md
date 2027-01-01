@@ -14,7 +14,7 @@ Public surface: `useCases/index.ts` only; the module exports no stores, events o
 
 - **`transformers/`**: Pure chroma extraction shared by dedicated workers and synchronous callers.
 - **`services/`**: Key classification, chroma flatness, key correlation profiles (`keyProfileCorrelation.ts`), spectral balance and level analyzers (`mixAnalysisHelpers.ts`, `readFrequencyBalance.ts`, `readLevels.ts`).
-- **`repositories/`**: Remote stem separation and Audio AI server connectivity (`isAudioAiServerRunning.ts`, `separateStems.ts`, `isStemSeparationAvailable.ts`).
+- **`repositories/`**: Remote stem separation and availability checks (`separateStems.ts`, `isStemSeparationAvailable.ts`).
 - **`models/`**: Feature metrics and pitch representations (`MixComparisonTypes.ts`, `PitchTypes.ts`).
 - **`handlers/`**: Production command handlers (`handleAnalyzeMix.ts`, `handleAudioToMidi.ts`, `handleAutoFixMix.ts`, `handleCompareToReference.ts`, `handleDetectKey.ts`, `handleDetectTempo.ts`).
 
@@ -25,10 +25,4 @@ Public surface: `useCases/index.ts` only; the module exports no stores, events o
 - **Non-destructive feature processing**: Transcription and analysis outputs generate new data (transcribed MIDI notes, mix analysis metrics) without modifying source audio buffers in `audioBufferCache`.
 - **A user reference is measured, then dropped**: `analyzeAgentReferenceBuffer` reduces a reference the user supplied to the full agent metric set and its shape, and returns no sample, so the caller keeps the figures and releases the buffer. `compareAgentReferenceToProject` states the sign once, `reference − project`, through the law a proposal preview uses. `compareToReference` is unrelated: it compares a mix against fixed genre targets.
 - **Receipts never estimate**: an objective analysis receipt reports a metric only when it read it from the audio; a metric it cannot measure is a typed `unavailable` entry naming the reason, never a plausible number, and every receipt is bound to the content address and source revision of the render it measured.
-
-## Verification
-
-PR CI owns broader unit and crate suites. Locally run only the exact changed spec or filtered Rust test.
-
-- **Focused unit tests**: `pnpm guard --profile focused -- pnpm test:run <changed-spec>`
-- PR CI checks module boundaries; inspect that result after cross-module changes.
+- **Relational mix diagnostics**: `measureThirdOctaveProfile`, `analyzeCrossTrackMasking`, and `analyzeRelationalMixDiagnostics` run pure 8192-point/windowed radix-2 FFTs with zero global mutable state and return compact, JSON-serializable summaries free of `AudioBuffer` handles or non-finite values.

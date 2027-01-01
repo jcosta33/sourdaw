@@ -2,7 +2,7 @@
 type: spec
 id: SPEC-waveform-peak-cache
 title: Waveform peak mipmap pre-computation
-status: draft
+status: in-progress
 owner: The Sourdaw team
 sources:
   - intake/implementation-gaps.md

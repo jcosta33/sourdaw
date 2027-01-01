@@ -1,6 +1,6 @@
 import { inject } from '#/infra/di/inject';
 import { logger } from '#/infra/logger/appLogger';
-import { trackStore, vcaGroupStore } from '#/modules/Arrangement/stores';
+import { trackStore } from '#/modules/Arrangement/stores';
 import { automationStore } from '#/modules/Automation/stores';
 import { isLinearGainAutomationLane } from '#/modules/Automation/useCases';
 
@@ -13,7 +13,7 @@ import {
 } from '../models/RuntimeAction';
 import { unawaitedAiActionByActionType } from '../models/UnawaitedAiActionByActionType';
 
-import { type BatchLocalActionIdentity } from './agentReference/BatchLocalActionIdentity';
+import { type BatchLocalActionIdentity } from './batchBindings/BatchLocalActionIdentity';
 import { PAYLOAD_VALIDATORS, type PayloadValidator } from './validateActionPayload';
 
 type RuntimePayloadOverrideType = keyof typeof RUNTIME_ACTION_OVERRIDE_PAYLOAD_KEYS;
@@ -104,27 +104,16 @@ function noVcaTargets(): boolean {
     return true;
 }
 
-function allTracksExist(action: ActionOf<'createVcaGroup'>): boolean {
+function vcaAssignmentTargetsExist(action: ActionOf<'setTrackVca'>): boolean {
     const tracks = trackStore.value?.tracks ?? [];
-    return action.payload.trackIds.every((trackId) => tracks.some((track) => track.id === trackId));
-}
-
-function trackAndGroupExist(action: ActionOf<'assignToVca'>): boolean {
-    const tracks = trackStore.value?.tracks ?? [];
-    const groups = vcaGroupStore.value?.groups ?? [];
-    const trackExists = tracks.some((track) => track.id === action.payload.trackId);
-    const groupExists = groups.some((group) => group.id === action.payload.vcaGroupId);
-    return trackExists && groupExists;
-}
-
-function trackExists(action: ActionOf<'removeFromVca'>): boolean {
-    const tracks = trackStore.value?.tracks ?? [];
-    return tracks.some((track) => track.id === action.payload.trackId);
-}
-
-function groupExists(action: ActionOf<'setVcaGain'>): boolean {
-    const groups = vcaGroupStore.value?.groups ?? [];
-    return groups.some((group) => group.id === action.payload.vcaGroupId);
+    const track = tracks.find((candidate) => candidate.id === action.payload.trackId);
+    if (track === undefined || track.kind === 'vca' || track.kind === 'master') {
+        return false;
+    }
+    if (action.payload.vcaTrackId === null) {
+        return true;
+    }
+    return tracks.some((candidate) => candidate.kind === 'vca' && candidate.id === action.payload.vcaTrackId);
 }
 
 /** Every runtime action type answers, so a new action does not compile until its VCA targets are decided. */
@@ -283,12 +272,10 @@ const vcaTargetAvailabilityByActionType: VcaTargetLookup = {
     addChordEvent: noVcaTargets,
     addNotes: noVcaTargets,
     addYeastProcessor: noVcaTargets,
-    assignToVca: trackAndGroupExist,
     clearChordTrack: noVcaTargets,
     connectPush: noVcaTargets,
     addAdjustmentRegion: noVcaTargets,
     createPatternInstance: noVcaTargets,
-    createVcaGroup: allTracksExist,
     deleteMacro: noVcaTargets,
     deleteTrackTemplate: noVcaTargets,
     detachPatternInstance: noVcaTargets,
@@ -300,12 +287,11 @@ const vcaTargetAvailabilityByActionType: VcaTargetLookup = {
     previousSetlistItem: noVcaTargets,
     quantizeTransients: noVcaTargets,
     redo: noVcaTargets,
-    removeFromVca: trackExists,
     removeYeastProcessor: noVcaTargets,
     reorderYeastProcessor: noVcaTargets,
     saveTrackTemplate: noVcaTargets,
     setControlSurface: noVcaTargets,
-    setVcaGain: groupExists,
+    setTrackVca: vcaAssignmentTargetsExist,
     setYeastArpPattern: noVcaTargets,
     setYeastProcessorBypass: noVcaTargets,
     setYeastProcessorParam: noVcaTargets,

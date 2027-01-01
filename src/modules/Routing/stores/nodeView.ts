@@ -1,9 +1,3 @@
-/**
- * Node view store — manages Fusion-style node graph routing state.
- *
- * Extracted from nodeViewUseCases.ts.
- */
-
 import { createStore } from '#/infra/store/createStore';
 
 export type ProcessingNodeType =

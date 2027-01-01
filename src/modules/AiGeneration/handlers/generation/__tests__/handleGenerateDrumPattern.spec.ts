@@ -25,8 +25,10 @@ vi.mock('../generationHandlerHelpers', () => ({
 }));
 
 vi.mock('#/modules/Arrangement/useCases', () => ({
+    addClip: vi.fn(),
     addTrack: vi.fn(),
     getTrackStoreState: vi.fn(),
+    restoreTrackAtIndex: vi.fn(),
     selectClipWithFocus: vi.fn(),
 }));
 

@@ -15,9 +15,30 @@ import { getTransportState } from '../../useCases/transportQueries/getTransportS
 
 type AddAction = Extract<AppAction, { type: 'addTimeSignatureChange' }>;
 type RemoveAction = Extract<AppAction, { type: 'removeTimeSignatureChange' }>;
+type SetAction = Extract<AppAction, { type: 'setTimeSignature' }>;
+type TimeSignatureMeter = { numerator: number; denominator: number };
+type PlannedTimeSignatureState = {
+    meter: TimeSignatureMeter;
+    changes: readonly TimeSignatureChange[];
+};
+
+const VALID_TIME_SIGNATURE_DENOMINATORS = new Set([2, 4, 8, 16]);
+
+export function isValidTimeSignature(numerator: number, denominator: number): boolean {
+    return (
+        Number.isInteger(numerator) &&
+        numerator >= 1 &&
+        numerator <= 32 &&
+        VALID_TIME_SIGNATURE_DENOMINATORS.has(denominator)
+    );
+}
 
 function readLiveChanges(): readonly TimeSignatureChange[] {
     return getTimeSignatureChanges();
+}
+
+export function createPlannedTimeSignatureState(live: TimeSignatureMeter): PlannedTimeSignatureState {
+    return { meter: live, changes: readLiveChanges() };
 }
 
 function projectThroughAction(
@@ -37,22 +58,91 @@ function projectThroughAction(
     return changes;
 }
 
+function matchesExpectedMeter(
+    current: TimeSignatureMeter,
+    payload: { expectedNumerator?: number; expectedDenominator?: number }
+): boolean {
+    return (
+        (payload.expectedNumerator === undefined || current.numerator === payload.expectedNumerator) &&
+        (payload.expectedDenominator === undefined || current.denominator === payload.expectedDenominator)
+    );
+}
+
+function applySetTimeSignatureToProjection(
+    projected: PlannedTimeSignatureState,
+    action: SetAction
+): PlannedTimeSignatureState {
+    const { numerator, denominator } = action.payload;
+    if (!isValidTimeSignature(numerator, denominator)) {
+        return projected;
+    }
+    const effective = getTimeSignatureAtBeat(
+        projected.changes,
+        0,
+        projected.meter.numerator,
+        projected.meter.denominator
+    );
+    if (!matchesExpectedMeter(effective, action.payload)) {
+        return projected;
+    }
+    if (effective.numerator === numerator && effective.denominator === denominator) {
+        return projected;
+    }
+    let changes = projected.changes;
+    if (findTimeSignatureChangeAt(changes, 0) !== undefined) {
+        changes = addTimeSignatureChangeTo(changes, 0, numerator, denominator);
+    }
+    return { meter: { numerator, denominator }, changes };
+}
+
+export function applyTimeSignatureActionToProjection(
+    projected: PlannedTimeSignatureState,
+    action: AppAction
+): PlannedTimeSignatureState {
+    if (action.type === 'setTimeSignature') {
+        return applySetTimeSignatureToProjection(projected, action);
+    }
+    return { meter: projected.meter, changes: projectThroughAction(projected.changes, action) };
+}
+
+function readLiveMeter(): TimeSignatureMeter {
+    const live = getTransportState();
+    return {
+        numerator: live?.timeSignatureNumerator ?? 4,
+        denominator: live?.timeSignatureDenominator ?? 4,
+    };
+}
+
+/**
+ * Projects the base meter and map through the earlier actions of one batch.
+ * setTimeSignature writes only when its payload differs from the effective
+ * starting meter; a no-op must leave both the base and the beat-0 change alone.
+ */
+function readPlannedTimeSignatureState(
+    live: TimeSignatureMeter,
+    context: HandlerValidationContext | undefined
+): PlannedTimeSignatureState {
+    return (context?.actions.slice(0, context.actionIndex) ?? []).reduce(
+        applyTimeSignatureActionToProjection,
+        createPlannedTimeSignatureState(live)
+    );
+}
+
+export function projectTimeSignatureThroughPriorBatchActions(
+    live: TimeSignatureMeter,
+    context: HandlerValidationContext | undefined
+): TimeSignatureMeter {
+    return readPlannedTimeSignatureState(live, context).meter;
+}
+
 /** The change list this action finds: the live list as the earlier actions of its batch leave it. */
 export function readPlannedTimeSignatureChanges(context?: HandlerValidationContext): readonly TimeSignatureChange[] {
-    const earlier = context?.actions.slice(0, context.actionIndex) ?? [];
-    return earlier.reduce(projectThroughAction, readLiveChanges());
+    return readPlannedTimeSignatureState(readLiveMeter(), context).changes;
 }
 
 /** The meter the project opens with, as the earlier actions of the batch leave it. */
-function readPlannedInitialMeter(context?: HandlerValidationContext): { numerator: number; denominator: number } {
-    const live = getTransportState();
-    let meter = { numerator: live?.timeSignatureNumerator ?? 4, denominator: live?.timeSignatureDenominator ?? 4 };
-    for (const action of context?.actions.slice(0, context.actionIndex) ?? []) {
-        if (action.type === 'setTimeSignature') {
-            meter = { numerator: action.payload.numerator, denominator: action.payload.denominator };
-        }
-    }
-    return meter;
+function readPlannedInitialMeter(context?: HandlerValidationContext): TimeSignatureMeter {
+    return readPlannedTimeSignatureState(readLiveMeter(), context).meter;
 }
 
 export function projectAddedChanges(
@@ -78,7 +168,7 @@ export function findAddRefusal(action: AddAction, context?: HandlerValidationCon
     ) {
         return `The numerator must be a whole number from ${String(MIN_TIME_SIGNATURE_NUMERATOR)} through ${String(MAX_TIME_SIGNATURE_NUMERATOR)} (got ${String(numerator)})`;
     }
-    if (!TIME_SIGNATURE_DENOMINATORS.some((allowed) => allowed === denominator)) {
+    if (!(TIME_SIGNATURE_DENOMINATORS as readonly number[]).includes(denominator)) {
         return `The denominator must be one of ${TIME_SIGNATURE_DENOMINATORS.join(', ')} (got ${String(denominator)})`;
     }
     if (!Number.isFinite(beat) || beat < 0) {

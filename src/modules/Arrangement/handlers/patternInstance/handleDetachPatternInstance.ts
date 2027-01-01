@@ -34,9 +34,11 @@ function findRefusal(action: DetachAction): string | null {
 }
 
 export const handleDetachPatternInstance = createHandler<'detachPatternInstance'>({
+    canReportConflict: true,
     batchExecution: 'singleton',
     validate: (action) => findRefusal(action) === null,
     validationRefusalReason: findRefusal,
+    compensationRefusalReason: findRefusal,
     admitForwardDispatch: admitWriteTargets((action: DetachAction) => ({ clipIds: [action.payload.clipId] })),
     validateSessionEntry: isDetachPatternInstanceSessionEntry,
     // A clip that already carries no link is already detached.

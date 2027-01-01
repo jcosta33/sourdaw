@@ -2,7 +2,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { builderMocks } = vi.hoisted(() => ({
     builderMocks: {
-        addMarkers: vi.fn(),
         addSections: vi.fn(),
         addSend: vi.fn(),
         attachSidechainCompressor: vi.fn(),
@@ -24,7 +23,6 @@ vi.mock('#/modules/Transport/useCases', () => ({
     replaceTempoMap: vi.fn(),
     replaceTimeSignatureMap: vi.fn(),
 }));
-vi.mock('../../templateHelpers/addMarkers', () => ({ addMarkers: builderMocks.addMarkers }));
 vi.mock('../../templateHelpers/addSections', () => ({ addSections: builderMocks.addSections }));
 vi.mock('../../templateHelpers/addSend', () => ({ addSend: builderMocks.addSend }));
 vi.mock('../../templateHelpers/attachSidechainCompressor', () => ({

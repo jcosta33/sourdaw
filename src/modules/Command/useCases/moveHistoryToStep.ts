@@ -1,9 +1,11 @@
 import { type UndoEntry } from '../models/UndoEntry';
 import { isInertUndoEntry } from '../models/UndoUnit';
+import { getUndoHistoryEpoch } from '../stores/undoHistoryEpoch';
 import { undoStore } from '../stores/undoStore';
 
 import { redo } from './redo';
 import { undo } from './undo';
+import { runAfterPendingRecordingSettlement } from './undoRecordingSettlementPort';
 import { undoTreeMoveTo } from './undoTree/undoTreeMoveTo';
 
 function holds(entries: readonly UndoEntry[], entryId: string): boolean {
@@ -19,8 +21,11 @@ function currentEntryId(past: readonly UndoEntry[]): string | null {
  * lap, because undo() and redo() consume a variable number of entries, so a
  * position computed up front drifts from the entry it named.
  */
-async function undoUntilNewest(entryId: string): Promise<void> {
+async function undoUntilNewest(entryId: string, startEpoch: number): Promise<void> {
     for (;;) {
+        if (getUndoHistoryEpoch() !== startEpoch) {
+            return;
+        }
         const state = undoStore.value;
         const head = state?.past[state.past.length - 1];
         if (!state || !head || head.id === entryId || !holds(state.past, entryId)) {
@@ -37,15 +42,18 @@ async function undoUntilNewest(entryId: string): Promise<void> {
         // Never step over a conflicted head: the entry beneath it may be the one
         // the user asked to keep (#2881).
         const outcome = await undo({ stepOverConflicts: false });
-        if (!outcome.headConsumed) {
+        if (getUndoHistoryEpoch() !== startEpoch || !outcome.headConsumed) {
             return;
         }
     }
 }
 
 /** Redo until `entryId` is applied, or until redo drops it or applies nothing. */
-async function redoUntilApplied(entryId: string): Promise<void> {
+async function redoUntilApplied(entryId: string, startEpoch: number): Promise<void> {
     for (;;) {
+        if (getUndoHistoryEpoch() !== startEpoch) {
+            return;
+        }
         const state = undoStore.value;
         if (!state || holds(state.past, entryId) || !holds(state.future, entryId)) {
             return;
@@ -53,6 +61,9 @@ async function redoUntilApplied(entryId: string): Promise<void> {
         const pastBefore = state.past.length;
         // Never step over a conflicted unit: the unit behind it is one no row names.
         await redo({ stepOverConflicts: false });
+        if (getUndoHistoryEpoch() !== startEpoch) {
+            return;
+        }
         const after = undoStore.value;
         // redo() reports nothing, but with step-over off one call applies at
         // most the head unit, so a `past` that did not grow means that unit
@@ -71,13 +82,16 @@ async function redoUntilApplied(entryId: string): Promise<void> {
  * entries undo or redo drop on the way cannot shift where the move stops.
  */
 export async function moveHistoryToStep(targetEntryId: string): Promise<void> {
-    const state = undoStore.value;
-    if (!state) {
-        return;
-    }
-    if (holds(state.past, targetEntryId)) {
-        await undoUntilNewest(targetEntryId);
-        return;
-    }
-    await redoUntilApplied(targetEntryId);
+    await runAfterPendingRecordingSettlement(async () => {
+        const startEpoch = getUndoHistoryEpoch();
+        const state = undoStore.value;
+        if (!state) {
+            return;
+        }
+        if (holds(state.past, targetEntryId)) {
+            await undoUntilNewest(targetEntryId, startEpoch);
+            return;
+        }
+        await redoUntilApplied(targetEntryId, startEpoch);
+    });
 }

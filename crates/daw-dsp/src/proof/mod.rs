@@ -98,6 +98,16 @@ impl ProofInstance {
         self.chain.set_param(name, value);
     }
 
+    /// Set a known parameter by its stable id without crossing the WASM string bridge.
+    pub fn set_param_by_id(&mut self, param_id: u32, value: f32) {
+        let Ok(param_id) = u16::try_from(param_id) else {
+            return;
+        };
+        if let Some(parameter) = parameter_registry::by_id(param_id) {
+            self.chain.set_param(parameter.name, value);
+        }
+    }
+
     /// Reorder the processing chain. Pass 5 module IDs (0=EQ, 1=Dyn, 2=Img, 3=Exc, 4=Lim).
     pub fn reorder(&mut self, m0: u8, m1: u8, m2: u8, m3: u8, m4: u8) {
         self.chain.reorder([m0, m1, m2, m3, m4]);
@@ -151,9 +161,6 @@ impl ProofInstance {
     }
     pub fn get_lra(&self) -> f32 {
         self.chain.lra.get_lra()
-    }
-    pub fn get_ab_gain_offset(&self) -> f32 {
-        self.chain.ab_gain_offset_db()
     }
     pub fn get_correlation(&self) -> f32 {
         self.chain.imager.get_correlation()

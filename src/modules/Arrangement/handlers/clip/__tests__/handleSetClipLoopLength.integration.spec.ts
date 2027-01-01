@@ -7,8 +7,6 @@ import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
-import { trackStore } from '#/modules/Arrangement/stores';
-import { getArrangementHandlers } from '#/modules/Arrangement/useCases';
 import { clearHandlerRegistry, macroStore, registerHandlerMap, undoStore } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
@@ -37,9 +35,11 @@ import {
 
 import { ClipDummy } from '../../../__tests__/ClipDummy';
 import { TrackDummy } from '../../../__tests__/TrackDummy';
+import { trackStore } from '../../../stores/trackStore';
 import { trimClipEnd } from '../../../useCases/clipEditing/trimClipEnd';
 import { restoreClipLoopLength } from '../../../useCases/clipLoop/restoreClipLoopLength';
 import { setClipLoopLength } from '../../../useCases/clipLoop/setClipLoopLength';
+import { getArrangementHandlers } from '../../../useCases/getArrangementHandlers';
 import { handleRestoreClipLoopLength } from '../handleRestoreClipLoopLength';
 
 beforeEach(() => {
@@ -360,12 +360,14 @@ describe('handleSetClipLoopLength atomic integration', () => {
             {
                 action: { type: 'removeClip', payload: { clipId: 'clip-1' } },
                 expectLoopFirst: () => expect(trackStore.value?.tracks[0]?.clips).toHaveLength(0),
-                // Loop length last conflicts on the removed clip, and a per-action
-                // loop has no batch to half-apply: the remove stays committed as
-                // its own undo unit and the conflicting action lands nowhere.
-                expectCompanionFirst: () => expect(trackStore.value?.tracks[0]?.clips).toHaveLength(0),
-                companionFirstRejects: 'Action conflicts with current project state: setClipLoopLength',
-                companionFirstPastLength: 1,
+                // Loop length last conflicts on the removed clip, so macro
+                // playback rolls back the remove and restores pre-macro history.
+                expectCompanionFirst: () => {
+                    expect(trackStore.value?.tracks[0]?.clips).toHaveLength(1);
+                    expect(currentClip().id).toBe('clip-1');
+                },
+                companionFirstRejects: 'Step 2 of 2 (Set clip loop length)',
+                companionFirstPastLength: 0,
             },
             {
                 action: { type: 'setClipLoop', payload: { clipId: 'clip-1', enabled: true } },
@@ -594,5 +596,38 @@ describe('handleSetClipLoopLength atomic integration', () => {
         expect(result.status).toBe('conflicted');
         expect(Object.hasOwn(currentClip(), 'loopLength')).toBe(false);
         expect(undoStore.value?.past).toHaveLength(0);
+    });
+
+    it('refuses undo instead of swallowing conflict when clip holds replacement length but is locked', async () => {
+        setClipLoopLength('clip-1', 1);
+        await executeAppActionBatch([{ type: 'setClipLoopLength', payload: { clipId: 'clip-1', loopLength: 2 } }]);
+        setClipLoopLength('clip-1', 1);
+        const state = trackStore.value;
+        if (!state) {
+            throw new Error('Expected seeded trackStore');
+        }
+        trackStore.set({
+            ...state,
+            tracks: state.tracks.map((track) => ({
+                ...track,
+                clips: track.clips.map((clip) => (clip.id === 'clip-1' ? { ...clip, locked: true } : clip)),
+            })),
+        });
+
+        expect(
+            handleRestoreClipLoopLength.isNoop?.({
+                type: 'restoreClipLoopLength',
+                payload: {
+                    clipId: 'clip-1',
+                    expected: { present: true, value: 2 },
+                    replacement: { present: true, value: 1 },
+                },
+            })
+        ).toBe(false);
+
+        const undoResult = await undo();
+
+        expect(undoResult.headConsumed).toBe(false);
+        expect(undoStore.value?.past).toHaveLength(1);
     });
 });

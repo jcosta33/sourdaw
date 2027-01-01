@@ -26,7 +26,10 @@
  * `render_graph_offline` is here for both reasons too: it borrows each live
  * runtime to capture its state and constructs offline instances of its own.
  * Admitted after the cascade drained the runtimes, it would borrow ones the
- * cascade already retired and start plugin work on the way out.
+ * cascade already retired and start plugin work on the way out. The sectioned
+ * render's `begin_graph_offline` borrows and constructs the same way, and
+ * `next_graph_offline_section` drives those offline instances' processing, so
+ * both stay closed with it through the quit cascade.
  *
  * The engine transport commands are deliberately absent. `engine_transport_position`
  * only reads a published snapshot, and `engine_transport_set_maps` refuses outright
@@ -38,11 +41,13 @@ import { APPLY_GRAPH_COMMANDS, RETIRE_NATIVE_ENGINE, SCAN_PLUGINS } from './comm
 
 export const PLUGIN_RUNTIME_COMMANDS = [
     APPLY_GRAPH_COMMANDS,
+    'begin_graph_offline',
     'close_plugin_gui',
     'format_plugin_parameter_value',
     'get_plugin_parameters',
     'get_plugin_state_bytes',
     'load_plugin',
+    'next_graph_offline_section',
     'open_plugin_gui',
     'read_plugin_tails',
     'render_graph_offline',

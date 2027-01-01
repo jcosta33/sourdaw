@@ -62,9 +62,37 @@ export function gateVerdict(
     cruise: Cruise | Row[],
     repositoryRoot?: string
 ): { current: Row[]; novel: Row[]; stale: Row[] };
+export function validateWarningCensus(mainCruise: Cruise | null, repositoryRoot?: string): boolean;
 export function moduleTiersVerdict(input: { rows: ModuleTierRow[]; manifest: Manifest }): {
     ok: boolean;
     novel: ModuleTierRow[];
     stale: ModuleTierRow[];
 };
 export function refusesBaselineWrite(name: string): boolean;
+type CruiseSpawnResult = {
+    error?: Error;
+    status: number | null;
+    signal: NodeJS.Signals | null;
+    stdout?: string | null;
+    stderr?: string | null;
+};
+type CruiseSpawn = (
+    command: string,
+    args: readonly string[],
+    options: {
+        cwd: string;
+        encoding: 'utf8';
+        env: NodeJS.ProcessEnv;
+        maxBuffer: number;
+        shell: false;
+    }
+) => CruiseSpawnResult;
+type BoundaryGate = {
+    baseline: string | null;
+    config?: string;
+    roots?: string[];
+    static?: boolean;
+    causal?: boolean;
+};
+export const gates: Record<string, BoundaryGate> & { tests: BoundaryGate };
+export function runCruise(gate: { config?: string; roots?: string[] }, options?: { spawn?: CruiseSpawn }): Cruise;

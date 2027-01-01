@@ -7,15 +7,16 @@ import {
     resetAutomergeStorageProjections,
 } from '#/infra/store/storage/createAutomergeStorage';
 
+import { composeAddedDeviceParameterValues } from '../../models/AddedDeviceParameterValues';
 import { clampDeviceParameterValue } from '../../models/DeviceParameterLaw';
 import {
     encodeStoredDeviceParameterValues,
     migrateStoredDeviceParameterValues,
 } from '../../models/StoredDeviceParameterMigration';
 import { createTrack, type Track } from '../../models/Track';
-import { composeAddedDeviceParameterValues } from '../../useCases/device/composeAddedDeviceParameterValues';
 import { getPluginById } from '../../useCases/getPluginById';
-import { sanitizeTrackSnapshot, trackStore } from '../trackStore';
+import { sanitizeTrackSnapshot } from '../trackSnapshotDecode';
+import { trackStore } from '../trackStore';
 
 /**
  * The Brick-Wall Limiter's `release` was redeclared from seconds (0.01..1,
@@ -337,6 +338,38 @@ describe('stored stereo widener reads Steep Mono Bass as off when the record pre
         const steep = { ...LEGACY_WIDENER_VALUES, 'width-mono-bass-steep': 1 };
         expect(migrateStoredDeviceParameterValues('builtin-stereo-widener', steep)).toBe(steep);
         expect(encodeStoredDeviceParameterValues('builtin-stereo-widener', steep)).toBe(steep);
+    });
+});
+
+describe('stored Faust stereo widener reads mono_bass_steep as off when the record predates it (#7693)', () => {
+    const legacy = { width: 150, mono_bass: 200 };
+
+    it('fills a record without the key as off and keeps a stored 1', () => {
+        const [filled, steep] = loadedDevices(
+            storedProjectWithDevices([
+                { type: 'faust-stereo-widener', parameterValues: legacy },
+                { type: 'faust-stereo-widener', parameterValues: { ...legacy, mono_bass_steep: 1 } },
+            ])
+        );
+        expect(filled).toEqual({ ...legacy, mono_bass_steep: 0 });
+        expect(steep?.mono_bass_steep).toBe(1);
+    });
+
+    it('declares a bool defaulting on, seeds new devices on, and encodes the fill back to absence', () => {
+        const plugin = getPluginById('faust-stereo-widener');
+        expect(plugin?.parameters.find((candidate) => candidate.id === 'mono_bass_steep')).toMatchObject({
+            name: 'Steep Mono Bass',
+            type: 'bool',
+            value: 1,
+            defaultValue: 1,
+            minValue: 0,
+            maxValue: 1,
+            automatable: false,
+        });
+        const added = composeAddedDeviceParameterValues(plugin);
+        expect(added.mono_bass_steep).toBe(1);
+        const filled = migrateStoredDeviceParameterValues('faust-stereo-widener', legacy);
+        expect(encodeStoredDeviceParameterValues('faust-stereo-widener', filled)).toEqual(legacy);
     });
 });
 

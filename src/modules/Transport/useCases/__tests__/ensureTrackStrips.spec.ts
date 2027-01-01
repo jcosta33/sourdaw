@@ -36,6 +36,10 @@ vi.mock('#/modules/Arrangement/useCases', async (importOriginal) => ({
 vi.mock('#/modules/Arrangement/stores', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/Arrangement/stores')>();
     return {
+        readSoloWithheldPadTrackIds: actual.readSoloWithheldPadTrackIds,
+        readSoloPadWithholding: actual.readSoloPadWithholding,
+        findActiveVcaTrack: vi.fn(),
+        getHeldClips: actual.getHeldClips,
         sanitizeTrackSnapshot: (value: unknown) => value,
         isFrozenTrackRefusingRecording: actual.isFrozenTrackRefusingRecording,
         clampDeviceParamWrite: actual.clampDeviceParamWrite,
@@ -44,7 +48,6 @@ vi.mock('#/modules/Arrangement/stores', async (importOriginal) => {
         deriveVcaMultiplier: actual.deriveVcaMultiplier,
         gainEnvelopeStore: actual.gainEnvelopeStore,
         getGainEnvelopeSeries: actual.getGainEnvelopeSeries,
-        getVcaGroupsState: actual.getVcaGroupsState,
         soloModeStore: actual.soloModeStore,
         vcaGroupStore: actual.vcaGroupStore,
         activeRecordingRef: { current: [] },
@@ -107,6 +110,10 @@ vi.mock('#/modules/Arrangement/stores', async (importOriginal) => {
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
     return {
+        readSoloWithheldPadIndexes: actual.readSoloWithheldPadIndexes,
+        initializeRetiredCrumbsFromSnapshot: vi.fn(),
+        engineParameterAdmissionRegistry: actual.engineParameterAdmissionRegistry,
+        setTrackVcaMultiplier: vi.fn(),
         isNativeProgrammeOutputOwned: () => false,
         requestNativeLiveClipMove: vi.fn(),
         resolveStoredControllerHosting: actual.resolveStoredControllerHosting,
@@ -133,6 +140,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         isDrumDevice: actual.isDrumDevice,
         resolveDrumKitBy: actual.resolveDrumKitBy,
         resolveDrumKitOutputGain: actual.resolveDrumKitOutputGain,
+        resolveDrumKitVoice: actual.resolveDrumKitVoice,
         resolveLiveNoteControls: actual.resolveLiveNoteControls,
         resolveNoteReceivingInstrument: actual.resolveNoteReceivingInstrument,
         openCachedAudioBufferHold: vi.fn(() => {
@@ -189,6 +197,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         getCompensationDelay: vi.fn(),
         getDefaultBendRangeSemitones: vi.fn(),
         getDeviceChainTailSeconds: vi.fn(),
+        getFrozenTrackPrintedLatency: vi.fn(() => 0),
         getFactoryDrumKitByIndex: vi.fn(),
         getRuntimeGraphRevision: vi.fn(),
         getTrackStrip: vi.fn(),
@@ -557,6 +566,7 @@ describe('ensureTrackStrips', () => {
             externalInstanceId: `instance-${id}`,
         });
         const devices = [
+            { ...device('moved', 'old-path-id'), externalPluginPortableId: 'clap:moved-descriptor' },
             device('effect', 'effect-id'),
             device('descriptor', 'descriptor-id'),
             device('instrument', 'instrument-id'),
@@ -588,6 +598,7 @@ describe('ensureTrackStrips', () => {
                 scanned('other-id', 'descriptor-id', 'reverb'),
                 scanned('instrument-id', 'instrument-descriptor', 'instrument'),
                 scanned('name-id', 'name-descriptor', 'effect', 'Display Name'),
+                scanned('new-path-id', 'moved-descriptor', 'effect'),
             ],
         });
         mocks.projectTrackToLiveStrip.mockImplementation(
@@ -609,6 +620,7 @@ describe('ensureTrackStrips', () => {
                 status: 'ready',
                 externalPluginActivations: [],
                 hostedEffectActivations: [
+                    { instanceId: 'instance-moved', activation },
                     { instanceId: 'instance-effect', activation },
                     { instanceId: 'instance-descriptor', activation },
                 ],

@@ -3,13 +3,13 @@ import { type RecordingMidiAdmission } from '#/modules/Arrangement/stores';
 import { AudioEngineToken } from '#/modules/AudioEngine/useCases';
 import { readBeatAtSamples } from '#/modules/Transport/stores';
 
-import { getMpeEnabled } from '../../repositories/webMidi/getMpeEnabled';
 import { activeNotes } from '../../repositories/webMidi/state';
 import { appendRecordedMidiNote } from '../appendRecordedMidiNote';
 import { createMidiNote } from '../createMidiNote';
 import { bufferHeldOverdubMidiNote } from '../recordedControllerTake/bufferHeldOverdubMidiNote';
 
 import { createRecordedAdmittedMidiNote } from './createRecordedAdmittedMidiNote';
+import { hasRecordedNoteExpression } from './hasRecordedNoteExpression';
 import { midiMessageHandlerDependencies } from './midiMessageHandlerDependencies';
 import { recordingMidiAdmissionPort } from './recordingMidiAdmissionPort';
 import { resolveRecordingPlacement } from './resolveRecordingPlacement';
@@ -114,7 +114,10 @@ function sealHeldActiveNotes(context: SealHeldRecordedContext): void {
             ),
             channel: held.channel,
         };
-        landHeldRecordedNote(context, getMpeEnabled() ? withRecordedNoteExpression(note, held, secondsToBeats) : note);
+        landHeldRecordedNote(
+            context,
+            hasRecordedNoteExpression(held) ? withRecordedNoteExpression(note, held, secondsToBeats) : note
+        );
     }
 }
 

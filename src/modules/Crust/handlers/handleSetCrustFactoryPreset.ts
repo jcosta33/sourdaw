@@ -4,11 +4,16 @@ import { getCurrentAutomergeStorageMutationOwner } from '#/infra/store/storage/c
 import { applyDevicePatchState, captureDevicePatchCommitValidation } from '#/modules/Arrangement/useCases';
 import { getCrdtDoc, readOwnedProjectPublications } from '#/modules/CrdtDocument/useCases';
 import { createHandler } from '#/utils/createHandler';
-import { type HandlerExecutionResult } from '#/utils/handlerContract';
+import { type HandlerExecutionResult, type HandlerValidationContext } from '#/utils/handlerContract';
 import { valuesEqual } from '#/utils/structuralEquality';
 
-import { type CrustFactoryPresetAction } from '../events/crustAppActions';
-import { DEFAULT_CRUST_PATCH, type CrustPatch } from '../models/CrustPatch';
+import { type CrustFactoryPresetAction, type CrustPresetAction } from '../events/crustAppActions';
+import {
+    applyCrustPresetMetadataToDeviceState,
+    crustPresetMetadataFromState,
+    DEFAULT_CRUST_PATCH,
+    type CrustPatch,
+} from '../models/CrustPatch';
 import { CRUST_PRESET_PARAMETER_ORDER } from '../models/CrustPresetParameterOrder';
 import { crustPresetPreviewAuthority } from '../useCases/createCrustParameterGesture';
 import { encodeCrustPresetParameters } from '../useCases/crustParamBridge/encodeCrustPresetParameters';
@@ -21,10 +26,11 @@ import {
     isCrustFactoryPresetSessionEntry,
     validCrustFactoryPresetCapture,
 } from './crustFactoryPresetCapture';
+import { crustStreamingPresetHistory } from './crustStreamingPresetHistory';
 
 type Payload = CrustFactoryPresetAction['payload'];
 type Admission = NonNullable<ReturnType<typeof captureDevicePatchCommitValidation>>;
-const admissions = new WeakMap<CrustFactoryPresetAction, Admission>();
+const admissions = new WeakMap<CrustPresetAction, Admission>();
 
 function readGuardedOwner({ deviceId, trackId, trackObjectId, deviceObjectId, deviceIds }: Payload) {
     const owner = readCrustFactoryPresetTarget(deviceId);
@@ -38,13 +44,34 @@ function readGuardedOwner({ deviceId, trackId, trackObjectId, deviceObjectId, de
 
 function matchesSource(payload: Payload): boolean {
     const owner = readGuardedOwner(payload);
-    return owner !== null && valuesEqual(owner.state.parameterValues, payload.before);
+    if (owner === null || !valuesEqual(owner.state.parameterValues, payload.before)) {
+        return false;
+    }
+    if (payload.beforeMetadata !== undefined) {
+        return valuesEqual(crustPresetMetadataFromState(owner.state.deviceState ?? undefined), payload.beforeMetadata);
+    }
+    return true;
 }
 
-function stagePresetProjection(action: CrustFactoryPresetAction, admission: Admission, mutationOwner: object) {
-    const { payload } = action;
-    const matchesWrittenProjection = (): boolean =>
-        valuesEqual(readGuardedOwner(payload)?.state.parameterValues, payload.after);
+function stagePresetProjection(
+    action: CrustPresetAction,
+    payload: Payload,
+    admission: Admission,
+    mutationOwner: object
+) {
+    const matchesWrittenProjection = (): boolean => {
+        const owner = readGuardedOwner(payload);
+        if (!owner || !valuesEqual(owner.state.parameterValues, payload.after)) {
+            return false;
+        }
+        if (payload.afterMetadata !== undefined) {
+            return valuesEqual(
+                crustPresetMetadataFromState(owner.state.deviceState ?? undefined),
+                payload.afterMetadata
+            );
+        }
+        return true;
+    };
     const rootPublications = () =>
         readOwnedProjectPublications(mutationOwner).filter((publication) => publication.docId === 'root');
     crustPresetPreviewAuthority.stage(action, payload.deviceId, () => {
@@ -72,13 +99,42 @@ function stagePresetProjection(action: CrustFactoryPresetAction, admission: Admi
 }
 
 function committedPresetMetadata(payload: Payload): Pick<CrustPatch, 'name' | 'streamingPreset'> {
+    if (payload.afterMetadata !== undefined) {
+        return {
+            name: payload.afterMetadata.presetName ?? DEFAULT_CRUST_PATCH.name,
+            streamingPreset: payload.afterMetadata.streamingPreset ?? DEFAULT_CRUST_PATCH.streamingPreset,
+        };
+    }
     const selected = getCrustFactoryPreset(payload.presetId);
     const matches = (preset: CrustPreset): boolean =>
         valuesEqual(encodeCrustPresetParameters(preset.patch), payload.after);
     return (selected && matches(selected) ? selected : CRUST_PRESETS.find(matches))?.patch ?? DEFAULT_CRUST_PATCH;
 }
 
-function executePreset(action: CrustFactoryPresetAction): HandlerExecutionResult {
+function ownerMatchesPayloadSource(owner: NonNullable<ReturnType<typeof readGuardedOwner>>, payload: Payload): boolean {
+    if (!valuesEqual(owner.state.parameterValues, payload.before)) {
+        return false;
+    }
+    if (payload.beforeMetadata !== undefined) {
+        return valuesEqual(crustPresetMetadataFromState(owner.state.deviceState ?? undefined), payload.beforeMetadata);
+    }
+    return true;
+}
+
+function resolveNextDeviceState(
+    deviceState: NonNullable<ReturnType<typeof readGuardedOwner>>['state']['deviceState'],
+    afterMetadata: Payload['afterMetadata']
+) {
+    if (afterMetadata === undefined) {
+        return { status: 'ok' as const, deviceState };
+    }
+    return applyCrustPresetMetadataToDeviceState(deviceState, afterMetadata);
+}
+
+function executePreset(action: CrustPresetAction, context?: HandlerValidationContext): HandlerExecutionResult {
+    if ('kind' in action.payload) {
+        return crustStreamingPresetHistory.execute(action.payload, context);
+    }
     const admission = admissions.get(action);
     admissions.delete(action);
     const payload = action.payload;
@@ -89,18 +145,22 @@ function executePreset(action: CrustFactoryPresetAction): HandlerExecutionResult
         !owner ||
         !mutationOwner ||
         !validCrustFactoryPresetCapture(payload) ||
-        !valuesEqual(owner.state.parameterValues, payload.before)
+        !ownerMatchesPayloadSource(owner, payload)
     ) {
+        return { status: 'conflict' };
+    }
+    const nextChunk = resolveNextDeviceState(owner.state.deviceState, payload.afterMetadata);
+    if (nextChunk.status === 'unsupported-version') {
         return { status: 'conflict' };
     }
     const proof = admission.start();
     if (!proof) {
         return { status: 'conflict' };
     }
-    const next = { deviceState: owner.state.deviceState, parameterValues: payload.after };
+    const next = { deviceState: nextChunk.deviceState, parameterValues: payload.after };
     let validationTransferred = false;
     try {
-        const isCurrent = stagePresetProjection(action, admission, mutationOwner);
+        const isCurrent = stagePresetProjection(action, payload, admission, mutationOwner);
         if (
             !applyDevicePatchState({ deviceId: payload.deviceId, expected: owner.state, next }) ||
             !proof.captureWrittenState(next)
@@ -128,8 +188,16 @@ function executePreset(action: CrustFactoryPresetAction): HandlerExecutionResult
 }
 
 export const handleSetCrustFactoryPreset = createHandler<'setCrustFactoryPreset'>({
-    validate: ({ payload }) => validCrustFactoryPresetCapture(payload) && matchesSource(payload),
+    validate: ({ payload }) => {
+        if ('kind' in payload) {
+            return crustStreamingPresetHistory.validate(payload);
+        }
+        return validCrustFactoryPresetCapture(payload) && matchesSource(payload);
+    },
     describe: (action) => {
+        if ('kind' in action.payload) {
+            return crustStreamingPresetHistory.describe(action.payload);
+        }
         admissions.delete(action);
         const { payload } = action;
         if (validCrustFactoryPresetCapture(payload) && matchesSource(payload)) {
@@ -146,16 +214,32 @@ export const handleSetCrustFactoryPreset = createHandler<'setCrustFactoryPreset'
         const preset = getCrustFactoryPreset(payload.presetId);
         return {
             label: preset ? `Load ${preset.name}` : 'Load Crust preset',
-            inverseAction: invertCrustFactoryPresetAction(action),
+            inverseAction: invertCrustFactoryPresetAction({ type: action.type, payload }),
             redoAction: action,
         };
     },
     execute: executePreset,
-    prepareAbort: (action) => () => crustPresetPreviewAuthority.release(action),
-    isNoop: ({ payload }) =>
-        validCrustFactoryPresetCapture(payload) && valuesEqual(payload.before, payload.after) && matchesSource(payload),
-    validateSessionActionArguments: validCrustFactoryPresetCapture,
-    validateSessionEntry: isCrustFactoryPresetSessionEntry,
+    prepareAbort: (action) => {
+        if ('kind' in action.payload) {
+            return crustStreamingPresetHistory.prepareAbort(action.payload);
+        }
+        return () => crustPresetPreviewAuthority.release(action);
+    },
+    isNoop: ({ payload }) => {
+        if ('kind' in payload) {
+            return crustStreamingPresetHistory.isNoop(payload);
+        }
+        return (
+            validCrustFactoryPresetCapture(payload) &&
+            valuesEqual(payload.before, payload.after) &&
+            (payload.beforeMetadata === undefined || valuesEqual(payload.beforeMetadata, payload.afterMetadata)) &&
+            matchesSource(payload)
+        );
+    },
+    validateSessionActionArguments: (payload) =>
+        validCrustFactoryPresetCapture(payload) || crustStreamingPresetHistory.validCapture(payload),
+    validateSessionEntry: (entry) =>
+        isCrustFactoryPresetSessionEntry(entry) || crustStreamingPresetHistory.validateSessionEntry(entry),
     batchExecution: 'singleton',
     previewExecution: 'unsupported-external',
     requiresAbortCompensation: false,

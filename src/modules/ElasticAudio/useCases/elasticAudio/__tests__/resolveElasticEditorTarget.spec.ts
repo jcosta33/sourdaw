@@ -6,7 +6,7 @@ import { resolveElasticEditorTarget } from '../resolveElasticEditorTarget';
 
 const audio = { id: 'audio', type: 'audio', audioBufferId: 'buffer' };
 const midi = { id: 'midi', type: 'midi' };
-const arrangement = { tracks: [{ id: 'track', clips: [audio, midi] }] };
+const arrangement = { tracks: [{ id: 'track', name: 'Drums', clips: [audio, midi] }] };
 
 describe('resolveElasticEditorTarget', () => {
     it.each([
@@ -21,7 +21,12 @@ describe('resolveElasticEditorTarget', () => {
         'resolves opened %s and selected %s without falling through',
         (openClipId, selectedClipId, id, clip) => {
             const target = resolveElasticEditorTarget({ openClipId }, { selectedClipId }, arrangement);
-            expect(target).toEqual({ clipId: id, trackId: clip ? 'track' : null, clip });
+            expect(target).toEqual({
+                clipId: id,
+                trackId: clip ? 'track' : null,
+                trackName: clip ? 'Drums' : null,
+                clip,
+            });
             if (clip) {
                 expect(target.clip).toBe(clip);
             }

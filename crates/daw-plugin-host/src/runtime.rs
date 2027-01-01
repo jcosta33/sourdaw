@@ -15,10 +15,10 @@ use crate::parameter_events::PluginParameterEventQueue;
 use crate::params::PluginParameter;
 use crate::traits::{
     AudioPlugin, AudioPort, AudioPortLayoutUnavailable, ClapAuxOutputBinding, ClapAuxOutputs,
-    ClapDetectorBinding, EditorWindowAsks, EditorWindowResizer, HostMidiEvent, HostParameterUpdate,
-    HostTransport, HostedDetectorBinding, HostedPluginRuntime, LatencyChangeNotifier, PluginError,
-    PluginHostRequestNotifier, ProcessingGate, ServiceChange, SharedEditorWindow,
-    Vst3LiveAudioPortId,
+    ClapDetectorBinding, EditorWindowAsks, EditorWindowResizer, HostMidiEvent, HostParameterOrigin,
+    HostParameterUpdate, HostTransport, HostedDetectorBinding, HostedPluginRuntime,
+    LatencyChangeNotifier, PluginError, PluginHostRequestNotifier, ProcessingGate, ServiceChange,
+    SharedEditorWindow, Vst3LiveAudioPortId,
 };
 use crate::vst3_wrapper::{PreparedVst3Detector, Vst3Wrapper};
 use std::ffi::c_void;
@@ -52,11 +52,29 @@ pub enum HostedRuntime {
 }
 
 impl HostedRuntime {
-    /// True when a CLAP runtime has its own state restore callback.
-    pub fn supports_clap_state_restore(&self) -> bool {
+    /// Claim the pending callback while the owner admits the visit. Invoke the
+    /// returned call on the host UI thread under exclusive wrapper access.
+    #[must_use]
+    pub fn claim_main_thread_callback(&mut self) -> Option<impl FnOnce() + '_> {
+        match self {
+            Self::Clap(plugin) => plugin.claim_main_thread_callback(),
+            Self::Vst3(_) => None,
+        }
+    }
+
+    /// Class ID declared by the loaded CLAP instance, when verifiable.
+    pub fn clap_descriptor_id(&self) -> Option<&str> {
+        match self {
+            Self::Clap(plugin) => plugin.descriptor_id(),
+            Self::Vst3(_) => None,
+        }
+    }
+
+    /// Whether a successful state restore can establish a hosted reload receipt.
+    pub fn supports_hosted_reload_state_restore(&self) -> bool {
         match self {
             Self::Clap(plugin) => plugin.supports_state_restore(),
-            Self::Vst3(_) => false,
+            Self::Vst3(_) => true,
         }
     }
 
@@ -177,6 +195,10 @@ impl AudioPlugin for HostedRuntime {
         delegate!(self, backend => backend.editor_can_resize())
     }
 
+    fn editor_aspect_ratio(&self) -> Option<f64> {
+        delegate!(self, backend => backend.editor_aspect_ratio())
+    }
+
     fn request_editor_size(&mut self, width: u32, height: u32) -> Result<(u32, u32), PluginError> {
         delegate!(self, backend => AudioPlugin::request_editor_size(backend, width, height))
     }
@@ -238,6 +260,10 @@ impl HostedPluginRuntime for HostedRuntime {
         delegate!(self, backend => backend.is_activated())
     }
 
+    fn accepts_live_parameter_touch(&self) -> bool {
+        delegate!(self, backend => backend.accepts_live_parameter_touch())
+    }
+
     fn audio_ports(&self) -> Result<&[AudioPort], AudioPortLayoutUnavailable> {
         delegate!(self, backend => backend.audio_ports())
     }
@@ -252,6 +278,14 @@ impl HostedPluginRuntime for HostedRuntime {
 
     fn set_transport(&mut self, transport: HostTransport) {
         delegate!(self, backend => backend.set_transport(transport))
+    }
+
+    fn set_parameter_update_origins(&mut self, origins: &[HostParameterOrigin]) {
+        delegate!(self, backend => backend.set_parameter_update_origins(origins))
+    }
+
+    fn acquire_parameter_on_audio_thread(&mut self, param_id: u32) -> bool {
+        delegate!(self, backend => backend.acquire_parameter_on_audio_thread(param_id))
     }
 
     fn process_with_parameter_updates(
@@ -356,6 +390,10 @@ impl HostedPluginRuntime for HostedRuntime {
 
     /// CLAP-only today: VST3 has no `request_callback`, so its backend keeps
     /// the trait's empty default and this arm never finds anything pending.
+    fn has_pending_main_thread_callback(&self) -> bool {
+        delegate!(self, backend => backend.has_pending_main_thread_callback())
+    }
+
     fn service_main_thread_callback(&mut self) {
         delegate!(self, backend => backend.service_main_thread_callback())
     }
@@ -382,6 +420,14 @@ impl HostedPluginRuntime for HostedRuntime {
 
     fn apply_component_restart(&mut self) -> Result<bool, PluginError> {
         delegate!(self, backend => HostedPluginRuntime::apply_component_restart(backend))
+    }
+
+    fn re_read_controller(&mut self) {
+        delegate!(self, backend => HostedPluginRuntime::re_read_controller(backend))
+    }
+
+    fn controller_re_read_pending(&self) -> bool {
+        delegate!(self, backend => HostedPluginRuntime::controller_re_read_pending(backend))
     }
 
     fn report_plugin_observations(&mut self) {
@@ -462,6 +508,22 @@ impl HostedRuntime {
                 Ok(())
             }
             Self::Vst3(_) => Err(CommandFixtureError::Vst3HasNoFixture),
+        }
+    }
+
+    /// Whether a CLAP instance needs its inactive flush on the main thread.
+    pub fn has_inactive_parameter_flush(&self) -> bool {
+        match self {
+            Self::Clap(plugin) => plugin.has_inactive_parameter_flush(),
+            Self::Vst3(_) => false,
+        }
+    }
+
+    /// Flush an inactive CLAP instance on the host main thread.
+    pub fn flush_inactive_parameters_on_main_thread(&mut self) -> bool {
+        match self {
+            Self::Clap(plugin) => plugin.flush_inactive_parameters_on_main_thread(),
+            Self::Vst3(_) => false,
         }
     }
 

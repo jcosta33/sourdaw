@@ -1,3 +1,4 @@
+import { resampleAudioBuffer } from '../../repositories/audioDecoding/resampleAudioBuffer';
 import { type ScheduleCall } from '../../repositories/offlineScheduler/makeOfflineFrameScheduler';
 
 import { type buildOfflineWebAudioGraph } from './buildOfflineWebAudioGraph';
@@ -8,6 +9,9 @@ import { MIN_RENDER_TIMEOUT_MS, RENDER_TIMEOUT_MULTIPLIER } from './constants';
 import { createRenderCancelSource } from './createRenderCancelSource';
 import { renderInSegments } from './renderInSegments';
 import { type resolveOfflineMixPlan } from './resolveOfflineMixPlan';
+import { scheduleDynamicsWarmupAttackRelease } from './scheduleDynamicsWarmupAttackRelease';
+import { scheduleDynamicsWarmupRestore } from './scheduleDynamicsWarmupRestore';
+import { scheduleOfflineTracksVcaAutomation } from './scheduleOfflineTracksVcaAutomation';
 import { schedulePendingSuspends } from './schedulePendingSuspends';
 import { scheduleTrackClips } from './scheduleTrackClips';
 import { type OfflineRenderOptions, type PendingWorkletEvent } from './types';
@@ -20,8 +24,30 @@ type ScheduleInput = {
     offlineCtx: OfflineAudioContext;
     masterGain: GainNode;
     scheduleFrame: ScheduleCall;
-    callbacks: Pick<OfflineRenderOptions, 'onProgress' | 'onWarning' | 'abortSignal'>;
+    callbacks: Pick<OfflineRenderOptions, 'onProgress' | 'onWarning' | 'abortSignal' | 'bandLimitUnityAudioClips'>;
+    cancellationSignal?: AbortSignal;
 };
+
+function createUnityAudioClipPreparer(context: OfflineAudioContext, signal: AbortSignal | undefined) {
+    const converted = new Map<AudioBuffer, Promise<AudioBuffer>>();
+    return async (buffer: AudioBuffer): Promise<AudioBuffer> => {
+        checkCancel(signal);
+        let pending = converted.get(buffer);
+        if (!pending) {
+            pending = resampleAudioBuffer({
+                buffer,
+                targetSampleRate: context.sampleRate,
+                createBuffer: (channels, length, sampleRate) => context.createBuffer(channels, length, sampleRate),
+                signal,
+            });
+            converted.set(buffer, pending);
+        }
+
+        const prepared = await pending;
+        checkCancel(signal);
+        return prepared;
+    };
+}
 
 function renderScheduledMix({ plan, graph, offlineCtx, callbacks }: ScheduleInput): Promise<AudioBuffer> {
     const {
@@ -52,29 +78,39 @@ function renderScheduledMix({ plan, graph, offlineCtx, callbacks }: ScheduleInpu
     });
 }
 
+function buildScheduleProjections(renderContext: ReturnType<typeof resolveOfflineMixPlan>['renderContext']) {
+    return {
+        projectMidiEvents: renderContext.projectMidiEvents,
+        projectPpqEndpoints: renderContext.projectPpqEndpoints,
+        beatAtSecondsFromAnchor: renderContext.beatAtSecondsFromAnchor,
+        resolveTempoAtBeat: renderContext.resolveTempoAtBeat,
+        processYeastMidi: renderContext.processYeastMidi,
+        selectMidiEventProbability: renderContext.selectMidiEventProbability,
+        projectChordPitch: renderContext.projectChordPitch,
+        evaluateAutomationValue: renderContext.evaluateAutomationValue,
+        resolveArticulationId: renderContext.resolveArticulationId,
+        projectClipControllers: renderContext.projectClipControllers,
+        projectChannelBend: renderContext.projectChannelBend,
+    };
+}
+
 export async function scheduleOfflineMix(args: ScheduleInput): Promise<AudioBuffer> {
     const { input, plan, graph, offlineCtx, masterGain, scheduleFrame, callbacks } = args;
     const { onWarning, onProgress, abortSignal } = callbacks;
-    const { scheduledTracks, sourceTracks, vcaMultiplierByTrackId, renderContext } = plan;
-    const {
-        tracks,
-        midi,
-        durationSeconds,
-        defaultTempo,
-        changes,
-        projectMidiEvents,
-        projectPpqEndpoints,
-        beatAtSecondsFromAnchor,
-        resolveTempoAtBeat,
-        processYeastMidi,
-        selectMidiEventProbability,
-        projectChordPitch,
-        evaluateAutomationValue,
-        resolveArticulationId,
-        projectClipControllers,
-        projectChannelBend,
-    } = renderContext;
+    let prepareUnityAudioClip: ReturnType<typeof createUnityAudioClipPreparer> | undefined;
+    if (callbacks.bandLimitUnityAudioClips) {
+        prepareUnityAudioClip = createUnityAudioClipPreparer(offlineCtx, args.cancellationSignal ?? abortSignal);
+    }
+
+    const { scheduledTracks, sourceTracks, renderContext } = plan;
+    const { tracks, midi, durationSeconds, regionEndSeconds, defaultTempo, changes, projectPpqEndpoints } =
+        renderContext;
+    const projections = buildScheduleProjections(renderContext);
     const { trackStripsById, sendAutomationParamsByTrack, deviceEntriesByTrack } = graph;
+    const warmupDelaySeconds = plan.dynamicsWarmupFrameCount / offlineCtx.sampleRate;
+    if (warmupDelaySeconds > 0) {
+        scheduleDynamicsWarmupRestore(deviceEntriesByTrack, warmupDelaySeconds);
+    }
     const pendingWorkletEvents: PendingWorkletEvent[] = [];
     let scheduled = 0;
     // Schedule the tracks that can still reach the mix — audible ones plus the
@@ -90,6 +126,7 @@ export async function scheduleOfflineMix(args: ScheduleInput): Promise<AudioBuff
 
         await scheduleTrackClips({
             captured: input.scheduling,
+            prepareUnityAudioClip,
             offlineCtx,
             track,
             midi: midi!,
@@ -100,21 +137,10 @@ export async function scheduleOfflineMix(args: ScheduleInput): Promise<AudioBuff
             sendAutomationParams: sendAutomationParamsByTrack.get(track.id),
             destination: masterGain,
             durationSeconds,
+            regionEndSeconds,
             defaultTempo,
             changes,
-            projections: {
-                projectMidiEvents,
-                projectPpqEndpoints,
-                beatAtSecondsFromAnchor,
-                resolveTempoAtBeat,
-                processYeastMidi,
-                selectMidiEventProbability,
-                projectChordPitch,
-                evaluateAutomationValue,
-                resolveArticulationId,
-                projectClipControllers,
-                projectChannelBend,
-            },
+            projections,
             onWarning,
             pendingWorkletEvents,
             // Keep canonical project order for Toaster pad indexes. The
@@ -123,14 +149,34 @@ export async function scheduleOfflineMix(args: ScheduleInput): Promise<AudioBuff
             deviceEntriesByTrack,
             regionStartBeat: 0,
             scheduleFrame,
-            // Same multiplier the strip was seeded with, so a gain lane on a
-            // VCA-member track rides its group instead of nullifying it.
-            vcaMultiplier: vcaMultiplierByTrackId.get(track.id) ?? 1,
+            // Dedicated `vcaGainNode` sits in series after `faderNode`, so the
+            // member's gain lane drives `faderNode` without folding VCA in.
+            vcaMultiplier: 1,
+            warmupDelaySeconds,
+            withheldPadTrackIds: plan.withheldPadTrackIds,
+            withheldPadHostTrackIds: plan.withheldPadHostTrackIds,
             abortSignal,
         });
 
         scheduled++;
         onProgress?.((scheduled / Math.max(1, sourceTracks.length)) * 0.5); // scheduling = 0-50%
+    }
+
+    scheduleOfflineTracksVcaAutomation({
+        projectTracks: tracks?.tracks ?? [],
+        tracks: scheduledTracks,
+        trackStripsById,
+        captured: input.scheduling,
+        durationSeconds,
+        defaultTempo,
+        changes,
+        projectPpqEndpoints,
+        sampleRate: offlineCtx.sampleRate,
+        warmupDelaySeconds,
+    });
+
+    if (warmupDelaySeconds > 0) {
+        scheduleDynamicsWarmupAttackRelease(deviceEntriesByTrack);
     }
 
     // Register all worklet note suspend points ONCE after all tracks are scheduled.

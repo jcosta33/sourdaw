@@ -1,4 +1,5 @@
 import { createExpectedValueHandler } from '#/utils/createExpectedValueHandler';
+import { createExpectedValueSessionEntryValidator } from '#/utils/createExpectedValueSessionEntryValidator';
 
 import { setClipColor } from '../../useCases/clipEditing/setClipColor';
 import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
@@ -19,4 +20,13 @@ export const handleSetClipColor = createExpectedValueHandler<'setClipColor', str
         payload: { clipId: action.payload.clipId, color, expectedColor },
     }),
     write: (action) => toHandlerExecutionResult(setClipColor(action.payload.clipId, action.payload.color)),
+    validateSessionEntry: createExpectedValueSessionEntryValidator({
+        readLeg: (action) => {
+            if (action === null || action === undefined || action.type !== 'setClipColor') {
+                return null;
+            }
+            const { clipId, color, expectedColor } = action.payload;
+            return { target: clipId, value: color, expected: expectedColor };
+        },
+    }),
 });

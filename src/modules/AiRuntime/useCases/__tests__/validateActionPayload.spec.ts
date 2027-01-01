@@ -1,11 +1,14 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
 
+import { trackPanPayloadValidators } from '#/modules/Arrangement/useCases';
 import { getExecutableAppActionToolSchemas } from '#/modules/Command/useCases';
 import { getSupportedGrooveSubdivisions } from '#/modules/MIDI/useCases';
-import { FADER_MAX_GAIN, VCA_MAX_GAIN } from '#/utils/audioLevelLaw';
+import { transportTimelinePayloadValidators } from '#/modules/Transport/useCases';
+import { FADER_MAX_GAIN } from '#/utils/audioLevelLaw';
 import { isRecord } from '#/utils/structuralEquality';
 
 import { type RuntimeAction, type RuntimeActionType } from '../../models/RuntimeAction';
+import { transportTimelineActionNames } from '../../transformers/llmActionStrategies/transportTimelineStrategy';
 import { PAYLOAD_VALIDATORS } from '../validateActionPayload';
 import { validateActions } from '../validateActions';
 
@@ -34,6 +37,7 @@ const guardedPayloadContractCases = [
             { trackId: 'track-1' },
             { trackId: 'track-1', armed: true, extra: true },
             { trackId: 'track-1', armed: true, midiInputTrackId: null },
+            { trackId: 'track-1', armed: true, expectedArmed: false },
             { trackId: 'track-1', armed: true, expectedMidiInputTrackId: 'track-1' },
             { trackId: 'track-1', armed: true, midiInputOwnerId: 'owner-1' },
             { trackId: 'track-1', armed: true, expectedMidiInputOwnerId: 'owner-1' },
@@ -85,6 +89,7 @@ const guardedPayloadContractCases = [
             { trackId: 'track-1', newIndex: 1.5 },
             { trackId: 'track-1', newIndex: Number.NaN },
             { trackId: 'track-1', newIndex: Number.POSITIVE_INFINITY },
+            { trackId: 'track-1', newIndex: 0, expectedIndex: 0 },
             { trackId: 'track-1', newIndex: 0, extra: true },
         ],
     }),
@@ -106,12 +111,17 @@ const guardedPayloadContractCases = [
         validPayload: { trackId: 'track-1', pan: -50 },
         invalidPayloads: [
             { trackId: '', pan: 0 },
+            { trackId: '  ', pan: 0 },
+            { pan: 0 },
+            { trackId: 'track-1' },
             { trackId: 'track-1', pan: -50.01 },
             { trackId: 'track-1', pan: 50.01 },
             { trackId: 'track-1', pan: Number.NaN },
             { trackId: 'track-1', pan: Number.NEGATIVE_INFINITY },
             { trackId: 'track-1', pan: Number.POSITIVE_INFINITY },
             { trackId: 'track-1', pan: 0, expectedPan: 12 },
+            { trackId: 'track-1', pan: 0, automationRecordingPolicy: 'suppressed' },
+            Object.assign({ trackId: 'track-1', pan: 0 }, { [Symbol('extra')]: true }),
             { trackId: 'track-1', pan: 0, extra: true },
         ],
     }),
@@ -157,6 +167,7 @@ const guardedPayloadContractCases = [
             { trackId: 'track-1' },
             { notes: 'a' },
             { trackId: 'track-1', notes: 'x'.repeat(2001) },
+            { trackId: 'track-1', notes: '🎵'.repeat(2001) },
             { trackId: 'track-1', notes: 'a', expectedNotes: 'b' },
             { trackId: 'track-1', notes: 'a', extra: true },
         ],
@@ -457,6 +468,11 @@ const guardedPayloadContractCases = [
             { clipId: 'clip-1', newEndBeat: Number.NaN },
             { clipId: 'clip-1', newEndBeat: Number.NEGATIVE_INFINITY },
             { clipId: 'clip-1', newEndBeat: 2, extra: true },
+            {
+                clipId: 'clip-1',
+                newEndBeat: 2,
+                loopChange: { from: { loopLength: null }, to: { loopLength: 1 } },
+            },
         ],
     }),
     guardedPayloadCase({
@@ -674,45 +690,14 @@ const guardedPayloadContractCases = [
         ],
     }),
     guardedPayloadCase({
-        actionType: 'createVcaGroup',
-        validPayload: { name: 'Drums', trackIds: ['track-1', 'track-2'] },
+        actionType: 'setTrackVca',
+        validPayload: { trackId: 'track-1', vcaTrackId: 'vca-1' },
         invalidPayloads: [
-            { name: '', trackIds: ['track-1'] },
-            { name: 'Drums', trackIds: ['track-1', 'track-1'] },
-            { name: 'Drums', trackIds: [''] },
-            { name: 'Drums', trackIds: 'track-1' },
-            { name: 'Drums', trackIds: [], extra: true },
-            { name: 'Drums', trackIds: [], vcaGroupId: 'command-only-replay-id' },
-        ],
-    }),
-    guardedPayloadCase({
-        actionType: 'assignToVca',
-        validPayload: { trackId: 'track-1', vcaGroupId: 'vca-1' },
-        invalidPayloads: [
-            { trackId: '', vcaGroupId: 'vca-1' },
-            { trackId: 'track-1', vcaGroupId: '' },
+            { trackId: '', vcaTrackId: 'vca-1' },
+            { trackId: 'track-1', vcaTrackId: '' },
             { trackId: 'track-1' },
-            { trackId: 'track-1', vcaGroupId: 'vca-1', extra: true },
-        ],
-    }),
-    guardedPayloadCase({
-        actionType: 'removeFromVca',
-        validPayload: { trackId: 'track-1' },
-        invalidPayloads: [{ trackId: '' }, {}, { trackId: 'track-1', extra: true }],
-    }),
-    guardedPayloadCase({
-        actionType: 'setVcaGain',
-        validPayload: { vcaGroupId: 'vca-1', gain: 1.25 },
-        invalidPayloads: [
-            { vcaGroupId: '', gain: 1 },
-            { vcaGroupId: 'vca-1', gain: -0.01 },
-            // #2350 gap 2: the ceiling is `VCA_MAX_GAIN`, a named constant
-            // distinct from `FADER_MAX_GAIN` (a VCA multiplier is pre-fold, not
-            // a fader position) — asserted against the constant, not a bare
-            // `2.01`, so this survives a future change to either headroom.
-            { vcaGroupId: 'vca-1', gain: VCA_MAX_GAIN + 0.01 },
-            { vcaGroupId: 'vca-1', gain: Number.NaN },
-            { vcaGroupId: 'vca-1', gain: 1, extra: true },
+            { trackId: 'track-1', vcaTrackId: 'vca-1', expectedVcaTrackId: null },
+            { trackId: 'track-1', vcaTrackId: 'vca-1', extra: true },
         ],
     }),
     guardedPayloadCase({
@@ -764,6 +749,7 @@ const guardedPayloadContractCases = [
             { beat: 16, name: '<Chorus>' },
             { beat: 16, name: 'x'.repeat(121) },
             { beat: 16, name: 'Chorus', markerId: 'provider-owned-id' },
+            { beat: 16, name: 'Chorus', expectedAbsent: true },
             { beat: 16, name: 'Chorus', extra: true },
         ],
     }),
@@ -775,6 +761,9 @@ const guardedPayloadContractCases = [
             { markerId: '' },
             { markerId: '   ' },
             { markerId: 16 },
+            { markerId: 'marker-chorus', expectedBeat: 16 },
+            { markerId: 'marker-chorus', expectedName: 'Chorus' },
+            { markerId: 'marker-chorus', expectedColor: 'oklch(0.40 0.08 70)' },
             { markerId: 'marker-chorus', extra: true },
         ],
     }),
@@ -789,6 +778,7 @@ const guardedPayloadContractCases = [
             { markerId: 'marker-chorus', color: 'amber' },
             { markerId: 'marker-chorus', color: '#ff8800' },
             { markerId: 'marker-chorus', color: 'oklch(0.40 0.08)' },
+            { markerId: 'marker-chorus', color: 'oklch(0.40 0.08 70)', expectedColor: 'oklch(0.38 0.08 260)' },
             { markerId: 'marker-chorus', color: 'oklch(0.40 0.08 70)', extra: true },
         ],
     }),
@@ -805,13 +795,23 @@ const guardedPayloadContractCases = [
             { startBeat: 8, endBeat: 16, name: '' },
             { startBeat: 8, endBeat: 16, name: '<Verse>' },
             { startBeat: 8, endBeat: 16, name: 'Verse', sectionId: 'provider-id' },
+            { startBeat: 8, endBeat: 16, name: 'Verse', expectedAbsent: true },
             { startBeat: 8, endBeat: 16, name: 'Verse', color: '#fff' },
         ],
     }),
     guardedPayloadCase({
         actionType: 'removeSection',
         validPayload: { sectionId: 'section-verse' },
-        invalidPayloads: [{}, { sectionId: '' }, { sectionId: 8 }, { sectionId: 'section-verse', extra: true }],
+        invalidPayloads: [
+            {},
+            { sectionId: '' },
+            { sectionId: 8 },
+            { sectionId: 'section-verse', expectedStartBeat: 8 },
+            { sectionId: 'section-verse', expectedEndBeat: 16 },
+            { sectionId: 'section-verse', expectedName: 'Verse' },
+            { sectionId: 'section-verse', expectedColor: 'oklch(0.38 0.08 260)' },
+            { sectionId: 'section-verse', extra: true },
+        ],
     }),
     guardedPayloadCase({
         actionType: 'renameSection',
@@ -821,6 +821,7 @@ const guardedPayloadContractCases = [
             { sectionId: '', name: 'Pre-Chorus' },
             { sectionId: 'section-verse', name: '' },
             { sectionId: 'section-verse', name: '<Pre-Chorus>' },
+            { sectionId: 'section-verse', name: 'Pre-Chorus', expectedName: 'Verse' },
             { sectionId: 'section-verse', name: 'Pre-Chorus', extra: true },
         ],
     }),
@@ -1110,6 +1111,89 @@ const guardedPayloadContractCases = [
 ] as const;
 
 describe('validateActionPayload / PAYLOAD_VALIDATORS', () => {
+    it('accepts exact application-bound remove and arp guards while retaining legacy shapes', () => {
+        const remove = PAYLOAD_VALIDATORS.removeYeastProcessor;
+        const arp = PAYLOAD_VALIDATORS.setYeastArpPattern;
+        if (remove === 'unchecked' || arp === 'unchecked') {
+            throw new Error('Expected validators');
+        }
+        const step = {
+            active: true,
+            stepType: 'note',
+            noteSelector: { type: 'next' },
+            velocity: 100,
+            velocityOverride: false,
+            gateMul: 1,
+            octaveOffset: 0,
+            semitoneOffset: 0,
+            probability: 1,
+            ratchet: 1,
+        };
+        const saved = {
+            id: 'processor',
+            type: 'arpeggiator',
+            name: 'Arp',
+            bypassed: false,
+            params: { pattern_len: 1 },
+        };
+        expect(remove({ processorId: 'processor' })).toBe(true);
+        expect(
+            remove({ deviceId: 'device-b', processorId: 'processor', expectedProcessor: saved, expectedIndex: 0 })
+        ).toBe(true);
+        expect(
+            remove({
+                deviceId: 'device-b',
+                processorId: 'processor',
+                expectedProcessor: { ...saved, id: 'other' },
+                expectedIndex: 0,
+            })
+        ).toBe(false);
+        expect(arp({ processorId: 'processor', steps: [step] })).toBe(true);
+        expect(arp({ deviceId: 'device-b', processorId: 'processor', steps: [step], expectedSteps: [step] })).toBe(
+            true
+        );
+        expect(arp({ deviceId: 'device-b', processorId: 'processor', steps: [step] })).toBe(false);
+    });
+
+    it('accepts scalar presence guards without accepting incomplete or delete-bearing provider actions', () => {
+        const validate = PAYLOAD_VALIDATORS.setYeastProcessorParam;
+        if (validate === 'unchecked') {
+            throw new Error('Expected validator');
+        }
+        const base = { deviceId: 'device-b', processorId: 'processor', paramId: 'strum_ms', value: 42 };
+        expect(validate({ processorId: 'processor', paramId: 'strum_ms', value: 42 })).toBe(true);
+        expect(validate({ ...base, expectedValuePresent: false })).toBe(true);
+        expect(validate({ ...base, expectedValuePresent: true, expectedValue: 0 })).toBe(true);
+        expect(validate({ ...base, expectedValuePresent: true })).toBe(false);
+        expect(validate({ ...base, expectedValuePresent: false, expectedValue: 0 })).toBe(false);
+        expect(validate({ ...base, expectedValuePresent: true, expectedValue: 0, deleteParameter: true })).toBe(false);
+    });
+
+    it('validates application-bound add and reorder without accepting incomplete owner guards', () => {
+        const add = PAYLOAD_VALIDATORS.addYeastProcessor;
+        const reorder = PAYLOAD_VALIDATORS.reorderYeastProcessor;
+        if (add === 'unchecked' || reorder === 'unchecked') {
+            throw new Error('Expected validators');
+        }
+        expect(add({ deviceId: 'device-b', processorId: 'new', type: 'arpeggiator', name: 'Arp' })).toBe(true);
+        expect(reorder({ deviceId: 'device-b', processorId: 'one', toIndex: 1, expectedOrder: ['one', 'two'] })).toBe(
+            true
+        );
+        expect(reorder({ deviceId: 'device-b', processorId: 'one', toIndex: 1 })).toBe(false);
+    });
+
+    it('accepts application-bound Yeast bypass guards without accepting incomplete guards', () => {
+        const validate = PAYLOAD_VALIDATORS.setYeastProcessorBypass;
+        if (validate === 'unchecked') {
+            throw new Error('Expected a validator');
+        }
+        expect(
+            validate({ deviceId: 'device-b', processorId: 'processor', bypassed: true, expectedBypassed: false })
+        ).toBe(true);
+        expect(validate({ deviceId: 'device-b', processorId: 'processor', bypassed: true })).toBe(false);
+        expect(validate({ processorId: 'processor', bypassed: true })).toBe(true);
+    });
+
     it('backs every executable app-action tool with a strict payload validator', () => {
         for (const schema of getExecutableAppActionToolSchemas()) {
             const validatorEntry = Object.entries(PAYLOAD_VALIDATORS).find(
@@ -1349,6 +1433,7 @@ describe('validateActionPayload / PAYLOAD_VALIDATORS', () => {
                 return;
             }
             expect(guard({ trackId: 'track-1' })).toBe(true);
+            expect(guard({ trackId: 'vca-1', expectedKind: 'vca' })).toBe(true);
             expect(
                 guard({
                     trackId: 'track-1',
@@ -1357,7 +1442,6 @@ describe('validateActionPayload / PAYLOAD_VALIDATORS', () => {
                     expectedClipIds: [],
                     expectedAlternativeClipIds: ['clip-hidden'],
                     expectedVcaGroupId: null,
-                    expectedVcaMembershipGroupIds: [],
                 })
             ).toBe(true);
         });
@@ -1375,6 +1459,7 @@ describe('validateActionPayload / PAYLOAD_VALIDATORS', () => {
             expect(guard({ trackId: 'track-1', extra: true })).toBe(false);
             expect(guard({ trackId: 'track-1', expectedAlternativeClipIds: [1] })).toBe(false);
             expect(guard({ trackId: 'track-1', expectedVcaGroupId: '' })).toBe(false);
+            expect(guard({ trackId: 'track-1', expectedVcaMembershipGroupIds: [] })).toBe(false);
             expect(guard({ trackId: 'track-1', expectedVcaMembershipGroupIds: [1] })).toBe(false);
         });
     });
@@ -1411,6 +1496,60 @@ describe('validateActionPayload / PAYLOAD_VALIDATORS', () => {
             // Carrying an id lets a write name a tempo-map event directly. A model
             // must ask for a tempo at the playhead, not pick an event out of the map.
             expect(guard({ bpm: 120, tempoChangeId: 'tc-0' })).toBe(false);
+        });
+    });
+
+    describe('setTimeSignature', () => {
+        it('should accept valid numerator and denominator payloads', () => {
+            const guard = PAYLOAD_VALIDATORS.setTimeSignature;
+            expect(guard).not.toBe('unchecked');
+            if (guard === 'unchecked') {
+                return;
+            }
+            expect(guard({ numerator: 1, denominator: 2 })).toBe(true);
+            expect(guard({ numerator: 4, denominator: 4 })).toBe(true);
+            expect(guard({ numerator: 7, denominator: 8 })).toBe(true);
+            expect(guard({ numerator: 32, denominator: 16 })).toBe(true);
+        });
+
+        it('should reject out-of-range numerator and invalid denominator', () => {
+            const guard = PAYLOAD_VALIDATORS.setTimeSignature;
+            expect(guard).not.toBe('unchecked');
+            if (guard === 'unchecked') {
+                return;
+            }
+            expect(guard({ numerator: 0, denominator: 4 })).toBe(false);
+            expect(guard({ numerator: 33, denominator: 4 })).toBe(false);
+            expect(guard({ numerator: Number.NaN, denominator: 4 })).toBe(false);
+            expect(guard({ numerator: 4, denominator: 1 })).toBe(false);
+            expect(guard({ numerator: 4, denominator: 3 })).toBe(false);
+            expect(guard({ numerator: 4, denominator: 32 })).toBe(false);
+        });
+
+        it('should reject missing keys', () => {
+            const guard = PAYLOAD_VALIDATORS.setTimeSignature;
+            expect(guard).not.toBe('unchecked');
+            if (guard === 'unchecked') {
+                return;
+            }
+            expect(guard({})).toBe(false);
+            expect(guard({ numerator: 4 })).toBe(false);
+            expect(guard({ denominator: 4 })).toBe(false);
+        });
+
+        it('should reject internal undo/redo conflict guard keys and unknown extra keys', () => {
+            const guard = PAYLOAD_VALIDATORS.setTimeSignature;
+            expect(guard).not.toBe('unchecked');
+            if (guard === 'unchecked') {
+                return;
+            }
+            expect(guard({ numerator: 4, denominator: 4, expectedNumerator: 4 })).toBe(false);
+            expect(guard({ numerator: 4, denominator: 4, expectedDenominator: 4 })).toBe(false);
+            expect(guard({ numerator: 4, denominator: 4, expectedNumerator: 4, expectedDenominator: 4 })).toBe(false);
+            expect(guard({ numerator: 4, denominator: 4, expectedNumerator: undefined })).toBe(false);
+            expect(guard({ numerator: 4, denominator: 4, extra: true })).toBe(false);
+            expect(guard({ numerator: 4, denominator: 4, extra: undefined })).toBe(false);
+            expect(guard({ numerator: 4, denominator: 4, [Symbol('extra')]: true })).toBe(false);
         });
     });
 
@@ -1940,6 +2079,19 @@ describe('validateActionPayload / PAYLOAD_VALIDATORS', () => {
         });
     });
 
+    describe('setTrackNotes', () => {
+        it('counts astral characters as single code points for setTrackNotes', () => {
+            const guard = PAYLOAD_VALIDATORS.setTrackNotes;
+            expect(guard).not.toBe('unchecked');
+            if (guard === 'unchecked') {
+                return;
+            }
+            expect(guard({ trackId: 'track-1', notes: '🎵'.repeat(1500) })).toBe(true);
+            expect(guard({ trackId: 'track-1', notes: '🎵'.repeat(2000) })).toBe(true);
+            expect(guard({ trackId: 'track-1', notes: '🎵'.repeat(2001) })).toBe(false);
+        });
+    });
+
     describe('addTrack', () => {
         it('should require a kind string and accept a missing name but no non-string name', () => {
             const guard = PAYLOAD_VALIDATORS.addTrack;
@@ -2006,6 +2158,11 @@ describe('validateActionPayload / PAYLOAD_VALIDATORS', () => {
             ['setMasterGain relative', 'setMasterGain', { deltaDb: 2 }],
             ['setClipGain absolute', 'setClipGain', { clipId: 'clip-1', gainDb: 6 }],
             ['setClipGain relative', 'setClipGain', { clipId: 'clip-1', deltaDb: 3 }],
+            ['setMetronomeVolume at the floor', 'setMetronomeVolume', { volumeDb: -60 }],
+            ['setMetronomeVolume just inside the floor', 'setMetronomeVolume', { volumeDb: -59.99 }],
+            ['setMetronomeVolume just inside the ceiling', 'setMetronomeVolume', { volumeDb: -0.01 }],
+            ['setMetronomeVolume at the ceiling', 'setMetronomeVolume', { volumeDb: 0 }],
+            ['setMetronomeVolume relative', 'setMetronomeVolume', { deltaDb: -2 }],
             ['setSend absolute', 'setSend', { trackId: 'track-1', busId: 'bus-1', levelDb: -6 }],
             ['addSend relative', 'addSend', { trackId: 'track-1', busId: 'bus-1', deltaDb: -6 }],
             ['addAutomationPoint absolute', 'addAutomationPoint', { laneId: 'lane-1', beat: 4, valueDb: -6 }],
@@ -2023,6 +2180,10 @@ describe('validateActionPayload / PAYLOAD_VALIDATORS', () => {
             ['a change larger than the fader spans', 'setTrackGain', { trackId: 'track-1', deltaDb: 61 }],
             ['two forms on the master', 'setMasterGain', { gain: 1, deltaDb: 0 }],
             ['an absolute level above the clip ceiling', 'setClipGain', { clipId: 'clip-1', gainDb: 7 }],
+            ['a metronome volume below the floor', 'setMetronomeVolume', { volumeDb: -60.01 }],
+            ['a metronome volume above the ceiling', 'setMetronomeVolume', { volumeDb: 0.01 }],
+            ['two forms on the metronome', 'setMetronomeVolume', { volume: 1, volumeDb: 0 }],
+            ['both decibel forms on the metronome', 'setMetronomeVolume', { volumeDb: 0, deltaDb: -2 }],
             ['a send level above unity', 'setSend', { trackId: 'track-1', busId: 'bus-1', levelDb: 1 }],
             ['a created send above unity', 'addSend', { trackId: 'track-1', busId: 'bus-1', levelDb: 1 }],
             [
@@ -2060,5 +2221,82 @@ describe('validateActionPayload / PAYLOAD_VALIDATORS', () => {
         ] as const)('should reject %s', (_label, actionType, payload) => {
             expect(admits(actionType, payload)).toBe(false);
         });
+    });
+
+    describe('moveClips', () => {
+        const moves = [
+            { clipId: 'clip-verse', trackId: 'track-keys', startBeat: 32 },
+            { clipId: 'clip-hook', trackId: 'track-keys', startBeat: 48 },
+        ];
+
+        function admitsMoveClips(payload: unknown): boolean {
+            const guard = PAYLOAD_VALIDATORS.moveClips;
+            if (guard === 'unchecked') {
+                throw new Error('Expected moveClips to carry a payload guard');
+            }
+            return guard(payload);
+        }
+
+        it('accepts exact moves with ripple: false', () => {
+            expect(admitsMoveClips({ moves, ripple: false })).toBe(true);
+        });
+
+        it('rejects missing ripple, ripple: true, or extra keys', () => {
+            expect(admitsMoveClips({ moves })).toBe(false);
+            expect(admitsMoveClips({ moves, ripple: true })).toBe(false);
+            expect(admitsMoveClips({ moves, ripple: false, extra: true })).toBe(false);
+        });
+    });
+
+    describe('drawClip', () => {
+        const placement = {
+            trackId: 'track-1',
+            startBeat: 28,
+            endBeat: 32,
+            name: 'Verse',
+            type: 'audio',
+        };
+        const valid = { ...placement, ripple: false };
+
+        function admitsDrawClip(payload: unknown): boolean {
+            const guard = PAYLOAD_VALIDATORS.drawClip;
+            if (guard === 'unchecked') {
+                throw new Error('Expected drawClip to carry a payload guard');
+            }
+            return guard(payload);
+        }
+
+        it('accepts a clip placement with ripple: false', () => {
+            expect(admitsDrawClip(valid)).toBe(true);
+        });
+
+        it('rejects missing ripple, ripple: true, or extra keys', () => {
+            expect(admitsDrawClip(placement)).toBe(false);
+            expect(admitsDrawClip({ ...valid, ripple: true })).toBe(false);
+            expect(admitsDrawClip({ ...valid, extra: true })).toBe(false);
+        });
+    });
+});
+
+describe('transport timeline payload validator ownership', () => {
+    it('publishes exactly the Transport strategy actions from the Transport owner', () => {
+        expect(Object.keys(transportTimelinePayloadValidators).sort()).toEqual(
+            [...transportTimelineActionNames].sort()
+        );
+
+        for (const actionType of transportTimelineActionNames) {
+            const validator = transportTimelinePayloadValidators[actionType];
+            expect(validator).toBeTypeOf('function');
+            expect(validator).toBe(PAYLOAD_VALIDATORS[actionType]);
+        }
+    });
+});
+
+describe('track pan payload validator ownership', () => {
+    it('publishes the Arrangement owner validator', () => {
+        expect(Object.keys(trackPanPayloadValidators)).toEqual(['setTrackPan']);
+        expect(PAYLOAD_VALIDATORS.setTrackPan).toBe(trackPanPayloadValidators.setTrackPan);
+        expect(trackPanPayloadValidators.setTrackPan({ trackId: 'track-1', pan: 0 })).toBe(true);
+        expect(trackPanPayloadValidators.setTrackPan({ trackId: 'track-1', pan: 12.5 })).toBe(true);
     });
 });

@@ -34,6 +34,20 @@ describe('readPlannedDeviceOwnerSource', () => {
         expect(readPlannedDeviceOwnerSource(invalid)).toBeNull();
     });
 
+    it.each([
+        ['keeps a string', 'clap:com.vendor.reverb', 'clap:com.vendor.reverb'],
+        ['drops a non-string', 42, undefined],
+        ['drops a string that names no plugin', 'com.vendor.reverb', undefined],
+    ])('%s portable id without rejecting the device', (_name, stored, expected) => {
+        const original = source();
+        Object.assign(original.devices[0]!, { externalPluginPortableId: stored });
+
+        const parsed = readPlannedDeviceOwnerSource(original);
+
+        expect(parsed?.devices).toHaveLength(1);
+        expect(parsed?.devices[0]?.externalPluginPortableId).toBe(expected);
+    });
+
     it('detaches opaque JSON state while preserving every own key', () => {
         const original = source();
         const array = [null, false, 3];

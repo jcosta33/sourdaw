@@ -18,12 +18,14 @@ type RestoreTrackExecutionResult =
 
 const mocks = vi.hoisted(() => ({
     execute: vi.fn<(action: RestoreTrackAction) => RestoreTrackExecutionResult | undefined>(),
+    validate: vi.fn(() => true),
     getTrackStoreState: vi.fn(),
 }));
 
 vi.mock('../../restore/handleRestoreTrack', () => ({
     handleRestoreTrack: {
         execute: mocks.execute,
+        validate: mocks.validate,
     },
 }));
 
@@ -31,11 +33,11 @@ vi.mock('../../../useCases/getTrackStoreState', () => ({
     getTrackStoreState: mocks.getTrackStoreState,
 }));
 
+import { TrackDummy } from '../../../__tests__/TrackDummy';
 import { handleRestoreTracks } from '../restoreTracks';
 
 // `execute` is declared as possibly async on the shared contract even though this
-// handler runs synchronously — narrow before touching handler-result fields, the
-// same way `restoreTracks.ts` itself narrows the delegated `handleRestoreTrack` call.
+// handler runs synchronously — narrow before touching handler-result fields.
 function requireSynchronousResult(
     result: void | HandlerExecutionResult | Promise<void | HandlerExecutionResult>
 ): HandlerExecutionResult {
@@ -49,7 +51,11 @@ function requireSynchronousResult(
 function createRestore(trackId: string, trackIndex: number) {
     return {
         trackId,
-        trackSnapshot: { id: trackId },
+        trackSnapshot: TrackDummy.create({
+            id: trackId,
+            activeAlternativeId: `alt-${trackId}`,
+            alternatives: [{ id: `alt-${trackId}`, name: 'Alternative 1', clips: [] }],
+        }),
         trackName: trackId,
         trackKind: 'audio' as const,
         trackGain: 1,
@@ -72,6 +78,7 @@ function createRestore(trackId: string, trackIndex: number) {
 describe('handleRestoreTracks', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        mocks.validate.mockReturnValue(true);
         mocks.getTrackStoreState.mockReturnValue({ tracks: [] });
     });
 
@@ -189,6 +196,25 @@ describe('handleRestoreTracks', () => {
         await result.afterAmbiguousCommit?.();
         expect(afterAmbiguousCommitA).toHaveBeenCalledOnce();
         expect(afterAmbiguousCommitB).toHaveBeenCalledOnce();
+    });
+
+    it('validates duplicate track ids and existing live tracks', () => {
+        const restoreA = createRestore('a', 0);
+        const dup = {
+            type: 'restoreTracks' as const,
+            payload: { restores: [restoreA, restoreA] },
+        };
+        const single = {
+            type: 'restoreTracks' as const,
+            payload: { restores: [restoreA] },
+        };
+
+        expect(handleRestoreTracks.canReapplyAfterDivergence?.(single)).toBe(true);
+        expect(handleRestoreTracks.validate?.(dup, { actions: [dup], actionIndex: 0 })).toBe(false);
+        expect(handleRestoreTracks.validate?.(single, { actions: [single], actionIndex: 0 })).toBe(true);
+
+        mocks.getTrackStoreState.mockReturnValue({ tracks: [{ id: 'a' }] });
+        expect(handleRestoreTracks.validate?.(single, { actions: [single], actionIndex: 0 })).toBe(false);
     });
 
     it('conflicts when a delegated restore fails after the up-front existence check passed', () => {

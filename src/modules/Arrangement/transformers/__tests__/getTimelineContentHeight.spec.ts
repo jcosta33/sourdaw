@@ -51,13 +51,13 @@ describe('getTimelineContentHeight', () => {
         expect(getTimelineContentHeight(tracks)).toBe(100);
     });
 
-    it('counts a folder row at its fixed 26px, not its stored height', () => {
+    it('counts a folder row at its fixed 27px, not its stored height', () => {
         const tracks = [
             makeTrack({ id: 'folder', kind: 'folder', height: 300, collapsed: false }),
             makeTrack({ id: 'child', kind: 'audio', parentId: 'folder', height: 100 }),
         ];
 
-        expect(getTimelineContentHeight(tracks)).toBe(126);
+        expect(getTimelineContentHeight(tracks)).toBe(127);
     });
 
     it('excludes the children of a collapsed folder', () => {
@@ -68,7 +68,7 @@ describe('getTimelineContentHeight', () => {
             makeTrack({ id: 'loose', kind: 'audio', height: 64 }),
         ];
 
-        expect(getTimelineContentHeight(tracks)).toBe(90);
+        expect(getTimelineContentHeight(tracks)).toBe(91);
     });
 
     it('adds one lane height per alternative under a track whose variation lanes are on', () => {
@@ -100,6 +100,6 @@ describe('getTimelineContentHeight', () => {
             makeTrack({ id: 'off', kind: 'audio', height: 64, showVariationLanes: false }),
         ];
 
-        expect(getTimelineContentHeight(tracks)).toBe(26 + 64);
+        expect(getTimelineContentHeight(tracks)).toBe(27 + 64);
     });
 });

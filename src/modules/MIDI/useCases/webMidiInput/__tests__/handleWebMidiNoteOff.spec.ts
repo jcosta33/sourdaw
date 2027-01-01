@@ -1,5 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { activeRecordingRef } from '#/modules/Arrangement/stores';
 import {
     defaultTransportState,
     playheadPositionRef,
@@ -12,6 +13,7 @@ import {
     type RealtimeMidiEvent,
     type RealtimeMidiInput,
 } from '../../../repositories/webMidi/realtimeMidiProcessorState';
+import { type bufferRecordedMidiCC } from '../../recordedControllerTake/bufferRecordedMidiCC';
 
 const mpe_enabled = vi.hoisted(() => ({ value: false }));
 const get_track_strip = vi.hoisted(() => vi.fn());
@@ -46,6 +48,8 @@ vi.mock('../recordingMidiAdmissionPort', () => ({
         getRecordingMidiAdmission: () => undefined,
         retireRecordingMidiAdmission: () => undefined,
         takeOwnsRecordingRoot: () => true,
+        recordingMidiSourceBeatAt: (clipId: string, position: { beat: number; passIndex: number }) =>
+            clipId === 'clip-1' ? position.beat : null,
     },
 }));
 
@@ -69,6 +73,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         scheduleDeviceKeyOff: vi.fn(),
     };
     return {
+        readSoloWithheldPadIndexes: actual.readSoloWithheldPadIndexes,
         AudioEngineToken: engine_double,
         readAudioEngine: () => engine_double,
         applyNoteExpression: () => {},
@@ -83,6 +88,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         isDeviceCarriedByNativeSession: () => false,
         resolveDrumKitBy: actual.resolveDrumKitBy,
         resolveDrumKitOutputGain: actual.resolveDrumKitOutputGain,
+        resolveDrumKitVoice: actual.resolveDrumKitVoice,
         resolveLiveNoteControls: actual.resolveLiveNoteControls,
         resolveNoteReceivingInstrument: actual.resolveNoteReceivingInstrument,
         sendNativeLiveMidiChannel: async () => true,
@@ -101,6 +107,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
 vi.mock('#/modules/PluginHost/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/PluginHost/useCases')>();
     return {
+        captureExternalPluginAttachment: () => null,
         registerFaustDSP: vi.fn(),
         isFaustInstrumentModule: (moduleId: string) => faust_instrument_types.value.has(moduleId),
         compileFaustDSP: actual.compileFaustDSP,
@@ -108,6 +115,7 @@ vi.mock('#/modules/PluginHost/useCases', async (importOriginal) => {
         forgetRetiredPluginInstances: actual.forgetRetiredPluginInstances,
         getFaustModuleLatencyMs: actual.getFaustModuleLatencyMs,
         isFaustModule: actual.isFaustModule,
+        findScannedPluginForDevice: actual.findScannedPluginForDevice,
         markExternalPluginEngineAttached: actual.markExternalPluginEngineAttached,
         readExternalPluginStatesBeforeEngineRetire: actual.readExternalPluginStatesBeforeEngineRetire,
         registerBuiltinFaustDSP: actual.registerBuiltinFaustDSP,
@@ -123,6 +131,14 @@ const { handleWebMidiPitchBend } = await import('../handleWebMidiPitchBend');
 const { handleWebMidiCC } = await import('../handleWebMidiCC');
 const { activeNotes, channelToNote } = await import('../../../repositories/webMidi/state');
 const { resetChannelControllerState } = await import('../../../repositories/webMidi/resetChannelControllerState');
+const { resetLiveInputDispatchFrameFloor } = await import('../../../services/liveInputDispatchFrameFloor');
+
+const { midiLearnRouting } = await import('../midiLearnRouting');
+midiLearnRouting.configure({
+    getMidiLearnState: () => null,
+    completeMidiLearn: () => undefined,
+    applyMidiMappings: () => undefined,
+});
 
 type HandleWebMidiNoteOffDependencies = Parameters<typeof handleWebMidiNoteOff._factory>[0];
 
@@ -157,6 +173,7 @@ function make_dependencies(
             velocity: 100,
         }),
         appendRecordedMidiNote: () => {},
+        bufferRecordedMidiNote: () => {},
         bufferRecordedMidiCC: () => {},
         bufferRecordedMidiPitchBend: () => {},
         getSynthParamsForTrack: () => ({ release: 0.3 }),
@@ -180,13 +197,19 @@ const LIVE_DISPATCH_FRAME = 96_128;
 const LIVE_DISPATCH_TIME = LIVE_DISPATCH_FRAME / 48_000;
 describe('handleWebMidiNoteOff', () => {
     beforeEach(() => {
+        activeRecordingRef.current = ['clip-1', 'clip-punch'];
         activeNotes.clear();
         channelToNote.clear();
         get_track_strip.mockReset();
+        resetLiveInputDispatchFrameFloor();
         mpe_enabled.value = false;
         audio_clock.currentTime = 2;
         audio_clock.baseLatency = 0;
         audio_clock.outputLatency = 0;
+    });
+
+    afterEach(() => {
+        activeRecordingRef.current = [];
     });
 
     it('should append recorded notes through the MIDI-owned append use case', async () => {
@@ -825,6 +848,69 @@ describe('handleWebMidiNoteOff', () => {
         expect(stop).toHaveBeenCalledWith(LIVE_DISPATCH_TIME + 0.6 + 0.05);
     });
 
+    it.each([true, false])('retires the exact monitored voice before release, held=%s', async (held) => {
+        const retire = vi.fn(() => held);
+        const siblingRetire = vi.fn(() => true);
+        const cancel = vi.fn();
+        const target = vi.fn();
+        const stop = vi.fn();
+        const key = createWebMidiNoteKey(0, 64);
+        const sibling = createWebMidiNoteKey(0, 65);
+        activeNotes.set(key, {
+            channel: 0,
+            note: 64,
+            trackId: 'track-1',
+            instrumentTrackId: 'track-1',
+            startTime: 0,
+            startBeat: 0,
+            monitoredSynthVoice: { retire, setPitchBend: vi.fn() },
+            osc: {
+                _env: { gain: { cancelScheduledValues: cancel, setTargetAtTime: target } },
+                stop,
+            } as unknown as OscillatorNode,
+        });
+        activeNotes.set(sibling, {
+            channel: 0,
+            note: 65,
+            trackId: 'track-1',
+            instrumentTrackId: 'track-1',
+            startTime: 0,
+            startBeat: 0,
+            monitoredSynthVoice: { retire: siblingRetire, setPitchBend: vi.fn() },
+        });
+        const fn = handleWebMidiNoteOff._factory(
+            make_dependencies({
+                getTrackStoreState: () => ({ tracks: [{ id: 'track-1', devices: [] }], selectedTrackId: 'track-1' }),
+                getTransportStoreValue: () => ({ isRecording: false }),
+                getSynthParamsForTrack: () => ({ release: 0.6 }),
+            })
+        );
+
+        await fn(0, 64);
+        await fn(0, 64);
+
+        expect(retire).toHaveBeenCalledExactlyOnceWith(LIVE_DISPATCH_TIME);
+        expect(cancel.mock.calls).toEqual({ true: [], false: [[LIVE_DISPATCH_TIME]] }[held ? 'true' : 'false']);
+        expect(target).toHaveBeenCalledExactlyOnceWith(0, LIVE_DISPATCH_TIME, 0.6 / 3);
+        expect(stop).toHaveBeenCalledExactlyOnceWith(LIVE_DISPATCH_TIME + 0.6 + 0.05);
+        const order = [
+            ...retire.mock.invocationCallOrder.map((index) => ({ index, name: 'retire' })),
+            ...cancel.mock.invocationCallOrder.map((index) => ({ index, name: 'cancel' })),
+            ...target.mock.invocationCallOrder.map((index) => ({ index, name: 'target' })),
+            ...stop.mock.invocationCallOrder.map((index) => ({ index, name: 'stop' })),
+        ]
+            .sort((a, b) => a.index - b.index)
+            .map(({ name }) => name);
+        expect(order).toEqual(
+            { true: ['retire', 'target', 'stop'], false: ['retire', 'cancel', 'target', 'stop'] }[
+                held ? 'true' : 'false'
+            ]
+        );
+        expect(siblingRetire).not.toHaveBeenCalled();
+        expect(activeNotes.has(sibling)).toBe(true);
+        expect(activeNotes.has(key)).toBe(false);
+    });
+
     it('should pass Grand Boule release velocity to controls and event payloads', async () => {
         const grand_boule_note_off =
             vi.fn<(note: number, pad: number | undefined, releaseVelocity: number, channel?: number) => void>();
@@ -997,12 +1083,15 @@ describe('handleWebMidiNoteOff', () => {
         // Two abutting clips share beat 8. An inclusive end bound makes both
         // ranges match, so `find` returns whichever is first in array order —
         // here the clip that has already ended.
+        activeRecordingRef.current = [];
         const append_recorded_midi_note = vi.fn<(input: { clipId: string; note: { id: string } }) => void>();
+        const buffer_recorded_midi_note = vi.fn<(input: { clipId: string; note: { id: string } }) => void>();
         const create_midi_note = vi.fn(() => ({ id: 'n', pitch: 60, startBeat: 0, duration: 2, velocity: 100 }));
         const fn = handleWebMidiNoteOff._factory(
             make_dependencies({
                 createMidiNote: create_midi_note,
                 appendRecordedMidiNote: append_recorded_midi_note,
+                bufferRecordedMidiNote: buffer_recorded_midi_note,
                 getTransportStoreValue: () => ({
                     isRecording: true,
                     overdubEnabled: true,
@@ -1038,7 +1127,8 @@ describe('handleWebMidiNoteOff', () => {
 
         await fn(0, 60, 0);
 
-        expect(append_recorded_midi_note).toHaveBeenCalledWith(expect.objectContaining({ clipId: 'clip-late' }));
+        expect(append_recorded_midi_note).not.toHaveBeenCalled();
+        expect(buffer_recorded_midi_note).toHaveBeenCalledWith(expect.objectContaining({ clipId: 'clip-late' }));
         // Clip-relative origin follows the resolved clip: beat 8 minus the
         // late clip's start (0), not minus the early clip's start (8).
         expect(create_midi_note).toHaveBeenCalledWith(60, 0, expect.any(Number), 100);
@@ -1164,6 +1254,36 @@ describe('handleWebMidiNoteOff', () => {
         expect(captured[0]?.note.pitchBendRangeSemitones).toBe(12);
     });
 
+    it('retains captured MPE expression when a held note is released after MPE is switched off', async () => {
+        mpe_enabled.value = false;
+        const captured: Array<{ note: Record<string, unknown> }> = [];
+        const create_midi_note = vi.fn(() => ({ id: 'n', pitch: 60, startBeat: 4, duration: 2, velocity: 80 }));
+        const append_recorded_midi_note = vi.fn<(input: { clipId: string; note: Record<string, unknown> }) => void>(
+            (input) => {
+                captured.push({ note: input.note });
+            }
+        );
+        const fn = handleWebMidiNoteOff._factory(
+            make_dependencies({ createMidiNote: create_midi_note, appendRecordedMidiNote: append_recorded_midi_note })
+        );
+        activeNotes.set(createWebMidiNoteKey(1, 60), {
+            channel: 1,
+            note: 60,
+            velocity: 80,
+            trackId: 'track-1',
+            instrumentTrackId: 'track-1',
+            startTime: 1,
+            startBeat: 4,
+            pitchBend: -4096,
+            pitchBendRangeSemitones: 12,
+        });
+
+        await fn(1, 60, 0);
+
+        expect(captured[0]?.note.pitchBend).toBe(-4096);
+        expect(captured[0]?.note.pitchBendRangeSemitones).toBe(12);
+    });
+
     it('leaves the range absent when the note carries no bend at all', async () => {
         mpe_enabled.value = true;
         const captured: Array<{ note: Record<string, unknown> }> = [];
@@ -1192,7 +1312,7 @@ describe('handleWebMidiNoteOff', () => {
         expect(captured[0]?.note.pitchBendRangeSemitones).toBeUndefined();
     });
 
-    it('does not attach MPE expression when MPE is disabled', async () => {
+    it('does not attach MPE expression when the note captured none', async () => {
         mpe_enabled.value = false;
         const captured: Array<{ note: Record<string, unknown> }> = [];
         const create_midi_note = vi.fn(() => ({ id: 'n', pitch: 60, startBeat: 4, duration: 2, velocity: 80 }));
@@ -1204,8 +1324,6 @@ describe('handleWebMidiNoteOff', () => {
         const fn = handleWebMidiNoteOff._factory(
             make_dependencies({ createMidiNote: create_midi_note, appendRecordedMidiNote: append_recorded_midi_note })
         );
-        // Even though the live note carried expression, MPE is off so the recorded note must
-        // carry only pitch/start/duration/velocity.
         activeNotes.set(createWebMidiNoteKey(0, 60), {
             channel: 0,
             note: 60,
@@ -1214,9 +1332,6 @@ describe('handleWebMidiNoteOff', () => {
             instrumentTrackId: 'track-1',
             startTime: 1,
             startBeat: 4,
-            pressure: 42,
-            slide: 30,
-            pitchBend: -100,
         });
 
         await fn(0, 60, 0);
@@ -1398,6 +1513,7 @@ describe('handleWebMidiNoteOff', () => {
                 instrumentTrackId,
                 startTime: 0,
                 startBeat: 0,
+                voiceId: 77,
                 yeastDeviceId: 'y',
             });
         }
@@ -1502,7 +1618,11 @@ describe('handleWebMidiNoteOff', () => {
 
             await fn(0, 60);
 
-            expect(nodes.toaster.toasterControls.noteOn).toHaveBeenCalledExactlyOnceWith(1, 100, 62, 96_480);
+            expect(nodes.toaster.toasterControls.noteOn).toHaveBeenCalledExactlyOnceWith(1, 100, 62, {
+                sampleFrame: 96_480,
+                channel: 0,
+                voiceId: 77,
+            });
             expect(nodes.levain.levainControls.noteOn).not.toHaveBeenCalled();
         });
     });
@@ -1524,6 +1644,7 @@ describe('handleWebMidiNoteOff recording held MPE expression', () => {
     const PITCH = 60;
 
     let recorded: RecordedNote[];
+    let recordedCC: Parameters<typeof bufferRecordedMidiCC>[0][];
     let noteOff: (channel: number, note: number, velocity?: number, timeStamp?: { audioTime: number }) => Promise<void>;
     let pitchBend: (channel: number, lsb: number, msb: number, timeStamp?: { audioTime: number }) => void;
     let controlChange: (channel: number, cc: number, value: number, timeStamp?: { audioTime: number }) => void;
@@ -1552,6 +1673,9 @@ describe('handleWebMidiNoteOff recording held MPE expression', () => {
             }),
             appendRecordedMidiNote: ({ note }: { note: RecordedNote }) => {
                 recorded.push(note);
+            },
+            bufferRecordedMidiCC: (input: Parameters<typeof bufferRecordedMidiCC>[0]) => {
+                recordedCC.push(input);
             },
             getMidiLearnState: () => null,
             applyMidiMappings: () => {},
@@ -1607,22 +1731,33 @@ describe('handleWebMidiNoteOff recording held MPE expression', () => {
         pitchBend(MEMBER_CHANNEL, raw & 0x7f, raw >> 7);
     }
 
-    function setBendRange(semitones: number): void {
-        controlChange(MEMBER_CHANNEL, 101, 0);
-        controlChange(MEMBER_CHANNEL, 100, 0);
-        controlChange(MEMBER_CHANNEL, 6, semitones);
+    function setBendRange(
+        semitones: number,
+        timeStamp?: { audioTime: number; recordingBeat: number; recordingPassIndex: number }
+    ): void {
+        controlChange(MEMBER_CHANNEL, 101, 0, timeStamp);
+        controlChange(MEMBER_CHANNEL, 100, 0, timeStamp);
+        controlChange(MEMBER_CHANNEL, 6, semitones, timeStamp);
     }
 
     beforeEach(() => {
+        activeRecordingRef.current = ['clip-1', 'clip-punch'];
         activeNotes.clear();
         channelToNote.clear();
+        get_track_strip.mockReset();
+        resetLiveInputDispatchFrameFloor();
         resetChannelControllerState();
         mpe_enabled.value = true;
         audio_clock.currentTime = 0;
         audio_clock.baseLatency = 0;
         audio_clock.outputLatency = 0;
         recorded = [];
+        recordedCC = [];
         setUp();
+    });
+
+    afterEach(() => {
+        activeRecordingRef.current = [];
     });
 
     it('keeps direct member gestures at their admitted onset and offsets while predecessor release waits', async () => {
@@ -1684,13 +1819,19 @@ describe('handleWebMidiNoteOff recording held MPE expression', () => {
         at(1);
         const pending = noteOn(MEMBER_CHANNEL, 62, 100, { audioTime: 1, recordingBeat: 2 });
         at(1.25);
-        setBendRange(48);
+        setBendRange(48, { audioTime: 1.25, recordingBeat: 2.5, recordingPassIndex: 0 });
         at(3.1);
         finishPredecessor();
         await pending;
         at(4);
         await noteOff(MEMBER_CHANNEL, 62, 0, { audioTime: 4 });
 
+        expect(recordedCC).toContainEqual(
+            expect.objectContaining({
+                clipId: 'clip-1',
+                row: expect.objectContaining({ controller: 6, value: 48, channel: MEMBER_CHANNEL, beat: 2.5 }),
+            })
+        );
         expect(recorded[0]).toMatchObject({
             pitchBend: 1024,
             pitchBendRangeSemitones: 48,
@@ -2110,5 +2251,130 @@ describe('handleWebMidiNoteOff recording held MPE expression', () => {
                 readNativeCursorBeats: () => null,
             });
         }
+    });
+
+    it('releases the routed Crumbs destination with the held source voice identity', async () => {
+        audio_clock.currentTime = 2;
+        const crumbsNoteOff = vi.fn();
+        get_track_strip.mockReturnValue({
+            deviceNodes: [{ deviceId: 'crumbs-1', crumbsControls: { noteOff: crumbsNoteOff } }],
+        });
+        activeNotes.set(createWebMidiNoteKey(2, 60), {
+            startTime: 0,
+            startBeat: 0,
+            channel: 2,
+            note: 60,
+            trackId: 'track-1',
+            instrumentTrackId: 'dest-track',
+            voiceId: 77,
+            crumbsDeviceId: 'crumbs-1',
+        });
+        const fn = handleWebMidiNoteOff._factory(
+            make_dependencies({
+                getTrackStoreState: () => ({
+                    tracks: [
+                        { id: 'track-1', kind: 'midi', midiOutputTrackId: 'dest-track', devices: [], clips: [] },
+                        {
+                            id: 'dest-track',
+                            kind: 'midi',
+                            devices: [{ id: 'crumbs-1', type: 'builtin-crumbs' }],
+                            clips: [],
+                        },
+                    ],
+                    selectedTrackId: 'track-1',
+                }),
+                getTransportStoreValue: () => ({ isRecording: false }),
+            })
+        );
+
+        await fn(2, 60);
+
+        expect(get_track_strip).toHaveBeenCalledExactlyOnceWith('dest-track');
+        expect(crumbsNoteOff).toHaveBeenCalledExactlyOnceWith(60, LIVE_DISPATCH_FRAME, 2, 77);
+        expect(activeNotes.size).toBe(0);
+    });
+
+    it('releases the routed Toaster pad with the held source voice identity', async () => {
+        const toasterNoteOff = vi.fn();
+        get_track_strip.mockReturnValue({
+            deviceNodes: [{ deviceId: 'toaster-1', toasterControls: { noteOff: toasterNoteOff } }],
+        });
+        activeNotes.set(createWebMidiNoteKey(2, 60), {
+            startTime: 0,
+            startBeat: 0,
+            channel: 2,
+            note: 60,
+            trackId: 'track-1',
+            instrumentTrackId: 'dest-track',
+            voiceId: 77,
+            toasterRoute: { deviceId: 'toaster-1', pad: 2 },
+        });
+        const fn = handleWebMidiNoteOff._factory(
+            make_dependencies({
+                getTrackStoreState: () => ({
+                    tracks: [
+                        { id: 'track-1', kind: 'midi', midiOutputTrackId: 'dest-track', devices: [], clips: [] },
+                        {
+                            id: 'dest-track',
+                            kind: 'midi',
+                            devices: [{ id: 'toaster-1', type: 'toaster' }],
+                            clips: [],
+                        },
+                    ],
+                    selectedTrackId: 'track-1',
+                }),
+                getTransportStoreValue: () => ({ isRecording: false }),
+            })
+        );
+
+        await fn(2, 60);
+
+        expect(get_track_strip).toHaveBeenCalledExactlyOnceWith('dest-track');
+        expect(toasterNoteOff).toHaveBeenCalledExactlyOnceWith(2, undefined, 2, 77);
+    });
+
+    it('releases a native carried Crumbs voice with its destination and source identity', async () => {
+        const sendNativeLiveMidiNote = vi.fn(async (_input: { voiceId?: number }) => true);
+        activeNotes.set(createWebMidiNoteKey(2, 60), {
+            startTime: 0,
+            startBeat: 0,
+            channel: 2,
+            note: 60,
+            trackId: 'track-1',
+            instrumentTrackId: 'dest-track',
+            voiceId: 77,
+            nativeDeviceId: 'crumbs-1',
+            nativeVoiceId: 77,
+        });
+        const fn = handleWebMidiNoteOff._factory(
+            make_dependencies({
+                getTrackStoreState: () => ({
+                    tracks: [
+                        { id: 'track-1', kind: 'midi', midiOutputTrackId: 'dest-track', devices: [], clips: [] },
+                        {
+                            id: 'dest-track',
+                            kind: 'midi',
+                            devices: [{ id: 'crumbs-1', type: 'builtin-crumbs' }],
+                            clips: [],
+                        },
+                    ],
+                    selectedTrackId: 'track-1',
+                }),
+                getTransportStoreValue: () => ({ isRecording: false }),
+                sendNativeLiveMidiNote,
+            })
+        );
+
+        await fn(2, 60);
+
+        expect(sendNativeLiveMidiNote).toHaveBeenCalledExactlyOnceWith({
+            trackId: 'dest-track',
+            deviceId: 'crumbs-1',
+            note: 60,
+            velocity: 0,
+            channel: 2,
+            voiceId: 77,
+            isNoteOn: false,
+        });
     });
 });

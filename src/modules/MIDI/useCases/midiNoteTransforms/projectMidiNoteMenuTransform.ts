@@ -1,15 +1,15 @@
 import { projectStore } from '#/modules/Project/stores';
-import { clampVelocity } from '#/utils/midiData';
 import { quantizeMidiNoteToScale } from '#/utils/Music/MusicalScale';
-import { createSeededRandom } from '#/utils/SeededRandom/SeededRandom';
 
 import { type MidiNote } from '../../models/MidiNote';
+import { humanizeMidiNotes } from '../../transformers/humanizeMidiNotes';
 import { invertMidiNotes } from '../../transformers/invertMidiNotes';
 import { quantizeMidiNoteLengths } from '../../transformers/quantizeMidiNoteLengths';
 import { quantizeMidiNotes } from '../../transformers/quantizeMidiNotes';
 import { retrogradeMidiNotes } from '../../transformers/retrogradeMidiNotes';
 import { scaleMidiVelocities } from '../../transformers/scaleMidiVelocities';
 import { setMidiVelocities } from '../../transformers/setMidiVelocities';
+import { strumMidiNotes } from '../../transformers/strumMidiNotes';
 import { transposeMidiNotes } from '../../transformers/transposeMidiNotes';
 
 export type MidiNoteMenuTransform =
@@ -21,8 +21,30 @@ export type MidiNoteMenuTransform =
     | { kind: 'scale-velocity'; factor: number }
     | { kind: 'set-velocity'; velocity: number }
     | { kind: 'snap-scale' }
-    | { kind: 'humanize'; timingAmount: number; seed: number }
-    | { kind: 'strum'; direction: 'up' | 'down'; amount: number };
+    | {
+          kind: 'humanize';
+          timingAmount: number;
+          seed: number;
+          velocityAmount?: number;
+          selected?: boolean;
+          contourOnsets?: ReadonlyMap<MidiNote, number>;
+      }
+    | { kind: 'strum'; direction: 'up' | 'down'; amount: number; soundingEndBeats: readonly number[] };
+
+function projectHumanizeMenuNotes(
+    notes: readonly MidiNote[],
+    transform: Extract<MidiNoteMenuTransform, { kind: 'humanize' }>
+): MidiNote[] {
+    return humanizeMidiNotes({
+        notes,
+        timingAmount: transform.timingAmount,
+        velocityAmount: transform.velocityAmount ?? transform.timingAmount,
+        seed: transform.seed,
+        noteIds: transform.selected ? notes.map((note) => note.id) : undefined,
+        clampStart: transform.selected ? undefined : false,
+        contourOnsets: transform.contourOnsets,
+    });
+}
 
 /** Project the menu's existing note algorithms without writing the base clip store. */
 export function projectMidiNoteMenuTransform(notes: readonly MidiNote[], transform: MidiNoteMenuTransform): MidiNote[] {
@@ -51,23 +73,16 @@ export function projectMidiNoteMenuTransform(notes: readonly MidiNote[], transfo
                 pitch: quantizeMidiNoteToScale(note.pitch, project.keyRoot, project.scaleName),
             }));
         }
-        case 'humanize': {
-            const random = createSeededRandom(transform.seed);
-            return notes.map((note) => ({
-                ...note,
-                startBeat: note.startBeat + (random() - 0.5) * transform.timingAmount * 0.25,
-                velocity: clampVelocity(note.velocity + Math.round((random() - 0.5) * transform.timingAmount * 10)),
-            }));
-        }
+        case 'humanize':
+            return projectHumanizeMenuNotes(notes, transform);
         case 'strum': {
-            const sorted = [...notes].sort((a, b) =>
-                transform.direction === 'up' ? a.pitch - b.pitch : b.pitch - a.pitch
-            );
-            const offsets = new Map(sorted.map((note, index) => [note.id, index * transform.amount]));
-            return notes.map((note) => ({
-                ...note,
-                startBeat: Math.max(0, note.startBeat + (offsets.get(note.id) ?? 0)),
-            }));
+            const delays = strumMidiNotes({
+                notes,
+                direction: transform.direction,
+                amount: transform.amount,
+                soundingEndBeats: transform.soundingEndBeats,
+            });
+            return notes.map((note, index) => ({ ...note, startBeat: note.startBeat + (delays[index] ?? 0) }));
         }
     }
     throw new Error('Unknown MIDI note transform');

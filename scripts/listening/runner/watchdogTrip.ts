@@ -1,4 +1,4 @@
-import { stopAppTree, stopLaunchedApp, type TreeStop } from './appProcessTree';
+import { stopAppTree, stopLaunchedApp, type KnownProcesses, type LaunchState, type TreeStop } from './appProcessTree';
 import { BLACKHOLE_DEVICE, readDefaultDevice, type DeviceSnapshot } from './audioDevices';
 import { holdOnBlackHole, restoreOutput, settleOutput, type DeviceRestore } from './deviceSession';
 import { describeError } from './harnessError';
@@ -7,7 +7,7 @@ import type { RunRecord } from './runRecord';
 
 export type TripDependencies = {
     /** SIGKILLs the launched app's whole process tree and reports whether every member exited. */
-    stopTree: (root: number) => TreeStop;
+    stopTree: (root: number, known: KnownProcesses) => TreeStop;
     restore: (snapshot: DeviceSnapshot) => DeviceRestore;
     /** Puts the default output on BlackHole when the tree could not be confirmed gone. */
     hold: () => DeviceRestore;
@@ -15,7 +15,7 @@ export type TripDependencies = {
 };
 
 const DEFAULT_DEPENDENCIES: TripDependencies = {
-    stopTree: (root) => stopAppTree(root),
+    stopTree: (root, known) => stopAppTree(root, undefined, undefined, known),
     restore: restoreOutput,
     hold: holdOnBlackHole,
     readInput: () => readDefaultDevice('input'),
@@ -24,10 +24,10 @@ const DEFAULT_DEPENDENCIES: TripDependencies = {
 export type TripOptions = Partial<TripDependencies> & {
     record: RunRecord;
     snapshot: DeviceSnapshot;
-    /** The pid of the launched app, read at trip time; null before launch and after quit. */
-    appPid: () => number | null;
-    /** Whether a launch has started, read at trip time; with no pid yet, the tree cannot be proved gone. */
-    launchStarted?: () => boolean;
+    /** The run's own launch state, read at trip time, so the trip and the later stops share what they saw. */
+    state: LaunchState;
+    /** Records an unconfirmed stop's survivors, so they are known even if the runner dies before its next stop. */
+    saveSurvivors: (tree: TreeStop | null) => void;
 };
 
 export function describeTreeStop(tree: TreeStop | null): string {
@@ -51,7 +51,7 @@ export function describeTreeStop(tree: TreeStop | null): string {
  * none is alive, and only then put the default output back to the snapshot. When the tree
  * cannot be confirmed gone the output goes to BlackHole instead. Then the input is read
  * back (the runner never changes it) and all of it is recorded. The later settle in the
- * run's `finally` repeats the same stop, which is idempotent.
+ * run's `finally` stops again, still counting every process this stop saw.
  */
 export function createTripHandler(options: TripOptions): (observed: string) => void {
     const dependencies: TripDependencies = {
@@ -62,11 +62,9 @@ export function createTripHandler(options: TripOptions): (observed: string) => v
     };
     return (observed) => {
         // The same stop as teardown: a started launch whose pid is unknown is unconfirmed, so the output is held.
-        const tree = stopLaunchedApp(
-            { appPid: options.appPid(), launchStarted: options.launchStarted?.() ?? false },
-            dependencies.stopTree
-        );
+        const tree = stopLaunchedApp(options.state, dependencies.stopTree);
         const settled = settleOutput(options.snapshot, tree, dependencies.restore, dependencies.hold);
+        options.saveSurvivors(tree);
         let inputReadBack: string | null = null;
         let inputError: string | null = null;
         try {

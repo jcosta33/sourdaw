@@ -17,22 +17,21 @@ import { faustEngineState } from '../faustEngineState';
 
 /**
  * Compiles every shipped .dsp through the app's own Faust path
- * (compileFaustDSP.ts: libfaust wasm + '-I libraries/') so a built-in that
- * cannot compile — and would be silently skipped by faustDeviceFactory — fails
- * CI instead of shipping dead (audit #508 row 7: spring-reverb.dsp had four
- * undefined free identifiers while factory templates referenced the device).
+ * (libfaust wasm + '-I libraries/') so a built-in that cannot compile — and
+ * would be silently skipped by its device factory — fails CI instead of
+ * shipping dead.
  *
- * A shipped .dsp lives in one of two directories, and both are scanned:
- * PluginHost's faustEngine/dsp (registered by builtinDSP.ts) and Synth's
- * useCases/dsp (registered by proSynthInstruments.ts). Scanning only the first
- * let supersaw-unison ship freq and gate controls no descriptor declared
- * (#3172) — the registration and the partial descriptor were mutually
+ * A shipped .dsp lives in one of two directories, and both are scanned: the
+ * effect sources register through the built-in effect registry and the Synth
+ * instrument sources through their own registration site. Scanning only the
+ * first let a Synth instrument ship freq and gate controls no descriptor
+ * declared — the registration and the partial descriptor were mutually
  * consistent, so only compiling the DSP contradicts them.
  *
  * It also holds the two parameter tables that describe these modules against
  * what the compiler actually produced.
  *
- * `FaustEffectDescriptors.ts`, reached here through `getPluginById` exactly as
+ * The effect descriptor table, reached here through `getPluginById` exactly as
  * the app reaches it, is the load-bearing one: it is what the device inspector
  * renders and what `clampDeviceParameterValue` and the AudioParam bounds hold
  * every write to. Name resolution alone is not enough to keep it honest,
@@ -45,23 +44,20 @@ import { faustEngineState } from '../faustEngineState';
  * control the compiled node exposes must be declared, or it is a repair that
  * exists in the DSP and is invisible in the product.
  *
- * The registration sites' own `paramDescriptors` (builtinDSP.ts and
- * proSynthInstruments.ts) are compared as well, for address resolution only.
- * That table has NO runtime reader today, so this is a consistency check on a
- * description, not a contract the product depends on; the registration files
- * earn their place by registering the DSP SOURCE, which `compileFaustDSP` does
- * read. Removing the dead descriptor arrays is filed separately rather than
- * smuggled in here.
+ * The registration sites' own `paramDescriptors` are compared as well, for
+ * address resolution only. That table has NO runtime reader today, so this is
+ * a consistency check on a description, not a contract the product depends on;
+ * the registration sites earn their place by registering the DSP SOURCE, which
+ * the DSP compiler does read.
  */
 
 const DSP_DIRS = ['src/modules/PluginHost/useCases/faustEngine/dsp', 'src/modules/Synth/useCases/dsp'];
 const COMPILE_TIMEOUT_MS = 300_000;
 
 /**
- * Compile-failure baseline — EMPTY since #508 rows 19+20 repaired the last
- * broken files (noise-gate, de-esser, stereo-widener). The exact-set
- * mechanism stays: any NEW compile failure fails this test; if a file ever
- * has to ship broken, add it here with the reason.
+ * Compile-failure baseline — EMPTY. The exact-set mechanism stays: any NEW
+ * compile failure fails this test; if a file ever has to ship broken, add it
+ * here with the reason.
  */
 const KNOWN_BROKEN: string[] = [];
 
@@ -147,9 +143,8 @@ function sameNumber(declared: number, compiledValue: number): boolean {
 }
 
 /**
- * The segment `faustDeviceFactory.buildParamAddressCache` keys on. Group
- * nesting and the processor-name prefix are NOT part of the contract; the last
- * segment is.
+ * The segment the param-address cache keys on. Group nesting and the
+ * processor-name prefix are NOT part of the contract; the last segment is.
  */
 function bareName(address: string): string {
     return address.split('/').pop() ?? address;
@@ -166,8 +161,8 @@ describe('shipped Faust DSP compile', () => {
     beforeAll(async () => {
         compiler = await loadFaustCompilerForSpec();
         registerBuiltinFaustDSP();
-        // Synth's dsp directory registers through its own site, so it must run
-        // too or every Synth .dsp would fail the registration test below.
+        // Synth instruments register through their own site, so it must run too
+        // or every Synth source would fail the registration test below.
         registerProSynthInstruments();
 
         // Both registration sites import each .dsp with `?raw`, so the
@@ -194,7 +189,7 @@ describe('shipped Faust DSP compile', () => {
             if (module) {
                 moduleOf[name] = module;
             }
-            // Same processor name compileFaustDSP.ts uses, so the compiled
+            // Same processor name the DSP compiler uses, so the compiled
             // addresses are the ones the running app resolves against.
             const processorName = module ? module.name.replaceAll(/\s+/g, '_') : name.replace(/\.dsp$/, '');
             const generator = new FaustMonoDspGenerator();
@@ -269,10 +264,10 @@ describe('shipped Faust DSP compile', () => {
     });
 
     it('declares every input control the compiled node exposes', () => {
-        // The other direction. `gain-utility.dsp` grew a working phase invert
-        // that no descriptor mentioned, and `hasCustomUI` is false for all of
-        // these, so the inspector renders the declared list and nothing else: a
-        // repair real in the DSP and invisible in the product.
+        // The other direction. A DSP can grow a working input control that no
+        // descriptor mentions, and `hasCustomUI` is false for all of these, so
+        // the inspector renders the declared list and nothing else: a repair
+        // real in the DSP and invisible in the product.
         const undeclared: Record<string, string[]> = {};
         for (const [file, module] of Object.entries(compiled.moduleOf)) {
             const descriptor = getPluginById(module.id);
@@ -293,9 +288,9 @@ describe('shipped Faust DSP compile', () => {
     });
 
     it('resolves every address the registrations declare against the compiled node', () => {
-        // The check that would have caught #2300. Failure names the device and
-        // the declared addresses whose last segment no compiled parameter
-        // carries — exactly the ones faustDeviceFactory would drop into a warn.
+        // Failure names the device and the declared addresses whose last segment
+        // no compiled parameter carries — exactly the ones the device factory
+        // would drop into a warn.
         const unresolved: Record<string, string[]> = {};
         for (const [file, module] of Object.entries(compiled.moduleOf)) {
             const available = new Set(bareNamesOf(file, compiled));
@@ -311,7 +306,7 @@ describe('shipped Faust DSP compile', () => {
     });
 
     it('keeps every built-in parameter name unambiguous', () => {
-        // buildParamAddressCache keys by last segment and keeps the first of a
+        // The param-address cache keys by last segment and keeps the first of a
         // collision, so two parameters sharing one name make the loser
         // unreachable from the device UI.
         const ambiguous: Record<string, string[]> = {};
@@ -348,20 +343,20 @@ describe('shipped Faust DSP compile', () => {
     });
 
     it('spring-reverb.dsp compiles and exposes the params its descriptors declare', () => {
-        // builtinDSP.ts declares /spring/decay, /spring/brightness, /spring/mix;
-        // FaustEffectDescriptors.ts exposes all three in the device UI.
+        // The descriptors declare /spring/decay, /spring/brightness, /spring/mix
+        // and expose all three in the device UI.
         expect(compiled.failures['spring-reverb.dsp']).toBeUndefined();
         expect(bareNamesOf('spring-reverb.dsp', compiled)).toEqual(['brightness', 'decay', 'mix']);
     });
 
     it('noise-gate.dsp compiles and exposes the params its descriptors declare', () => {
-        // builtinDSP.ts declares /Noise_Gate/{threshold,attack,hold,release}.
+        // The descriptors declare /Noise_Gate/{threshold,attack,hold,release}.
         expect(compiled.failures['noise-gate.dsp']).toBeUndefined();
         expect(bareNamesOf('noise-gate.dsp', compiled)).toEqual(['attack', 'hold', 'release', 'threshold']);
     });
 
     it('de-esser.dsp compiles and exposes the params its descriptors declare', () => {
-        // builtinDSP.ts declares /De-esser/{frequency,bandwidth,threshold,ratio,reduction,listen}.
+        // The descriptors declare /De-esser/{frequency,bandwidth,threshold,ratio,reduction,listen}.
         expect(compiled.failures['de-esser.dsp']).toBeUndefined();
         expect(bareNamesOf('de-esser.dsp', compiled)).toEqual([
             'bandwidth',
@@ -374,8 +369,8 @@ describe('shipped Faust DSP compile', () => {
     });
 
     it('stereo-widener.dsp compiles and exposes the params its descriptors declare', () => {
-        // builtinDSP.ts declares /Stereo_Widener/{width,mono_bass}.
+        // The descriptors declare /Stereo_Widener/{width,mono_bass,mono_bass_steep}.
         expect(compiled.failures['stereo-widener.dsp']).toBeUndefined();
-        expect(bareNamesOf('stereo-widener.dsp', compiled)).toEqual(['mono_bass', 'width']);
+        expect(bareNamesOf('stereo-widener.dsp', compiled)).toEqual(['mono_bass', 'mono_bass_steep', 'width']);
     });
 });

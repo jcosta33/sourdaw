@@ -38,14 +38,11 @@ import {
     resetCrdtProjectAuthority,
 } from '#/modules/CrdtDocument/useCases';
 import { defaultMidiStoreState, midiStore, type MidiStoreState } from '#/modules/MIDI/stores';
-import {
-    defaultTransportState,
-    tempoMapStore,
-    timeSignatureMapStore,
-    transportStore,
-} from '#/modules/Transport/stores';
 
 import { fillTransportRegisteredPorts } from '../../../__tests__/fillRegisteredPorts';
+import { tempoMapStore } from '../../../stores/tempoMapStore';
+import { timeSignatureMapStore } from '../../../stores/timeSignatureMapStore';
+import { defaultTransportState, transportStore } from '../../../stores/transportStore';
 import { disposePlayheadScheduler } from '../../playheadScheduler/disposePlayheadScheduler';
 import { schedulerSession } from '../../playheadScheduler/schedulerSession';
 import { schedulerTimingDiagnostics } from '../../playheadScheduler/schedulerTimingDiagnostics';
@@ -201,6 +198,9 @@ vi.mock('#/modules/Automation/useCases', async (importOriginal) => ({
 }));
 vi.mock('../../evaluateFollowActions', () => ({
     evaluateFollowActions: () => ({ jumpToPosition: null, shouldStop: false }),
+}));
+vi.mock('../../ensureTrackStrips', () => ({
+    ensureTrackStrips: vi.fn(() => ({ status: 'ready', externalPluginActivations: [], hostedEffectActivations: [] })),
 }));
 vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: mocks.notifyUser }));
 
@@ -685,6 +685,37 @@ describe('initial playback witness reads only the prepared inputs (#6012)', () =
             )
         );
         expect(transportStore.value?.isPlaying).toBe(false);
+    });
+
+    it('keeps the extended startup claim for the first audible rack after a bypassed device', async () => {
+        editTracks((tracks) => [
+            ...tracks.map((candidate) => {
+                if (candidate.id !== YEAST_TRACK_ID) {
+                    return candidate;
+                }
+                return { ...candidate, devices: candidate.devices.map((device) => ({ ...device, bypassed: true })) };
+            }),
+            yeastTrack(SECOND_YEAST_TRACK_ID, yeastClip(SECOND_YEAST_CLIP_ID, SECOND_YEAST_TRACK_ID)),
+        ]);
+        editMidi((midi) => ({
+            ...midi,
+            notesByClipId: { ...midi.notesByClipId, [SECOND_YEAST_CLIP_ID]: [yeastNote(67)] },
+        }));
+        const claims: Array<{ allowed: boolean; claimed: boolean }> = [];
+        mocks.processYeastMidi.mockImplementation(async (input) => {
+            if (input.browserPlayStartup) {
+                claims.push({
+                    allowed: input.browserPlayStartup.allowExtendedStartup,
+                    claimed: input.browserPlayStartup.claimColdStart(),
+                });
+            }
+            return [...input.events];
+        });
+        await executePlayheadSeek(0);
+        await startPlayback();
+        expect(claims.length).toBeGreaterThanOrEqual(2);
+        expect(claims[0]).toEqual({ allowed: false, claimed: false });
+        expect(claims.find((claim) => claim.allowed)).toEqual({ allowed: true, claimed: true });
     });
 
     it('still refuses Play when only the probability seed changes while Yeast prepares', async () => {

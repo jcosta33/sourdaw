@@ -400,7 +400,7 @@ export const vocalMixRecipes: readonly MixRecipe[] = [
                     { paramId: 'dist-drive', minimum: 10, maximum: 20 },
                     { paramId: 'dist-tone', minimum: 2500, maximum: 4000 },
                     { paramId: 'dist-mix', minimum: 0.3, maximum: 0.45 },
-                    { paramId: 'dist-output', minimum: -6, maximum: -2 },
+                    { paramId: 'dist-output', minimum: -16, maximum: -12 },
                 ],
             },
             {
@@ -413,7 +413,7 @@ export const vocalMixRecipes: readonly MixRecipe[] = [
             },
         ],
         prerequisites: [
-            'Level into the saturation stage is controlled; drive reacts to input level as much as to its own setting.',
+            'Level into the saturation stage is controlled (centered near -18 dBFS RMS), because the waveshaper amplifies quiet inputs and compresses loud ones so no single static trim level-matches every input level.',
         ],
         contraindications: [
             'Skip when the vocal must stay transparent against a modern, wide-bandwidth production.',
@@ -423,7 +423,7 @@ export const vocalMixRecipes: readonly MixRecipe[] = [
             { metric: 'crestFactor', direction: 'decrease' },
             { metric: 'frequencyBandEnergy', band: 'air', direction: 'decrease' },
         ],
-        source: 'Older recording chains read as vintage mostly through added low-order harmonics and reduced bandwidth, so a small amount of drive is paired with a gentle top-end roll rather than with heavy distortion. Negative output trim keeps the added harmonics from raising the level and flattering the comparison.',
+        source: 'Older recording chains read as vintage mostly through added low-order harmonics and reduced bandwidth, so a small amount of drive is paired with a gentle top-end roll rather than with heavy distortion. Because tanh drive boosts quiet signals strongly and compresses hot ones, dist-output is centered for roughly -18 dBFS RMS input and should be trimmed to match quieter or hotter tracks.',
     },
     {
         id: 'vocal-controlled',

@@ -199,9 +199,10 @@ describe('serializeArrangementTracks (clip-shape mapping)', () => {
 
         expect(notes).toHaveLength(2);
         expect(notes?.[0]?.pitch).toBe(60);
-        // Optional runtime fields are filled with deterministic defaults.
+        // Probability has a default; expression the note never carried stays absent.
         expect(notes?.[0]?.probability).toBe(100);
-        expect(notes?.[0]?.pressure).toBe(0);
+        expect(notes?.[0]).not.toHaveProperty('pressure');
+        expect(notes?.[0]).not.toHaveProperty('pitchBend');
     });
 
     it('maps clips inside track alternatives, not only the active clip list', () => {
@@ -273,5 +274,23 @@ describe('serializeArrangementTracks (clip-shape mapping)', () => {
 
         const [hydrated] = hydrateArrangementTracks([serialized]);
         expect(hydrated?.clips[0]?.fileId).toBe('/projects/audio/lead_pitch.wav');
+    });
+});
+
+describe('serializeArrangementTracks (track automation)', () => {
+    it('round-trips the automationMode field name through the serialized track', () => {
+        const track = normalizeTrack({
+            id: 'track-automation',
+            name: 'Automation',
+            kind: 'midi',
+            automationMode: 'latch',
+            clips: [],
+        });
+
+        const wire = JSON.stringify(serializeArrangementTracks([track]));
+        expect(wire).toContain('"automationMode":"latch"');
+        const serialized = JSON.parse(wire);
+        const [restored] = hydrateArrangementTracks(serialized);
+        expect(restored?.automationMode).toBe('latch');
     });
 });

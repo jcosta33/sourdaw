@@ -16,31 +16,25 @@
  * is the engine and its control surface, and this module is where that is
  * enforced. Both hosts import it; neither may re-implement it.
  *
- * ## Isolation, and why this file lives in `worklets/`
+ * ## Isolation
  *
- * It may import `../wasm/daw_dsp.js` and nothing else. One of its two hosts is an
- * `AudioWorkletGlobalScope`, which has no DOM, no `fetch` and no app module
- * graph; the other is a Worker under the same rule. An import added here that
- * reaches into `src/app`, `src/helpers` or another module breaks both.
+ * It may import the generated wasm-bindgen glue and nothing else. One of its
+ * two hosts is an `AudioWorkletGlobalScope`, which has no DOM, no `fetch` and
+ * no app module graph; the other is a Worker under the same rule. An import
+ * added here that reaches into app, helper or module code breaks both.
  *
- * `worklets/` is where that constraint is enforced rather than merely described.
- * `deps:validate` bans `workers/` from importing `services/` — where the DSP
- * processors otherwise live — because a Worker must stay clear of business and
- * runtime code, and this file has to be reachable from *both* hosts.
- * `worklets/` and `workers/` are the two isolated private folders, each barred
- * from the same runtime list and each permitted to import the other, so it is
- * the only home that lets one implementation serve both without weakening a
- * boundary. It also activates a folder the dependency config has been
- * provisioning for exactly this.
+ * The worker layer may import the worklet layer, but a Worker cannot import
+ * services and a worklet cannot import worker code; the shared core therefore
+ * lives in the worklet layer so one implementation can serve both hosts without
+ * crossing that boundary.
  *
  * ## What compile-time enforcement buys
  *
  * `dispatch` switches exhaustively over `GrandBouleDispatchMsg` and ends in a
- * `never` arm, so adding a message type without handling it fails `pnpm
- * typecheck` instead of silently doing nothing in one host. Message drift is the
- * failure `tsc` can catch. Render-loop drift — the two ~30-line loops that differ
- * in trigger, output target and clock — is the accepted residual, and it is what
- * `grandBouleDispatchParity.spec.ts` exists for.
+ * `never` arm, so adding a message type without handling it fails the typecheck
+ * instead of silently doing nothing in one host. Message drift is the failure
+ * the compiler can catch. Render-loop drift — the two ~30-line loops that differ
+ * in trigger, output target and clock — is the accepted residual.
  */
 
 import { initSync, GrandBouleInstance } from '../wasm/daw_dsp.js';
@@ -158,8 +152,7 @@ export type CreateGrandBouleInstanceOutput = {
     instance: GrandBouleInstance;
     /**
      * The engine's linear memory. Read `memory.buffer` fresh every block — a
-     * Rust-side allocation grows it and detaches the previous `ArrayBuffer`
-     * (audit RT-7).
+     * Rust-side allocation grows it and detaches the previous `ArrayBuffer`.
      */
     memory: WebAssembly.Memory;
 };
@@ -200,26 +193,23 @@ export type GrandBouleBlockViews = {
  * `new Float32Array(memory.buffer, ptr, length)` allocates even though it copies
  * nothing, so minting a pair per quantum feeds the GC on the render thread. The
  * views are rebuilt only when they must be: first block, a changed pointer or
- * block size, or — the correctness case, audit RT-7 — a `memory.grow()` that
- * *detached* the previous `ArrayBuffer` and left the cached view zero-length.
- * Growth shows up as a new buffer identity, which is why the caller must read
- * `memory.buffer` fresh each block and pass it in.
+ * block size, or — the correctness case — a `memory.grow()` that *detached* the
+ * previous `ArrayBuffer` and left the cached view zero-length. Growth shows up
+ * as a new buffer identity, which is why the caller must read `memory.buffer`
+ * fresh each block and pass it in.
  *
- * This is the same contract as `worklets/wasmView.ts`, which the other seven
- * processors use, and it is restated rather than imported: `deps:validate`
- * forbids both `worklets/` and `workers/` from importing `services/`, and this
- * module has to be reachable from both. Consolidating one level up would move a
- * file thirty-one others depend on. In exchange both Grand Boule hosts now share
- * one cache — the engine Worker was allocating a fresh pair every block.
+ * This is the same contract as the other processors' `WasmView`, restated rather
+ * than imported because this module's isolation contract admits only the
+ * generated wasm-bindgen glue; the two caches share the blind spot below.
  *
  * **Shared blind spot, inherited deliberately.** Buffer *identity* is the growth
  * signal, and that only holds for a non-shared `WebAssembly.Memory`, where
  * `grow()` detaches the old `ArrayBuffer` and installs a new one. A memory
  * declared `shared` grows in place: `memory.buffer` keeps the same identity and
- * the same `byteLength`, so neither this nor `worklets/wasmView.ts` would notice.
- * It is safe today because `daw-dsp` is built without threads and its memory is
- * not shared; a threaded build would have to compare `byteLength` as well. Stated
- * here so the next reader does not have to re-derive it.
+ * the same `byteLength`, so neither this cache nor the other processors'
+ * `WasmView` would notice. It is safe today because the engine is built without
+ * threads and its memory is not shared; a threaded build would have to compare
+ * `byteLength` in both.
  *
  * Positional arguments and no return value, deliberately: an options object or a
  * returned tuple would allocate once per block and give back what the cache
@@ -268,8 +258,8 @@ function dispatchNote(instance: GrandBouleInstance, msg: GrandBouleNoteMsg, offs
             return instance.push_note_on(msg.midiNote, msg.velocity, msg.channel ?? 0, offset);
         case 'noteExpression':
             // Grand Boule sounds bend only; pressure and slide are dropped
-            // inside the engine rather than faked (audit MD-2). Queued at the
-            // same offset as the note it bends so it cannot overtake it.
+            // inside the engine rather than faked. Queued at the same offset as
+            // the note it bends so it cannot overtake it.
             return instance.push_note_expression(
                 msg.midiNote,
                 msg.channel,
@@ -364,9 +354,7 @@ export function dispatch(instance: GrandBouleInstance, msg: GrandBouleDispatchMs
             // then returns early from every remaining `process()`; its
             // `{type:'error'}` reply lands after `ready` has settled and is
             // dropped as 'late'. One stray message would silently produce the
-            // exact silent export this transport exists to eliminate. The
-            // pre-existing worker switch had no `default` and ignored unknowns;
-            // that is the runtime behaviour, restated deliberately.
+            // exact silent export this transport exists to eliminate.
             const exhaustive: never = msg;
             void exhaustive;
             break;
@@ -457,10 +445,8 @@ export function createGrandBouleFrameQueue(): GrandBouleFrameQueue {
         },
 
         drain(instance, blockStartFrame, blockEndFrame) {
-            // `blockEndFrame` is exclusive. Levain, Fermenter, Toaster and
-            // Crumbs used to break on `sampleFrame > blockEnd`, which drained a
-            // frame sitting exactly on the boundary one block early. All of them
-            // now use this same `>=`, each covered by a boundary test.
+            // `blockEndFrame` is exclusive: a frame sitting exactly on the
+            // boundary belongs to the next block.
             while (head < queue.length) {
                 const queued = queue[head];
                 if (!queued || queued.sampleFrame >= blockEndFrame) {

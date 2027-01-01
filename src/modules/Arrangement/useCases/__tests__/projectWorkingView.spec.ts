@@ -19,7 +19,7 @@ import { resetTimelineWorkingView } from '../resetTimelineWorkingView';
 function addTrackWithClip(id: string, endBeat: number): void {
     const tracks = trackStore.value?.tracks ?? [];
     trackStore.set({
-        tracks: [...tracks, createTrack({ id, name: id, kind: 'audio' })],
+        tracks: [...tracks, { ...createTrack({ id, name: id, kind: 'audio' }), height: 80 }],
         selectedTrackId: null,
     });
     const clip = addClip({ id: `${id}-clip`, trackId: id, name: id, startBeat: 0, endBeat, type: 'audio' });

@@ -96,7 +96,7 @@ useCases
                       models
 
 Cross-module access is narrow:
-- other modules import only from the contract-folder barrels the target module exposes (up to four — see §3.3)
+- other modules import only from the contract-folder barrels the target module exposes (up to four — see §3.3); the fifth, `ports/`, is for the composition root alone
 - private internals stay private
 ```
 
@@ -108,16 +108,17 @@ A TypeScript module is composed of a **public contract surface** and **private i
 
 ## 3.1 Public contract surface
 
-Each module may expose **up to four** independently-importable contract surfaces — create only those it actually needs. Other modules target exactly one of these per import:
+Each module may expose **up to five** independently-importable contract surfaces — create only those it actually needs. Other modules target exactly one of the first four per import; `ports/index.ts` is imported only by the composition root (`src/app/`) and test helpers:
 
 ```text
 <module>/useCases/index.ts
 <module>/events/index.ts
 <module>/stores/index.ts
 <module>/presentations/views/index.ts
+<module>/ports/index.ts
 ```
 
-`errors/` stays internal. Cross-module **named types** surface through **`events/index.ts`** or as a **local duplicate** in the consumer — not via `export type` from `useCases/`. A consumer may also derive a type reachable from `AppAction` (the argument type of `executeAppAction`) with `Extract<AppAction, …>` (ADR 0058). A variant union or an events-defined snapshot type is re-exported through `events/index.ts` only when another module consumes it by name; model-defined snapshots are not. `AppAction` is composed through the registry augmentation, which needs no barrel entry.
+`errors/` stays internal. Cross-module **named types** surface through **`events/index.ts`** (typed payloads), through **`stores/index.ts` store value types**, or as a **local duplicate** in the consumer — not via `export type` from `useCases/`. A consumer may also derive a type reachable from `AppAction` (the argument type of `executeAppAction`) with `Extract<AppAction, …>` (ADR 0058). A variant union or an events-defined snapshot type is re-exported through `events/index.ts` only when another module consumes it by name; model-defined snapshots are not. `AppAction` is composed through the registry augmentation, which needs no barrel entry.
 
 ### Contract folder roles
 
@@ -127,6 +128,9 @@ Each module may expose **up to four** independently-importable contract surfaces
 | `events/`              | domain event payload types and app-action variants (`<area>AppActions.ts`, ADR 0058) | `#/modules/<M>/events` — `export type` / values as needed                                                                              |
 | `stores/`              | shared business/read state                                                           | `#/modules/<M>/stores`                                                                                                                 |
 | `presentations/views/` | composable UI entry points                                                           | `#/modules/<M>/presentations/views`                                                                                                    |
+| `ports/`               | registered-port fills (ADR 0065, ADR 0075)                                           | `#/modules/<M>/ports` — from `src/app/` and test helpers only (`ports-barrel-composition-root-only`)                                   |
+
+A port's fill lives in `ports/`; a port other modules read exposes its reader through a `useCases/` function that calls it, and code inside the module reads it through a relative import of the `ports/` file. No module file outside a `ports/` folder, other than a test helper, re-exports from it (`no-port-reexports-outside-ports` in `scripts/check-dependency-boundaries.mjs`).
 
 A module needs an `events/index.ts` only when its `events/` holds something another module consumes: an event payload, an app-action variant or a snapshot. Modules with no cross-module views do not need a `presentations/views/index.ts`.
 
@@ -161,7 +165,7 @@ These are private unless explicitly promoted to a contract-folder barrel.
 
 ## 3.3 Module boundaries — contract-folder barrels
 
-No module has a root `index.ts`. Each module exposes up to four `<contract-folder>/index.ts` files. Each barrel is self-contained: it re-exports only from files within its own folder.
+No module has a root `index.ts`. Each module exposes up to five `<contract-folder>/index.ts` files. Each barrel is self-contained: it re-exports only from files within its own folder.
 
 ```text
 ModuleName/
@@ -180,6 +184,9 @@ ModuleName/
     views/
       index.ts      ← re-exports from presentations/views/** only (if views cross modules)
       ...
+  ports/
+    index.ts        ← re-exports from ports/** only; imported by src/app and test helpers alone
+    ...
   models/           ← private
   repositories/     ← private
   ...
@@ -187,11 +194,11 @@ ModuleName/
 
 ### Rules
 
-1. **Cross-module imports must target a contract-folder barrel** — `<module>/useCases`, `<module>/stores`, `<module>/events`, or `<module>/presentations/views`. Importing any other path from outside the module is forbidden.
+1. **Cross-module imports must target a contract-folder barrel** — `<module>/useCases`, `<module>/stores`, `<module>/events`, or `<module>/presentations/views`; the composition root and test helpers may also import `<module>/ports`. Importing any other path from outside the module is forbidden.
 2. **Each `<contract>/index.ts` re-exports only from its own folder** — `useCases/index.ts` must not import from `stores/`, `models/`, `repositories/`, or any other folder. `stores/index.ts` must not import from `useCases/`. Each barrel is self-contained.
 3. **No module-root `index.ts`** — the aggregated root barrel pattern is retired. Do not add a `<module>/index.ts` or `<module>/contract.ts` aggregation shim.
 4. **Same module — never import from own contract barrels** — files inside `src/modules/<M>/` must **not** import from `#/modules/<M>/useCases`, `#/modules/<M>/stores`, etc. Use **relative** imports to the implementation (`./useCases/…`, `../stores/…`, etc.).
-5. **No use-case types cross the boundary** — `useCases/index.ts` may re-export **functions** (and constants) from `useCases/`, not `export type { … }`. Other modules define their own types, use `ReturnType` / `Parameters`, or derive a type reachable from `AppAction` with `Extract<AppAction, …>` (ADR 0058). **Typed event payloads** from `events/index.ts` are the canonical cross-module type surface.
+5. **No use-case types cross the boundary** — `useCases/index.ts` may re-export **functions** (and constants) from `useCases/`, not `export type { … }`. Other modules define their own types, use `ReturnType` / `Parameters`, or derive a type reachable from `AppAction` with `Extract<AppAction, …>` (ADR 0058). **Typed event payloads** from `events/index.ts` are the canonical cross-module type surface; **store value types** re-exported from `stores/index.ts` are the other shared type surface.
 6. **Curate each barrel for cross-module need only** — export from `<contract>/index.ts` only symbols that **another module** actually consumes. Most files in a module do not appear in any barrel.
 
 ### Why four contract-folder barrels instead of one root barrel
@@ -383,21 +390,53 @@ This is where meaningful writes begin.
 ### Good example
 
 ```typescript
-export const moveClip = (input: MoveClipInput): void => {
-  const state = projectStore.value!;
-  const clip = state.arrangement.clips.find((item) => item.id === input.clipId);
+// src/modules/Arrangement/handlers/clip/handleMoveClip.ts (abridged)
+export const handleMoveClip = createHandler<'moveClip'>({
+    validateSessionEntry: isMoveClipSessionEntry,
+    execute: (action) => {
+        // Native after-commit handling is omitted in this example.
+        if (!moveClip(action.payload.clipId, action.payload.trackId, action.payload.startBeat)) {
+            return { status: 'no-write' };
+        }
+        return { status: 'written' };
+    },
+    describe: (action) => {
+        // Capture the previous placement and the placement this move targets.
+        // `describe` returns the inverse and redo as `restoreClipPlacement`.
+        return {
+            label: `Move clip ${action.payload.clipId} to track ${action.payload.trackId} at beat ${action.payload.startBeat}`,
+            inverseAction: { type: 'restoreClipPlacement', payload: {/* previous / target placement */} },
+            redoAction: { type: 'restoreClipPlacement', payload: {/* target / previous placement */} },
+        };
+    },
+    undoable: true,
+});
 
-  if (!clip) {
-    throw new ClipNotFoundError(input.clipId);
-  }
+// src/modules/Arrangement/useCases/clip/moveClip.ts (abridged)
+export function moveClip(
+    clipId: string,
+    targetTrackId: string,
+    startBeat: number,
+    originalStartBeat?: number,
+    moveAutomation = true,
+    options?: MoveClipOptions
+): boolean {
+    // Validate the source clip and destination, write the new placement through
+    // the module's store/repository, and return whether it wrote.
+}
 
-  validateClipPlacement(...);
-
-  projectStore.set(...);
-
-  void eventBus.emit('clip.moved', { clipId: input.clipId });
+// src/modules/Arrangement/handlers/clip/clipHandlers.ts (abridged)
+export const clipHandlers = {
+    // ...
+    moveClip: handleMoveClip,
 };
 ```
+
+`executeAppAction` owns the transaction, the undo entry, and the collaboration path; the handler's
+`execute` runs inside that transaction and `describe()` supplies the inverse it records. The use
+case writes project truth through its owning store/repository — no example writes a projected store
+directly. `handlers/clip/clipHandlers.ts` registers the handler as `moveClip: handleMoveClip`, and
+the module's `get<Module>Handlers` use case merges that map.
 
 ### Use cases must not
 
@@ -456,7 +495,7 @@ Acceptable type exports from a module's public surface:
 | `useCases/` local types                                                                                    | **Intra-module only.** The `useCases/index.ts` barrel re-exports functions and constants only — never `export type` (`no-usecase-type-exports-on-index`). Other modules use `ReturnType<typeof fn>` / `Parameters<typeof fn>`, define a local shape, or derive a type reachable from `AppAction` with `Extract<AppAction, …>` (ADR 0058). If a use-case input/output type genuinely must be shared cross-module, model it as a typed payload in `events/` (exported via `events/index.ts`) — never a deep import of `#/modules/<X>/useCases/...`. |
 | `models/`, `repositories/`, `services/`, `validators/`, `transformers/`, `engine/`, `errors/`, `handlers/` | **Never.** Not from any contract barrel, not from a use case file, not from anywhere. The one route is deriving a type reachable from `AppAction` (the argument type of `executeAppAction`) with `Extract<AppAction, …>` (ADR 0058).                                                                                                                                                                                                                                                                                                              |
 
-The hard rule: **cross-module type consumption goes through `events/index.ts` (typed payloads), through `ReturnType` / `Parameters` / a local shape on the consumer, or through `Extract<AppAction, …>` for types reachable from `AppAction` (ADR 0058) — or it does not happen.** An operation-bearing use case file may declare and export types that describe its own contract, and a private companion may declare types for related operations, but it is never a back door for promoting model, repository, or other private types to a cross-module surface, and `useCases/index.ts` never re-exports them.
+The hard rule: **cross-module type consumption goes through `events/index.ts` (typed payloads), through `stores/index.ts` (store value types), through `ReturnType` / `Parameters` / a local shape on the consumer, or through `Extract<AppAction, …>` for types reachable from `AppAction` (ADR 0058) — or it does not happen.** An operation-bearing use case file may declare and export types that describe its own contract, and a private companion may declare types for related operations, but it is never a back door for promoting model, repository, or other private types to a cross-module surface, and `useCases/index.ts` never re-exports them.
 
 ---
 
@@ -599,7 +638,7 @@ A repository may access:
 - plugin host bridges
 - MIDI APIs
 
-Use cases reach owner-private repositories for storage. An eager store may compose an existing infrastructure storage adapter with an owner-local codec and cache in its stores layer. Preserve existing keys, formats, validation, and failure behavior unless deliberately revising the contract; update persisted-state path classification when a durable owner moves.
+Use cases reach owner-private repositories for storage. An eager store may compose a domain-free adapter under `src/infra/store/storage/` with an owner-local codec and cache in its stores layer. Each caller owns its key, data scope, validation and failure policy. Preserve existing keys, formats, validation, and failure behavior unless deliberately revising the contract; update persisted-state path classification when a durable owner moves.
 
 ### Good repository behavior
 
@@ -925,7 +964,9 @@ Code that executes in a dedicated `Worker`.
 
 - The same lists apply as for worklets (`workers-no-module-runtime-imports`, `workers-no-app-helper-or-desktop-ipc`): the forbidden layers are identical, and `models/`, `transformers/`, `errors/`, and `wasm/` stay allowed.
 - Use cases, repositories, stores, handlers, and presentation do not `import` worker files (`module-runtime-no-worker-imports`), and that includes a Vite `?worker` import. They start one with `new Worker(new URL('…', import.meta.url))`, which is a URL reference, not an import edge, and talk to it by message.
+- A module-side one-shot file read or extraction worker client that acts as an I/O adapter belongs in the module-root `repositories/`. Its owner bounds the request, releases its handlers and worker on every terminal path, and accepts cancellation from the use case that owns business authority. Keep the worker entry in `workers/` and its protocol in `models/`.
 - Every worker entry lives in `workers/` (or `src/infra/<area>/workers/` for cross-cutting infra). The `worker spawns` gate in `pnpm deps:validate` reads each spawn site, including `?worker` imports, and fails a target outside such a folder or one that is not a string literal ([boundary enforcement limits](./05-boundary-enforcement-limits.md)). Spawned infra worker entries and their local helper closure must resolve and stay independent of `src/app`, `src/modules`, `src/helpers` and desktop IPC. The gate rejects nonliteral dynamic imports there.
+- A worker may own storage I/O in its own realm when that I/O belongs to its protocol. Keep schema creation with its designated owner, report unavailable or denied access through the protocol, and preserve the worker's completion and drain guarantees.
 - What a worker needs to share with the main thread goes in `models/` (protocol types, constants), where both sides may import it. `engine/` may import stateful worker-folder code that must also run synchronously on the main thread, such as an offline render path; that code touches no worker globals, and the worker entry stays the only file that does. Test doubles that run a worker entry in process live in `testing/`, because a spec in `useCases/` or `repositories/` that imports a worker trips `module-runtime-no-worker-imports`.
 
 ### `wasm/`
@@ -942,7 +983,7 @@ Generated wasm-bindgen glue for the Rust crates, committed beside the module tha
 Test-support code that production code does not load: deterministic fakes and fixtures that a module's specs share.
 
 - It may import dev-only packages: `not-to-dev-dep` exempts `/testing/`, and `no-orphans` does not flag its unreferenced files.
-- Production code must not import it. Convention, not enforced by a rule.
+- Production code must not import it: the `not-to-test-helper` rule in `.dependency-cruiser.cjs` is error severity and forbids production `src/` imports of `/testing/` or `/__tests__/`; `pnpm deps:validate` runs that cruise.
 - Specs themselves stay in `__tests__/` beside the code they cover (`testing-file-layout`). Reserve `testing/` for support code that several specs reuse.
 
 ---
@@ -951,19 +992,20 @@ Test-support code that production code does not load: deterministic fakes and fi
 
 A module sometimes needs a collaborator it cannot import: the import would close a cycle (`no-circular`), drag a heavy module graph into every consumer, or reach a foreign module that is not its to read. The composition root can import both sides (`external-module-contracts-only`), so it supplies the dependency at startup and the module holds only an empty slot.
 
-| Piece                 | Where                                   | Role                                                                                                                                                                                                                             |
-| --------------------- | --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `<name>Port.ts`       | `useCases/` of the module that needs it | An object that holds the supplied provider and reads it (`read()`). It defines its unconfigured behavior. Its fill is a method of the object (`setProvider`, `configure`) or a function exported beside it (`set…Dependencies`). |
-| `<name>ProjectAccess` | slot in `stores/`                       | The same idea for committed-project reads: the store file holds the slot; the module never imports the document owner.                                                                                                           |
-| `configure<Name>`     | `useCases/`                             | The public entry that installs a provider into the slot. Some return a disposer and some accept `null` to detach; others do neither.                                                                                             |
-| `init<Name>`          | `src/app/` or a module use case         | Startup wiring called from `bootstrapApplication` in `src/app/bootstrap.ts`: it builds the provider and calls `configure*`, or it installs subscriptions and returns their disposer.                                             |
+| Piece                 | Where                                                               | Role                                                                                                                                                                                                                                                                                                 |
+| --------------------- | ------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `<name>Port.ts`       | `ports/` of the module that needs it                                | An object that holds the supplied provider and reads it (`read()`). It defines its unconfigured behavior. Its fill is a method of the object (`setProvider`, `configure`) or a function exported beside it (`set…Dependencies`).                                                                     |
+| `<name>ProjectAccess` | slot in `stores/`                                                   | The same idea for committed-project reads: the store file holds the slot; the module never imports the document owner.                                                                                                                                                                               |
+| `configure<Name>`     | `ports/` (the fill) or `src/app/` (a registrar that calls the fill) | The public entry that installs a provider into the slot. A fill stores or replaces its provider and never accepts `null` to unregister; some existing ports keep a refusal of a different second fill, and some fill functions return a disposer for their installation while others return nothing. |
+| `init<Name>`          | `src/app/` or a module use case                                     | Startup wiring called from `bootstrapApplication` in `src/app/bootstrap.ts`: it builds the provider and calls `configure*`, or it installs subscriptions and returns their disposer.                                                                                                                 |
 
 Rules:
 
 - The slot exists so the module need not import the provider's module; the app does the binding.
+- Registered-port fills live in the module's `ports/` folder ([ADR 0075](../../.agents/decisions/0075-registered-port-fills-live-in-a-ports-contract-folder.md)), and only `src/app/` and test helpers import its `ports/index.ts`. Legacy `useCases/*Port.ts` files (for example Grinder's) are migration exceptions, not the rule.
 - A port that replaces an import the tier order or a cycle forbids follows [ADR 0065](../../.agents/decisions/0065-cross-module-dependencies-are-registered-ports.md): reading it unfilled throws an error naming its registrar.
 - An unconfigured slot must have a defined behavior: an inert default, a sentinel the caller can test (`isConfigured()`), or a refusal, never an unhandled `null`.
-- Install a provider through the port's fill, a method of the port object or a function exported beside it, called only from a `src/app/` registrar or `bootstrapApplication`; calling code reads the slot through the port.
+- Install a provider through the port's fill — a method of the port object or a function exported beside it, both in `ports/` — called only from a `src/app/` registrar or `bootstrapApplication`; calling code reads the slot through the port.
 - Importing a module fills nothing. `src/app/main.tsx` owns the fill order: it calls `bootstrapApplication()` once that module's import resolves, and calls the registrars the first `App` render reads before it renders `App`, because either import may finish first.
 - `init*` is the naming convention for startup wiring (some unrelated use cases also use the prefix for plain initialization). A use case may also own an `init*` subscription so the wiring a test installs is the wiring production runs (`initProjectDirtyTracking`). No rule enforces any of these names.
 
@@ -1239,7 +1281,6 @@ Module/
   transformers/
   engine/
   worklets/
-  runtime/
   presentations/
     hooks/
     renderers/
@@ -1269,25 +1310,25 @@ Example: `MixerConsole` is often presentation-only if it reads from Arrangement 
 
 ## 9. What goes where: quick lookup table
 
-| Problem                                         | Put it in                      |
-| ----------------------------------------------- | ------------------------------ |
-| Shape of a clip, track, marker, plugin instance | `models/`                      |
-| “This clip cannot overlap another”              | `validators/`                  |
-| “Calculate automation interpolation”            | `services/`                    |
-| “Save this to localStorage”                     | `repositories/`                |
-| “Map Track to engine config”                    | `transformers/`                |
-| “Move clip and emit event”                      | `useCases/`                    |
-| “Shared app-visible transport state”            | `stores/`                      |
-| “Selected clip in one view subtree”             | `presentations/context/`       |
-| “User zoom preference”                          | `presentations/stores/`        |
-| “Waveform canvas drawing”                       | `presentations/renderers/`     |
-| “Composable UI entry point”                     | `presentations/views/`         |
-| “Pointer-gesture math shared by view code”      | `presentations/helpers/`       |
-| “Audio node or WASM device host”                | `engine/`                      |
-| “Code that runs on the audio thread”            | `worklets/`                    |
-| “Code that runs in a Worker”                    | `workers/`                     |
-| “Dependency this module cannot import”          | `*Port` + `configure*` (§4.15) |
-| “Derived read view of project truth”            | `useCases/` (§4.17)            |
+| Problem                                         | Put it in                                |
+| ----------------------------------------------- | ---------------------------------------- |
+| Shape of a clip, track, marker, plugin instance | `models/`                                |
+| “This clip cannot overlap another”              | `validators/`                            |
+| “Calculate automation interpolation”            | `services/`                              |
+| “Save this to localStorage”                     | `repositories/`                          |
+| “Map Track to engine config”                    | `transformers/`                          |
+| “Move clip and emit event”                      | `useCases/`                              |
+| “Shared app-visible transport state”            | `stores/`                                |
+| “Selected clip in one view subtree”             | `presentations/context/`                 |
+| “User zoom preference”                          | `presentations/stores/`                  |
+| “Waveform canvas drawing”                       | `presentations/renderers/`               |
+| “Composable UI entry point”                     | `presentations/views/`                   |
+| “Pointer-gesture math shared by view code”      | `presentations/helpers/`                 |
+| “Audio node or WASM device host”                | `engine/`                                |
+| “Code that runs on the audio thread”            | `worklets/`                              |
+| “Code that runs in a Worker”                    | `workers/`                               |
+| “Dependency this module cannot import”          | `ports/` (`*Port` + `configure*`, §4.15) |
+| “Derived read view of project truth”            | `useCases/` (§4.17)                      |
 
 ---
 

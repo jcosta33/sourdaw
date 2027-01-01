@@ -114,30 +114,28 @@ describe('project context level units', () => {
         expect(panLane).not.toHaveProperty('maxValueDb');
     });
 
-    it('carries current VCA and metronome levels in full and delta provider messages', () => {
+    it('carries current metronome levels in full and delta provider messages', () => {
         const base = getProjectContext();
-        const group = { id: 'vca-one', name: 'VCA One', gain: 0.5, muted: false, trackIds: [] };
         const first = buildAgentContext({
             fixedPolicy: 'policy',
             prompt: 'Set levels',
-            context: { ...base, metronomeVolume: 0.5, vcaGroups: [group] },
+            context: { ...base, metronomeVolume: 0.5 },
             projectRevision: 'one',
         });
         const changed = buildAgentContext({
             fixedPolicy: 'policy',
             prompt: 'Set levels',
-            context: { ...base, metronomeVolume: 0.25, vcaGroups: [{ ...group, gain: 0 }] },
+            context: { ...base, metronomeVolume: 0.25 },
             projectRevision: 'two',
             priorEvidence: first.evidence,
         });
         for (const message of [changed.message, changed.localMessage]) {
             expect(message).toContain('"metronomeVolumeDb":-12.041199826559248');
-            expect(message).toContain('"gainDb":null');
         }
         const second = buildAgentContext({
             fixedPolicy: 'policy',
             prompt: 'Set levels',
-            context: { ...base, metronomeVolume: 0, vcaGroups: [] },
+            context: { ...base, metronomeVolume: 0 },
             projectRevision: 'three',
             priorEvidence: changed.evidence,
         });
@@ -145,43 +143,42 @@ describe('project context level units', () => {
         expect(second.evidence.snapshot.identity).not.toBe(first.evidence.snapshot.identity);
         for (const message of [first.message, first.localMessage]) {
             expect(message).toContain('"metronomeVolumeDb":-6.020599913279624');
-            const project = JSON.parse(
-                message
-                    .slice(message.indexOf('<project_context>\n') + '<project_context>\n'.length)
-                    .split('\n</project_context>')[0] ?? '{}'
-            ) as { vcaGroups: Array<{ id: string; gain: number; gainDb: number | null }> };
-            expect(project.vcaGroups.find((candidate) => candidate.id === group.id)).toMatchObject({
-                gain: 0.5,
-                gainDb: -6.020599913279624,
-            });
         }
         for (const message of [second.message, second.localMessage]) {
             expect(message).toContain('"metronomeVolume":0');
             expect(message).toContain('"metronomeVolumeDb":null');
-            expect(message).toContain('"vcaGroups":[]');
             expect(message.split('"floorDb"')).toHaveLength(2);
         }
     });
 
-    it('falls back to the full context when VCA groups exceed the bounded delta', () => {
+    it('falls back to the full context when VCA tracks exceed the bounded delta', () => {
         const base = getProjectContext();
-        const groups = Array.from({ length: 65 }, (_, index) => ({
+        const vcaTracks = Array.from({ length: 65 }, (_, index) => ({
             id: `vca-${String(index)}`,
             name: `VCA ${String(index)}`,
-            gain: 1,
+            kind: 'vca',
             muted: false,
-            trackIds: [],
+            soloed: false,
+            soloSafe: false,
+            armed: false,
+            gain: 1,
+            pan: 0,
+            automationMode: 'read' as const,
+            clipCount: 0,
+            deviceCount: 0,
+            clips: [],
+            devices: [],
         }));
         const first = buildAgentContext({
             fixedPolicy: 'policy',
             prompt: 'Set levels',
-            context: { ...base, vcaGroups: groups },
+            context: { ...base, tracks: vcaTracks },
             projectRevision: 'one',
         });
         const next = buildAgentContext({
             fixedPolicy: 'policy',
             prompt: 'Set levels',
-            context: { ...base, vcaGroups: groups },
+            context: { ...base, tracks: vcaTracks },
             projectRevision: 'two',
             priorEvidence: first.evidence,
         });

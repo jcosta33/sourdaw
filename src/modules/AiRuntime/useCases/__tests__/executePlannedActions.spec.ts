@@ -41,7 +41,7 @@ vi.mock('#/modules/CrdtDocument/useCases', async (importOriginal) => {
         ...(await importOriginal<typeof import('#/modules/CrdtDocument/useCases')>()),
         captureProjectRevision,
         // Revisions here are labels with no document behind them, so the save-insensitive question is
-        // answered as equality with the live label; confirmAfterSave.spec.ts asks it over a real save.
+        // answered as equality with the live label.
         projectRevisionMatchesLiveIgnoringSaveWrites: vi.fn(
             (expectedRevision: string) => captureProjectRevision() === expectedRevision
         ),
@@ -444,7 +444,7 @@ describe('executePlannedActions', () => {
         expect(result).not.toHaveProperty('committedRevision');
         expect(notifyAiChange).toHaveBeenCalledWith(
             'The project change is durably committed, but its finalization evidence is unavailable: revision capture failed at commit. Do not replay these actions. Inspect the current project state before further automation.',
-            ['muteTrack']
+            ['Mute vocals']
         );
         expect(notifyAiChange).toHaveBeenCalledTimes(1);
         expect(notifyAiChange).not.toHaveBeenCalledWith('Executed: Mute vocals', expect.anything());
@@ -545,7 +545,7 @@ describe('executePlannedActions', () => {
             executionKind: 'project',
             actions: [{ kind: 'appAction', actionType: 'muteTrack', label: 'Mute track' }],
         });
-        expect(vi.mocked(notifyAiChange)).toHaveBeenCalledWith('Executed: Mute vocals', ['muteTrack']);
+        expect(vi.mocked(notifyAiChange)).toHaveBeenCalledWith('Executed: Mute vocals', ['Mute track']);
         expect(result).toEqual({
             status: 'committed',
             actions: [{ actionType: 'muteTrack', label: 'Mute track' }],
@@ -628,7 +628,7 @@ describe('executePlannedActions', () => {
             executionKind: 'runtime',
             actions: [{ kind: 'appAction', actionType: 'stopPlayback', label: 'Stop playback' }],
         });
-        expect(vi.mocked(notifyAiChange)).toHaveBeenCalledWith('Executed: Stop playback', ['stopPlayback']);
+        expect(vi.mocked(notifyAiChange)).toHaveBeenCalledWith('Executed: Stop playback', ['Stop playback']);
         expect(result).toEqual({
             status: 'executed',
             actions: [{ actionType: 'stopPlayback', label: 'Stop playback' }],
@@ -674,7 +674,7 @@ describe('executePlannedActions', () => {
         });
         expect(vi.mocked(notifyAiChange)).toHaveBeenCalledWith(
             `Executed: Stop playback. Executed with follow-up warning: ${warning}`,
-            ['stopPlayback']
+            ['Stop playback']
         );
     });
 
@@ -842,13 +842,12 @@ describe('executePlannedActions', () => {
     });
 
     it('carries a refused action through as a failure reason instead of reporting it dispatched', async () => {
-        // The last link in a refusal's path to the caller. A handler that throws
-        // — `setTempo` inside a tempo ramp is the case this was written for —
-        // becomes a `failed` batch carrying the refusal message
-        // (`executeAppActionBatch.spec.ts` pins that half), and this is where
-        // that message either reaches the model or is dropped. Dropping it is
-        // the original defect: the runtime answered as though the action had
-        // been dispatched while nothing in the project had changed.
+        // The last link in a refusal's path to the caller. A handler that throws —
+        // `setTempo` inside a tempo ramp is the case this was written for — becomes a
+        // `failed` batch carrying the refusal message, and this is where that message
+        // either reaches the model or is dropped. Dropping it would make the runtime
+        // answer as though the action had been dispatched while nothing in the project
+        // had changed.
         const refusal =
             'Cannot set 111 BPM here: the playhead is inside a tempo ramp, where no single tempo event carries the tempo in force.';
         vi.mocked(executeVersionedCommandBatchEnvelope).mockResolvedValue({
@@ -895,7 +894,7 @@ describe('executePlannedActions', () => {
             receipt,
             reportingWarning: 'history: history unavailable',
         });
-        expect(vi.mocked(notifyAiChange)).toHaveBeenCalledWith('Executed: Mute vocals', ['muteTrack']);
+        expect(vi.mocked(notifyAiChange)).toHaveBeenCalledWith('Executed: Mute vocals', ['Mute track']);
         expect(vi.mocked(logger.error)).toHaveBeenCalled();
     });
 
@@ -931,7 +930,7 @@ describe('executePlannedActions', () => {
         });
         expect(vi.mocked(notifyAiChange)).toHaveBeenCalledWith(
             `Executed: Mute vocals. Committed with follow-up warning: ${warning}`,
-            ['muteTrack']
+            ['Mute track']
         );
     });
 
@@ -961,5 +960,88 @@ describe('executePlannedActions', () => {
         });
         expect(vi.mocked(recordAiActionGroup)).toHaveBeenCalled();
         expect(vi.mocked(logger.error)).toHaveBeenCalled();
+    });
+
+    it('passes human-readable labels for multi-action batches and appends unplannedChordNotice cleanly', async () => {
+        const receipt = await committedReceipt(projectFixture);
+        const notice = 'Note: the request mentions a chord-like term, and this batch did not add a chord.';
+        vi.mocked(executeVersionedCommandBatchEnvelope).mockResolvedValue({
+            status: 'committed',
+            actions: [
+                { ...receiptAction(projectFixture), label: 'Mute Drums' },
+                { ...receiptAction(runtimeFixture), label: 'Stop playback' },
+            ],
+            receipt,
+        });
+
+        await executePlannedActions({
+            commandBatch: projectFixture.commandBatch,
+            prompt: 'Add G chord at beat 4 and mute Drums',
+            actions: projectFixture.actions,
+            projectRevision: 'revision-1',
+            unplannedChordNotice: notice,
+        });
+
+        expect(vi.mocked(notifyAiChange)).toHaveBeenCalledWith(
+            `Executed: Add G chord at beat 4 and mute Drums. ${notice}`,
+            ['Mute Drums', 'Stop playback']
+        );
+    });
+
+    it('does not double punctuation or leave trailing spaces before unplannedChordNotice', async () => {
+        const receipt = await createReceipt(runtimeFixture, {
+            status: 'executed',
+            actions: [receiptAction(runtimeFixture)],
+        });
+        const notice = 'Note: the request mentions a chord-like term, and this batch did not add a chord.';
+        vi.mocked(executeVersionedCommandBatchEnvelope).mockResolvedValue({
+            status: 'executed',
+            actions: [{ ...receiptAction(runtimeFixture), label: 'Stop playback' }],
+            receipt,
+        });
+
+        await executePlannedActions({
+            commandBatch: runtimeFixture.commandBatch,
+            prompt: 'Add G7 at bar 2!   ',
+            actions: runtimeFixture.actions,
+            projectRevision: 'revision-1',
+            unplannedChordNotice: notice,
+        });
+
+        expect(vi.mocked(notifyAiChange)).toHaveBeenCalledWith(`Executed: Add G7 at bar 2! ${notice}`, [
+            'Stop playback',
+        ]);
+
+        await executePlannedActions({
+            commandBatch: runtimeFixture.commandBatch,
+            prompt: 'Add G7 at bar 2   ',
+            actions: runtimeFixture.actions,
+            projectRevision: 'revision-1',
+            unplannedChordNotice: notice,
+        });
+
+        expect(vi.mocked(notifyAiChange)).toHaveBeenLastCalledWith(`Executed: Add G7 at bar 2. ${notice}`, [
+            'Stop playback',
+        ]);
+
+        await executePlannedActions({
+            commandBatch: runtimeFixture.commandBatch,
+            prompt: 'Add "G7!"',
+            actions: runtimeFixture.actions,
+            projectRevision: 'revision-1',
+            unplannedChordNotice: notice,
+        });
+
+        expect(vi.mocked(notifyAiChange)).toHaveBeenLastCalledWith(`Executed: Add "G7!" ${notice}`, ['Stop playback']);
+
+        await executePlannedActions({
+            commandBatch: runtimeFixture.commandBatch,
+            prompt: 'Add G7 at bar 2',
+            actions: runtimeFixture.actions,
+            projectRevision: 'revision-1',
+            unplannedChordNotice: '   ',
+        });
+
+        expect(vi.mocked(notifyAiChange)).toHaveBeenLastCalledWith('Executed: Add G7 at bar 2', ['Stop playback']);
     });
 });

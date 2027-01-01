@@ -12,12 +12,9 @@ import { describe, expect, it, beforeAll } from 'vitest';
 import { loadFaustCompilerForSpec } from '../../../testing/loadFaustCompilerForSpec';
 
 /**
- * Behavior proof for brick-wall-limiter.dsp (#2300). The file shipped as
- * `process = co.limiter_1176_R4_stereo;` — fixed characteristics, no
- * `hslider` — while the device UI exposed ceiling and release. Each control
- * now has to be shown doing the thing its name promises: the ceiling has to
- * actually bound the output, the release has to change how fast gain returns,
- * and the look-ahead has to delay the signal it is looking ahead of.
+ * Each control has to be shown doing the thing its name promises: the ceiling
+ * has to actually bound the output, the release has to change how fast gain
+ * returns, and the look-ahead has to delay the signal it is looking ahead of.
  */
 
 const DSP_FILE = 'src/modules/PluginHost/useCases/faustEngine/dsp/brick-wall-limiter.dsp';
@@ -206,10 +203,9 @@ describe('brick-wall-limiter.dsp behavior (offline render)', () => {
         // when that peak arrives at the delayed output, and the clip removes
         // the difference. That difference is hard clipping — broadband
         // distortion on every transient — on the one device a user reaches for
-        // to avoid exactly that. The first cut of this DSP left 2.78 dB of it,
-        // and no other test here could see that: the steady-state ceiling
-        // checks measure a settled sine, and the ceiling holds either way,
-        // which is precisely how a clipper doing all the work stays invisible.
+        // to avoid exactly that. The steady-state ceiling checks measure a
+        // settled sine and the ceiling holds either way, so they cannot see a
+        // clipper doing the work.
         const settings = { ceiling: -6, release: 100, lookahead: 10 };
         const shipped = await render(generator, silenceThenTransient, settings);
         const unclipped = await render(unclippedGenerator, silenceThenTransient, settings);

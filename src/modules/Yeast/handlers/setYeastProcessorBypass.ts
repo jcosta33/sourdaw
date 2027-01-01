@@ -5,6 +5,7 @@ import { type AppAction, type HandlerValidationContext } from '#/utils/handlerCo
 import { setYeastProcessorBypass } from '../useCases/setYeastProcessorBypass';
 
 import { admitsBatchYeastEdit } from './admitsBatchYeastEdit';
+import { projectBatchYeastProcessor } from './projectBatchYeastProcessor';
 import {
     bindFreshRackDevice,
     editsSameRack,
@@ -14,6 +15,7 @@ import {
     resolveNoopProcessorRack,
     withRackDevice,
 } from './rackState';
+import { isSetYeastProcessorBypassSessionEntry } from './yeastSessionEntryValidators';
 
 type BypassAction = Extract<AppAction, { type: 'setYeastProcessorBypass' }>;
 
@@ -34,10 +36,8 @@ function plannedBypassed(liveBypassed: boolean, context: HandlerValidationContex
 
 /** The flag the action replaces: as the batch leaves it, else live, else the one the action expects. */
 function previousBypassedOf(action: BypassAction, context: HandlerValidationContext | undefined): boolean {
-    const processor = findRackProcessor(
-        resolveDescribedProcessorRack(action.payload, context),
-        action.payload.processorId
-    );
+    const rack = resolveDescribedProcessorRack(action.payload, context);
+    const processor = projectBatchYeastProcessor(rack, action.payload.processorId, context);
     if (!processor) {
         return action.payload.expectedBypassed;
     }
@@ -51,7 +51,8 @@ export const handleSetYeastProcessorBypass = createHandler<'setYeastProcessorByp
     // registry honesty spec; undo step-over (#2881) relies on it.
     canReportConflict: true,
     validate: (action, context) => {
-        const processor = findRackProcessor(resolveProcessorRack(action.payload, context), action.payload.processorId);
+        const rack = resolveProcessorRack(action.payload, context);
+        const processor = projectBatchYeastProcessor(rack, action.payload.processorId, context);
         if (!processor) {
             return false;
         }
@@ -69,11 +70,17 @@ export const handleSetYeastProcessorBypass = createHandler<'setYeastProcessorByp
         if (processor.bypassed !== action.payload.expectedBypassed) {
             return { status: 'conflict' };
         }
-        const grooveChanged = setYeastProcessorBypass(
-            rack.deviceId,
-            action.payload.processorId,
-            action.payload.bypassed
-        );
+        let grooveChanged: boolean;
+        if (context?.executionMode === 'isolated-preview') {
+            grooveChanged = setYeastProcessorBypass(
+                rack.deviceId,
+                action.payload.processorId,
+                action.payload.bypassed,
+                { deferRuntime: true }
+            );
+        } else {
+            grooveChanged = setYeastProcessorBypass(rack.deviceId, action.payload.processorId, action.payload.bypassed);
+        }
         if (!grooveChanged) {
             return { status: 'written' };
         }
@@ -126,5 +133,6 @@ export const handleSetYeastProcessorBypass = createHandler<'setYeastProcessorByp
         bindFreshRackDevice(action.payload, context);
     },
     materializeCommandArgumentsAt: 'admission',
+    validateSessionEntry: isSetYeastProcessorBypassSessionEntry,
     undoable: true,
 });

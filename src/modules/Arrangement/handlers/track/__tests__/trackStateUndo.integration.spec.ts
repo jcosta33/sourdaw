@@ -43,6 +43,7 @@ import { readClipSatelliteEntry, writeClipSatelliteEntry } from '../../../stores
 import { clipSelectionStore, defaultClipSelectionState } from '../../../stores/clipSelectionStore';
 import { takeLaneStore } from '../../../stores/takeLaneStore';
 import { trackStore } from '../../../stores/trackStore';
+import { findClipWriteRefusal } from '../../../useCases/findClipWriteRefusal';
 import { getArrangementHandlers } from '../../../useCases/getArrangementHandlers';
 import { updateKneadClipAudio } from '../../../useCases/updateKneadClipAudio';
 import { updateKneadClipState } from '../../../useCases/updateKneadClipState';
@@ -52,6 +53,7 @@ beforeEach(() => {
     kneadClipOperations.configure({
         updateAudio: updateKneadClipAudio,
         updateState: updateKneadClipState,
+        findWriteRefusal: findClipWriteRefusal,
         captureRootIdentity: captureProjectRootIdentity,
     });
     configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
@@ -63,8 +65,13 @@ beforeEach(() => {
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
     return {
+        readSoloWithheldPadIndexes: actual.readSoloWithheldPadIndexes,
+        initializeRetiredCrumbsFromSnapshot: vi.fn(),
+        engineParameterAdmissionRegistry: actual.engineParameterAdmissionRegistry,
         isNativeProgrammeOutputOwned: () => false,
+        setTrackVcaMultiplier: vi.fn(),
         requestNativeLiveClipMove: vi.fn(),
+        captureLiveClapAuxReturnRemoval: vi.fn(() => null),
         clearParkedNativeClapAuxReturn: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
         configureAudioDeviceRuntimeSink: actual.configureAudioDeviceRuntimeSink,
         resolveStoredControllerHosting: actual.resolveStoredControllerHosting,
@@ -108,6 +115,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         getCompensationDelay: vi.fn(),
         getDefaultBendRangeSemitones: vi.fn(),
         getDeviceChainTailSeconds: vi.fn(),
+        getFrozenTrackPrintedLatency: actual.getFrozenTrackPrintedLatency,
         getEngineState: vi.fn(),
         getFactoryDrumKitByIndex: vi.fn(),
         getMasterAnalyser: vi.fn(() => null),
@@ -135,8 +143,12 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         setTrackSolo: vi.fn(),
         setTrackSoloGate: vi.fn(),
         unwireSidechainRoute: vi.fn(),
+        addMidiFxToStrip: vi.fn(),
+        removeMidiFxFromStrip: vi.fn(),
         updateDeviceBypass: vi.fn(),
         updateDeviceParam: vi.fn(),
+        updateMidiFxBypass: vi.fn(),
+        updateMidiFxParam: vi.fn(),
         wireSidechainRoute: vi.fn(),
         isDeviceCarriedByNativeSession: () => false,
         sendNativeLiveMidiChannel: () => Promise.resolve(true),
@@ -149,6 +161,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         isDrumDevice: actual.isDrumDevice,
         resolveDrumKitBy: actual.resolveDrumKitBy,
         resolveDrumKitOutputGain: actual.resolveDrumKitOutputGain,
+        resolveDrumKitVoice: actual.resolveDrumKitVoice,
         resolveLiveNoteControls: actual.resolveLiveNoteControls,
         resolveNoteReceivingInstrument: actual.resolveNoteReceivingInstrument,
     };
@@ -798,6 +811,15 @@ describe('track-state guarded undo integration', () => {
     });
 
     describe('MIDI output routing', () => {
+        beforeEach(() => {
+            const state = trackStore.value!;
+            trackStore.set({
+                ...state,
+                tracks: [...state.tracks, TrackDummy.create({ id: 'track-4', name: 'Bass', kind: 'midi' })],
+            });
+            notifyUserMock.mockClear();
+        });
+
         it('round-trips a previously unrouted track through undo and redo', async () => {
             await run({ type: 'setMidiOutput', payload: { trackId: 'track-2', destinationTrackId: 'track-3' } });
             expect(track('track-2')?.midiOutputTrackId).toBe('track-3');
@@ -810,13 +832,13 @@ describe('track-state guarded undo integration', () => {
         });
 
         it('restores the exact prior destination when one was already routed', async () => {
-            divergeTrack('track-2', { midiOutputTrackId: 'track-1' });
+            divergeTrack('track-2', { midiOutputTrackId: 'track-4' });
 
             await run({ type: 'setMidiOutput', payload: { trackId: 'track-2', destinationTrackId: 'track-3' } });
             expect(track('track-2')?.midiOutputTrackId).toBe('track-3');
 
             await undo();
-            expect(track('track-2')?.midiOutputTrackId).toBe('track-1');
+            expect(track('track-2')?.midiOutputTrackId).toBe('track-4');
         });
 
         it('round-trips a cleared route through undo and redo', async () => {
@@ -834,21 +856,42 @@ describe('track-state guarded undo integration', () => {
 
         it('conflicts rather than overwriting a route changed after the set', async () => {
             await run({ type: 'setMidiOutput', payload: { trackId: 'track-2', destinationTrackId: 'track-3' } });
-            divergeTrack('track-2', { midiOutputTrackId: 'track-1' });
+            divergeTrack('track-2', { midiOutputTrackId: 'track-4' });
 
-            await undo();
+            expect((await undo()).headConsumed).toBe(false);
+            expect(track('track-2')?.midiOutputTrackId).toBe('track-4');
+            expect(undoStore.value?.past).toHaveLength(1);
+            expect(notifyUserMock).toHaveBeenCalledWith(
+                'Cannot undo "Set MIDI Output": project state has changed',
+                'warning'
+            );
+        });
 
-            expect(track('track-2')?.midiOutputTrackId).toBe('track-1');
+        it('conflicts rather than silently consuming an undo whose routing already matches the replacement', async () => {
+            await run({ type: 'setMidiOutput', payload: { trackId: 'track-2', destinationTrackId: 'track-3' } });
+            divergeTrack('track-2', { midiOutputTrackId: null });
+
+            expect((await undo()).headConsumed).toBe(false);
+            expect(track('track-2')?.midiOutputTrackId).toBeNull();
+            expect(undoStore.value?.past).toHaveLength(1);
+            expect(notifyUserMock).toHaveBeenCalledWith(
+                'Cannot undo "Set MIDI Output": project state has changed',
+                'warning'
+            );
         });
 
         it('conflicts rather than overwriting a route set again after the clear', async () => {
             divergeTrack('track-2', { midiOutputTrackId: 'track-3' });
             await run({ type: 'clearMidiOutput', payload: { trackId: 'track-2' } });
-            divergeTrack('track-2', { midiOutputTrackId: 'track-1' });
+            divergeTrack('track-2', { midiOutputTrackId: 'track-4' });
 
-            await undo();
-
-            expect(track('track-2')?.midiOutputTrackId).toBe('track-1');
+            expect((await undo()).headConsumed).toBe(false);
+            expect(track('track-2')?.midiOutputTrackId).toBe('track-4');
+            expect(undoStore.value?.past).toHaveLength(1);
+            expect(notifyUserMock).toHaveBeenCalledWith(
+                'Cannot undo "Clear MIDI Output": project state has changed',
+                'warning'
+            );
         });
     });
 
@@ -973,7 +1016,9 @@ describe('track-state guarded undo integration', () => {
         };
 
         it('conflicts rather than overwriting a take re-frozen after the unfreeze, and reverts nothing', async () => {
-            await run({ type: 'disableTrack', payload: { trackId: 'track-1', disabled: true } });
+            // Manual `soloTrack` stays intentionally unflagged (`soloTrack.ts`), whereas
+            // `disableTrack` now unwinds through conflict-capable `restoreTrackDisabled` (#2881).
+            await run({ type: 'soloTrack', payload: { trackId: 'track-1', soloed: true } });
             divergeTrack('track-1', frozenState);
             await run({ type: 'unfreezeTrack', payload: { trackId: 'track-1' } });
             divergeTrack('track-1', reFrozenState);
@@ -990,17 +1035,17 @@ describe('track-state guarded undo integration', () => {
                 freezeState: { freezeId: 'freeze-9' },
             });
 
-            // The older `disableTrack` edit is not reverted in its place. Reaching past
+            // The older manual `soloTrack` edit is not reverted in its place. Reaching past
             // a blocked entry means replaying an inverse that may not be able to refuse
             // a write against the diverged document, which would clobber the very change
             // that caused the conflict. The history beneath stays blocked while the
             // divergence stands; see #2881.
-            expect(track('track-1')?.disabled).toBe(true);
+            expect(track('track-1')?.soloed).toBe(true);
 
             // Retrying while the divergence stands does not skip the failed inverse
             // either: the conflicted entry stays at the top of history for retry.
             await undo();
-            expect(track('track-1')?.disabled).toBe(true);
+            expect(track('track-1')?.soloed).toBe(true);
         });
 
         it('keeps a conflicted entry undoable once the divergence that blocked it is gone', async () => {

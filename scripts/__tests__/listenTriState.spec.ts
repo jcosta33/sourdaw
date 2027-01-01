@@ -210,6 +210,7 @@ describe('scenario exit code', () => {
             laneHead: 'head',
             buildInputs: [],
             lockPath: 'lock',
+            restorePath: 'restore',
         });
         record.analyses.push({
             captureId: 'live',

@@ -1,7 +1,7 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
-import { trackStore, vcaGroupStore } from '#/modules/Arrangement/stores';
+import { trackStore } from '#/modules/Arrangement/stores';
 
 import { useChannelStripActions } from '../useChannelStripActions';
 
@@ -36,10 +36,17 @@ const mocks = vi.hoisted(() => ({
         (_action: AppAction, _options?: { shouldExecute?: () => boolean; onCommitted?: () => void }) =>
             Promise.resolve()
     ),
+    executeUserAppActionBatch: vi.fn(
+        (_actions: readonly AppAction[], _options?: { groupLabel?: string; shouldExecute?: () => boolean }) =>
+            Promise.resolve()
+    ),
+    projectIdentity: 'project-1',
+    captureProjectIdentity: vi.fn(),
     removeTrack: vi.fn(),
     renameTrack: vi.fn(),
     releaseTouchAutomation: vi.fn(),
     confirmUser: vi.fn(),
+    describeTrackRemoval: vi.fn((track: { name: string }) => ({ title: `Remove ${track.name}` })),
     logger: { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() },
     // The undo stack top the strip's record gate reads. A stable sentinel is
     // what makes "nothing recorded" observable: the gate arms only when the top
@@ -64,11 +71,17 @@ vi.mock('#/modules/Arrangement/useCases', () => ({
     setTrackColor: mocks.setTrackColor,
     removeTrack: mocks.removeTrack,
     renameTrack: mocks.renameTrack,
+    describeTrackRemoval: mocks.describeTrackRemoval,
 }));
 
 vi.mock('#/modules/Command/useCases', () => ({
     executeAppAction: mocks.executeAppAction,
     executeUserAppAction: mocks.executeUserAppAction,
+    executeUserAppActionBatch: mocks.executeUserAppActionBatch,
+}));
+
+vi.mock('#/modules/CrdtDocument/useCases', () => ({
+    captureProjectIdentity: () => mocks.captureProjectIdentity(),
 }));
 
 vi.mock('#/modules/Command/stores', async (importOriginal) => ({
@@ -141,6 +154,8 @@ const seedProjectTruth = (overrides: Partial<Track> = {}): void => {
 describe('useChannelStripActions', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        mocks.projectIdentity = 'project-1';
+        mocks.captureProjectIdentity.mockImplementation(() => mocks.projectIdentity);
         mocks.undoStackTop = undefined;
         trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
     });
@@ -1019,51 +1034,97 @@ describe('useChannelStripActions', () => {
         expect(mocks.renameTrack).not.toHaveBeenCalled();
     });
 
-    it('toggleVca dispatches assignToVca for a track outside the group', () => {
+    it('toggleVca dispatches setTrackVca with the VCA track id for an unassigned track', () => {
         const { result } = renderHook(() => useChannelStripActions(makeTrack({ id: 'track-1', vcaGroupId: null })));
 
-        result.current.toggleVca('vca-group-1');
+        result.current.toggleVca('vca-track-1');
 
-        expect(mocks.executeUserAppAction).toHaveBeenCalledWith({
-            type: 'assignToVca',
-            payload: { trackId: 'track-1', vcaGroupId: 'vca-group-1' },
-        });
+        expect(mocks.executeUserAppAction).toHaveBeenCalledWith(
+            {
+                type: 'setTrackVca',
+                payload: { trackId: 'track-1', vcaTrackId: 'vca-track-1', expectedVcaTrackId: null },
+            },
+            { shouldExecute: expect.any(Function) }
+        );
     });
 
-    it("toggleVca dispatches removeFromVca for the track's own group", () => {
+    it("toggleVca dispatches setTrackVca with null for the track's current VCA track", () => {
         const { result } = renderHook(() =>
-            useChannelStripActions(makeTrack({ id: 'track-1', vcaGroupId: 'vca-group-1' }))
+            useChannelStripActions(makeTrack({ id: 'track-1', vcaGroupId: 'vca-track-1' }))
         );
 
-        result.current.toggleVca('vca-group-1');
+        result.current.toggleVca('vca-track-1');
 
-        expect(mocks.executeUserAppAction).toHaveBeenCalledWith({
-            type: 'removeFromVca',
-            payload: { trackId: 'track-1' },
-        });
+        expect(mocks.executeUserAppAction).toHaveBeenCalledWith(
+            {
+                type: 'setTrackVca',
+                payload: { trackId: 'track-1', vcaTrackId: null, expectedVcaTrackId: 'vca-track-1' },
+            },
+            { shouldExecute: expect.any(Function) }
+        );
     });
 
-    it('createVcaAndAssign dispatches createVcaGroup containing the track', () => {
-        vcaGroupStore.set({ groups: [] });
-        const { result } = renderHook(() => useChannelStripActions(makeTrack({ id: 'track-1' })));
+    it('createVcaAndAssign dispatches an atomic addTrack(vca) + setTrackVca batch', () => {
+        trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
+        const { result } = renderHook(() => useChannelStripActions(makeTrack({ id: 'track-1', vcaGroupId: null })));
 
         result.current.createVcaAndAssign();
 
-        expect(mocks.executeUserAppAction).toHaveBeenCalledWith({
-            type: 'createVcaGroup',
-            payload: { name: 'VCA 1', trackIds: ['track-1'] },
+        expect(mocks.executeUserAppActionBatch).toHaveBeenCalledTimes(1);
+        const [actions, options] = mocks.executeUserAppActionBatch.mock.calls[0]!;
+        expect(actions).toHaveLength(2);
+        const addAction = actions[0] as Extract<AppAction, { type: 'addTrack' }>;
+        const assignAction = actions[1] as Extract<AppAction, { type: 'setTrackVca' }>;
+        expect(addAction.type).toBe('addTrack');
+        expect(addAction.payload).toMatchObject({ name: 'VCA 1', kind: 'vca', select: false });
+        expect(addAction.payload.id).toBeTruthy();
+        expect(assignAction).toEqual({
+            type: 'setTrackVca',
+            payload: { trackId: 'track-1', vcaTrackId: addAction.payload.id, expectedVcaTrackId: null },
+        });
+        expect(options).toEqual({
+            groupLabel: 'Create VCA 1 and assign track',
+            shouldExecute: expect.any(Function),
         });
     });
 
-    it('removeFromVca dispatches the removeFromVca action for the track', () => {
-        const { result } = renderHook(() => useChannelStripActions(makeTrack({ id: 'track-1' })));
+    it('removeFromVca dispatches setTrackVca with null for the track', () => {
+        const { result } = renderHook(() =>
+            useChannelStripActions(makeTrack({ id: 'track-1', vcaGroupId: 'vca-track-1' }))
+        );
 
         result.current.removeFromVca();
 
-        expect(mocks.executeUserAppAction).toHaveBeenCalledWith({
-            type: 'removeFromVca',
-            payload: { trackId: 'track-1' },
-        });
+        expect(mocks.executeUserAppAction).toHaveBeenCalledWith(
+            {
+                type: 'setTrackVca',
+                payload: { trackId: 'track-1', vcaTrackId: null, expectedVcaTrackId: 'vca-track-1' },
+            },
+            { shouldExecute: expect.any(Function) }
+        );
+    });
+
+    it('guards toggleVca, createVcaAndAssign, and removeFromVca with project identity shouldExecute checks', () => {
+        const { result } = renderHook(() =>
+            useChannelStripActions(makeTrack({ id: 'track-1', vcaGroupId: 'vca-track-1' }))
+        );
+
+        result.current.toggleVca('vca-track-2');
+        const toggleGuard = mocks.executeUserAppAction.mock.calls.at(-1)?.[1]?.shouldExecute;
+        expect(toggleGuard?.()).toBe(true);
+
+        result.current.createVcaAndAssign();
+        const createGuard = mocks.executeUserAppActionBatch.mock.calls.at(-1)?.[1]?.shouldExecute;
+        expect(createGuard?.()).toBe(true);
+
+        result.current.removeFromVca();
+        const removeGuard = mocks.executeUserAppAction.mock.calls.at(-1)?.[1]?.shouldExecute;
+        expect(removeGuard?.()).toBe(true);
+
+        mocks.projectIdentity = 'project-2';
+        expect(toggleGuard?.()).toBe(false);
+        expect(createGuard?.()).toBe(false);
+        expect(removeGuard?.()).toBe(false);
     });
 
     it('releaseGainAutomation releases touch automation when the track is in touch mode', () => {
@@ -1106,18 +1167,16 @@ describe('useChannelStripActions', () => {
         expect(mocks.releaseTouchAutomation).not.toHaveBeenCalled();
     });
 
-    it('removeWithConfirm says what the delete costs rather than that it is permanent', async () => {
+    it('removeWithConfirm asks the track-delete question about its track before removing it', async () => {
         mocks.confirmUser.mockResolvedValue(true);
-        const { result } = renderHook(() => useChannelStripActions(makeTrack({ id: 'track-1', name: 'Lead Vocal' })));
+        const track = makeTrack({ id: 'track-1', name: 'Lead Vocal' });
+        const { result } = renderHook(() => useChannelStripActions(track));
 
         result.current.removeWithConfirm();
 
-        expect(mocks.confirmUser).toHaveBeenCalledWith({
-            title: 'Delete "Lead Vocal"?',
-            message: 'The track, its clips and its devices are removed. Undo restores them.',
-            confirmLabel: 'Delete',
-            variant: 'danger',
-        });
+        expect(mocks.describeTrackRemoval).toHaveBeenCalledWith(track);
+        expect(mocks.confirmUser).toHaveBeenCalledWith({ title: 'Remove Lead Vocal' });
+        expect(mocks.executeUserAppAction).not.toHaveBeenCalled();
         await waitFor(() => {
             expect(mocks.executeUserAppAction).toHaveBeenCalledWith({
                 type: 'removeTrack',

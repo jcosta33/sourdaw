@@ -12,6 +12,7 @@ export function keepRecordedPayload(action: AppAction): AppAction {
 function dropSlipRestorationHints(action: ActionOf<'slipClipContent'>): AppAction {
     delete action.payload.midiRowCoordinates;
     delete action.payload.rowLiftBeats;
+    delete action.payload.loopOriginBeat;
     return action;
 }
 
@@ -20,15 +21,6 @@ function dropTrimRestorationHints(action: ActionOf<'trimClipStart'>): AppAction 
     delete action.payload.audioOffsetBeats;
     delete action.payload.midiOffsetBeats;
     delete action.payload.loopOriginBeat;
-    return action;
-}
-
-// The recorded copy id was consumed by the recorded gesture's undo: on replay the copy still
-// exists, so the pinned id would make the handler no-write and the step would silently vanish.
-// Clearing it lets the handler mint a fresh copy, like every create. A pattern instance pins its
-// clip id the same way and refuses an id that still exists.
-function dropRecordedCopyId(action: ActionOf<'duplicateClipAt'> | ActionOf<'createPatternInstance'>): AppAction {
-    delete action.payload.targetClipId;
     return action;
 }
 
@@ -43,10 +35,23 @@ function dropRecordedReversedBufferId(action: ActionOf<'reverseClip'>): AppActio
 // The recorded plan names the ids the recorded gesture created and the project it read; the
 // handler keeps a carried plan and refuses it once stale. A replay is a new gesture, so clear the
 // plan and let the handler plan it against the project as it now is.
+function dropSplitPlan(action: ActionOf<'splitClip'>): AppAction {
+    delete action.payload.resolvedBeat;
+    delete action.payload.targetNoteIds;
+    return action;
+}
+
+// The recorded plan names the clips and notes the recorded gesture created against the project it
+// read; a replay is a new gesture, so clear it and let admission plan it against the project as it
+// now is.
+function dropGlobalTimeReplayPlan(action: ActionOf<'deleteTime'> | ActionOf<'duplicateTimeRange'>): AppAction {
+    delete action.payload.replayPlan;
+    return action;
+}
+
 function dropGluePlan(action: ActionOf<'glueClips'>): AppAction {
     delete action.payload.expected;
     delete action.payload.replacement;
-    delete action.payload.targetClipId;
     return action;
 }
 
@@ -77,6 +82,19 @@ function dropRecordedListSlot(action: ActionOf<'addSection'> | ActionOf<'addMark
     delete action.payload.beforeId;
     delete action.payload.afterId;
     return action;
+}
+
+// Recorded note ids stay on the clip written during recording; replaying them duplicates ids
+// across clips (conflicting with uniqueness checks on later edits) or collides inside the same
+// clip. Clearing them lets materializeCommandArguments mint fresh ids for the replay.
+function dropAddNotesIds(action: ActionOf<'addNotes'>): AppAction {
+    return {
+        type: 'addNotes',
+        payload: {
+            ...action.payload,
+            notes: action.payload.notes.map(({ id: _droppedId, ...withoutId }) => withoutId),
+        },
+    };
 }
 
 /** Clears what a recorded gesture captured that a replay must recompute against today's project. */
@@ -140,7 +158,7 @@ export const macroReplayPayloadResetByActionType: {
     duplicateTrack: keepRecordedPayload,
     removeClip: keepRecordedPayload,
     renameClip: keepRecordedPayload,
-    splitClip: keepRecordedPayload,
+    splitClip: dropSplitPlan,
     restoreClipSplitState: keepRecordedPayload,
     trimClipStart: dropTrimRestorationHints,
     trimClipEnd: keepRecordedPayload,
@@ -150,7 +168,7 @@ export const macroReplayPayloadResetByActionType: {
     drawClip: keepRecordedPayload,
     discardDrawnClip: keepRecordedPayload,
     restoreDrawnClip: keepRecordedPayload,
-    duplicateClipAt: dropRecordedCopyId,
+    duplicateClipAt: keepRecordedPayload,
     moveClips: keepRecordedPayload,
     restoreClipMoves: keepRecordedPayload,
     addDevice: keepRecordedPayload,
@@ -229,6 +247,7 @@ export const macroReplayPayloadResetByActionType: {
     removeShortMidiOverlaps: keepRecordedPayload,
     createDrumPreviewBranches: keepRecordedPayload,
     deleteDrumPreviewBranches: keepRecordedPayload,
+    pruneUnreachableYeastRacks: keepRecordedPayload,
     copyMidiArticulations: keepRecordedPayload,
     restoreMidiClipNotes: keepRecordedPayload,
     quantizeNoteLengths: keepRecordedPayload,
@@ -249,6 +268,7 @@ export const macroReplayPayloadResetByActionType: {
     importMidiFile: keepRecordedPayload,
     normalizeClip: keepRecordedPayload,
     relinkClipAudioSources: keepRecordedPayload,
+    setClipDenoiseAudio: keepRecordedPayload,
     reverseClip: dropRecordedReversedBufferId,
     restoreReversedClip: keepRecordedPayload,
     glueClips: dropGluePlan,
@@ -304,6 +324,7 @@ export const macroReplayPayloadResetByActionType: {
     thinAutomation: keepRecordedPayload,
     quantizeAutomation: keepRecordedPayload,
     restoreAutomationLanePoints: keepRecordedPayload,
+    recordHostedParameterTouch: keepRecordedPayload,
     restoreAutomationPointPresence: keepRecordedPayload,
     loadPreset: keepRecordedPayload,
     restorePresetDeviceChain: keepRecordedPayload,
@@ -317,6 +338,8 @@ export const macroReplayPayloadResetByActionType: {
     restoreClipLoopLength: keepRecordedPayload,
     createGrooveTemplate: keepRecordedPayload,
     renameGrooveTemplate: keepRecordedPayload,
+    editMixerSnapshot: keepRecordedPayload,
+    applyMixerSnapshot: keepRecordedPayload,
     restoreGrooveTemplateName: keepRecordedPayload,
     deleteGrooveTemplate: keepRecordedPayload,
     restoreDeletedGrooveTemplate: keepRecordedPayload,
@@ -345,9 +368,9 @@ export const macroReplayPayloadResetByActionType: {
     clearSolos: keepRecordedPayload,
     restoreTrackSoloStates: keepRecordedPayload,
     setTrackNotes: keepRecordedPayload,
-    deleteTime: keepRecordedPayload,
+    deleteTime: dropGlobalTimeReplayPlan,
     insertTime: keepRecordedPayload,
-    duplicateTimeRange: keepRecordedPayload,
+    duplicateTimeRange: dropGlobalTimeReplayPlan,
     restoreTimeOperationState: keepRecordedPayload,
     restoreTrackHeights: keepRecordedPayload,
     restoreTrackGroupMemberships: keepRecordedPayload,
@@ -372,15 +395,12 @@ export const macroReplayPayloadResetByActionType: {
     createProjectFromTemplate: keepRecordedPayload,
     setProductionBrief: keepRecordedPayload,
     repairProjectData: keepRecordedPayload,
-    createVcaGroup: keepRecordedPayload,
-    assignToVca: keepRecordedPayload,
-    removeFromVca: keepRecordedPayload,
-    setVcaGain: keepRecordedPayload,
-    restoreLegacyVcaState: keepRecordedPayload,
+    setProjectTuning: keepRecordedPayload,
     setMidiOutput: keepRecordedPayload,
+    setTrackVca: keepRecordedPayload,
     clearMidiOutput: keepRecordedPayload,
     restoreMidiOutput: keepRecordedPayload,
-    addNotes: keepRecordedPayload,
+    addNotes: dropAddNotesIds,
     completeMidi: keepRecordedPayload,
     variationMidi: keepRecordedPayload,
     generateBassline: keepRecordedPayload,
@@ -405,7 +425,7 @@ export const macroReplayPayloadResetByActionType: {
     renameScratchPadSection: keepRecordedPayload,
     reorderScratchPadSection: keepRecordedPayload,
     setScratchPadSectionColor: keepRecordedPayload,
-    createPatternInstance: dropRecordedCopyId,
+    createPatternInstance: keepRecordedPayload,
     detachPatternInstance: keepRecordedPayload,
     restorePatternInstanceLink: keepRecordedPayload,
     startMacroRecording: keepRecordedPayload,
@@ -432,6 +452,7 @@ export const macroReplayPayloadResetByActionType: {
     searchSamples: keepRecordedPayload,
     createCompGroup: keepRecordedPayload,
     togglePunchRecording: keepRecordedPayload,
+    editLoopStationSlot: keepRecordedPayload,
     toggleLoopRecord: keepRecordedPayload,
     triggerScene: keepRecordedPayload,
     nextSetlistItem: keepRecordedPayload,
@@ -482,5 +503,9 @@ export const macroReplayPayloadResetByActionType: {
     discardRecording: keepRecordedPayload,
     restoreRecording: keepRecordedPayload,
     appendOverdubControllers: keepRecordedPayload,
+    addMidiFx: keepRecordedPayload,
+    removeMidiFx: keepRecordedPayload,
+    bypassMidiFx: keepRecordedPayload,
+    updateMidiFxParam: keepRecordedPayload,
     removeOverdubControllers: keepRecordedPayload,
 };

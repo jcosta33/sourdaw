@@ -17,6 +17,9 @@ const probePaths = [
     'expected[0].audioSource',
     'replacement[3].audioSource.id',
     'replacement[3].audioSourceId',
+    'replayPlan',
+    'replayPlan.clips',
+    'replayPlanExtra',
     'unrelated',
 ];
 
@@ -28,6 +31,8 @@ const supportedProbePathsByActionType: Partial<Record<AppActionType, readonly st
     setCompRegion: ['audioSourcePromotions[0]', 'expected[0].audioSource', 'replacement[3].audioSource.id'],
     removeCompRegion: ['audioSourcePromotions[0]', 'expected[0].audioSource', 'replacement[3].audioSource.id'],
     restoreCompRegionInterval: ['audioSourcePromotions[0]', 'expected[0].audioSource', 'replacement[3].audioSource.id'],
+    deleteTime: ['replayPlan', 'replayPlan.clips'],
+    duplicateTimeRange: ['replayPlan', 'replayPlan.clips'],
 };
 
 describe('isDerivedSourceSupportPath', () => {

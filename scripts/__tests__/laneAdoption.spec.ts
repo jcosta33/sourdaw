@@ -5,6 +5,7 @@ import {
     mkdtempSync,
     readFileSync,
     readdirSync,
+    realpathSync,
     rmSync,
     symlinkSync,
     unlinkSync,
@@ -39,10 +40,17 @@ import {
     type AdoptedPullRequest,
     type LaneAdoption,
 } from '../prContract.ts';
-import { parsePublishLaneArgs } from '../publishLane.ts';
-import { resolveTrustedExecutable, trustedDependencyGraphs } from '../trustedGithubWriteBootstrap.ts';
+import { localAdoptionPort, parsePublishLaneArgs } from '../publishLane.ts';
+import { trustedDependencyGraphs } from '../trusted-github/command-closures.ts';
+import { resolveTrustedExecutable } from '../trustedGithubWriteBootstrap.ts';
 
-import { writeLocalLauncher } from './fixtures/trustedLauncherOrigin.ts';
+import { writeLocalLauncher, writeTrustedLauncherRuntime } from './fixtures/trustedLauncherOrigin.ts';
+
+const ARG_SEPARATOR = '\u001F';
+
+function shellQuote(value: string): string {
+    return `'${value.replaceAll("'", "'\\''")}'`;
+}
 
 const HEAD = 'a'.repeat(40);
 const BASE = 'b'.repeat(40);
@@ -56,7 +64,6 @@ const PR: AdoptedPullRequest = {
     authorId: AUTHOR_BOT_NODE_ID,
     branch: 'feat/12/example',
     base: 'main',
-    baseHead: BASE,
     head: HEAD,
 };
 const roots: string[] = [];
@@ -278,6 +285,81 @@ describe('public PR and immutable local evidence', () => {
         expect(observeAdoptedPullRequest(12, REQUIRED_REPOSITORY, AUTHOR_BOT_NODE_ID, f.read)).toEqual(PR);
         expect(f.calls[1]?.slice(0, 3)).toEqual(['api', '--paginate', '--slurp']);
         expect(f.calls[0]).toEqual(f.calls.at(-1));
+        expect(f.calls.some((args) => args.at(-1)?.endsWith(`/git/ref/heads/${PR.base}`))).toBe(true);
+    });
+    it('returns identical custody when the base ref tip moves between observations and still refuses invalid base refs', () => {
+        const MOVED_BASE = 'e'.repeat(40);
+        const f = publicReader();
+        let baseSha = BASE;
+        const read = (args: string[]) => {
+            const raw = f.read(args);
+            const route = args.at(-1) ?? '';
+            if (route.endsWith(`/git/ref/heads/${PR.base}`)) {
+                return raw.replace(BASE, baseSha);
+            }
+            return raw;
+        };
+        const first = observeAdoptedPullRequest(12, REQUIRED_REPOSITORY, AUTHOR_BOT_NODE_ID, read);
+        baseSha = MOVED_BASE;
+        const second = observeAdoptedPullRequest(12, REQUIRED_REPOSITORY, AUTHOR_BOT_NODE_ID, read);
+        expect(first).toEqual(PR);
+        expect(second).toEqual(PR);
+        expect('baseHead' in second).toBe(false);
+        const invalidRef = (args: string[]) => {
+            const raw = f.read(args);
+            if (args.at(-1)?.endsWith(`/git/ref/heads/${PR.base}`)) {
+                return JSON.stringify({ ref: `refs/heads/${PR.base}`, object: { type: 'tag', sha: BASE } });
+            }
+            return raw;
+        };
+        expect(() => observeAdoptedPullRequest(12, REQUIRED_REPOSITORY, AUTHOR_BOT_NODE_ID, invalidRef)).toThrow(
+            'adopted live ref identity mismatch'
+        );
+    });
+    it('replays adoption after main moves, including against a legacy receipt carrying baseHead', () => {
+        const MOVED_BASE = 'e'.repeat(40);
+        const f = fakeAdoption();
+        const path = adoptPresentPullRequest(12, HEAD, MODEL, f.port);
+        const normalized = parseLaneAdoption(
+            JSON.stringify({
+                ...f.receipt()!,
+                pullRequest: { ...PR, baseHead: BASE },
+            })
+        );
+        expect(normalized.pullRequest).toEqual(PR);
+        expect('baseHead' in normalized.pullRequest).toBe(false);
+        f.port.receipt = () => normalized;
+        f.port.observe = () =>
+            observeAdoptedPullRequest(12, REQUIRED_REPOSITORY, AUTHOR_BOT_NODE_ID, (args) => {
+                const route = args.at(-1) ?? '';
+                const core = {
+                    number: PR.number,
+                    node_id: PR.id,
+                    state: 'open',
+                    merged_at: null,
+                    user: { node_id: AUTHOR_BOT_NODE_ID, type: 'Bot' },
+                    head: { ref: PR.branch, sha: HEAD, repo: { full_name: REQUIRED_REPOSITORY } },
+                    base: { ref: PR.base, repo: { full_name: REQUIRED_REPOSITORY } },
+                };
+                if (route.includes('?state=all')) {
+                    return JSON.stringify([[core]]);
+                }
+                if (route.includes('/git/ref/heads/')) {
+                    const branch = route.split('/git/ref/heads/')[1];
+                    return JSON.stringify({
+                        ref: `refs/heads/${branch}`,
+                        object: { type: 'commit', sha: branch === PR.branch ? HEAD : MOVED_BASE },
+                    });
+                }
+                return JSON.stringify(core);
+            });
+        expect(adoptPresentPullRequest(12, HEAD, MODEL, f.port)).toBe(path);
+        f.port.observe = () => ({ ...PR, base: 'feat/99/retargeted' });
+        expect(() => adoptPresentPullRequest(12, HEAD, MODEL, f.port)).toThrow('changed');
+        f.port.observe = () => ({ ...PR, head: NEXT });
+        expect(() => adoptPresentPullRequest(12, HEAD, MODEL, f.port)).toThrow(
+            'adoption expected head differs from the live pull request'
+        );
     });
     it.each([
         { state: 'closed' },
@@ -357,6 +439,18 @@ describe('public PR and immutable local evidence', () => {
         saveLaneAdoptionRecord(root, PR.branch, receipt);
         expect(readLaneAdoptionRecord(root, PR.branch)).toEqual(receipt);
         expect(() => saveLaneAdoptionRecord(root, PR.branch, receipt)).toThrow();
+        const legacy = parseLaneAdoption(JSON.stringify({ ...receipt, pullRequest: { ...PR, baseHead: BASE } }));
+        expect(legacy.pullRequest).toEqual(PR);
+        expect('baseHead' in legacy.pullRequest).toBe(false);
+        expect(() =>
+            parseLaneAdoption(JSON.stringify({ ...receipt, pullRequest: { ...PR, baseHead: 'not-a-sha' } }))
+        ).toThrow('invalid present adoption value');
+        expect(() => parseLaneAdoption(JSON.stringify({ ...receipt, pullRequest: { ...PR, baseHead: null } }))).toThrow(
+            'invalid present adoption value'
+        );
+        expect(() => parseLaneAdoption(JSON.stringify({ ...receipt, pullRequest: { ...PR, forkHead: BASE } }))).toThrow(
+            'fields'
+        );
         expect(() => parseLaneAdoption(JSON.stringify({ ...receipt, forkHead: BASE }))).toThrow('fields');
         const second = temporary();
         mkdirSync(join(second, '.agents', 'lane-adoptions'), { recursive: true });
@@ -392,9 +486,10 @@ function nativeFixture() {
     }
     // The launcher pins the fixture remote's main, the same remote the publisher reaches.
     writeLocalLauncher(join(primary, 'scripts', 'trustedGithubWriteBootstrap.ts'), remote);
+    writeTrustedLauncherRuntime(primary);
     const publisher = source('scripts/publishLane.ts');
     const contract = source('scripts/prContract.ts');
-    const identity = source('scripts/githubAppIdentity.ts');
+    const authorization = source('scripts/github-app/authorization.ts');
     const manifest: { scripts: Record<string, string> } = JSON.parse(source('package.json'));
     writeFileSync(
         join(primary, 'package.json'),
@@ -420,10 +515,12 @@ function nativeFixture() {
     writeFileSync(join(primary, 'scripts', 'publishLane.ts'), publisher);
     writeFileSync(join(primary, 'scripts', 'prContract.ts'), contract);
     const declaration = 'export async function authenticatePublishingAuthor(';
-    expect(identity).toContain(declaration);
+    expect(authorization).toContain(declaration);
     writeFileSync(
-        join(primary, 'scripts', 'githubAppIdentity.ts'),
-        `${identity.replace(declaration, 'export async function unusedFixtureAuthenticatePublishingAuthor(')}
+        join(primary, 'scripts', 'github-app', 'authorization.ts'),
+        `import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+${authorization.replace(declaration, 'export async function unusedFixtureAuthenticatePublishingAuthor(')}
 export async function authenticatePublishingAuthor(input) {
     writeFileSync(join(input.primaryRoot, 'auth-attempted'), 'ordinary author gate');
     throw new Error('controlled ordinary author authentication');
@@ -477,24 +574,135 @@ export async function authenticatePublishingAuthor(input) {
     const calls = join(root, 'gh-calls');
     writeFileSync(data, JSON.stringify({ ...PR, head, baseHead: pin }));
     writeFileSync(control, '{}');
+    const gitCalls = join(root, 'git-calls');
+    const remoteUrl = pathToFileURL(remote).href;
+    const prTemplate = JSON.stringify({
+        number: PR.number,
+        node_id: PR.id,
+        state: 'open',
+        merged_at: null,
+        user: { node_id: PR.authorId, type: 'Bot' },
+        head: { ref: PR.branch, sha: '__HEAD__', repo: { full_name: PR.repository } },
+        base: { ref: PR.base, repo: { full_name: PR.repository } },
+    });
+    const [cPrefix, cSuffix] = prTemplate.split('__HEAD__');
+    if (cPrefix === undefined || cSuffix === undefined) {
+        throw new Error('PR template is missing __HEAD__ placeholder');
+    }
     writeFileSync(
         join(bin, 'git'),
-        `#!${process.execPath}
-const fs=require('node:fs');const cp=require('node:child_process');const args=process.argv.slice(2);fs.appendFileSync(${JSON.stringify(join(root, 'git-calls'))},JSON.stringify(args)+'\\n');const control=JSON.parse(fs.readFileSync(${JSON.stringify(control)},'utf8'));
-if(control.failFetch&&args.includes('fetch')&&args.includes(${JSON.stringify(pathToFileURL(remote).href)})){process.stderr.write('controlled origin fetch failure');process.exit(86)}
-const forwarded=args.map(arg=>arg==='https://github.com/jcosta33/sourdaw.git'?${JSON.stringify(remote)}:arg);
-const result=cp.spawnSync(${JSON.stringify(gitPath)},forwarded,{env:process.env});process.stdout.write(result.stdout??'');process.stderr.write(result.stderr??'');process.exitCode=result.status??87;
+        `#!/bin/sh
+printf '%s\\n' "$*" >> ${shellQuote(gitCalls)}
+ctrl=""
+IFS= read -r ctrl < ${shellQuote(control)} || :
+has_fetch=0
+has_remote=0
+has_branch=0
+n=$#
+i=0
+while [ "$i" -lt "$n" ]; do
+    arg=$1
+    shift
+    i=$((i + 1))
+    [ "$arg" = "fetch" ] && has_fetch=1
+    [ "$arg" = ${shellQuote(`refs/heads/${PR.branch}`)} ] && has_branch=1
+    [ "$arg" = ${shellQuote(remoteUrl)} ] && has_remote=1
+    if [ "$arg" = 'https://github.com/jcosta33/sourdaw.git' ]; then
+        set -- "$@" ${shellQuote(remote)}
+    else
+        set -- "$@" "$arg"
+    fi
+done
+case "$ctrl" in
+    *'"failFetch":true'*)
+        if [ "$has_fetch" -eq 1 ] && [ "$has_remote" -eq 1 ]; then
+            printf '%s' 'controlled origin fetch failure' >&2
+            exit 86
+        fi
+        ;;
+esac
+case "$ctrl" in
+    *'"concurrentFetch":true'*)
+        if [ "$has_fetch" -eq 1 ] && [ "$has_branch" -eq 1 ]; then
+            ${shellQuote(gitPath)} "$@" || exit $?
+            ${shellQuote(gitPath)} -C ${shellQuote(primary)} fetch --no-tags ${shellQuote(remote)} main || exit $?
+            exit 0
+        fi
+        ;;
+esac
+exec ${shellQuote(gitPath)} "$@"
 `,
         { mode: 0o755 }
     );
     writeFileSync(
         join(bin, 'gh'),
-        `#!${process.execPath}
-const fs=require('node:fs');const cp=require('node:child_process');const p=JSON.parse(fs.readFileSync(${JSON.stringify(data)},'utf8'));const control=JSON.parse(fs.readFileSync(${JSON.stringify(control)},'utf8'));const a=process.argv.slice(2);
-fs.appendFileSync(${JSON.stringify(calls)},JSON.stringify(a)+'\\n');if(a[0]!=='api'||a.some(x=>['--method','-X','-f','-F'].includes(x))){process.exit(81)}
-if(control.movePin&&!control.moved){cp.execFileSync(${JSON.stringify(gitPath)},['update-ref','refs/remotes/origin/main',control.movePin],{cwd:${JSON.stringify(primary)}});control.moved=true;fs.writeFileSync(${JSON.stringify(control)},JSON.stringify(control))}
-const u=a.at(-1);const c={number:p.number,node_id:p.id,state:'open',merged_at:null,user:{node_id:p.authorId,type:'Bot'},head:{ref:p.branch,sha:p.head,repo:{full_name:p.repository}},base:{ref:p.base,repo:{full_name:p.repository}}};let out;
-if(u.includes('?state=all')){out=[[c]]}else if(u.includes('/git/ref/heads/')){const ref=u.split('/git/ref/heads/')[1];out={ref:'refs/heads/'+ref,object:{type:'commit',sha:ref===p.branch?p.head:p.baseHead}}}else if(u.endsWith('/pulls/'+p.number)){out=c}else{process.exit(82)}process.stdout.write(JSON.stringify(out));
+        `#!/bin/sh
+sep=${shellQuote(ARG_SEPARATOR)}
+line=""
+for arg in "$@"; do
+    line="\${line}\${arg}\${sep}"
+done
+printf '%s\\n' "$line" >> ${shellQuote(calls)}
+[ "\${1:-}" = "api" ] || exit 81
+last=""
+for arg in "$@"; do
+    case "$arg" in
+        --method|-X|-f|-F) exit 81 ;;
+    esac
+    last=$arg
+done
+ctrl=""
+IFS= read -r ctrl < ${shellQuote(control)} || :
+case "$ctrl" in
+    *'"moved":true'*) ;;
+    *'"movePin":"'*)
+        move_pin=\${ctrl#*\\"movePin\\":\\"}
+        move_pin=\${move_pin%%\\"*}
+        if [ -n "$move_pin" ]; then
+            ${shellQuote(gitPath)} -C ${shellQuote(primary)} update-ref refs/remotes/origin/main "$move_pin" || exit 83
+            printf '{"movePin":"%s","moved":true}' "$move_pin" > ${shellQuote(control)}
+        fi
+        ;;
+esac
+raw=""
+IFS= read -r raw < ${shellQuote(data)} || :
+[ -n "$raw" ] || exit 84
+case "$raw" in
+    *'"head":"'*)
+        head_sha=\${raw#*\\"head\\":\\"}
+        head_sha=\${head_sha%%\\"*}
+        ;;
+    *) exit 84 ;;
+esac
+case "$raw" in
+    *'"baseHead":"'*)
+        base_head=\${raw#*\\"baseHead\\":\\"}
+        base_head=\${base_head%%\\"*}
+        ;;
+    *) exit 84 ;;
+esac
+[ -n "$head_sha" ] && [ -n "$base_head" ] || exit 84
+c=${shellQuote(cPrefix)}"$head_sha"${shellQuote(cSuffix)}
+case "$last" in
+    *"?state=all"*)
+        printf '[[%s]]' "$c"
+        ;;
+    *"/git/ref/heads/"*)
+        ref=\${last#*"/git/ref/heads/"}
+        if [ "$ref" = ${shellQuote(PR.branch)} ]; then
+            sha=$head_sha
+        else
+            sha=$base_head
+        fi
+        printf '{"ref":"refs/heads/%s","object":{"type":"commit","sha":"%s"}}' "$ref" "$sha"
+        ;;
+    *${shellQuote(`/pulls/${PR.number}`)})
+        printf '%s' "$c"
+        ;;
+    *)
+        exit 82
+        ;;
+esac
 `,
         { mode: 0o755 }
     );
@@ -556,9 +764,15 @@ if(u.includes('?state=all')){out=[[c]]}else if(u.includes('/git/ref/heads/')){co
                 return [];
             }
             return readFileSync(calls, 'utf8')
-                .trim()
                 .split('\n')
-                .map((line) => JSON.parse(line));
+                .slice(0, -1)
+                .map((line) => {
+                    if (line === '') {
+                        return [];
+                    }
+                    const body = line.endsWith(ARG_SEPARATOR) ? line.slice(0, -1) : line;
+                    return body.split(ARG_SEPARATOR);
+                });
         },
         remoteHead: () =>
             execFileSync(gitPath, ['--git-dir', remote, 'rev-parse', `refs/heads/${PR.branch}`], {
@@ -632,10 +846,30 @@ describe('real pinned publisher package with a stale physical primary', () => {
         expect(existsSync(join(f.primary, '.agents', 'lane-stacks'))).toBe(false);
         expectNoRemoteOrAdoptedExecution(f);
         const receipt = readFileSync(laneAdoptionPath(f.primary, PR.branch), 'utf8');
+        writeFileSync(f.data, JSON.stringify({ ...PR, head: f.head, baseHead: f.nextPin }));
         const second = f.run();
         expect(second.status, second.stderr).toBe(0);
         expect(readFileSync(laneAdoptionPath(f.primary, PR.branch), 'utf8')).toBe(receipt);
         expectNoRemoteOrAdoptedExecution(f);
+    }, 30_000);
+    it('binds the fetched adoption head despite an independent primary fetch', () => {
+        const f = nativeFixture();
+        writeFileSync(f.control, JSON.stringify({ concurrentFetch: true }));
+        const result = f.run();
+        expect(result.status, result.stderr).toBe(0);
+        expect(f.git('rev-parse', `refs/heads/${PR.branch}`)).toBe(f.head);
+        expect(f.git('-C', f.lane, 'rev-parse', 'HEAD')).toBe(f.head);
+        expect(readLaneAdoptionRecord(f.primary, PR.branch)?.pullRequest.head).toBe(f.head);
+        expect(f.git('rev-parse', 'FETCH_HEAD^{commit}')).toBe(f.pin);
+    }, 30_000);
+    it('refuses when the fetched branch differs from the observed head', () => {
+        const f = nativeFixture();
+        f.git('push', '--force', 'origin', `${f.base}:refs/heads/${PR.branch}`);
+        const result = f.run();
+        expect(result.status).toBe(1);
+        expect(result.stderr).toContain('adopted branch moved during fetch');
+        expect(f.git('for-each-ref', '--format=%(objectname)', `refs/heads/${PR.branch}`)).toBe('');
+        expect(existsSync(f.lane)).toBe(false);
     }, 30_000);
     it('binds the executed snapshot pin despite a later origin/main ref movement', () => {
         const f = nativeFixture();
@@ -761,4 +995,75 @@ describe('real pinned publisher package with a stale physical primary', () => {
         },
         30_000
     );
+});
+
+describe('real localAdoptionPort checkout and node_modules containment guards', () => {
+    function checkoutFixture() {
+        const root = realpathSync(mkdtempSync(join(tmpdir(), 'lane-adoption-checkout-')));
+        roots.push(root);
+        const primary = join(root, 'primary');
+        const foreign = join(root, 'foreign');
+        const ownedLane = join(root, 'owned-lane');
+        const foreignLane = join(root, 'foreign-lane');
+        const gitPath = resolveTrustedExecutable('git');
+        const env = githubAuthorizationGitEnv();
+        const gitIn = (cwd: string, ...args: string[]) =>
+            execFileSync(gitPath, ['-c', 'core.hooksPath=/dev/null', ...args], {
+                cwd,
+                env,
+                encoding: 'utf8',
+                stdio: ['ignore', 'pipe', 'pipe'],
+            }).trim();
+        mkdirSync(primary);
+        gitIn(primary, 'init', '-b', 'main');
+        gitIn(primary, 'config', 'user.name', AUTHOR_BOT_COMMIT_NAME);
+        gitIn(primary, 'config', 'user.email', AUTHOR_BOT_COMMIT_EMAIL);
+        writeFileSync(join(primary, '.gitignore'), 'node_modules\n');
+        gitIn(primary, 'add', '.gitignore');
+        gitIn(primary, 'commit', '-m', 'feat: initial');
+        const head = gitIn(primary, 'rev-parse', 'HEAD');
+        gitIn(primary, 'branch', PR.branch, head);
+        execFileSync(gitPath, ['clone', primary, foreign], { env, stdio: 'pipe' });
+        gitIn(foreign, 'branch', PR.branch, head);
+        gitIn(primary, 'worktree', 'add', ownedLane, PR.branch);
+        gitIn(foreign, 'worktree', 'add', foreignLane, PR.branch);
+        const port = localAdoptionPort(
+            {
+                primaryRoot: primary,
+                commonDir: join(primary, '.git'),
+                gitPath,
+                ghPath: join(root, 'unused-gh'),
+                originCommit: head,
+            },
+            env
+        );
+        const recordFor = (lanePath: string): LaneAdoption => ({
+            version: 1,
+            kind: 'present-pr-custody',
+            pullRequest: { ...PR, head },
+            lanePath,
+            model: MODEL,
+            sourceCommit: head,
+            nonce: NONCE,
+            createdAt: '2026-10-30T15:00:00.000Z',
+        });
+        return { ownedLane, foreignLane, port, recordFor };
+    }
+    it('accepts a real owned worktree and rejects a foreign worktree matching path, branch and HEAD', () => {
+        const { ownedLane, foreignLane, port, recordFor } = checkoutFixture();
+        expect(() => port.assertCheckout(recordFor(ownedLane))).not.toThrow();
+        expect(() => port.assertCheckout(recordFor(foreignLane))).toThrow(
+            'adoption checkout identity or common repository changed'
+        );
+    });
+    it('accepts a real gitignored node_modules directory and rejects a symlink escaping to a prefix-sharing sibling', () => {
+        const { ownedLane, port } = checkoutFixture();
+        mkdirSync(join(ownedLane, 'node_modules'));
+        expect(port.clean(ownedLane)).toBe(true);
+        rmSync(join(ownedLane, 'node_modules'), { recursive: true, force: true });
+        const sibling = `${ownedLane}-other`;
+        mkdirSync(sibling);
+        symlinkSync(sibling, join(ownedLane, 'node_modules'));
+        expect(() => port.clean(ownedLane)).toThrow('adoption node_modules redirects to another checkout');
+    });
 });

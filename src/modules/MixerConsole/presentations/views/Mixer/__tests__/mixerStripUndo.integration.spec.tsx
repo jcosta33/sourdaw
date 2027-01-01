@@ -1,6 +1,6 @@
 import { type ReactElement } from 'react';
 
-import { render, screen, fireEvent, within } from '@testing-library/react';
+import { act, render, screen, fireEvent, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
@@ -8,7 +8,11 @@ import { TooltipProvider } from '#/components/ui/tooltip';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
 import { trackStore } from '#/modules/Arrangement/stores';
 import { getArrangementHandlers, setArrangementEventBus } from '#/modules/Arrangement/useCases';
-import { setTrackGain as engineSetTrackGain } from '#/modules/AudioEngine/useCases';
+import {
+    initializeTrackStripFromSnapshot,
+    mirrorDeviceChainDelta,
+    setTrackGain as engineSetTrackGain,
+} from '#/modules/AudioEngine/useCases';
 import { automationStore } from '#/modules/Automation/stores';
 import {
     isRecordingAutomation,
@@ -31,14 +35,24 @@ import {
     resetCrdtProjectAuthority,
 } from '#/modules/CrdtDocument/useCases';
 import { defaultTransportState, setGestureClockSource, transportStore } from '#/modules/Transport/stores';
+import { defaultWorkspaceState, workspaceStore } from '#/modules/WorkspaceShell/stores';
 import { FADER_MAX_GAIN, faderValueToPosition } from '#/utils/audioLevelLaw';
 import { confirmUser } from '#/utils/Notification/confirmUser';
+import { setNotificationEventBus } from '#/utils/Notification/notificationEventBus';
 
 import { useTracks } from '../../../hooks/useTracks';
 import { ExpandedChannelStrip } from '../ExpandedChannelStrip';
 
 beforeEach(() => {
     fillCommandRegisteredPorts();
+
+    // jsdom has no layout: give a fader's track the 100px that the pointer positions here assume.
+    vi.spyOn(HTMLDivElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLDivElement) {
+        if (this.dataset.role === 'fader-track') {
+            return new DOMRect(0, 0, 40, 100);
+        }
+        return Element.prototype.getBoundingClientRect.call(this);
+    });
 });
 
 /**
@@ -89,7 +103,6 @@ vi.mock('#/modules/Arrangement/useCases', async () => {
         setClipAudioAssetStager: vi.fn(),
         stageAudioBufferAsset: vi.fn(),
         acceptsExternalPluginAutomationParameter: vi.fn(),
-        addMidiFx: actual.addMidiFx,
         addTake: vi.fn(),
         addTakeLane: vi.fn(),
         addTrack: vi.fn(),
@@ -97,10 +110,8 @@ vi.mock('#/modules/Arrangement/useCases', async () => {
         captureArrangementToScratchPad: actual.captureArrangementToScratchPad,
         clampDeviceParameterValue: vi.fn(),
         clampExternalPluginAutomationValue: vi.fn(),
-        commitLegacyVcaTemplateState: vi.fn(),
         compileLoadPresetActions: vi.fn(),
         compileReorderDevicesAction: actual.compileReorderDevicesAction,
-        createAndAssignVcaGroup: actual.createAndAssignVcaGroup,
         createTrack: vi.fn(),
         executeAddDeviceAction: actual.executeAddDeviceAction,
         executeRemoveDeviceAction: actual.executeRemoveDeviceAction,
@@ -113,15 +124,12 @@ vi.mock('#/modules/Arrangement/useCases', async () => {
         getPluginById: vi.fn(),
         getSynthParamsForTrack: vi.fn(),
         getTrackStoreState: vi.fn(),
-        getVcaGroups: actual.getVcaGroups,
         hydrateClipGainEnvelopes: vi.fn(),
-        hydrateVcaGroups: vi.fn(),
         importAudioFile: actual.importAudioFile,
         importMidiFile: actual.importMidiFile,
         isDeviceParameterAutomatable: vi.fn(),
         projectTrackToLiveStrip: vi.fn(),
         quantiseDeviceParameterValue: vi.fn(),
-        removeFromVca: actual.removeFromVca,
         resetArrangementStoresForProject: vi.fn(),
         resolveClipsWithComping: vi.fn(),
         restoreAdjustmentLayerSnapshot: vi.fn(),
@@ -137,7 +145,6 @@ vi.mock('#/modules/Arrangement/useCases', async () => {
         startRecording: vi.fn(),
         stopRecording: vi.fn(),
         toggleInputMonitoring: actual.toggleInputMonitoring,
-        toggleVcaMembership: actual.toggleVcaMembership,
         updateClip: vi.fn(),
     };
 });
@@ -159,12 +166,17 @@ vi.mock('#/modules/MIDI/useCases', async () => {
         projectClipControllerEvents: vi.fn(),
         projectClipControllerRestore: vi.fn(),
         isExactMidiClipDataActionSnapshot: actual.isExactMidiClipDataActionSnapshot,
+        isValidMidiClipGlueTransition: actual.isValidMidiClipGlueTransition,
         decodeMidiClipDataSnapshots: actual.decodeMidiClipDataSnapshots,
         projectChannelBend: vi.fn(),
         adaptGrooveTemplateForConsumer: vi.fn(),
         addChordEvent: vi.fn(),
         appendMidiNotes: vi.fn(),
-        arpeggiate: vi.fn(),
+        getMidiClipNotesSnapshot: vi.fn(),
+        matchesArpeggioProjection: vi.fn(),
+        areMidiNoteSnapshotsEqual: vi.fn(() => false),
+        projectArpeggio: vi.fn(),
+        readArpeggioSettings: vi.fn(),
         isValidMidiNoteSnapshot: actual.isValidMidiNoteSnapshot,
         projectSyncopatedArpeggio: actual.projectSyncopatedArpeggio,
         assignGrooveTemplate: vi.fn(),
@@ -173,6 +185,7 @@ vi.mock('#/modules/MIDI/useCases', async () => {
         downloadMidiFile: vi.fn(),
         commitRecordedControllers: vi.fn(),
         endRecordedControllerTake: vi.fn(() => Promise.resolve()),
+        takePendingOverdubPass: () => null,
         discardRecordedControllers: vi.fn(),
         planRecordedControllers: vi.fn(),
         isOverdubLanding: () => false,
@@ -277,6 +290,11 @@ vi.mock('#/modules/Knead/useCases', async () => {
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
     return {
+        readSoloWithheldPadIndexes: actual.readSoloWithheldPadIndexes,
+        initializeRetiredCrumbsFromSnapshot: vi.fn(),
+        engineParameterAdmissionRegistry: actual.engineParameterAdmissionRegistry,
+        scheduleTrackVcaMultiplier: vi.fn(),
+        setTrackVcaMultiplier: vi.fn(),
         isNativeProgrammeOutputOwned: () => false,
         requestNativeLiveClipMove: vi.fn(),
         ensureAudioEngineInitialized: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
@@ -291,6 +309,8 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         hostsPadOutputs: actual.hostsPadOutputs,
         findMidiTransformDevice: actual.findMidiTransformDevice,
         isMidiTransformDevice: actual.isMidiTransformDevice,
+        captureCachedAudioBuffersForExport: vi.fn(() => Promise.resolve({})),
+        openCachedAudioBufferExport: vi.fn(),
         commitPitchEdit: vi.fn(),
         captureOfflineRenderSessionSource: vi.fn(() => {
             throw new Error('Unexpected selection render capture in this fixture');
@@ -307,6 +327,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         isToasterDevice: actual.isToasterDevice,
         resolveDrumKitBy: actual.resolveDrumKitBy,
         resolveDrumKitOutputGain: actual.resolveDrumKitOutputGain,
+        resolveDrumKitVoice: actual.resolveDrumKitVoice,
         resolveLiveNoteControls: actual.resolveLiveNoteControls,
         resolveNoteReceivingInstrument: actual.resolveNoteReceivingInstrument,
         captureOfflineRenderProjectSource: vi.fn(() => {
@@ -319,6 +340,15 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         rearmCommittedTrackInputMonitoring: vi.fn(async () => undefined),
         reconcileAutoInputMonitoring: vi.fn(),
         suspendAutoInputMonitoring: vi.fn(() => vi.fn()),
+        listLiveRuntimeGraphTopology: vi.fn(() => ({
+            trackStripIds: [],
+            busStripIds: [],
+            sendEdges: [],
+            sidechainEdges: [],
+            getToasterPadBinding: () => undefined,
+        })),
+        removeSend: vi.fn(),
+        unwireSidechainRoute: vi.fn(),
         getAgentBuiltinDeviceRuntimeManifest: vi.fn(() => []),
         forgetProjectLatchedPedals: vi.fn(),
         stopTrackInputMonitoring: vi.fn(),
@@ -339,6 +369,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         openCachedAudioBufferHold: vi.fn(() => ({ retain: vi.fn(), release: vi.fn() })),
         takesCarriedNativeNotes: vi.fn(() => false),
         updateDeviceParam: vi.fn(),
+        updateDeviceParameters: vi.fn(),
         holdWebFallbackDeviceParam: vi.fn(),
         getAudioContext: vi.fn(() => ({ currentTime: 0, sampleRate: 48000 })),
         // The rate `projectTrackToLiveStrip` activates external plugins at. It must
@@ -401,6 +432,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         getDefaultBendRangeSemitones: vi.fn(),
         getNoteExpressionDimensions: vi.fn(),
         getDeviceChainTailSeconds: vi.fn(),
+        getFrozenTrackPrintedLatency: vi.fn(() => 0),
         getDrumKitByIndex: vi.fn(),
         getFactoryDrumKitByIndex: vi.fn(),
         getToasterDeviceControls: vi.fn(),
@@ -449,6 +481,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     };
 });
 vi.mock('#/modules/Routing/useCases', () => ({
+    prepareLiveClapAuxReturnRemoval: vi.fn(() => ({ reason: 'The selected CLAP return is unavailable.' })),
     captureClapAuxReturnProject: vi.fn(() => () => true),
     describeClapAuxReturnEndpointRefusal: vi.fn(() => 'The CLAP instrument is unavailable on its source track.'),
     getClapAuxReturn: vi.fn(() => null),
@@ -471,9 +504,12 @@ vi.mock('#/modules/Routing/useCases', () => ({
 vi.mock('#/modules/PluginHost/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/PluginHost/useCases')>();
     return {
+        captureExternalPluginAttachment: () => null,
         listClapAuxOutputs: vi.fn().mockResolvedValue({ outputs: [], reason: 'The plug-in is not loaded.' }),
         refreshExternalPluginTails: vi.fn(async () => {}),
         isFaustModule: actual.isFaustModule,
+        findScannedPluginForDevice: actual.findScannedPluginForDevice,
+        buildPortablePluginId: actual.buildPortablePluginId,
         isSupportedPluginFormat: actual.isSupportedPluginFormat,
         compileFaustDSP: actual.compileFaustDSP,
         createFaustNode: actual.createFaustNode,
@@ -486,6 +522,8 @@ vi.mock('#/modules/PluginHost/useCases', async (importOriginal) => {
         setPluginParameter: actual.setPluginParameter,
         getAgentDeviceFactoryManifest: vi.fn(() => ({ devices: [] })),
         activateExternalPlugin: vi.fn(() => Promise.resolve()),
+        reconcileExternalPluginState: vi.fn(() => Promise.resolve('not-loaded' as const)),
+        recordAcceptedExternalPluginState: vi.fn(),
         beginProjectSessionPluginRetirement: vi.fn(),
         clearExternalPluginRestoreFailure: vi.fn(),
         findSupportedPlugin: vi.fn(),
@@ -662,7 +700,7 @@ const MixerStripRow = (): ReactElement => {
                     key={track.id}
                     track={track}
                     isSelected={track.id === selectedTrackId}
-                    widthClass="w-24"
+                    width="normal"
                 />
             ))}
         </TooltipProvider>
@@ -847,6 +885,7 @@ describe('mixer strip writes reach the project through the recorded path', () =>
         resetActionReplayAuthority();
         clearHandlerRegistry();
         trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
+        workspaceStore.set(defaultWorkspaceState);
         automationStore.set({ lanes: [] });
         transportStore.set({ ...defaultTransportState });
         configureAutomergeStoragePort(null);
@@ -879,7 +918,8 @@ describe('mixer strip writes reach the project through the recorded path', () =>
         await vi.waitFor(() => {
             expect(screen.getByRole('row', { name: 'Lead Vocal channel' })).toBeTruthy();
         });
-        expect(screen.getByLabelText(`Remove ${DEVICE_NAME}`)).toBeTruthy();
+        act(() => workspaceStore.set({ ...defaultWorkspaceState, mixerInsertsShown: true }));
+        expect(screen.getByRole('button', { name: DEVICE_NAME })).toBeTruthy();
     });
 
     it('tells the user what the strip delete costs instead of calling it permanent', async () => {
@@ -892,9 +932,12 @@ describe('mixer strip writes reach the project through the recorded path', () =>
             expect(vi.mocked(confirmUser)).toHaveBeenCalled();
         });
         expect(vi.mocked(confirmUser).mock.calls[0]![0]).toEqual({
-            title: 'Delete "Lead Vocal"?',
-            message: 'The track, its clips and its devices are removed. Undo restores them.',
-            confirmLabel: 'Delete',
+            title: 'Delete “Lead Vocal”?',
+            fate: {
+                removes: { what: 'The track', detail: 'and what is on it: 1 clip and 1 device' },
+                undo: 'Brings it all back, until you leave this arrangement, branch or project',
+            },
+            confirmLabel: 'Delete track',
             variant: 'danger',
         });
     });
@@ -921,6 +964,8 @@ describe('mixer strip writes reach the project through the recorded path', () =>
 
         const fader = screen.getByRole('slider', { name: 'Lead Vocal gain' });
         const cap = fader.querySelector('[data-role="fader-cap"]')!;
+        // The strip's fader takes whatever height the strip leaves it.
+        expect(fader).toHaveClass('flex-1', 'self-stretch');
 
         // Downward, so every sample stays inside `clampFaderGain`'s [0,
         // FADER_MAX_GAIN] — a clamped sample would hide a lost intermediate
@@ -935,7 +980,7 @@ describe('mixer strip writes reach the project through the recorded path', () =>
         // nonetheless followed the thumb down to -14.0.
         expect(storedTrack()?.gain).toBeCloseTo(0.8, 5);
         expect(undoLabels()).toEqual([]);
-        expect(within(strip()).getByText('-14.0 dB')).toBeTruthy();
+        expect(within(strip()).getByText('−14.0')).toBeTruthy();
         // The fader itself, not only the readout beside it: `aria-valuenow` is
         // what a screen reader is told the control is currently set to.
         expect(Number(fader.getAttribute('aria-valuenow'))).toBeCloseTo(0.2, 5);
@@ -975,18 +1020,38 @@ describe('mixer strip writes reach the project through the recorded path', () =>
         fireEvent.doubleClick(fader);
 
         await vi.waitFor(() => {
-            expect(storedTrack()?.gain).toBeCloseTo(0.8, 5);
+            expect(storedTrack()?.gain).toBeCloseTo(1, 5);
             expect(undoLabels().length).toBe(2);
         });
 
-        expect(storedTrack()?.gain).toBeCloseTo(0.8, 5);
+        expect(storedTrack()?.gain).toBeCloseTo(1, 5);
 
         await undo();
         expect(storedTrack()?.gain).toBeCloseTo(0.8, 5);
         expect(undoLabels()).toEqual([]);
 
         await redo();
+        expect(storedTrack()?.gain).toBeCloseTo(1, 5);
+    });
+
+    it('resets the channel fader from 0.8 to unity (1 / 0.0 dB) on double-click in a single undo entry', async () => {
+        render(<MixerStripRow />);
+
+        const fader = screen.getByRole('slider', { name: 'Lead Vocal gain' });
         expect(storedTrack()?.gain).toBeCloseTo(0.8, 5);
+        expect(within(strip()).getByText('−1.9')).toBeTruthy();
+
+        fireEvent.doubleClick(fader);
+
+        await vi.waitFor(() => {
+            expect(storedTrack()?.gain).toBeCloseTo(1, 5);
+            expect(undoLabels()).toEqual(['Set track gain']);
+        });
+        expect(within(strip()).getByText('0.0')).toBeTruthy();
+
+        await undo();
+        expect(storedTrack()?.gain).toBeCloseTo(0.8, 5);
+        expect(within(strip()).getByText('−1.9')).toBeTruthy();
     });
 
     it('draws the pan gesture while it is in flight and commits it once', async () => {
@@ -1120,7 +1185,7 @@ describe('mixer strip writes reach the project through the recorded path', () =>
         // releasing the fader and the write landing.
         expect(storedTrack()?.gain).toBeCloseTo(0.8, 5);
         expect(Number(fader.getAttribute('aria-valuenow'))).toBeCloseTo(0.4, 5);
-        expect(within(strip()).getByText('-8.0 dB')).toBeTruthy();
+        expect(within(strip()).getByText('−8.0')).toBeTruthy();
 
         await vi.waitFor(() => {
             expect(storedTrack()?.gain).toBeCloseTo(0.4, 5);
@@ -1198,7 +1263,7 @@ describe('mixer strip writes reach the project through the recorded path', () =>
         render(<MixerStripRow />);
 
         openStripMenu();
-        const swatches = screen.getAllByLabelText('Set color');
+        const swatches = screen.getAllByLabelText(/^Set color /);
         fireEvent.click(swatches[1]!);
 
         await vi.waitFor(() => {
@@ -1209,12 +1274,31 @@ describe('mixer strip writes reach the project through the recorded path', () =>
         expect(trackStore.value?.tracks.find((candidate) => candidate.id === TRACK_ID)?.color).toBe('#ff0000');
     });
 
+    it("presses only the chip of the track's own colour in the strip menu", async () => {
+        const chosen = 2;
+        render(<MixerStripRow />);
+        openStripMenu();
+        fireEvent.click(screen.getAllByRole('button', { name: /^Set color / })[chosen]!);
+        await vi.waitFor(() => {
+            expect(undoLabels()).toEqual(['Set track color']);
+        });
+
+        openStripMenu();
+        const pressed = screen
+            .getAllByRole('button', { name: /^Set color / })
+            .map((chip) => chip.getAttribute('aria-pressed'));
+
+        expect(pressed).toEqual(pressed.map((_, index) => String(index === chosen)));
+        expect(pressed.length).toBeGreaterThan(chosen);
+    });
+
     it('records an output change from the Out picker and gives it back on undo and redo', async () => {
         addBus();
+        workspaceStore.set({ ...defaultWorkspaceState, mixerRoutingShown: true });
         render(<MixerStripRow />);
 
-        fireEvent.click(within(strip()).getByRole('button', { name: 'Master' }));
-        fireEvent.click(within(strip()).getByRole('option', { name: BUS_NAME }));
+        fireEvent.keyDown(within(strip()).getByRole('button', { name: 'Master' }), { key: 'Enter' });
+        fireEvent.click(screen.getByRole('menuitemradio', { name: BUS_NAME }));
 
         await vi.waitFor(() => {
             expect(undoLabels()).toEqual(['Set track output']);
@@ -1231,6 +1315,206 @@ describe('mixer strip writes reach the project through the recorded path', () =>
         expect(storedOutputId()).toBe(BUS_ID);
         await vi.waitFor(() => {
             expect(within(strip()).getByRole('button', { name: BUS_NAME })).toBeInTheDocument();
+        });
+    });
+
+    describe('insert rows', () => {
+        const notify = vi.fn<(event: string, payload: unknown) => Promise<undefined>>(async () => undefined);
+
+        beforeEach(() => {
+            setNotificationEventBus({ emit: notify, on: () => () => undefined });
+            // A chain edit reads the mirror's promise. With no native session it settles as skipped.
+            vi.mocked(mirrorDeviceChainDelta).mockResolvedValue({ outcome: 'skipped', reason: 'no session' });
+            const devices = ['Delay', 'Chorus'].map((name) => ({
+                id: `insert-${name}`,
+                name,
+                type: `builtin-${name.toLowerCase()}`,
+                bypassed: false,
+                parameterValues: {},
+            }));
+            trackStore.set({
+                ...trackStore.value!,
+                tracks: trackStore.value!.tracks.map((track) => {
+                    if (track.id !== TRACK_ID) {
+                        return track;
+                    }
+                    return { ...track, devices };
+                }),
+            });
+            workspaceStore.set({ ...defaultWorkspaceState, mixerInsertsShown: true });
+        });
+
+        afterEach(() => {
+            vi.mocked(mirrorDeviceChainDelta).mockReset();
+        });
+
+        /** The chain the engine was last asked to carry. */
+        function mirroredInsertNames(): string[] | undefined {
+            return vi.mocked(mirrorDeviceChainDelta).mock.lastCall?.[0].after.devices.map((device) => device.name);
+        }
+
+        function storedInserts(): Array<{ name: string; bypassed: boolean }> {
+            const track = trackStore.value?.tracks.find((candidate) => candidate.id === TRACK_ID);
+            return (track?.devices ?? []).map(({ name, bypassed }) => ({ name, bypassed }));
+        }
+
+        function storedInsertNames(): string[] {
+            return storedInserts().map((insert) => insert.name);
+        }
+
+        function insertRow(name: string): HTMLElement {
+            return within(strip()).getByRole('button', { name });
+        }
+
+        /** Carries a row to another by the pointer, as the browser would. */
+        function dragRow(from: string, to: string): void {
+            const data = new Map<string, string>();
+            const dataTransfer = {
+                setData: (type: string, value: string) => data.set(type, value),
+                getData: (type: string) => data.get(type) ?? '',
+            };
+            fireEvent.dragStart(insertRow(from), { dataTransfer });
+            fireEvent.drop(insertRow(to), { dataTransfer });
+        }
+
+        it.each([
+            {
+                route: 'the row menu',
+                move: () => {
+                    fireEvent.contextMenu(insertRow('Chorus'));
+                    fireEvent.click(screen.getByRole('menuitem', { name: 'Move Up' }));
+                },
+            },
+            { route: 'drag and drop', move: () => dragRow('Delay', 'Chorus') },
+        ])('warns when a reorder by $route fails after it is committed', async ({ move }) => {
+            render(<MixerStripRow />);
+            vi.mocked(initializeTrackStripFromSnapshot).mockReturnValueOnce({
+                acceptance: 'rejected',
+                application: 'not-applied',
+                reason: 'The engine refused the chain.',
+            });
+
+            move();
+
+            await vi.waitFor(() => {
+                expect(notify).toHaveBeenCalledExactlyOnceWith('ui.notify', {
+                    message: 'The device was moved in the project, but completion needs attention.',
+                    level: 'warning',
+                    action: undefined,
+                });
+            });
+            expect(storedInsertNames()).toEqual(['Chorus', 'Delay']);
+        });
+
+        it('warns when a bypass fails after it is committed', async () => {
+            render(<MixerStripRow />);
+            macroStore.set({ macros: [], recording: true, currentRecording: [] });
+            const macroWrite = vi.spyOn(macroStore, 'set').mockImplementationOnce(() => {
+                throw new Error('The macro recorder refused the step.');
+            });
+
+            fireEvent.doubleClick(insertRow('Delay'));
+
+            await vi.waitFor(() => {
+                expect(notify).toHaveBeenCalledExactlyOnceWith('ui.notify', {
+                    message: 'The device bypass was changed in the project, but completion needs attention.',
+                    level: 'warning',
+                    action: undefined,
+                });
+            });
+            expect(storedInserts()[0]).toEqual({ name: 'Delay', bypassed: true });
+            macroWrite.mockRestore();
+        });
+
+        it('bypasses an insert in one undo step on a double click of its row', async () => {
+            render(<MixerStripRow />);
+
+            const row = insertRow('Delay');
+            fireEvent.click(row);
+            fireEvent.click(row);
+            fireEvent.doubleClick(row);
+
+            await vi.waitFor(() => {
+                expect(storedInserts()[0]).toEqual({ name: 'Delay', bypassed: true });
+            });
+            expect(undoLabels()).toHaveLength(1);
+            await vi.waitFor(() => {
+                expect(insertRow('Delay')).toHaveAccessibleDescription('Bypassed');
+            });
+            expect(notify).not.toHaveBeenCalled();
+
+            await undo();
+            expect(storedInserts()[0]).toEqual({ name: 'Delay', bypassed: false });
+        });
+
+        it('removes an insert from the keyboard and brings it back on undo', async () => {
+            render(<MixerStripRow />);
+            const chain = structuredClone(storedTrack()?.devices);
+
+            const row = insertRow('Delay');
+            row.focus();
+            fireEvent.keyDown(row, { key: 'F10', shiftKey: true });
+            expect(screen.queryByText('Remove Channel')).toBeNull();
+            fireEvent.click(screen.getByRole('menuitem', { name: 'Remove' }));
+
+            await vi.waitFor(() => {
+                expect(storedInsertNames()).toEqual(['Chorus']);
+            });
+            await vi.waitFor(() => {
+                expect(insertRow('Chorus')).toHaveFocus();
+            });
+
+            await undo();
+            expect(storedInsertNames()).toEqual(['Delay', 'Chorus']);
+            expect(storedTrack()?.devices).toEqual(chain);
+            expect(mirroredInsertNames()).toEqual(['Delay', 'Chorus']);
+            expect(notify).not.toHaveBeenCalled();
+            await vi.waitFor(() => {
+                expect(insertRow('Delay')).toBeInTheDocument();
+            });
+        });
+
+        it('leaves the focus on the inserts after a Remove from a menu the pointer opened', async () => {
+            render(<MixerStripRow />);
+
+            fireEvent.contextMenu(insertRow('Delay'));
+            fireEvent.click(screen.getByRole('menuitem', { name: 'Remove' }));
+            const inserts = within(strip()).getByRole('region', { name: 'Inserts' });
+
+            await vi.waitFor(() => {
+                expect(inserts).toHaveFocus();
+            });
+            expect(storedInsertNames()).toEqual(['Chorus']);
+            // The strip takes Space for itself only when the key is pressed on the strip.
+            expect(fireEvent.keyDown(inserts, { key: ' ' })).toBe(true);
+        });
+
+        it.each([
+            { moved: 'Chorus', entry: 'Move Up' },
+            { moved: 'Delay', entry: 'Move Down' },
+        ])('$entry from the menu of $moved reorders the chain in one undo step', async ({ moved, entry }) => {
+            render(<MixerStripRow />);
+            const chain = structuredClone(storedTrack()?.devices);
+
+            fireEvent.contextMenu(insertRow(moved));
+            expect(screen.queryByText('Remove Channel')).toBeNull();
+            fireEvent.click(screen.getByRole('menuitem', { name: entry }));
+
+            await vi.waitFor(() => {
+                expect(storedInsertNames()).toEqual(['Chorus', 'Delay']);
+            });
+            expect(undoLabels()).toHaveLength(1);
+            // The menu holds the focus until the row is in its new place, then gives it back.
+            await vi.waitFor(() => {
+                expect(insertRow(moved)).toHaveFocus();
+            });
+            expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+
+            await undo();
+            expect(storedInsertNames()).toEqual(['Delay', 'Chorus']);
+            expect(storedTrack()?.devices).toEqual(chain);
+            expect(mirroredInsertNames()).toEqual(['Delay', 'Chorus']);
+            expect(notify).not.toHaveBeenCalled();
         });
     });
 });

@@ -4,16 +4,40 @@ import { type AppAction } from '#/utils/handlerContract';
 
 import { type SidechainRouteSnapshot } from '../../events/arrangementTrackSnapshots';
 
+import { describeClapDetectorRoute, resolveClapDetectorRoute } from './resolveClapDetectorRoute';
+
 type RemoveSidechainRouteAction = Extract<AppAction, { type: 'removeSidechainRoute' }>;
 type RouteResolution =
     { status: 'resolved'; route: SidechainRouteSnapshot } | { status: 'absent' } | { status: 'conflict' };
 
+function hasCompleteSnapshot(action: RemoveSidechainRouteAction): boolean {
+    const { sourceTrackId, targetTrackId, routeId, targetDeviceId, targetParameterId, gain } = action.payload;
+    return (
+        typeof sourceTrackId === 'string' &&
+        sourceTrackId.trim().length > 0 &&
+        typeof targetTrackId === 'string' &&
+        targetTrackId.trim().length > 0 &&
+        typeof routeId === 'string' &&
+        routeId.trim().length > 0 &&
+        typeof targetDeviceId === 'string' &&
+        targetDeviceId.trim().length > 0 &&
+        typeof targetParameterId === 'string' &&
+        targetParameterId.trim().length > 0 &&
+        typeof gain === 'number' &&
+        Number.isFinite(gain)
+    );
+}
+
 function resolveRoute(action: RemoveSidechainRouteAction): RouteResolution {
     const { payload } = action;
     const { gain, routeId, targetDeviceId, targetParameterId } = payload;
-    const hasCompleteSnapshot =
-        routeId !== undefined && targetDeviceId !== undefined && targetParameterId !== undefined && gain !== undefined;
-    if (hasCompleteSnapshot) {
+    if (
+        hasCompleteSnapshot(action) &&
+        routeId !== undefined &&
+        targetDeviceId !== undefined &&
+        targetParameterId !== undefined &&
+        gain !== undefined
+    ) {
         return {
             status: 'resolved',
             route: {
@@ -54,19 +78,33 @@ function resolveRoute(action: RemoveSidechainRouteAction): RouteResolution {
     return { status: 'resolved', route };
 }
 
+function validateRoute(action: RemoveSidechainRouteAction): boolean {
+    if (action.payload.clapDetector === undefined) {
+        return resolveRoute(action).status !== 'conflict';
+    }
+    return resolveClapDetectorRoute(action) !== null;
+}
+
 export const handleRemoveSidechainRoute = createHandler<'removeSidechainRoute'>({
-    canReapplyAfterDivergence: (action) =>
-        action.payload.routeId !== undefined &&
-        action.payload.targetDeviceId !== undefined &&
-        action.payload.targetParameterId !== undefined &&
-        action.payload.gain !== undefined,
-    validate: (action) => resolveRoute(action).status !== 'conflict',
+    // Proven by the canReportConflict registry honesty spec; enables undo/redo step-over (#2881/#2878).
+    canReportConflict: true,
+    canReapplyAfterDivergence: (action) => {
+        if (action.payload.clapDetector !== undefined) {
+            return action.payload.routeId !== undefined && action.payload.targetDeviceId !== undefined;
+        }
+        return hasCompleteSnapshot(action);
+    },
+    validate: validateRoute,
     materializeCommandArguments: (action) => {
-        if (resolveRoute(action).status === 'conflict') {
+        if (!validateRoute(action)) {
             throw new Error('Sidechain route arguments conflict with current project state');
         }
     },
     execute: (action) => {
+        if (action.payload.clapDetector !== undefined) {
+            const route = resolveClapDetectorRoute(action);
+            return route ? removeSidechainRouteSnapshot(route) : { status: 'conflict' };
+        }
         const resolution = resolveRoute(action);
         if (resolution.status === 'absent') {
             return { status: 'no-write' };
@@ -77,6 +115,9 @@ export const handleRemoveSidechainRoute = createHandler<'removeSidechainRoute'>(
         return removeSidechainRouteSnapshot(resolution.route);
     },
     describe: (action) => {
+        if (action.payload.clapDetector !== undefined) {
+            return describeClapDetectorRoute(action);
+        }
         const resolution = resolveRoute(action);
         if (resolution.status !== 'resolved') {
             return {
@@ -99,7 +140,7 @@ export const handleRemoveSidechainRoute = createHandler<'removeSidechainRoute'>(
             },
         };
     },
-    isNoop: (action) => resolveRoute(action).status === 'absent',
+    isNoop: (action) => action.payload.clapDetector === undefined && resolveRoute(action).status === 'absent',
     previewExecution: 'isolated-project',
     requiresAbortCompensation: false,
     undoable: true,

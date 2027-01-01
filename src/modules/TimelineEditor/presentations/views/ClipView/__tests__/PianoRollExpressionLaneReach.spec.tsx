@@ -7,7 +7,7 @@
  * panel's initial width unreachable:
  *
  * 1. The wrapper is a real horizontal scroll container whose `scrollLeft`
- *    follows the main piano roll's (AutomationLane.tsx's existing pattern),
+ *    follows the main piano roll's (the same pattern the automation lane uses),
  *    rather than one that clips with no way for the user to scroll.
  * 2. `NotePropertyLane` sizes its backing store from that container's viewport
  *    and draws from its `scrollLeft`. Sizing it to `contentWidth` instead makes
@@ -16,19 +16,21 @@
  *    browser stops allocating around beat 68 and the panel goes blank while the
  *    scrollbar keeps scrolling into the blank region.
  *
- * This file exercises the *real* `NotePropertyLane` (unlike PianoRoll.spec.tsx
- * and PianoRollGridExtent.spec.tsx, which both stub it out), so it is where the
- * two halves are proven to be wired to each other.
+ * This file exercises the *real* `NotePropertyLane` (the other PianoRoll specs
+ * stub it out), so it is where the two halves are proven to be wired to each
+ * other.
  */
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-import { setNoteVelocity } from '#/modules/MIDI/useCases';
+import { pushUndoEntry } from '#/modules/Command/useCases';
+import { setNoteVelocities, setNoteVelocity } from '#/modules/MIDI/useCases';
 
+import { bareClipEditor } from '../../../../__tests__/pianoRollEditor';
 import { PianoRoll } from '../PianoRoll';
 
-// Shared jsdom 2d-context stub (src/setupTests.ts) — one object serves every
-// canvas, so spying on it observes the lane's draws.
+// Shared jsdom 2d-context stub — one object serves every canvas, so spying on
+// it observes the lane's draws.
 const ctx2d = document.createElement('canvas').getContext('2d')!;
 
 type ProbeNote = {
@@ -56,7 +58,7 @@ type ProbeTrackState = {
         color: string;
         clips: Array<{ id: string; type: 'midi'; startBeat: number; endBeat: number }>;
         // The roll reads this to derive the expression-lane selector's MPE
-        // lanes; the real Track model always carries it (Track.ts `devices`).
+        // lanes; the real Track model always carries it.
         devices: Array<{ type: string }>;
     }>;
     selectedTrackId: string | null;
@@ -111,9 +113,9 @@ vi.mock('#/modules/Arrangement/stores', async (importOriginal) => ({
 }));
 
 // Order matters: `NotePropertyLane` calls `useStore(midiStore, { notesByClipId: {}, ... })`
-// with a truthy fallback object, so `fallback ?? store.value` (the order PianoRoll.spec.tsx
-// and PianoRollGridExtent.spec.tsx use, safe there only because both stub NotePropertyLane
-// out entirely) would always win and silently return the empty fallback, hiding every note.
+// with a truthy fallback object, so `fallback ?? store.value` would always win
+// and silently return the empty fallback, hiding every note. Specs that stub
+// NotePropertyLane out can use that order safely.
 vi.mock('#/infra/store/useStore', () => ({
     useStore: vi.fn(<TData,>(store: { value: TData | null }, fallback?: TData) => store.value ?? fallback),
 }));
@@ -182,25 +184,30 @@ vi.mock('#/components/daw/DawSideRail', () => ({
     DawSideRail: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
 }));
 
-// Whole-module mock: same fake constants PianoRoll.spec.tsx uses, so the
+// Whole-module mock: same fake constants the roll's geometry specs use, so the
 // panel gets a large, deterministic content width (256 beats * 40px =
-// 10,240px) far past any initial viewport — see that file's own comment for
-// why the real extent rule is left to PianoRollGridExtent.spec.tsx instead.
-vi.mock('../../../helpers/pianoRollConstants', () => ({
-    NOTE_NAMES: ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'],
-    GRID_BEATS: 256,
-    ROW_HEIGHT: 24,
-    RULER_HEIGHT: 28,
-    PITCH_RAIL_WIDTH: 40,
-    EMPTY_NOTES: [],
-    getVisiblePitches: vi.fn(() => [60, 61, 62, 63, 64]),
-    getPianoRollExtentBeats: vi.fn(() => 256),
-    getPianoRollContentHeight: (rowCount: number) => 28 + rowCount * 24,
-    getPianoRollRowTop: (row: number) => 28 + row * 24,
-}));
+// 10,240px) far past any initial viewport.
+vi.mock('../../../helpers/pianoRollConstants', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('../../../helpers/pianoRollConstants')>();
+    return {
+        getPaintedNoteLeft: actual.getPaintedNoteLeft,
+        getPaintedNoteWidth: actual.getPaintedNoteWidth,
+        NOTE_NAMES: ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'],
+        GRID_BEATS: 256,
+        ROW_HEIGHT: 24,
+        RULER_HEIGHT: 28,
+        PITCH_RAIL_WIDTH: 40,
+        EMPTY_NOTES: [],
+        getVisiblePitches: vi.fn(() => [60, 61, 62, 63, 64]),
+        getPianoRollExtentBeats: vi.fn(() => 256),
+        getPianoRollContentHeight: (rowCount: number) => 28 + rowCount * 24,
+        getPianoRollRowTop: (row: number) => 28 + row * 24,
+    };
+});
 
 describe('PianoRoll expression lane reachability (real NotePropertyLane)', () => {
     const defaultProps = {
+        editor: bareClipEditor,
         clipId: 'clip-1',
         trackId: 'track-1',
         selectedNoteIds: new Set<string>(),
@@ -208,7 +215,7 @@ describe('PianoRoll expression lane reachability (real NotePropertyLane)', () =>
     };
 
     // beatWidth = 40 (zoom=1). Far past any viewport the panel could plausibly
-    // start at, and past the pre-fix content-width cap of 32 beats (1280px).
+    // start at.
     const FAR_NOTE: ProbeNote = { id: 'n-far', pitch: 60, startBeat: 200, duration: 2, velocity: 100 };
     const VIEWPORT_WIDTH = 300;
 
@@ -262,10 +269,9 @@ describe('PianoRoll expression lane reachability (real NotePropertyLane)', () =>
         expect(scrollWrapper.className).toContain('overflow-x-auto');
         expect(scrollWrapper.className).not.toContain('overflow-x-hidden');
 
-        // Scrolling the main piano roll must drag the expression lane's
-        // scroll position with it (AutomationLane.tsx's existing pattern via
-        // ClipView.tsx's handlePianoRollScroll) — otherwise the wrapper is
-        // scrollable in principle but never actually moves.
+        // Scrolling the main piano roll must drag the expression lane's scroll
+        // position with it — otherwise the wrapper is scrollable in principle
+        // but never actually moves.
         Object.defineProperty(mainScrollContainer, 'scrollLeft', { value: 8000, configurable: true });
         fireEvent.scroll(mainScrollContainer);
 
@@ -318,7 +324,7 @@ describe('PianoRoll expression lane reachability (real NotePropertyLane)', () =>
         };
         // The draw runs inside the act that toggles the panel in, so the spy
         // has to be seated before the toggle fires.
-        const roundRect = vi.spyOn(ctx2d, 'roundRect');
+        const fillRect = vi.spyOn(ctx2d, 'fillRect');
 
         render(
             <PianoRoll {...defaultProps} openedClipIds={['clip-1', 'clip-2']} selectedNoteIds={new Set(['n1', 'n2'])} />
@@ -328,8 +334,9 @@ describe('PianoRoll expression lane reachability (real NotePropertyLane)', () =>
         });
 
         // The selection reaches into clip-2, so its note is a bar in this lane
-        // — at its own beat, in the timeline's shared beat space: x = 2*40+1.
-        expect(roundRect).toHaveBeenCalledWith(81, expect.any(Number), 38, 80, [2, 2, 0, 0]);
+        // — at its own beat, in the timeline's shared beat space: x = 2*40+0.5.
+        // Velocity 80 on a 131px lane: 17px free on top of a 114px scale.
+        expect(fillRect).toHaveBeenCalledWith(80.5, expect.closeTo(59.19, 1), 39, expect.closeTo(71.81, 1));
 
         const laneCanvas = screen.getByLabelText('velocity lane').querySelector('canvas');
         if (!laneCanvas) {
@@ -339,6 +346,43 @@ describe('PianoRoll expression lane reachability (real NotePropertyLane)', () =>
         // And painting it addresses clip-2, not the primary clip.
         fireEvent.pointerDown(laneCanvas, { pointerId: 1, clientX: 90, clientY: 2 });
         expect(setNoteVelocity).toHaveBeenCalledWith('clip-2', 'n2', 127);
+    });
+
+    it('restores a ramp dragged back to its start in the velocity lane, with no undo step', () => {
+        const low = { id: 'n1', pitch: 60, startBeat: 0, duration: 1, velocity: 100 };
+        const fine = { id: 'n2', pitch: 65, startBeat: 2, duration: 1, velocity: 30.5 };
+        midiState.notesByClipId = { 'clip-1': [low, fine] };
+        const store = (clipId: string, noteId: string, velocity: number): void => {
+            for (const note of midiState.notesByClipId[clipId] ?? []) {
+                if (note.id === noteId) {
+                    note.velocity = velocity;
+                }
+            }
+        };
+        // As the app's setters do: one note at a time rounds, a batch keeps the number.
+        vi.mocked(setNoteVelocity).mockImplementation((clipId, noteId, velocity) => {
+            store(clipId, noteId, Math.round(velocity));
+        });
+        vi.mocked(setNoteVelocities).mockImplementation((clipId, updates) => {
+            for (const { noteId, velocity } of updates) {
+                store(clipId, noteId, velocity);
+            }
+        });
+        render(<PianoRoll {...defaultProps} selectedNoteIds={new Set(['n1', 'n2'])} />);
+        act(() => invokeToolbarHandler('onToggleExpressionView'));
+        const handle = screen.getByLabelText('velocity lane').querySelector('div.cursor-ns-resize');
+        if (!handle) {
+            throw new Error('Expected the left ramp handle');
+        }
+
+        fireEvent.pointerDown(handle, { pointerId: 3, clientX: 20, clientY: 47 });
+        fireEvent.pointerMove(handle, { pointerId: 3, clientX: 20, clientY: 87 });
+        expect(low.velocity).not.toBe(100);
+        fireEvent.pointerMove(handle, { pointerId: 3, clientX: 20, clientY: 47 });
+        fireEvent.pointerUp(handle, { pointerId: 3, clientX: 20, clientY: 47 });
+
+        expect([low.velocity, fine.velocity]).toEqual([100, 30.5]);
+        expect(pushUndoEntry).not.toHaveBeenCalled();
     });
 
     it('draws recorded pressure and slide curves through the direct PianoRoll expression selector', () => {

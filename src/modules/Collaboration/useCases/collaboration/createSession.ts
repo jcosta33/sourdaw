@@ -1,8 +1,8 @@
 import { logger } from '#/infra/logger/appLogger';
 
+import { collaborationAssetOwnership } from '../../ports/collaborationAssetOwner';
 import { collaborationStore } from '../../stores/collaborationStore';
 
-import { collaborationAssetOwnership } from './getCollaborationAssetOwnerId';
 import { joinAttemptAuthority } from './joinAttemptAuthority';
 import { sessionRuntimePrimitives as runtime } from './sessionManagement';
 
@@ -17,9 +17,6 @@ export function createSession(name: string): Promise<string> {
         const peerId = runtime.generatePeerId();
         const sessionId = runtime.generateSessionId();
         const color = runtime.pickPeerColor([]);
-        // The room capability every later joiner has to present. `cleanup` above
-        // cleared the previous one, so this is the only secret this session has.
-        runtime.state.sessionSecret = runtime.generateSessionSecret();
 
         let owner: ReturnType<typeof runtime.captureOwner> = null;
         try {

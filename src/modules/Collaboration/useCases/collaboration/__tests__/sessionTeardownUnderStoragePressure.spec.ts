@@ -43,7 +43,7 @@ vi.mock('../../../repositories/peerConnection', () => ({
     }),
 }));
 
-vi.mock('../getCollaborationAssetOwnerId', () => ({
+vi.mock('../../../ports/collaborationAssetOwner', () => ({
     collaborationAssetOwnership: { getOwnerId: () => 'project-owner-1' },
 }));
 
@@ -68,8 +68,8 @@ vi.mock('../../assetTransfer', () => ({
 /**
  * Collaboration teardown hands the durable branch list back to local writers,
  * and everything that closes the WebRTC peers runs after it. A refused
- * `localStorage` write used to unwind from there and leave live peers connected
- * to a session the user had already left.
+ * `localStorage` write must not unwind from there and leave live peers
+ * connected to a session the user had already left.
  *
  * The branch-state authority and its storage are real here; only the peer
  * manager is a stub, because the assertion is about it being closed.
@@ -299,13 +299,11 @@ describe('collaboration teardown when branch storage refuses the write', () => {
 
     /**
      * Driven through `leaveSession`, which is what the Leave button binds to —
-     * not `cleanup()`, the internal step. All three callers of
-     * `cleanupSubsystems` overwrite the whole collaboration store with
-     * `error: null` immediately afterwards (`leaveSession.ts:27`,
-     * `createSession.ts:16`, `joinSession.ts:43`), so a message written to
-     * `collaborationStore.error` during teardown is erased synchronously before
-     * anything can render it. A spec that stops at `cleanup()` is green while
-     * the product is silent.
+     * not `cleanup()`, the internal step. On its normal path, `leaveSession`
+     * overwrites the whole collaboration store with `error: null` right after
+     * the cleanup, so a message written to `collaborationStore.error` during
+     * teardown is erased synchronously before anything can render it. A spec
+     * that stops at `cleanup()` is green while the product is silent.
      */
     describe('through the path the Leave button actually takes', () => {
         it('tells the user the branch list was not saved, and the message survives teardown', async () => {
@@ -318,7 +316,7 @@ describe('collaboration teardown when branch storage refuses the write', () => {
             expect(message).toContain('branch list could not be saved');
             expect(message).toContain('Free up storage space');
             expect(level).toBe('error');
-            // The store field this used to use is wiped by leaveSession itself.
+            // The store's `error` field is wiped by `leaveSession` itself.
             expect(collaborationStore.value?.error ?? null).toBeNull();
         });
 

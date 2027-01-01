@@ -1,5 +1,6 @@
 import { expect, test } from './e2eTest';
-import { launch_new_project, setupWorkspace } from './e2eUtils';
+import { hover_track_row, launch_new_project, open_playback_options, setupWorkspace } from './e2eUtils';
+import { pianoRollTool } from './helpers/pianoRollToolbar';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 
@@ -26,6 +27,7 @@ test.describe('Dynamic track-header elements', () => {
         const monitor = track_list.getByRole('button', { name: /^Input monitoring for MIDI 1:/ }).first();
 
         await expect(monitor).toHaveAccessibleName('Input monitoring for MIDI 1: Auto');
+        await hover_track_row(monitor);
         await monitor.click();
         await expect(monitor).toHaveAccessibleName('Input monitoring for MIDI 1: On');
         await monitor.click();
@@ -37,8 +39,10 @@ test.describe('Dynamic track-header elements', () => {
     test('Overdub toggle flips aria-pressed when a MIDI track is armed', async ({ page }) => {
         await add_track(page, 'MIDI');
         const track_list = page.getByRole('grid', { name: /Track list/i });
+        await hover_track_row(track_list.getByRole('button', { name: /^Arm / }).first());
         await track_list.getByRole('button', { name: /^Arm / }).first().click();
 
+        await open_playback_options(page);
         const overdub = page.getByRole('button', { name: 'Overdub' });
         await expect(overdub).toHaveAttribute('aria-pressed', 'false');
         await overdub.click();
@@ -87,10 +91,10 @@ test.describe('MIDI editor note operations', () => {
     });
 
     test('Chord-stamp-mode toggle flips aria-pressed', async ({ page }) => {
-        const chord = page.getByRole('button', { name: 'Toggle chord stamp mode' });
-        const before = await chord.getAttribute('aria-pressed');
+        const chord = pianoRollTool(page, 'Chord');
+        const before = await chord.getAttribute('aria-checked');
         await chord.click();
-        await expect(chord).not.toHaveAttribute('aria-pressed', before ?? '');
+        await expect(chord).not.toHaveAttribute('aria-checked', before ?? '');
     });
 });
 
@@ -107,6 +111,7 @@ test.describe('Edge cases', () => {
     test('Renaming the project to empty keeps the previous name', async ({ page }) => {
         const project_button = page.getByRole('button', { name: 'Untitled Project' });
         await project_button.click();
+        await page.getByRole('menuitem', { name: 'Rename…', exact: true }).click();
         const input = page.locator('input:focus');
         await input.fill('');
         await input.press('Enter');

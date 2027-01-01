@@ -1,11 +1,52 @@
-import { type ReactElement } from 'react';
+import { type ReactElement, type ReactNode, type RefCallback } from 'react';
 
-import { Mic } from 'lucide-react';
-
-import { Row, Stack } from '#/components/layout';
+import { Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { executeAddDeviceAction } from '#/modules/Arrangement/useCases';
 import { type KneadClipState, type PitchContour } from '#/modules/Knead/stores';
+
+import { type KneadAnalysisStatus } from './knead/useKneadEditorAnalysis';
+
+const ACTION_STATE_COPY = {
+    failed: { message: 'Pitch analysis failed.', actionLabel: 'Try Again' },
+    'no-buffer': { message: 'No audio buffer available for pitch analysis.', actionLabel: 'Try Again' },
+    idle: { message: 'Ready to analyze pitch.', actionLabel: 'Analyze Pitch' },
+} as const;
+
+/** Words and a button lying on the display, which stays in view and scrolls under them. */
+function KneadDisplayMessage({ children }: { children: ReactNode }): ReactElement {
+    return (
+        <Stack
+            align="center"
+            justify="center"
+            gap={2}
+            className="pointer-events-none absolute inset-0 z-30 px-4 text-center text-xs text-[var(--color-piano-roll-ink)] *:pointer-events-auto"
+        >
+            {children}
+        </Stack>
+    );
+}
+
+function renderAnalyzingMessage(analysisProgress: number): ReactElement {
+    const percent = Math.round(analysisProgress * 100);
+
+    return (
+        <KneadDisplayMessage>
+            <p className="text-text-name">Analyzing pitch tracking data...</p>
+            <p className="tabular-nums">{percent}%</p>
+            <div
+                role="progressbar"
+                aria-label="Pitch analysis"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={percent}
+                className="h-0.5 w-24 overflow-hidden bg-[var(--color-piano-roll-line-bar)]"
+            >
+                <div className="h-full bg-[var(--color-piano-roll-ink)]" style={{ width: `${String(percent)}%` }} />
+            </div>
+        </KneadDisplayMessage>
+    );
+}
 
 type KneadEditorOverlayProps = {
     hasKnead: boolean;
@@ -13,6 +54,10 @@ type KneadEditorOverlayProps = {
     kneadState: KneadClipState | undefined;
     contour: PitchContour | undefined;
     analysisProgress: number;
+    analysisStatus: KneadAnalysisStatus;
+    onRetryAnalysis: () => void;
+    /** Each of these buttons is gone once it has worked. */
+    buttonRef?: RefCallback<HTMLButtonElement>;
 };
 
 export const KneadEditorOverlay = ({
@@ -21,20 +66,19 @@ export const KneadEditorOverlay = ({
     kneadState,
     contour,
     analysisProgress,
+    analysisStatus,
+    onRetryAnalysis,
+    buttonRef,
 }: KneadEditorOverlayProps): ReactElement | null => {
     if (!hasKnead) {
         return (
-            <Stack
-                align="center"
-                justify="center"
-                className="absolute inset-0 z-30 bg-surface-base/80 backdrop-blur-sm"
-            >
-                <Mic className="size-8 text-muted-foreground/50 mb-3" />
-                <p className="text-sm font-medium mb-1">Pitch Correction Disabled</p>
-                <p className="text-xs text-muted-foreground mb-4 max-w-xs text-center">
+            <KneadDisplayMessage>
+                <p className="text-text-name">Pitch Correction Disabled</p>
+                <p className="max-w-xs">
                     Enable Knead on this track to analyze and edit the pitch of this audio clip in real-time.
                 </p>
                 <Button
+                    ref={buttonRef}
                     onClick={() => {
                         void executeAddDeviceAction(trackId, 'knead');
                     }}
@@ -43,52 +87,34 @@ export const KneadEditorOverlay = ({
                 >
                     Enable Pitch Editor
                 </Button>
-            </Stack>
+            </KneadDisplayMessage>
         );
     }
     if (!kneadState || kneadState.blobs.length === 0) {
         // A contour means analysis already ran. If it produced no blobs the
         // clip simply has no qualifying voiced pitch — show a terminal
-        // message, not the perpetual "analysing" spinner (which would imply
+        // message, not the perpetual "analysing" state (which would imply
         // a run that never ends; the analysis effect no longer re-fires once
         // a contour exists).
         if (contour) {
             return (
-                <Stack
-                    align="center"
-                    justify="center"
-                    className="absolute inset-0 z-30 bg-surface-base/80 backdrop-blur-sm animate-in fade-in duration-300"
-                >
-                    <p className="text-xs text-muted-foreground font-medium">No pitch detected in this clip.</p>
-                </Stack>
+                <KneadDisplayMessage>
+                    <p className="text-text-name">No pitch detected in this clip.</p>
+                </KneadDisplayMessage>
             );
         }
-        return (
-            <Stack
-                align="center"
-                justify="center"
-                className="absolute inset-0 z-30 bg-surface-base/80 backdrop-blur-sm animate-in fade-in duration-300"
-            >
-                <Stack align="center" gap={2} className="mb-4">
-                    <div className="size-8 rounded-full border-2 border-primary/20 border-t-primary animate-spin" />
-                    <p className="text-xs text-muted-foreground font-medium">Analyzing pitch tracking data...</p>
-                    {/* The analyser reports progress through `onProgress`; an
-                        indeterminate spinner throws that away and leaves a long
-                        take indistinguishable from a hang. */}
-                    <Row gap={2}>
-                        <div className="w-24 h-1.5 bg-surface-sunken rounded overflow-hidden">
-                            <div
-                                className="h-full bg-primary transition-all duration-100"
-                                style={{ width: `${Math.max(5, analysisProgress * 100)}%` }}
-                            />
-                        </div>
-                        <span className="text-[10px] font-mono text-muted-foreground tabular-nums">
-                            {Math.round(analysisProgress * 100)}%
-                        </span>
-                    </Row>
-                </Stack>
-            </Stack>
-        );
+        if (analysisStatus !== 'running') {
+            const copy = ACTION_STATE_COPY[analysisStatus];
+            return (
+                <KneadDisplayMessage>
+                    <p className="text-text-name">{copy.message}</p>
+                    <Button ref={buttonRef} onClick={onRetryAnalysis} variant="default" size="sm">
+                        {copy.actionLabel}
+                    </Button>
+                </KneadDisplayMessage>
+            );
+        }
+        return renderAnalyzingMessage(analysisProgress);
     }
     return null;
 };

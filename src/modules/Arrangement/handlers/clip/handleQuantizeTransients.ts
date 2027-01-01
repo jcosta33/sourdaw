@@ -84,10 +84,12 @@ function refusalReason(action: QuantizeTransientsAction, context: HandlerValidat
 }
 
 export const handleQuantizeTransients = createHandler<'quantizeTransients'>({
+    canReportConflict: true,
     validateSessionEntry: isQuantizeTransientsSessionEntry,
     validateMaterializedCommandArguments: isMaterializedQuantizeTransientsPayload,
     validate: (action, context) => refusalReason(action, context) === null,
     validationRefusalReason: refusalReason,
+    compensationRefusalReason: refusalReason,
     materializeCommandArguments: (action) => {
         prepareAction(action);
     },

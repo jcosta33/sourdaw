@@ -6,27 +6,27 @@
  * Follows the same pattern as FermenterNode.
  */
 
+import { closeLevainPort } from '#/infra/audioWorklet/levainPortLifetime';
 import { raceAbortSignal } from '#/infra/audioWorklet/raceAbortSignal';
 import { createReadyHandshake, ensureWorkletRegistered, fetchWasmModule } from '#/infra/audioWorklet/workletInitShared';
 import { logger } from '#/infra/logger/appLogger';
 
 import { STEREO_CHANNEL_COUNT } from '../models/ChannelLaw';
+import { type LevainNoteOnOptions, type NoteExpressionRequest } from '../models/NoteInputRequests';
 import levainProcessorUrl from '../worklets/levainProcessor.ts?worker&url';
 
 const DEFAULT_WASM_URL = '/wasm/daw-dsp/daw_dsp_bg.wasm';
 
 export type LevainNodeResult = {
     workletNode: AudioWorkletNode;
-    noteOn: (note: number, velocity: number, sampleFrame?: number, channel?: number, articulationId?: number) => void;
-    noteOff: (note: number, sampleFrame?: number, channel?: number) => void;
-    noteExpression: (
+    noteOn: (
         note: number,
-        channel: number,
-        bendSemitones: number,
-        pressure: number,
-        slide: number,
-        sampleFrame?: number
+        velocity: number,
+        sampleFrame?: number,
+        channelOrOptions?: number | LevainNoteOnOptions
     ) => void;
+    noteOff: (note: number, sampleFrame?: number, channel?: number) => void;
+    noteExpression: (request: NoteExpressionRequest) => void;
     allNotesOff: () => void;
     setParam: (name: string, value: number) => void;
     /** `stored` marks a move stored clip playback posts, so `discardStoredCc` can drop it while it is queued. */
@@ -114,10 +114,11 @@ export async function createLevainNode(
         }
         portClosed = true;
         ctx.removeEventListener('statechange', handleContextStateChange);
-        node.port.close();
+        closeLevainPort(node.port);
     };
     function handleContextStateChange(): void {
         if (isContextGone()) {
+            handshake.reject(new Error('LevainNode context closed before initialization completed'));
             closePort();
         }
     }
@@ -159,8 +160,12 @@ export async function createLevainNode(
     };
     const readyPromise = handshake.promise;
 
-    // Initialize the processor with the binary acquired before node allocation.
-    node.port.postMessage({ type: 'init' });
+    ctx.addEventListener('statechange', handleContextStateChange);
+    if (isContextGone()) {
+        handleContextStateChange();
+    } else {
+        node.port.postMessage({ type: 'init' });
+    }
 
     // Sample loading is driven by `registerLevainDevice` → `loadSamplesForInstrument`,
     // which reads the active patch's `instrumentId`. Do NOT eagerly load a default
@@ -171,10 +176,11 @@ export async function createLevainNode(
         note: number,
         velocity: number,
         sampleFrame?: number,
-        channel?: number,
-        articulationId?: number
+        channelOrOptions?: number | LevainNoteOnOptions
     ): void => {
         if (!bypassed) {
+            const channel = typeof channelOrOptions === 'number' ? channelOrOptions : channelOrOptions?.channel;
+            const articulationId = typeof channelOrOptions === 'number' ? undefined : channelOrOptions?.articulationId;
             node.port.postMessage({ type: 'noteOn', note, velocity, sampleFrame, channel, articulationId });
         }
     };
@@ -187,14 +193,14 @@ export async function createLevainNode(
 
     // MPE per-note expression (audit MD-2). Bypass gates new notes but not
     // expression on voices already sounding, matching noteOff.
-    const noteExpression = (
-        note: number,
-        channel: number,
-        bendSemitones: number,
-        pressure: number,
-        slide: number,
-        sampleFrame?: number
-    ): void => {
+    const noteExpression = ({
+        note,
+        channel,
+        bendSemitones,
+        pressure,
+        slide,
+        sampleFrame,
+    }: NoteExpressionRequest): void => {
         if (note < 0 || note > 127) {
             return;
         }
@@ -264,9 +270,8 @@ export async function createLevainNode(
         }
         destroyed = true;
         disconnect();
-        ctx.addEventListener('statechange', handleContextStateChange);
-        if (isContextGone()) {
-            closePort();
+        handleContextStateChange();
+        if (portClosed) {
             return;
         }
         node.port.postMessage({ type: 'dispose' });

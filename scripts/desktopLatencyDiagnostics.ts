@@ -1,21 +1,10 @@
-/**
- * Everything the driver needs to say what the page itself reported while it
- * ran, and to confirm the harness plugin actually landed on a track rather
- * than trusting the load click alone.
- *
- * Split out of `measureDesktopLatency.ts` to keep that driver under the
- * repository's per-file line budget; these helpers still drive a live
- * `Page`, so — like that driver, and unlike `desktopLatencyReadings.ts` —
- * this file is not unit-testable without Playwright.
- */
-
 import { type Page } from 'playwright';
 
 import { hasLivePluginOnTrack } from './desktopLatencyReadings.ts';
 import { type DiagnosticsEntry, type DiagnosticsRecord } from './desktopLatencyRecord.ts';
 import { sleep } from './desktopLatencySleep.ts';
 
-/** `AppShell.tsx` — the status bar footer, which carries the engine dot this module reads on its own. */
+/** The status bar footer, which carries the engine dot this module reads on its own. */
 const STATUS_BAR_SELECTOR = 'footer[aria-label="Application status"]';
 
 export type Diagnostics = DiagnosticsRecord;
@@ -70,7 +59,7 @@ export function printDiagnostics(diagnostics: Diagnostics): void {
     }
 }
 
-async function readEngineTitle(page: Page): Promise<string> {
+export async function readEngineTitle(page: Page): Promise<string> {
     return page.evaluate((selector: string) => {
         const footer = document.querySelector(selector);
         const engineDot = footer?.querySelector('[title^="Engine: "]');
@@ -80,11 +69,11 @@ async function readEngineTitle(page: Page): Promise<string> {
 
 /**
  * What actually sits at a target's own centre point, read through
- * `document.elementFromPoint` rather than the target's own visibility: a
- * click can fail because something else — traced on #3070, the onboarding
- * tour — is receiving pointer events at that point while the target itself
- * still reports as CSS-visible. A second click failure carries this so the
- * reason is legible without a live trace.
+ * `document.elementFromPoint` rather than the target's own visibility: a click
+ * can fail because something else — such as the onboarding tour — receives
+ * pointer events at that point while the target itself still reports as
+ * CSS-visible. A second click failure carries this so the reason is legible
+ * without a live trace.
  */
 export async function describeElementAtCentre(
     page: Page,
@@ -108,7 +97,7 @@ export async function describeElementAtCentre(
         : `<${at.tag} role=${at.role ?? 'null'} aria-label=${at.ariaLabel ?? 'null'}> "${at.text30}"`;
 }
 
-function describePageErrors(pageErrors: readonly DiagnosticsEntry[]): string {
+export function describePageErrors(pageErrors: readonly DiagnosticsEntry[]): string {
     return pageErrors.length === 0
         ? '(none)'
         : pageErrors
@@ -116,30 +105,35 @@ function describePageErrors(pageErrors: readonly DiagnosticsEntry[]): string {
               .join('; ');
 }
 
+export type PluginLiveSample = { title: string; elapsedMs: number };
+
 /**
  * The next gate the driver checks — a running master meter — holds on an
  * empty project too, so it cannot tell "the plugin loaded" from "nothing is
  * on this track at all". `hasLivePluginOnTrack` reads the two engine-dot
- * counts that only move once a device is actually instantiated on a track,
+ * counts against the fresh-project and loaded-plugin census,
  * so a load click that silently failed is caught here instead of producing a
  * baseline over a silent app with no hint why.
  */
 export async function waitForLivePluginOnTrack(
-    page: Page,
-    pageErrors: readonly DiagnosticsEntry[],
-    timeoutMs: number
+    readTitle: () => Promise<string>,
+    startedAt: number,
+    timeoutMs: number,
+    recordSample: (sample: PluginLiveSample) => void,
+    isCancelled: () => boolean
 ): Promise<void> {
-    const deadline = Date.now() + timeoutMs;
-    while (Date.now() < deadline) {
-        if (hasLivePluginOnTrack(await readEngineTitle(page))) {
+    const deadline = startedAt + timeoutMs;
+    while (!isCancelled() && Date.now() < deadline) {
+        const title = await readTitle();
+        const elapsedMs = Date.now() - startedAt;
+        if (isCancelled() || elapsedMs >= timeoutMs) {
+            break;
+        }
+        recordSample({ title, elapsedMs });
+        if (hasLivePluginOnTrack(title)) {
             return;
         }
         await sleep(250);
     }
-    const engineTitle = await readEngineTitle(page);
-    const rowCount = await page.locator('[role="row"]').count();
-    throw new Error(
-        `the plugin never went live on a track — engine dot "${engineTitle}", ` +
-            `${String(rowCount)} track-list rows, page errors: ${describePageErrors(pageErrors)}`
-    );
+    throw new Error('the plugin never went live on a track');
 }

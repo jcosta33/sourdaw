@@ -47,12 +47,12 @@ const mocks = vi.hoisted(() => {
         openClipId: string | null;
         tool: 'select';
         selectedMarkerIds: unknown[];
-        detected: boolean;
+        redetectingClipId: string | null;
     } = {
         openClipId: 'c1',
         tool: 'select' as const,
         selectedMarkerIds: [],
-        detected: true,
+        redetectingClipId: null,
     };
     return {
         setElasticTool: vi.fn(),
@@ -63,6 +63,7 @@ const mocks = vi.hoisted(() => {
         quantizeTransients: vi.fn(),
         addManualMarker: vi.fn(),
         removeMarker: vi.fn(),
+        removeWarpMarkers: vi.fn(),
         toggleMarkerLock: vi.fn(),
         setStretchMode: vi.fn(),
         commitWarpMarkerBeatDrag: vi.fn(),
@@ -203,6 +204,10 @@ vi.mock('#/modules/Arrangement/useCases', async (importOriginal) => {
             mocks.removeMarker(...args);
             return Promise.resolve();
         },
+        removeWarpMarkers: (...args: unknown[]) => {
+            mocks.removeWarpMarkers(...args);
+            return Promise.resolve();
+        },
         toggleWarpMarkerLock: (...args: unknown[]) => {
             mocks.toggleMarkerLock(...args);
             return Promise.resolve();
@@ -228,11 +233,12 @@ vi.mock('../../../stores/elasticAudio', () => ({
         openClipId: null,
         tool: 'select',
         selectedMarkerIds: [],
-        detected: false,
+        redetectingClipId: null,
     },
 }));
 
 vi.mock('#/modules/AudioEngine/stores', () => ({
+    readNativeClapAuxReturnRecordingRefusal: vi.fn(() => null),
     engineRtDiagnosticsStore: { value: null, subscribe: () => () => {} },
     nativeEngineRearmStore: { value: null, subscribe: () => () => {} },
     audioBufferCache: {
@@ -302,7 +308,7 @@ describe('ElasticEditorPanel', () => {
             openClipId: 'c1',
             tool: 'select',
             selectedMarkerIds: [],
-            detected: true,
+            redetectingClipId: null,
         };
         mocks.warpStates.set('c1', {
             enabled: true,
@@ -405,7 +411,6 @@ describe('ElasticEditorPanel', () => {
             expect(frames.size).toBe(1);
             expect(drawing.fill).not.toHaveBeenCalled();
             flushFrame();
-            // contentBeats = 100 + 8 at 40 px per beat; the superseded 80-beat width never paints.
             expect(drawing.fill).toHaveBeenCalledWith(0, 0, 4320, 120);
             expect(drawing.fill).not.toHaveBeenCalledWith(0, 0, 3520, 120);
             drawing.fill.mockClear();
@@ -641,7 +646,6 @@ describe('ElasticEditorPanel', () => {
             const TRANSIENT_BEAT = (TRANSIENT_SECONDS * TEMPO) / 60;
             const PEAK_HEIGHT_Y = 120 / 2 - 1 * (120 / 2) * 0.9;
 
-            /** One loud peak at the bin that holds the transient, for a source of `seconds`. */
             function publishImpulse(seconds: number): number {
                 const bins = Math.floor(((seconds * TEMPO) / 60) * BEAT_WIDTH);
                 const peaks = new Float32Array(bins);
@@ -651,7 +655,6 @@ describe('ElasticEditorPanel', () => {
                 return bin;
             }
 
-            /** The x where the painted waveform peaks, and the x of each marker stroke. */
             function observeBeatSpace() {
                 const drawing = observeDrawing();
                 const moves: number[] = [];
@@ -695,7 +698,6 @@ describe('ElasticEditorPanel', () => {
                 if (!clip) {
                     throw new Error('Missing fixture clip');
                 }
-                // A 240-beat source on a clip as long as the source: the canvas is wider than the source.
                 mocks.source.seconds = 120;
                 clip.endBeat = 240;
                 const bin = publishImpulse(120);
@@ -735,6 +737,52 @@ describe('ElasticEditorPanel', () => {
                 expect(state.markers).toEqual(savedMarkers);
             });
 
+            it('moves the drawn peak x when a warp marker is moved and redraws when warp enabled toggles', () => {
+                const clip = mocks.trackStoreValue.tracks[0]?.clips[0];
+                const state = mocks.warpStates.get('c1');
+                if (!clip || !state) {
+                    throw new Error('Missing fixture clip or warp state');
+                }
+                mocks.source.seconds = 2;
+                clip.endBeat = 4;
+                const bins = Math.floor(((2 * TEMPO) / 60) * BEAT_WIDTH);
+                const peaks = new Float32Array(bins);
+                const midBin = Math.floor(bins / 2);
+                peaks[midBin] = 1;
+                mocks.waveformPeaks.set(`buf-1:${bins}`, peaks);
+                state.enabled = true;
+                state.originalTempo = TEMPO;
+                state.markers = [
+                    { id: 'm0', originalBeat: 0, warpedBeat: 0, origin: 'user' },
+                    { id: 'm1', originalBeat: 2, warpedBeat: 2, origin: 'user' },
+                    { id: 'm2', originalBeat: 4, warpedBeat: 4, origin: 'user' },
+                ];
+                const observed = observeBeatSpace();
+                const view = render(<ElasticEditorPanel />);
+                flushFrame();
+                expect(observed.peakXs.at(-1)).toBeCloseTo(2 * BEAT_WIDTH, 0);
+
+                observed.peakXs.length = 0;
+                mocks.warpStates.set('c1', {
+                    ...state,
+                    markers: [
+                        { id: 'm0', originalBeat: 0, warpedBeat: 0, origin: 'user' },
+                        { id: 'm1', originalBeat: 2, warpedBeat: 3, origin: 'user' },
+                        { id: 'm2', originalBeat: 4, warpedBeat: 4, origin: 'user' },
+                    ],
+                });
+                view.rerender(<ElasticEditorPanel />);
+                flushFrame();
+                expect(observed.peakXs.at(-1)).toBeCloseTo(3 * BEAT_WIDTH, 0);
+
+                observed.peakXs.length = 0;
+                const movedState = mocks.warpStates.get('c1')!;
+                mocks.warpStates.set('c1', { ...movedState, enabled: false });
+                view.rerender(<ElasticEditorPanel />);
+                flushFrame();
+                expect(observed.peakXs.at(-1)).toBeCloseTo(2 * BEAT_WIDTH, 0);
+            });
+
             it('draws a marker at the x of the waveform peak it marks for a clip with a trimmed head', () => {
                 const clip = mocks.trackStoreValue.tracks[0]?.clips[0] as
                     { endBeat: number; audioOffsetSeconds?: number } | undefined;
@@ -755,7 +803,6 @@ describe('ElasticEditorPanel', () => {
                 expect(observed.peakXs).toHaveLength(1);
                 expect(Math.abs(observed.peakXs[0]! - observed.markerXs[0]!)).toBeLessThanOrEqual(1);
                 expect(observed.peakXs[0]).toBe(bin);
-                // The editor opens scrolled to the audible window and dims the trimmed head.
                 const container = screen.getByTestId('elastic-waveform-canvas').parentElement;
                 expect(container?.scrollLeft).toBe(120 * BEAT_WIDTH);
                 expect(observed.drawing.fill).toHaveBeenCalledWith(0, 0, 120 * BEAT_WIDTH, 120);
@@ -793,7 +840,6 @@ describe('ElasticEditorPanel', () => {
 
             it('ends the audible window at the source position a stretched clip reaches', () => {
                 const clip = fixtureClip();
-                // An 8-beat clip at ratio 2 plays 16 beats of the file.
                 mocks.source.seconds = 40;
                 clip.stretchMode = 'repitch';
                 clip.stretchRatio = 2;
@@ -820,7 +866,6 @@ describe('ElasticEditorPanel', () => {
 
             it('leaves undimmed only the source a looped clip replays on every pass', () => {
                 const clip = fixtureClip() as StretchedClip & { loopEnabled?: boolean; loopLength?: number };
-                // A 16-beat clip looping 4 beats plays file beats 0 to 4 (2 s) on every pass.
                 mocks.source.seconds = 40;
                 clip.endBeat = 16;
                 clip.loopEnabled = true;
@@ -838,7 +883,7 @@ describe('ElasticEditorPanel', () => {
             it('leaves undimmed the source a stretched looped clip consumes on every pass', () => {
                 const clip = fixtureClip() as StretchedClip & { loopEnabled?: boolean; loopLength?: number };
                 // Playback restarts each 4-beat pass at file beat 0 and reads source at twice the timeline
-                // rate (`offset + ratio * elapsed`), so a pass consumes 4 x 2 = 8 file beats.
+                // rate, so a pass consumes 8 file beats.
                 mocks.source.seconds = 40;
                 clip.endBeat = 16;
                 clip.loopEnabled = true;
@@ -857,7 +902,6 @@ describe('ElasticEditorPanel', () => {
 
             it('sizes the canvas to the whole source when the source is far longer than the clip', () => {
                 const clip = fixtureClip();
-                // A 4-beat clip of a 120-beat source: only the source extent makes the canvas this wide.
                 mocks.source.seconds = 60;
                 clip.endBeat = 4;
                 observeDrawing();
@@ -1066,6 +1110,198 @@ describe('ElasticEditorPanel', () => {
                 expect(mocks.getWaveformPeaks).not.toHaveBeenCalledWith('buf-1', 4800);
             });
 
+            it('aligns waveform peaks, marker position, marker drag, and audible-window edge across a stepped tempo change', async () => {
+                const clip = mocks.trackStoreValue.tracks[0]?.clips[0];
+                const state = mocks.warpStates.get('c1');
+                if (!clip || !state) {
+                    throw new Error('Missing fixture clip or warp state');
+                }
+                mocks.transport.tempo = 120;
+                mocks.tempoMap = {
+                    changes: [
+                        { id: 't0', beat: 0, tempo: 120, curve: 'instant' },
+                        { id: 't1', beat: 8, tempo: 60, curve: 'instant' },
+                    ],
+                };
+                // 16 beats from bar 1 (beat 0): beats 0..8 at 120 BPM = 4 s, beats 8..16 at 60 BPM = 8 s → 12 s total = 24 beats at 120 BPM.
+                clip.startBeat = 0;
+                clip.endBeat = 16;
+                mocks.source.seconds = 20;
+                const bins = Math.floor(((20 * 120) / 60) * BEAT_WIDTH);
+                const peaks = new Float32Array(bins);
+                const transientSeconds = 10;
+                const transientBeat = (transientSeconds * 120) / 60;
+                const bin = Math.floor((transientSeconds / 20) * bins);
+                peaks[bin] = 1;
+                mocks.waveformPeaks.set(`buf-1:${bins}`, peaks);
+                state.originalTempo = 120;
+                state.markers = [
+                    {
+                        id: 'm-step',
+                        originalBeat: transientBeat,
+                        warpedBeat: transientBeat,
+                        origin: 'transient-auto',
+                        confidence: 1,
+                    },
+                ];
+                const observed = observeBeatSpace();
+
+                render(<ElasticEditorPanel />);
+                const canvas = screen.getByTestId<HTMLCanvasElement>('elastic-waveform-canvas');
+                canvas.setPointerCapture = vi.fn();
+                canvas.releasePointerCapture = vi.fn();
+                flushFrame();
+
+                const width = 2560;
+                expect(observed.markerXs).toEqual([transientBeat * BEAT_WIDTH]);
+                expect(observed.peakXs).toEqual([bin]);
+                expect(Math.abs(observed.peakXs[0]! - observed.markerXs[0]!)).toBeLessThanOrEqual(1);
+                expect(observed.drawing.fill).toHaveBeenCalledWith(24 * BEAT_WIDTH, 0, width - 24 * BEAT_WIDTH, 120);
+
+                fireEvent.pointerDown(canvas, { clientX: transientBeat * BEAT_WIDTH, pointerId: 9 });
+                await act(async () => {
+                    fireEvent.pointerMove(canvas, { clientX: (transientBeat + 1) * BEAT_WIDTH, pointerId: 9 });
+                    fireEvent.pointerUp(canvas, { pointerId: 9 });
+                });
+                expect(mocks.commitWarpMarkerBeatDrag).toHaveBeenCalledWith({
+                    clipId: 'c1',
+                    markerId: 'm-step',
+                    warpedBeat: transientBeat + 1,
+                });
+            });
+
+            it('aligns waveform peaks, marker position, marker drag, and audible-window edge across a linear tempo ramp', async () => {
+                const clip = mocks.trackStoreValue.tracks[0]?.clips[0];
+                const state = mocks.warpStates.get('c1');
+                if (!clip || !state) {
+                    throw new Error('Missing fixture clip or warp state');
+                }
+                mocks.transport.tempo = 120;
+                mocks.tempoMap = {
+                    changes: [
+                        { id: 't0', beat: 0, tempo: 60, curve: 'linear' },
+                        { id: 't1', beat: 4, tempo: 120, curve: 'instant' },
+                    ],
+                };
+                // Linear ramp 60→120 over beats 0..4 takes 60 * 4 * ln(2) / 60 = 4 * ln(2) s.
+                // At sourceTempo 60 BPM, that equals 4 * ln(2) source beats.
+                clip.startBeat = 0;
+                clip.endBeat = 4;
+                mocks.source.seconds = 10;
+                const sourceTempo = 60;
+                const bins = Math.floor(((10 * sourceTempo) / 60) * BEAT_WIDTH);
+                const peaks = new Float32Array(bins);
+                const transientSeconds = 2;
+                const transientBeat = (transientSeconds * sourceTempo) / 60;
+                const bin = Math.floor((transientSeconds / 10) * bins);
+                peaks[bin] = 1;
+                mocks.waveformPeaks.set(`buf-1:${bins}`, peaks);
+                state.originalTempo = sourceTempo;
+                state.markers = [
+                    {
+                        id: 'm-ramp',
+                        originalBeat: transientBeat,
+                        warpedBeat: transientBeat,
+                        origin: 'transient-auto',
+                        confidence: 1,
+                    },
+                ];
+                const observed = observeBeatSpace();
+
+                render(<ElasticEditorPanel />);
+                const canvas = screen.getByTestId<HTMLCanvasElement>('elastic-waveform-canvas');
+                canvas.setPointerCapture = vi.fn();
+                canvas.releasePointerCapture = vi.fn();
+                flushFrame();
+
+                const rampEndX = 4 * Math.LN2 * BEAT_WIDTH;
+                const width = 2560;
+                expect(observed.markerXs).toEqual([transientBeat * BEAT_WIDTH]);
+                expect(observed.peakXs).toEqual([bin]);
+                expect(Math.abs(observed.peakXs[0]! - observed.markerXs[0]!)).toBeLessThanOrEqual(1);
+                expect(observed.drawing.fill).toHaveBeenCalledWith(
+                    expect.closeTo(rampEndX, 3),
+                    0,
+                    expect.closeTo(width - rampEndX, 3),
+                    120
+                );
+
+                fireEvent.pointerDown(canvas, { clientX: transientBeat * BEAT_WIDTH, pointerId: 10 });
+                await act(async () => {
+                    fireEvent.pointerMove(canvas, { clientX: (transientBeat + 0.5) * BEAT_WIDTH, pointerId: 10 });
+                    fireEvent.pointerUp(canvas, { pointerId: 10 });
+                });
+                expect(mocks.commitWarpMarkerBeatDrag).toHaveBeenCalledWith({
+                    clipId: 'c1',
+                    markerId: 'm-ramp',
+                    warpedBeat: transientBeat + 0.5,
+                });
+            });
+
+            it('keeps waveform bin count and marker alignment stable when the first manual marker stamps clip-start tempo', () => {
+                const clip = mocks.trackStoreValue.tracks[0]?.clips[0];
+                const state = mocks.warpStates.get('c1');
+                if (!clip || !state) {
+                    throw new Error('Missing fixture clip or warp state');
+                }
+                mocks.transport.tempo = 120;
+                mocks.tempoMap = {
+                    changes: [
+                        { id: 't0', beat: 0, tempo: 120, curve: 'instant' },
+                        { id: 't1', beat: 4, tempo: 60, curve: 'instant' },
+                    ],
+                };
+                clip.startBeat = 4;
+                clip.endBeat = 8;
+                mocks.source.seconds = 60;
+                // At 60 BPM, 60 s is 60 beats → 2400 bins; a 2 s impulse sits at beat 2 (bin 80, x = 80).
+                const bins = 2400;
+                const peaks = new Float32Array(bins);
+                const bin = Math.floor((2 / 60) * bins);
+                peaks[bin] = 1;
+                mocks.waveformPeaks.set(`buf-1:${bins}`, peaks);
+                state.originalTempo = null;
+                state.markers = [];
+                mocks.elasticStoreValue = { ...mocks.elasticStoreValue, tool: 'add-marker' as unknown as 'select' };
+                const observed = observeBeatSpace();
+                const userMarkerXs: number[] = [];
+                let lastMoveX = 0;
+                vi.spyOn(observed.drawing.context, 'moveTo').mockImplementation((x) => {
+                    lastMoveX = x;
+                });
+                vi.spyOn(observed.drawing.context, 'stroke').mockImplementation(() => {
+                    if (observed.drawing.context.strokeStyle === 'rgba(220, 150, 60, 0.9)') {
+                        userMarkerXs.push(lastMoveX);
+                    }
+                });
+
+                const view = render(<ElasticEditorPanel />);
+                const canvas = screen.getByTestId<HTMLCanvasElement>('elastic-waveform-canvas');
+                canvas.setPointerCapture = vi.fn();
+                flushFrame();
+                expect(mocks.getWaveformPeaks).toHaveBeenLastCalledWith('buf-1', 2400);
+
+                fireEvent.pointerDown(canvas, { clientX: 2 * BEAT_WIDTH, pointerId: 11 });
+                expect(mocks.addManualMarker).toHaveBeenCalledWith({ clipId: 'c1', beat: 2 });
+
+                // First manual marker add stamps originalTempo to clip-start tempo (60 BPM),
+                // keeping bin count at 2400 instead of jumping to 4800 (120 BPM base) and aligning the marker with the 2 s peak.
+                mocks.warpStates.set('c1', {
+                    ...state,
+                    originalTempo: 60,
+                    markers: [{ id: 'u1', originalBeat: 2, warpedBeat: 2, origin: 'user', locked: false }],
+                });
+                observed.peakXs.length = 0;
+                view.rerender(<ElasticEditorPanel />);
+                flushFrame();
+
+                expect(mocks.getWaveformPeaks).toHaveBeenLastCalledWith('buf-1', 2400);
+                expect(mocks.getWaveformPeaks).not.toHaveBeenCalledWith('buf-1', 4800);
+                expect(userMarkerXs).toEqual([2 * BEAT_WIDTH]);
+                expect(observed.peakXs).toEqual([bin]);
+                expect(Math.abs(observed.peakXs[0]! - userMarkerXs[0]!)).toBeLessThanOrEqual(1);
+            });
+
             it('paints and hit-tests virtualized markers in the auto-scrolled viewport before any scroll event', () => {
                 const clip = fixtureClip() as StretchedClip & { audioOffsetSeconds?: number };
                 const state = mocks.warpStates.get('c1');
@@ -1256,7 +1492,7 @@ describe('ElasticEditorPanel', () => {
 
         expect(screen.queryByLabelText('Stretch mode')).not.toBeInTheDocument();
         // The selector renders from STRETCH_MODES alone: the canonical executor
-        // labels, and never the pre-ADR 0024 names.
+        // labels, never retired names.
         for (const label of ['Repitch', 'Phase-vocoder', 'WSOLA', 'Complex', 'Texture', 'Beats']) {
             expect(screen.queryByRole('option', { name: label })).not.toBeInTheDocument();
         }
@@ -1570,7 +1806,6 @@ describe('ElasticEditorPanel', () => {
         });
         mocks.selectElasticMarkers.mockClear();
 
-        // The marker is hit where it is drawn: the dragged position is gone, the stored one is back.
         fireEvent.pointerDown(canvas, { clientX: 69, pointerId: 6 });
         expect(mocks.selectElasticMarkers).not.toHaveBeenCalled();
         fireEvent.pointerDown(canvas, { clientX: 40, pointerId: 7 });
@@ -1599,7 +1834,6 @@ describe('ElasticEditorPanel', () => {
         });
         mocks.selectElasticMarkers.mockClear();
 
-        // The second marker is still drawn at its dragged position, so a press there hits it.
         fireEvent.pointerDown(canvas, { clientX: 100, pointerId: 6 });
         expect(mocks.selectElasticMarkers).toHaveBeenCalledWith(['m2']);
     });
@@ -1639,8 +1873,6 @@ describe('ElasticEditorPanel', () => {
             fireEvent.pointerMove(canvas, { clientX: 69, pointerId: 4 });
         });
 
-        // A second press while the first drag is unreleased ends that drag, committing its own move,
-        // and the unmoved press on the other marker commits nothing.
         fireEvent.pointerDown(canvas, { clientX: 80, pointerId: 5 });
         await act(async () => {
             fireEvent.pointerUp(canvas, { pointerId: 5 });
@@ -1781,7 +2013,9 @@ describe('ElasticEditorPanel', () => {
     it('quantizes to the snap grid from the G shortcut', () => {
         mocks.timelineEditingValue = { snapValue: 0.5 };
         render(<ElasticEditorPanel />);
-        fireEvent.keyDown(window, { key: 'g' });
+        const canvas = screen.getByTestId('elastic-waveform-canvas');
+        canvas.focus();
+        fireEvent.keyDown(canvas, { key: 'g' });
         expect(mocks.quantizeTransients).toHaveBeenCalledWith(
             'c1',
             0.5,
@@ -1789,15 +2023,310 @@ describe('ElasticEditorPanel', () => {
         );
     });
 
-    it('disables the Quantize button when detection has not run', () => {
+    it('ignores Elastic shortcuts when focus is outside the panel or dispatched on window', () => {
+        mocks.elasticStoreValue.selectedMarkerIds = ['m1'];
+        render(
+            <div>
+                <button type="button">Device button</button>
+                <ElasticEditorPanel />
+            </div>
+        );
+        const externalButton = screen.getByRole('button', { name: 'Device button' });
+        externalButton.focus();
+
+        for (const key of ['Delete', 'Backspace', 't', 'T', 'g', 'G']) {
+            const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+            externalButton.dispatchEvent(event);
+            expect(event.defaultPrevented).toBe(false);
+        }
+
+        for (const key of ['g', 't', 'Delete', 'Backspace']) {
+            const windowEvent = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+            window.dispatchEvent(windowEvent);
+            expect(windowEvent.defaultPrevented).toBe(false);
+        }
+
+        expect(mocks.removeWarpMarkers).not.toHaveBeenCalled();
+        expect(mocks.setElasticTool).not.toHaveBeenCalled();
+        expect(mocks.quantizeTransients).not.toHaveBeenCalled();
+    });
+
+    it('ignores Elastic shortcuts when modifier keys are held inside the panel', () => {
+        mocks.elasticStoreValue.selectedMarkerIds = ['m1'];
+        render(<ElasticEditorPanel />);
+        const canvas = screen.getByTestId('elastic-waveform-canvas');
+        canvas.focus();
+
+        const modifiers: Array<{ metaKey?: boolean; ctrlKey?: boolean; altKey?: boolean }> = [
+            { metaKey: true },
+            { ctrlKey: true },
+            { altKey: true },
+        ];
+        for (const modifier of modifiers) {
+            for (const key of ['g', 'G', 't', 'T', 'Delete', 'Backspace']) {
+                const event = new KeyboardEvent('keydown', {
+                    key,
+                    ...modifier,
+                    bubbles: true,
+                    cancelable: true,
+                });
+                canvas.dispatchEvent(event);
+                expect(event.defaultPrevented).toBe(false);
+            }
+        }
+
+        expect(mocks.removeWarpMarkers).not.toHaveBeenCalled();
+        expect(mocks.setElasticTool).not.toHaveBeenCalled();
+        expect(mocks.quantizeTransients).not.toHaveBeenCalled();
+    });
+
+    it('ignores Elastic shortcuts when the event is already defaultPrevented', () => {
+        mocks.elasticStoreValue.selectedMarkerIds = ['m1'];
+        render(<ElasticEditorPanel />);
+        const panel = screen.getByTestId('elastic-editor-panel');
+        const child = document.createElement('button');
+        child.type = 'button';
+        const preventBeforePanel = (event: KeyboardEvent): void => {
+            event.preventDefault();
+        };
+        child.addEventListener('keydown', preventBeforePanel);
+        panel.appendChild(child);
+
+        try {
+            child.focus();
+            for (const key of ['g', 't', 'Delete']) {
+                const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+                child.dispatchEvent(event);
+                expect(event.defaultPrevented).toBe(true);
+            }
+        } finally {
+            child.removeEventListener('keydown', preventBeforePanel);
+            child.remove();
+        }
+
+        expect(mocks.removeWarpMarkers).not.toHaveBeenCalled();
+        expect(mocks.setElasticTool).not.toHaveBeenCalled();
+        expect(mocks.quantizeTransients).not.toHaveBeenCalled();
+    });
+
+    it('ignores Elastic shortcuts from editable targets inside the panel', () => {
+        mocks.elasticStoreValue.selectedMarkerIds = ['m1'];
+        render(<ElasticEditorPanel />);
+        const panel = screen.getByTestId('elastic-editor-panel');
+        const input = document.createElement('input');
+        const textarea = document.createElement('textarea');
+        const select = document.createElement('select');
+        const editableDiv = document.createElement('div');
+        editableDiv.setAttribute('contenteditable', 'true');
+        Object.defineProperty(editableDiv, 'isContentEditable', { value: true, configurable: true });
+        const editableTargets = [input, textarea, select, editableDiv];
+        for (const target of editableTargets) {
+            panel.appendChild(target);
+        }
+
+        try {
+            for (const target of editableTargets) {
+                target.focus();
+                for (const key of ['t', 'g', 'Delete', 'Backspace']) {
+                    const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+                    target.dispatchEvent(event);
+                    expect(event.defaultPrevented).toBe(false);
+                }
+            }
+        } finally {
+            for (const target of editableTargets) {
+                target.remove();
+            }
+        }
+
+        expect(mocks.removeWarpMarkers).not.toHaveBeenCalled();
+        expect(mocks.setElasticTool).not.toHaveBeenCalled();
+        expect(mocks.quantizeTransients).not.toHaveBeenCalled();
+    });
+
+    it('handles Elastic shortcuts when the waveform canvas or an in-panel control is focused', () => {
+        mocks.elasticStoreValue.selectedMarkerIds = ['m1'];
+        mocks.timelineEditingValue = { snapValue: 0.5 };
+        render(<ElasticEditorPanel />);
+        const canvas = screen.getByTestId('elastic-waveform-canvas');
+
+        fireEvent.pointerDown(canvas, { clientX: 10, pointerId: 1 });
+        expect(document.activeElement).toBe(canvas);
+
+        for (const key of ['t', 'T']) {
+            const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+            canvas.dispatchEvent(event);
+            expect(event.defaultPrevented).toBe(true);
+        }
+        expect(mocks.setElasticTool).toHaveBeenCalledTimes(2);
+        expect(mocks.setElasticTool).toHaveBeenNthCalledWith(1, 'add-marker');
+        expect(mocks.setElasticTool).toHaveBeenNthCalledWith(2, 'add-marker');
+
+        for (const key of ['g', 'G']) {
+            const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+            canvas.dispatchEvent(event);
+            expect(event.defaultPrevented).toBe(true);
+        }
+        expect(mocks.quantizeTransients).toHaveBeenCalledTimes(2);
+        expect(mocks.quantizeTransients).toHaveBeenNthCalledWith(
+            1,
+            'c1',
+            0.5,
+            defaultPreferences.elasticTransientSensitivity
+        );
+        expect(mocks.quantizeTransients).toHaveBeenNthCalledWith(
+            2,
+            'c1',
+            0.5,
+            defaultPreferences.elasticTransientSensitivity
+        );
+
+        for (const key of ['Delete', 'Backspace']) {
+            const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+            canvas.dispatchEvent(event);
+            expect(event.defaultPrevented).toBe(true);
+        }
+        expect(mocks.removeWarpMarkers).toHaveBeenCalledTimes(2);
+        expect(mocks.removeWarpMarkers).toHaveBeenNthCalledWith(1, 'c1', ['m1']);
+        expect(mocks.removeWarpMarkers).toHaveBeenNthCalledWith(2, 'c1', ['m1']);
+
+        vi.clearAllMocks();
+        const selectToolButton = screen.getByTestId('elastic-tool-select');
+        selectToolButton.focus();
+
+        const toolEvent = new KeyboardEvent('keydown', { key: 't', bubbles: true, cancelable: true });
+        selectToolButton.dispatchEvent(toolEvent);
+        expect(toolEvent.defaultPrevented).toBe(true);
+        expect(mocks.setElasticTool).toHaveBeenCalledWith('add-marker');
+
+        const quantizeEvent = new KeyboardEvent('keydown', { key: 'g', bubbles: true, cancelable: true });
+        selectToolButton.dispatchEvent(quantizeEvent);
+        expect(quantizeEvent.defaultPrevented).toBe(true);
+        expect(mocks.quantizeTransients).toHaveBeenCalledWith(
+            'c1',
+            0.5,
+            defaultPreferences.elasticTransientSensitivity
+        );
+
+        const removeEvent = new KeyboardEvent('keydown', { key: 'Delete', bubbles: true, cancelable: true });
+        selectToolButton.dispatchEvent(removeEvent);
+        expect(removeEvent.defaultPrevented).toBe(true);
+        expect(mocks.removeWarpMarkers).toHaveBeenCalledWith('c1', ['m1']);
+    });
+
+    describe('displayed selected clip when BottomDock opens the Elastic tab without an explicit open', () => {
+        // BottomDock renders ElasticEditorPanel for the selected audio clip without calling openElasticEditor,
+        // so the panel displays c1 while the store keeps openClipId null.
+        const DISPLAYED_SNAP = 0.75;
+        const SAVED_SENSITIVITY = 0.63;
+        const SELECTED_MARKER_IDS = ['m2', 'm1'];
+
+        function renderDisplayedSelectedClipWithoutExplicitOpen(): HTMLElement {
+            mocks.elasticStoreValue = {
+                openClipId: null,
+                tool: 'select',
+                selectedMarkerIds: SELECTED_MARKER_IDS,
+                redetectingClipId: null,
+            };
+            mocks.timelineEditingValue = { snapValue: DISPLAYED_SNAP };
+            preferencesStore.trySet({ ...defaultPreferences, elasticTransientSensitivity: SAVED_SENSITIVITY });
+            render(<ElasticEditorPanel />);
+            const canvas = screen.getByTestId('elastic-waveform-canvas');
+            canvas.focus();
+            expect(document.activeElement).toBe(canvas);
+            return canvas;
+        }
+
+        it.each(['t', 'T'])(
+            'sets the add-marker tool from the %s shortcut on the displayed selected clip when BottomDock opens the Elastic tab without an explicit open',
+            (key) => {
+                const canvas = renderDisplayedSelectedClipWithoutExplicitOpen();
+                const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+                canvas.dispatchEvent(event);
+                expect(mocks.setElasticTool).toHaveBeenCalledWith('add-marker');
+                expect(event.defaultPrevented).toBe(true);
+            }
+        );
+
+        it.each(['g', 'G'])(
+            'quantizes at the displayed snap and saved sensitivity from the %s shortcut on the displayed selected clip when BottomDock opens the Elastic tab without an explicit open',
+            (key) => {
+                const canvas = renderDisplayedSelectedClipWithoutExplicitOpen();
+                const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+                canvas.dispatchEvent(event);
+                expect(mocks.quantizeTransients).toHaveBeenCalledWith('c1', DISPLAYED_SNAP, SAVED_SENSITIVITY);
+                expect(event.defaultPrevented).toBe(true);
+            }
+        );
+
+        it.each(['Delete', 'Backspace'])(
+            'removes the selected markers from the %s shortcut on the displayed selected clip when BottomDock opens the Elastic tab without an explicit open',
+            (key) => {
+                const canvas = renderDisplayedSelectedClipWithoutExplicitOpen();
+                const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+                canvas.dispatchEvent(event);
+                expect(mocks.removeWarpMarkers).toHaveBeenCalledWith('c1', SELECTED_MARKER_IDS);
+                expect(event.defaultPrevented).toBe(true);
+            }
+        );
+    });
+
+    it('disables the Quantize button when there are no markers', () => {
+        mocks.warpStates.set('c1', {
+            enabled: true,
+            markers: [],
+            stretchMode: 'phase-vocoder',
+            originalTempo: null,
+        });
+        render(<ElasticEditorPanel />);
+        expect(screen.getByTestId('elastic-quantize-button')).toBeDisabled();
+    });
+
+    it('disables the Quantize button when the clip has only user markers', () => {
+        mocks.warpStates.set('c1', {
+            enabled: true,
+            markers: [{ id: 'm1', originalBeat: 1, warpedBeat: 1, origin: 'user' }],
+            stretchMode: 'phase-vocoder',
+            originalTempo: null,
+        });
+        render(<ElasticEditorPanel />);
+        expect(screen.getByTestId('elastic-quantize-button')).toBeDisabled();
+    });
+
+    it('enables the Quantize button when a transient-auto marker follows a user marker', () => {
+        mocks.warpStates.set('c1', {
+            enabled: true,
+            markers: [
+                { id: 'm1', originalBeat: 1, warpedBeat: 1, origin: 'user' },
+                { id: 'm2', originalBeat: 2, warpedBeat: 2, origin: 'transient-auto' },
+            ],
+            stretchMode: 'phase-vocoder',
+            originalTempo: null,
+        });
+        render(<ElasticEditorPanel />);
+        expect(screen.getByTestId('elastic-quantize-button')).toBeEnabled();
+    });
+
+    it('disables the Quantize button while the shown clip is re-detecting', () => {
         mocks.elasticStoreValue = {
             openClipId: 'c1',
             tool: 'select',
             selectedMarkerIds: [],
-            detected: false,
+            redetectingClipId: 'c1',
         };
         render(<ElasticEditorPanel />);
         expect(screen.getByTestId('elastic-quantize-button')).toBeDisabled();
+    });
+
+    it('enables the Quantize button when transient-auto markers exist and another clip is re-detecting', () => {
+        mocks.elasticStoreValue = {
+            openClipId: 'c1',
+            tool: 'select',
+            selectedMarkerIds: [],
+            redetectingClipId: 'c2',
+        };
+        render(<ElasticEditorPanel />);
+        expect(screen.getByTestId('elastic-quantize-button')).toBeEnabled();
     });
 
     it('shows an empty state when no audio clip is selected', () => {
@@ -1807,7 +2336,7 @@ describe('ElasticEditorPanel', () => {
             openClipId: null,
             tool: 'select',
             selectedMarkerIds: [],
-            detected: false,
+            redetectingClipId: null,
         };
         render(<ElasticEditorPanel />);
         expect(screen.getByText(/Select an audio clip/i)).toBeInTheDocument();
@@ -1836,7 +2365,7 @@ describe('ElasticEditorPanel', () => {
             openClipId: null,
             tool: 'select',
             selectedMarkerIds: [],
-            detected: false,
+            redetectingClipId: null,
         };
         render(<ElasticEditorPanel />);
         expect(screen.getByText(/Select an audio clip/i)).toBeInTheDocument();

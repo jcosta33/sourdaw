@@ -14,13 +14,15 @@ import {
     writeFileSync,
 } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, isAbsolute, join } from 'node:path';
+import { dirname, isAbsolute, join, posix } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { readCleanupFile } from './cleanupLaneBookkeeping.ts';
 import { cleanupDirectory } from './cleanupLanes.ts';
 import { githubAuthorizationGitEnv, resolvePrimaryRoot } from './githubAppIdentity.ts';
-import { BOOTSTRAP_PATH, snapshotImportSpecifiers, trustedLocalImportClosure } from './trustedGithubWriteBootstrap.ts';
+import { BOOTSTRAP_PATH } from './trusted-github/command-closures.ts';
+import { snapshotImportSpecifiers } from './trusted-github/import-scan.ts';
+import { trustedLocalImportClosure } from './trustedLocalImportClosure.ts';
 
 export const CLEANUP_LABEL = 'com.sourdaw.lane-cleanup';
 const WORKER = 'scripts/cleanupLanes.ts';
@@ -55,7 +57,7 @@ function hash(value: string): string {
 }
 
 function sourcePath(path: string): void {
-    if (!/^scripts\/[A-Za-z0-9_-]+\.ts$/.test(path)) {
+    if (!/^scripts\/[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+)*\.ts$/.test(path)) {
         throw new Error('cleanup runtime contains an unsafe source path');
     }
 }
@@ -97,10 +99,27 @@ regular(path.join(runtime, 'manifest.json'));
 if (fs.readFileSync(path.join(runtime, 'manifest.json'), 'utf8') !== JSON.stringify(binding) + '\\n') throw Error('cleanup manifest changed');
 regular(path.join(runtime, 'package.json'));
 if (fs.readFileSync(path.join(runtime, 'package.json'), 'utf8') !== ${JSON.stringify(PACKAGE)}) throw Error('cleanup package changed');
-const allowed = new Set(binding.sources.map((source) => source.path.split('/')[1]));
-if (fs.readdirSync(path.join(runtime, 'scripts')).some((name) => !allowed.has(name))) throw Error('cleanup runtime contains unexpected source');
+const allowed = new Set(binding.sources.map((source) => source.path));
+const directories = new Set();
 for (const source of binding.sources) {
-    if (!/^scripts\\/[A-Za-z0-9_-]+\\.ts$/.test(source.path)) throw Error('cleanup runtime source path changed');
+    const parts = source.path.split('/');
+    for (let index = 1; index < parts.length; index += 1) directories.add(parts.slice(0, index).join('/'));
+}
+const inspect = (directory) => {
+    for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
+        const file = path.join(directory, entry.name);
+        const relative = path.relative(runtime, file).split(path.sep).join('/');
+        if (entry.isDirectory()) {
+            if (!directories.has(relative)) throw Error('cleanup runtime contains unexpected source');
+            inspect(file);
+            continue;
+        }
+        if (!entry.isFile() || entry.isSymbolicLink() || !allowed.has(relative)) throw Error('cleanup runtime contains unexpected source');
+    }
+};
+inspect(path.join(runtime, 'scripts'));
+for (const source of binding.sources) {
+    if (!/^scripts\\/[A-Za-z0-9_-]+(?:\\/[A-Za-z0-9_-]+)*\\.ts$/.test(source.path)) throw Error('cleanup runtime source path changed');
     const file = path.join(runtime, source.path); regular(file);
     const bytes = fs.readFileSync(file, 'utf8');
     if (crypto.createHash('sha256').update(bytes).digest('hex') !== source.hash ||
@@ -393,15 +412,22 @@ export function installCleanupLanes(port: CleanupInstallationPort): { plist: str
     }
     const source = (path: string) => port.capture(port.git, ['show', `${commit}:${path}`]);
     const paths = [...trustedLocalImportClosure(WORKER, source)].sort();
+    const verifiedPaths = new Set(paths);
     const sources = paths.map((path) => {
         sourcePath(path);
         const contents = source(path);
         if (
-            snapshotImportSpecifiers(contents).some(
-                (specifier) => !specifier.startsWith('node:') && !specifier.startsWith('./')
-            )
+            snapshotImportSpecifiers(contents).some((specifier) => {
+                if (specifier.startsWith('node:')) {
+                    return false;
+                }
+                if (!specifier.startsWith('.')) {
+                    return true;
+                }
+                return !verifiedPaths.has(posix.normalize(posix.join(posix.dirname(path), specifier)));
+            })
         ) {
-            throw new Error('cleanup runtime may use only verified sibling sources and Node builtins');
+            throw new Error('cleanup runtime may use only verified relative sources and Node builtins');
         }
         return { path, hash: hash(contents) };
     });
@@ -417,6 +443,7 @@ export function installCleanupLanes(port: CleanupInstallationPort): { plist: str
     const runtime = join(runtimes, `${commit}-${randomUUID()}`);
     mkdirSync(join(runtime, 'scripts'), { recursive: true, mode: 0o700 });
     for (const path of paths) {
+        mkdirSync(dirname(join(runtime, path)), { recursive: true, mode: 0o700 });
         writeFileSync(join(runtime, path), source(path), { flag: 'wx', mode: 0o600 });
     }
     const binding: CleanupRuntimeBinding = {

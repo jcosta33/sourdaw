@@ -1,3 +1,5 @@
+import { DEFAULT_CHORD_DURATION_BEATS } from '#/utils/chordVocabulary';
+
 import { compareChordEvents, MIN_CHORD_DURATION_BEATS } from '../models/ChordEvent';
 import { type ChordTrackState } from '../models/ChordTrackState';
 import { CHORD_TYPES, type ChordType } from '../models/ChordTypes';
@@ -17,7 +19,13 @@ export function projectChordTrackAction(state: ChordTrackState, action: ChordMut
         const { beat, root, quality, duration, eventId } = action.payload;
         // A refused add writes nothing, so it projects to the track it was refused against.
         if (findChordEventArgumentRefusal(action.payload) === null && isChordType(quality)) {
-            projected.events.push({ id: eventId ?? '', beat, root, quality, duration: duration ?? 4 });
+            projected.events.push({
+                id: eventId ?? '',
+                beat,
+                root,
+                quality,
+                duration: duration ?? DEFAULT_CHORD_DURATION_BEATS,
+            });
             projected.events.sort(compareChordEvents);
         }
     } else if (action.type === 'moveChordEvent') {

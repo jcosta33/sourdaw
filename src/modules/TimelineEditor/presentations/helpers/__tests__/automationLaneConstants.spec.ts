@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 
 import { getPlatformPlugins } from '#/modules/Arrangement/useCases';
 
-import { formatParameterRange, formatParameterValue, curveLabel } from '../automationLaneConstants';
+import { formatParameterRange, formatParameterValue } from '../automationLaneConstants';
 
 describe('formatParameterValue — gain', () => {
     it('returns "-∞ dB" for value <= 0', () => {
@@ -101,6 +101,31 @@ describe('formatParameterValue — descriptor units', () => {
         expect(formatParameterValue(0.5, 'pan', '')).toBe('50R');
         expect(formatParameterValue(0, 'pan', '%')).toBe('C');
     });
+
+    it('formats unitless parameters with a non-normalized range without multiplying by 100 or appending %', () => {
+        const grinderGainRange = { minValue: 0, maxValue: 10 };
+        expect(formatParameterValue(6.467, 'device-grinder:gain', '', grinderGainRange)).toBe('6.467');
+        expect(formatParameterValue(3.862, 'device-grinder:gain', '', grinderGainRange)).toBe('3.862');
+        expect(formatParameterValue(6, 'device-grinder:gain', '', grinderGainRange)).toBe('6');
+        expect(formatParameterValue(0.5, 'device-grinder:gain', '', grinderGainRange)).toBe('0.5');
+        expect(formatParameterValue(0, 'device-grinder:gain', '', grinderGainRange)).toBe('0');
+        expect(formatParameterValue(10, 'device-grinder:gain', '', grinderGainRange)).toBe('10');
+    });
+
+    it('keeps percentage formatting for unitless parameters with normalized ranges', () => {
+        expect(formatParameterValue(0.5, 'mix', '', { minValue: 0, maxValue: 1 })).toBe('50%');
+        expect(formatParameterValue(-0.5, 'balance', '', { minValue: -1, maxValue: 1 })).toBe('-50%');
+    });
+
+    it('keeps track gain in dB even when a range is passed', () => {
+        expect(formatParameterValue(0.5, 'gain', '', { minValue: 0, maxValue: 2 })).toBe('-6.0 dB');
+    });
+
+    it('keeps pan formatting in L/C/R', () => {
+        expect(formatParameterValue(0, 'pan', '', { minValue: -1, maxValue: 1 })).toBe('C');
+        expect(formatParameterValue(0.5, 'pan', '', { minValue: -1, maxValue: 1 })).toBe('50R');
+        expect(formatParameterValue(-0.5, 'pan', '', { minValue: -1, maxValue: 1 })).toBe('50L');
+    });
 });
 
 describe('formatParameterValue — small values keep precision', () => {
@@ -126,6 +151,14 @@ describe('formatParameterValue — small values keep precision', () => {
     });
 });
 
+function descriptorReadoutMeetsContract(parameterId: string, value: number, text: string): boolean {
+    if (parameterId === 'gain' && value === 1) {
+        // Unity linear gain formats through the gain law as exactly 0.0 dB.
+        return text === '0.0 dB';
+    }
+    return Number.parseFloat(text) !== 0;
+}
+
 describe('formatParameterValue — builtin descriptor precision', () => {
     it('never rounds a nonzero descriptor minimum or default to zero', () => {
         let checked = 0;
@@ -143,7 +176,8 @@ describe('formatParameterValue — builtin descriptor precision', () => {
                     }
                     checked++;
                     const text = formatParameterValue(value, parameter.id, parameter.unit);
-                    expect(Number.parseFloat(text), `${plugin.id}.${parameter.id} ${label}`).not.toBe(0);
+                    const readoutMeetsContract = descriptorReadoutMeetsContract(parameter.id, value, text);
+                    expect(readoutMeetsContract, `${plugin.id}.${parameter.id} ${label}`).toBe(true);
                 }
             }
         }
@@ -154,51 +188,39 @@ describe('formatParameterValue — builtin descriptor precision', () => {
 describe('formatParameterRange', () => {
     it('keeps the existing unitless percentage range shape', () => {
         expect(formatParameterRange(0.2, 0.8, 'volume')).toBe('20–80%');
-        expect(formatParameterRange(0.2, 0.8, 'volume', '')).toBe('20–80%');
+        expect(formatParameterRange(0.2, 0.8, 'volume', { unit: '' })).toBe('20–80%');
     });
 
     it('formats both range endpoints in a declared unit', () => {
-        expect(formatParameterRange(20, 20000, 'device-filter:filter-cutoff', 'Hz')).toBe('20 Hz–20.0 kHz');
-        expect(formatParameterRange(20, 80, 'device-comp:mix', '%')).toBe('20%–80%');
+        expect(formatParameterRange(20, 20000, 'device-filter:filter-cutoff', { unit: 'Hz' })).toBe('20 Hz–20.0 kHz');
+        expect(formatParameterRange(20, 80, 'device-comp:mix', { unit: '%' })).toBe('20%–80%');
     });
 
     it('keeps fractional percent precision in the unitless and declared-percent range fallbacks', () => {
         expect(formatParameterRange(0.004, 0.126, 'volume')).toBe('0.4–12.6%');
-        expect(formatParameterRange(0.6, 50.4, 'device-comp:mix', '%')).toBe('0.6%–50.4%');
+        expect(formatParameterRange(0.6, 50.4, 'device-comp:mix', { unit: '%' })).toBe('0.6%–50.4%');
     });
 
     it('formats gain and pan ranges through their own units even when no descriptor unit is supplied', () => {
         expect(formatParameterRange(0.5, 2, 'gain')).toBe('-6.0 dB–6.0 dB');
         expect(formatParameterRange(-1, 1, 'pan')).toBe('100L–100R');
     });
-});
 
-describe('curveLabel', () => {
-    it('returns "S" for s-curve', () => {
-        expect(curveLabel('s-curve')).toBe('S');
+    it('formats unitless non-normalized ranges without multiplying by 100 or appending %', () => {
+        expect(
+            formatParameterRange(2, 8, 'device-grinder:gain', {
+                unit: '',
+                parameterRange: { minValue: 0, maxValue: 10 },
+            })
+        ).toBe('2–8');
     });
 
-    it('returns "E" for exponential', () => {
-        expect(curveLabel('exponential')).toBe('E');
-    });
-
-    it('returns "⌐" for step', () => {
-        expect(curveLabel('step')).toBe('⌐');
-    });
-
-    it('returns "⊏" for stairs', () => {
-        expect(curveLabel('stairs')).toBe('⊏');
-    });
-
-    it('returns "~" for smooth', () => {
-        expect(curveLabel('smooth')).toBe('~');
-    });
-
-    it('returns empty string for linear', () => {
-        expect(curveLabel('linear')).toBe('');
-    });
-
-    it('returns empty string for bezier', () => {
-        expect(curveLabel('bezier')).toBe('');
+    it('keeps percentage range formatting for unitless normalized ranges', () => {
+        expect(
+            formatParameterRange(0.2, 0.8, 'volume', {
+                unit: '',
+                parameterRange: { minValue: 0, maxValue: 1 },
+            })
+        ).toBe('20–80%');
     });
 });

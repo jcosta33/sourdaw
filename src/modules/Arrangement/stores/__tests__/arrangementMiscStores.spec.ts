@@ -4,7 +4,7 @@ import { clipboardStore, setClipClipboard, setNoteClipboard } from '../clipboard
 import { getEnvelope, removeEnvelope, setEnvelope, __resetGainEnvelopesForTest } from '../gainEnvelopeStore';
 import { markerStore } from '../markerStore';
 import { takeLaneStore } from '../takeLaneStore';
-import { getVcaGroupsState, setVcaGroupsState } from '../vcaGroupStore';
+import { defaultVcaGroupState, vcaGroupStore } from '../vcaGroupStore';
 
 import type { MidiNote } from '../../models/MidiNoteViewTypes';
 import type { TakeLane } from '../../models/TakeLane';
@@ -115,14 +115,14 @@ describe('Arrangement Misc Stores', () => {
 
     describe('vcaGroupStore', () => {
         beforeEach(() => {
-            setVcaGroupsState([]);
+            vcaGroupStore.set(defaultVcaGroupState);
         });
 
-        it('should manage vca groups array', () => {
+        it('should hold projected legacy vca groups array for one-time migration', () => {
             const group = { id: 'v1', name: 'Drums', gain: 1, muted: false, trackIds: [] };
-            setVcaGroupsState([group]);
-            expect(getVcaGroupsState()).toHaveLength(1);
-            expect(getVcaGroupsState()[0]).toEqual(group);
+            vcaGroupStore.set({ groups: [group] });
+            expect(vcaGroupStore.value?.groups).toHaveLength(1);
+            expect(vcaGroupStore.value?.groups[0]).toEqual(group);
         });
     });
 });

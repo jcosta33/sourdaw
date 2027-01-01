@@ -11,7 +11,7 @@ import { projectSlotProjectionRegistry } from '../projectSlotProjections';
 registerProjectSlotProjections();
 const projectSlotProjections = projectSlotProjectionRegistry.read('projectionCompleteness.spec');
 
-// Class guard for audit CC-4, kept honest for audit CC-1/CC-2.
+// Class guard for the write-only-slot defect.
 //
 // A `createAutomergeStorage(DOC_PREFIX_ROOT, <slot>)` call makes a slot part of
 // collaborative project truth: written to the doc, persisted, and broadcast to
@@ -21,15 +21,13 @@ const projectSlotProjections = projectSlotProjectionRegistry.read('projectionCom
 //   2. Every registry entry is actually dispatched by the real projection, and
 //      lands on the store that owns the slot.
 //
-// The owner map is no longer maintained here: the registry production composes
-// (`#/app/registerProjectSlotProjections`) is the single source, so the two
-// lists cannot drift apart.
+// The owner map is not maintained here: the production registry is the single
+// source, so the two lists cannot drift apart.
 
 /**
  * Matches every construction form in use, including the generic ones
- * (`createAutomergeStorage<YeastState>('root', 'yeast', …)`) that an earlier
- * name-only pattern silently skipped — `chordTrack`, `grooveTemplates` and
- * `yeast` were invisible to this guard.
+ * (`createAutomergeStorage<YeastState>('root', 'yeast', …)`) that a name-only
+ * pattern would skip.
  */
 const SLOT_PATTERN = /createAutomergeStorage(?:<[^>]*>)?\(\s*(?:DOC_PREFIX_ROOT|['"]root['"])\s*,\s*['"]([^'"]+)['"]/g;
 
@@ -68,8 +66,7 @@ describe('projection completeness (audit CC-4 class guard)', () => {
     });
 
     it('sees generic construction forms, not only the plain call', () => {
-        // Pins the fix for the hole this guard shipped with: a generic type
-        // argument used to hide a slot from the scan entirely.
+        // A generic type argument must not hide a slot from the scan.
         const generic = [...`createAutomergeStorage<YeastState>('root', 'yeast', {`.matchAll(SLOT_PATTERN)].map(
             (match) => match[1]
         );

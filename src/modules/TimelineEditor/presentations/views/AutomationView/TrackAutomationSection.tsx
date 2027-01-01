@@ -2,17 +2,19 @@ import { type ReactElement, useState } from 'react';
 
 import { ChevronDown, ChevronRight } from 'lucide-react';
 
+import { DawHitArea } from '#/components/daw/DawHitArea';
 import { Row } from '#/components/layout';
-import { Button } from '#/components/ui/button';
 import { useStore } from '#/infra/store/useStore';
 import { setAutomationMode } from '#/modules/Arrangement/useCases';
 import { automationStore } from '#/modules/Automation/stores';
-import { addAutomationLane, getAutomationLaneCeiling, toggleLaneCollapsed } from '#/modules/Automation/useCases';
+import { getAutomationLaneCeiling, toggleLaneCollapsed } from '#/modules/Automation/useCases';
 import { cn } from '#/utils/Styles/cn';
 
 import { type AutomationLane } from '../../../models/AutomationViewTypes';
 import { type AutomationMode } from '../../../models/TrackViewTypes';
-import { getAutomatableParams } from '../../helpers/automationViewHelpers';
+import { addAutomationLaneWithBaseValue } from '../../helpers/addBuiltinAutomationLane';
+import { getAutomationParameterOptions } from '../../helpers/automationViewHelpers';
+import { useTracks } from '../../hooks/useTracks';
 
 import { AutomationAddLaneControl, AutomationModeControl } from './AutomationControls';
 import { AutomationLaneRow } from './AutomationLaneRow';
@@ -22,7 +24,7 @@ type TrackAutomationSectionProps = {
     trackName: string;
     trackColor: string;
     automationMode: AutomationMode;
-    devices: { type: string; name: string }[];
+    devices: Parameters<typeof getAutomationParameterOptions>[1];
     pixelsPerBeat: number;
     scrollX: number;
     containerWidth: number;
@@ -64,24 +66,30 @@ const LaneSparkline = ({
         .join(' ');
 
     return (
-        <Button
-            variant="bare"
-            size="bare"
-            type="button"
+        <DawHitArea
             aria-expanded={false}
             aria-label={`Expand ${lane.parameterName} lane`}
-            style={{ height: SPARKLINE_HEIGHT }}
-            className="relative block w-full bg-surface-base/20 border-b border-border/10 text-left font-normal"
             onClick={() => toggleLaneCollapsed(lane.id)}
         >
-            <Row as="span" gap={1} className="absolute top-0.5 left-1 z-10">
-                <ChevronRight className="size-2.5 text-muted-foreground/50" />
-                <span className="text-[8px] text-muted-foreground/60 truncate max-w-[80px]">{lane.parameterName}</span>
-            </Row>
-            <svg width={width} height={SPARKLINE_HEIGHT} className="absolute inset-0">
-                <path d={pathData} fill="none" stroke={color} strokeWidth={1} strokeOpacity={0.5} />
-            </svg>
-        </Button>
+            <span
+                style={{ height: SPARKLINE_HEIGHT }}
+                className="relative block w-full bg-surface-base/20 border-b border-border/10 text-left font-normal whitespace-nowrap"
+            >
+                {/* The name's ground is what the lane shows here, the base and lane tints over the app's ground, so
+                    the curve ends at the name instead of running through it. */}
+                <Row
+                    as="span"
+                    gap={1}
+                    className="absolute top-0.5 left-1 z-10 rounded-micro bg-[color-mix(in_srgb,var(--color-surface-base)_60%,var(--color-surface-app))] px-0.5"
+                >
+                    <ChevronRight className="size-2.5 text-muted-foreground" />
+                    <span className="text-[11px] text-text-secondary truncate max-w-[110px]">{lane.parameterName}</span>
+                </Row>
+                <svg width={width} height={SPARKLINE_HEIGHT} className="absolute inset-0">
+                    <path d={pathData} fill="none" stroke={color} strokeWidth={1} strokeOpacity={0.5} />
+                </svg>
+            </span>
+        </DawHitArea>
     );
 };
 
@@ -97,14 +105,15 @@ export const TrackAutomationSection = ({
 }: TrackAutomationSectionProps): ReactElement => {
     const [isExpanded, setIsExpanded] = useState(true);
 
+    const { tracks } = useTracks();
     const autoState = useStore<TrackAutomationState>(automationStore, { lanes: [] });
 
     const trackLanes = autoState.lanes.filter((length) => length.trackId === trackId && !length.clipId);
-    const availableParams = getAutomatableParams(trackId, devices);
+    const availableParams = getAutomationParameterOptions(trackId, devices, autoState.lanes, tracks);
     const unusedParams = availableParams.filter((param) => !trackLanes.some((lane) => lane.parameterId === param.id));
 
     const handleAddLane = (paramId: string, paramName: string) => {
-        addAutomationLane(trackId, paramId, paramName);
+        addAutomationLaneWithBaseValue(trackId, paramId, paramName);
     };
 
     return (

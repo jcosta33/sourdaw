@@ -8,8 +8,7 @@ const mocks = vi.hoisted(() => ({
         selectionToken: 'selection-token',
     })),
     // Revisions here are labels with no document behind them, so the save-insensitive question is
-    // answered as equality with the live label; planPromptActionsAfterSave.spec.ts asks it over a
-    // real document and a real save.
+    // answered as equality with the live label.
     projectRevisionMatchesLiveIgnoringSaveWrites: vi.fn<(expected: string) => boolean>(),
     getProjectContext: vi.fn(() => ({ tracks: [] })),
     parsePromptToActions: vi.fn(),
@@ -78,16 +77,16 @@ vi.mock('#/modules/Project/useCases', async (importOriginal) => ({
 vi.mock('../parsePromptToActions', () => ({
     parsePromptToActions: mocks.parsePromptToActions,
 }));
-vi.mock('../agentReference/prepareStemImport', () => ({
+vi.mock('../stemImport/prepareStemImport', () => ({
     prepareStemImport: mocks.prepareStemImport,
 }));
-vi.mock('../agentReference/createStemImportPromptScope', () => ({
+vi.mock('../stemImport/createStemImportPromptScope', () => ({
     createStemImportPromptScope: mocks.createStemImportPromptScope,
 }));
-vi.mock('../agentReference/discardPreparedStemImportResources', () => ({
+vi.mock('../stemImport/discardPreparedStemImportResources', () => ({
     discardPreparedStemImportResources: mocks.discardRawPreparedStemImportResources,
 }));
-vi.mock('../agentReference/registerPreparedStemImportResources', () => ({
+vi.mock('../stemImport/registerPreparedStemImportResources', () => ({
     preparedStemImportResources: {
         register: mocks.registerPreparedStemImportResources,
         discard: mocks.discardRegisteredPreparedStemImportResources,

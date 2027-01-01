@@ -1,12 +1,9 @@
-import { isValidTakePlacement, isValidTakeRange } from '#/modules/Arrangement/stores';
-import {
-    isChordTrackState,
-    isFrozenMidiTakeSource,
-    isGrooveTemplateState,
-    isValidMidiNoteExpression,
-} from '#/modules/MIDI/stores';
-import { isPersistedClapAuxReturn } from '#/modules/Routing/stores';
+import { isLosslessMixerSnapshotState, isValidTakePlacement, isValidTakeRange } from '#/modules/Arrangement/stores';
+import { isFrozenMidiTakeSource, isGrooveTemplateState, isValidMidiNoteExpression } from '#/modules/MIDI/stores';
+import { isPersistedClapAuxReturn, isSavedClapDetectorRoute } from '#/modules/Routing/stores';
 import { hasValidAudioSourceTiles, hasValidAudioSourceState, isAudioSourceSnapshot } from '#/utils/audioSourceTime';
+import { isNormalizedFadeGain, PARTIAL_FADE_ENDPOINT_KEYS } from '#/utils/clipFadeEnvelope';
+import { type CommittedLoopStation } from '#/utils/loopStationProjectData';
 
 import { isProductionBrief } from '../../../models/ProductionBrief';
 import {
@@ -15,9 +12,9 @@ import {
     PAIRED_CLAP_RETURNS_PROJECT_VERSION,
     isSupportedProjectVersion,
     type ProjectAdjustmentLayers,
-    type ProjectArrangementSnapshot,
     type ProjectAutomation,
     type ProjectClip,
+    type ProjectClapDetectorRoute,
     type ProjectChordTrackState,
     type ProjectExportedAudioBuffer,
     type ProjectGrooveState,
@@ -29,30 +26,16 @@ import {
     type ProjectTakeLaneStoreState,
     type ProjectTempoMap,
     type ProjectTimeSignatureMap,
-    type ProjectTrack,
-    type ProjectTrackAlternative,
     type ProjectTransport,
     type ProjectYeastFlatState,
     type ProjectYeastState,
 } from '../../../models/ProjectData';
 
-export type HydratableProjectTrack = Pick<ProjectTrack, 'id' | 'name' | 'kind' | 'clips'> &
-    Partial<Omit<ProjectTrack, 'id' | 'name' | 'kind' | 'clips' | 'alternatives'>> & {
-        alternatives?: ProjectTrackAlternative[];
-    };
+import { hasValidProjectAudio } from './hasValidProjectAudio';
+import { type HydratableArrangementSnapshot, type HydratableProjectTrack } from './hydratableProjectDataTypes';
+import { isCanonicalChordTrackState } from './isCanonicalChordTrackState';
 
-export type HydratableArrangementSnapshot = Pick<ProjectArrangementSnapshot, 'id' | 'name'> & {
-    tracks?: {
-        tracks: HydratableProjectTrack[];
-        selectedTrackId: string | null;
-    };
-    automation?: ProjectAutomation;
-    midi?: ProjectMidi;
-    tempoMap?: ProjectArrangementSnapshot['tempoMap'];
-    timeSignatureMap?: ProjectArrangementSnapshot['timeSignatureMap'];
-    markers?: ProjectArrangementSnapshot['markers'];
-    takeLanes?: ProjectArrangementSnapshot['takeLanes'];
-};
+export type { HydratableArrangementSnapshot, HydratableProjectTrack };
 
 export type HydratableProjectData = {
     version: number;
@@ -69,12 +52,15 @@ export type HydratableProjectData = {
     timeSignatureMap?: ProjectTimeSignatureMap;
     takeLanes?: ProjectTakeLaneStoreState;
     sidechainRoutes?: ProjectSidechainRoute[];
+    clapDetectorRoute?: ProjectClapDetectorRoute;
     clapAuxReturn?: ProjectClapAuxReturn;
+    loopStation?: CommittedLoopStation;
     arrangements?: HydratableArrangementSnapshot[];
     activeArrangementId?: string;
     audioBuffers?: Record<string, ProjectExportedAudioBuffer>;
     adjustmentLayers?: ProjectAdjustmentLayers;
     mixer?: unknown;
+    mixerSnapshots?: unknown;
     /**
      * Mix state whose decoding belongs to the module that owns it. Left as
      * `unknown` deliberately: each owner's hydrator runs the same sanitizer its
@@ -83,6 +69,7 @@ export type HydratableProjectData = {
      * project file (`isHydratableProjectData` is all-or-nothing).
      */
     vcaGroups?: unknown;
+    vcaTracksMigrated?: boolean;
     gainEnvelopes?: unknown;
     warpStates?: unknown;
     modulation?: unknown;
@@ -397,7 +384,29 @@ function isFreezeState(value: unknown): boolean {
         // Optional: absent means the buffer predates the field, which is the
         // documented meaning of version 0. Validating it keeps a hand-edited or
         // foreign `.sdaw` from smuggling a non-numeric version past hydration.
-        hasOptionalType({ record: value.renderSettings, keys: ['bakeVersion'], type: 'number' })
+        hasOptionalType({ record: value.renderSettings, keys: ['bakeVersion'], type: 'number' }) &&
+        (value.renderSettings.printedLatencySeconds === undefined ||
+            (typeof value.renderSettings.printedLatencySeconds === 'number' &&
+                Number.isFinite(value.renderSettings.printedLatencySeconds) &&
+                value.renderSettings.printedLatencySeconds >= 0))
+    );
+}
+
+function hasValidOptionalClipStringsAndFades(value: UnknownRecord): boolean {
+    return (
+        hasOptionalType({
+            record: value,
+            keys: [
+                'bufferId',
+                'audioBufferId',
+                'originalAudioBufferId',
+                'denoisedAudioBufferId',
+                'assetHash',
+                'parentClipId',
+                'sourceScaleName',
+            ],
+            type: 'string',
+        }) && PARTIAL_FADE_ENDPOINT_KEYS.every((key) => value[key] === undefined || isNormalizedFadeGain(value[key]))
     );
 }
 
@@ -437,14 +446,18 @@ function isClip(value: unknown): value is ProjectClip {
         }) &&
         hasOptionalType({
             record: value,
-            keys: ['loopEnabled', 'generating', 'isGhost', 'isInlineEditing', 'isLinkedInstance'],
+            keys: [
+                'loopEnabled',
+                'generating',
+                'isGhost',
+                'isInlineEditing',
+                'isLinkedInstance',
+                'skipMicroFadeIn',
+                'skipMicroFadeOut',
+            ],
             type: 'boolean',
         }) &&
-        hasOptionalType({
-            record: value,
-            keys: ['bufferId', 'audioBufferId', 'assetHash', 'parentClipId', 'sourceScaleName'],
-            type: 'string',
-        }) &&
+        hasValidOptionalClipStringsAndFades(value) &&
         hasOptionalEnum(value, 'stretchMode', ['off', 'repitch', 'timestretch']) &&
         hasOptionalEnum(value, 'followAction', [
             'stop',
@@ -468,7 +481,7 @@ function isTrack(value: unknown): value is HydratableProjectTrack {
     if (
         typeof value.id !== 'string' ||
         typeof value.name !== 'string' ||
-        !['audio', 'midi', 'bus', 'master', 'folder'].includes(String(value.kind))
+        !['audio', 'midi', 'bus', 'master', 'folder', 'vca'].includes(String(value.kind))
     ) {
         return false;
     }
@@ -548,7 +561,7 @@ function isMidiPitchBend(value: unknown): boolean {
     return (
         isRecord(value) &&
         hasType({ record: value, keys: ['beat', 'value', 'channel'], type: 'number' }) &&
-        (value.channelScoped === undefined || typeof value.channelScoped === 'boolean')
+        ['channelScoped', 'noteStartOnly'].every((k) => value[k] === undefined || typeof value[k] === 'boolean')
     );
 }
 
@@ -708,7 +721,7 @@ function isCompRegion(value: unknown): boolean {
     return (
         isRecord(value) &&
         typeof value.takeId === 'string' &&
-        hasType({ record: value, keys: ['startBeat', 'endBeat'], type: 'number' }) &&
+        isValidTakeRange(value) &&
         (value.audioSource === undefined || isAudioSourceSnapshot(value.audioSource))
     );
 }
@@ -830,109 +843,33 @@ function isAdjustmentLayers(value: unknown): value is ProjectAdjustmentLayers {
     );
 }
 
-type AudioBufferReferenceCensus = {
-    frozenIds: Set<string>;
-    ordinaryIds: Set<string>;
-};
-
-const PROJECT_SCOPED_FREEZE_ID = /^freeze-project-(\d+)-/;
-
-function hasForeignEncodedFreezeProjectId(bufferId: string, projectId: number): boolean {
-    const match = PROJECT_SCOPED_FREEZE_ID.exec(bufferId);
-    if (!match) {
-        return false;
-    }
-    const encodedProjectId = Number(match[1]);
-    return !Number.isSafeInteger(encodedProjectId) || encodedProjectId !== projectId;
-}
-
-function addTrackBufferReferences(census: AudioBufferReferenceCensus, tracks: readonly HydratableProjectTrack[]): void {
-    for (const track of tracks) {
-        const frozenBufferId = track.freezeState?.frozenBufferId ?? track.frozenBufferId;
-        if (frozenBufferId) {
-            census.frozenIds.add(frozenBufferId);
-        }
-        for (const clip of [
-            ...track.clips,
-            ...(track.alternatives ?? []).flatMap((alternative) => alternative.clips),
-        ]) {
-            const bufferId = clip.bufferId ?? clip.audioBufferId;
-            if (bufferId) {
-                census.ordinaryIds.add(bufferId);
-            }
-        }
-    }
-}
-
-function collectAudioBufferReferences({
-    arrangements,
-    tracks,
-}: {
-    arrangements?: HydratableArrangementSnapshot[];
-    tracks: HydratableProjectTrack[];
-}): AudioBufferReferenceCensus {
-    const census: AudioBufferReferenceCensus = { frozenIds: new Set(), ordinaryIds: new Set() };
-    addTrackBufferReferences(census, tracks);
-    for (const arrangement of arrangements ?? []) {
-        addTrackBufferReferences(census, arrangement.tracks?.tracks ?? []);
-    }
-    return census;
-}
-
-function isAudioBuffers(
-    value: unknown,
-    projectId: number,
-    references: AudioBufferReferenceCensus
-): value is Record<string, ProjectExportedAudioBuffer> {
-    return (
-        isRecord(value) &&
-        Object.entries(value).every(
-            ([bufferId, buffer]) =>
-                isRecord(buffer) &&
-                typeof buffer.sampleRate === 'number' &&
-                Number.isFinite(buffer.sampleRate) &&
-                buffer.sampleRate > 0 &&
-                typeof buffer.numberOfChannels === 'number' &&
-                Number.isInteger(buffer.numberOfChannels) &&
-                buffer.numberOfChannels > 0 &&
-                Array.isArray(buffer.channelData) &&
-                buffer.channelData.length === buffer.numberOfChannels &&
-                buffer.channelData.every((channel) => typeof channel === 'string') &&
-                (buffer.freezeProjectId === undefined ||
-                    (buffer.freezeProjectId === projectId &&
-                        references.frozenIds.has(bufferId) &&
-                        !references.ordinaryIds.has(bufferId) &&
-                        !hasForeignEncodedFreezeProjectId(bufferId, projectId)))
-        )
-    );
-}
-
-function isCanonicalChordTrackState(value: unknown): boolean {
-    if (!isChordTrackState(value)) {
-        return false;
-    }
-
-    let previousBeat = Number.NEGATIVE_INFINITY;
-    for (const event of value.events) {
-        if (event.beat < previousBeat) {
-            return false;
-        }
-        previousBeat = event.beat;
-    }
-    return true;
-}
-
-function hasValidProjectRouting(sidechainRoutes: unknown, clapAuxReturn: unknown, version: number): boolean {
+function hasValidProjectRouting(
+    sidechainRoutes: unknown,
+    clapDetectorRoute: unknown,
+    clapAuxReturn: unknown,
+    version: number
+): boolean {
     if (
         sidechainRoutes !== undefined &&
         (!Array.isArray(sidechainRoutes) || !sidechainRoutes.every(isSidechainRoute))
     ) {
         return false;
     }
+    if (clapDetectorRoute !== undefined && !isSavedClapDetectorRoute(clapDetectorRoute)) {
+        return false;
+    }
     if (Array.isArray(clapAuxReturn) && version < PAIRED_CLAP_RETURNS_PROJECT_VERSION) {
         return false;
     }
     return clapAuxReturn === undefined || isPersistedClapAuxReturn(clapAuxReturn);
+}
+
+function hasValidArrangementMetadata(value: UnknownRecord): boolean {
+    return (
+        (value.activeArrangementId === undefined || typeof value.activeArrangementId === 'string') &&
+        (value.vcaTracksMigrated === undefined || typeof value.vcaTracksMigrated === 'boolean') &&
+        (!Object.hasOwn(value, 'mixerSnapshots') || isLosslessMixerSnapshotState(value.mixerSnapshots))
+    );
 }
 
 export function isHydratableProjectData(value: unknown): value is HydratableProjectData {
@@ -975,7 +912,7 @@ export function isHydratableProjectData(value: unknown): value is HydratableProj
     if (value.takeLanes !== undefined && !isTakeLaneStore(value.takeLanes)) {
         return false;
     }
-    if (!hasValidProjectRouting(value.sidechainRoutes, value.clapAuxReturn, value.version)) {
+    if (!hasValidProjectRouting(value.sidechainRoutes, value.clapDetectorRoute, value.clapAuxReturn, value.version)) {
         return false;
     }
     if (value.adjustmentLayers !== undefined && !isAdjustmentLayers(value.adjustmentLayers)) {
@@ -987,15 +924,14 @@ export function isHydratableProjectData(value: unknown): value is HydratableProj
     ) {
         return false;
     }
-    if (value.activeArrangementId !== undefined && typeof value.activeArrangementId !== 'string') {
+    if (!hasValidArrangementMetadata(value)) {
         return false;
     }
-    if (value.audioBuffers === undefined) {
-        return true;
-    }
-    const references = collectAudioBufferReferences({
+    return hasValidProjectAudio({
+        audioBuffers: value.audioBuffers,
+        createdAt: value.meta.createdAt,
         arrangements: value.arrangements,
         tracks: value.arrangement.tracks,
+        loopStation: value.loopStation,
     });
-    return isAudioBuffers(value.audioBuffers, value.meta.createdAt, references);
 }

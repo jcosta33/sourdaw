@@ -1,5 +1,14 @@
+import { stringify as superjsonStringify } from 'superjson';
+
 import { expect, test } from './e2eTest';
-import { add_midi_track, launch_new_project, setupWorkspace } from './e2eUtils';
+import {
+    add_midi_track,
+    hover_track_row,
+    launch_new_project,
+    open_playback_options,
+    RECENT_PROJECTS_STORAGE_KEY,
+    setupWorkspace,
+} from './e2eUtils';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 
@@ -37,6 +46,7 @@ test.describe('Recording Workflow', () => {
         // A fresh project starts with zero tracks; add one before arming (#4299).
         await add_midi_track(page);
         // Arm the first track so Record has an eligible target (#3679).
+        await hover_track_row(page.locator('[data-testid^="track-arm-"]').first());
         await page.locator('[data-testid^="track-arm-"]').first().click({ timeout: 15_000 });
         const pressed_before = await record.getAttribute('aria-pressed');
         await record.click();
@@ -78,7 +88,7 @@ test.describe('Timeline Minimap Interaction', () => {
 });
 
 test.describe('Metronome Volume Slider', () => {
-    test('Metronome volume slider appears when metronome enabled', async ({ page }) => {
+    test('Metronome volume slider is offered with the metronome enabled', async ({ page }) => {
         await setupWorkspace(page);
         await launch_new_project(page);
 
@@ -86,6 +96,7 @@ test.describe('Metronome Volume Slider', () => {
         await metronome.click();
         await page.waitForTimeout(300);
 
+        await open_playback_options(page);
         const volume = page.getByRole('slider', { name: /Metronome volume/i });
         await expect(volume).toBeVisible({ timeout: 5000 });
         const value = await volume.getAttribute('aria-valuenow');
@@ -94,7 +105,7 @@ test.describe('Metronome Volume Slider', () => {
 });
 
 test.describe('Count-in Controls Deep', () => {
-    test('Count-in bars cycle 1→2→4→1', async ({ page }) => {
+    test('Count-in bars choose 2, 4 and 1', async ({ page }) => {
         await setupWorkspace(page);
         await launch_new_project(page);
 
@@ -102,18 +113,14 @@ test.describe('Count-in Controls Deep', () => {
         await count_in.click();
         await expect(count_in).toHaveAttribute('aria-pressed', 'true');
 
-        const bars = page.getByRole('button', { name: /Count-in bars/i });
-        await expect(bars).toBeVisible();
-        await expect(bars).toHaveAttribute('aria-label', expect.stringMatching(/Count-in bars: 1/));
+        await open_playback_options(page);
+        const bars = page.getByRole('radiogroup', { name: 'Count-in bars' });
+        await expect(bars.getByRole('radio', { name: '1 bar' })).toBeChecked();
 
-        await bars.click({ force: true });
-        await expect(bars).toHaveAttribute('aria-label', expect.stringMatching(/Count-in bars: 2/));
-
-        await bars.click({ force: true });
-        await expect(bars).toHaveAttribute('aria-label', expect.stringMatching(/Count-in bars: 4/));
-
-        await bars.click({ force: true });
-        await expect(bars).toHaveAttribute('aria-label', expect.stringMatching(/Count-in bars: 1/));
+        for (const name of ['2', '4', '1 bar']) {
+            await bars.getByRole('radio', { name }).click();
+            await expect(bars.getByRole('radio', { name })).toBeChecked();
+        }
     });
 });
 
@@ -127,9 +134,10 @@ test.describe('Punch Recording Controls', () => {
         await punch.click();
         await expect(punch).toHaveAttribute('aria-pressed', 'true');
 
-        await page.getByRole('button', { name: 'Punch recording settings' }).click();
+        const options = await open_playback_options(page);
         const punch_in = page.getByTestId('punch-in-beat');
         await expect(punch_in).toBeVisible({ timeout: 5000 });
+        await options.close();
 
         await punch.click();
         await expect(punch).toHaveAttribute('aria-pressed', 'false');
@@ -141,6 +149,7 @@ test.describe('Solo Mode Cycle', () => {
         await setupWorkspace(page);
         await launch_new_project(page);
 
+        await open_playback_options(page);
         const solo_group = page.getByRole('radiogroup', { name: 'Solo mode' });
 
         await expect(solo_group.getByRole('radio', { name: 'SIP' })).toBeChecked();
@@ -187,22 +196,19 @@ test.describe('Ripple Editing', () => {
 });
 
 test.describe('Background Capture Toggle', () => {
-    test('Background capture toggles label', async ({ page }) => {
+    test('Background capture toggles its pressed state', async ({ page }) => {
         await setupWorkspace(page);
         await launch_new_project(page);
 
-        const capture = page.getByRole('button', { name: 'Enable background capture' });
+        await open_playback_options(page);
+        const capture = page.getByRole('button', { name: 'Background Capture' });
         await expect(capture).toHaveAttribute('aria-pressed', 'false');
+
         await capture.click();
+        await expect(capture).toHaveAttribute('aria-pressed', 'true');
 
-        const capture_on = page.getByRole('button', { name: 'Disable background capture' });
-        await expect(capture_on).toHaveAttribute('aria-pressed', 'true');
-
-        await capture_on.click();
-        await expect(page.getByRole('button', { name: 'Enable background capture' })).toHaveAttribute(
-            'aria-pressed',
-            'false'
-        );
+        await capture.click();
+        await expect(capture).toHaveAttribute('aria-pressed', 'false');
     });
 });
 
@@ -219,15 +225,20 @@ test.describe('Undo/Redo Buttons', () => {
 });
 
 test.describe('Launch Screen Back Navigation', () => {
-    test('Can navigate back from template grid', async ({ page }) => {
-        await setupWorkspace(page);
+    test('Can navigate back from All projects', async ({ page }) => {
+        // The way to All projects shows once there is a recent project.
+        const seeded = superjsonStringify([{ name: 'Recent Mix', key: 'e2e-recent', updatedAt: Date.now() }]);
+        await setupWorkspace(page, {
+            localStorage: [{ name: RECENT_PROJECTS_STORAGE_KEY, value: seeded }],
+        });
         const launch_screen = page.getByLabel('Sourdaw — start a project');
         await launch_screen.waitFor({ state: 'visible' });
 
-        await page.locator('#launch-from-template').click();
-        await expect(page.getByText('Start a new project')).toBeVisible();
+        await page.getByRole('button', { name: 'All projects…' }).click();
+        await expect(page.getByRole('heading', { name: 'All projects' })).toBeVisible();
 
         await page.getByRole('button', { name: 'Back to home' }).click();
+        await expect(page.getByRole('region', { name: 'Create a project' })).toBeVisible();
         await expect(page.locator('#launch-new-project')).toBeVisible();
     });
 });
@@ -239,6 +250,7 @@ test.describe('Project Rename from Transport Bar', () => {
 
         const project_button = page.getByRole('button', { name: 'Untitled Project' });
         await project_button.click();
+        await page.getByRole('menuitem', { name: 'Rename…', exact: true }).click();
 
         const input = page.locator('input:focus');
         await input.fill('My Track');

@@ -5,13 +5,16 @@ import { type MidiCC, type MidiNote } from '../../models/MidiNote';
 import { SAME_BEAT_TOLERANCE } from '../../models/SameBeatTolerance';
 import { type SourceLocatedMidiPitchBend } from '../../services/projectMidiClipWindow';
 import {
+    frozenMidiTakeRepeat,
     frozenMidiTakeRepeatAt,
     frozenMidiTakeRepeats,
     type FrozenMidiTakeFragment,
 } from '../../stores/frozenMidiTakeRepeats';
 import { isFrozenMidiTakeSource } from '../../stores/isFrozenMidiTakeSource';
 import { projectFrozenMidiTakeWindow } from '../../stores/projectFrozenMidiTakeWindow';
+import { createClipSoundingEndResolver } from '../../transformers/createClipSoundingEndResolver';
 
+import { createTakeRowRoom } from './createTakeRowRoom';
 import {
     type BaseGapPianoRollNoteOwner,
     type BaseOccurrence,
@@ -81,6 +84,10 @@ export type FrozenPianoRollNoteOwner = {
     readonly occurrenceIndex: number;
     readonly displayedStartBeat: number;
     readonly displayedDuration: number;
+    /** Where this view's own take repeat ends, in displayed clip beats. */
+    readonly soundingEndBeat: number;
+    /** False when the view shows only the continuation of a row that started earlier. */
+    readonly showsNoteStart: boolean;
 };
 
 export type FrozenPianoRollInsertOwner = {
@@ -120,6 +127,8 @@ export type PianoRollTakeNotes = {
     }[];
     readonly coveredWindows: readonly { readonly startBeat: number; readonly endBeat: number }[];
     readonly insertOwnerAtBeat: (clipBeat: number) => FrozenPianoRollInsertOwner | null;
+    /** Beats a frozen owner's row may be delayed before any region reading it cuts it. Scanned on first call. */
+    readonly takeRowRoomBeats: (owner: FrozenPianoRollNoteOwner) => number;
     readonly baseSourceBeatAtBeat?: (clipBeat: number) => number | null;
 };
 
@@ -135,6 +144,17 @@ type SelectedRegion = {
     readonly recordingPassIndex?: number;
 };
 
+function resolveEffectiveTakeRegions(
+    lane: TakeLaneStoreState['lanes'][number]
+): TakeLaneStoreState['lanes'][number]['activeCompRegions'] {
+    if (lane.activeCompRegions.length > 0) {
+        return lane.activeCompRegions;
+    }
+    const selectedTakes = lane.takes.filter((take) => take.selected && take.endBeat > take.startBeat);
+    const sortedTakes = selectedTakes.sort((left, right) => left.startBeat - right.startBeat);
+    return sortedTakes.map((take) => ({ startBeat: take.startBeat, endBeat: take.endBeat, takeId: take.id }));
+}
+
 function selectedRegions(
     clip: ClipPlacement,
     trackId: string,
@@ -146,8 +166,9 @@ function selectedRegions(
     if (!lane) {
         return [];
     }
-    budget?.charge(lane.activeCompRegions.length * Math.max(1, lane.takes.length));
-    return lane.activeCompRegions.flatMap((region) => {
+    const effectiveRegions = resolveEffectiveTakeRegions(lane);
+    budget?.charge(effectiveRegions.length * Math.max(1, lane.takes.length));
+    return effectiveRegions.flatMap((region) => {
         const take = lane.takes.find((candidate) => candidate.id === region.takeId && candidate.clipId === clip.id);
         if (!take || take.midiSource === undefined) {
             return [];
@@ -212,6 +233,7 @@ function projectBaseGapNotes(
         gaps.push({ startBeat: cursor, endBeat: clip.endBeat });
     }
     const notes: MidiNote[] = [];
+    const soundingEndBeatAfter = createClipSoundingEndResolver(clip, coveredWindows);
     for (const [gapIndex, gap] of gaps.entries()) {
         if (gap.startBeat >= gap.endBeat) {
             continue;
@@ -240,6 +262,8 @@ function projectBaseGapNotes(
                 row: original,
                 displayedStartBeat: note.startBeat,
                 displayedDuration: note.duration,
+                soundingEndBeat: soundingEndBeatAfter(note.startBeat),
+                showsNoteStart: Math.abs(note.startBeat - original.startBeat) <= SAME_BEAT_TOLERANCE,
             });
         }
     }
@@ -321,6 +345,7 @@ function appendProjectedNotes(
 ): void {
     const { source } = region;
     const segmentsByRowId = new Map<string, number>();
+    const repeat = frozenMidiTakeRepeat(source, region.fragment, occurrenceIndex);
     for (const note of projected.notes) {
         const original = source.rows.notes.value.find((row) => row.id === note.id);
         if (!original) {
@@ -333,6 +358,9 @@ function appendProjectedNotes(
         if (window && (note.startBeat >= window.toBeat || note.startBeat + note.duration <= window.fromBeat)) {
             continue;
         }
+        // A looping repeat folds earlier material forward by whole strides, so those views show a start too.
+        const leadBeats = note.startBeat - (repeat.passHeadBeat + original.startBeat - source.sourceEntryBeat);
+        const foldedBeats = repeat.loops ? Math.round(leadBeats / repeat.strideBeats) * repeat.strideBeats : 0;
         const { recordedOwnBendBeat: _recordedOwnBendBeat, ...displayedNote } = note;
         const display: MidiNote = { ...displayedNote, id, startBeat: displayedStartBeat };
         notes.push(display);
@@ -345,6 +373,8 @@ function appendProjectedNotes(
             occurrenceIndex,
             displayedStartBeat,
             displayedDuration: note.duration,
+            soundingEndBeat: displayedStartBeat + repeat.endBeat - note.startBeat,
+            showsNoteStart: Math.abs(leadBeats - foldedBeats) <= SAME_BEAT_TOLERANCE,
         });
     }
 }
@@ -552,6 +582,7 @@ export function projectPianoRollTakeNotes(
         ownersByViewId,
         baseOwnersByViewId: base.ownersByViewId,
         coveredWindows,
+        takeRowRoomBeats: createTakeRowRoom(regions),
         baseSourceBeatAtBeat(clipBeat) {
             const arrangementBeat = clip.startBeat + clipBeat - (clip.midiOffsetBeats ?? 0);
             return arrangementBeat >= clip.startBeat &&

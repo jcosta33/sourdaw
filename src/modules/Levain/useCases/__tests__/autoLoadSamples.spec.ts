@@ -15,6 +15,7 @@ vi.mock('../../repositories/sampleLoader/loadInstrumentFromManifest', () => ({
 vi.mock('../../stores/levainStore', () => ({
     setSampleLoadProgress: vi.fn(),
     setSampleLoadError: vi.fn(),
+    setOfflineLoadError: vi.fn(),
 }));
 
 vi.mock('../../repositories/sampleLoader/resolveSampleBasePath', () => ({
@@ -23,11 +24,13 @@ vi.mock('../../repositories/sampleLoader/resolveSampleBasePath', () => ({
 
 import { logger } from '#/infra/logger/appLogger';
 
+import { configureLevainZoneTableBuilder } from '../../ports/configureLevainZoneTableBuilder';
 import { loadInstrumentFromManifest } from '../../repositories/sampleLoader/loadInstrumentFromManifest';
 import { SharedBankOwnerEndedError } from '../../repositories/sampleLoader/sharedBankOwnerEnded';
-import { setSampleLoadError, setSampleLoadProgress } from '../../stores/levainStore';
+import { setOfflineLoadError, setSampleLoadError, setSampleLoadProgress } from '../../stores/levainStore';
 import { autoLoadLevainSamples } from '../autoLoadSamples';
-import { configureLevainZoneTableBuilder } from '../configureLevainZoneTableBuilder';
+
+import type { LevainBankSummary } from '../../models/LevainBankSummary';
 
 describe('autoLoadLevainSamples', () => {
     beforeEach(() => {
@@ -35,6 +38,7 @@ describe('autoLoadLevainSamples', () => {
         vi.mocked(loadInstrumentFromManifest).mockResolvedValue(undefined);
         vi.mocked(setSampleLoadProgress).mockClear();
         vi.mocked(setSampleLoadError).mockClear();
+        vi.mocked(setOfflineLoadError).mockClear();
         vi.mocked(logger.warn).mockClear();
         vi.useFakeTimers();
     });
@@ -64,6 +68,29 @@ describe('autoLoadLevainSamples', () => {
         });
         expect(loadCall[0].onProgress).toEqual(expect.any(Function));
         expect(setSampleLoadProgress).toHaveBeenCalledWith('d1', 1.0);
+    });
+
+    it('hands the recordings being loaded to the progress observer', async () => {
+        const observed = vi.fn();
+        const summary: LevainBankSummary = { instrumentId: 'violin-1', recordings: [], recordedSlurs: false };
+
+        await autoLoadLevainSamples('d1', {} as MessagePort, 'violin-1', undefined, observed);
+        vi.mocked(loadInstrumentFromManifest).mock.calls[0]![0].onBankSummary!(summary);
+
+        expect(observed).toHaveBeenLastCalledWith({ type: 'bank', summary });
+    });
+
+    it('keeps an earlier offline failure when an offline load was aborted as it finished', async () => {
+        const controller = new AbortController();
+        vi.mocked(loadInstrumentFromManifest).mockImplementationOnce(() => {
+            controller.abort();
+            return Promise.resolve(undefined);
+        });
+
+        await autoLoadLevainSamples('d1', {} as MessagePort, 'violin-1', controller.signal, undefined, 'none');
+
+        expect(loadInstrumentFromManifest).toHaveBeenCalled();
+        expect(setOfflineLoadError).not.toHaveBeenCalled();
     });
 
     it('forwards real queued activity without changing UI progress and ignores it after abort', async () => {
@@ -127,6 +154,43 @@ describe('autoLoadLevainSamples', () => {
             vi.advanceTimersByTime(300);
 
             expect(setSampleLoadProgress).not.toHaveBeenCalledWith('d1', null);
+        });
+
+        it('does not clear the progress of a newer load that started before the delay fired', async () => {
+            await autoLoadLevainSamples('d1', {} as MessagePort, 'violin-1');
+            const pending = Promise.withResolvers<undefined>();
+            vi.mocked(loadInstrumentFromManifest).mockImplementationOnce(() => pending.promise);
+            const newer = autoLoadLevainSamples('d1', {} as MessagePort, 'cello');
+            await vi.advanceTimersByTimeAsync(0);
+            expect(loadInstrumentFromManifest).toHaveBeenCalledTimes(2);
+
+            await vi.advanceTimersByTimeAsync(300);
+
+            expect(setSampleLoadProgress).not.toHaveBeenCalledWith('d1', null);
+            pending.resolve(undefined);
+            await newer;
+        });
+
+        it('leaves a finished load its pending clear when a load without a load bar follows', async () => {
+            await autoLoadLevainSamples('d1', {} as MessagePort, 'violin-1');
+            await autoLoadLevainSamples('d1', {} as MessagePort, 'violin-1', undefined, undefined, 'none');
+
+            await vi.advanceTimersByTimeAsync(300);
+
+            expect(setSampleLoadProgress).toHaveBeenLastCalledWith('d1', null);
+        });
+
+        it('still clears the bar of one device when a load starts for another', async () => {
+            await autoLoadLevainSamples('d1', {} as MessagePort, 'violin-1');
+            const pending = Promise.withResolvers<undefined>();
+            vi.mocked(loadInstrumentFromManifest).mockImplementationOnce(() => pending.promise);
+            const other = autoLoadLevainSamples('d2', {} as MessagePort, 'cello');
+
+            await vi.advanceTimersByTimeAsync(300);
+
+            expect(setSampleLoadProgress).toHaveBeenCalledWith('d1', null);
+            pending.resolve(undefined);
+            await other;
         });
     });
 

@@ -12,11 +12,14 @@ import {
     prepareCachedAudioBuffersForReplay,
 } from '#/modules/AudioEngine/useCases';
 import { undoReplayPreparationPort } from '#/modules/Command/useCases';
+import { captureProjectIdentity } from '#/modules/CrdtDocument/useCases';
+import { projectTransitionEpoch } from '#/modules/Project/stores';
 import {
     collectDurableOwnedAudioBufferIds,
     collectTrackStateAudioBufferIds,
     reportMissingMediaAfterReplay,
 } from '#/modules/Project/useCases';
+import { committedLoopStationStore } from '#/modules/SessionLauncher/stores';
 
 /** Temporary assets an agent run still owns: a prepared stem import keeps its
  * decoded buffer here from preparation until placement transfers it to the
@@ -29,7 +32,11 @@ function readAgentRunOwnedAssetIds(): string[] {
 
 /** Every buffer a synchronous playback or export read can need right now. */
 function readLiveAudioBufferIds(): string[] {
-    return [...collectTrackStateAudioBufferIds(trackStore.value), ...readAgentRunOwnedAssetIds()];
+    return [
+        ...collectTrackStateAudioBufferIds(trackStore.value),
+        ...readAgentRunOwnedAssetIds(),
+        ...(committedLoopStationStore.value?.slots ?? []).map((slot) => slot.audioBufferId),
+    ];
 }
 
 /** Saved projects and the open one own their PCM durably; so does the undo
@@ -49,7 +56,19 @@ async function collectDurableAndHistoryOwnedAudioBufferIds(): Promise<{
  * about those whose audio was not already missing.
  */
 async function prepareReplayAudio(bufferIds: readonly string[]): ReturnType<typeof prepareCachedAudioBuffersForReplay> {
-    const preparation = await prepareCachedAudioBuffersForReplay(bufferIds);
+    const projectIdentity = captureProjectIdentity();
+    const initialTransitionEpoch = projectTransitionEpoch.current;
+    const transitionAuthority = initialTransitionEpoch > 0 ? projectTransitionEpoch.captureEditAuthority() : null;
+    function isCurrent(): boolean {
+        if (captureProjectIdentity() !== projectIdentity) {
+            return false;
+        }
+        if (transitionAuthority !== null) {
+            return transitionAuthority.isCurrent();
+        }
+        return projectTransitionEpoch.current === initialTransitionEpoch;
+    }
+    const preparation = await prepareCachedAudioBuffersForReplay(bufferIds, { isCurrent });
     if (preparation.status === 'refused' || preparation.unloadedBufferIds.length === 0) {
         return preparation;
     }
@@ -58,7 +77,9 @@ async function prepareReplayAudio(bufferIds: readonly string[]): ReturnType<type
         ...preparation,
         release: () => {
             release();
-            reportMissingMediaAfterReplay(newlyMissingBufferIds);
+            if (isCurrent()) {
+                reportMissingMediaAfterReplay(newlyMissingBufferIds);
+            }
         },
     };
 }

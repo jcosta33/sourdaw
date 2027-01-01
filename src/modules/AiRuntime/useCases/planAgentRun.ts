@@ -85,7 +85,7 @@ type PlanAgentRunResult =
           status: 'needs-user-decision';
           decision: { alternatives: AgentRunPlanAlternative[]; reason: string };
       }
-    | { status: 'rejected'; reason: string };
+    | { status: 'rejected'; reason: string; refusal?: 'scope-mismatch' };
 
 function sameScope(left: AgentRunScope, right: AgentRunScope): boolean {
     const hasExactIdSet = (leftIds: readonly string[], rightIds: readonly string[]): boolean => {
@@ -388,7 +388,11 @@ export function planAgentRun(input: PlanAgentRunInput): PlanAgentRunResult {
                 : expectedProviderScope
         )
     ) {
-        return { status: 'rejected', reason: 'Provider attempted to enlarge or omit the application-owned scope.' };
+        return {
+            status: 'rejected',
+            reason: 'Provider attempted to enlarge or omit the application-owned scope.',
+            refusal: 'scope-mismatch',
+        };
     }
     const settledControls = readSettledControlIds(input);
     if (settledControls === null) {
@@ -412,11 +416,8 @@ export function planAgentRun(input: PlanAgentRunInput): PlanAgentRunResult {
         return { status: 'rejected', reason: "The brief needs one command within this run's maxCommands budget." };
     }
     const capabilities = deriveCapabilities(input, settledControls);
-    const goals = metricGoalStateCodec(input.metricGoalState);
-    const blockedMetricProposal =
-        input.requiresConfirmation &&
-        goals !== null &&
-        goals.authorities.some((authority) => authority.kind !== 'literal' && authority.goals.length > 0);
+    const allowsUnmeasuredConfirmationProposal =
+        input.requiresConfirmation && input.initialBaselineRefusal === undefined;
     if (
         capabilities.some(
             (capability) =>
@@ -429,7 +430,7 @@ export function planAgentRun(input: PlanAgentRunInput): PlanAgentRunResult {
                             (capability.id === 'budget:maxRenderJobs' || capability.id === 'budget:localAnalysis')))
                 ) &&
                 !(
-                    blockedMetricProposal &&
+                    allowsUnmeasuredConfirmationProposal &&
                     capability.source === 'application-tool-catalog' &&
                     capability.id === ANALYSIS_MEASURE_TOOL_NAME
                 )

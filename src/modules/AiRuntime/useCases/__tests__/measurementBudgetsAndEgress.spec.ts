@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandPaletteLabelsPort } from '#/app/__tests__/fillCommandPaletteLabelsPort';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import {
     configureAutomergeStoragePort,
@@ -18,7 +19,7 @@ import { endExportCancellationScope } from '#/modules/AudioEngine/useCases';
 import {
     clearAgentMeasurementArtifacts,
     getAgentMeasurementArtifacts,
-    retainAgentMeasurementRenders,
+    retainAgentAuditionPair,
 } from '#/modules/AudioRendering/useCases';
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
 import {
@@ -76,9 +77,7 @@ import {
 } from '../../repositories/providerAdapterRegistry';
 import { agentResourceLimitsStore } from '../../stores/agentResourceLimitsStore';
 import { chatStore } from '../../stores/chatStore';
-import { tryCompoundFastPath, tryParameterizedPath, tryPresetMatch } from '../../transformers/promptParser/parsing';
-import { type ToolCallResult } from '../../transformers/toolCallParser';
-import { admitCreativeInterpretation } from '../admitCreativeInterpretation';
+import { tryPresetMatch } from '../../transformers/promptParser/parsing';
 import { agentRunLifecycle } from '../agentRunLifecycle';
 import { agentWorkBudget } from '../agentWorkBudget';
 import { runApplicationOwnedToolLoop } from '../applicationOwnedToolLoop';
@@ -91,7 +90,6 @@ import { generateToolPlanningOutcome, type ProviderAttemptAdmission } from '../l
 import { mixHealthAnalysis } from '../mixHealthAnalysis';
 import { parsePromptToActions } from '../parsePromptToActions';
 import { planPromptActions } from '../planPromptActions';
-import { prepareCreativeInterpretationCatalog } from '../prepareCreativeInterpretationCatalog';
 import { sendChatMessage } from '../sendChatMessage';
 import { buildVibeBatchCorrectionMessage } from '../vibeRun/buildVibeBatchCorrectionMessage';
 import { VIBE_BATCH_VALUE_TOOLS, type VibeBatchValueRequest } from '../vibeRun/buildVibeBatchValueRequest';
@@ -103,6 +101,7 @@ import {
 } from './aiWorkflowCommandPreflightFixture';
 
 registerDeviceEnginePorts();
+fillCommandPaletteLabelsPort();
 
 // Only the engine's render boundary is replaced: compilation, grounding, the isolated preview,
 // target resolution, retention and the measurement figures are the real ones.
@@ -182,8 +181,6 @@ vi.mock('../../repositories/cloudLlm/getCloudProviderInfo', () => ({
 vi.mock('../../transformers/promptParser/parsing', async (importOriginal) => ({
     ...(await importOriginal<typeof import('../../transformers/promptParser/parsing')>()),
     tryPresetMatch: vi.fn(),
-    tryParameterizedPath: vi.fn(),
-    tryCompoundFastPath: vi.fn(),
 }));
 
 // An Explain row picks the hosted dialect the request builders see; with none picked the real session answers.
@@ -314,52 +311,8 @@ function renderUntilAborted(request: SubgraphRequest): Promise<AudioBuffer> {
     });
 }
 
-function interpretationCall(revision: string): ToolCallResult {
-    const catalog = prepareCreativeInterpretationCatalog({
-        prompt: PROMPT,
-        context: getProjectContext(),
-        projectRevision: revision,
-    });
-    const drums = catalog.targets.find((target) => target.objectIds.includes('drums'));
-    const processing = catalog.dimensions.find((dimension) => dimension.dimension === 'processing');
-    const deviceSlot = catalog.creationSlots.find((slot) => slot.objectType === 'device');
-    if (drums === undefined || processing === undefined || deviceSlot === undefined) {
-        throw new Error('Expected the creative catalog to offer the drums track, its processing and a device.');
-    }
-    return {
-        id: 'interpretation-1',
-        name: 'selectCreativeInterpretation',
-        arguments: {
-            catalogId: catalog.catalogId,
-            modeId: 'edit',
-            targetCandidateIds: [drums.candidateId],
-            editDimensionCandidateIds: catalog.dimensions
-                .filter(({ dimension }) => dimension === 'processing' || dimension === 'arrangement')
-                .map(({ candidateId }) => candidateId),
-            constraintCandidateIds: [],
-            creationSlotIds: catalog.creationSlots
-                .filter((slot) => slot.objectType === 'device' || slot.objectType === 'track')
-                .map((slot) => slot.candidateId),
-            uncertainty: 'none',
-        },
-    };
-}
-
-function previewDependencies(revision: string) {
-    const admission = admitCreativeInterpretation({
-        catalog: prepareCreativeInterpretationCatalog({
-            prompt: PROMPT,
-            context: getProjectContext(),
-            projectRevision: revision,
-        }),
-        call: interpretationCall(revision),
-        projectRevision: revision,
-    });
-    if (admission.status !== 'admitted') {
-        throw new Error(`Expected the drums interpretation to be admitted: ${admission.reason}`);
-    }
-    const { authority } = admission;
-    return { context: getProjectContext(), prompt: PROMPT, runId: RUN_ID, readCreativeAuthority: () => authority };
+function previewDependencies(_revision?: string) {
+    return { context: getProjectContext(), prompt: PROMPT, runId: RUN_ID, readCreativeAuthority: () => undefined };
 }
 
 type MeasureOptions = {
@@ -491,8 +444,6 @@ beforeEach(() => {
     vi.mocked(projectRevisionMatchesLiveIgnoringSaveWrites).mockReset();
     vi.mocked(generateToolPlanningOutcome).mockReset();
     vi.mocked(tryPresetMatch).mockReturnValue([]);
-    vi.mocked(tryParameterizedPath).mockReturnValue([]);
-    vi.mocked(tryCompoundFastPath).mockReturnValue(null);
     backend.chain.value = [];
     backend.getCloudProviderInfo.mockReset();
     backend.generateCloudToolCalls.mockReset();
@@ -920,35 +871,45 @@ function retainedAddresses(): string[] {
         .toSorted();
 }
 
-function tinyBuffer(): AudioBuffer {
+/** The store's byte limit, so `FULL_STORE_SHARES` seeded renders fill it. */
+const FULL_STORE_BYTES = 256 * 1024 * 1024;
+const FULL_STORE_SHARES = 16;
+
+/** A kept render of one sixteenth of the store's limit; only its size is ever read. */
+function shareOfStoreBuffer(): AudioBuffer {
+    const length = FULL_STORE_BYTES / FULL_STORE_SHARES / Float32Array.BYTES_PER_ELEMENT;
     return {
         sampleRate: SAMPLE_RATE,
-        length: 4,
+        length,
         numberOfChannels: 1,
-        duration: 4 / SAMPLE_RATE,
-        getChannelData: () => new Float32Array(4),
+        duration: length / SAMPLE_RATE,
     } as unknown as AudioBuffer;
 }
 
-/** Fills the store with `count` renders of earlier measurements, as many as it holds when `count` is 16. */
+/** Fills `count` sixteenths of the store with renders earlier previews kept. */
 function seedArtifacts(count: number): string[] {
     const addresses = Array.from(
         { length: count },
         (_unused, index) => `seed-render-${String(index).padStart(2, '0')}`
     );
-    retainAgentMeasurementRenders({
-        renders: addresses.map((contentAddress) => ({ contentAddress, buffer: tinyBuffer() })),
-        sourceRevision: 'seed-revision',
-    });
+    for (const contentAddress of addresses) {
+        const render = { contentAddress, buffer: shareOfStoreBuffer() };
+        retainAgentAuditionPair({
+            candidates: [{ baseline: render, preview: render }],
+            sourceRevision: 'seed-revision',
+            pairsSharing: FULL_STORE_SHARES,
+            readLoudness: () => null,
+        });
+    }
     return addresses;
 }
 
 describe('a measurement that does not report leaves the shared state as it found it', () => {
-    // Red when renders are retained before they are reported, or a stop discards what an earlier receipt cites.
+    // Red when renders are retained before they are reported, or a stop discards what an earlier preview kept.
     it.each(['project', 'preview'] as const)(
-        'keeps the renders an earlier %s receipt cites when the same measurement is cancelled in its first reduction',
+        'keeps the pairs an earlier preview kept when a %s measurement is cancelled in its first reduction',
         async (subject) => {
-            const first = await measure(subject, DRUMS_AND_BASS, SHORT_RANGE, { callId: 'measure-1' });
+            const first = await measure('preview', DRUMS_AND_BASS, SHORT_RANGE, { callId: 'measure-1' });
             const cited = retainedAddresses();
             const controller = new AbortController();
             await abortInFirstReduction(controller);
@@ -967,9 +928,9 @@ describe('a measurement that does not report leaves the shared state as it found
 
     // Red when a stopped measurement on a full store evicts older renders it never reports.
     it.each(['project', 'preview'] as const)(
-        'leaves all 16 retained renders when a 2-target %s measurement is cancelled on a full store',
+        'leaves every retained render when a 2-target %s measurement is cancelled on a full store',
         async (subject) => {
-            const seeded = seedArtifacts(16);
+            const seeded = seedArtifacts(FULL_STORE_SHARES);
             const controller = new AbortController();
             await abortInFirstReduction(controller);
 
@@ -999,9 +960,10 @@ describe('a measurement that does not report leaves the shared state as it found
         }
     );
 
-    // Red when a measurement that reports stops retaining its renders against the revision it measured.
+    // Red when a preview that reports stops keeping the pair a card plays, or a project measurement starts keeping
+    // audio nothing plays.
     it.each(['project', 'preview'] as const)(
-        'retains the renders a reporting %s measurement cites, against the revision it measured',
+        'keeps of a reporting %s measurement only what can be played, against the revision it measured',
         async (subject) => {
             const revision = captureProjectRevision();
 
@@ -1013,9 +975,10 @@ describe('a measurement that does not report leaves the shared state as it found
             ).toSorted();
             expect(read.receipt.error).toBeNull();
             expect(cited).toHaveLength(subject === 'preview' ? 2 : 1);
-            expect(retainedAddresses()).toEqual(cited);
+            const kept = subject === 'preview' ? cited : [];
+            expect(retainedAddresses()).toEqual(kept);
             expect(getAgentMeasurementArtifacts().map((artifact) => artifact.sourceRevision)).toEqual(
-                cited.map(() => revision)
+                kept.map(() => revision)
             );
         }
     );
@@ -1052,8 +1015,6 @@ describe('a measurement that does not report leaves the shared state as it found
 
 /** Frames of a mono render that alone exceed the retention byte limit (280 MB against 256 MB). */
 const OVERSIZED_FRAMES = 70_000_000;
-/** Frames of a mono render that fit alone (160 MB) but not as a pair. */
-const PAIR_FRAMES = 40_000_000;
 
 type TaggedBuffer = AudioBuffer & { address: string };
 
@@ -1098,29 +1059,10 @@ function citedAddresses(read: AnalysisMeasureRead): string[] {
     );
 }
 
-describe('every render a successful receipt cites is kept or named', () => {
-    // Red when a retention line is the one the warning cap cuts, or retention stops naming an oversized render.
-    it('names an oversized render beside the warnings the renderers already filled the cap with', async () => {
-        renderClaimedBuffers(
-            [
-                claimedBuffer('oversized-baseline', OVERSIZED_FRAMES),
-                claimedBuffer('baseline-bass', 1_000),
-                claimedBuffer('preview-drums', 1_000),
-                claimedBuffer('preview-bass', 1_000),
-            ],
-            2
-        );
-
-        const read = await measure('preview', DRUMS_AND_BASS, SHORT_RANGE);
-
-        expect(read.receipt.error).toBeNull();
-        expect(read.receipt.warnings).toHaveLength(8);
-        expect(read.receipt.warnings.some((warning) => warning.includes('oversized-baseline'))).toBe(true);
-        expect(retainedAddresses()).not.toContain('oversized-baseline');
-    });
-
-    // Red when the project path puts its retention lines after the renderer warnings the cap cuts from.
-    it('names an oversized render of a four-target project measurement whose renderers filled the cap', async () => {
+describe('a project measurement reports every render and keeps none', () => {
+    // Red when a render too large to keep fails the measurement, adds a line beside the renderer
+    // warnings, or a project measurement starts retaining audio again.
+    it('reports a four-target measurement with an oversized render under the renderer warnings alone', async () => {
         trackStore.set({
             tracks: [
                 createTrack({ id: 'master', name: 'Master', kind: 'master' }),
@@ -1142,46 +1084,10 @@ describe('every render a successful receipt cites is kept or named', () => {
         const read = await measure('project', { kind: 'tracks', ids: ['drums', 'bass', 'keys', 'pad'] }, SHORT_RANGE);
 
         expect(read.receipt.error).toBeNull();
+        expect(citedAddresses(read)).toEqual(['oversized-drums', 'bass', 'keys', 'pad']);
         expect(read.receipt.warnings).toHaveLength(8);
-        expect(read.receipt.warnings.some((warning) => warning.includes('oversized-drums'))).toBe(true);
-    });
-
-    // Red when one render cited twice is named twice, spending a warning slot on a repeat.
-    it('names a render cited by both documents of a preview once', async () => {
-        const shared = claimedBuffer('shared-oversized', OVERSIZED_FRAMES);
-        renderClaimedBuffers([shared, shared], 0);
-
-        const read = await measure('preview', DRUMS, SHORT_RANGE);
-
-        expect(read.receipt.error).toBeNull();
-        expect(citedAddresses(read)).toEqual(['shared-oversized', 'shared-oversized']);
-        expect(read.receipt.warnings).toEqual([expect.stringContaining('shared-oversized')]);
-    });
-
-    // Red when retention stops naming a render too large to keep, which no row observed before.
-    it('names a plain oversized render and does not retain it', async () => {
-        renderClaimedBuffers([claimedBuffer('oversized-render', OVERSIZED_FRAMES)], 0);
-
-        const read = await measure('project', DRUMS, SHORT_RANGE);
-
-        expect(read.receipt.error).toBeNull();
-        expect(read.receipt.warnings).toEqual([expect.stringContaining('oversized-render')]);
+        expect(read.receipt.warnings.every((warning) => warning.includes('renderer warning'))).toBe(true);
         expect(retainedAddresses()).toEqual([]);
-    });
-
-    // Red when a batch over the byte limit evicts its own earlier render without naming it.
-    it('names the earlier render of a pair that together exceeds the byte limit', async () => {
-        renderClaimedBuffers(
-            [claimedBuffer('pair-baseline', PAIR_FRAMES), claimedBuffer('pair-preview', PAIR_FRAMES)],
-            0
-        );
-
-        const read = await measure('preview', DRUMS, SHORT_RANGE);
-
-        expect(read.receipt.error).toBeNull();
-        expect(citedAddresses(read).toSorted()).toEqual(['pair-baseline', 'pair-preview']);
-        expect(retainedAddresses()).toEqual(['pair-preview']);
-        expect(read.receipt.warnings).toEqual([expect.stringContaining('pair-baseline')]);
     });
 });
 
@@ -2144,8 +2050,21 @@ const HOSTED_BODY_COVERAGE: Readonly<Record<string, CoverageRow>> = {
         kind: 'forwards',
         via: [`${USE_CASES}/llmOrchestration/inference.ts`],
     },
+    [`${USE_CASES}/llmOrchestration/planning/completeProviderTurn.ts`]: {
+        kind: 'forwards',
+        via: [`${USE_CASES}/llmOrchestration/inference.ts`],
+    },
+    [`${USE_CASES}/llmOrchestration/planning/runToolPlanningTurn.ts`]: {
+        kind: 'forwards',
+        via: [`${USE_CASES}/llmOrchestration/inference.ts`],
+    },
+    [`${USE_CASES}/promptPlanning/runProviderPlanning.ts`]: {
+        kind: 'forwards',
+        via: [`${USE_CASES}/llmOrchestration/inference.ts`],
+    },
     [`${USE_CASES}/parsePromptToActions.ts`]: { kind: 'composes', cases: [EXPLAIN_CASE] },
     [`${USE_CASES}/planPromptActions.ts`]: { kind: 'forwards', via: [`${USE_CASES}/parsePromptToActions.ts`] },
+    [`${USE_CASES}/planSelectedPresetRequest.ts`]: { kind: 'forwards', via: [`${USE_CASES}/parsePromptToActions.ts`] },
     [`${USE_CASES}/submitAdmittedPromptRequest.ts`]: {
         kind: 'forwards',
         via: [`${USE_CASES}/parsePromptToActions.ts`],
@@ -2222,6 +2141,14 @@ const HOSTED_BODY_COVERAGE: Readonly<Record<string, CoverageRow>> = {
         kind: 'forwards',
         via: [`${USE_CASES}/agentRequestOrchestration/orchestratePromptChatRequest.ts`],
     },
+    [`${AI}/presentations/views/chatPanel/ChatMessageActions.tsx`]: {
+        kind: 'forwards',
+        via: [`${USE_CASES}/vibeRun/chooseVibeBatchValues.ts`],
+    },
+    [`${AI}/presentations/views/chatPanel/useChatPanelController.ts`]: {
+        kind: 'forwards',
+        via: [`${USE_CASES}/agentRequestOrchestration/orchestratePromptChatRequest.ts`],
+    },
     [`${AI}/presentations/views/AgentRunDecisionPanel.tsx`]: {
         kind: 'forwards',
         via: [`${USE_CASES}/agentRequestOrchestration/orchestratePromptChatRequest.ts`],
@@ -2238,7 +2165,7 @@ const HOSTED_BODY_COVERAGE: Readonly<Record<string, CoverageRow>> = {
         kind: 'forwards',
         via: [`${AI}/repositories/probeProviderGatewaySession.ts`],
     },
-    'modules/TimelineEditor/presentations/views/Inspector/ClipMidiAiSection.tsx': {
+    'modules/TimelineEditor/presentations/views/Inspector/clipMidiAi/clipMidiAiActions.ts': {
         kind: 'forwards',
         via: [`${AI_GENERATION}/useCases/generateMidiVariations.ts`],
     },

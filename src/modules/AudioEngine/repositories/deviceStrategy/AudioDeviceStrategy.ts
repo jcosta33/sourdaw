@@ -12,7 +12,7 @@ export type OfflineAutomationSegment = {
     /**
      * Set on the segment a compensated stream opens with once its delay has
      * passed, after the hold that stands in for the delay: it restates the
-     * lane's opening value where the delayed material begins (#7610). A
+     * lane's opening value where the delayed material begins. A
      * consumer that plays the whole stream from its first frame hears the
      * hold carry that value already and ignores the mark; the live writer,
      * whose loop span drops the hold on every pass after a wrap, writes it.
@@ -26,7 +26,7 @@ export type OfflineAutomationSegment = {
  * floor), the device→AudioParam conversion the parameter's static applier
  * applies. The scheduler slews, clamps and quantises in device units and runs
  * `convert` once per emitted sample, exactly where live's `updateDeviceParam`
- * converts (#3738).
+ * converts.
  */
 export type OfflineAutomationTarget = {
     readonly audioParam: AudioParam;
@@ -38,11 +38,10 @@ export type OfflineAutomationTarget = {
 /**
  * How offline device-param automation for one parameter reaches a device. A
  * device either exposes one or more real `AudioParam`s (scheduled with the
- * shared AU-1 curve kernel), accepts frame-addressed segments its worklet
+ * shared curve kernel), accepts frame-addressed segments its worklet
  * interpolates, or is written as a device-side curve at the frames its compiled
  * points fall on. This is the single capability the offline scheduler routes all
- * device automation through — no hardcoded param map, no opt-in node list
- * (finding OE-3).
+ * device automation through — no hardcoded param map, no opt-in node list.
  */
 export type OfflineAutomationBinding =
     | { readonly kind: 'audioParam'; readonly targets: readonly OfflineAutomationTarget[] }
@@ -68,15 +67,7 @@ export type OfflineAutomationBinding =
  * would have.
  *
  * Naming the fields removes the dispatcher's ability to misroute a note: there
- * is no slot to put the frame in by mistake. It does not make the whole class
- * of mistake impossible, and it is worth being exact about the remaining gap.
- * The positional call survives inside the per-device adapters in
- * `nativeDspDeviceFactories`, one adapter per note API. Those two adapters'
- * parameter types are mutually assignable — same arity, every parameter
- * `number | undefined`, and parameter names carry no weight in assignability —
- * so binding a device to the wrong adapter still compiles and still reproduces
- * this defect. What holds that edge is `nativeDspNoteBinding.spec.ts`, which
- * drives every note-voicing entry of the factory table and asserts the slots.
+ * is no slot to put the frame in by mistake.
  */
 export type DeviceNoteOnRequest = {
     /** MIDI pitch for melodic instruments; pad index for pad-addressed devices. */
@@ -112,7 +103,7 @@ export type DeviceNoteOffRequest = {
  * One MPE per-note expression update, in engine units.
  *
  * The values arrive already normalised — semitones, 0..1 pressure and bipolar
- * slide — because `engine/noteExpression` owns the single wire-unit conversion
+ * slide — because note expression owns the single wire-unit conversion
  * and the live and offline callers both go through it. A strategy converts
  * nothing; it only addresses the right voice.
  *
@@ -177,7 +168,7 @@ export type AudioDeviceStrategy = {
      * Resolve how offline automation of `parameterId` reaches this device, or
      * `null` when the device cannot automate that parameter offline. Every
      * automatable device implements this; the offline scheduler asks each device
-     * rather than consulting an allow-list (OE-3).
+     * rather than consulting an allow-list.
      */
     resolveOfflineAutomation(parameterId: string): OfflineAutomationBinding | null;
     acceptsScheduledParam?(name: string): boolean;
@@ -206,9 +197,15 @@ export type AudioDeviceStrategy = {
     destroy?(): void;
 };
 
+export type OfflineDeviceHydrationHook = (input: {
+    port: MessagePort;
+    applyPatch?: (patch: Record<string, unknown>) => void;
+}) => Promise<void>;
+
 export type DeviceCreator = (
     ctx: BaseAudioContext,
-    device: Device
+    device: Device,
+    hydrateBeforeOfflineSetup?: OfflineDeviceHydrationHook
 ) => Promise<AudioDeviceStrategy> | AudioDeviceStrategy;
 
 export class DeviceFactoryRegistry {
@@ -219,11 +216,19 @@ export class DeviceFactoryRegistry {
         this.matchers.push({ test: isMatch, creator });
     }
 
-    async createDevice(ctx: BaseAudioContext, device: Device): Promise<AudioDeviceStrategy> {
+    async createDevice(
+        ctx: BaseAudioContext,
+        device: Device,
+        hydrateBeforeOfflineSetup?: OfflineDeviceHydrationHook
+    ): Promise<AudioDeviceStrategy> {
         for (const matcher of this.matchers) {
-            if (matcher.test(device.type)) {
+            if (!matcher.test(device.type)) {
+                continue;
+            }
+            if (hydrateBeforeOfflineSetup === undefined) {
                 return matcher.creator(ctx, device);
             }
+            return matcher.creator(ctx, device, hydrateBeforeOfflineSetup);
         }
         throw new UnsupportedDeviceTypeError(device.type, 'no registered factory matches this device type');
     }

@@ -8,6 +8,7 @@
 
 import { type AudioSourceSnapshot, type AudioSourceTile } from '#/utils/audioSourceTime';
 import { type AppAction } from '#/utils/handlerContract';
+import { type CommittedLoopStation } from '#/utils/loopStationProjectData';
 
 import { type ProductionBrief } from './ProductionBrief';
 
@@ -106,6 +107,13 @@ export function isSupportedProjectVersion(version: unknown): version is number {
     );
 }
 
+type ProjectMixerSnapshot = {
+    id: string;
+    name: string;
+    createdAt: number;
+    channels: Extract<Extract<AppAction, { type: 'applyMixerSnapshot' }>['payload'], { kind: 'replay' }>['replacement'];
+};
+
 export type ProjectData = {
     version: number;
     meta: ProjectMeta;
@@ -115,6 +123,7 @@ export type ProjectData = {
     midi: ProjectMidi;
     chordTrack?: ProjectChordTrackState;
     grooves?: ProjectGrooveState;
+    mixerSnapshots?: { snapshots: ProjectMixerSnapshot[] };
     /** Device-keyed racks on write; the legacy flat form is read-tolerated. */
     yeast?: ProjectYeastState | ProjectYeastFlatState;
     /**
@@ -131,6 +140,7 @@ export type ProjectData = {
      */
     mixer: ProjectMixer;
     vcaGroups?: ProjectVcaGroup[];
+    vcaTracksMigrated?: boolean;
     gainEnvelopes?: ProjectClipGainEnvelope[];
     warpStates?: ProjectClipWarpState[];
     modulation?: ProjectModulation;
@@ -140,6 +150,7 @@ export type ProjectData = {
     timeSignatureMap?: ProjectTimeSignatureMap;
     takeLanes?: ProjectTakeLaneStoreState;
     sidechainRoutes?: ProjectSidechainRoute[];
+    clapDetectorRoute?: ProjectClapDetectorRoute;
     clapAuxReturn?: ProjectClapAuxReturn;
     /**
      * Durable half of ControlSurface's MIDI Learn state (the same projection
@@ -150,6 +161,7 @@ export type ProjectData = {
      * to an empty table.
      */
     midiLearn?: ProjectMidiLearnState;
+    loopStation?: CommittedLoopStation;
     arrangements?: ProjectArrangementSnapshot[];
     activeArrangementId?: string;
     audioBuffers?: Record<string, ProjectExportedAudioBuffer>;
@@ -236,7 +248,7 @@ export type ProjectArrangement = {
     tracks: ProjectTrack[];
 };
 
-export type ProjectTrackKind = 'audio' | 'midi' | 'bus' | 'master' | 'folder';
+export type ProjectTrackKind = 'audio' | 'midi' | 'bus' | 'master' | 'folder' | 'vca';
 
 export type ProjectClip = {
     id: string;
@@ -263,6 +275,8 @@ export type ProjectClip = {
     // Runtime aliases retained only for loading snapshots written before the
     // arrangement collection gained an explicit serialized shape.
     audioBufferId?: string;
+    originalAudioBufferId?: string;
+    denoisedAudioBufferId?: string;
     audioOffsetBeats?: number;
     assetHash?: string;
     midiOffsetBeats?: number;
@@ -280,6 +294,12 @@ export type ProjectClip = {
     sourceKeyRoot?: number;
     sourceScaleName?: string;
     overrides?: Record<string, boolean>;
+    skipMicroFadeIn?: boolean;
+    skipMicroFadeOut?: boolean;
+    fadeInStartGain?: number;
+    fadeInEndGain?: number;
+    fadeOutStartGain?: number;
+    fadeOutEndGain?: number;
     // MIDI specific
     notes?: ProjectMidiNote[];
     kneadState?: ProjectClipKneadState;
@@ -296,11 +316,10 @@ export type ProjectMidiPitchBend = {
     beat: number;
     value: number;
     channel: number;
-    /**
-     * Present and true on a bend the recorder captured from a channel's wheel with MPE off: it moves only the
-     * notes of its channel. Absent, as on every bend saved before bends were scoped, the bend moves every note.
-     */
+    /** True on a wheel bend recorded with MPE off (moves only its channel); absent moves every note. */
     channelScoped?: boolean;
+    /** True on an MPE toggle row: applies only to notes struck at or after the switch. */
+    noteStartOnly?: boolean;
 };
 
 export type ProjectMidi = {
@@ -601,6 +620,8 @@ export type ProjectDevice = {
     /** Opaque native-plugin state chunk (base64) persisted in the `.sourdaw` snapshot
      *  so a native plugin reopens with its saved state (PH-3). */
     externalStateChunk?: string;
+    /** `<format>:<descriptor_id>`, which finds the plugin after it moves. */
+    externalPluginPortableId?: string;
     /** Versioned device-owned state that `parameterValues` cannot express — pad
      *  names, enum strings, booleans, step sequences. Written and read by the owning
      *  module; this format carries it without interpreting it. */
@@ -646,6 +667,8 @@ export type ProjectFreezeState = {
         bitDepth: number;
         channelCount: number;
         tailLengthSeconds: number;
+        /** Printed latency baked at the buffer's head, in seconds; absent on older freezes. */
+        printedLatencySeconds?: number;
         /**
          * Which set of freeze rules printed this buffer (`FREEZE_BAKE_VERSION`).
          * Absent means it predates the field. Declared here so a future
@@ -850,6 +873,14 @@ export type ProjectTakeLane = {
 
 export type ProjectTakeLaneStoreState = {
     lanes: ProjectTakeLane[];
+};
+
+export type ProjectClapDetectorRoute = {
+    id: string;
+    sourceTrackId: string;
+    targetTrackId: string;
+    targetDeviceId: string;
+    clapDetector: { pluginId: string; descriptorId: string; sourceChannel: 'left' | 'right'; portId: number };
 };
 
 export type ProjectSidechainRoute = {

@@ -1,8 +1,8 @@
 type DocumentTheme = 'dark' | 'light';
 
 const THEME_COLORS: Record<DocumentTheme, string> = {
-    dark: '#020100',
-    light: '#ded8cf',
+    dark: '#000000',
+    light: '#bdb8b1',
 };
 
 function applyTheme(target: Document, theme: DocumentTheme): void {

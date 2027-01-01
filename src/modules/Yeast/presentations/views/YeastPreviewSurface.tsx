@@ -319,7 +319,7 @@ export function YeastPreviewSurface({
             <div ref={viewportRef} className="h-28 w-full">
                 <canvas
                     ref={canvasRef}
-                    className="block h-full w-full rounded-lg border border-white/10 bg-black/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--color-accent-peach)]"
+                    className="block h-full w-full rounded-lg border border-edge-sheet bg-black/20 focus-visible:outline focus-visible:outline-1 focus-visible:outline-ring"
                     role="img"
                     tabIndex={0}
                     onKeyDown={(event) => {

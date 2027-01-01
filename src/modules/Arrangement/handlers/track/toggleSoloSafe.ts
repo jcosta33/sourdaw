@@ -17,7 +17,7 @@ import { toSoloStateExecutionResult } from './toSoloStateExecutionResult';
 export const handleToggleSoloSafe = createHandler<'toggleSoloSafe'>({
     execute: (action) => {
         const track = getTrackStoreState()?.tracks.find((candidate) => candidate.id === action.payload.trackId);
-        if (!track) {
+        if (!track || track.kind === 'vca') {
             return { status: 'no-write' };
         }
         return toSoloStateExecutionResult(
@@ -31,7 +31,7 @@ export const handleToggleSoloSafe = createHandler<'toggleSoloSafe'>({
     describe: (action) => {
         const label = 'Toggle solo safe';
         const track = getTrackStoreState()?.tracks.find((candidate) => candidate.id === action.payload.trackId);
-        if (!track) {
+        if (!track || track.kind === 'vca') {
             return { label, inverseAction: null, redoAction: action };
         }
         return {

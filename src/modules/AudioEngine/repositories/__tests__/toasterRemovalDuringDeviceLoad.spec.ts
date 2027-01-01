@@ -420,4 +420,80 @@ describe('device removal announcements at strip teardown', () => {
         expect(engine.getTrackStrip('bus-1')).toBeUndefined();
         expect(announcedRemovals()).toEqual([]);
     });
+
+    it('finishes cleanup, announces departures, forgets the strip, and advances revision when gainNode.disconnect throws during removeTrackStrip', async () => {
+        const loadedToaster = stubPendingToasterNode();
+        engine.addDeviceToStrip('t1', 'toast-loaded', 'toaster');
+        loadedToaster.finishLoad();
+        await settleDeviceLoad();
+        const pendingToaster = stubPendingToasterNode();
+        engine.addDeviceToStrip('t1', 'toast-pending', 'toaster');
+
+        const strip = engine.getTrackStrip('t1');
+        if (!strip) {
+            throw new Error('expected strip for t1');
+        }
+        const meter = strip.meterNode;
+        if (!meter) {
+            throw new Error('expected meterNode for t1');
+        }
+        const disconnectError = new Error('gainNode disconnect failed');
+        vi.mocked(loadedToaster.result.outputNode.disconnect).mockClear();
+        vi.mocked(meter.disconnect).mockClear();
+        vi.spyOn(strip.gainNode, 'disconnect').mockImplementationOnce(() => {
+            throw disconnectError;
+        });
+        const revisionBefore = engine.getRuntimeGraphRevision();
+
+        expect(() => engine.removeTrackStrip('t1')).toThrow(disconnectError);
+        expect(loadedToaster.result.destroy).toHaveBeenCalledOnce();
+        expect(loadedToaster.result.outputNode.disconnect).toHaveBeenCalledOnce();
+        expect(meter.port.postMessage).toHaveBeenCalledWith({ type: 'shutdown' });
+        expect(meter.port.close).toHaveBeenCalledOnce();
+        expect(meter.disconnect).toHaveBeenCalledOnce();
+        expect(announcedRemovals()).toEqual([
+            { deviceId: 'toast-loaded', deviceType: 'toaster' },
+            { deviceId: 'toast-pending', deviceType: 'toaster' },
+        ]);
+        expect(engine.getTrackStrip('t1')).toBeUndefined();
+        expect(engine.getRuntimeGraphRevision()).toBe(revisionBefore + 1);
+
+        pendingToaster.finishLoad();
+        await settleDeviceLoad();
+        expect(pendingToaster.result.destroy).toHaveBeenCalledOnce();
+        expect(announcedRemovals()).toHaveLength(2);
+
+        const replacement = engine.ensureTrackStrip('t1');
+        expect(replacement).not.toBe(strip);
+        engine.addDeviceToStrip('t1', 'gain-new', 'builtin-gain');
+        expect(trackDeviceIds(engine)).toEqual(['gain-new']);
+        engine.removeDeviceFromStrip('t1', 'gain-new');
+        expect(trackDeviceIds(engine)).toEqual([]);
+    });
+
+    it('finishes cleanup without departure announcements, forgets the strip, and advances revision when gainNode.disconnect throws during deactivateTrackStrip', async () => {
+        const loadedToaster = stubPendingToasterNode();
+        engine.addDeviceToStrip('folder-1', 'toast-1', 'toaster');
+        loadedToaster.finishLoad();
+        await settleDeviceLoad();
+        engine.addDeviceToStrip('folder-1', 'gain-1', 'builtin-gain');
+
+        const strip = engine.getTrackStrip('folder-1');
+        if (!strip) {
+            throw new Error('expected strip for folder-1');
+        }
+        const disconnectError = new Error('folder gainNode disconnect failed');
+        vi.mocked(loadedToaster.result.outputNode.disconnect).mockClear();
+        vi.spyOn(strip.gainNode, 'disconnect').mockImplementationOnce(() => {
+            throw disconnectError;
+        });
+        const revisionBefore = engine.getRuntimeGraphRevision();
+
+        expect(() => engine.deactivateTrackStrip('folder-1')).toThrow(disconnectError);
+        expect(loadedToaster.result.destroy).toHaveBeenCalledOnce();
+        expect(loadedToaster.result.outputNode.disconnect).toHaveBeenCalledOnce();
+        expect(announcedRemovals()).toEqual([]);
+        expect(engine.getTrackStrip('folder-1')).toBeUndefined();
+        expect(engine.getRuntimeGraphRevision()).toBe(revisionBefore + 1);
+    });
 });

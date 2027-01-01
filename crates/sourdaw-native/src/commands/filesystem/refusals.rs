@@ -2,10 +2,9 @@
 //!
 //! The napi edge sends every command error as text, so these enums make the
 //! Rust side of that contract compile-checked: each failure is a variant, and
-//! `Display` carries the exact text the command used to return. Callers convert
+//! `Display` carries the exact text the command returns. Callers convert
 //! with `to_string()` at the command body. The sample library classifies some
-//! of these texts (`restoreLibrary.ts`), so rewording one needs the matching
-//! TypeScript change (ADR 0059).
+//! of these texts, so rewording one needs the matching TypeScript change.
 
 use std::fmt;
 use std::io;
@@ -13,8 +12,7 @@ use std::path::PathBuf;
 
 use crate::host::runtime_scope::RuntimeScopeRefusal;
 
-use super::MAX_FILE_IPC_BYTES;
-use super::MAX_RENDERER_PATH_BYTES;
+use super::paths::{MAX_FILE_IPC_BYTES, MAX_RENDERER_PATH_BYTES};
 
 #[derive(Debug)]
 pub enum FileRefusal {

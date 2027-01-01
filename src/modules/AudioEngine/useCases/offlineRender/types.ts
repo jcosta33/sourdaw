@@ -1,11 +1,39 @@
+import { type ModulationStoreState } from '#/modules/Automation/stores';
+
 import {
     type DeviceControllerRequest,
     type DeviceNoteExpressionRequest,
 } from '../../repositories/deviceStrategy/AudioDeviceStrategy';
 import { type DeviceNodeEntry } from '../buildDeviceChain';
 import { type LatencyCompensationInput } from '../latencyCompensation/compensation/LatencyCompensationInput';
+import { type projectNoteExpressionCurves } from '../noteExpression/projectNoteExpressionCurves';
 
 import { type RenderLockHolder } from './exportCancellationState';
+
+/** One MIDI note resolved into the render's sample endpoints and stored expression facts. */
+export type ScheduledMidiNote = {
+    id: string;
+    pitch: number;
+    velocity: number;
+    startSamples: number;
+    endSamples: number;
+    toasterPadIndex: number;
+    articulationId?: number;
+    channel?: number;
+    pressure?: number;
+    slide?: number;
+    pitchBend?: number;
+    pitchBendRangeSemitones?: number;
+    /** The note's projected start, from which its recorded expression curves are placed. */
+    startBeat: number;
+    /** The note's projected end as written, past any cut the render region makes. */
+    endBeat: number;
+    /** How far into the note `startBeat` is when a clip cut took its head off; the curves count from the note's start. */
+    beatsIntoNote?: number;
+    recordedOwnBendBeat?: number;
+    expression?: NonNullable<Parameters<typeof projectNoteExpressionCurves>[0]['note']['expression']>;
+    clipGain: number;
+};
 
 type PendingWorkletEventAddress = {
     /** Seconds into the render at which the event applies. */
@@ -145,6 +173,7 @@ export type OfflineTrackStrip = {
     inputNode: GainNode;
     preFaderTap: GainNode;
     faderNode: GainNode;
+    vcaGainNode: GainNode;
     postFaderGain: GainNode;
     panNode: StereoPannerNode;
     outputNode: GainNode;
@@ -156,12 +185,20 @@ export type OfflineBusStrip = {
 };
 
 export type OfflineRenderOptions = {
+    /** Rack captured for this render; absent reads the live rack once after acquiring the render lock. */
+    modulators?: readonly ModulationStoreState['modulators'][number][];
     /** Consumed under the render lock; no cropped AudioBuffer is allocated on this route. */
     onRendered?: (
         source: Pick<AudioBuffer, 'length' | 'numberOfChannels' | 'sampleRate' | 'getChannelData'>
     ) => Promise<void>;
-    /** Stable eligible order, before any stem render or output begins. */
-    onStemPlan?: (trackIds: readonly string[]) => void;
+    /**
+     * Stable eligible order and the shape of each delivered stem, before any stem render or output
+     * begins. Awaited, so a consumer can refuse the export here.
+     */
+    onStemPlan?: (
+        trackIds: readonly string[],
+        shape: { frameCount: number; channelCount: number }
+    ) => void | Promise<void>;
     /** Awaited before the next stem render. The borrowed PCM must not escape this call. */
     onStem?: (
         trackId: string,
@@ -171,6 +208,8 @@ export type OfflineRenderOptions = {
     ) => Promise<void>;
     durationBeats: number;
     sampleRate?: number;
+    /** Single-rate browser WAV mixdown prepares unity-playback clip PCM at the render rate. */
+    bandLimitUnityAudioClips?: boolean;
     /** Beat at which the render starts (project beat 0 by default). */
     startBeat?: number;
     /** Extra seconds rendered after the region end so reverb/delay tails can ring out. */

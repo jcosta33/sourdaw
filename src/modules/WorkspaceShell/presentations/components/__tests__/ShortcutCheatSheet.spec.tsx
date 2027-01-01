@@ -1,6 +1,8 @@
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect } from 'vitest';
 
+import { isModalSurfaceOpen } from '#/utils/UI/modalSurfaces';
+
 import { getToolShortcutKeys } from '../../../models/EditingTool';
 import { ShortcutCheatSheet } from '../ShortcutCheatSheet';
 
@@ -43,11 +45,38 @@ describe('ShortcutCheatSheet — open/close lifecycle', () => {
         expect(screen.queryByRole('dialog')).toBeNull();
     });
 
+    it('does not open on ? or Shift+/ when disabled, but still closes on Escape if already open', () => {
+        const { rerender } = render(<ShortcutCheatSheet disabled />);
+        fireEvent.keyDown(window, { key: '?' });
+        expect(screen.queryByRole('dialog', { name: 'Keyboard shortcuts' })).toBeNull();
+        fireEvent.keyDown(window, { key: '/', shiftKey: true });
+        expect(screen.queryByRole('dialog', { name: 'Keyboard shortcuts' })).toBeNull();
+
+        rerender(<ShortcutCheatSheet disabled={false} />);
+        fireEvent.keyDown(window, { key: '?' });
+        expect(screen.getByRole('dialog', { name: 'Keyboard shortcuts' })).toBeTruthy();
+
+        rerender(<ShortcutCheatSheet disabled />);
+        fireEvent.keyDown(window, { key: 'Escape' });
+        expect(screen.queryByRole('dialog', { name: 'Keyboard shortcuts' })).toBeNull();
+    });
+
     it('closes when the close button is clicked', () => {
         render(<ShortcutCheatSheet />);
         fireEvent.keyDown(window, { key: '?' });
         fireEvent.click(screen.getByRole('button', { name: 'Close' }));
         expect(screen.queryByRole('dialog')).toBeNull();
+    });
+
+    it('counts as an open modal surface only while it is open', () => {
+        render(<ShortcutCheatSheet />);
+        expect(isModalSurfaceOpen()).toBe(false);
+
+        fireEvent.keyDown(window, { key: '?' });
+        expect(isModalSurfaceOpen()).toBe(true);
+
+        fireEvent.keyDown(window, { key: 'Escape' });
+        expect(isModalSurfaceOpen()).toBe(false);
     });
 });
 

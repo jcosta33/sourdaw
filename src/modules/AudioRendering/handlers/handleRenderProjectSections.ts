@@ -6,40 +6,15 @@ import { type RenderProjectSectionJobSnapshot } from '../events/audioRenderingAp
 import { getAgentSectionRenderArtifacts } from '../useCases/getAgentSectionRenderArtifacts';
 import { renderAgentProjectSections } from '../useCases/renderAgentProjectSections';
 
+import {
+    isRenderProjectSectionsSessionEntry,
+    validateRenderProjectSectionJobs,
+} from './isRenderProjectSectionsSessionEntry';
+
 type RenderProjectSectionsAction = Extract<AppAction, { type: 'renderProjectSections' }>;
 
-/**
- * Sample-rate bounds the render-job contract admits. They gate an AI-requested
- * section render before any audio work starts, so a value outside every
- * OfflineAudioContext's practical range is refused rather than rendered.
- */
-const MIN_RENDER_JOB_SAMPLE_RATE = 8_000;
-const MAX_RENDER_JOB_SAMPLE_RATE = 192_000;
-
 function getJobs(action: RenderProjectSectionsAction): readonly RenderProjectSectionJobSnapshot[] | null {
-    const jobs = action.payload.jobs;
-    if (!jobs || jobs.length === 0 || jobs.length !== action.payload.sectionIds.length) {
-        return null;
-    }
-    const jobIds = new Set<string>();
-    return jobs.every((job, index) => {
-        const valid =
-            action.payload.sectionIds[index] === job.sectionId &&
-            job.jobId.length > 0 &&
-            !jobIds.has(job.jobId) &&
-            Number.isFinite(job.startBeat) &&
-            Number.isFinite(job.endBeat) &&
-            job.endBeat > job.startBeat &&
-            Number.isInteger(job.sampleRate) &&
-            job.sampleRate >= MIN_RENDER_JOB_SAMPLE_RATE &&
-            job.sampleRate <= MAX_RENDER_JOB_SAMPLE_RATE &&
-            Number.isFinite(job.tailSeconds) &&
-            job.tailSeconds >= 0;
-        jobIds.add(job.jobId);
-        return valid;
-    })
-        ? jobs
-        : null;
+    return validateRenderProjectSectionJobs(action.payload.sectionIds, action.payload.jobs);
 }
 
 function artifactsDoNotConflict(jobs: readonly RenderProjectSectionJobSnapshot[]): boolean {
@@ -59,6 +34,7 @@ function artifactsDoNotConflict(jobs: readonly RenderProjectSectionJobSnapshot[]
 }
 
 export const handleRenderProjectSections = createHandler<'renderProjectSections'>({
+    canReportConflict: true,
     canReapplyAfterDivergence: (action) => {
         const jobs = getJobs(action);
         return jobs !== null && artifactsDoNotConflict(jobs);
@@ -117,6 +93,7 @@ export const handleRenderProjectSections = createHandler<'renderProjectSections'
                     : null,
         };
     },
+    validateSessionEntry: isRenderProjectSectionsSessionEntry,
     undoable: true,
     previewExecution: 'isolated-project',
     requiresAbortCompensation: false,

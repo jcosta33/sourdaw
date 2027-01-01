@@ -1,7 +1,9 @@
 import { type ReactElement } from 'react';
 
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
+
+import { resetResolvedTokenCache } from '#/utils/UI/resolveToken';
 
 import { useProofAnalyser } from '../../hooks/useProofAnalyser';
 import { TonalBalance } from '../TonalBalance';
@@ -60,6 +62,46 @@ function spyOnGetContext(ctx: CanvasRenderingContext2D | null): void {
 function make2dContext(): CanvasRenderingContext2D {
     return document.createElement('canvas').getContext('2d')!;
 }
+
+describe('TonalBalance — font after fonts load', () => {
+    afterEach(() => {
+        document.documentElement.style.removeProperty('--font-sans');
+        resetResolvedTokenCache();
+        Reflect.deleteProperty(document, 'fonts');
+    });
+
+    it('repaints its labels in the app font once fonts finish loading', () => {
+        document.documentElement.style.setProperty('--font-sans', 'Made Up Sans');
+        resetResolvedTokenCache();
+        const fonts = Object.assign(new EventTarget(), { status: 'loaded', ready: Promise.resolve() });
+        Object.defineProperty(document, 'fonts', { configurable: true, value: fonts });
+        const ctx = document.createElement('canvas').getContext('2d');
+        if (!ctx) {
+            throw new Error('expected the 2d canvas stub');
+        }
+        render(
+            <TonalBalance
+                status="active"
+                fftData={null}
+                fftVersion={0}
+                sampleRate={44100}
+                fftSize={2048}
+                width={200}
+                height={80}
+            />
+        );
+        expect(ctx.font).toContain('Made Up Sans');
+
+        document.documentElement.style.setProperty('--font-sans', 'Later Sans');
+        resetResolvedTokenCache();
+        ctx.font = '';
+        act(() => {
+            fonts.dispatchEvent(new Event('loadingdone'));
+        });
+
+        expect(ctx.font).toContain('Later Sans');
+    });
+});
 
 describe('TonalBalance', () => {
     // Re-seeded per test: `restoreAllMocks` strips the implementations off these

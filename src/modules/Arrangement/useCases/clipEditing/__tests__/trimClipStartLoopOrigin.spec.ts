@@ -3,8 +3,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { registerKernelPorts } from '#/app/registerKernelPorts';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
-import { type Clip, type Track, defaultTrackState, trackStore } from '#/modules/Arrangement/stores';
-import { trimClipStart } from '#/modules/Arrangement/useCases';
 import {
     clearHandlerRegistry,
     registerHandlerMap,
@@ -13,6 +11,7 @@ import {
 } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
+    redo,
     resetActionReplayAuthority,
     setActionHistoryMetadataPort,
     undo,
@@ -29,7 +28,11 @@ import { notifyUser } from '#/utils/Notification/notifyUser';
 import { type TrackClipStateSnapshot } from '../../../events/arrangementTrackSnapshots';
 import { handleRestoreTrackClipStates } from '../../../handlers/clip/handleRestoreTrackClipStates';
 import { handleTrimClipStart } from '../../../handlers/clip/handleTrimClipStart';
+import { defaultTrackState, trackStore } from '../../../stores/trackStore';
 import { setClipLoop } from '../../clipLoop/setClipLoop';
+import { trimClipStart } from '../trimClipStart';
+
+import type { Clip, Track } from '../../../stores/trackStore';
 
 beforeEach(() => {
     fillCommandRegisteredPorts();
@@ -155,17 +158,18 @@ describe('trimClipStart loop anchoring', () => {
 
     it('mints no anchor when a legacy undo entry replays the pre-trim start (#5198)', () => {
         // A pre-anchor build left this born-looped clip trimmed to 4 and
-        // anchorless; its recorded inverse replays `trimClipStart(clipId, 0)`.
-        // Minting at the pre-restore start would derive advance 0 - 4 = -4,
-        // a window whose floor sits 4 beats above the head and silences the
-        // restored head. A replayed entry must stay anchorless: advance zero,
-        // the window opening at the head.
+        // anchorless; its recorded inverse replays at start 0, and the undo
+        // seam normalizes that keyless entry to the explicit anchorless
+        // restoration (`null`). Minting at the pre-restore start would derive
+        // advance 0 - 4 = -4, a window whose floor sits 4 beats above the head
+        // and silences the restored head. The replay must stay anchorless:
+        // advance zero, the window opening at the head.
         trackStore.set({
             ...defaultTrackState,
             tracks: [midiTrack([loopedClip({ id: 'c-legacy', startBeat: 4, endBeat: 16 })])],
         });
 
-        expect(trimClipStart('c-legacy', 0)).toBe(true);
+        expect(trimClipStart('c-legacy', 0, null)).toBe(true);
 
         const restored = readClip('c-legacy');
         expect(restored.startBeat).toBe(0);
@@ -179,10 +183,10 @@ describe('trimClipStart loop anchoring', () => {
         ).toBe(0);
     });
 
-    it('mints no anchor when a born-looped clip is first extended leftward', () => {
-        // The same guard: a first start move that does not advance the head —
-        // a fresh extension leftward — keeps the pre-anchor reading instead of
-        // stamping a negative advance that silences the extension.
+    it('anchors a born-looped clip at the old head when it is first extended leftward', () => {
+        // A fresh extension leftward that reveals space before the content
+        // mints the head anchor, as the start trim does for any looped clip
+        // that needs one to keep its rows inside the loop window.
         trackStore.set({
             ...defaultTrackState,
             tracks: [midiTrack([loopedClip({ id: 'c-extend', startBeat: 4, endBeat: 16 })])],
@@ -192,7 +196,68 @@ describe('trimClipStart loop anchoring', () => {
 
         const extended = readClip('c-extend');
         expect(extended.startBeat).toBe(2);
-        expect(Object.hasOwn(extended, 'loopOriginBeat')).toBe(false);
+        expect(extended.loopOriginBeat).toBe(4);
+    });
+
+    it('mints that fresh leftward anchor through the handler when the trim is not a replay', () => {
+        trackStore.set({
+            ...defaultTrackState,
+            tracks: [midiTrack([loopedClip({ id: 'c-extend', startBeat: 4, endBeat: 16 })])],
+        });
+
+        expect(
+            handleTrimClipStart.execute({ type: 'trimClipStart', payload: { clipId: 'c-extend', newStartBeat: 2 } })
+        ).toEqual({ status: 'written' });
+
+        const extended = readClip('c-extend');
+        expect(extended.startBeat).toBe(2);
+        expect(extended.loopOriginBeat).toBe(4);
+    });
+
+    it('describes the fresh leftward anchor its unrecorded trim mints', () => {
+        trackStore.set({
+            ...defaultTrackState,
+            tracks: [midiTrack([loopedClip({ id: 'c-extend', startBeat: 4, endBeat: 16 })])],
+        });
+        const action = { type: 'trimClipStart', payload: { clipId: 'c-extend', newStartBeat: 2 } } as const;
+        const description = handleTrimClipStart.describe(action);
+        if (description.inverseAction?.type !== 'trimClipStart' || description.redoAction?.type !== 'trimClipStart') {
+            throw new Error('Expected trim inverse and redo actions');
+        }
+
+        expect(description.inverseAction.payload.expectedLoopOriginBeat).toBe(4);
+        expect(description.redoAction.payload.appliedLoopOriginBeat).toBe(4);
+        expect(handleTrimClipStart.execute(action)).toEqual({ status: 'written' });
+        expect(readClip('c-extend').loopOriginBeat).toBe(4);
+    });
+
+    it('keeps a recorded keyed leftward trim on its explicit applied anchor', () => {
+        trackStore.set({
+            ...defaultTrackState,
+            tracks: [midiTrack([loopedClip({ id: 'c-keyed', startBeat: 4, endBeat: 16 })])],
+        });
+        const action = {
+            type: 'trimClipStart',
+            payload: { clipId: 'c-keyed', newStartBeat: 2, appliedLoopOriginBeat: 3 },
+        } as const;
+        const inverseAction = {
+            type: 'trimClipStart',
+            payload: { clipId: 'c-keyed', newStartBeat: 4 },
+        } as const;
+        const context = {
+            actions: [action],
+            actionIndex: 0,
+            recordedRedo: { inverseAction, isCurrent: () => true },
+        };
+        const description = handleTrimClipStart.describe(action, context);
+        if (description.inverseAction?.type !== 'trimClipStart' || description.redoAction?.type !== 'trimClipStart') {
+            throw new Error('Expected trim inverse and redo actions');
+        }
+
+        expect(description.inverseAction.payload.expectedLoopOriginBeat).toBe(3);
+        expect(description.redoAction.payload.appliedLoopOriginBeat).toBe(3);
+        expect(handleTrimClipStart.execute(action, context)).toEqual({ status: 'written' });
+        expect(readClip('c-keyed').loopOriginBeat).toBe(3);
     });
 
     it('restores no anchor when the undo of a leftward extension replays rightward (#5198)', () => {
@@ -409,6 +474,20 @@ describe('legacy undo entries replay anchorless through the undo seam (#5198)', 
         };
     }
 
+    /** The same entry after redo actions carried the forward payload but before they carried the applied anchor. */
+    function legacyExtensionRedoEntry(clipId: string): PersistedActionUndoEntry {
+        const entry = legacyExtensionEntry(clipId);
+        return { ...entry, redoAction: entry.action };
+    }
+
+    /** The clip at its pre-extension state: looped, anchorless, head 4 with the trimmed offsets still zero. */
+    function seedBeforeLegacyExtension(): void {
+        trackStore.set({
+            ...defaultTrackState,
+            tracks: [midiTrack([loopedClip({ id: 'c-legacy', startBeat: 4, endBeat: 16 })])],
+        });
+    }
+
     /** The whole-track restore captured while the clip sat at its pre-extension state: start 4, offsets 0, anchorless. */
     function legacyWholeTrackEntry(): TrackClipStateSnapshot {
         const track = trackStore.value?.tracks[0];
@@ -487,6 +566,102 @@ describe('legacy undo entries replay anchorless through the undo seam (#5198)', 
         expect(trackStore.value).toEqual(before);
         expect(undoHistoryStore.value).toMatchObject({ past: [entry], future: [] });
         expect(notifyUser).toHaveBeenCalledWith('Cannot undo "Trim clip start": project state has changed', 'warning');
+    });
+
+    describe('legacy redo replays keep the pre-change leftward anchor law (#8996)', () => {
+        it('keeps a legacy leftward trim redo anchorless when the entry has no recorded redo', async () => {
+            seedBeforeLegacyExtension();
+            const entry = legacyExtensionEntry('c-legacy');
+            undoHistoryStore.set({ past: [], future: [entry] });
+
+            await redo();
+
+            const redone = readClip('c-legacy');
+            expect(redone.startBeat).toBe(2);
+            expect(redone.audioOffsetBeats).toBe(-2);
+            expect(redone.midiOffsetBeats).toBe(2);
+            expect(Object.hasOwn(redone, 'loopOriginBeat')).toBe(false);
+            expect(
+                resolveClipLoopOriginAdvance({
+                    startBeat: redone.startBeat,
+                    loopOriginBeat: redone.loopOriginBeat,
+                    loopEnabled: redone.loopEnabled === true,
+                })
+            ).toBe(0);
+        });
+
+        it('keeps a legacy leftward trim redo anchorless when its redo predates the applied anchor', async () => {
+            seedBeforeLegacyExtension();
+            const entry = legacyExtensionRedoEntry('c-legacy');
+            undoHistoryStore.set({ past: [], future: [entry] });
+
+            await redo();
+
+            const redone = readClip('c-legacy');
+            expect(redone.startBeat).toBe(2);
+            expect(redone.audioOffsetBeats).toBe(-2);
+            expect(redone.midiOffsetBeats).toBe(2);
+            expect(Object.hasOwn(redone, 'loopOriginBeat')).toBe(false);
+            expect(
+                resolveClipLoopOriginAdvance({
+                    startBeat: redone.startBeat,
+                    loopOriginBeat: redone.loopOriginBeat,
+                    loopEnabled: redone.loopEnabled === true,
+                })
+            ).toBe(0);
+        });
+
+        it('describes the anchorless state its legacy leftward redo writes so compensation applies', () => {
+            seedBeforeLegacyExtension();
+            const entry = legacyExtensionEntry('c-legacy');
+            const action = {
+                type: 'trimClipStart',
+                payload: { clipId: 'c-legacy', newStartBeat: 2 },
+            } as const;
+            const context = {
+                actions: [action],
+                actionIndex: 0,
+                recordedRedo: { inverseAction: entry.inverseAction, isCurrent: () => true },
+            };
+            const description = handleTrimClipStart.describe(action, context);
+            if (description.inverseAction?.type !== 'trimClipStart') {
+                throw new Error('Expected trim inverse action');
+            }
+            if (description.redoAction?.type !== 'trimClipStart') {
+                throw new Error('Expected trim redo action');
+            }
+
+            expect(description.inverseAction.payload.expectedLoopOriginBeat).toBeNull();
+            expect(description.redoAction.payload.expectedLoopOriginBeat).toBeNull();
+            expect(description.redoAction.payload.appliedLoopOriginBeat).toBeNull();
+            expect(handleTrimClipStart.execute(action, context)).toEqual({ status: 'written' });
+            expect(Object.hasOwn(readClip('c-legacy'), 'loopOriginBeat')).toBe(false);
+            expect(handleTrimClipStart.execute(description.inverseAction)).toEqual({ status: 'written' });
+            expect(readClip('c-legacy').startBeat).toBe(4);
+        });
+
+        it('keeps a legacy rightward trim redo minting at the pre-trim head', async () => {
+            trackStore.set({
+                ...defaultTrackState,
+                tracks: [midiTrack([loopedClip({ id: 'c-legacy', startBeat: 2, endBeat: 16 })])],
+            });
+            const entry: PersistedActionUndoEntry = {
+                kind: 'action',
+                id: 'legacy-rightward-trim-undo',
+                label: 'Trim clip start',
+                timestamp: 0,
+                source: 'manual',
+                action: { type: 'trimClipStart', payload: { clipId: 'c-legacy', newStartBeat: 4 } },
+                inverseAction: { type: 'trimClipStart', payload: { clipId: 'c-legacy', newStartBeat: 2 } },
+            };
+            undoHistoryStore.set({ past: [], future: [entry] });
+
+            await redo();
+
+            const redone = readClip('c-legacy');
+            expect(redone.startBeat).toBe(4);
+            expect(redone.loopOriginBeat).toBe(2);
+        });
     });
 
     it('replays a keyless legacy audio trim anchorless and lets a deeper legacy restore execute', async () => {

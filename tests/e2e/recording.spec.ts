@@ -1,5 +1,5 @@
 import { test, expect } from './e2eTest';
-import { add_midi_track, launch_new_project, setupWorkspace } from './e2eUtils';
+import { add_midi_track, hover_track_row, launch_new_project, setupWorkspace } from './e2eUtils';
 
 test.describe('Recording Transport', () => {
     test.beforeEach(async ({ page }) => {
@@ -19,6 +19,7 @@ test.describe('Recording Transport', () => {
 
         // Arm the first track so Record has an eligible target (#3679).
         const armButton = page.locator('[data-testid^="track-arm-"]').first();
+        await hover_track_row(armButton);
         await armButton.click({ timeout: 15_000 });
         await expect(recordButton).toBeVisible();
 

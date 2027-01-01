@@ -1,10 +1,10 @@
-import { resolveToken } from '#/utils/UI/resolveToken';
-
 import { automationSubLaneYAtValue } from '../../models/AutomationSubLaneGeometry';
 import { type AutomationSubLaneRenderModel, type TimelineRenderModel } from '../../models/TimelineRenderModel';
 
-export function inlineAutomationColor(lane: AutomationSubLaneRenderModel): string {
-    return lane.color ?? resolveToken('--color-accent-lavender', '#a995ea');
+import { type TimelinePalette } from './timelinePalette';
+
+export function inlineAutomationColor(lane: AutomationSubLaneRenderModel, palette: TimelinePalette): string {
+    return lane.color ?? palette.ghost.css;
 }
 
 type EnvelopePoint = { x: number; y: number };

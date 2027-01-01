@@ -7,9 +7,11 @@ import { collectClipSplitIdentityIds } from '../../services/collectClipSplitIden
 import { clipSatelliteEntriesMatchSnapshot } from '../../stores/clipSatelliteState';
 import { clipAutomationLaneTransitionMatchesStore } from '../../useCases/clip/clipAutomationLaneTransitionMatchesStore';
 import { captureRestoreClipCommitValidation } from '../../useCases/clipEditing/captureRestoreClipCommitValidation';
+import { type ClipFieldReplayContext } from '../../useCases/clipEditing/projectClipFields';
 import { projectClipReplayPrefix } from '../../useCases/clipEditing/projectClipReplayPrefix';
 import { readClipSplitIdentityIds } from '../../useCases/clipEditing/readClipSplitIdentityIds';
 import { resolveClipRestoreInsertionIndex } from '../../useCases/clipEditing/resolveClipRestoreInsertionIndex';
+import { resolveTrackIdsThroughActions } from '../../useCases/clipEditing/resolveTrackIdsThroughActions';
 import { restoreTakesForClip } from '../../useCases/comping/restoreTakesForClip';
 import { retiredTakeLaneOwnersMatchStore } from '../../useCases/comping/retiredTakeLaneOwnersMatchStore';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
@@ -27,14 +29,37 @@ import { isRestoreClipSessionPayload } from '../clip/validateClipEditSessionEntr
 
 type RestoreClipAction = Extract<AppAction, { type: 'restoreClip' }>;
 
-function clipMidiBucketsAreAbsent(clipId: string): boolean {
-    const midi = getMidiStoreState();
+function priorActionRetiresClipId(prior: AppAction, clipId: string): boolean {
     return (
-        !midi ||
-        (!Object.hasOwn(midi.notesByClipId, clipId) &&
-            !Object.hasOwn(midi.ccByClipId, clipId) &&
-            !Object.hasOwn(midi.pitchBendByClipId, clipId))
+        ((prior.type === 'removeClip' || prior.type === 'discardDuplicatedClip') && prior.payload.clipId === clipId) ||
+        (prior.type === 'restoreClipSplitState' &&
+            prior.payload.rightClipId === clipId &&
+            !prior.payload.replacement.rightClip)
     );
+}
+
+function clipMidiBucketsAreAbsent(clipId: string, priorActions: readonly AppAction[] = []): boolean {
+    const midi = getMidiStoreState();
+    let hasMidi = false;
+    if (midi) {
+        hasMidi =
+            Object.hasOwn(midi.notesByClipId, clipId) ||
+            Object.hasOwn(midi.ccByClipId, clipId) ||
+            Object.hasOwn(midi.pitchBendByClipId, clipId);
+    }
+    for (const prior of priorActions) {
+        if (priorActionRetiresClipId(prior, clipId)) {
+            hasMidi = false;
+        } else if (
+            prior.type === 'restoreTrack' &&
+            (Object.hasOwn(prior.payload.midiNotesByClipId, clipId) ||
+                Object.hasOwn(prior.payload.midiCcByClipId, clipId) ||
+                Object.hasOwn(prior.payload.midiPitchBendByClipId, clipId))
+        ) {
+            hasMidi = true;
+        }
+    }
+    return !hasMidi;
 }
 
 function targetOwnersAreAbsent(
@@ -45,18 +70,25 @@ function targetOwnersAreAbsent(
     const { clipId, ripplePlan } = action.payload;
     // These admitted predecessors retire every clip-owned bucket. Their
     // execution is still checked against live owners before this restore writes.
-    const retiredByPrefix = priorActions.some(
-        (prior) =>
-            ((prior.type === 'removeClip' || prior.type === 'discardDuplicatedClip') &&
-                prior.payload.clipId === clipId) ||
-            (prior.type === 'restoreClipSplitState' &&
-                prior.payload.rightClipId === clipId &&
-                !prior.payload.replacement.rightClip)
-    );
+    let retiredByPrefix = false;
+    let restoredSatellitesAfterRetire = false;
+    for (const prior of priorActions) {
+        if (priorActionRetiresClipId(prior, clipId)) {
+            retiredByPrefix = true;
+            restoredSatellitesAfterRetire = false;
+        } else if (
+            prior.type === 'restoreTrack' &&
+            prior.payload.clipSatellites.some(
+                (entry) => entry.clipId === clipId && (entry.gainEnvelope !== null || entry.warpState !== null)
+            )
+        ) {
+            restoredSatellitesAfterRetire = true;
+        }
+    }
     return (
-        (retiredByPrefix ||
-            (clipMidiBucketsAreAbsent(clipId) &&
-                clipSatelliteEntriesMatchSnapshot([{ clipId, gainEnvelope: null, warpState: null }], priorActions))) &&
+        clipMidiBucketsAreAbsent(clipId, priorActions) &&
+        ((retiredByPrefix && !restoredSatellitesAfterRetire) ||
+            clipSatelliteEntriesMatchSnapshot([{ clipId, gainEnvelope: null, warpState: null }], priorActions)) &&
         clipAutomationLaneTransitionMatchesStore([clipId], [], ripplePlan?.clipAutomationLanes ?? [], projected.lanes)
     );
 }
@@ -94,10 +126,28 @@ function midiIdentityIdsAfterPrefix(priorActions: readonly AppAction[], complete
     });
 }
 
+function addLocalSatelliteIdentities(
+    entries: readonly {
+        readonly gainEnvelope: { readonly points: readonly object[] } | null;
+        readonly warpState: { readonly markers: readonly object[] } | null;
+    }[],
+    localIdentities: WeakSet<object>
+): void {
+    for (const entry of entries) {
+        for (const point of entry.gainEnvelope?.points ?? []) {
+            localIdentities.add(point);
+        }
+        for (const marker of entry.warpState?.markers ?? []) {
+            localIdentities.add(marker);
+        }
+    }
+}
+
 function capturedMidiIdentitiesAreAvailable(
     action: RestoreClipAction,
     priorActions: readonly AppAction[] = [],
-    completedPrefix = false
+    completedPrefix = false,
+    replayContext?: ClipFieldReplayContext
 ): boolean {
     const capturedIds = collectClipSplitIdentityIds([
         action.payload.midiNotesSnapshot,
@@ -107,7 +157,7 @@ function capturedMidiIdentitiesAreAvailable(
     if (capturedIds.length === 0) {
         return true;
     }
-    const prefix = projectClipReplayPrefix(completedPrefix ? [] : priorActions);
+    const prefix = projectClipReplayPrefix(completedPrefix ? [] : priorActions, undefined, replayContext);
     if (!prefix) {
         return false;
     }
@@ -119,23 +169,53 @@ function capturedMidiIdentitiesAreAvailable(
     for (const id of midiIdentityIdsAfterPrefix(priorActions, completedPrefix)) {
         occupied.add(id);
     }
-    for (const prior of priorActions) {
-        if (prior.type !== 'restoreClip') {
-            continue;
-        }
-        // Preflight must reserve earlier restored material before any member
-        // writes. Only canonical gain points belong to a clip-local namespace.
-        const localGainPoints = new WeakSet<object>();
-        for (const entry of prior.payload.ripplePlan?.clipSatellites ?? []) {
-            for (const point of entry.gainEnvelope?.points ?? []) {
-                localGainPoints.add(point);
+    if (!completedPrefix) {
+        for (const prior of priorActions) {
+            if (prior.type !== 'restoreClip' && prior.type !== 'restoreTrack') {
+                continue;
             }
-        }
-        for (const id of collectClipSplitIdentityIds(prior.payload, localGainPoints)) {
-            occupied.add(id);
+            // Preflight must reserve earlier restored material before any member
+            // writes. Only canonical gain points and warp markers belong to a clip-local namespace.
+            const localIdentities = new WeakSet<object>();
+            if (prior.type === 'restoreClip') {
+                addLocalSatelliteIdentities(prior.payload.ripplePlan?.clipSatellites ?? [], localIdentities);
+            } else {
+                addLocalSatelliteIdentities(prior.payload.clipSatellites, localIdentities);
+            }
+            for (const id of collectClipSplitIdentityIds(prior.payload, localIdentities)) {
+                occupied.add(id);
+            }
         }
     }
     return capturedIds.every((id) => !occupied.has(id));
+}
+
+function restoredTargetExistsAndPlacementMatches(
+    action: RestoreClipAction,
+    projected: NonNullable<ReturnType<typeof projectClipReplayPrefix>>,
+    liveTracks: readonly { readonly id: string; readonly frozen?: boolean }[],
+    projectedPriorActions: readonly AppAction[]
+): boolean {
+    let targetPresentAndWritable: boolean;
+    if (projected.tracks) {
+        const targetTrack = projected.tracks.find((track) => track.id === action.payload.trackId);
+        targetPresentAndWritable = targetTrack !== undefined && targetTrack.frozen !== true;
+    } else {
+        const resolvedTrackIds = resolveTrackIdsThroughActions(liveTracks, projectedPriorActions);
+        targetPresentAndWritable =
+            resolvedTrackIds.includes(action.payload.trackId) &&
+            liveTracks.find((track) => track.id === action.payload.trackId)?.frozen !== true;
+    }
+    return (
+        targetPresentAndWritable &&
+        !projected.clips.some((owner) => owner.clip.id === action.payload.clipId) &&
+        resolveClipRestoreInsertionIndex(
+            projected.clips
+                .filter((owner) => owner.owningTrackId === action.payload.trackId)
+                .map((owner) => owner.clip),
+            action.payload
+        ) !== null
+    );
 }
 
 function restoreStateMatches(
@@ -154,25 +234,19 @@ function restoreStateMatches(
     const tracks = getTrackStoreState()?.tracks ?? [];
     const priorActions = context?.actions.slice(0, context.actionIndex);
     const projectedPriorActions = completedPrefix ? [] : (priorActions ?? []);
-    const projected = projectClipReplayPrefix(projectedPriorActions);
+    const projected = projectClipReplayPrefix(projectedPriorActions, undefined, context);
     if (
         !projected ||
-        !tracks.some((track) => track.id === action.payload.trackId) ||
-        projected.clips.some((owner) => owner.clip.id === action.payload.clipId) ||
-        resolveClipRestoreInsertionIndex(
-            projected.clips
-                .filter((owner) => owner.owningTrackId === action.payload.trackId)
-                .map((owner) => owner.clip),
-            action.payload
-        ) === null ||
-        !capturedMidiIdentitiesAreAvailable(action, priorActions, completedPrefix) ||
+        !restoredTargetExistsAndPlacementMatches(action, projected, tracks, projectedPriorActions) ||
+        !capturedMidiIdentitiesAreAvailable(action, priorActions, completedPrefix, context) ||
         !retiredTakeLaneOwnersMatchStore(action.payload.retiredTakeLanes ?? [], projectedPriorActions) ||
-        !rippleDeleteShiftStateMatchesStore(
-            action.payload.trackId,
-            action.payload.ripplePlan?.shiftedClips ?? [],
-            action.payload.ripplePlan?.clipAutomationLanes ?? [],
-            projectedPriorActions
-        )
+        !rippleDeleteShiftStateMatchesStore({
+            trackId: action.payload.trackId,
+            shiftedClips: action.payload.ripplePlan?.shiftedClips ?? [],
+            restoredLanes: action.payload.ripplePlan?.clipAutomationLanes ?? [],
+            priorActions: projectedPriorActions,
+            replayContext: context,
+        })
     ) {
         return false;
     }
@@ -183,7 +257,7 @@ function restoreStateMatches(
 
 function liveRestoreInsertionIndex(payload: RestoreClipAction['payload']): number | null {
     const track = getTrackStoreState()?.tracks.find((candidate) => candidate.id === payload.trackId);
-    if (!track) {
+    if (!track || track.frozen === true) {
         return null;
     }
     return resolveClipRestoreInsertionIndex(track.clips, payload);
@@ -191,11 +265,11 @@ function liveRestoreInsertionIndex(payload: RestoreClipAction['payload']): numbe
 
 /**
  * Batch members of this handler must be mutually independent — no shared clip
- * target, no track removal or restore inside a clip-member batch — because
- * sequential execution after a pre-state preflight cannot otherwise see a
- * target another member consumes: a second restore of the same clip would
- * re-append a duplicate clip id, and a member that removes or restores this
- * clip's track would leave the two writes racing over one track.
+ * target, no track removal, and no later track restore on the owning track —
+ * because sequential execution after a pre-state preflight cannot otherwise see
+ * a target another member consumes: a second restore of the same clip would
+ * re-append a duplicate clip id, while an earlier `restoreTrack` supplies the
+ * track this clip restores onto.
  */
 function batchMembersAreIndependent(action: RestoreClipAction, context: HandlerValidationContext): boolean {
     const otherMembers = context.actions.filter((_, index) => index !== context.actionIndex);
@@ -210,14 +284,20 @@ function batchMembersAreIndependent(action: RestoreClipAction, context: HandlerV
     if (sharesClipTarget) {
         return false;
     }
-    return !otherMembers.some(
-        (member) =>
-            (member.type === 'removeTrack' || member.type === 'restoreTrack') &&
-            member.payload.trackId === action.payload.trackId
+    return !context.actions.some(
+        (member, index) =>
+            index !== context.actionIndex &&
+            ((member.type === 'removeTrack' && member.payload.trackId === action.payload.trackId) ||
+                (member.type === 'restoreTrack' &&
+                    index > context.actionIndex &&
+                    member.payload.trackId === action.payload.trackId))
     );
 }
 
 export const handleRestoreClip = createHandler<'restoreClip'>({
+    canReportConflict: true,
+    canReapplyAfterDivergence: (action) =>
+        isRestoreClipSessionPayload(action.payload) && Object.hasOwn(action.payload, 'retiredTakeLanes'),
     validateSessionActionArguments: isRestoreClipSessionPayload,
     // Grouped undo replays every inverse of the gesture as one batch; this
     // preflight keeps that batch honest. Single-entry undo never calls validate.

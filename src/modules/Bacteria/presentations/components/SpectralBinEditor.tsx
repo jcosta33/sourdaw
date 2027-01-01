@@ -1,32 +1,42 @@
 /**
- * SpectralBinEditor — bin-level spectral gate/blur editor.
+ * SpectralBinEditor — bin-level spectral gate editor.
  *
  * Visual editor for controlling spectral processing at the FFT bin level.
- * Users can draw threshold curves and blur amounts per frequency band.
+ * Users can draw threshold curves per frequency band.
  */
-import { type ReactElement, useRef, useEffect, useState } from 'react';
+import { type PointerEvent, type ReactElement, useRef, useState } from 'react';
 
 import { MAX_AUDIBLE_FREQ_HZ, MIN_AUDIBLE_FREQ_HZ } from '#/utils/audioSpectrum';
 
+import { readScreenPointer } from '../helpers/readScreenPointer';
+import { GRID_CLASS_NAME, LINE_CLASS_NAME, MARK_CLASS_NAME } from '../helpers/shapePaint';
+
+import { ShapeEditorFrame } from './ShapeEditorFrame';
+
 type SpectralBinEditorProps = {
-    width: number;
-    height: number;
     numBins?: number;
-    binValues: number[]; // 0-1 per bin (gate threshold or blur amount)
+    binValues: number[]; // 0-1 per bin (gate threshold)
     onBinValuesChange: (values: number[]) => void;
-    mode: 'gate' | 'blur';
 };
 
-export const SpectralBinEditor = ({
-    width,
-    height,
-    numBins = 64,
-    binValues: initialValues,
-    onBinValuesChange,
-    mode,
-}: SpectralBinEditorProps): ReactElement => {
-    const canvasRef = useRef<HTMLCanvasElement>(null);
+/** The band under the bars that holds the frequency labels, in CSS pixels. */
+const LABEL_BAND_PX = 16;
+/** A bar's share of its bin's width; the rest is the gap between bars. */
+const BAR_SHARE = 0.85;
 
+const FREQUENCY_MARKS = [
+    { frequency: 100, label: '100' },
+    { frequency: 500, label: '500' },
+    { frequency: 1000, label: '1k' },
+    { frequency: 5000, label: '5k' },
+    { frequency: 10000, label: '10k' },
+].map(({ frequency, label }) => ({
+    label,
+    percent:
+        (Math.log10(frequency / MIN_AUDIBLE_FREQ_HZ) / Math.log10(MAX_AUDIBLE_FREQ_HZ / MIN_AUDIBLE_FREQ_HZ)) * 100,
+}));
+
+function useBinPainting({ numBins = 64, binValues: initialValues, onBinValuesChange }: SpectralBinEditorProps) {
     const resolveValues = (): number[] =>
         initialValues.length === numBins ? initialValues : Array.from({ length: numBins }, () => 0.5);
 
@@ -50,94 +60,18 @@ export const SpectralBinEditor = ({
 
     const drawingRef = useRef(false);
 
-    const draw = (): void => {
-        const canvas = canvasRef.current;
-        if (!canvas) {
-            return;
-        }
-        const ctx = canvas.getContext('2d');
-        if (!ctx) {
+    const updateBinsFromPointer = (event: PointerEvent<HTMLDivElement>): void => {
+        const pointer = readScreenPointer(event);
+        if (!pointer || pointer.height <= LABEL_BAND_PX) {
             return;
         }
 
-        ctx.clearRect(0, 0, width, height);
-
-        // Background
-        ctx.fillStyle = '#0a0a0a';
-        ctx.fillRect(0, 0, width, height);
-
-        // Frequency labels (log scale)
-        ctx.fillStyle = 'rgba(255,255,255,0.15)';
-        ctx.font = '7px monospace';
-        const freqLabels = [100, 500, 1000, 5000, 10000];
-        for (const freq of freqLabels) {
-            const logPos =
-                Math.log10(freq / MIN_AUDIBLE_FREQ_HZ) / Math.log10(MAX_AUDIBLE_FREQ_HZ / MIN_AUDIBLE_FREQ_HZ);
-            const x = logPos * width;
-            ctx.fillText(freq >= 1000 ? `${freq / 1000}k` : `${freq}`, x, height - 2);
-            ctx.strokeStyle = 'rgba(255,255,255,0.03)';
-            ctx.beginPath();
-            ctx.moveTo(x, 0);
-            ctx.lineTo(x, height - 10);
-            ctx.stroke();
-        }
-
-        // Draw bins
-        const binWidth = width / numBins;
-        for (let i = 0; i < numBins; i++) {
-            const val = values[i] ?? 0.5;
-            const barHeight = val * (height - 12);
-            const x = i * binWidth;
-
-            // Color based on mode and value
-            if (mode === 'gate') {
-                const alpha = 0.3 + val * 0.7;
-                ctx.fillStyle = `rgba(244, 63, 94, ${alpha})`;
-            } else {
-                const alpha = 0.2 + val * 0.6;
-                ctx.fillStyle = `rgba(96, 165, 250, ${alpha})`;
-            }
-
-            ctx.fillRect(x, height - 12 - barHeight, binWidth - 1, barHeight);
-        }
-
-        // Draw value curve on top
-        ctx.strokeStyle = mode === 'gate' ? 'rgb(244, 63, 94)' : 'rgb(96, 165, 250)';
-        ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        for (let i = 0; i < numBins; i++) {
-            const x = (i + 0.5) * binWidth;
-            const y = height - 12 - (values[i] ?? 0.5) * (height - 12);
-            if (i === 0) {
-                ctx.moveTo(x, y);
-            } else {
-                ctx.lineTo(x, y);
-            }
-        }
-        ctx.stroke();
-    };
-
-    // §150.2 — only redraw when bin content / layout / mode changes.
-    useEffect(() => {
-        draw();
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [values, numBins, width, height, mode]);
-
-    const updateBinsFromPointer = (e: React.PointerEvent): void => {
-        const rect = canvasRef.current?.getBoundingClientRect();
-        if (!rect) {
-            return;
-        }
-        const cx = e.clientX - rect.left;
-        const cy = e.clientY - rect.top;
-
-        const binWidth = width / numBins;
-        const binIdx = Math.floor(cx / binWidth);
+        const binIdx = Math.floor(pointer.x / (pointer.width / numBins));
         if (binIdx < 0 || binIdx >= numBins) {
             return;
         }
 
-        const val = Math.max(0, Math.min(1, 1 - cy / (height - 12)));
+        const value = Math.max(0, Math.min(1, 1 - pointer.y / (pointer.height - LABEL_BAND_PX)));
         const newValues = [...values];
 
         // Paint with a brush (affect neighboring bins for smoother editing)
@@ -145,52 +79,105 @@ export const SpectralBinEditor = ({
             const idx = binIdx + offset;
             if (idx >= 0 && idx < numBins) {
                 const falloff = 1.0 - Math.abs(offset) * 0.3;
-                newValues[idx] = val * falloff + (newValues[idx] ?? 0.5) * (1 - falloff);
+                newValues[idx] = value * falloff + (newValues[idx] ?? 0.5) * (1 - falloff);
             }
         }
 
         setValues(newValues);
     };
 
-    const handlePointerDown = (e: React.PointerEvent): void => {
+    const onPointerDown = (event: PointerEvent<HTMLDivElement>): void => {
         drawingRef.current = true;
-        e.currentTarget.setPointerCapture(e.pointerId);
-        updateBinsFromPointer(e);
+        event.currentTarget.setPointerCapture(event.pointerId);
+        updateBinsFromPointer(event);
     };
 
-    const handlePointerMove = (e: React.PointerEvent): void => {
+    const onPointerMove = (event: PointerEvent<HTMLDivElement>): void => {
         if (!drawingRef.current) {
             return;
         }
-        updateBinsFromPointer(e);
+        updateBinsFromPointer(event);
     };
 
-    const handlePointerUp = (): void => {
+    const onPointerUp = (): void => {
         if (drawingRef.current) {
             drawingRef.current = false;
             onBinValuesChange(values);
         }
     };
 
-    const handlePointerCancel = (): void => {
+    const onPointerCancel = (): void => {
         drawingRef.current = false;
     };
 
+    return { values, pointer: { onPointerDown, onPointerMove, onPointerUp, onPointerCancel } };
+}
+
+const BinBars = ({ values, numBins }: { values: number[]; numBins: number }): ReactElement => {
+    const bins = Array.from({ length: numBins }, (_, bin) => ({ bin, value: values[bin] ?? 0.5 }));
+    const tops = bins.map(({ bin, value }) => `${bin + 0.5} ${100 - value * 100}`);
+
     return (
-        <div className="relative">
-            <canvas
-                ref={canvasRef}
-                width={width}
-                height={height}
-                className="rounded-lg border border-border/30 cursor-crosshair"
-                onPointerDown={handlePointerDown}
-                onPointerMove={handlePointerMove}
-                onPointerUp={handlePointerUp}
-                onPointerCancel={handlePointerCancel}
+        <svg
+            role="img"
+            aria-label="Spectral gate bins"
+            viewBox={`0 0 ${numBins} 100`}
+            preserveAspectRatio="none"
+            className="absolute inset-x-0 top-0 w-full"
+            style={{ height: `calc(100% - ${LABEL_BAND_PX}px)` }}
+        >
+            {bins.map(({ bin, value }) => (
+                <rect
+                    key={bin}
+                    data-slot="bin-bar"
+                    x={bin}
+                    y={100 - value * 100}
+                    width={BAR_SHARE}
+                    height={value * 100}
+                    fillOpacity={0.75}
+                    className={MARK_CLASS_NAME}
+                />
+            ))}
+            <path
+                data-slot="shape-curve"
+                d={`M${tops.join('L')}`}
+                fill="none"
+                vectorEffect="non-scaling-stroke"
+                strokeWidth={2.2}
+                strokeLinejoin="round"
+                className={LINE_CLASS_NAME}
             />
-            <span className="absolute top-1 left-1 text-nano text-muted-foreground font-mono">
-                Spectral {mode === 'gate' ? 'Gate' : 'Blur'}
-            </span>
-        </div>
+        </svg>
+    );
+};
+
+const FrequencyMarks = (): ReactElement => (
+    <svg aria-hidden="true" className="pointer-events-none absolute inset-0 size-full">
+        {FREQUENCY_MARKS.map(({ label, percent }) => (
+            <g key={label}>
+                <line x1={`${percent}%`} y1="0" x2={`${percent}%`} y2="100%" className={GRID_CLASS_NAME} />
+                <text
+                    x={`${percent}%`}
+                    y="100%"
+                    dx={3}
+                    dy={-4}
+                    className="fill-screen-label stroke-screen font-display text-[11px] [paint-order:stroke] [stroke-width:3px] forced-colors:fill-[CanvasText] forced-colors:stroke-[Canvas]"
+                >
+                    {label}
+                </text>
+            </g>
+        ))}
+    </svg>
+);
+
+export const SpectralBinEditor = (props: SpectralBinEditorProps): ReactElement => {
+    const { numBins = 64 } = props;
+    const { values, pointer } = useBinPainting(props);
+
+    return (
+        <ShapeEditorFrame title="Spectral gate" pointer={pointer}>
+            <BinBars values={values} numBins={numBins} />
+            <FrequencyMarks />
+        </ShapeEditorFrame>
     );
 };

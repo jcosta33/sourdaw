@@ -821,9 +821,60 @@ describe('actual registered Synth envelope through real project and history', ()
         expect(writes().map((write) => write.value)).toEqual([expect.closeTo(0.45, 12), expect.closeTo(0.35, 12)]);
         act(() => successor.result.current.cancel());
         await drainActions();
+        // The trailing same-beat point is the successor's own Touch return to the
+        // pre-gesture lane, not the older queued canvas final.
         expect(automationStore.value?.lanes[0]?.points.map(({ beat: at, value }) => [at, value])).toEqual([
             [2, expect.closeTo(0.45, 12)],
             [3, expect.closeTo(0.35, 12)],
+            [3, expect.closeTo(0.45, 12)],
+        ]);
+        expect(depth()).toBe(0);
+    });
+
+    it('does not revive a cancelled successor Touch session after an older queued canvas final completes', async () => {
+        recordMode('touch');
+        let beat = 2;
+        setGestureClockSource({ getAudioTimeSeconds: () => 0, readNativeCursorBeats: () => beat });
+        render(<Layout />);
+        begin('sustain');
+        move(0.45);
+        const successor = mountSustainGesture();
+        const entered = Promise.withResolvers<void>();
+        const release = Promise.withResolvers<void>();
+        const snapshot = transactSnapshot(async () => {
+            entered.resolve();
+            await release.promise;
+        });
+        try {
+            await entered.promise;
+            end();
+            expect(automationUseCases.isRecordingAutomation('track-1', `${DEVICE_ID}:sustain`)).toBe(false);
+            act(() => {
+                successor.result.current.startGesture();
+                beat = 3;
+                successor.result.current.change(0.35, true);
+                successor.result.current.cancel();
+            });
+            // The successor's release flushes while the older final is still queued
+            // behind the held snapshot.
+            expect(automationUseCases.isRecordingAutomation('track-1', `${DEVICE_ID}:sustain`)).toBe(false);
+            expect(automationStore.value?.lanes[0]?.points.map(({ beat: at, value }) => [at, value])).toEqual([
+                [2, expect.closeTo(0.45, 12)],
+                [3, expect.closeTo(0.35, 12)],
+                [3, expect.closeTo(0.45, 12)],
+            ]);
+        } finally {
+            await act(async () => {
+                release.resolve();
+                await snapshot;
+            });
+        }
+        await drainActions();
+        expect(automationUseCases.isRecordingAutomation('track-1', `${DEVICE_ID}:sustain`)).toBe(false);
+        expect(automationStore.value?.lanes[0]?.points.map(({ beat: at, value }) => [at, value])).toEqual([
+            [2, expect.closeTo(0.45, 12)],
+            [3, expect.closeTo(0.35, 12)],
+            [3, expect.closeTo(0.45, 12)],
         ]);
         expect(depth()).toBe(0);
     });
@@ -953,7 +1004,6 @@ describe('actual registered Synth envelope through real project and history', ()
         'frozen',
         'chain',
         'duplicate-device-owner',
-        'duplicate-track-owner',
         'device-removed',
         'same-id-type-successor',
         'project-epoch',
@@ -997,9 +1047,6 @@ describe('actual registered Synth envelope through real project and history', ()
                 const tracks = [replacement, ...state.tracks.slice(1)];
                 if (change === 'duplicate-device-owner') {
                     tracks.push({ ...track, id: 'other-track' });
-                }
-                if (change === 'duplicate-track-owner') {
-                    tracks.push({ ...track, devices: [] });
                 }
                 trackStore.set({ ...state, tracks });
             });

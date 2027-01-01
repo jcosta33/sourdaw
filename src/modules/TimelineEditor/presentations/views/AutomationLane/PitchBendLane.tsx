@@ -1,4 +1,4 @@
-import { type ReactElement, type MouseEvent, type PointerEvent, useState, useRef } from 'react';
+import { type ReactElement, type MouseEvent, type PointerEvent, type RefObject, useState } from 'react';
 
 import { DawBlockedState } from '#/components/daw/DawBlockedState';
 import { Row } from '#/components/layout';
@@ -7,18 +7,44 @@ import { pushUndoEntry } from '#/modules/Command/useCases';
 import { midiStore } from '#/modules/MIDI/stores';
 import { addPitchBend, removePitchBend, movePitchBend, restorePitchBend } from '#/modules/MIDI/useCases';
 import { clampPitchBend, PITCH_BEND_CENTER } from '#/utils/midiData';
-import { cn } from '#/utils/Styles/cn';
 
 import { type MidiPitchBend } from '../../../models/MidiNoteViewTypes';
 import { handleClipLaneInsertKeyDown, readLaneValueAtBeat } from '../../helpers/clipLaneKeyboardInsert';
 import { readClipPlayheadBeat } from '../../helpers/clipPlayheadBeat';
+import { POINT_LANE_LEAD } from '../../helpers/pianoRollConstants';
 import { refuseNoteEditOnFrozenTrack } from '../../helpers/refuseNoteEditOnFrozenTrack';
 import { useLaneDragSession, type LanePointerPosition } from '../../hooks/useLaneDragSession';
+
+import {
+    POINT_LANE_BOTTOM_PAD,
+    beatDraggedBy,
+    laneScaleAtY,
+    laneYForValue,
+} from './notePropertyLane/notePropertyLaneModel';
+import { PointLaneCurve } from './pointLane/PointLaneCurve';
+import { PointLaneHandle } from './pointLane/PointLaneHandle';
+import { usePointLane } from './pointLane/usePointLane';
+
+/** Half of the 0–127 value scale, where no bend sits: the middle of the band. */
+const NO_BEND_VALUE = 63.5;
+
+const bendToY = (bend: number, height: number): number =>
+    laneYForValue((bend / PITCH_BEND_CENTER + 1) * NO_BEND_VALUE, height, POINT_LANE_BOTTOM_PAD);
+
+// `|| 0` folds a rounded -0 into 0 so the store never holds a signed zero.
+const toStoredBend = (bend: number): number => clampPitchBend(Math.round(bend)) || 0;
+
+const bendFromY = (y: number, height: number): number => {
+    const scale = laneScaleAtY(y, height, POINT_LANE_BOTTOM_PAD);
+    return toStoredBend((scale / NO_BEND_VALUE - 1) * PITCH_BEND_CENTER);
+};
 
 type PitchBendLaneProps = {
     clipId: string | null;
     beatWidth: number;
     contentWidth: number;
+    /** The horizontally scrolling wrapper this lane is laid out inside. */
+    scrollRef: RefObject<HTMLElement | null>;
 };
 
 type PitchBendLaneStoreState = {
@@ -38,8 +64,13 @@ function addPitchBendPointWithUndo(clipId: string, beat: number, value: number):
     );
 }
 
-export const PitchBendLane = ({ clipId, beatWidth }: PitchBendLaneProps): ReactElement => {
-    const containerRef = useRef<HTMLDivElement>(null);
+export const PitchBendLane = ({ clipId, beatWidth, scrollRef }: PitchBendLaneProps): ReactElement => {
+    const { canvasRef, containerRef, height, color } = usePointLane({
+        clipId,
+        scrollRef,
+        beatWidth,
+        midValue: NO_BEND_VALUE,
+    });
     const { hasActiveDrag, beginDrag, dragHandlers } = useLaneDragSession();
     const [dragId, setDragId] = useState<string | null>(null);
 
@@ -52,14 +83,10 @@ export const PitchBendLane = ({ clipId, beatWidth }: PitchBendLaneProps): ReactE
     const allPb = clipId ? (midiState.pitchBendByClipId[clipId] ?? []) : [];
     const points = [...allPb].sort((alpha: MidiPitchBend, b: MidiPitchBend) => alpha.beat - b.beat);
 
-    const beatToX = (beat: number): number => beat * beatWidth + 8;
-    // Centre (0) sits at the lane's vertical middle; the 4px margins keep the
-    // extremes inside the lane.
-    const valueToY = (value: number, height: number): number =>
-        height / 2 - (value / PITCH_BEND_CENTER) * ((height - 8) / 2);
-    // `|| 0` folds a rounded -0 into 0 so the store never holds a signed zero.
-    const yToValue = (y: number, height: number): number =>
-        clampPitchBend(Math.round(((height / 2 - y) / ((height - 8) / 2)) * PITCH_BEND_CENTER)) || 0;
+    const curve = points.map((point: MidiPitchBend) => ({
+        x: point.beat * beatWidth,
+        y: bendToY(point.value, height),
+    }));
 
     const handleContainerClick = (event: MouseEvent<HTMLDivElement>) => {
         if (!clipId) {
@@ -77,10 +104,9 @@ export const PitchBendLane = ({ clipId, beatWidth }: PitchBendLaneProps): ReactE
         const rect = container.getBoundingClientRect();
         const x = event.clientX - rect.left;
         const y = event.clientY - rect.top;
-        const height = rect.height;
 
-        const beat = Math.max(0, (x - 8) / beatWidth);
-        const value = yToValue(y, height);
+        const beat = Math.max(0, x / beatWidth);
+        const value = bendFromY(y, rect.height);
         addPitchBendPointWithUndo(clipId, beat, value);
     };
 
@@ -93,7 +119,7 @@ export const PitchBendLane = ({ clipId, beatWidth }: PitchBendLaneProps): ReactE
             return;
         }
         // An empty lane has no line to follow; the centre is no bend.
-        const value = clampPitchBend(Math.round(readLaneValueAtBeat(points, beat) ?? 0)) || 0;
+        const value = toStoredBend(readLaneValueAtBeat(points, beat) ?? 0);
         addPitchBendPointWithUndo(clipId, beat, value);
     };
 
@@ -113,14 +139,17 @@ export const PitchBendLane = ({ clipId, beatWidth }: PitchBendLaneProps): ReactE
         const origValue = origPoint?.value ?? 0;
 
         const rect = container.getBoundingClientRect();
-        const height = rect.height;
+        const pressX = event.clientX;
+        const pressY = event.clientY;
 
+        // The drag is relative to the press, so a press off the handle's centre moves nothing.
         const onMove = ({ clientX, clientY }: LanePointerPosition) => {
-            const mx = clientX - rect.left;
-            const my = clientY - rect.top;
+            const beat = beatDraggedBy(origBeat, clientX - pressX, beatWidth);
 
-            const beat = Math.max(0, (mx - 8) / beatWidth);
-            const value = yToValue(my, height);
+            let value = origValue;
+            if (clientY !== pressY) {
+                value = bendFromY(bendToY(origValue, rect.height) + clientY - pressY, rect.height);
+            }
 
             movePitchBend(clipId, pbId, beat, value);
         };
@@ -184,20 +213,18 @@ export const PitchBendLane = ({ clipId, beatWidth }: PitchBendLaneProps): ReactE
     if (!clipId) {
         return (
             <Row justify="center" className="h-full">
-                <DawBlockedState
-                    compact
-                    eyebrow="Clip Automation"
-                    className="max-w-xs"
-                    title="No clip selected"
-                    description="Choose a MIDI clip to edit its pitch bend lane."
-                    summary="Pitch bend is edited per clip, with the center line and gesture curve appearing once a clip is focused."
-                />
+                <div className="max-w-xs">
+                    <DawBlockedState
+                        compact
+                        eyebrow="Clip Automation"
+                        title="No clip selected"
+                        description="Choose a MIDI clip to edit its pitch bend lane."
+                        summary="Pitch bend is edited per clip, with the center line and gesture curve appearing once a clip is focused."
+                    />
+                </div>
             </Row>
         );
     }
-
-    const containerHeight = containerRef.current?.clientHeight ?? 80;
-    const centerY = valueToY(0, containerHeight);
 
     // The move/end handlers live on the lane, not on the pressed handle: a point handle unmounts
     // as soon as the editor focuses another clip or the point leaves it, and the gesture must not
@@ -206,8 +233,9 @@ export const PitchBendLane = ({ clipId, beatWidth }: PitchBendLaneProps): ReactE
     return (
         <div
             ref={containerRef}
-            className="relative h-full w-full cursor-crosshair overflow-hidden outline-none focus-visible:ring-1 focus-visible:ring-border-focus/70"
-            style={{ touchAction: 'none' }}
+            // `clip`, not `hidden`: a hidden box is a scroll container, which the sticky canvas would pin to.
+            className="relative h-full w-full cursor-crosshair overflow-clip outline-none focus-visible:ring-1 focus-visible:ring-border-focus"
+            style={{ touchAction: 'none', overflowClipMargin: POINT_LANE_LEAD }}
             onClick={handleContainerClick}
             onKeyDown={(event) => handleClipLaneInsertKeyDown(event, insertPointAtPlayhead)}
             role="toolbar"
@@ -216,56 +244,23 @@ export const PitchBendLane = ({ clipId, beatWidth }: PitchBendLaneProps): ReactE
             aria-keyshortcuts="Enter"
             {...dragHandlers}
         >
-            <svg className="absolute inset-0 pointer-events-none" width="100%" height="100%">
-                <line
-                    x1="0"
-                    y1={centerY}
-                    x2="100%"
-                    y2={centerY}
-                    stroke="rgba(255, 255, 255, 0.12)"
-                    strokeWidth="1"
-                    strokeDasharray="4 3"
+            <PointLaneCurve canvasRef={canvasRef} points={curve} baselineY={bendToY(0, height)} color={color} />
+            {points.map((point: MidiPitchBend) => (
+                <PointLaneHandle
+                    key={point.id}
+                    kind="pb"
+                    x={point.beat * beatWidth}
+                    y={bendToY(point.value, height)}
+                    color={color}
+                    isDragging={dragId === point.id}
+                    title={`Beat ${point.beat.toFixed(2)}: ${point.value} (center: 0)`}
+                    onPointerDown={(event) => handlePointPointerDown(point.id, event)}
+                    onDoubleClick={(event) => handlePointDoubleClick(point.id, event)}
                 />
-                {points.length > 1 ? (
-                    <polyline
-                        fill="none"
-                        stroke="rgba(80, 180, 220, 0.5)"
-                        strokeWidth="1.5"
-                        points={points
-                            .map((param: MidiPitchBend) => {
-                                const h = containerRef.current?.clientHeight ?? 80;
-                                return `${beatToX(param.beat)},${valueToY(param.value, h)}`;
-                            })
-                            .join(' ')}
-                    />
-                ) : null}
-            </svg>
-            {points.map((point: MidiPitchBend) => {
-                const h = containerRef.current?.clientHeight ?? 80;
-                const x = beatToX(point.beat);
-                const y = valueToY(point.value, h);
-                const isDragging = dragId === point.id;
-
-                return (
-                    <div
-                        key={point.id}
-                        data-pb-point="true"
-                        className={cn(
-                            'absolute size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full border border-[var(--color-accent-cyan)] cursor-grab transition-shadow',
-                            isDragging
-                                ? 'bg-[var(--color-accent-cyan)] shadow-[0_0_6px_rgba(80,180,220,0.6)] cursor-grabbing'
-                                : 'bg-[var(--color-accent-cyan)]/80 hover:bg-[var(--color-accent-cyan)] hover:shadow-[0_0_4px_rgba(80,180,220,0.4)]'
-                        )}
-                        style={{ left: x, top: y, touchAction: 'none' }}
-                        title={`Beat ${point.beat.toFixed(2)}: ${point.value} (center: 0)`}
-                        onPointerDown={(event) => handlePointPointerDown(point.id, event)}
-                        onDoubleClick={(event) => handlePointDoubleClick(point.id, event)}
-                    />
-                );
-            })}
+            ))}
             {points.length === 0 ? (
-                <Row justify="center" className="h-full pointer-events-none">
-                    <p className="text-[10px] text-muted-foreground">
+                <Row justify="center" className="absolute inset-0 pointer-events-none">
+                    <p className="text-[11px] text-[var(--color-piano-roll-beat-number)]">
                         Click to add pitch bend points (center = no bend)
                     </p>
                 </Row>

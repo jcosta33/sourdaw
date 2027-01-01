@@ -95,7 +95,7 @@ async function scheduleExport({
         noteOff: ({ noteOrPad: pitch, channel, sampleFrame: frame }) => {
             dispatches.push({ type: 'off', frame, pitch, channel });
         },
-        noteExpression: (pitch, channel, bendSemitones, _pressure, _slide, frame) => {
+        noteExpression: ({ note: pitch, channel, bendSemitones, sampleFrame: frame }) => {
             dispatches.push({ type: 'expression', frame, pitch, channel, bendSemitones });
         },
     };
@@ -123,6 +123,7 @@ async function scheduleExport({
         trackPanNode: {} as StereoPannerNode,
         destination: {} as AudioNode,
         durationSeconds,
+        regionEndSeconds: durationSeconds,
         defaultTempo: 120,
         changes: [],
         includeAutomation: false,

@@ -1,7 +1,8 @@
-// PluginHost/useCases — public contract surface for cross-module use-case access.
-// Re-exports only from files within this folder. See docs/architecture/03-typescript-module.md §3.3.
+// Public contract surface for PluginHost use-case access across modules.
+// Re-exports only from within this module.
 
 export { registerBuiltinFaustDSP } from './faustEngine/builtinDSP';
+export { HAMMOND_B3_DRAWBAR_FOOTAGES } from './faustEngine/hammondB3DrawbarFootages';
 
 export { registerFaustDSP } from './faustEngine/registerFaustDSP';
 export { compileFaustDSP } from './faustEngine/compileFaustDSP';
@@ -36,9 +37,12 @@ export { formatExternalPluginParameterValue } from './pluginLifecycle/formatExte
 export { refreshExternalPluginTails } from './pluginLifecycle/refreshExternalPluginTails';
 export { setPluginBypass } from './pluginLifecycle/setPluginBypass';
 export { readPluginState } from './pluginLifecycle/readPluginState';
+export { captureExternalPluginAttachment } from './pluginLifecycle/captureExternalPluginAttachment';
 export { readExternalPluginStateForCapture } from './pluginLifecycle/readExternalPluginStateForCapture';
 export { restorePluginState } from './pluginLifecycle/restorePluginState';
 export { activateExternalPlugin } from './pluginLifecycle/activateExternalPlugin';
+export { reconcileExternalPluginState } from './pluginLifecycle/reconcileExternalPluginState';
+export { recordAcceptedExternalPluginState } from './pluginLifecycle/recordAcceptedExternalPluginState';
 export { clearExternalPluginRestoreFailure } from './pluginLifecycle/clearExternalPluginRestoreFailure';
 export { hasUnresolvedExternalPluginRestoreFailure } from './pluginLifecycle/hasUnresolvedExternalPluginRestoreFailure';
 export { markExternalPluginEngineAttached } from './pluginLifecycle/markExternalPluginEngineAttached';
@@ -49,6 +53,8 @@ export { beginProjectSessionPluginRetirement } from './pluginLifecycle/beginProj
 
 export { findPluginByName } from './pluginScan/queries';
 export { findSupportedPlugin } from './pluginScan/findSupportedPlugin';
+export { findScannedPluginForDevice } from './pluginScan/findScannedPluginForDevice';
+export { buildPortablePluginId } from './pluginScan/buildPortablePluginId';
 export { resolvePluginEditorCapability } from './pluginScan/resolvePluginEditorCapability';
 export { SUPPORTED_PLUGIN_FORMATS, isSupportedPluginFormat } from './pluginScan/supportedPluginFormats';
 export { getExternalPluginContractVersionForCommand } from './pluginScan/getExternalPluginContractVersionForCommand';
@@ -59,3 +65,6 @@ export { addPluginFolder } from './pluginScan/scanning/addPluginFolder';
 export { removePluginFolder } from './pluginScan/scanning/removePluginFolder';
 export { refreshPluginFolderGrants } from './pluginScan/scanning/refreshPluginFolderGrants';
 export { removeScanPath } from './pluginScan/scanning/removeScanPath';
+
+export { observeExternalPluginEditorTouches } from './pluginLifecycle/observeExternalPluginEditorTouches';
+export { isExternalPluginEditorActivationCurrent } from './pluginLifecycle/isExternalPluginEditorActivationCurrent';

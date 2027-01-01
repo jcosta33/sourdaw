@@ -1,5 +1,12 @@
 import { expect, test } from './e2eTest';
-import { launch_from_template, launch_new_project, setupWorkspace } from './e2eUtils';
+import { hover_track_row, launch_from_template, launch_new_project, setupWorkspace } from './e2eUtils';
+import {
+    expectPianoRollOption,
+    expectPianoRollScaleKey,
+    togglePianoRollOption,
+    togglePianoRollScaleKey,
+    withPianoRollOptions,
+} from './helpers/pianoRollToolbar';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 
@@ -83,7 +90,7 @@ test.describe('Inspector — Signal Flow section', () => {
             .getByRole('grid', { name: /Track list/i })
             .getByRole('row')
             .first()
-            .click();
+            .click({ position: { x: 8, y: 8 } });
     });
 
     test('Signal Flow button toggles aria-expanded and reveals the routing graph', async ({ page }) => {
@@ -200,29 +207,25 @@ test.describe('MIDI editor — advanced lane controls', () => {
     });
 
     test('Fold-to-scale toggle flips aria-pressed', async ({ page }) => {
-        const fold = page.getByRole('button', { name: 'Toggle fold to scale' });
-        await fold.waitFor({ state: 'visible' });
-
-        const fold_before = await fold.getAttribute('aria-pressed');
-        await fold.click();
-        await expect(fold).not.toHaveAttribute('aria-pressed', fold_before ?? '');
+        await expectPianoRollScaleKey(page, 'Fold', false);
+        await togglePianoRollScaleKey(page, 'Fold');
+        await expectPianoRollScaleKey(page, 'Fold', true);
     });
 
-    test('Expression view toggle reveals the velocity lane', async ({ page }) => {
-        const toggle = page.getByRole('button', { name: /Toggle Expression View/i });
-        const selector = page.getByRole('combobox', { name: 'Active expression lane' });
-        const readout = page.getByText('Velocity only for this instrument', { exact: true });
+    test('Second lane toggle reveals the velocity lane', async ({ page }) => {
+        const second = /^Second lane/;
         const lane = page.getByRole('group', { name: 'velocity lane', exact: true });
-        await expect(toggle).toHaveAttribute('aria-pressed', 'false');
-        await expect(readout).toHaveCount(0);
-        await toggle.click();
-        await expect(toggle).toHaveAttribute('aria-pressed', 'true');
-        await expect(selector).toHaveCount(0);
-        await expect(readout).toBeVisible();
+        await expectPianoRollOption(page, second, false);
+        await expect(lane).toHaveCount(0);
+        await withPianoRollOptions(page, async (options) => {
+            const row = options.getByRole('checkbox', { name: second });
+            await row.click();
+            await expect(row).toHaveAttribute('aria-checked', 'true');
+            await expect(options.getByRole('radiogroup', { name: 'Second lane shows' })).toHaveCount(0);
+        });
         await expect(lane).toBeVisible();
-        await toggle.click();
-        await expect(toggle).toHaveAttribute('aria-pressed', 'false');
-        await expect(readout).toHaveCount(0);
+        await togglePianoRollOption(page, second);
+        await expectPianoRollOption(page, second, false);
         await expect(lane).toHaveCount(0);
     });
 });
@@ -246,6 +249,7 @@ test.describe('Track header — Input monitoring cycle', () => {
 
         await expect(monitor).toHaveAccessibleName('Input monitoring for Audio 1: Auto');
 
+        await hover_track_row(monitor);
         await monitor.click();
         await expect(monitor).toHaveAccessibleName('Input monitoring for Audio 1: On');
 
@@ -288,8 +292,8 @@ test.describe('Routing matrix — route toggle', () => {
 });
 
 // ---------------------------------------------------------------------------
-// Chord track (Pop Song template) — clear empties the chord list and hides
-// the clear button (gated on events.length > 0).
+// Chord track (Pop Song template) — clear empties the chord list and is then
+// unavailable (gated on events.length > 0).
 // ---------------------------------------------------------------------------
 
 test.describe('Chord track — add and clear', () => {
@@ -297,12 +301,11 @@ test.describe('Chord track — add and clear', () => {
         test.setTimeout(60000);
         await setupWorkspace(page);
         await page.getByLabel('Sourdaw — start a project').waitFor({ state: 'visible' });
-        await page.locator('#launch-from-template').click();
         await page.getByRole('button', { name: 'Pop Song' }).click();
         await page.getByRole('group', { name: 'Playback controls' }).waitFor({ state: 'visible', timeout: 10000 });
     });
 
-    test('Clear all chords removes every chord block and hides itself', async ({ page }) => {
+    test('Clear All Chords removes every chord block and is then disabled', async ({ page }) => {
         const chord_track = page.getByRole('region', { name: 'Chord track' });
         await expect(chord_track).toBeVisible();
 
@@ -311,11 +314,16 @@ test.describe('Chord track — add and clear', () => {
         const initial = await chord_blocks.count();
         expect(initial).toBeGreaterThan(0);
 
-        const clear = chord_track.getByRole('button', { name: 'Clear all chords' });
+        const options = page.getByRole('button', { name: 'Chord track options' });
+        const clear = page.getByRole('menuitem', { name: 'Clear All Chords' });
+        await chord_track.hover();
+        await options.click();
         await clear.click();
 
-        // All chord blocks gone, and the Clear button hides itself (gated on events>0).
+        // All chord blocks gone, and clearing is no longer offered (gated on events>0).
         await expect(chord_blocks).toHaveCount(0);
-        await expect(clear).toHaveCount(0);
+        await chord_track.hover();
+        await options.click();
+        await expect(clear).toBeDisabled();
     });
 });

@@ -472,6 +472,7 @@ fn late_window_obeys_clip_window_gain_fade_and_pass_scope() {
         .with_window(ClipWindow {
             parent_offset: 2,
             parent_length: 16,
+            closing_fade_frames: 0,
         })
         .unwrap()
         .with_pass_scope(ClipPassScope::AfterWrap);
@@ -500,6 +501,29 @@ fn late_window_obeys_clip_window_gain_fade_and_pass_scope() {
         expected.into_iter().chain([[0.0; 2]; 2]),
     );
     assert_eq!(reader.diagnostics().underruns, 1);
+}
+
+#[test]
+fn late_window_closes_a_cut_clip_over_the_last_frames_of_its_window() {
+    let mut harness = DeviceHarness::new();
+    let (clip, mut reader) = new_clip(place(8), 30, REVISION);
+    let clip = clip
+        .with_window(ClipWindow {
+            parent_offset: 2,
+            parent_length: 16,
+            closing_fade_frames: 4,
+        })
+        .unwrap();
+    harness.send(GraphCommand::AddTrack(TimelineTrack::new(TRACK)));
+    harness.send(GraphCommand::AddClip(TRACK, clip));
+    play(&mut harness, true);
+    silence(&callback(&mut harness, 4, 4, 0));
+    let ready = request(&mut reader);
+    fill(&mut reader, ready, sequence);
+
+    let expected = [(6, 1.0), (7, 0.75), (8, 0.5), (9, 0.25)]
+        .map(|(source, level)| sequence(source).map(|sample| sample * level));
+    assert_pcm(&callback(&mut harness, 4, 8, 0), expected);
 }
 
 #[test]

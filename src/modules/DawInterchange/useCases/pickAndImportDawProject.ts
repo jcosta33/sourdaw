@@ -4,7 +4,7 @@ import {
     pendingProjectReplacements,
     pickFiles,
     runProjectLoadTransaction,
-    saveProjectBeforeReplacement,
+    settleOutgoingProject,
 } from '#/modules/Project/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
@@ -12,14 +12,14 @@ import { importDawProject } from './importDawProject';
 
 let latestPickIntent = 0;
 
-type PreSaveDisposition = Awaited<ReturnType<typeof saveProjectBeforeReplacement>>;
+type OutgoingProjectSettlement = Awaited<ReturnType<typeof settleOutgoingProject>>;
 
-async function saveBeforeImportReplacement(
+async function settleOutgoingProjectBeforeImport(
     abandonTransaction: () => void,
     shouldContinue: () => boolean
-): Promise<PreSaveDisposition> {
+): Promise<OutgoingProjectSettlement> {
     try {
-        return await saveProjectBeforeReplacement({ shouldContinue });
+        return await settleOutgoingProject({ shouldContinue });
     } catch (error) {
         const stillCurrent = shouldContinue();
         abandonTransaction();
@@ -83,11 +83,11 @@ export async function pickAndImportDawProject(): Promise<boolean> {
         function shouldContinue(): boolean {
             return transaction.canActivate() && isPickStillIntended();
         }
-        // The import replaces the open project: pre-save it first (audit #568 F2).
+        // The import replaces the open project: settle it first (audit #568 F2).
         // A failed save, or one that resolved with the project still dirty (a
         // plugin capture rejected before commit keeps that edit uncaptured), asks
         // whether to leave without saving; Cancel keeps the project open.
-        const outgoingProject = await saveBeforeImportReplacement(abandonTransaction, shouldContinue);
+        const outgoingProject = await settleOutgoingProjectBeforeImport(abandonTransaction, shouldContinue);
         if (outgoingProject === 'stay' || !shouldContinue()) {
             return false;
         }

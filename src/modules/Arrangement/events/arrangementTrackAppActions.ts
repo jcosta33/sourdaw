@@ -1,6 +1,8 @@
 import { type AutomationMode, type AutomationRecordingPolicy } from '#/modules/Automation/events';
 import { type MidiCcSnapshot, type MidiNotesSnapshot, type MidiPitchBendSnapshot } from '#/modules/MIDI/events';
 
+import { type MixerChannelSnapshot } from '../models/MixerSnapshotTypes';
+
 import {
     type ClipSnapshot,
     type GeneratedMidiStateGuard,
@@ -18,6 +20,31 @@ import {
 } from './arrangementTrackSnapshots';
 
 export type TrackGroupMembershipSnapshot = { readonly trackId: string; readonly groupId: string | null };
+export type TrackParentMembershipSnapshot = { readonly trackId: string; readonly parentId: string | null };
+export type FolderGroupTrackSnapshot = {
+    readonly id: string;
+    readonly name: string;
+    readonly color: string;
+    readonly parentId: string | null;
+    readonly collapsed: boolean;
+    readonly hidden: boolean;
+    readonly disabled: boolean;
+    readonly height: number;
+    readonly outputId: string;
+    readonly notes: string;
+    readonly initialAlternativeId: string;
+    readonly index: number;
+    readonly muted?: boolean;
+    readonly soloed?: boolean;
+    readonly gain?: number;
+    readonly pan?: number;
+    readonly soloSafe?: boolean;
+    readonly automationMode?: AutomationMode;
+    readonly vcaGroupId?: string | null;
+    readonly midiOutputTrackId?: string | null;
+    readonly followChordTrack?: boolean;
+    readonly groupId?: string | null;
+};
 export type TrackHeightSnapshot = { readonly trackId: string; readonly height: number };
 /** A clip-scoped automation lane and the automation-store index it held when captured. */
 export type PositionedClipAutomationLaneSnapshot = {
@@ -58,45 +85,20 @@ export type TrackAlternativeStateSnapshot = {
     readonly retiredClips?: TrackAlternativeRetiredClipsSnapshot;
 };
 
-type LegacyVcaGroupSnapshot = {
-    readonly id: string;
-    readonly name: string;
-    readonly gain: number;
-    readonly muted: boolean;
-    readonly trackIds: readonly string[];
-};
-
-type LegacyVcaGroupRowState = {
-    readonly group: LegacyVcaGroupSnapshot;
-    readonly index: number;
-} | null;
-
-type LegacyVcaGroupRowPatch = {
-    readonly groupId: string;
-    readonly expected: LegacyVcaGroupRowState;
-    readonly replacement: LegacyVcaGroupRowState;
-};
-
-type LegacyVcaGroupGainPatch = {
-    readonly groupId: string;
-    readonly expectedGain: number;
-    readonly replacementGain: number;
-};
-
-type LegacyVcaGroupMembershipPatch = {
-    readonly groupId: string;
-    readonly trackId: string;
-    readonly expectedIndices: readonly number[];
-    readonly replacementIndices: readonly number[];
-};
-
-type LegacyVcaTrackMembershipPatch = {
-    readonly trackId: string;
-    readonly expectedVcaGroupId: string | null;
-    readonly replacementVcaGroupId: string | null;
-};
-
 export type ArrangementTrackAppAction =
+    | {
+          type: 'editMixerSnapshot';
+          payload:
+              | { kind: 'save' }
+              | { kind: 'rename'; snapshotId: string; name: string }
+              | { kind: 'delete'; snapshotId: string };
+      }
+    | {
+          type: 'applyMixerSnapshot';
+          payload:
+              | { kind: 'recall'; snapshotId: string }
+              | { kind: 'replay'; expected: MixerChannelSnapshot[]; replacement: MixerChannelSnapshot[] };
+      }
     | {
           type: 'importStemSet';
           payload: {
@@ -144,29 +146,45 @@ export type ArrangementTrackAppAction =
           type: 'removeTrack';
           payload: {
               trackId: string;
-              expectedKind?: 'audio' | 'midi' | 'bus' | 'master' | 'folder';
+              expectedKind?: TrackKind;
               expectedMuted?: boolean;
               expectedClipIds?: readonly string[];
               expectedAlternativeClipIds?: readonly string[];
               expectedVcaGroupId?: string | null;
-              expectedVcaMembershipGroupIds?: readonly string[];
           };
       }
     | {
           type: 'discardCreatedTrack';
           payload: { trackId: string; generatedMidiStateGuard?: GeneratedMidiStateGuard };
       }
-    | { type: 'removeAllTracks'; payload?: undefined }
+    | { type: 'removeAllTracks'; payload?: { expectedTrackIds?: readonly string[] } }
     | { type: 'renameTrack'; payload: { trackId: string; name: string; expectedName?: string } }
     | {
           type: 'createTrackAlternative';
-          payload: { trackId: string; name: string; duplicateActive: boolean; alternativeId?: string };
+          payload: {
+              trackId: string;
+              name: string;
+              duplicateActive: boolean;
+              alternativeId?: string;
+              expectedActiveAlternativeId?: string;
+          };
       }
-    | { type: 'switchTrackAlternative'; payload: { trackId: string; alternativeId: string } }
-    | { type: 'renameTrackAlternative'; payload: { trackId: string; alternativeId: string; name: string } }
+    | {
+          type: 'switchTrackAlternative';
+          payload: { trackId: string; alternativeId: string; expectedActiveAlternativeId?: string };
+      }
+    | {
+          type: 'renameTrackAlternative';
+          payload: { trackId: string; alternativeId: string; name: string; expectedName?: string };
+      }
     | {
           type: 'deleteTrackAlternative';
-          payload: { trackId: string; alternativeId: string; fallbackAlternativeId?: string };
+          payload: {
+              trackId: string;
+              alternativeId: string;
+              fallbackAlternativeId?: string;
+              expectedActiveAlternativeId?: string;
+          };
       }
     | { type: 'selectTrack'; payload: { trackId: string } }
     | { type: 'muteTrack'; payload: { trackId: string; muted: boolean; expectedMuted: boolean } }
@@ -182,6 +200,8 @@ export type ArrangementTrackAppAction =
           payload: {
               trackId: string;
               armed: boolean;
+              /** Internal replay guard metadata. AiRuntime payload validation rejects this field. */
+              expectedArmed?: boolean;
               /** Internal runtime-routing metadata. AiRuntime payload validation rejects these fields. */
               midiInputTrackId?: string | null;
               expectedMidiInputTrackId?: string | null;
@@ -224,7 +244,7 @@ export type ArrangementTrackAppAction =
       }
     | { type: 'flattenTrack'; payload: { trackId: string } }
     | { type: 'bounceInPlace'; payload: { trackId: string } }
-    | { type: 'reorderTrack'; payload: { trackId: string; newIndex: number } }
+    | { type: 'reorderTrack'; payload: { trackId: string; newIndex: number; expectedIndex?: number } }
     | { type: 'duplicateTrack'; payload: { trackId: string; targetTrackId?: string; select?: boolean } }
     | {
           type: 'createBus';
@@ -251,7 +271,10 @@ export type ArrangementTrackAppAction =
               /** Internal replay metadata pinned before the first execution, as `createBus` does. */ initialAlternativeId?: string;
           };
       }
-    | { type: 'setTrackInput'; payload: { trackId: string; inputId: string | null } }
+    | {
+          type: 'setTrackInput';
+          payload: { trackId: string; inputId: string | null; expectedInputId?: string | null };
+      }
     | {
           /** Guarded inverse and redo of `setTrackInput`. Replaying the captured prior
            *  input unconditionally overwrites any routing change made between the forward
@@ -334,8 +357,23 @@ export type ArrangementTrackAppAction =
           /** `expectedFolded` is internal replay metadata: the state this write expects to find. */
           payload: { trackId: string; folded: boolean; expectedFolded?: boolean };
       }
-    | { type: 'groupTracks'; payload: { trackIds: string[]; name: string } }
-    | { type: 'ungroupTracks'; payload: { groupId: string } }
+    | {
+          type: 'groupTracks';
+          payload: {
+              trackIds: string[];
+              name: string;
+              folderTrackId?: string;
+              expectedParents?: readonly TrackParentMembershipSnapshot[];
+          };
+      }
+    | {
+          type: 'ungroupTracks';
+          payload: {
+              groupId: string;
+              expectedParents?: readonly TrackParentMembershipSnapshot[];
+              expectedMemberships?: readonly TrackGroupMembershipSnapshot[];
+          };
+      }
     | { type: 'clearSolos'; payload?: undefined }
     | {
           type: 'restoreTrackSoloStates';
@@ -357,13 +395,19 @@ export type ArrangementTrackAppAction =
           payload: { expected: readonly TrackHeightSnapshot[]; replacement: readonly TrackHeightSnapshot[] };
       }
     | {
-          /** Inverse of `groupTracks` / `ungroupTracks`. Grouping rewrites `groupId` on
-           *  every named track, and the tracks were not necessarily ungrouped before, so
-           *  the inverse restores the prior membership map instead of ungrouping. */
+          /** Inverse of `groupTracks` / `ungroupTracks`. Restores legacy `groupId` maps
+           *  or folder-backed group state (`parentId`s, folder insertion/removal, and
+           *  subset track ordering) atomically with collaboration conflict guards. */
           type: 'restoreTrackGroupMemberships';
           payload: {
               expected: readonly TrackGroupMembershipSnapshot[];
               replacement: readonly TrackGroupMembershipSnapshot[];
+              expectedParents?: readonly TrackParentMembershipSnapshot[];
+              replacementParents?: readonly TrackParentMembershipSnapshot[];
+              removeFolderId?: string;
+              restoreFolder?: FolderGroupTrackSnapshot;
+              expectedTrackOrder?: readonly string[];
+              replacementTrackOrder?: readonly string[];
           };
       }
     | {
@@ -405,31 +449,18 @@ export type ArrangementTrackAppAction =
     | { type: 'consolidateAllTracks'; payload?: undefined }
     | { type: 'bounceToNewTrack'; payload: { trackId: string } }
     | {
-          type: 'createVcaGroup';
+          type: 'setTrackVca';
           payload: {
-              name: string;
-              trackIds: string[];
-              /** Command-owned replay identity. AiRuntime deliberately does not expose it. */
-              vcaGroupId?: string;
+              trackId: string;
+              vcaTrackId: string | null;
+              expectedVcaTrackId?: string | null;
           };
       }
-    | { type: 'assignToVca'; payload: { trackId: string; vcaGroupId: string } }
-    | { type: 'removeFromVca'; payload: { trackId: string } }
-    | { type: 'setVcaGain'; payload: { vcaGroupId: string; gain?: number; gainDb?: number; deltaDb?: number } }
     | {
-          /** Internal inverse only: conditionally restores the fields touched by one
-           *  legacy VCA action. This is not a canonical/user/AI VCA action and is absent
-           *  from RuntimeAction. */
-          type: 'restoreLegacyVcaState';
-          payload: {
-              groupRows: readonly LegacyVcaGroupRowPatch[];
-              groupGains: readonly LegacyVcaGroupGainPatch[];
-              groupMemberships: readonly LegacyVcaGroupMembershipPatch[];
-              trackMemberships: readonly LegacyVcaTrackMembershipPatch[];
-          };
+          type: 'setMidiOutput';
+          payload: { trackId: string; destinationTrackId: string; expectedMidiOutputTrackId?: string | null };
       }
-    | { type: 'setMidiOutput'; payload: { trackId: string; destinationTrackId: string } }
-    | { type: 'clearMidiOutput'; payload: { trackId: string } }
+    | { type: 'clearMidiOutput'; payload: { trackId: string; expectedMidiOutputTrackId?: string | null } }
     | {
           /** Guarded inverse and redo of `setMidiOutput` and `clearMidiOutput`, in both
            *  directions. Replaying the captured prior destination through a bare set or

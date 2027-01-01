@@ -5,6 +5,7 @@ import { resolveEligibleClipWriteTarget } from '../../stores/resolveEligibleClip
 import { removeClip } from '../../useCases/clip/removeClip';
 import { captureRetiredTakeLanes } from '../../useCases/comping/captureRetiredTakeLanes';
 import { restoreTakesForClip } from '../../useCases/comping/restoreTakesForClip';
+import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { isGeneratedMidiStateCurrent } from '../isGeneratedMidiStateCurrent';
 import { projectClipThroughPriorBatchActions, type ProjectedClipState } from '../projectClipThroughPriorBatchActions';
 
@@ -28,9 +29,19 @@ function projectedClipStateFor(
     return projectedClip;
 }
 
+function isOwningTrackFrozen(clipId: string): boolean {
+    return (
+        getTrackStoreState()?.tracks.find((track) => track.clips.some((clip) => clip.id === clipId))?.frozen === true
+    );
+}
+
 export const handleDiscardDuplicatedClip = createHandler<'discardDuplicatedClip'>({
+    canReportConflict: true,
     canReapplyAfterDivergence: (action) => action.payload.generatedMidiStateGuard !== undefined,
     validate: (action, context) => {
+        if (isOwningTrackFrozen(action.payload.clipId)) {
+            return false;
+        }
         const guard = action.payload.generatedMidiStateGuard;
         if (!guard) {
             return true;
@@ -44,6 +55,9 @@ export const handleDiscardDuplicatedClip = createHandler<'discardDuplicatedClip'
         });
     },
     execute: (alpha) => {
+        if (isOwningTrackFrozen(alpha.payload.clipId)) {
+            return { status: 'conflict' };
+        }
         const guard = alpha.payload.generatedMidiStateGuard;
         if (
             guard &&

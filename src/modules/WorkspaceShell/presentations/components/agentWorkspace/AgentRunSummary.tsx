@@ -87,7 +87,7 @@ export const AgentRunSummary = ({ run, headingRef }: AgentRunSummaryProps): Reac
             <h3
                 ref={headingRef}
                 tabIndex={-1}
-                className="text-xs font-semibold text-foreground outline-none focus-visible:ring-1 focus-visible:ring-border-focus/70"
+                className="text-xs font-semibold text-text-name outline-none focus-visible:ring-1 focus-visible:ring-border-focus"
             >
                 Run summary
             </h3>
@@ -102,10 +102,10 @@ export const AgentRunSummary = ({ run, headingRef }: AgentRunSummaryProps): Reac
             </dl>
             {renderIdList('Target ids', run.scope.targetIds)}
             {renderRangeList('Target ranges', run.scope.targetRanges)}
-            <h4 className="text-xs font-semibold text-foreground">Protections</h4>
+            <h4 className="text-xs font-semibold text-text-name">Protections</h4>
             {renderIdList('Protected ids', run.scope.protectedTargetIds)}
             {renderRangeList('Protected ranges', run.scope.protectedRanges)}
-            <h4 className="text-xs font-semibold text-foreground">Grants</h4>
+            <h4 className="text-xs font-semibold text-text-name">Grants</h4>
             {grantedNames.length === 0 ? (
                 <p className="text-xs text-muted-foreground">No authority granted</p>
             ) : (

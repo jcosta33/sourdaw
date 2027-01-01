@@ -8,15 +8,13 @@
 import { NOTE_NAMES } from '#/utils/noteNames';
 import { type Bpm } from '#/utils/sampleBpm';
 
-// ── File provider abstraction ────────────────────────────────────────────────
-
 /**
  * Which file provider backs a library root: the browser's File System Access
  * handles, or the desktop shell's native filesystem.
  *
- * Roots connected before the desktop shell moved off Tauri persisted this
- * kind under the old `'tauri'` spelling. Reading that legacy value is the
- * persistence layer's job; nothing outside it ever sees the old spelling.
+ * Roots connected before the desktop shell moved off Tauri persisted this kind
+ * under the legacy `'tauri'` spelling. Reading that value is the persistence
+ * layer's job; nothing outside it ever sees the old spelling.
  */
 export type FileProviderKind = 'browser' | 'desktop';
 
@@ -33,8 +31,6 @@ export type FileStat = {
     lastModified: number;
     exists: boolean;
 };
-
-// ── Library root ─────────────────────────────────────────────────────────────
 
 /**
  * Connection state of a library root.
@@ -75,8 +71,6 @@ export type LibraryRoot = {
     };
 };
 
-// ── Sample record ────────────────────────────────────────────────────────────
-
 export type SampleSyncStatus = 'discovered' | 'indexed' | 'analyzed' | 'offline' | 'error';
 
 export type SpectralDescriptors = {
@@ -88,13 +82,11 @@ export type SpectralDescriptors = {
     inharmonicity?: number;
 };
 
-// ── Branded musical-metadata primitives ──────────────────────────────────────
-//
-// Branding closes the door on the values that the old bare `number`/`string`
-// fields silently admitted: a negative or absurd BPM, or a free-text key like
-// 'banana'. Each brand has exactly one constructor that validates its input and
-// returns `undefined` when the value is out of range, so an invalid value can
-// never reach a `SampleAnalysis`.
+// Branding closes the door on the values that bare `number`/`string` fields
+// would admit: a negative or absurd BPM, or a free-text key like 'banana'. Each
+// brand has exactly one constructor that validates its input and returns
+// `undefined` when the value is out of range, so an invalid value can never
+// reach a `SampleAnalysis`.
 
 export { type Bpm, toBpm } from '#/utils/sampleBpm';
 
@@ -102,15 +94,14 @@ export { type Bpm, toBpm } from '#/utils/sampleBpm';
 export const PITCH_CLASSES = NOTE_NAMES;
 export type Pitch = (typeof PITCH_CLASSES)[number];
 
-/** A key is either major or minor. */
 export type KeyMode = 'major' | 'minor';
 
 declare const keyBrand: unique symbol;
 /**
  * A normalized musical-key label, e.g. `"C#"` (major) or `"C#m"` (minor).
  * Minor keys always carry a trailing `m`; major keys never do. Produced only by
- * {@link makeMusicalKey} so the `'C#m'` vs naked `'C#'` inconsistency the old
- * free-form string allowed cannot recur.
+ * {@link makeMusicalKey} so the `'C#m'` vs naked `'C#'` inconsistency cannot
+ * recur.
  */
 export type MusicalKey = string & { readonly [keyBrand]: true };
 
@@ -139,6 +130,23 @@ export function parseMusicalKey(raw: string): MusicalKey | undefined {
     return makeMusicalKey(normalizedPitch, minor ? 'minor' : 'major');
 }
 
+export type KeyParts = {
+    /** Pitch class, C = 0. */
+    pitchClass: number;
+    mode: KeyMode;
+};
+
+/** The pitch class and mode of a key label, or `undefined` when the label is not a key. */
+export function readKeyParts(raw: string): KeyParts | undefined {
+    const key = parseMusicalKey(raw);
+    if (key === undefined) {
+        return undefined;
+    }
+    const mode: KeyMode = key.endsWith('m') ? 'minor' : 'major';
+    const pitch = mode === 'minor' ? key.slice(0, -1) : key;
+    return { pitchClass: PITCH_CLASSES.findIndex((name) => name === pitch), mode };
+}
+
 export type SampleAnalysis = {
     bpm?: Bpm;
     key?: MusicalKey;
@@ -151,7 +159,6 @@ export type SampleRecord = {
     relativePath: string;
     /** Just the filename without extension */
     displayName: string;
-    /** File extension */
     ext: string;
     /** Parent folder path within the library root */
     folder: string;
@@ -170,23 +177,19 @@ export type SampleRecord = {
         bitDepth?: number;
     };
 
-    /** G1: Intelligence metadata */
     analysis?: SampleAnalysis;
 
-    /** G3: Map coordinates (normalized -1..1) */
+    /** Normalized -1..1 */
     spatialMap?: {
         x: number;
         y: number;
     };
 
-    /** G2: Timbral embedding availability */
     embeddingStatus?: 'pending' | 'ready' | 'error';
 
     tags: string[];
     favorite: boolean;
 };
-
-// ── Folder tree node ─────────────────────────────────────────────────────────
 
 export type FolderNode = {
     name: string;
@@ -196,11 +199,8 @@ export type FolderNode = {
     expanded: boolean;
 };
 
-// ── Audio file extensions ────────────────────────────────────────────────────
-
-// The extension law lives in `#/utils/audioFileExtensions` so that every module
-// shares one definition; re-exported here because it belongs to this model's
-// vocabulary.
+// The extension law is shared so that every module uses one definition;
+// re-exported here because it belongs to this model's vocabulary.
 export { AUDIO_EXTENSIONS, isAudioFile } from '#/utils/audioFileExtensions';
 
 /**

@@ -1,11 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { type Clip, defaultTrackState, trackStore } from '#/modules/Arrangement/stores';
 import { defaultMidiStoreState, midiStore } from '#/modules/MIDI/stores';
 import { getNotesForClip, projectClipControllerEvents } from '#/modules/MIDI/useCases';
 
 import { createTrack } from '../../../models/Track';
+import { defaultTrackState, trackStore } from '../../../stores/trackStore';
 import { trimClipStart } from '../trimClipStart';
+
+import type { Clip } from '../../../stores/trackStore';
 
 /**
  * Trimming a clip's left edge hides its head; it never moves the material that

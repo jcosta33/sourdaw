@@ -1,0 +1,141 @@
+import { type ReactElement, type RefObject } from 'react';
+
+import { DawContextMenuSurface } from '#/components/daw/DawContextMenuSurface';
+import { DawMenuButton, DawMenuMutedRow, DawMenuSeparator } from '#/components/daw/DawMenuParts';
+import { DawSwatchRow } from '#/components/daw/DawSwatchRow';
+import { useStore } from '#/infra/store/useStore';
+import { useContextMenuDismiss } from '#/utils/UI/useContextMenuDismiss';
+
+import { SECTION_COLORS } from '../../models/ColorPalette';
+import { resolveSectionReorderPair } from '../../models/MarkerSectionBeats';
+import { defaultMarkerStoreState, markerStore } from '../../stores/markerStore';
+
+import { addSectionAt } from './addSectionAt';
+import { rehearseSection, reorderSection, setSectionColor } from './sectionActions';
+
+const SECTION_COLOR_NAMES: Record<(typeof SECTION_COLORS)[number], string> = {
+    'oklch(0.38 0.08 260)': 'blue',
+    'oklch(0.38 0.08 150)': 'sage',
+    'oklch(0.38 0.08 30)': 'coral',
+    'oklch(0.38 0.08 330)': 'rose',
+    'oklch(0.38 0.08 200)': 'teal',
+    'oklch(0.38 0.08 80)': 'amber',
+};
+
+type SectionColorSwatchesProps = {
+    /** The colour the section shows, whether stored or given by its place. */
+    shownColor: string | undefined;
+    onPick: (color: string) => void;
+    onClose: () => void;
+};
+
+const SECTION_SWATCHES = SECTION_COLORS.map((color) => ({
+    value: color,
+    label: `Set color ${SECTION_COLOR_NAMES[color]}`,
+}));
+
+const SectionColorSwatches = ({ shownColor, onPick, onClose }: SectionColorSwatchesProps): ReactElement => (
+    <div className="pl-[26px] pr-2 pb-1.5">
+        <DawSwatchRow
+            colors={SECTION_SWATCHES}
+            value={shownColor}
+            onChange={(color) => {
+                // Picking what the section already shows writes nothing.
+                if (color !== shownColor) {
+                    onPick(color);
+                }
+                onClose();
+            }}
+        />
+    </div>
+);
+
+export type SectionBarMenuState =
+    | { kind: 'empty'; x: number; y: number; beat: number }
+    | { kind: 'section'; x: number; y: number; sectionId: string; fromKeyboard: boolean };
+
+type SectionBarMenuProps = {
+    menu: SectionBarMenuState;
+    menuRef: RefObject<HTMLDivElement | null>;
+    shownColor: string | undefined;
+    onClose: () => void;
+    onRename: (sectionId: string, fromKeyboard: boolean) => void;
+    onDelete: (sectionId: string, fromKeyboard: boolean) => void;
+};
+
+export const SectionBarMenu = ({
+    menu,
+    menuRef,
+    shownColor,
+    onClose,
+    onRename,
+    onDelete,
+}: SectionBarMenuProps): ReactElement => {
+    const { sections } = useStore(markerStore, defaultMarkerStoreState);
+    useContextMenuDismiss(menuRef, onClose);
+
+    const choose = (run: () => void): void => {
+        run();
+        onClose();
+    };
+
+    return (
+        <DawContextMenuSurface
+            ref={menuRef}
+            x={menu.x}
+            y={menu.y}
+            xClampOffset={180}
+            yClampOffset={menu.kind === 'empty' ? 40 : 240}
+            onClose={onClose}
+            onContextMenu={(event) => {
+                event.preventDefault();
+                event.stopPropagation();
+            }}
+            className="min-w-[140px] p-1"
+            role="menu"
+        >
+            {menu.kind === 'empty' ? (
+                <DawMenuButton onClick={() => choose(() => addSectionAt(menu.beat))}>Add Section</DawMenuButton>
+            ) : (
+                <>
+                    <DawMenuButton onClick={() => choose(() => rehearseSection(menu.sectionId, false))}>
+                        Play Section
+                    </DawMenuButton>
+                    <DawMenuButton onClick={() => choose(() => rehearseSection(menu.sectionId, true))}>
+                        Loop Section
+                    </DawMenuButton>
+                    <DawMenuSeparator />
+                    <DawMenuButton onClick={() => choose(() => onRename(menu.sectionId, menu.fromKeyboard))}>
+                        Rename…
+                    </DawMenuButton>
+                    <DawMenuMutedRow>Color</DawMenuMutedRow>
+                    <SectionColorSwatches
+                        shownColor={shownColor}
+                        onPick={(color) => setSectionColor(menu.sectionId, color)}
+                        onClose={onClose}
+                    />
+                    <DawMenuSeparator />
+                    <DawMenuButton
+                        disabled={resolveSectionReorderPair(sections, menu.sectionId, 'left') === null}
+                        onClick={() => choose(() => reorderSection(menu.sectionId, 'left'))}
+                    >
+                        Move Left
+                    </DawMenuButton>
+                    <DawMenuButton
+                        disabled={resolveSectionReorderPair(sections, menu.sectionId, 'right') === null}
+                        onClick={() => choose(() => reorderSection(menu.sectionId, 'right'))}
+                    >
+                        Move Right
+                    </DawMenuButton>
+                    <DawMenuSeparator />
+                    <DawMenuButton
+                        tone="danger"
+                        onClick={() => choose(() => onDelete(menu.sectionId, menu.fromKeyboard))}
+                    >
+                        Delete
+                    </DawMenuButton>
+                </>
+            )}
+        </DawContextMenuSurface>
+    );
+};

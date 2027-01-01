@@ -42,10 +42,15 @@ export function serializeProjectMidiNote(note: RuntimeNote): ProjectMidiNote {
         duration: note.duration,
         velocity: note.velocity,
         probability: note.probability ?? 100,
-        pressure: note.pressure ?? 0,
-        pitchBend: note.pitchBend ?? 0,
     };
 
+    if (note.pressure !== undefined) {
+        serialized.pressure = note.pressure;
+    }
+    // A note with no bend of its own starts under the clip's channel bend; 0 would hold it at centre.
+    if (note.pitchBend !== undefined) {
+        serialized.pitchBend = note.pitchBend;
+    }
     if (note.slide !== undefined) {
         serialized.slide = note.slide;
     }

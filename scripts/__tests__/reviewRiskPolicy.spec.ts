@@ -15,12 +15,13 @@ import {
     BOOTSTRAP_PATH,
     commandEntries,
     trustedDependencyGraphs,
-    trustedLocalImportClosure,
-} from '../trustedGithubWriteBootstrap.ts';
+    trustedLauncherRuntimeFiles,
+} from '../trusted-github/command-closures.ts';
+import { trustedLocalImportClosure } from '../trustedLocalImportClosure.ts';
 
 import type { ReviewChangedPath } from '../reviewDiffSummary.ts';
 import type { ReviewRiskClass, ReviewRiskPlan, ReviewStanceId } from '../reviewRiskPolicy.ts';
-import type { TrustedGithubWriteCommand } from '../trustedGithubWriteBootstrap.ts';
+import type { TrustedGithubWriteCommand } from '../trusted-github/command-closures.ts';
 
 /**
  * The stance union each class earns, declared independently of the policy under test so an omission
@@ -105,6 +106,11 @@ function assertDeclaredClosure(
     const expected = new Set(trustedLocalImportClosure(commandEntries[command].path, readSource));
     for (const path of trustedLocalImportClosure(BOOTSTRAP_PATH, readSource)) {
         expected.add(path);
+    }
+    for (const runtimeFile of trustedLauncherRuntimeFiles) {
+        for (const path of trustedLocalImportClosure(runtimeFile, readSource)) {
+            expected.add(path);
+        }
     }
     expect(new Set(declared), `${command} declared closure`).toEqual(expected);
 }
@@ -211,6 +217,24 @@ describe('planReviewRisk', () => {
         }
     });
 
+    it.each([
+        [
+            'src/modules/PluginHost/repositories/pluginBridge/setPluginParameter.ts',
+            'realtime-audio:src/modules/PluginHost/',
+        ],
+        [
+            'src/modules/AudioRendering/repositories/audioExport/writeNativeAudioMixdownFile.ts',
+            'realtime-audio:src/modules/AudioRendering/',
+        ],
+    ] as const)('should plan a small %s change realtime-audio with a floor of 3', (path, trigger) => {
+        const result = reviewPlan([handwritten(path, 4, 2)]);
+
+        expect(result.riskClasses).toEqual(['realtime-audio']);
+        expect(result.requiredStances).toEqual(['correctness', 'realtime-audio', 'test-validity']);
+        expect(result.triggers).toContain(trigger);
+        expect(reviewStanceFloor(result)).toBe(3);
+    });
+
     it('should call a one-line saved-document schema or slot-store change undo', () => {
         for (const path of [
             'src/modules/Project/models/ProjectData.ts',
@@ -221,6 +245,61 @@ describe('planReviewRisk', () => {
             const result = reviewPlan([handwritten(path, 1, 1)]);
             expect(result.riskClasses, path).toEqual(['undo']);
             expect(result.triggers, path).toContain(`undo:${path}`);
+        }
+    });
+
+    it('should classify the #5724 crossfade pair as undo with a floor of 3', () => {
+        const paths = [
+            'src/modules/Arrangement/handlers/clip/handleCrossfadeClips.ts',
+            'src/modules/Arrangement/useCases/clipEditing/crossfadeClips.ts',
+        ];
+        const result = reviewPlan(paths.map((path) => handwritten(path, 1, 0)));
+
+        expect(result.riskClasses).toEqual(['undo']);
+        expect(result.requiredStances).toEqual(['correctness', 'project-integrity-undo', 'test-validity']);
+        for (const path of paths) {
+            expect(result.triggers).toContain(`undo:${path}`);
+        }
+        expect(reviewStanceFloor(result)).toBe(3);
+    });
+
+    it('should classify representative recorded clip inverse producers and replay routes as undo with a floor of 3', () => {
+        const paths = [
+            'src/modules/Arrangement/handlers/clip/handleTrimClipStart.ts',
+            'src/modules/Arrangement/handlers/clip/handleRestoreAudioClipStartTrim.ts',
+            'src/modules/Arrangement/handlers/restore/handleRestoreClip.ts',
+            'src/modules/Arrangement/handlers/clipStretch/handleRestoreClipStretchState.ts',
+            'src/modules/Arrangement/useCases/clipEditing/trimClipStart.ts',
+            'src/modules/Arrangement/useCases/clip/moveClip.ts',
+            'src/modules/Arrangement/useCases/clipLoop/restoreClipLoopLength.ts',
+            'src/modules/Arrangement/useCases/clipStretch/restoreClipStretchState.ts',
+            'src/modules/Arrangement/handlers/clipGainEnvelope/handleSetClipGainEnvelope.ts',
+            'src/modules/Arrangement/useCases/restoreStripSilenceState.ts',
+            'src/modules/Arrangement/useCases/captureTrackClipStates.ts',
+            'src/modules/Arrangement/useCases/stripSilenceStateRestorable.ts',
+        ];
+
+        for (const path of paths) {
+            const result = reviewPlan([handwritten(path, 1, 0)]);
+            expect(result.riskClasses, path).toEqual(['undo']);
+            expect(result.requiredStances, path).toEqual(['correctness', 'project-integrity-undo', 'test-validity']);
+            expect(result.triggers, path).toContain(`undo:${path}`);
+            expect(reviewStanceFloor(result), path).toBe(3);
+        }
+    });
+
+    it('should keep selection, UI, and similarly named unrelated clip paths small with a floor of 2', () => {
+        const paths = [
+            'src/modules/Arrangement/useCases/clipSelection/selectClip.ts',
+            'src/modules/Arrangement/useCases/clipGainEnvelope/getAllClipGainEnvelopes.ts',
+            'src/modules/Arrangement/useCases/timelineInteractions/hitTestClip/hitTestClip.ts',
+            'src/modules/AgentStudio/presentations/clipEditingPreview.tsx',
+        ];
+
+        for (const path of paths) {
+            const result = reviewPlan([handwritten(path, 10, 0)]);
+            expect(result.riskClasses, path).toEqual(['small']);
+            expect(reviewStanceFloor(result), path).toBe(2);
         }
     });
 
@@ -280,8 +359,8 @@ describe('planReviewRisk', () => {
             const result = reviewPlan([handwritten(path, 1, 1)]);
             expect(result.riskClasses, path).toContain('native-security');
         }
-        expect(closurePaths).toContain('scripts/resourceGuardStorageProcessProof.ts');
-        expect(reviewPlan([handwritten('scripts/resourceGuardStorageProcessProof.ts', 1, 1)]).riskClasses).toEqual([
+        expect(closurePaths).toContain('scripts/resourceGuardStorage.ts');
+        expect(reviewPlan([handwritten('scripts/resourceGuardStorage.ts', 1, 1)]).riskClasses).toEqual([
             'native-security',
         ]);
     });
@@ -626,7 +705,7 @@ describe('planReviewRisk', () => {
 
     it.each([
         [['5\t5\tpnpm-lock.yaml'], 'pnpm-lock.yaml alone'],
-        [['5\t5\tserver/package-lock.json'], 'the server package-lock.json alone'],
+        [['5\t5\tpackage-lock.json'], 'package-lock.json alone'],
         [['5\t5\tscripts/__tests__/x.spec.ts', '5\t5\tpnpm-lock.yaml'], 'a test plus the lockfile'],
         [['5\t5\tdocs/06-testing.md', '5\t5\tpnpm-lock.yaml'], 'docs plus the lockfile'],
     ])('should keep %j (%s) small', (records) => {
@@ -698,6 +777,14 @@ describe('planReviewRisk', () => {
             expect(reviewStanceFloor(result)).toBe(3);
         }
     );
+
+    it('classifies the shared WASM builder for audio and security review', () => {
+        const result = planNumstat(['5\t5\tscripts/buildWasmPackage.ts']);
+        expect(result.riskClasses).toContain('realtime-audio');
+        expect(result.riskClasses).toContain('native-security');
+        expect(result.triggers).toContain('realtime-audio:scripts/buildWasmPackage.ts');
+        expect(result.triggers).toContain('native-security:scripts/buildWasmPackage.ts');
+    });
 
     it.each([
         ['public/audio/worklets/sidechain-compressor-processor.js', 'realtime-audio:public/audio/worklets/'],

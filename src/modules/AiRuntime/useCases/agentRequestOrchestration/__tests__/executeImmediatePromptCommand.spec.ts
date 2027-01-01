@@ -102,6 +102,7 @@ vi.mock('#/modules/CrdtDocument/useCases', () => ({
     endBranchSession: vi.fn(),
     runCrdtPersistenceBarrier: vi.fn(),
     sanitizeIncomingCrdtDocument: vi.fn(),
+    readDocumentOrigins: vi.fn(() => []),
     setupProjectionBridge: vi.fn(),
     subscribeToCrdtChanges: vi.fn(),
     waitForCrdtDocumentTransition: vi.fn(),
@@ -445,5 +446,79 @@ describe('executeImmediatePromptCommand', () => {
         const input = mocks.executePlannedActions.mock.calls[0]?.[0];
         expect(input?.commandBatch).toBe(commandBatch);
         expect(input?.commandBatch).not.toHaveProperty('approvalBinding');
+    });
+
+    it.each(['committed', 'executed'] as const)(
+        'forwards unplannedChordNotice and appends it to chat content on %s without setting error',
+        async (status) => {
+            const { commandBatch, parsedCommandBatch, receipt } = await createFixture();
+            const notice = 'Note: the request mentions a chord-like term, and this batch did not add a chord.';
+            mocks.executePlannedActions.mockResolvedValue({
+                status,
+                actions: [{ actionType: 'setTempo', label: 'Set tempo' }],
+                receipt,
+            });
+
+            await executeImmediatePromptCommand({
+                runId: 'run-immediate',
+                prompt: 'Add G7 at bar 2 and set tempo to 128',
+                actions: [action],
+                assistantMessageId: 'assistant-immediate',
+                abortController: new AbortController(),
+                projectRevision: 'revision-R1',
+                executionMode: 'atomic',
+                group: generateGroupId('Set tempo'),
+                unplannedChordNotice: notice,
+                agentApproval: buildAgentApproval('revision-R1'),
+                commandBatch,
+                parsedCommandBatch,
+                onExecutionSettlementWarning: vi.fn(),
+            });
+
+            expect(mocks.executePlannedActions).toHaveBeenCalledWith(
+                expect.objectContaining({ unplannedChordNotice: notice })
+            );
+            expect(mocks.updateChatMessage).toHaveBeenCalledWith(
+                'assistant-immediate',
+                expect.objectContaining({
+                    error: undefined,
+                    content: expect.stringContaining(`\n\n${notice}`),
+                })
+            );
+        }
+    );
+
+    it('omits unplannedChordNotice on an idempotent replay that executed zero actions', async () => {
+        const { commandBatch, parsedCommandBatch, receipt } = await createFixture();
+        const notice = 'Note: the request mentions a chord-like term, and this batch did not add a chord.';
+        mocks.executePlannedActions.mockResolvedValue({
+            status: 'committed',
+            actions: [],
+            receipt,
+        });
+
+        await executeImmediatePromptCommand({
+            runId: 'run-immediate',
+            prompt: 'Add G7 at bar 2 and set tempo to 128',
+            actions: [action],
+            assistantMessageId: 'assistant-immediate',
+            abortController: new AbortController(),
+            projectRevision: 'revision-R1',
+            executionMode: 'atomic',
+            group: generateGroupId('Set tempo'),
+            unplannedChordNotice: notice,
+            agentApproval: buildAgentApproval('revision-R1'),
+            commandBatch,
+            parsedCommandBatch,
+            onExecutionSettlementWarning: vi.fn(),
+        });
+
+        expect(mocks.updateChatMessage).toHaveBeenCalledWith(
+            'assistant-immediate',
+            expect.objectContaining({
+                error: undefined,
+                content: 'Executed:\n\n',
+            })
+        );
     });
 });

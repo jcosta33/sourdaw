@@ -2,8 +2,9 @@ import { spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import {
     assertPluginCoverage,
@@ -11,10 +12,10 @@ import {
     buildOxlintArgv,
     buildPublicPluginsArgv,
     buildQualityLintArgv,
-    ensureServerDependencies,
     ESLINT_SUPPRESSIONS_FILE,
     eslintEnvironment,
     expectedPluginFiles,
+    formatSpawnOutcome,
     FULL_ESLINT_PASSES,
     FULL_ESLINT_TARGETS,
     FULL_OXLINT_TARGETS,
@@ -32,6 +33,23 @@ function cacheStrategy(argv: string[]): string | undefined {
     return index === -1 ? undefined : argv[index + 1];
 }
 
+describe('formatSpawnOutcome', () => {
+    it('formats error, signal, and status details explicitly', () => {
+        expect(formatSpawnOutcome({ error: new Error('spawnSync pnpm ENOENT'), signal: null, status: null })).toBe(
+            ' (error: spawnSync pnpm ENOENT, status: null)'
+        );
+        expect(
+            formatSpawnOutcome({ error: new Error('spawnSync pnpm ENOBUFS'), signal: 'SIGTERM', status: null })
+        ).toBe(' (error: spawnSync pnpm ENOBUFS, signal: SIGTERM (sender unknown), status: null)');
+        expect(formatSpawnOutcome({ error: undefined, signal: 'SIGTERM', status: null })).toBe(
+            ' (signal: SIGTERM (sender unknown), status: null)'
+        );
+        expect(formatSpawnOutcome({ error: undefined, signal: null, status: 2 })).toBe(' (status: 2)');
+        expect(formatSpawnOutcome({ error: undefined, signal: null, status: null })).toBe(' (status: null)');
+        expect(formatSpawnOutcome({ error: undefined, signal: undefined, status: undefined })).toBe('');
+    });
+});
+
 describe('runLint arguments', () => {
     it('requires a target unless the run is full', () => {
         expect(() => parseArgs([])).toThrow(/file target required/);
@@ -46,14 +64,21 @@ describe('runLint arguments', () => {
 
 describe('full-run lint targets', () => {
     it('names every linted tree, so dropping one fails', () => {
-        expect([...FULL_OXLINT_TARGETS]).toEqual(['src', 'scripts', 'electron', 'tests/e2e', 'server']);
+        expect([...FULL_OXLINT_TARGETS]).toEqual(['src', 'scripts', 'electron', 'tests/e2e']);
         expect(FULL_ESLINT_PASSES.map((pass) => [pass.label, pass.cacheGroup, [...pass.targets]])).toEqual([
             [
                 'eslint',
                 undefined,
-                ['src/**/*.{ts,tsx}', 'scripts/**/*.ts', 'electron/**/*.ts', 'scripts/lint/sourdaw.mjs'],
+                [
+                    'src/**/*.{ts,tsx}',
+                    'scripts/**/*.ts',
+                    'electron/**/*.ts',
+                    'scripts/lint/releasingTypeScriptParser.mjs',
+                    'scripts/lint/reportPeakHeap.mjs',
+                    'scripts/lint/sourdaw.mjs',
+                ],
             ],
-            ['eslint e2e-server', 'e2e-server', ['tests/e2e/**/*.ts', 'server/**/*.ts']],
+            ['eslint e2e', 'e2e', ['tests/e2e/**/*.ts']],
         ]);
         expect([...FULL_ESLINT_TARGETS]).toEqual(FULL_ESLINT_PASSES.flatMap((pass) => [...pass.targets]));
     });
@@ -64,7 +89,7 @@ describe('public plugin pass coverage', () => {
         const targets = publicPluginTargets({ files: [], full: true });
 
         expect(targets.filter((target) => /[*?{}[\]]/.test(target))).toEqual([]);
-        expect(targets).toEqual(['src', 'scripts', 'electron', 'tests/e2e', 'server']);
+        expect(targets).toEqual(['src', 'scripts', 'electron', 'tests/e2e']);
         expect(buildPublicPluginsArgv(targets).filter((argument) => argument.includes('*'))).toEqual([]);
     });
 
@@ -157,7 +182,13 @@ describe('public plugin pass coverage', () => {
 });
 
 describe('full run through the entrypoint', () => {
-    function runFull(options: { lintedFiles: number; trackedFiles: string[]; qualityFiles?: number }) {
+    function runFull(options: {
+        lintedFiles: number;
+        trackedFiles: string[];
+        qualityFiles?: number;
+        pluginsExit?: string;
+        gitExit?: string;
+    }) {
         const directory = mkdtempSync(join(tmpdir(), 'run-lint-full-'));
         try {
             const argsFile = join(directory, 'git-args');
@@ -172,6 +203,7 @@ case "$3" in
     --config=.oxlint-plugins.json)
         echo "plugins-args=$*"
         echo "Finished in 1s on ${options.lintedFiles} files with 1 rules using 1 threads."
+        ${options.pluginsExit ?? ''}
         ;;
     --config=.oxlint-quality.json)
         printf '%s\\n' '{"number_of_files":${options.qualityFiles ?? options.lintedFiles},"diagnostics":[]}'
@@ -187,7 +219,10 @@ esac
             writeFileSync(join(directory, 'npm'), '#!/bin/sh\nexit 0\n');
             chmodSync(join(directory, 'npm'), 0o755);
             const tracked = options.trackedFiles.map((file) => `${file}\\0`).join('');
-            writeFileSync(join(directory, 'git'), `#!/bin/sh\necho "$*" > "${argsFile}"\nprintf '${tracked}'\n`);
+            writeFileSync(
+                join(directory, 'git'),
+                `#!/bin/sh\necho "$*" > "${argsFile}"\n${options.gitExit ?? `printf '${tracked}'`}\n`
+            );
             chmodSync(join(directory, 'pnpm'), 0o755);
             chmodSync(join(directory, 'git'), 0o755);
             const result = spawnSync(process.execPath, [resolve('scripts/runLint.ts'), '--full'], {
@@ -202,7 +237,38 @@ esac
         }
     }
 
-    const trackedFiles = ['src/a.ts', 'scripts/b.ts', 'electron/c.ts', 'tests/e2e/d.spec.ts', 'server/e.ts'];
+    const trackedFiles = ['src/a.ts', 'src/b.ts', 'scripts/b.ts', 'electron/c.ts', 'tests/e2e/d.spec.ts'];
+
+    it('reports signal and status when oxlint-plugins is killed by SIGTERM', () => {
+        const { result } = runFull({ lintedFiles: 5, trackedFiles, pluginsExit: 'kill -TERM $$' });
+
+        expect(result.status).toBe(1);
+        expect(result.stderr).toBe('oxlint-plugins failed (signal: SIGTERM (sender unknown), status: null)\n');
+        expect(result.stdout).not.toContain('lint: eslint started');
+    });
+
+    it('reports exit status when oxlint-plugins exits non-zero', () => {
+        const { result } = runFull({ lintedFiles: 5, trackedFiles, pluginsExit: 'exit 2' });
+
+        expect(result.status).toBe(1);
+        expect(result.stderr).toBe('oxlint-plugins failed (status: 2)\n');
+    });
+
+    it('reports exit status when git ls-files exits non-zero', () => {
+        const { result } = runFull({ lintedFiles: 5, trackedFiles, gitExit: 'exit 128' });
+
+        expect(result.status).toBe(1);
+        expect(result.stderr).toContain('git ls-files failed while listing the plugin pass targets (status: 128)');
+    });
+
+    it('reports signal and status when git ls-files is killed by SIGTERM', () => {
+        const { result } = runFull({ lintedFiles: 5, trackedFiles, gitExit: 'kill -TERM $$' });
+
+        expect(result.status).toBe(1);
+        expect(result.stderr).toContain(
+            'git ls-files failed while listing the plugin pass targets (signal: SIGTERM (sender unknown), status: null)'
+        );
+    });
 
     it('fails a plugin pass that lints fewer files than the targets track, before ESLint runs', () => {
         const { result } = runFull({ lintedFiles: 1, trackedFiles });
@@ -212,7 +278,7 @@ esac
         expect(result.stdout).not.toContain('lint: eslint started');
     });
 
-    it.each(['tests/e2e', 'server'])('fails a plugin pass in which %s contributes no tracked source file', (target) => {
+    it.each(['tests/e2e'])('fails a plugin pass in which %s contributes no tracked source file', (target) => {
         const { result } = runFull({
             lintedFiles: 9,
             trackedFiles: trackedFiles.filter((file) => !file.startsWith(`${target}/`)),
@@ -228,15 +294,17 @@ esac
 
         expect(result.status, result.stderr).toBe(0);
         expect(result.stdout).toMatch(
-            /lint: eslint started\n[^]*lint: eslint passed[^]*lint: eslint e2e-server started\n[^]*lint: eslint e2e-server passed/
+            /lint: eslint started\n[^]*lint: eslint passed[^]*lint: eslint e2e started\n[^]*lint: eslint e2e passed/
         );
         const args = result.stdout.split('\n').filter((line) => line.startsWith('eslint-args='));
         expect(args).toHaveLength(2);
         expect(args[0]).toContain('node_modules/.cache/eslint/check/ ');
-        expect(args[0]).toContain('src/**/*.{ts,tsx} scripts/**/*.ts electron/**/*.ts scripts/lint/sourdaw.mjs');
+        expect(args[0]).toContain(
+            'src/**/*.{ts,tsx} scripts/**/*.ts electron/**/*.ts scripts/lint/releasingTypeScriptParser.mjs scripts/lint/reportPeakHeap.mjs scripts/lint/sourdaw.mjs'
+        );
         expect(args[0]).not.toContain('tests/e2e');
-        expect(args[1]).toContain('node_modules/.cache/eslint/check/e2e-server/ ');
-        expect(args[1]).toMatch(/tests\/e2e\/\*\*\/\*\.ts server\/\*\*\/\*\.ts$/);
+        expect(args[1]).toContain('node_modules/.cache/eslint/check/e2e/ ');
+        expect(args[1]).toMatch(/tests\/e2e\/\*\*\/\*\.ts$/);
         expect(args[1]).not.toContain('src/');
     });
 
@@ -244,18 +312,18 @@ esac
         const { result, gitArgs } = runFull({ lintedFiles: 5, trackedFiles });
 
         expect(result.status, result.stderr).toBe(0);
-        expect(gitArgs).toBe('ls-files -z -- src scripts electron tests/e2e server');
+        expect(gitArgs).toBe('ls-files -z -- src scripts electron tests/e2e');
         expect(result.stdout).toContain('plugins-args=exec oxlint --config=.oxlint-plugins.json --quiet');
-        expect(result.stdout).toMatch(/plugins-args=.* src scripts electron tests\/e2e server\n/);
+        expect(result.stdout).toMatch(/plugins-args=.* src scripts electron tests\/e2e\n/);
         expect(result.stdout).toContain('lint: eslint passed');
-        expect(result.stdout).toMatch(/lint: eslint e2e-server passed[^]*lint: oxlint-quality passed/);
+        expect(result.stdout).toMatch(/lint: eslint e2e passed[^]*lint: oxlint-quality passed/);
     });
 
     it('refuses an incomplete quality pass after the other engines pass', () => {
         const { result } = runFull({ lintedFiles: 5, trackedFiles, qualityFiles: 4 });
 
         expect(result.status).toBe(1);
-        expect(result.stdout).toContain('lint: eslint e2e-server passed');
+        expect(result.stdout).toContain('lint: eslint e2e passed');
         expect(result.stderr).toContain('oxlint-quality linted 4 files but 5 tracked source files');
     });
 });
@@ -322,6 +390,66 @@ echo "other-pass=$*"
         }
     }
 
+    function runTargets(targets: string[]) {
+        const directory = mkdtempSync(join(tmpdir(), 'run-lint-targets-'));
+        try {
+            writeFileSync(join(directory, 'oxlint-quality-baseline.json'), '{}\n');
+            writeFileSync(
+                join(directory, 'report.json'),
+                JSON.stringify({ number_of_files: targets.length, diagnostics: [] })
+            );
+            const shim = join(directory, 'pnpm');
+            writeFileSync(
+                shim,
+                `#!/bin/sh
+if [ "$3" = "--config=.oxlint-quality.json" ]; then
+    echo "quality-args=$*" >&2
+    /bin/cat report.json
+    exit 0
+fi
+echo "other-pass=$*"
+`
+            );
+            chmodSync(shim, 0o755);
+            return spawnSync(process.execPath, [resolve('scripts/runLint.ts'), ...targets], {
+                cwd: directory,
+                encoding: 'utf8',
+                env: { ...process.env, PATH: directory },
+            });
+        } finally {
+            rmSync(directory, { recursive: true, force: true });
+        }
+    }
+
+    it('sends every ordinary focused file to ESLint and the Oxlint passes', () => {
+        const targets = [
+            'src/a.ts',
+            'eslint.config.mjs',
+            'scripts/example.mjs',
+            'scripts/example.cjs',
+            'src/app/example.mts',
+            'src/app/example.cts',
+            'tests/e2e/fixtures/hmrDisconnect/App.js',
+            'scripts/tool.mjs',
+        ];
+        const result = runTargets(targets);
+
+        expect(result.status, result.stderr).toBe(0);
+        const lines = result.stdout.split('\n');
+        const eslint = lines.find((line) => line.startsWith('other-pass=exec eslint ')) ?? '';
+        const plugins = lines.find((line) => line.includes('--config=.oxlint-plugins.json')) ?? '';
+        const oxlint =
+            lines.find((line) => line.startsWith('other-pass=exec oxlint --no-error-on-unmatched-pattern')) ?? '';
+        const quality = result.stderr.split('\n').find((line) => line.startsWith('quality-args=')) ?? '';
+
+        for (const target of targets) {
+            expect(eslint).toContain(target);
+            expect(oxlint).toContain(target);
+            expect(plugins).toContain(target);
+            expect(quality).toContain(target);
+        }
+    });
+
     it.each([false, true])('enforces identical counts with an unmodified ledger (fix=%s)', (fix) => {
         const equal = run(fix, JSON.stringify({ number_of_files: 1, diagnostics: [violation] }), 'exit 1', budget);
         expect(equal.status, equal.stderr).toBe(0);
@@ -356,8 +484,10 @@ echo "other-pass=$*"
         expect(missing.status).toBe(1);
         expect(missing.stderr).toContain('oxlint-quality-baseline.json');
         expect(malformed.stderr).toContain('must contain counts');
-        expect(processFailure.stderr).toContain('oxlint-quality failed');
-        expect(killed.stderr).toContain('SIGTERM');
+        expect(processFailure.stderr).toContain('oxlint-quality failed (status: 1)');
+        expect(killed.stderr).toContain(
+            'oxlint-quality did not complete (signal: SIGTERM (sender unknown), status: null)'
+        );
         expect(badReport.stderr).toContain('Failed to load configuration.');
         expect(badReport.status).toBe(1);
     });
@@ -438,8 +568,10 @@ describe('linter parallelism', () => {
 });
 
 describe('eslint heap ceiling', () => {
+    const preload = `--import=${pathToFileURL(resolve('scripts/lint/reportPeakHeap.mjs')).href}`;
+
     it('raises the ceiling when nothing else has set one', () => {
-        expect(eslintEnvironment({}).NODE_OPTIONS).toBe('--max-old-space-size=6144');
+        expect(eslintEnvironment({}).NODE_OPTIONS).toBe(`--max-old-space-size=8192 ${preload}`);
     });
 
     it('defers to an ancestor that already set one', () => {
@@ -448,13 +580,13 @@ describe('eslint heap ceiling', () => {
         // ceiling rather than raise a default.
         const guarded = { NODE_OPTIONS: '--max-old-space-size=2048' };
 
-        expect(eslintEnvironment(guarded).NODE_OPTIONS).toBe(guarded.NODE_OPTIONS);
+        expect(eslintEnvironment(guarded).NODE_OPTIONS).toBe(`--max-old-space-size=2048 ${preload}`);
         expect(guarded).toEqual({ NODE_OPTIONS: '--max-old-space-size=2048' });
     });
 
     it('keeps unrelated node options', () => {
         expect(eslintEnvironment({ NODE_OPTIONS: '--enable-source-maps' }).NODE_OPTIONS).toBe(
-            '--enable-source-maps --max-old-space-size=6144'
+            `--enable-source-maps --max-old-space-size=8192 ${preload}`
         );
     });
 
@@ -466,70 +598,8 @@ describe('eslint heap ceiling', () => {
     });
 });
 
-describe('ensureServerDependencies', () => {
-    it('does nothing when targets contain no server files', () => {
-        const existsSyncMock = vi.fn().mockReturnValue(false);
-        const spawnSyncMock = vi.fn();
-
-        const result = ensureServerDependencies(
-            ['src/app.ts', 'scripts/test.ts'],
-            '/repo',
-            existsSyncMock,
-            spawnSyncMock as any
-        );
-
-        expect(result).toBe(false);
-        expect(existsSyncMock).not.toHaveBeenCalled();
-        expect(spawnSyncMock).not.toHaveBeenCalled();
-    });
-
-    it('does nothing when server/node_modules already exists', () => {
-        const existsSyncMock = vi.fn().mockReturnValue(true);
-        const spawnSyncMock = vi.fn();
-
-        const result = ensureServerDependencies(
-            ['server/collab-server.ts'],
-            '/repo',
-            existsSyncMock,
-            spawnSyncMock as any
-        );
-
-        expect(result).toBe(false);
-        expect(existsSyncMock).toHaveBeenCalled();
-        expect(spawnSyncMock).not.toHaveBeenCalled();
-    });
-
-    it('installs server dependencies when server targets are present and node_modules is missing', () => {
-        const existsSyncMock = vi.fn().mockReturnValue(false);
-        const spawnSyncMock = vi.fn().mockReturnValue({ status: 0 });
-
-        const result = ensureServerDependencies(
-            ['server/collab-server.ts'],
-            '/repo',
-            existsSyncMock,
-            spawnSyncMock as any
-        );
-
-        expect(result).toBe(true);
-        expect(existsSyncMock).toHaveBeenCalled();
-        expect(spawnSyncMock).toHaveBeenCalledWith('npm', ['--prefix', 'server', 'ci', '--include=dev'], {
-            stdio: 'inherit',
-            cwd: '/repo',
-        });
-    });
-
-    it('throws an error if npm ci fails', () => {
-        const existsSyncMock = vi.fn().mockReturnValue(false);
-        const spawnSyncMock = vi.fn().mockReturnValue({ status: 1 });
-
-        expect(() => ensureServerDependencies(['server'], '/repo', existsSyncMock, spawnSyncMock as any)).toThrow(
-            'failed to install server dependencies for linting'
-        );
-    });
-});
-
 describe('lint entrypoint phase reporting', () => {
-    function runLint(failingEngine = '', fix = false) {
+    function runLint(failingEngine = '', fix = false, failureCommand = 'exit 2', extraEnv: NodeJS.ProcessEnv = {}) {
         const directory = mkdtempSync(join(tmpdir(), 'run-lint-test-'));
         try {
             const executable = join(directory, 'pnpm');
@@ -544,7 +614,7 @@ if [ "$3" = "--config=.oxlint-quality.json" ]; then
     exit 0
 fi
 echo "$engine output"
-if [ "$engine" = "$FAIL_ENGINE" ]; then exit 2; fi
+if [ "$engine" = "$FAIL_ENGINE" ]; then ${failureCommand}; fi
 if [ "$REPORT_CONFIG" = "1" ] && [ "$engine" = "eslint" ]; then echo "cofix=$SOURDAW_LINT_COFIX args=$*"; fi
 if [ "$REPORT_CONFIG" = "1" ] && [ "$engine" = "oxlint-plugins" ]; then echo "public-args=$*"; fi
 `
@@ -562,6 +632,7 @@ if [ "$REPORT_CONFIG" = "1" ] && [ "$engine" = "oxlint-plugins" ]; then echo "pu
                     FAIL_ENGINE: failingEngine,
                     REPORT_CONFIG: fix ? '1' : '0',
                     SOURDAW_LINT_COFIX: '1',
+                    ...extraEnv,
                 },
             });
         } finally {
@@ -598,7 +669,7 @@ if [ "$REPORT_CONFIG" = "1" ] && [ "$engine" = "oxlint-plugins" ]; then echo "pu
     it('retains fail-fast reporting when the explicit cofix engine fails', () => {
         const result = runLint('eslint', true);
         expect(result.status).toBe(1);
-        expect(result.stderr).toBe('eslint failed\n');
+        expect(result.stderr).toBe('eslint failed (status: 2)\n');
         expect(result.stdout).toContain('lint: eslint failed');
         expect(result.stdout).not.toContain('oxlint-plugins');
     });
@@ -606,7 +677,7 @@ if [ "$REPORT_CONFIG" = "1" ] && [ "$engine" = "oxlint-plugins" ]; then echo "pu
     it('fails if final public validation rejects the fixed bytes', () => {
         const result = runLint('oxlint-plugins', true);
         expect(result.status).toBe(1);
-        expect(result.stderr).toBe('oxlint-plugins failed\n');
+        expect(result.stderr).toBe('oxlint-plugins failed (status: 2)\n');
         expect(result.stdout).toMatch(/lint: eslint passed[^]*lint: oxlint-plugins failed/);
     });
 
@@ -614,7 +685,7 @@ if [ "$REPORT_CONFIG" = "1" ] && [ "$engine" = "oxlint-plugins" ]; then echo "pu
         const result = runLint(engine);
 
         expect(result.status).toBe(1);
-        expect(result.stderr).toBe(`${engine} failed\n`);
+        expect(result.stderr).toBe(`${engine} failed (status: 2)\n`);
         expect(result.stdout).toMatch(
             new RegExp(`lint: ${engine} started\\n${engine} output\\nlint: ${engine} failed \\(\\d+ ms\\)`)
         );
@@ -624,6 +695,38 @@ if [ "$REPORT_CONFIG" = "1" ] && [ "$engine" = "oxlint-plugins" ]; then echo "pu
         }
         if (engine === 'oxlint') {
             expect(result.stdout).not.toContain('oxlint-plugins');
+        }
+    });
+
+    it.each(['oxlint', 'oxlint-plugins', 'eslint'])(
+        'reports %s SIGTERM with unknown sender and without leaking env',
+        (engine) => {
+            const canary = 'do-not-leak-5332';
+            const result = runLint(engine, false, 'kill -TERM $$', { SOURDAW_SECRET_CANARY: canary });
+
+            expect(result.status).toBe(1);
+            expect(result.stderr).toBe(`${engine} failed (signal: SIGTERM (sender unknown), status: null)\n`);
+            expect(result.stdout).toContain(`lint: ${engine} failed`);
+            expect(result.stdout).not.toContain(canary);
+            expect(result.stderr).not.toContain(canary);
+        }
+    );
+
+    it('reports spawn error details when pnpm cannot be found', () => {
+        const emptyDir = mkdtempSync(join(tmpdir(), 'run-lint-empty-path-'));
+        try {
+            const result = spawnSync(process.execPath, [resolve('scripts/runLint.ts'), 'src/a.ts'], {
+                encoding: 'utf8',
+                env: { ...process.env, PATH: emptyDir },
+            });
+
+            expect(result.status).toBe(1);
+            expect(result.stderr).toContain('oxlint failed to start');
+            expect(result.stderr).toContain('error:');
+            expect(result.stderr).toContain('ENOENT');
+            expect(result.stderr).toContain('status: null');
+        } finally {
+            rmSync(emptyDir, { recursive: true, force: true });
         }
     });
 });

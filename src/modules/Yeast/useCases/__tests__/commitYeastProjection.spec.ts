@@ -54,6 +54,13 @@ vi.mock('../../stores/yeastStore', () => ({
     // Groove-assignment reconcile reads the union of every rack; the mocked
     // active rack is the only one these tests carry.
     readAllYeastRacks: () => [mocks.yeastState ?? { processors: [], uiLevel: 1 }],
+    readAllYeastRackEntries: () => [
+        { deviceId: 'device-a', state: mocks.yeastState ?? { processors: [], uiLevel: 1 } },
+    ],
+    LEGACY_SHARED_RACK_DEVICE_ID: '__legacy_shared_rack__',
+}));
+vi.mock('../readReachableYeastDeviceIds', () => ({
+    readReachableYeastDeviceIds: () => new Set(['device-a']),
 }));
 
 const { commitYeastProjection } = await import('../commitYeastProjection');
@@ -115,5 +122,19 @@ describe('commitYeastProjection', () => {
         expect(commitYeastProjection([mocks.yeastState.processors[0]!])).toBe(true);
 
         expect(mocks.restoreGrooveAssignment).toHaveBeenCalledOnce();
+    });
+
+    it('pushes the runtime projection when deferRuntime is omitted', () => {
+        commitYeastProjection(mocks.yeastState.processors);
+
+        expect(mocks.setYeastRuntimeProjection).toHaveBeenCalledOnce();
+    });
+
+    it('commits the store and reconciles groove assignments without updating the runtime when deferRuntime is true', () => {
+        expect(commitYeastProjection([mocks.yeastState.processors[0]!], { deferRuntime: true })).toBe(true);
+
+        expect(mocks.yeastState.processors.map((processor) => processor.id)).toEqual(['groove-live']);
+        expect(mocks.restoreGrooveAssignment).toHaveBeenCalledOnce();
+        expect(mocks.setYeastRuntimeProjection).not.toHaveBeenCalled();
     });
 });

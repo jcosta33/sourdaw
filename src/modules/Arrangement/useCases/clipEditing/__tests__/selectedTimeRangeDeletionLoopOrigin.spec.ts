@@ -1,6 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 
-import { type Clip, type Track, defaultTrackState, trackStore } from '#/modules/Arrangement/stores';
 import { setClipLoop } from '#/modules/Arrangement/useCases/clipLoop/setClipLoop';
 import { prepareAutomationTimeOperation, prepareAutomationTimeStateRestore } from '#/modules/Automation/useCases';
 import { defaultMidiStoreState, midiStore } from '#/modules/MIDI/stores';
@@ -14,8 +13,11 @@ import { prepareTimelineMapTimeOperation, prepareTimelineMapStateRestore } from 
 import { resolveClipLoopOriginAdvance, resolveLoopAnchoredStartBeat } from '#/utils/clipLoopOrigin';
 
 import { loopPhaseControllers, loopPhaseNotes, scoreMidiClips } from '../../../__tests__/midiClipScore';
+import { defaultTrackState, trackStore } from '../../../stores/trackStore';
 import { setTimeOperationDependencies } from '../../timeOperations/timeOperationDependencies';
 import { executeSelectedTimeRangeDeletion } from '../executeSelectedTimeRangeDeletion';
+
+import type { Clip, Track } from '../../../stores/trackStore';
 
 /**
  * #5198, the anchor's write law in the selected-range excise. A looping MIDI

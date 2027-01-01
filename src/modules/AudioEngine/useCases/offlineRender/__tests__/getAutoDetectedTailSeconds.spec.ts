@@ -651,4 +651,75 @@ describe('getAutoDetectedTailSeconds', () => {
         const projected = spy.mock.calls[0]![0];
         expect(projected[0]!.devices[0]!.tail).toBeUndefined();
     });
+
+    it('projects non-zero output route delay for a track with an asymmetric latent send', () => {
+        const spy = vi.spyOn(estimateMod, 'estimateRenderTailSeconds');
+        mockTrackStore.value = {
+            tracks: [
+                makeTrack([{ type: 'builtin-reverb', parameterValues: { 'rev-decay': 1 } }], {
+                    id: 'track-r',
+                    outputId: 'hw_out',
+                    sends: [{ busId: 'bus-fx', preFader: false }],
+                }),
+                makeTrack([{ id: 'comp-1', type: 'builtin-compressor' }], {
+                    id: 'bus-fx',
+                    kind: 'bus',
+                    outputId: 'hw_out',
+                }),
+            ],
+        };
+
+        const detected = getAutoDetectedTailSeconds({
+            tailForDeviceType,
+            hostedTailSamplesByInstanceId: {},
+            engineSampleRate: 48_000,
+            honorMuted: true,
+        });
+
+        const projected = spy.mock.calls[0]![0];
+        const trackR = projected.find((track) => track.id === 'track-r');
+        expect(trackR?.outputDelaySeconds).toBeCloseTo(288 / 48_000, 10);
+        expect(detected.seconds).toBeCloseTo(1 + 288 / 48_000, 6);
+    });
+
+    it('projects non-zero send route delay onto a shallower send when a sibling send feeds a latent bus', () => {
+        const spy = vi.spyOn(estimateMod, 'estimateRenderTailSeconds');
+        mockTrackStore.value = {
+            tracks: [
+                makeTrack([{ type: 'builtin-reverb', parameterValues: { 'rev-decay': 1 } }], {
+                    id: 'track-r',
+                    outputId: 'hw_out',
+                    sends: [
+                        { busId: 'fast-bus', preFader: false },
+                        { busId: 'slow-bus', preFader: false },
+                    ],
+                }),
+                makeTrack([{ type: 'builtin-reverb', parameterValues: { 'rev-decay': 2 } }], {
+                    id: 'fast-bus',
+                    kind: 'bus',
+                    outputId: 'hw_out',
+                }),
+                makeTrack([{ id: 'comp-1', type: 'builtin-compressor' }], {
+                    id: 'slow-bus',
+                    kind: 'bus',
+                    outputId: 'hw_out',
+                }),
+            ],
+        };
+
+        const detected = getAutoDetectedTailSeconds({
+            tailForDeviceType,
+            hostedTailSamplesByInstanceId: {},
+            engineSampleRate: 48_000,
+            honorMuted: true,
+        });
+
+        const projected = spy.mock.calls[0]![0];
+        const trackR = projected.find((track) => track.id === 'track-r');
+        const fastSend = trackR?.sends?.find((send) => send.busId === 'fast-bus');
+        const slowSend = trackR?.sends?.find((send) => send.busId === 'slow-bus');
+        expect(fastSend?.delaySeconds).toBeCloseTo(288 / 48_000, 10);
+        expect(slowSend?.delaySeconds).toBeUndefined();
+        expect(detected.seconds).toBeCloseTo(1 + 288 / 48_000 + 2, 6);
+    });
 });

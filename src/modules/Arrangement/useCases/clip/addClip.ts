@@ -1,5 +1,7 @@
+import { copyPartialFadeEndpoints, type PartialClipFadeEndpoints } from '#/utils/clipFadeEnvelope';
 import { loopOriginEntry } from '#/utils/clipLoopOrigin';
 
+import { projectUsesEntityId } from '../../models/ProjectEntityIds';
 import { getNextClipId } from '../../repositories/clipIdCounter';
 import { getTrackState } from '../../repositories/track/getTrackState';
 import { updateTrack } from '../../repositories/track/updateTrack';
@@ -34,10 +36,12 @@ type AddClipInput = {
     stretchRatio?: number;
     loopEnabled?: boolean;
     loopLength?: number;
-    /** Optional source-clip loop anchor to preserve when duplicating or pasting (#4988). */
+    /** Optional source-clip loop anchor to preserve when duplicating or pasting. */
     loopOriginBeat?: number;
     followAction?: FollowAction;
-};
+    skipMicroFadeIn?: boolean;
+    skipMicroFadeOut?: boolean;
+} & PartialClipFadeEndpoints;
 
 function captureAudioTimeFields(input: AddClipInput) {
     const audioTimeFields: Pick<
@@ -66,6 +70,17 @@ function captureAudioTimeFields(input: AddClipInput) {
     return audioTimeFields;
 }
 
+function captureSkipMicroFadeFields(input: AddClipInput): Pick<Clip, 'skipMicroFadeIn' | 'skipMicroFadeOut'> {
+    const fields: Pick<Clip, 'skipMicroFadeIn' | 'skipMicroFadeOut'> = {};
+    if (input.skipMicroFadeIn === true) {
+        fields.skipMicroFadeIn = true;
+    }
+    if (input.skipMicroFadeOut === true) {
+        fields.skipMicroFadeOut = true;
+    }
+    return fields;
+}
+
 export function addClip(input: AddClipInput): Clip | null {
     const state = getTrackState();
     if (!state) {
@@ -84,9 +99,9 @@ export function addClip(input: AddClipInput): Clip | null {
     }
 
     const track = state.tracks.find((time) => time.id === input.trackId);
-    // updateTrack silently no-ops when the track id doesn't match (see
-    // updateTrack.ts), so without this guard addClip would return a clip that
-    // was never actually inserted into any track.
+    // updateTrack silently no-ops when the track id doesn't match, so without
+    // this guard addClip would return a clip that was never actually inserted
+    // into any track.
     if (!track) {
         return null;
     }
@@ -94,14 +109,7 @@ export function addClip(input: AddClipInput): Clip | null {
         return null;
     }
     const clipId = input.id ?? getNextClipId();
-    const clipIdExists =
-        state.ghostClips?.some((clip) => clip.id === clipId) === true ||
-        state.tracks.some(
-            (candidate) =>
-                candidate.clips.some((clip) => clip.id === clipId) ||
-                candidate.alternatives.some((alternative) => alternative.clips.some((clip) => clip.id === clipId))
-        );
-    if (clipIdExists) {
+    if (projectUsesEntityId(state, clipId)) {
         return null;
     }
     const inferredType = input.type ?? (track.kind === 'midi' ? 'midi' : 'audio');
@@ -132,11 +140,13 @@ export function addClip(input: AddClipInput): Clip | null {
         // The anchor rides only when it exists: an explicit `loopOriginBeat:
         // undefined` key is a shape the CRDT normalizer never rebuilds and the
         // time-operation codec's plan encode rejects, so any later global time
-        // operation would silently refuse (#4988).
+        // operation would silently refuse.
         ...loopOriginEntry(input.loopOriginBeat),
         followAction: input.followAction,
         isGhost: input.isGhost,
+        ...captureSkipMicroFadeFields(input),
     };
+    copyPartialFadeEndpoints(input, clip);
 
     updateTrack(input.trackId, (time) => ({ ...time, clips: [...time.clips, clip] }));
 

@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { nextUp } from '#/helpers/__tests__/floatSteps';
-import { CLIP_MAX_GAIN, FADER_MAX_GAIN, VCA_MAX_GAIN } from '#/utils/audioLevelLaw';
+import { CLIP_MAX_GAIN, FADER_MAX_GAIN } from '#/utils/audioLevelLaw';
 
 import {
     RUNTIME_ACTION_OVERRIDE_PAYLOAD_KEYS,
@@ -24,8 +24,10 @@ const { mockLogger } = vi.hoisted(() => ({
 }));
 
 const arrangementState = vi.hoisted(() => ({
-    tracks: [{ id: 'track-1' }],
-    groups: [{ id: 'vca-1' }],
+    tracks: [
+        { id: 'track-1', kind: 'audio' },
+        { id: 'vca-1', kind: 'vca' },
+    ],
 }));
 
 vi.mock('#/infra/logger/appLogger', () => ({
@@ -43,14 +45,8 @@ vi.mock('#/modules/Arrangement/stores', () => ({
             return { tracks: arrangementState.tracks, selectedTrackId: null };
         },
     },
-    vcaGroupStore: {
-        get value() {
-            return { groups: arrangementState.groups };
-        },
-    },
-    // Reached only transitively, through the Automation use-case barrel the
-    // validator imports its gain-lane rule from. The validator never reads
-    // either of these.
+    // Reached only transitively: the validator's use-case import pulls in its
+    // gain-lane rule. The validator never reads either of these.
     markerStore: {
         get value() {
             return null;
@@ -58,13 +54,68 @@ vi.mock('#/modules/Arrangement/stores', () => ({
     },
     readMusicalRange: () => null,
     resolveEligibleDeviceWriteTarget: () => null,
+    // Reached only transitively: the payload validator's use-case import pulls in
+    // its timeline validators. The validateActions path these tests exercise never
+    // calls or reads any of these.
+    activeRecordingRef: {
+        current: [],
+        capturedRootIdentity: null,
+        startWrapCount: 0,
+        startBeat: 0,
+        startedLooping: false,
+        passOrigins: new Map(),
+        midiAdmissions: [],
+        overdubTargets: [],
+    },
+    clipSelectionStore: {
+        get value() {
+            return null;
+        },
+    },
+    takeLaneStore: {
+        get value() {
+            return null;
+        },
+    },
+    soloModeStore: {
+        get value() {
+            return null;
+        },
+    },
+    adjustmentLayerStore: {
+        get value() {
+            return null;
+        },
+    },
+    gainEnvelopeStore: {
+        get value() {
+            return null;
+        },
+    },
+    clampDeviceParamWrite: vi.fn(),
+    clipHasActiveGainEnvelope: vi.fn(),
+    deriveEffectiveAudibility: vi.fn(),
+    deriveVcaMultiplier: vi.fn(),
+    findActiveVcaTrack: vi.fn(),
+    getGainEnvelopeSeries: vi.fn(),
+    getHeldClips: vi.fn(),
+    getTrackEligibility: vi.fn(),
+    isFrozenTrackRefusingRecording: vi.fn(),
+    readSoloPadWithholding: vi.fn(() => ({
+        withheldPadTrackIds: new Set<string>(),
+        withheldPadHostTrackIds: new Set<string>(),
+    })),
+    readSoloWithheldPadTrackIds: vi.fn(() => new Set<string>()),
+    shouldCreateLiveTrackStrip: vi.fn(),
 }));
 
 describe('validateActions', () => {
     beforeEach(() => {
         vi.clearAllMocks();
-        arrangementState.tracks = [{ id: 'track-1' }];
-        arrangementState.groups = [{ id: 'vca-1' }];
+        arrangementState.tracks = [
+            { id: 'track-1', kind: 'audio' },
+            { id: 'vca-1', kind: 'vca' },
+        ];
     });
 
     it('should filter unknown action types and log a warning', () => {
@@ -146,10 +197,10 @@ describe('validateActions', () => {
             type: 'joinCollabSession',
             payload: { inviteString: 'invite', peerName: 'Mixer', sessionId: 'session-1' },
         },
-        { type: 'createVcaGroup', payload: { name: 'Band', trackIds: [], vcaGroupId: 'vca-new' } },
+        { type: 'setTrackVca', payload: { trackId: 'track-1', vcaTrackId: 'vca-1', expectedVcaTrackId: null } },
         { type: 'addChordEvent', payload: { beat: 0, root: 0, quality: 'major', eventId: 'chord-1' } },
     ] as const)('should reject payloads outside the initiating contract for $type', (action) => {
-        expect(validateActions([action] as unknown as RuntimeAction[])).toEqual([]);
+        expect(validateActions([action])).toEqual([]);
         expect(mockLogger.warn).toHaveBeenCalledWith(`Command-owned payload fields rejected for action ${action.type}`);
 
         const allowedKeys: readonly string[] = RUNTIME_ACTION_OVERRIDE_PAYLOAD_KEYS[action.type];
@@ -187,14 +238,14 @@ describe('validateActions', () => {
         expect(validateActions([action])).toEqual([action]);
     });
 
-    // Every field documented in `handlerContract.ts` as "AiRuntime payload validation
-    // rejects this field" (or "these fields") is pinned here as one (action type,
-    // application-owned field) pair. `hasOnlyInitiatingPayloadKeys` returns `true`
-    // unconditionally for any action type absent from `RUNTIME_ACTION_OVERRIDE_PAYLOAD_KEYS`,
-    // so a documented field with no map entry — or a map entry a maintainer widens to
-    // include it — is otherwise invisible to this suite. A field added to the contract
-    // without a matching row here has nowhere obvious to be pinned; removing the row
-    // that excludes one of these fields reddens the case below instead of shipping quietly.
+    // Application-owned fields the handler/action contract documents as rejected by AI runtime
+    // payload validation are pinned here as (action type, field) pairs.
+    // `hasOnlyInitiatingPayloadKeys` returns `true` unconditionally for any action type absent
+    // from `RUNTIME_ACTION_OVERRIDE_PAYLOAD_KEYS`, so a rejected field with no map entry — or a
+    // map entry a maintainer widens to include it — is otherwise invisible to this suite. A field
+    // added to the contract without a matching row here has nowhere obvious to be pinned;
+    // removing the row that excludes one of these fields reddens the case below instead of
+    // shipping quietly.
     const APPLICATION_OWNED_PAYLOAD_FIELDS = [
         {
             type: 'armTrack',
@@ -306,6 +357,28 @@ describe('validateActions', () => {
             basePayload: { enabled: true },
             value: false,
         },
+        {
+            type: 'deleteTime',
+            field: 'replayPlan',
+            basePayload: { startBeat: 0, endBeat: 4 },
+            value: {
+                version: 1,
+                operation: { type: 'delete', startBeat: 0, endBeat: 4 },
+                clips: [],
+                midi: { version: 1, notes: [] },
+            },
+        },
+        {
+            type: 'duplicateTimeRange',
+            field: 'replayPlan',
+            basePayload: { startBeat: 0, endBeat: 4 },
+            value: {
+                version: 1,
+                operation: { type: 'duplicate', startBeat: 0, endBeat: 4 },
+                clips: [],
+                midi: { version: 1, notes: [] },
+            },
+        },
     ] as const;
 
     it.each(APPLICATION_OWNED_PAYLOAD_FIELDS)(
@@ -347,11 +420,10 @@ describe('validateActions', () => {
     });
 
     const unavailableVcaActions: RuntimeAction[] = [
-        { type: 'createVcaGroup', payload: { name: 'Drums', trackIds: ['missing-track'] } },
-        { type: 'assignToVca', payload: { trackId: 'missing-track', vcaGroupId: 'vca-1' } },
-        { type: 'assignToVca', payload: { trackId: 'track-1', vcaGroupId: 'missing-vca' } },
-        { type: 'removeFromVca', payload: { trackId: 'missing-track' } },
-        { type: 'setVcaGain', payload: { vcaGroupId: 'missing-vca', gain: 1 } },
+        { type: 'setTrackVca', payload: { trackId: 'missing-track', vcaTrackId: 'vca-1' } },
+        { type: 'setTrackVca', payload: { trackId: 'track-1', vcaTrackId: 'missing-vca' } },
+        { type: 'setTrackVca', payload: { trackId: 'vca-1', vcaTrackId: 'vca-1' } },
+        { type: 'setTrackVca', payload: { trackId: 'track-1', vcaTrackId: 'track-1' } },
     ];
 
     it.each(unavailableVcaActions)('should reject unavailable VCA identities for $type', (action) => {
@@ -361,10 +433,9 @@ describe('validateActions', () => {
 
     it('should retain structurally valid VCA actions when every identity is available', () => {
         const actions: RuntimeAction[] = [
-            { type: 'createVcaGroup', payload: { name: 'Drums', trackIds: ['track-1'] } },
-            { type: 'assignToVca', payload: { trackId: 'track-1', vcaGroupId: 'vca-1' } },
-            { type: 'removeFromVca', payload: { trackId: 'track-1' } },
-            { type: 'setVcaGain', payload: { vcaGroupId: 'vca-1', gain: 0.75 } },
+            { type: 'setTrackVca', payload: { trackId: 'track-1', vcaTrackId: 'vca-1' } },
+            { type: 'setTrackVca', payload: { trackId: 'track-1', vcaTrackId: null } },
+            { type: 'setTrackGain', payload: { trackId: 'vca-1', gain: 0.75 } },
         ];
 
         expect(validateActions(actions)).toEqual(actions);
@@ -425,11 +496,6 @@ describe('naming why a level request was refused', () => {
             reason: "12.0 dB is above this control's ceiling of 6.02 dB.",
         },
         {
-            label: 'a VCA gain in dB above its ceiling',
-            action: { type: 'setVcaGain', payload: { vcaGroupId: 'vca-1', gainDb: 12 } },
-            reason: "12.0 dB is above this control's ceiling of 6.02 dB.",
-        },
-        {
             label: 'an out-of-range level beside another invalid field',
             action: { type: 'setTrackGain', payload: { trackId: '', gainDb: 9.5 } },
             reason: CEILING_6,
@@ -437,11 +503,6 @@ describe('naming why a level request was refused', () => {
         {
             label: 'a linear clip gain above the clip ceiling',
             action: { type: 'setClipGain', payload: { clipId: 'clip-1', gain: CLIP_MAX_GAIN + 0.01 } },
-            reason: "6.1 dB is above this control's ceiling of 6.02 dB.",
-        },
-        {
-            label: 'a linear VCA gain above its ceiling',
-            action: { type: 'setVcaGain', payload: { vcaGroupId: 'vca-1', gain: VCA_MAX_GAIN + 0.01 } },
             reason: "6.1 dB is above this control's ceiling of 6.02 dB.",
         },
         {
@@ -482,7 +543,57 @@ describe('naming why a level request was refused', () => {
         {
             label: 'a relative change beyond the delta bound',
             action: { type: 'setTrackGain', payload: { trackId: 'track-1', deltaDb: 90 } },
+            reason: 'A relative change of +90.0 dB exceeds the ±60 dB limit on a single command.',
+        },
+        {
+            label: 'a positive relative track gain change above the delta bound',
+            action: { type: 'setTrackGain', payload: { trackId: 'track-1', deltaDb: 62 } },
+            reason: 'A relative change of +62.0 dB exceeds the ±60 dB limit on a single command.',
+        },
+        {
+            label: 'a negative relative track gain change below the delta bound',
+            action: { type: 'setTrackGain', payload: { trackId: 'track-1', deltaDb: -61 } },
+            reason: 'A relative change of -61.0 dB exceeds the ±60 dB limit on a single command.',
+        },
+        {
+            label: 'a relative track gain change slightly above the delta bound',
+            action: { type: 'setTrackGain', payload: { trackId: 'track-1', deltaDb: 60.005 } },
+            reason: 'A relative change of +60.01 dB exceeds the ±60 dB limit on a single command.',
+        },
+        {
+            label: 'a relative track gain change one ulp above the positive delta bound',
+            action: { type: 'setTrackGain', payload: { trackId: 'track-1', deltaDb: nextUp(60) } },
+            reason: 'A relative change just above +60 dB exceeds the ±60 dB limit on a single command.',
+        },
+        {
+            label: 'a relative track gain change one ulp below the negative delta bound',
+            action: { type: 'setTrackGain', payload: { trackId: 'track-1', deltaDb: -nextUp(60) } },
+            reason: 'A relative change just below -60 dB exceeds the ±60 dB limit on a single command.',
+        },
+        {
+            label: 'a relative track gain change exactly at the positive delta bound',
+            action: { type: 'setTrackGain', payload: { trackId: 'track-1', deltaDb: 60 } },
             reason: null,
+        },
+        {
+            label: 'a relative track gain change exactly at the negative delta bound',
+            action: { type: 'setTrackGain', payload: { trackId: 'track-1', deltaDb: -60 } },
+            reason: null,
+        },
+        {
+            label: 'a non-finite relative track gain change',
+            action: { type: 'setTrackGain', payload: { trackId: 'track-1', deltaDb: Infinity } },
+            reason: null,
+        },
+        {
+            label: 'a relative track gain change beyond the delta bound beside another invalid field',
+            action: { type: 'setTrackGain', payload: { trackId: '', deltaDb: 62 } },
+            reason: 'A relative change of +62.0 dB exceeds the ±60 dB limit on a single command.',
+        },
+        {
+            label: 'a relative send level change beyond the delta bound',
+            action: { type: 'setSend', payload: { trackId: 'track-1', busId: 'bus-1', deltaDb: 62 } },
+            reason: 'A relative change of +62.0 dB exceeds the ±60 dB limit on a single command.',
         },
         {
             label: 'an action that carries no level',
@@ -543,6 +654,21 @@ describe('naming why a level request was refused', () => {
             ])
         ).toBe(
             "The proposal list failed runtime validation. setTrackGain: 6.1 dB is above this control's ceiling of 6.0 dB, setTrackPan."
+        );
+    });
+
+    it('surfaces the relative delta limit through rejection listing and proposal validation refusal', () => {
+        const actions: RuntimeAction[] = [{ type: 'setTrackGain', payload: { trackId: 'track-1', deltaDb: 62 } }];
+        const expectedReason = 'A relative change of +62.0 dB exceeds the ±60 dB limit on a single command.';
+
+        const rejected = listRejectedActions(actions, validateActions(actions));
+
+        expect(rejected).toEqual([{ type: 'setTrackGain', reason: expectedReason }]);
+        expect(describeRejectedActions(rejected)).toBe(
+            'setTrackGain: A relative change of +62.0 dB exceeds the ±60 dB limit on a single command'
+        );
+        expect(describeProposalValidationRefusal(rejected)).toBe(
+            'The proposal list failed runtime validation. setTrackGain: A relative change of +62.0 dB exceeds the ±60 dB limit on a single command.'
         );
     });
 

@@ -60,6 +60,7 @@ export type DawProjectParsedClip = {
     type: 'audio' | 'midi';
     muted?: boolean;
     audioAssetPath?: string;
+    audioAssetMode?: 'embed' | 'reference';
     notes?: DawProjectParsedMidiNote[];
     sourceId?: string;
     sourceOrder?: number;

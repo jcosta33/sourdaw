@@ -24,12 +24,17 @@ import {
     setActionHistoryMetadataPort,
     undo,
 } from '#/modules/Command/useCases';
+import { actionHistoryStore } from '#/modules/CrdtDocument/stores';
 import {
     captureProjectRevision,
     createCrdtDoc,
+    getCrdtDoc,
+    recordActionHistoryEntries,
+    recordActionHistoryEntry,
     registerCrdtStorageRuntime,
     removeCrdtDoc,
     resetCrdtProjectAuthority,
+    settlePendingProjectWritesAndCaptureRevision,
 } from '#/modules/CrdtDocument/useCases';
 import { defaultTransportState, transportStore } from '#/modules/Transport/stores';
 import { getTransportHandlers } from '#/modules/Transport/useCases';
@@ -57,8 +62,6 @@ import {
     configureAiWorkflowCommandPreflightFixture,
     resetAiWorkflowCommandPreflightFixture,
 } from './aiWorkflowCommandPreflightFixture';
-import { advertisedAnswerSchema } from './answerWireFixture';
-import { literalMetricIntakeTurn } from './metricGoalWorkflowFixture';
 
 beforeEach(() => {
     fillCommandRegisteredPorts();
@@ -218,22 +221,6 @@ function getHostedRequestBody(): string {
     return body;
 }
 
-function assertAdvertisedToolSchema(
-    schema: ReturnType<typeof advertisedAnswerSchema>
-): asserts schema is ReturnType<typeof advertisedAnswerSchema> &
-    import('../../models/ToolDefinitions').ToolSchema['function'] {
-    const parameters = schema.parameters;
-    if (
-        parameters.type !== 'object' ||
-        !isRecord(parameters.properties) ||
-        !Array.isArray(parameters.required) ||
-        !parameters.required.every((entry: unknown) => typeof entry === 'string') ||
-        (parameters.additionalProperties !== undefined && typeof parameters.additionalProperties !== 'boolean')
-    ) {
-        throw new TypeError('Expected the actual advertised object tool schema.');
-    }
-}
-
 function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -251,7 +238,7 @@ function getProviderSection(userMessage: string, section: string): Record<string
     return parsed;
 }
 
-function asCommandBatchProposal(plan: readonly ProviderCall[]): ProviderCall[] {
+function asCommandBatchProposal(plan: readonly ProviderCall[], protectedTargetIds: readonly string[]): ProviderCall[] {
     return [
         {
             name: 'command.batch.propose',
@@ -275,7 +262,7 @@ function asCommandBatchProposal(plan: readonly ProviderCall[]): ProviderCall[] {
                                 ? [{ startBeat: call.arguments.beat, endBeat: call.arguments.beat }]
                                 : []
                         ),
-                        protectedTargetIds: ['track-drum-bus'],
+                        protectedTargetIds: [...protectedTargetIds],
                         protectedRanges: [],
                     },
                     capabilityIds: [...new Set(plan.map((call) => call.name))],
@@ -333,7 +320,7 @@ function assertDiscoveredCommandSchemas(receipts: readonly unknown[], names: rea
     if (
         !isRecord(discovery) ||
         discovery.status !== 'success' ||
-        discovery.turn !== 2 ||
+        discovery.turn !== 1 ||
         !isRecord(discovery.data) ||
         discovery.data.schema !== 'sourdaw.agent-tool-catalog' ||
         discovery.data.schemaVersion !== 1 ||
@@ -375,57 +362,37 @@ function toolCallsResponse(calls: readonly ProviderCall[]): Response {
     );
 }
 
-function setProviderPlan(plan: readonly ProviderCall[]): void {
+function setProviderPlan(
+    plan: readonly ProviderCall[],
+    protectedTargetIds: readonly string[] = ['track-drum-bus']
+): void {
     const names = [...new Set(plan.map((call) => call.name))];
     let webLlmTurn = 0;
-    runtimeMocks.generateWebLlmCompletion.mockImplementation((systemPrompt, userMessage) => {
-        const phase = webLlmTurn % 3;
+    runtimeMocks.generateWebLlmCompletion.mockImplementation((_systemPrompt, userMessage) => {
+        const phase = webLlmTurn % 2;
         webLlmTurn += 1;
-        // The exact mixer controls are literal; every correction still enters through live intake.
         if (phase === 0) {
-            return Promise.resolve(JSON.stringify(literalMetricIntakeTurn(userMessage, systemPrompt)));
-        }
-        if (phase === 1) {
             return Promise.resolve(
                 JSON.stringify([{ name: 'agent.catalog.discover', arguments: { category: 'command', names } }])
             );
         }
         assertDiscoveredCommandSchemas(getApplicationToolReceipts(userMessage), names);
-        return Promise.resolve(JSON.stringify(asCommandBatchProposal(plan)));
+        return Promise.resolve(JSON.stringify(asCommandBatchProposal(plan, protectedTargetIds)));
     });
     let hostedTurn = 0;
     runtimeMocks.fetch.mockImplementation((_input, init) => {
         if (typeof init?.body !== 'string') {
             throw new TypeError('Expected hosted provider request body');
         }
-        const phase = hostedTurn % 3;
+        const phase = hostedTurn % 2;
         hostedTurn += 1;
-        const request: unknown = JSON.parse(init.body);
-        const userMessage =
-            isRecord(request) && Array.isArray(request.messages)
-                ? request.messages.find(
-                      (message) => isRecord(message) && message.role === 'user' && typeof message.content === 'string'
-                  )
-                : undefined;
-        if (!isRecord(userMessage) || typeof userMessage.content !== 'string') {
-            throw new TypeError('Expected hosted provider user message');
-        }
         if (phase === 0) {
-            const schema = advertisedAnswerSchema(request);
-            assertAdvertisedToolSchema(schema);
-            return Promise.resolve(
-                toolCallsResponse(
-                    literalMetricIntakeTurn(userMessage.content, [{ type: 'function', function: schema }])
-                )
-            );
-        }
-        if (phase === 1) {
             return Promise.resolve(
                 toolCallsResponse([{ name: 'agent.catalog.discover', arguments: { category: 'command', names } }])
             );
         }
         assertDiscoveredCommandSchemas(getReplayedToolReceipts(init.body), names);
-        return Promise.resolve(toolCallsResponse(asCommandBatchProposal(plan)));
+        return Promise.resolve(toolCallsResponse(asCommandBatchProposal(plan, protectedTargetIds)));
     });
 }
 
@@ -895,6 +862,115 @@ describe('mix prompt workflow', () => {
         );
         expect(receipt?.content).toContain('Outcome: committed');
         expect(receipt?.content).toContain('Protected unchanged: "Drum Bus" (track-drum-bus)');
+    });
+
+    it.each([{ label: 'declares the Drum Bus protected', protectedTargetIds: ['track-drum-bus'] }])(
+        'proposes the mix naming the Drum Bus unchanged when the proposal $label',
+        async ({ protectedTargetIds }) => {
+            setProviderPlan(providerPlan, protectedTargetIds);
+
+            await sendChatMessage(PROMPT);
+
+            const confirmation = getPendingActionConfirmation(getConfirmationId());
+            expect(confirmation?.actions.map((action) => action.type)).toEqual([
+                'setTrackGain',
+                'setTrackPan',
+                'setTrackPan',
+                'muteTrack',
+            ]);
+            expect(confirmation?.protectedUnchanged).toEqual([{ id: 'track-drum-bus', name: 'Drum Bus' }]);
+
+            await expect(confirmPendingChatActions({ confirmationId: confirmation?.id ?? '' })).resolves.toEqual({
+                status: 'executed',
+            });
+
+            expectExactMix();
+            const receipt = chatStore.value?.messages.find(
+                (message) => message.pendingActionConfirmationId === confirmation?.id
+            );
+            expect(receipt?.content).toContain('Protected unchanged: "Drum Bus" (track-drum-bus)');
+        }
+    );
+
+    it('refuses a protected gain without changing project history and commits the same gain on an unprotected track', async () => {
+        setActionHistoryMetadataPort({
+            ...noActionHistoryMetadataPort,
+            record: recordActionHistoryEntry,
+            recordBatch: recordActionHistoryEntries,
+        });
+        const truth = () => {
+            const revision = settlePendingProjectWritesAndCaptureRevision();
+            const root = getCrdtDoc('root');
+            if (!root) {
+                throw new Error('Expected the authoritative project document.');
+            }
+            return {
+                revision,
+                document: JSON.stringify(root),
+                history: JSON.stringify(actionHistoryStore.value),
+                undo: JSON.stringify(undoStore.value),
+            };
+        };
+        const before = truth();
+        const protectedBefore = structuredClone(getTrack('track-drum-bus'));
+        const otherBefore = structuredClone(getTrack('track-room-mic'));
+        const diagnostic = 'Proposal changes protected "Drum Bus" (track-drum-bus), which must remain unchanged';
+        setProviderPlan([{ name: 'setTrackGain', arguments: { trackId: 'track-drum-bus', gain: 0.5 } }]);
+        const originalProvider = runtimeMocks.generateWebLlmCompletion.getMockImplementation();
+        if (!originalProvider) {
+            throw new Error('Expected the scripted provider.');
+        }
+        const correctionRequests: string[] = [];
+        runtimeMocks.generateWebLlmCompletion.mockImplementation((systemPrompt, userMessage, ...rest) => {
+            if (userMessage.includes('validation_failures:') && userMessage.includes('Proposal changes protected')) {
+                correctionRequests.push(userMessage);
+                return Promise.resolve(
+                    JSON.stringify([
+                        {
+                            name: 'command.batch.decline',
+                            arguments: { kind: 'unsupported', reason: 'The Drum Bus is protected.', questions: [] },
+                        },
+                    ])
+                );
+            }
+            return originalProvider(systemPrompt, userMessage, ...rest);
+        });
+
+        await sendChatMessage('Set Drum Bus gain to 50%, preserving protected channels.');
+
+        expect(correctionRequests).toHaveLength(1);
+        const correction = getProviderSection(correctionRequests[0] ?? '', 'validation_failures');
+        expect(correction.correction).toMatchObject({ kind: 'constraint', reason: diagnostic });
+        expect(chatStore.value?.messages.findLast((message) => message.role === 'assistant')?.content).toContain(
+            'Not supported: The Drum Bus is protected.'
+        );
+        expect(chatStore.value?.messages.every((message) => !message.pendingActionConfirmationId)).toBe(true);
+        expect(getTrack('track-drum-bus')).toEqual(protectedBefore);
+        expect(getTrack('track-room-mic')).toEqual(otherBefore);
+        expect(truth()).toEqual(before);
+
+        const rawBefore = getCrdtDoc<{ tracks: NonNullable<typeof trackStore.value> }>('root');
+        const rawProtected = rawBefore?.tracks.tracks.find((track) => track.id === 'track-drum-bus');
+        if (!rawProtected) {
+            throw new Error('Expected the authoritative protected Drum Bus track.');
+        }
+        const protectedSnapshot = structuredClone(rawProtected);
+
+        setProviderPlan([{ name: 'setTrackGain', arguments: { trackId: 'track-room-mic', gain: 0.5 } }]);
+        await sendChatMessage('Set Room Mic gain to 50%, leaving the Drum Bus unchanged.');
+
+        expect(getTrack('track-room-mic').gain).toBe(0.5);
+        expect(getTrack('track-drum-bus')).toEqual(protectedBefore);
+        const after = truth();
+        const root = getCrdtDoc<{ tracks: NonNullable<typeof trackStore.value> }>('root');
+        expect(root?.tracks.tracks.find((track) => track.id === 'track-room-mic')?.gain).toBe(0.5);
+        expect(root?.tracks.tracks.find((track) => track.id === 'track-drum-bus')).toEqual(protectedSnapshot);
+        expect(after.document).not.toBe(before.document);
+        expect(after.revision).not.toBe(before.revision);
+        expect(after.history).not.toBe(before.history);
+        expect(actionHistoryStore.value?.entries.at(-1)).toMatchObject({ actionKind: 'setTrackGain' });
+        expect(getCrdtDoc('root')?.actionHistory).toEqual(actionHistoryStore.value);
+        expect(undoStore.value?.past.length).toBeGreaterThan(0);
     });
 
     it('rejects provider enlargement that targets the protected Drum Bus', async () => {

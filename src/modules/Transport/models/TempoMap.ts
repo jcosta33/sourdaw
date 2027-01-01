@@ -25,11 +25,9 @@ export type TempoRange = {
  *
  * The minimum is additionally one of the two floors the
  * unknown-frozen-tail derivation has to clear — a project's slowest legal tempo
- * is the slowest either validator will accept, and that derivation used to be
- * checked against Transport's copy alone. `frozenTailAnchor.spec.ts` pins it
- * against both. That cross-check is the point: a value duplicated across a
- * boundary with no test spanning it is invisible precisely while the copies
- * agree.
+ * is the slowest either validator will accept. A value duplicated across a
+ * boundary with no test spanning it stays invisible precisely while the copies
+ * agree, so the derivation is tested against both validators.
  */
 export const MIN_TEMPO_MAP_TEMPO = 20;
 export const MAX_TEMPO_MAP_TEMPO = 999;
@@ -106,9 +104,8 @@ function indexPastChangesAtOrBefore(sortedChanges: readonly TempoChange[], beat:
  * Which change supplies the tempo at a beat, and how.
  *
  * `getTempoAtBeatFromSorted` and `getGoverningTempoChange` are both built on the
- * single scan below so they can never disagree — the review found them agreeing
- * on `change` but not on the reported quantity, and disagreeing outright for a
- * non-finite beat.
+ * single scan below so they can never disagree on the change or the quantity
+ * they report.
  */
 type SortedGoverningTempo = {
     /** The event whose `tempo` field an edit at this beat has to rewrite. */
@@ -141,9 +138,10 @@ function getGoverningTempoFromSorted(
     // `beat === previous.beat` is the ramp's own start point. The interpolation
     // factor there is 0, so `getTempoAtBeat` returns `previous.tempo` exactly —
     // the readout *is* that event's value and a write to it is well defined.
-    // Reporting a ramp target there made a map whose first change sits at beat 0
-    // with `curve: 'linear'` read-only at the default playhead position, and a
-    // map of all-`linear` changes read-only everywhere but after the last one.
+    // Reporting a ramp target there would make a map whose first change sits at
+    // beat 0 with `curve: 'linear'` read-only at the default playhead position,
+    // and a map of all-`linear` changes read-only everywhere but after the last
+    // one.
     if (!next || previous.curve === 'instant' || beat === previous.beat) {
         return { change: previous, rampTarget: undefined };
     }
@@ -350,25 +348,50 @@ function advanceClock({ seconds, compensation }: IntegrationClock, segmentSecond
  * The integration from beat 0, stopped at every change beat after it.
  *
  * Offline rendering converts beats to time dozens of times per automation sample,
- * and each conversion used to integrate from 0 through every segment before the
- * beat.
- * Integrating from 0 to any `toBeat` visits the same leading boundaries — the
- * distinct change beats above 0 and below `toBeat` — and a segment's arithmetic
- * reads only its own two boundaries, so the clock arriving at a boundary is the
- * same whatever `toBeat` is. Recording that clock and the shape of the segment
- * leaving each boundary, then running only the last segment per query, therefore
- * returns the very bits the full walk returns. `secondsBetweenBeats(a, b)` is
- * not `seconds(b) − seconds(a)`: that subtraction rounds differently, which is
- * why only the walk from 0 is tabled.
+ * and integrating from 0 through every segment before the beat each time is the
+ * cost the table removes. Integrating from 0 to any `toBeat` visits the same
+ * leading boundaries — the distinct change beats above 0 and below `toBeat` —
+ * and a segment's arithmetic reads only its own two boundaries, so the clock
+ * arriving at a boundary is the same whatever `toBeat` is. Recording that clock
+ * and the shape of the segment leaving each boundary, then running only the
+ * last segment per query, therefore returns the very bits the full walk returns.
+ * `secondsBetweenBeats(a, b)` is not `seconds(b) − seconds(a)`: that subtraction
+ * rounds differently, which is why only the walk from 0 is tabled.
  */
 type IntegrationFromZero = {
     /** `0`, then each distinct change beat above it, ascending. */
     boundaries: readonly number[];
     clocks: readonly IntegrationClock[];
     segments: readonly SegmentShape[];
+    invertible: boolean;
 };
 
 const integrationsFromZero = new WeakMap<readonly TempoChange[], IntegrationFromZero>();
+
+function isPositiveFinite(value: number): boolean {
+    return Number.isFinite(value) && value > 0;
+}
+
+function isFlatSegment({ active, target }: SegmentShape): boolean {
+    return !active || active.curve === 'instant' || !target || target.tempo === active.tempo;
+}
+
+function isTableInvertible(clocks: readonly IntegrationClock[], segments: readonly SegmentShape[]): boolean {
+    return (
+        clocks.every((clock) => Number.isFinite(clock.seconds)) &&
+        segments.every(
+            (segment) =>
+                isPositiveFinite(segment.startTempo) &&
+                (isFlatSegment(segment) ||
+                    (segment.active !== undefined &&
+                        segment.target !== undefined &&
+                        Number.isFinite(segment.active.beat) &&
+                        Number.isFinite(segment.target.beat) &&
+                        isPositiveFinite(segment.active.tempo) &&
+                        isPositiveFinite(segment.target.tempo)))
+        )
+    );
+}
 
 /**
  * Only a non-empty searchable list has a table. A non-empty list always has a
@@ -406,7 +429,7 @@ function buildIntegrationFromZero(sortedChanges: readonly TempoChange[]): Integr
             )
         );
     }
-    return { boundaries, clocks, segments };
+    return { boundaries, clocks, segments, invertible: isTableInvertible(clocks, segments) };
 }
 
 function secondsFromZero({ boundaries, clocks, segments }: IntegrationFromZero, toBeat: number): number {
@@ -452,11 +475,11 @@ export function secondsBetweenBeats(
  * Inverts `secondsBetweenBeats` — the map's own exact integrator — around the
  * anchor by bracketed bisection, the same inversion `samplesToBeat` performs
  * from beat 0 for recording. The scheduler advances its position through this
- * instead of charging each tick at the tick-start tempo (#4658): a tick that
- * crosses a tempo change moves the position the map's exact integrated
- * distance, so no per-tick error accumulates and `accumulatedPosition` equals
- * the map's beat at the current audio time at every tick. A flat map
- * degenerates to `anchorBeat + elapsedSeconds * beatsPerSecond`.
+ * rather than charging each tick at the tick-start tempo: a tick that crosses a
+ * tempo change moves the position the map's exact integrated distance, so no
+ * per-tick error accumulates and `accumulatedPosition` equals the map's beat at
+ * the current audio time at every tick. A flat map degenerates to
+ * `anchorBeat + elapsedSeconds * beatsPerSecond`.
  */
 export function beatAtSecondsFromAnchor(
     changes: readonly TempoChange[],
@@ -507,6 +530,176 @@ export function beatToSamples(
     return Math.round(secondsAcrossSortedTempoRange(sortedChanges, 0, beat, defaultTempo) * sampleRate);
 }
 
+function findLastBoundaryAtOrBeforeSeconds(clocks: readonly IntegrationClock[], targetSeconds: number): number {
+    let low = 1;
+    let high = clocks.length;
+    while (low < high) {
+        const middle = (low + high) >>> 1;
+        const clock = clocks[middle];
+        if (clock !== undefined && clock.seconds <= targetSeconds) {
+            low = middle + 1;
+        } else {
+            high = middle;
+        }
+    }
+    return low;
+}
+
+function findSnappedBoundaryBeat(
+    table: IntegrationFromZero,
+    segIndex: number,
+    targetSeconds: number,
+    zeroBeat: number | undefined
+): number | undefined {
+    if (zeroBeat !== undefined && Math.abs(targetSeconds) < 1e-12) {
+        return zeroBeat;
+    }
+    const segClock = segIndex > 0 ? table.clocks[segIndex] : undefined;
+    if (segClock !== undefined && Math.abs(segClock.seconds - targetSeconds) < 1e-12) {
+        let earliest = segIndex;
+        while (earliest > 1 && Math.abs((table.clocks[earliest - 1]?.seconds ?? Number.NaN) - targetSeconds) < 1e-12) {
+            earliest--;
+        }
+        return table.boundaries[earliest];
+    }
+    const nextClock = table.clocks[segIndex + 1];
+    if (nextClock !== undefined && Math.abs(nextClock.seconds - targetSeconds) < 1e-12) {
+        return table.boundaries[segIndex + 1];
+    }
+    return undefined;
+}
+
+function bisectRampSegment(
+    segment: SegmentShape,
+    baseClock: IntegrationClock,
+    range: readonly [number, number],
+    targetSeconds: number
+): number {
+    const [baseBeat, nextBeat] = range;
+    function secondsAt(beat: number): number {
+        return advanceClock(baseClock, segmentSecondsOf(segment, baseBeat, beat)).seconds;
+    }
+    let lowerBeat = baseBeat;
+    let upperBeat = Math.min(nextBeat, baseBeat + 1);
+    let step = 1;
+    while (upperBeat < nextBeat && secondsAt(upperBeat) < targetSeconds) {
+        lowerBeat = upperBeat;
+        while (Number.isFinite(step) && baseBeat + step <= upperBeat && baseBeat + step < nextBeat) {
+            step *= 2;
+        }
+        upperBeat = Number.isFinite(baseBeat + step) ? Math.min(nextBeat, baseBeat + step) : nextBeat;
+    }
+    for (let iteration = 0; iteration < 64; iteration++) {
+        const midpoint = lowerBeat + (upperBeat - lowerBeat) / 2;
+        if (midpoint === lowerBeat || midpoint === upperBeat) {
+            const lowerErr = Math.abs(secondsAt(lowerBeat) - targetSeconds);
+            const upperErr = Math.abs(secondsAt(upperBeat) - targetSeconds);
+            return upperErr <= lowerErr ? upperBeat : lowerBeat;
+        }
+        if (secondsAt(midpoint) < targetSeconds) {
+            lowerBeat = midpoint;
+        } else {
+            upperBeat = midpoint;
+        }
+    }
+    return lowerBeat + (upperBeat - lowerBeat) / 2;
+}
+
+function invertFromZeroTable(
+    table: IntegrationFromZero,
+    zeroBeat: number | undefined,
+    targetSeconds: number
+): number | undefined {
+    const low = findLastBoundaryAtOrBeforeSeconds(table.clocks, targetSeconds);
+    const segIndex = low - 1;
+    const snapped = findSnappedBoundaryBeat(table, segIndex, targetSeconds, zeroBeat);
+    if (snapped !== undefined) {
+        return snapped;
+    }
+    const segment = table.segments[segIndex];
+    const baseClock = table.clocks[segIndex];
+    const baseBeat = table.boundaries[segIndex];
+    if (segment === undefined || baseClock === undefined || baseBeat === undefined) {
+        return undefined;
+    }
+    if (isFlatSegment(segment)) {
+        return baseBeat + (targetSeconds - baseClock.seconds + baseClock.compensation) / (60 / segment.startTempo);
+    }
+    const nextBeat = table.boundaries[low];
+    if (nextBeat === undefined) {
+        return undefined;
+    }
+    return bisectRampSegment(segment, baseClock, [baseBeat, nextBeat], targetSeconds);
+}
+
+function invertNegativeBeforeFirstChange(firstChange: TempoChange, targetSeconds: number): number | undefined {
+    if (!isPositiveFinite(firstChange.tempo)) {
+        return undefined;
+    }
+    if (firstChange.beat === 0 && Math.abs(targetSeconds) < 1e-12) {
+        return firstChange.beat;
+    }
+    if (firstChange.beat === 0 || Math.abs(targetSeconds) >= 1e-12) {
+        return targetSeconds / (60 / firstChange.tempo);
+    }
+    return undefined;
+}
+
+function tryInvertSortedChanges(sortedChanges: readonly TempoChange[], targetSeconds: number): number | undefined {
+    const firstChange = sortedChanges[0];
+    if (!searchableSortedLists.has(sortedChanges) || firstChange === undefined || firstChange.beat < 0) {
+        return undefined;
+    }
+    if (targetSeconds < 0) {
+        return invertNegativeBeforeFirstChange(firstChange, targetSeconds);
+    }
+    const table = getIntegrationFromZero(sortedChanges);
+    if (!table?.invertible) {
+        return undefined;
+    }
+    return invertFromZeroTable(table, firstChange.beat === 0 ? firstChange.beat : undefined, targetSeconds);
+}
+
+function hasPositiveTempos(list: readonly TempoChange[], defaultTempo: number): boolean {
+    return list.length === 0 ? isPositiveFinite(defaultTempo) : list.every((change) => isPositiveFinite(change.tempo));
+}
+
+function bisectFromZero(changes: readonly TempoChange[], targetSeconds: number, defaultTempo: number): number {
+    for (const change of changes) {
+        if (Math.abs(secondsAcrossSortedTempoRange(changes, 0, change.beat, defaultTempo) - targetSeconds) < 1e-12) {
+            return change.beat;
+        }
+    }
+
+    // Non-positive or non-finite tempos (or non-finite default on an empty map) break monotonicity; report NaN.
+    if (!hasPositiveTempos(changes, defaultTempo)) {
+        return Number.NaN;
+    }
+
+    let lowerBeat = targetSeconds < 0 ? -1 : 0;
+    let upperBeat = targetSeconds < 0 ? 0 : 1;
+    if (targetSeconds < 0) {
+        while (secondsAcrossSortedTempoRange(changes, 0, lowerBeat, defaultTempo) > targetSeconds) {
+            lowerBeat *= 2;
+        }
+    } else {
+        while (secondsAcrossSortedTempoRange(changes, 0, upperBeat, defaultTempo) < targetSeconds) {
+            upperBeat *= 2;
+        }
+    }
+
+    for (let iteration = 0; iteration < 64; iteration++) {
+        const midpoint = lowerBeat + (upperBeat - lowerBeat) / 2;
+        const midpointSeconds = secondsAcrossSortedTempoRange(changes, 0, midpoint, defaultTempo);
+        if (midpointSeconds < targetSeconds) {
+            lowerBeat = midpoint;
+        } else {
+            upperBeat = midpoint;
+        }
+    }
+    return lowerBeat + (upperBeat - lowerBeat) / 2;
+}
+
 export function samplesToBeat(
     changes: readonly TempoChange[],
     samples: number,
@@ -516,38 +709,15 @@ export function samplesToBeat(
     if (samples === 0) {
         return 0;
     }
-    const sortedChanges = sortTempoChanges(changes);
     const targetSeconds = samples / sampleRate;
-    for (const change of sortedChanges) {
-        if (
-            Math.abs(secondsAcrossSortedTempoRange(sortedChanges, 0, change.beat, defaultTempo) - targetSeconds) < 1e-12
-        ) {
-            return change.beat;
-        }
+    if (!Number.isFinite(targetSeconds)) {
+        return targetSeconds;
     }
-
-    let lowerBeat = targetSeconds < 0 ? -1 : 0;
-    let upperBeat = targetSeconds < 0 ? 0 : 1;
-    if (targetSeconds < 0) {
-        while (secondsAcrossSortedTempoRange(sortedChanges, 0, lowerBeat, defaultTempo) > targetSeconds) {
-            lowerBeat *= 2;
-        }
-    } else {
-        while (secondsAcrossSortedTempoRange(sortedChanges, 0, upperBeat, defaultTempo) < targetSeconds) {
-            upperBeat *= 2;
-        }
+    const ordered = sortTempoChanges(changes);
+    if (ordered.length === 0 && isPositiveFinite(defaultTempo)) {
+        return targetSeconds / (60 / defaultTempo);
     }
-
-    for (let iteration = 0; iteration < 64; iteration++) {
-        const midpoint = (lowerBeat + upperBeat) / 2;
-        const midpointSeconds = secondsAcrossSortedTempoRange(sortedChanges, 0, midpoint, defaultTempo);
-        if (midpointSeconds < targetSeconds) {
-            lowerBeat = midpoint;
-        } else {
-            upperBeat = midpoint;
-        }
-    }
-    return (lowerBeat + upperBeat) / 2;
+    return tryInvertSortedChanges(ordered, targetSeconds) ?? bisectFromZero(ordered, targetSeconds, defaultTempo);
 }
 
 export function splitRangeAtTempoChanges(

@@ -1,7 +1,19 @@
-import { render } from '@testing-library/react';
+import { act, render } from '@testing-library/react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 
+import { resetResolvedTokenCache } from '#/utils/UI/resolveToken';
+
 import { SpectrumAnalyzer } from '../SpectrumAnalyzer';
+
+const STABLE_CROSSOVER_FREQS: number[] = [];
+
+function canvas2d(): CanvasRenderingContext2D {
+    const ctx = document.createElement('canvas').getContext('2d');
+    if (!ctx) {
+        throw new Error('expected the 2d canvas stub');
+    }
+    return ctx;
+}
 
 type GetContext2d = (contextId: '2d', options?: CanvasRenderingContext2DSettings) => CanvasRenderingContext2D | null;
 
@@ -9,6 +21,33 @@ function spyOnGetContext(ctx: CanvasRenderingContext2D): void {
     const proto: { getContext: GetContext2d } = HTMLCanvasElement.prototype;
     vi.spyOn(proto, 'getContext').mockReturnValue(ctx);
 }
+
+describe('SpectrumAnalyzer — font after fonts load', () => {
+    afterEach(() => {
+        document.documentElement.style.removeProperty('--font-mono');
+        resetResolvedTokenCache();
+        Reflect.deleteProperty(document, 'fonts');
+    });
+
+    it('repaints its idle label in the app mono font once fonts finish loading', () => {
+        document.documentElement.style.setProperty('--font-mono', 'Made Up Mono');
+        resetResolvedTokenCache();
+        const fonts = Object.assign(new EventTarget(), { status: 'loaded', ready: Promise.resolve() });
+        Object.defineProperty(document, 'fonts', { configurable: true, value: fonts });
+        const ctx = canvas2d();
+        render(<SpectrumAnalyzer width={200} height={80} crossoverFreqs={STABLE_CROSSOVER_FREQS} />);
+        expect(ctx.font).toContain('Made Up Mono');
+
+        document.documentElement.style.setProperty('--font-mono', 'Later Mono');
+        resetResolvedTokenCache();
+        ctx.font = '';
+        act(() => {
+            fonts.dispatchEvent(new Event('loadingdone'));
+        });
+
+        expect(ctx.font).toContain('Later Mono');
+    });
+});
 
 describe('SpectrumAnalyzer', () => {
     afterEach(() => {

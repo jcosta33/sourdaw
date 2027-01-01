@@ -109,6 +109,20 @@ describe('built-in descriptor manifest law', () => {
         }
     });
 
+    it('publishes Scoring pitch analysis and reference generation capabilities', () => {
+        const [scoring] = getAgentBuiltinDeviceFactoryManifest(['native-scoring']);
+
+        expect(scoring?.type).toBe('native-scoring');
+        expect(scoring?.capabilities.audioAnalysis).toEqual({
+            availability: 'available',
+            detail: 'Publishes live pitch readings in the tuner. Web Audio also provides per-string readings in Poly mode.',
+        });
+        expect(scoring?.capabilities.referenceSignalGeneration).toEqual({
+            availability: 'available',
+            detail: 'Generates a calibration reference tone when enabled.',
+        });
+    });
+
     it('changes the stable preset version when the published preset contract differs', () => {
         const manifest = getAgentBuiltinDeviceFactoryManifest();
         const eq = manifest.find((device) => device.type === 'builtin-eq');

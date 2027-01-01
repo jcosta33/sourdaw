@@ -1,7 +1,7 @@
 import { type Page } from '@playwright/test';
 
 import { expect, test } from './e2eTest';
-import { launch_new_project, setupWorkspace } from './e2eUtils';
+import { hover_track_row, launch_new_project, setupWorkspace } from './e2eUtils';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 
@@ -25,6 +25,7 @@ test.describe('Track arm', () => {
 
     test('arm button is present and not armed', async ({ page }) => {
         const arm = armButtons(page).first();
+        await hover_track_row(arm);
         await expect(arm).toBeVisible();
         await expect(arm).toHaveAttribute('data-active', 'false');
         await expect(arm).toHaveAttribute('aria-label', /^Arm /);
@@ -32,6 +33,7 @@ test.describe('Track arm', () => {
 
     test('arming a track sets data-active to true', async ({ page }) => {
         const arm = armButtons(page).first();
+        await hover_track_row(arm);
         await expect(arm).toBeVisible();
         await arm.click();
         await expect(arm).toHaveAttribute('data-active', 'true');
@@ -45,6 +47,7 @@ test.describe('Track arm', () => {
         await addMidiTrack(page);
         const arms = armButtons(page);
         await expect(arms).toHaveCount(2);
+        await hover_track_row(arms.nth(0));
         await arms.nth(0).click();
         await expect(arms.nth(0)).toHaveAttribute('data-active', 'true');
         await expect(arms.nth(1)).toHaveAttribute('data-active', 'false');
@@ -54,7 +57,9 @@ test.describe('Track arm', () => {
         await addMidiTrack(page);
         const arms = armButtons(page);
         await expect(arms).toHaveCount(2);
+        await hover_track_row(arms.nth(0));
         await arms.nth(0).click();
+        await hover_track_row(arms.nth(1));
         await arms.nth(1).click();
         await expect(arms.nth(0)).toHaveAttribute('data-active', 'true');
         await expect(arms.nth(1)).toHaveAttribute('data-active', 'true');

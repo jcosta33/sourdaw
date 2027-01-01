@@ -8,7 +8,7 @@ Public surface: `useCases/index.ts`, `stores/index.ts`, `presentations/views/ind
 
 ## Key Subsystems
 
-- **Patch Model** (`models/FermenterPatch.ts`): Patch state spanning 7 oscillator engines, 6 filter models (SVF, Moog, Diode, Formant, MS-20, SEM), modulation matrix routings, envelopes, LFOs, and per-voice FX.
+- **Patch Model** (`models/FermenterPatch.ts`): Patch state spanning 7 oscillator engines, 6 filter models (SVF, Moog, Diode, Formant, MS-20, SEM), modulation matrix routings, envelopes, LFOs, and per-voice FX. `models/FermenterParams.ts` holds each parameter's range, default and label.
 - **Param Bridge** (`useCases/fermenterParamBridge/`): Descriptor-to-DSP parameter name mapping (`mapFermenterParamToDspParam`) and audio engine patch push (`loadFermenterPatchWithAudio`).
 - **Preset Morphing** (`useCases/presetMorph/`): Bilinear and linear interpolation (`lerpPatch`, `bilinearPatch`) for XY morph pads.
 - **User Patches** (`useCases/user-patches/`, `repositories/user-patches/`): Local storage persistence for user-defined sound designs.
@@ -20,11 +20,3 @@ Public surface: `useCases/index.ts`, `stores/index.ts`, `presentations/views/ind
 - Parameter automation ordinals must align exactly with the Rust `daw-dsp::fermenter` parameter map.
 - Meter telemetry has a module-private read-only subscription surface separate from patch state; worklet frames must not write or notify the patch store.
 - Real-time safety: wavetables, impulse responses, and PCM samples must be fully loaded before voice allocation.
-
-## Verification
-
-PR CI owns broader unit and crate suites. Locally run only the exact changed spec or filtered Rust test.
-
-- `pnpm guard --profile focused -- pnpm test:run <changed-spec>`
-- `pnpm guard --profile focused -- pnpm cargo:test --package daw-dsp fermenter`
-- PR CI checks module boundaries; inspect that result after cross-module changes.

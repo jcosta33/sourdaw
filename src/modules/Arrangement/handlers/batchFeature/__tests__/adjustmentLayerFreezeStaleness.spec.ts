@@ -1,5 +1,7 @@
 import { change, from, toJS, type Doc } from '@automerge/automerge';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: vi.fn() }));
 
 import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import {
@@ -11,9 +13,9 @@ import { clearUndoHistory, executeAppAction, redo, undo } from '#/modules/Comman
 import { type AppAction } from '#/utils/handlerContract';
 
 import { createTrack, type Track } from '../../../models/Track';
-import { createTrackFreezeSourceSignature } from '../../../services/createTrackFreezeSourceSignature';
 import { adjustmentLayerStore, type AdjustmentLayer, type AdjustmentLayerState } from '../../../stores/adjustmentLayer';
 import { trackStore } from '../../../stores/trackStore';
+import { createTrackFreezeSourceSignature } from '../../../useCases/freezeBounce/createTrackFreezeSourceSignature';
 import { getArrangementHandlers } from '../../../useCases/getArrangementHandlers';
 
 function createFrozenTrack(id: string): Track {
@@ -320,7 +322,7 @@ describe('adjustmentLayerFreezeStaleness', () => {
             ),
         });
 
-        await expect(undo()).rejects.toThrow('Adjustment-layer state changed after this action was committed');
+        await expect(undo()).resolves.toEqual({ headConsumed: false });
 
         // The guard declined: the newer edit stands and the entry stays undoable
         // rather than being consumed by a no-op.

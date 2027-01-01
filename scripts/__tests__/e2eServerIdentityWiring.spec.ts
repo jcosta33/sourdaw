@@ -34,13 +34,12 @@ vi.mock('@playwright/test', async (importOriginal) => ({
 vi.mock('../e2eServerIdentity', () => ({ assertServingCheckoutIdentity: warmupMocks.assertIdentity }));
 
 /**
- * Structural pins for the lane-isolation wiring itself
- * (scripts/e2eServerIdentity.ts). The behavioral specs prove the helpers and
- * the Playwright derivation, but every helper passing while the wiring is
- * deleted would still leave lanes sharing a dev server silently — the
- * registration, the mode gate, and the two assertion call sites ARE the
- * protection. Same compiler idiom as browserAiWebGpuAdmission.spec.ts: parse
- * the target file and assert the structure that must survive.
+ * Structural pins for the lane-isolation wiring itself. The behavioral specs
+ * prove the helpers and the Playwright derivation, but every helper passing
+ * while the wiring is deleted would still leave lanes sharing a dev server
+ * silently — the registration, the mode gate, and the two assertion call sites
+ * ARE the protection. This spec parses the target file and asserts the
+ * structure that must survive.
  */
 
 const repositoryRoot = resolve(import.meta.dirname, '../..');
@@ -57,11 +56,9 @@ function findFunctionDeclaration(sourceFile: ts.SourceFile, name: string): ts.Fu
     );
 }
 
-// Descend with forEachChild, never getChildren: under the installed
-// TypeScript, getChildren re-scans the source text through the node's
-// lazily-assigned source-file chain and throws on subtrees reached by
-// property access before a full top-down walk; forEachChild visits parsed
-// nodes only and needs no parent pointers.
+// forEachChild, never getChildren: getChildren needs parent pointers to find
+// the source file, and these parsed nodes have none; forEachChild visits parsed
+// nodes without them.
 function containsCallTo(node: ts.Node, calleeName: string): boolean {
     if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === calleeName) {
         return true;
@@ -289,7 +286,7 @@ describe('cold first-paint warmup', () => {
         expect(warmupMocks.waitFor).toHaveBeenCalledWith({ state: 'visible', timeout: 265_000 });
         expect(warmupMocks.close).toHaveBeenCalledOnce();
         // The cold cost is reported so a slow warmup is visible in the CI log
-        // instead of surfacing inside the first test's timed allowance (#4781).
+        // instead of surfacing inside the first test's timed allowance.
         expect(warmupLog).toHaveBeenCalledWith(
             expect.stringMatching(
                 /\[first-paint warmup\] launch overlay after 35\.0s, boot capabilities after 35\.0s; 265\.0s of the 300s cold allowance remains/
@@ -542,7 +539,7 @@ describe('cold first-paint warmup', () => {
     it('refuses to hand a cold server to the timed waits when boot never completes', async () => {
         // The warmup page never logs [capabilities]: the launch path's boot
         // did not finish, so finishing global setup would start the timed
-        // first-paint waits against a cold server (#4781).
+        // first-paint waits against a cold server.
         warmupMocks.on.mockImplementation(() => {});
         warmupMocks.goto.mockImplementation(async () => {
             clock.now += 1_000;

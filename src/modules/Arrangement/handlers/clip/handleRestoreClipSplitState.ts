@@ -82,7 +82,7 @@ function expectedSatellitesMatch(action: RestoreClipSplitStateAction, priorActio
  *  conflict. */
 function clipSplitStateMatches(action: RestoreClipSplitStateAction, context?: HandlerValidationContext): boolean {
     const priorActions = context?.actions.slice(0, context.actionIndex) ?? [];
-    const projected = projectClipReplayPrefix(priorActions);
+    const projected = projectClipReplayPrefix(priorActions, undefined, context);
     if (!projected || (action.payload.expected.leftClip.type === 'audio' && !projected.tracks)) {
         return false;
     }
@@ -311,6 +311,7 @@ function splitWrittenStateMatches(
 }
 
 export const handleRestoreClipSplitState = createHandler<'restoreClipSplitState'>({
+    canReportConflict: true,
     validateSessionActionArguments: isRestoreClipSplitSessionPayload,
     // `expected`/`replacement` are mandatory on this payload, so every instance carries a real
     // precondition `validate` re-checks.

@@ -6,12 +6,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { Container } from '#/infra/di/Container';
 import { injectDependencies } from '#/infra/di/testing/injectDependencies';
-import { getFinalFeatureHandlers } from '#/modules/AudioEngine/useCases';
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
 import * as commandUseCases from '#/modules/Command/useCases';
 import { useGlobalKeyboardShortcuts } from '#/modules/CommandInterface/presentations/views';
 import { ElasticEditorPanel } from '#/modules/ElasticAudio/presentations/views';
 import { elasticAudioStore } from '#/modules/ElasticAudio/stores';
+import { getElasticAudioHandlers } from '#/modules/ElasticAudio/useCases';
 import { defaultProjectStoreState, projectLoadFailureStore, projectStore } from '#/modules/Project/stores';
 import { defaultWorkspaceState, workspaceStore } from '#/modules/WorkspaceShell/stores';
 import { type ActionHandler } from '#/utils/handlerContract';
@@ -67,6 +67,7 @@ function track(id: string, name: string, clips: Clip[], extra: Partial<Track> = 
             initialDeviceId: `${id}-device`,
             initialAlternativeId: `${id}-alternative`,
         }),
+        height: 80,
         clips,
         ...extra,
     };
@@ -141,6 +142,22 @@ describe('TimelineClipNavigator', () => {
         });
     });
 
+    it('outlines the focused list 1px, at full strength', () => {
+        const listbox = openNavigator();
+
+        expect(listbox).toHaveClass('focus-visible:ring-1', 'focus-visible:ring-ring');
+        expect(listbox).not.toHaveClass('focus-visible:ring-2');
+    });
+
+    it('describes Escape as going back from both the search field and the list', () => {
+        const listbox = openNavigator();
+
+        expect(listbox).toHaveAccessibleDescription(/Escape goes back\./);
+        expect(screen.getByRole('searchbox', { name: 'Search clips' })).toHaveAccessibleDescription(
+            /Escape goes back\./
+        );
+    });
+
     it('browses without selecting, then toggles and commits through the real selection owners', () => {
         act(() => {
             trackStore.set({
@@ -162,10 +179,22 @@ describe('TimelineClipNavigator', () => {
         expect(activeOption(listbox)).toHaveAccessibleName(/Fill, Drums, MIDI clip, start beat 8, end beat 10/);
         expect(clipSelectionStore.value?.selectedClipIds).toEqual([]);
         expect(within(listbox).getByRole('option', { name: /Fill/ })).toHaveAttribute('aria-selected', 'false');
+        expect(within(listbox).getByText(/Fill/)).not.toHaveClass('text-lit');
+        expect(within(listbox).getByRole('option', { name: /Fill/ })).not.toHaveClass(
+            'shadow-[inset_2px_0_0_var(--color-lit)]'
+        );
 
         fireEvent.keyDown(listbox, { key: ' ' });
+        // The leading line stays on a row whose ground the cursor has painted.
+        expect(within(listbox).getByRole('option', { name: /Fill/ })).toHaveClass(
+            'bg-lit/15',
+            'daw-forced-on',
+            'shadow-[inset_2px_0_0_var(--color-lit)]'
+        );
         expect(clipSelectionStore.value?.selectedClipIds).toEqual(['fill']);
         expect(within(listbox).getByRole('option', { name: /Fill/ })).toHaveAttribute('aria-selected', 'true');
+        // Selection is visible on its own, beside the tinted ground of the active row.
+        expect(within(listbox).getByText(/Fill/)).toHaveClass('text-lit');
         expect(screen.getByRole('status')).toHaveTextContent(/Selected Fill, Drums.*start beat 8, end beat 10/);
 
         fireEvent.keyDown(listbox, { key: 'Home' });
@@ -398,7 +427,7 @@ describe('TimelineClipNavigator', () => {
     it('keeps an Elastic marker intact when Delete is pressed in the timeline listbox', async () => {
         const audioClip: Clip = { ...clip('one', 'voice', 0), type: 'audio' };
         act(() => trackStore.set({ ...defaultTrackState, tracks: [track('voice', 'Voice', [audioClip])] }));
-        registerHandlerMap(getFinalFeatureHandlers());
+        registerHandlerMap(getElasticAudioHandlers());
         registerHandlerMap(getArrangementHandlers());
         await act(async () => {
             await commandUseCases.executeAppAction({ type: 'openElasticEditor', payload: { clipId: 'one' } });
@@ -704,6 +733,12 @@ describe('TimelineClipNavigator', () => {
         openNavigator();
         fireEvent.keyDown(screen.getByRole('searchbox', { name: 'Search clips' }), { key: 'Enter' });
         expect(timelineViewStore.value).toMatchObject({ scrollX: 300, scrollY: 320 });
+    });
+
+    it('rings the focused result list with the shared 1px focus line', () => {
+        const listbox = openNavigator();
+
+        expect(listbox).toHaveClass('focus-visible:ring-1', 'focus-visible:ring-ring');
     });
 
     it('retargets a filtered active descendant after deletion and undo restoration', () => {

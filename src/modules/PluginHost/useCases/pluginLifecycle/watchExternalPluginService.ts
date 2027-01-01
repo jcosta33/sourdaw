@@ -8,8 +8,13 @@ import {
     type ExternalPluginActivationStatus,
 } from '../../stores/externalPluginActivationStore';
 
+import { externalPluginRemoteStateMessages } from './externalPluginRemoteStateMessages';
 import { externalPluginServiceMessages } from './externalPluginServiceMessages';
-import { loadedExternalInstancePluginIds, loadedExternalInstances } from './loadedExternalInstances';
+import {
+    loadedExternalInstancePluginIds,
+    loadedExternalInstancePluginNames,
+    loadedExternalInstances,
+} from './loadedExternalInstances';
 import { pluginOutOfServiceMessage } from './pluginOutOfServiceMessage';
 
 /**
@@ -36,7 +41,11 @@ function slotIsOurs(instanceId: string, remembered: string | undefined): boolean
     if (entry?.status !== 'active') {
         return false;
     }
-    return entry.message === undefined || entry.message === remembered;
+    return (
+        entry.message === undefined ||
+        entry.message === remembered ||
+        entry.message === externalPluginRemoteStateMessages.get(instanceId)?.message
+    );
 }
 
 function takeOutOfService(instanceId: string, reason: string): void {
@@ -50,7 +59,7 @@ function takeOutOfService(instanceId: string, reason: string): void {
         setSlot(instanceId, { status: 'active', message });
     }
     logger.warn(`External plugin ${pluginId} instance ${instanceId}: ${message}`);
-    notifyUser(`${pluginId}: ${message}`, 'warning');
+    notifyUser(`${loadedExternalInstancePluginNames.get(instanceId) ?? 'A plugin'}: ${message}`, 'warning');
 }
 
 function putBackInService(instanceId: string): void {
@@ -63,7 +72,8 @@ function putBackInService(instanceId: string): void {
     if (entry?.status !== 'active' || entry.message !== message) {
         return;
     }
-    setSlot(instanceId, { status: 'active' });
+    const remoteMessage = externalPluginRemoteStateMessages.get(instanceId)?.message;
+    setSlot(instanceId, remoteMessage ? { status: 'active', message: remoteMessage } : { status: 'active' });
 }
 
 /**

@@ -2,9 +2,8 @@ import { describe, it, expect } from 'vitest';
 
 import type { AudioEngine, AudioEngineHealth } from '../AudioEngineState';
 
-// AudioEngineState.ts is a types-only module, so these specs anchor the *shape*
-// of the contract the engine implementation must satisfy. They guard the fix-6
-// reconciliation (dead members removed) and the fix-4/fix-5 health surface.
+// The engine state contract is types-only, so these tests anchor the *shape* of
+// the contract the engine implementation must satisfy.
 
 const NO_DROPOUTS = {
     detectedUnderrunBlocks: 0,
@@ -72,7 +71,7 @@ describe('AudioEngine interface reconciliation (fix 6)', () => {
             'dispose',
         ] as const satisfies readonly (keyof AudioEngine)[];
 
-        // These two were reconciled away in fix 6; referencing them as keys of
+        // These two are gone from the surface; referencing them as keys of
         // AudioEngine would be a type error, so the list above cannot contain them.
         expect(keys).not.toContain('getTransportSAB');
         expect(keys).not.toContain('setMasterTrackId');

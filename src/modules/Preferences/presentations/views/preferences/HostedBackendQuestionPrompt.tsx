@@ -26,14 +26,14 @@ export function HostedBackendQuestionPrompt({
             aria-labelledby="hosted-ai-backend-question"
             className="mt-1.5 rounded-md border border-border/50 p-2"
         >
-            <p id="hosted-ai-backend-question" className="text-[10px] leading-relaxed">
+            <p id="hosted-ai-backend-question" className="text-caption leading-relaxed">
                 Automatic never sends requests to a hosted provider. Use {providerLabel} for AI requests?
             </p>
             <Row gap={1.5} justify="end" className="mt-1.5">
-                <Button variant="ghost" size="xs" className="text-[10px]" onClick={onKeep}>
+                <Button variant="ghost" size="xs" onClick={onKeep}>
                     Keep Automatic
                 </Button>
-                <Button size="xs" className="text-[10px]" onClick={onUse}>
+                <Button size="xs" onClick={onUse}>
                     Use hosted provider
                 </Button>
             </Row>

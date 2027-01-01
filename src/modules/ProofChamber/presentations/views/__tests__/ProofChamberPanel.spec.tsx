@@ -38,6 +38,7 @@ vi.mock('#/infra/store/useStore', () => ({
 }));
 
 vi.mock('#/modules/Command/useCases', () => ({
+    isAppActionConflictError: vi.fn(() => false),
     commitUndoEntry: vi.fn(),
     createUndoEntry: vi.fn(),
     getExecutableAppActionEffect: vi.fn(() => null),
@@ -68,6 +69,11 @@ vi.mock('../../../useCases/proofChamber/updateChamberEngine', () => ({
 vi.mock('../../../useCases/proofChamber/hydrateChamberStateFromProject', () => ({
     hydrateChamberStateFromProject: vi.fn(),
 }));
+vi.mock('../../../useCases/proofChamber/decodeImpulseResponse', () => ({
+    decodeImpulseResponse: vi.fn(() =>
+        Promise.resolve({ data: new Float32Array(2), channels: 1, sampleRate: 48000, waveform: [0.5] })
+    ),
+}));
 
 // Replace the canvas-driven decay-EQ overlay with a button that surfaces its
 // `onChange` callback so the panel's dispatch contract can be exercised through
@@ -85,10 +91,32 @@ function algorithmChip(label: string): HTMLElement {
     return within(screen.getByRole('group', { name: 'Reverb algorithm' })).getByRole('button', { name: label });
 }
 
-function openSection(name: string): void {
-    fireEvent.click(
-        within(screen.getByRole('navigation', { name: 'Dutch Oven sections' })).getByRole('button', { name })
-    );
+/** Shows the panel an engine state that differs from the defaults. */
+function showEngineState(overrides: Partial<ProofChamberEngineState>): void {
+    const engineState: ProofChamberEngineState = { ...DEFAULT_PARAMS, ...overrides };
+    const chamberState = {
+        activeInstanceId: 'test-device',
+        instances: { 'test-device': { id: 'test-device', isBypassed: false, engineState } },
+    };
+    vi.mocked(useStore).mockImplementation((_store, defaultValue) => {
+        if (typeof defaultValue === 'object' && defaultValue !== null && 'instances' in defaultValue) {
+            return chamberState;
+        }
+        return fullDeckFixture(defaultValue);
+    });
+}
+
+function openPresets(): HTMLElement {
+    fireEvent.click(screen.getByRole('button', { name: 'Presets' }));
+    return screen.getByRole('dialog', { name: 'Dutch Oven presets' });
+}
+
+function choosePreset(name: string): void {
+    fireEvent.click(within(openPresets()).getByRole('button', { name }));
+}
+
+function viewTab(name: 'Reverb' | 'Signal flow'): HTMLElement {
+    return within(screen.getByRole('tablist', { name: 'Dutch Oven sections' })).getByRole('tab', { name });
 }
 
 describe('ProofChamberPanel', () => {
@@ -104,22 +132,64 @@ describe('ProofChamberPanel', () => {
         vi.mocked(updateChamberEngine).mockReset();
     });
 
-    it('keeps the algorithm and all five core controls available without a detail tier', () => {
+    it('keeps the algorithm and all six core controls available without a detail tier', () => {
         render(<ProofChamberPanel deviceId="test-device" />);
 
         const algorithm = screen.getByRole('group', { name: 'Reverb algorithm' });
         expect(within(algorithm).getByRole('button', { name: 'Plate', pressed: true })).toBeVisible();
-        for (const name of ['Size', 'Decay', 'Mix', 'Pre', 'Width']) {
+        for (const name of ['Size', 'Decay', 'Mix', 'Pre-delay', 'Width', 'Early/Late']) {
             expect(screen.getByRole('slider', { name })).toBeVisible();
         }
         expect(screen.queryByRole('group', { name: 'Effect control detail' })).not.toBeInTheDocument();
     });
 
+    it('opens on the Reverb view and shows only the view its tab chooses', () => {
+        render(<ProofChamberPanel deviceId="test-device" />);
+        const algorithm = screen.getByRole('group', { name: 'Reverb algorithm' });
+        const diagram = screen.getByRole('img', { name: 'Signal flow diagram', hidden: true });
+
+        expect(viewTab('Reverb')).toHaveAttribute('aria-selected', 'true');
+        expect(screen.getByRole('tabpanel', { name: 'Reverb' })).toBeVisible();
+        expect(algorithm).toBeVisible();
+        expect(diagram).not.toBeVisible();
+
+        fireEvent.click(viewTab('Signal flow'));
+
+        const signalFlow = screen.getByRole('tabpanel', { name: 'Signal flow' });
+        expect(viewTab('Signal flow')).toHaveAttribute('aria-selected', 'true');
+        expect(viewTab('Signal flow')).toHaveAttribute('aria-controls', signalFlow.id);
+        expect(viewTab('Reverb')).toHaveAttribute('aria-selected', 'false');
+        expect(diagram).toBeVisible();
+        expect(within(signalFlow).getByRole('button', { name: 'Choose impulse response' })).toBeVisible();
+        expect(within(signalFlow).getByText('Preview only — does not affect the sound.')).toBeVisible();
+        expect(algorithm).not.toBeVisible();
+
+        fireEvent.click(viewTab('Reverb'));
+
+        expect(algorithm).toBeVisible();
+        expect(diagram).not.toBeVisible();
+    });
+
+    it('keeps a loaded impulse file while the Reverb view shows', async () => {
+        const { container } = render(<ProofChamberPanel deviceId="test-device" />);
+        fireEvent.click(viewTab('Signal flow'));
+        const input = container.querySelector('input[type="file"]');
+        if (!(input instanceof HTMLInputElement)) {
+            throw new TypeError('The impulse response file input is missing');
+        }
+
+        fireEvent.change(input, { target: { files: [new File(['ir'], 'vault.wav', { type: 'audio/wav' })] } });
+        const fileName = await screen.findByText('vault.wav');
+        fireEvent.click(viewTab('Reverb'));
+        expect(fileName).not.toBeVisible();
+        fireEvent.click(viewTab('Signal flow'));
+
+        expect(fileName).toBeVisible();
+    });
+
     it('dispatches a decay-EQ band change with the contract `value` field', () => {
         render(<ProofChamberPanel deviceId="test-device" />);
 
-        // Reveal the decay-EQ overlay branch.
-        openSection('Decay EQ');
         // Drive the overlay's onChange (band 2 → multiplier 1.75).
         fireEvent.click(screen.getByTestId('decay-eq-node'));
 
@@ -193,7 +263,7 @@ describe('ProofChamberPanel', () => {
     }
 
     /**
-     * The space tiles are the panel's one `executeAppActionBatch` gesture, and
+     * Loading a space is the panel's one `executeAppActionBatch` gesture, and
      * the batch resolves rather than rejecting when the project refuses the
      * write, so a call site that drops the result makes the click silently do
      * nothing on a repair-required or brief-locked project. The refusal must
@@ -212,9 +282,7 @@ describe('ProofChamberPanel', () => {
         });
         render(<ProofChamberPanel deviceId="test-device" />);
 
-        // A space row's accessible name carries its mood subtitle, which is
-        // what keeps this click off the identically labelled algorithm chip.
-        fireEvent.click(screen.getByRole('button', { name: 'Plate Bright sheet' }));
+        choosePreset('Plate');
 
         await waitFor(() => {
             expect(notifyUser).toHaveBeenCalledTimes(1);
@@ -248,7 +316,7 @@ describe('ProofChamberPanel', () => {
         });
         render(<ProofChamberPanel deviceId="test-device" />);
 
-        fireEvent.click(screen.getByRole('button', { name: 'Plate Bright sheet' }));
+        choosePreset('Plate');
 
         await waitFor(() => {
             expect(notifyUser).toHaveBeenCalledTimes(1);
@@ -267,7 +335,7 @@ describe('ProofChamberPanel', () => {
         const engine = seedChamberEngine({ ...DEFAULT_PARAMS, mix: 0.37 });
         render(<ProofChamberPanel deviceId="test-device" />);
 
-        fireEvent.click(screen.getByRole('button', { name: 'Plate Bright sheet' }));
+        choosePreset('Plate');
 
         // Wait for the awaited dispatch to settle before asserting the silence,
         // so a late notification cannot slip past the assertion.
@@ -297,7 +365,7 @@ describe('ProofChamberPanel', () => {
         });
         render(<ProofChamberPanel deviceId="test-device" />);
 
-        fireEvent.click(screen.getByRole('button', { name: 'Plate Bright sheet' }));
+        choosePreset('Plate');
 
         await waitFor(() => {
             expect(notifyUser).toHaveBeenCalledTimes(1);
@@ -333,7 +401,7 @@ describe('ProofChamberPanel', () => {
         // by the one the panel makes on mount.
         vi.mocked(hydrateChamberStateFromProject).mockClear();
 
-        fireEvent.click(screen.getByRole('button', { name: 'Plate Bright sheet' }));
+        choosePreset('Plate');
 
         await waitFor(() => {
             expect(notifyUser).toHaveBeenCalledTimes(1);
@@ -368,7 +436,7 @@ describe('ProofChamberPanel', () => {
         });
         render(<ProofChamberPanel deviceId="test-device" />);
 
-        fireEvent.click(screen.getByRole('button', { name: 'Plate Bright sheet' }));
+        choosePreset('Plate');
 
         await waitFor(() => {
             expect(notifyUser).toHaveBeenCalledTimes(1);
@@ -409,8 +477,10 @@ describe('ProofChamberPanel', () => {
         });
         render(<ProofChamberPanel deviceId="test-device" />);
 
-        fireEvent.click(screen.getByRole('button', { name: 'Plate Bright sheet' }));
-        fireEvent.click(screen.getByRole('button', { name: 'Cathedral Huge tail' }));
+        // The list stays open over a choice, so both loads come from the one opening.
+        const list = openPresets();
+        fireEvent.click(within(list).getByRole('button', { name: 'Plate' }));
+        fireEvent.click(within(list).getByRole('button', { name: 'Cathedral' }));
 
         // Two optimistic writes, then two rollbacks once both refusals settle.
         await waitFor(() => {
@@ -475,9 +545,27 @@ describe('ProofChamberPanel', () => {
         expect(choices.getByRole('button', { pressed: true })).toHaveAccessibleName('Plate');
     });
 
+    it.each(['Reverb algorithm', 'Factory presets'])('draws the %s choices with no lamp, still announced', (group) => {
+        render(<ProofChamberPanel deviceId="test-device" />);
+        openPresets();
+
+        const chips = within(screen.getByRole('group', { name: group })).getAllByRole('button');
+        for (const chip of chips) {
+            expect(chip).not.toHaveClass('daw-lamp');
+            expect(chip).toHaveAttribute('aria-pressed');
+        }
+    });
+
+    it.each(['Freeze', 'Saturation', 'Shimmer'])('keeps the lamp on the Dutch Oven %s key', (name) => {
+        render(<ProofChamberPanel deviceId="test-device" />);
+
+        const key = screen.getByRole('button', { name });
+        expect(key).toHaveClass('daw-lamp');
+        expect(key).toHaveAttribute('aria-pressed');
+    });
+
     it('makes the same decay-EQ write available through its native range control', () => {
         render(<ProofChamberPanel deviceId="test-device" />);
-        openSection('Decay EQ');
 
         const band = screen.getByRole('slider', { name: 'Decay EQ Mid' });
         expect(band).toBeEnabled();
@@ -491,18 +579,127 @@ describe('ProofChamberPanel', () => {
 
     /**
      * The plate implements three saturation curves and always ran the first
-     * one, because no surface could write `saturation_type`. The curve chips
+     * one, because no surface could write `saturation_type`. The curve keys
      * are the surface, and they hang off the Saturation switch that gates the
-     * branch running them — offering a curve while saturation is off would
+     * branch running them — taking a curve while saturation is off would
      * advertise a choice with no effect.
      */
-    it('hides the saturation curve chips while saturation is off', () => {
+    it('keeps the saturation curve keys dimmed and unwritable while saturation is off', () => {
         render(<ProofChamberPanel deviceId="test-device" />);
 
-        openSection('Advanced');
         expect(screen.getByRole('button', { name: 'Saturation', pressed: false })).toBeVisible();
-        expect(screen.queryByRole('button', { name: 'Cheby' })).toBeNull();
-        expect(screen.queryByRole('button', { name: 'Clip' })).toBeNull();
+        const curves = within(screen.getByRole('group', { name: 'Saturation curve' })).getAllByRole('button');
+        expect(curves).toHaveLength(3);
+        for (const curve of curves) {
+            expect(curve).toHaveAttribute('aria-disabled', 'true');
+            expect(curve).toHaveAccessibleDescription('Turn Saturation on first');
+            fireEvent.click(curve);
+        }
+        expect(executeUserAppAction).not.toHaveBeenCalled();
+    });
+
+    it('keeps the shimmer amount and pitch dimmed and unwritable while shimmer is off', () => {
+        render(<ProofChamberPanel deviceId="test-device" />);
+
+        const amount = screen.getByRole('slider', { name: 'Amount' });
+        expect(amount).toHaveAttribute('aria-disabled', 'true');
+        expect(amount).toHaveAccessibleDescription('Turn Shimmer on first');
+        fireEvent.keyDown(amount, { key: 'ArrowUp' });
+        const pitches = within(screen.getByRole('group', { name: 'Shimmer pitch' })).getAllByRole('button');
+        expect(pitches).toHaveLength(2);
+        for (const pitch of pitches) {
+            expect(pitch).toHaveAttribute('aria-disabled', 'true');
+            expect(pitch).toHaveAccessibleDescription('Turn Shimmer on first');
+            fireEvent.click(pitch);
+        }
+        expect(executeUserAppAction).not.toHaveBeenCalled();
+    });
+
+    it('gives the algorithm reason for shimmer controls an algorithm ignores, whatever the switch says', () => {
+        showEngineState({ algorithm: 'reverse' });
+        render(<ProofChamberPanel deviceId="test-device" />);
+
+        expect(screen.getByRole('slider', { name: 'Amount' })).toHaveAccessibleDescription(/Reverse/);
+        expect(screen.getByRole('button', { name: 'Octave' })).toHaveAccessibleDescription(/Reverse/);
+    });
+
+    it.each([
+        ['Pre-delay', 'steel'],
+        ['Decay', 'orange'],
+        ['Mod rate', 'red'],
+        ['Mix', 'lavender'],
+    ])('rings the %s knob in its group’s %s part colour', (name, part) => {
+        render(<ProofChamberPanel deviceId="test-device" />);
+
+        const knob = screen.getByRole('slider', { name });
+        const ring = knob.querySelector<HTMLElement>('[style*="conic-gradient"]');
+
+        expect(ring?.style.background).toContain('var(--part-color,');
+        expect(knob.closest('section')).toHaveClass(`[--part-color:var(--color-part-${part})]`);
+    });
+
+    it('draws the ring of a dimmed knob with no coloured arc', () => {
+        render(<ProofChamberPanel deviceId="test-device" />);
+
+        const knob = screen.getByRole('slider', { name: 'Amount' });
+        const ring = knob.querySelector<HTMLElement>('[style*="conic-gradient"]');
+
+        expect(ring?.style.background).toContain('var(--color-knob-track)');
+        expect(ring?.style.background).not.toContain('--part-color');
+    });
+
+    it('draws unavailable keys quiet through the shared button and marks the set choice', () => {
+        showEngineState({ algorithm: 'reverse' });
+        render(<ProofChamberPanel deviceId="test-device" />);
+
+        const freeze = screen.getByRole('button', { name: 'Freeze' });
+        expect(freeze).toHaveAttribute('aria-disabled', 'true');
+        expect(freeze).toHaveClass('daw-quiet-focusable');
+
+        const curves = within(screen.getByRole('group', { name: 'Saturation curve' }));
+        expect(curves.getByRole('button', { name: 'Tanh' })).toHaveAttribute('data-unavailable', 'true');
+        expect(curves.getByRole('button', { name: 'Tanh' })).toHaveClass('daw-quiet-chosen');
+        expect(curves.getByRole('button', { name: 'Clip' })).toHaveAttribute('data-unavailable', 'true');
+        expect(curves.getByRole('button', { name: 'Clip' })).not.toHaveClass('daw-quiet-chosen');
+    });
+
+    it.each([
+        ['Vintage mode', {}, '80s', { paramId: 'vintage', value: 1 }],
+        ['Shimmer pitch', { shimmer: true }, 'Fifth', { paramId: 'shimmer_pitch', value: 0 }],
+    ])('writes the chosen %s key', (group, engineState, label, write) => {
+        showEngineState(engineState);
+        render(<ProofChamberPanel deviceId="test-device" />);
+
+        fireEvent.click(within(screen.getByRole('group', { name: group })).getByRole('button', { name: label }));
+
+        expect(executeUserAppAction).toHaveBeenCalledWith({
+            type: 'setDeviceParameter',
+            payload: { deviceId: 'test-device', ...write },
+        });
+    });
+
+    it.each([
+        ['Pre-delay', { predelay: 40 }, '40 ms'],
+        ['Decay', { decay: 0.85 }, '0.850'],
+        ['Gravity', { gravity: 0.5 }, '+0.50'],
+        ['Gravity', { gravity: -0.5 }, '−0.50'],
+        ['Width', { width: 1.4 }, '70%'],
+        ['Mod rate', { modRate: 1 }, '1.0 Hz'],
+        ['Low cut', { lowCut: 120 }, '120 Hz'],
+        ['High cut', { highCut: 8000 }, '8.0 kHz'],
+    ])('prints and says the %s value of %o as %s', (name, engineState, text) => {
+        showEngineState(engineState);
+        render(<ProofChamberPanel deviceId="test-device" />);
+
+        expect(screen.getByRole('slider', { name })).toHaveAttribute('aria-valuetext', text);
+        expect(screen.getByText(text)).toBeInTheDocument();
+    });
+
+    it('prints a decay in seconds for an algorithm that reads it as a tail length', () => {
+        showEngineState({ algorithm: 'fdn-8', decay: 0.999 });
+        render(<ProofChamberPanel deviceId="test-device" />);
+
+        expect(screen.getByRole('slider', { name: 'Decay' })).toHaveAttribute('aria-valuetext', '29.8 s');
     });
 
     it('dispatches the saturation curve at the index the engine matches on', () => {
@@ -525,7 +722,6 @@ describe('ProofChamberPanel', () => {
 
         render(<ProofChamberPanel deviceId="test-device" />);
 
-        openSection('Advanced');
         fireEvent.click(screen.getByRole('button', { name: 'Cheby' }));
 
         // 1 is the Chebyshev arm of `soft_saturate`, reached through
@@ -542,16 +738,14 @@ describe('ProofChamberPanel', () => {
         expect(screen.getByRole('region', { name: 'Dutch Oven controls' })).toHaveAttribute('tabindex', '0');
     });
 
-    it('keeps the Tail view and Quick read available while switching tasks', () => {
+    it('keeps the Tail view and its six Decay EQ sliders available under every algorithm', () => {
         render(<ProofChamberPanel deviceId="test-device" />);
         const tail = screen.getByRole('region', { name: 'Tail view' });
-        const quickRead = screen.getByRole('region', { name: 'Quick read' });
 
-        for (const name of ['Motion', 'Decay EQ', 'Routing']) {
-            openSection(name);
-            expect(screen.getByRole('region', { name: `${name} controls` })).toBeVisible();
+        for (const label of ['Plate', 'FDN 8', 'FDN 16', 'Spring', 'Reverse']) {
+            fireEvent.click(algorithmChip(label));
             expect(screen.getByRole('region', { name: 'Tail view' })).toBe(tail);
-            expect(screen.getByRole('region', { name: 'Quick read' })).toBe(quickRead);
+            expect(within(tail).getAllByRole('slider', { name: /^Decay EQ / })).toHaveLength(6);
         }
     });
 });

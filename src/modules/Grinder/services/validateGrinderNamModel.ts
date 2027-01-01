@@ -14,11 +14,11 @@ import { waveNetWeightCount } from './waveNetWeightCount';
 
 /**
  * Complete structural validation for `.nam` model files, mirroring the native
- * runtime (`crates/daw-dsp/src/grinder/nam/`) rejection-for-rejection: the
- * same supported version window, the same architecture set, and the same
- * per-architecture weight-count derivation. A file that survives this
- * validation is guaranteed to construct in the runtime — nothing is ever
- * substituted for an unsupported architecture or an inconsistent model.
+ * runtime rejection-for-rejection: the same supported version window, the same
+ * architecture set, and the same per-architecture weight-count derivation. A
+ * file that survives this validation is guaranteed to construct in the runtime —
+ * nothing is ever substituted for an unsupported architecture or an inconsistent
+ * model.
  */
 
 const SUPPORTED_ARCHITECTURES: readonly GrinderNeuralArchitecture[] = ['WaveNet', 'LSTM', 'ConvNet', 'Linear'];

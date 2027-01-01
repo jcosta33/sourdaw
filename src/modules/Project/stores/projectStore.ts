@@ -1,12 +1,16 @@
 import { createStore } from '#/infra/store/createStore';
-import { createAutomergeStorage } from '#/infra/store/storage/createAutomergeStorage';
+import {
+    createAutomergeStorage,
+    hasForeignPendingAutomergeStorageWrites,
+    hasOwnedPendingAutomergeStorageWrites,
+} from '#/infra/store/storage/createAutomergeStorage';
 import { SCALE_PATTERNS } from '#/utils/Music/MusicalScale';
 
 import { createDefaultProductionBrief, isProductionBrief, type ProductionBrief } from '../models/ProductionBrief';
 import { createProjectId, isCanonicalProjectId } from '../models/ProjectData';
+import { isValidProjectTuning, TUNING_FREQUENCY_COUNT } from '../models/ScalaTuning';
 
 const DOC_PREFIX_ROOT = 'root';
-const TUNING_FREQUENCY_COUNT = 128;
 
 export type ProjectStoreState = {
     /** Present on every sanitized state; optional here so legacy-shaped project activators migrate on set. */
@@ -167,16 +171,8 @@ function is_valid_scale_name(value: unknown): value is string {
     return typeof value === 'string' && Object.hasOwn(SCALE_PATTERNS, value);
 }
 
-function is_valid_tuning_frequencies(value: unknown): value is number[] {
-    return (
-        Array.isArray(value) &&
-        value.length === TUNING_FREQUENCY_COUNT &&
-        value.every((frequency) => is_finite_number(frequency) && frequency > 0)
-    );
-}
-
 function is_valid_tuning(value: unknown): value is ProjectStoreState['tuning'] {
-    return is_plain_object(value) && typeof value.name === 'string' && is_valid_tuning_frequencies(value.frequencies);
+    return isValidProjectTuning(value);
 }
 
 function is_exact_tuning(value: unknown): value is ProjectStoreState['tuning'] {
@@ -358,8 +354,23 @@ function sanitize_project_store_state(value: unknown): ProjectStoreState {
     return normalize_project_store_state(value, get_valid_transient_state(value) ?? defaultProjectTransientState);
 }
 
+function hasSettledLifecycle(state: ProjectStoreState): boolean {
+    return state.initialized && !state.loading && !state.identityMigrationPending;
+}
+
 export const projectStore = createStore<ProjectStoreState>({
     storage: createAutomergeStorage(DOC_PREFIX_ROOT, 'projectMeta', {
+        isLocalRuntimeStateUpdate: ({ currentValue, nextValue }) =>
+            currentValue.dirty &&
+            !nextValue.dirty &&
+            hasSettledLifecycle(currentValue) &&
+            hasSettledLifecycle(nextValue) &&
+            isCanonicalProjectId(currentValue.projectId) &&
+            (!nextValue.identityPersistencePending ||
+                currentValue.identityPersistencePending === nextValue.identityPersistencePending) &&
+            DURABLE_PROJECT_META_KEYS.every((key) => currentValue[key] === nextValue[key]) &&
+            !hasForeignPendingAutomergeStorageWrites(DOC_PREFIX_ROOT) &&
+            !hasOwnedPendingAutomergeStorageWrites(DOC_PREFIX_ROOT),
         toCrdt: (state) => {
             const { projectId, name, createdAt, updatedAt, keyRoot, scaleName, tuning, productionBrief } = state;
             const durableState = {

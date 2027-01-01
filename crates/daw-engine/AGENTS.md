@@ -2,6 +2,8 @@
 
 Real-time audio processing graph, CPAL/WASAPI device drivers, audio thread priority management, and lock-free host communication.
 
+VST is a registered trademark of Steinberg Media Technologies GmbH.
+
 ## Domain Ownership
 
 - Owns OS audio device streams (CPAL / Windows IAudioClient3/WASAPI; ADR 0027), audio callback loops, and real-time graph dispatch.
@@ -10,7 +12,7 @@ Real-time audio processing graph, CPAL/WASAPI device drivers, audio thread prior
 
 ## Real-Time Invariants (Hard)
 
-- **Zero Allocation & Zero Locks**: Audio render callbacks (`audio_thread.rs`) must execute with zero heap allocations, zero mutex locks, and zero blocking syscalls (`assert_no_alloc` in debug tests).
+- **Zero Allocation & Zero Locks**: Audio render callbacks (`audio_thread/`) must execute with zero heap allocations, zero mutex locks, and zero blocking syscalls (`assert_no_alloc` in debug tests).
 - **Headroom over Latency**: SPSC ring buffers must decouple the audio callback from asynchronous command processing, so control-thread work never blocks the callback and no queued command is silently dropped.
 - **One clock**: every plugin the engine hosts runs inline on the audio callback, inside the chain that holds it. A hosted instance is registered homed detached — releasing it from a chain returns it to a placement that runs nowhere — and nothing renders it on a second cadence.
 - **Teardown Order**: Audio streams must stop and drain before dropping downstream DSP nodes or CLAP plugin instances.
@@ -24,7 +26,7 @@ Real-time audio processing graph, CPAL/WASAPI device drivers, audio thread prior
   timing a DAW is allowed to invent.
 - **Events reach a plugin in non-decreasing time**: every event a device is handed in one call is
   stamped no earlier than the one before it, because that is what CLAP requires of a host and what a
-  VST3 processor reads its sample offsets as. That order is a property of the block a device is
+  VST® 3 processor reads its sample offsets as. That order is a property of the block a device is
   handed, so it is the block's own frame of reference the stamps are measured in: a chain device is
   handed one span at a time and its stamps run from the span's first frame, while a master insert
   drains once per callback over the whole buffer and its stamps run from the callback's. Notes
@@ -55,9 +57,10 @@ Real-time audio processing graph, CPAL/WASAPI device drivers, audio thread prior
   still, moves away from it, turns back before reaching it, or the clear takes that frame out of the
   arrangement altogether — so nothing is going to render that note-off, and the instrument would
   hold the key until something unrelated happened to release it. The release is a note-off at the
-  head of whatever renders next, on the seam for a loop wrap. A note played live is not released: it
-  has no timeline position and no scheduled note-off, so a key the player is holding stays held
-  exactly as it does on hardware.
+  head of whatever renders next, on the seam for a loop wrap. A stop while rolling or a deliberate
+  locate while playing also releases live notes at the head of the next block. A loop wrap leaves
+  live notes held because the player's hands have not moved. A clear answers only stored notes
+  after the drain settles. Live pedals likewise remain under the player's foot across these edges.
 - **A clear releases once the drain has settled, and only against what the store then holds**: a
   producer rewrites a bar by clearing it and scheduling the replacement in one drain, so a note-off
   a clear strips is as often a release being moved as one being deleted, and a release taken at the
@@ -152,10 +155,38 @@ Real-time audio processing graph, CPAL/WASAPI device drivers, audio thread prior
   messages (120 to 127), which are events, with Reset All Controllers owed by its own ledger; and
   the registered and non-registered parameter family with Data Entry (6, 38, 96 to 101), which
   are messages to a state machine, where a latest value replayed out of order with its selecting
-  messages could select or write the wrong parameter. No edge moves the player's
+  messages could select or write the wrong parameter. No edge itself moves the player's
   other controls either: a bend, pressure or controller played live stays where the player left
-  it through a stop, a locate and a wrap.
+  it through a stop, a locate and a wrap. A chase that follows an edge applies stored state, and
+  a held wheel or controller takes the chased stored value just as stored playback would set it.
   Built-in bodies voice keys alone and pass every channel message by.
+- **A chase is stored material, banked and flushed behind the drain's debts**: a play start, a
+  locate and a loop wrap land the playhead where controllers, pedals and a bend are already in
+  force, and the control side states that state as `ChaseMidi` commands (the native decode refuses a
+  chase carrying a channel mode message, controllers 120 to 127, by name). The drain only banks
+  each on its device (128 per device, a full bank refuses and counts; a device that receives no
+  block when the bank flushes drops it untracked; a note is no chase state). The banks flush after the
+  drain's owed note-offs, pedal lifts and live releases and after the drain's end has spared the
+  live presses queued, through the same shedding rule a stored render push keeps, so a chase
+  sheds no live pedal press queued ahead of it. What reaches the buffer is tracked as stored: a
+  chased press is lifted by the next stop, locate or wrap and a chased bend ends the player's
+  wheel claim; a refusal is counted, not retried. A stop, a locate or a wrap later in the
+  drain drops every chase banked before it, because the position it was folded for is gone. A
+  live message queued later in the drain supersedes the banked chases it outdates: the same
+  channel and controller, bend or pressure; Reset All Controllers drops the chased bend, channel
+  pressure and controller state other than the RP-015 exemptions (0, 32, 7, 10, 70 to 79, 91 to 95) and the registered-parameter family, and keeps the channel's banked registered-parameter
+  block: RP-015 nulls the RPN/NRPN selection while the parameter data stays, so the reset
+  transforms that block to restore its data and end on the null selection (101 then 100 at 127,
+  banked through the fixed-size bank when a registered message was kept). A registered-parameter
+  or Data Entry message (6, 38, 96 to 101) drops the channel's whole banked registered-parameter
+  block. A release of the player's live holds
+  speaks for the player but states no position, so its lift or centred bend
+  outdates no banked chase: the chase lands behind it and the instrument ends on
+  the stored state. A chase presses pedals only, except the lift a stored
+  Reset All Controllers folds to, which never reaches a pedal the player holds, as an edge's
+  lift does not. A far locate's re-arm gap can drop the first replayed frame's stored messages as
+  late, and a chase leaves that frame's registered-parameter bytes to the pass, so those bytes
+  are lost with them: an accepted limit, not a chase duty.
 - **A release the event buffer refuses leaves its note held**: the key is down whether or not the
   note-off found room, so the note stays in the sounding set and the next stop, locate, wrap or
   clear owes it again. Dropping the record along with the event turns one refused message into a
@@ -270,11 +301,3 @@ Real-time audio processing graph, CPAL/WASAPI device drivers, audio thread prior
   of the routing graph. Gain, pan, mute, solo, bypass and transport do not. A bypass of a body that
   declares its own figure dirties it through that figure, not through the bypass: the bypass moves
   what the device declares, and it is the moved declaration that re-aims the pass.
-
-## Verification
-
-PR CI owns broader unit and crate suites. Locally run only the exact changed spec or filtered Rust test.
-
-```bash
-pnpm guard --profile focused -- pnpm cargo:test --package daw-engine <filter>
-```

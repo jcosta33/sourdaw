@@ -187,9 +187,7 @@ const groundedCommands: Extract<ReturnType<typeof groundCompiledCommandBatch>, {
     providerKnownTargetIds: undefined,
     matchSelectorPredicates: [],
     providerProposal: null,
-    groundingBasis: undefined,
     protectionFacts: { protectedUnchanged: [], protectedControls: [] },
-    refinement: undefined,
 };
 
 const READ_BACK_REFUSAL = { status: 'rejected', reason: 'its stored plan could not be read back' };

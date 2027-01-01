@@ -2,13 +2,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
+import { isDeviceReleaseAdmitted } from '#/infra/release/deviceReleaseAdmission';
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
-import { defaultSoloModeState, soloModeStore, type Track } from '#/modules/Arrangement/stores';
+import { defaultSoloModeState, soloModeStore, trackStore, type Track } from '#/modules/Arrangement/stores';
 import {
     createTrack,
+    getAddedDeviceParameterValues,
+    persistDevicePatch,
     projectTrackToLiveStrip,
     restoreTrackSnapshot,
     runtimeGraphTopology,
@@ -28,9 +31,12 @@ import {
     removeCrdtDoc,
 } from '#/modules/CrdtDocument/useCases';
 import { sidechainStore } from '#/modules/Routing/stores';
+import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { createMockAudioContext } from '../../../../helpers/__tests__/audioContext.mock';
 import { ensureTrackStrips } from '../ensureTrackStrips';
+
+vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: vi.fn() }));
 
 type EmitDeviceRemoved = Parameters<typeof configureAudioDeviceRuntimeSink>[0]['emitDeviceRemoved'];
 
@@ -141,6 +147,7 @@ describe('lazy TrackNode hydration on snapshot initialization', () => {
         configureRuntimeGraphTopologyValidator(runtimeGraphTopology.matchesCurrentProject);
         initEngineDeviceCollaborators();
         soloModeStore.set({ ...defaultSoloModeState, soloMode: 'sip' });
+        vi.mocked(notifyUser).mockClear();
     });
 
     afterEach(() => {
@@ -363,6 +370,64 @@ describe('lazy TrackNode hydration on snapshot initialization', () => {
         expect(lazyStrip.outputId).toBe('master');
     });
 
+    it.each([
+        ['proof', 'eq_bypass', 1, 'output_gain', -6],
+        ['crust', 'satAlgorithm', 1, 'satDrive', 6],
+        ['grinder', 'gateEnabled', 1, 'gain', 4],
+    ])(
+        'keeps an initialized %s strip ready after a sparse persisted control write',
+        (type, key, value, neighbor, neighborValue) => {
+            const track = createTrack({ id: 'source', name: 'Source', kind: 'audio', withoutDefaultDevice: true });
+            const defaults = getAddedDeviceParameterValues(type);
+            if (!defaults) {
+                throw new Error(`No defaults for ${type}`);
+            }
+            expect(defaults).not.toHaveProperty(key);
+            const initialValues = { ...defaults, [neighbor]: neighborValue };
+            const expectedValues = { ...initialValues, [key]: value };
+            track.devices = [{ id: 'device-1', type, name: type, bypassed: false, parameterValues: initialValues }];
+            installTracks([track]);
+
+            expect(ensureTrackStrips().status).toBe('ready');
+            const strip = audioEngine.getTrackStrip(track.id);
+            expect(strip?.outputId).toBe('master');
+            expect(strip?.deviceNodes.map((node) => node.deviceId)).toEqual(['device-1']);
+            const liveNode = strip?.deviceNodes[0];
+            const originalDevice = runtimeGraphTopology.createWebAudioNode(track).devices[0];
+            if (!strip || !liveNode || !originalDevice) {
+                throw new Error('Expected an initialized strip and device');
+            }
+            const liveIds = liveNode.parameterIds;
+            expect(originalDevice.parameterIds).toEqual(liveIds);
+            expect(ensureTrackStrips().status).toBe('ready');
+
+            persistDevicePatch('device-1', { [key]: value });
+            flushAutomergeStorageWrites();
+            const updated = trackStore.value?.tracks.find((candidate) => candidate.id === track.id);
+            const updatedDevice = updated?.devices[0];
+            if (!updated || !updatedDevice) {
+                throw new Error('Expected the persisted track and device');
+            }
+            expect(updatedDevice.parameterValues).toEqual(expectedValues);
+            const compiledDevice = runtimeGraphTopology.createWebAudioNode(updated).devices[0];
+            if (!compiledDevice) {
+                throw new Error('Expected the compiled device');
+            }
+            const compiledIds = compiledDevice.parameterIds;
+            const result = ensureTrackStrips();
+            expect({ result, compiledIds, liveIds }).toEqual({
+                result: { status: 'ready', externalPluginActivations: [] },
+                compiledIds: liveIds,
+                liveIds,
+            });
+            expect(audioEngine.getTrackStrip(track.id)).toBe(strip);
+            expect(strip.outputId).toBe('master');
+            expect(strip.deviceNodes.map((node) => node.deviceId)).toEqual(['device-1']);
+            expect(strip.deviceNodes[0]).toBe(liveNode);
+            expect(ensureTrackStrips().status).toBe('ready');
+        }
+    );
+
     it('still rejects an already-initialized empty strip whose store track later gains builtin-eq', () => {
         const track = createTrack({
             id: 'routed-empty',
@@ -400,5 +465,119 @@ describe('lazy TrackNode hydration on snapshot initialization', () => {
         });
         expect(audioEngine.getTrackStrip(track.id)).toBe(before);
         expect(before?.deviceNodes).toEqual([]);
+    });
+
+    it('rejects fresh strip initialization when an admitted device constructs no node, then succeeds when replaced', () => {
+        const gainDevice = {
+            id: 'gain-1',
+            type: 'builtin-gain',
+            name: 'Gain',
+            bypassed: false,
+            parameterValues: {},
+        };
+        const unbuiltDevice = {
+            id: 'missing-2',
+            type: 'unbuilt-admitted-device',
+            name: 'Unbuilt',
+            bypassed: false,
+            parameterValues: {},
+        };
+        const eqDevice = {
+            id: 'eq-2',
+            type: 'builtin-eq',
+            name: 'EQ',
+            bypassed: false,
+            parameterValues: {},
+        };
+        const track = createTrack({
+            id: 'fresh-admitted-null',
+            name: 'Fresh Admitted Null',
+            kind: 'audio',
+            withoutDefaultDevice: true,
+        });
+        track.devices = [gainDevice, unbuiltDevice];
+        installTracks([track]);
+
+        expect(isDeviceReleaseAdmitted('unbuilt-admitted-device')).toBe(true);
+
+        const expectedReason = `Track ${track.id} could not construct admitted device missing-2 (unbuilt-admitted-device)`;
+        expect(projectTrackToLiveStrip({ trackId: track.id })).toEqual({
+            acceptance: 'rejected',
+            application: 'not-applied',
+            reason: expectedReason,
+        });
+        expect(audioEngine.getTrackStrip(track.id)).toBeUndefined();
+        expect(ensureTrackStrips()).toMatchObject({
+            status: 'failed',
+            reason: expect.stringContaining(expectedReason),
+        });
+        expect(audioEngine.getTrackStrip(track.id)).toBeUndefined();
+        expect(notifyUser).not.toHaveBeenCalled();
+
+        installTracks([{ ...track, devices: [gainDevice, eqDevice] }]);
+        expect(ensureTrackStrips().status).toBe('ready');
+        const hydrated = audioEngine.getTrackStrip(track.id);
+        expect(hydrated?.deviceNodes.map((device) => device.deviceId)).toEqual(['gain-1', 'eq-2']);
+        expect(hydrated?.outputId).toBe('master');
+    });
+
+    it('rolls back an unrouted lazy strip and rejects when an admitted device constructs no node, then succeeds when replaced', () => {
+        const gainDevice = {
+            id: 'gain-1',
+            type: 'builtin-gain',
+            name: 'Gain',
+            bypassed: false,
+            parameterValues: {},
+        };
+        const unbuiltDevice = {
+            id: 'missing-2',
+            type: 'unbuilt-admitted-device',
+            name: 'Unbuilt',
+            bypassed: false,
+            parameterValues: {},
+        };
+        const eqDevice = {
+            id: 'eq-2',
+            type: 'builtin-eq',
+            name: 'EQ',
+            bypassed: false,
+            parameterValues: {},
+        };
+        const track = createTrack({
+            id: 'lazy-admitted-null',
+            name: 'Lazy Admitted Null',
+            kind: 'audio',
+            withoutDefaultDevice: true,
+        });
+        track.devices = [gainDevice, unbuiltDevice];
+        installTracks([track]);
+
+        const lazyStrip = audioEngine.ensureTrackStrip(track.id);
+        expect(lazyStrip.outputId).toBeUndefined();
+        expect(isDeviceReleaseAdmitted('unbuilt-admitted-device')).toBe(true);
+
+        const expectedReason = `Track ${track.id} could not construct admitted device missing-2 (unbuilt-admitted-device)`;
+        expect(projectTrackToLiveStrip({ trackId: track.id })).toEqual({
+            acceptance: 'rejected',
+            application: 'not-applied',
+            reason: expectedReason,
+        });
+        expect(audioEngine.getTrackStrip(track.id)).toBe(lazyStrip);
+        expect(lazyStrip.deviceNodes).toEqual([]);
+        expect(lazyStrip.outputId).toBeUndefined();
+        expect(emitDeviceRemoved).not.toHaveBeenCalled();
+        expect(ensureTrackStrips()).toMatchObject({
+            status: 'failed',
+            reason: expect.stringContaining(expectedReason),
+        });
+        expect(lazyStrip.deviceNodes).toEqual([]);
+        expect(lazyStrip.outputId).toBeUndefined();
+        expect(emitDeviceRemoved).not.toHaveBeenCalled();
+        expect(notifyUser).not.toHaveBeenCalled();
+
+        installTracks([{ ...track, devices: [gainDevice, eqDevice] }]);
+        expect(ensureTrackStrips().status).toBe('ready');
+        expect(lazyStrip.deviceNodes.map((device) => device.deviceId)).toEqual(['gain-1', 'eq-2']);
+        expect(lazyStrip.outputId).toBe('master');
     });
 });

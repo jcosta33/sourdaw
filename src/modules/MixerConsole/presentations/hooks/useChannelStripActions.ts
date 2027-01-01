@@ -1,8 +1,9 @@
 import { useRef, useState } from 'react';
 
 import { logger } from '#/infra/logger/appLogger';
-import { trackStore, vcaGroupStore } from '#/modules/Arrangement/stores';
+import { trackStore } from '#/modules/Arrangement/stores';
 import {
+    describeTrackRemoval,
     soloTrackExclusive,
     toggleInputMonitoring,
     selectTrack,
@@ -11,16 +12,17 @@ import {
 } from '#/modules/Arrangement/useCases';
 import { releaseTouchAutomation } from '#/modules/Automation/useCases';
 import { undoHistoryStore } from '#/modules/Command/stores';
-import { executeAppAction, executeUserAppAction } from '#/modules/Command/useCases';
+import { executeAppAction, executeUserAppAction, executeUserAppActionBatch } from '#/modules/Command/useCases';
+import { captureProjectIdentity } from '#/modules/CrdtDocument/useCases';
 import { type AppAction } from '#/utils/handlerContract';
 import { confirmUser } from '#/utils/Notification/confirmUser';
 
 import { type Track } from '../../models/TrackViewTypes';
 
 /**
- * Dispatch options for the strip's performative toggles — see the note on
- * `useChannelStripActions`. The write still runs inside its Automerge
- * transaction; only the claim on the shared, capped action history is declined.
+ * Dispatch options for the strip's performative toggles: the write still runs
+ * inside its Automerge transaction; only the claim on the shared, capped action
+ * history is declined.
  */
 const PERFORMATIVE_TOGGLE = { skipUndo: true } as const;
 
@@ -62,6 +64,9 @@ export type ChannelStripActions = {
      */
     displayGain: number;
     displayPan: number;
+    /** A gain or pan value is being set and has not landed yet. */
+    isSettingGain: boolean;
+    isSettingPan: boolean;
 };
 
 /**
@@ -70,37 +75,27 @@ export type ChannelStripActions = {
  * strip component thin (one import instead of ~14) and computes toggle targets from the
  * bound track so the view does not branch on current state.
  *
- * **The strip writes through `executeAppAction`, like every other surface.** It
- * used to call the bare Arrangement use cases, which write `trackStore` outside
- * an Automerge transaction and capture nothing — so deleting a track here was
- * unrecoverable while the identical delete from the timeline context menu
- * (`TrackContextMenu.tsx`) or the track list (`TrackListView.tsx`) was one undo
- * press away, and the strip's own confirm dialog said so out loud. The handlers
- * needed nothing: `handleRemoveTrack` already snapshots clips, devices, routing,
- * automation, MIDI and takes for its `restoreTrack` inverse, and mute, solo,
- * solo-safe, rename and colour all already had `undoable: true` handlers. This
- * was only ever a routing change at the call sites. Arming already dispatched,
- * which is why the file was inconsistent with itself.
+ * **Undoable strip edits write through `executeAppAction`, not the bare
+ * Arrangement use cases.** Those bare use cases write `trackStore` outside an
+ * Automerge transaction and capture nothing, so deleting a track through one
+ * would be unrecoverable; the remove-track handler already snapshots clips,
+ * devices, routing, automation, MIDI and takes for its `restoreTrack` inverse,
+ * and mute, solo, solo-safe, rename and colour all have `undoable: true`
+ * handlers. Selection, exclusive solo, input monitoring and transient gain/pan
+ * gestures still call their bare use cases. This is only a routing choice at
+ * the call sites.
  *
  * **Mute, solo and solo-safe from the buttons are not recorded, deliberately.**
- * Shipping DAWs do not agree: Logic Pro puts mute and solo in the Undo History
- * and the standing user request is to get them *out* (logicprohelp.com "Remove
- * Solo and Mute from undo history?"); Ableton Live leaves solo out and the
- * standing request is to put it *in* (forum.ableton.com t=244579, Live 11); Pro
- * Tools records neither and gets asked for both; REAPER refuses to decide and
- * exposes it as a preference (`undomask`). An industry split settles nothing, so
- * the deciding fact has to be a local one — and it is `actionHistoryStore`.
- *
- * That store is not a local scratchpad. It is `createAutomergeStorage('root',
- * 'actionHistory')` — a slot of the *synced* root document, shared with every
- * peer, capped at `MAX_HISTORY` 200 and evicting oldest first, with each
- * eviction revoking the replay capability for the entry that vanished. So a
- * toggle recorded here does not cost this user a slot in their own undo stack;
- * it costs *every collaborator* a slot in a shared, capped one. A mixing pass
- * measured at 7 entries, 6 of them toggles, fills a 50-entry history panel in
- * about seven passes and pushes real structural edits over the eviction edge.
- * Live and Pro Tools leaving these out reads differently once the resource is
- * shared: it is not taste, it is the right default.
+ * Shipping DAWs disagree on whether these belong in undo history, so the
+ * deciding fact has to be a local one — and it is `actionHistoryStore`. That
+ * store is not a local scratchpad. It is a slot of the *synced* root document,
+ * shared with every peer, capped at `MAX_HISTORY` 200 and evicting oldest
+ * first, with each eviction revoking the replay capability for the entry that
+ * vanished. So a toggle recorded here does not cost this user a slot in their
+ * own undo stack; it costs *every collaborator* a slot in a shared, capped one.
+ * A mixing pass measured at 7 entries, 6 of them toggles, fills a 50-entry
+ * history panel in about seven passes and pushes real structural edits over the
+ * eviction edge.
  *
  * The lever is `skipUndo` at this call site rather than `undoable: false` on the
  * three handlers, and the difference is the point. A hand on the M button during
@@ -110,7 +105,7 @@ export type ChannelStripActions = {
  * claim: the write still runs inside the Automerge transaction, so it syncs,
  * persists and merges exactly as any other write, and every non-performative
  * dispatcher keeps its entry. That is the same "one canonical write path"
- * this file exists to enforce — history membership is a separate axis from it.
+ * this hook exists to enforce — history membership is a separate axis from it.
  *
  * **Gain and pan settle before they commit.** `Fader` and `RotaryKnob` both emit
  * `isTransient` true for each sample under the pointer and false once for the
@@ -122,17 +117,15 @@ export type ChannelStripActions = {
  * a whole sweep. `handleSetTrackGain.describe()` runs before the write, so the
  * inverse it snapshots is the value from before the gesture began rather than
  * the second-to-last pointer sample — one press of undo returns the whole move.
- * Same bridge as `setGlutenParamWithAudio`.
  *
  * What is split is *persistence*, not the gesture: undo granularity and
  * automation resolution are separate questions, and answering the first must not
- * silently answer the second. See `setTrackGain` for why.
+ * silently answer the second.
  */
 export function useChannelStripActions(track: Track): ChannelStripActions {
     // Mid-gesture value, held only for the duration of a drag. Project truth is
     // not written until the gesture settles, so without this the fader would
-    // freeze under the user's thumb while the audio moved — the mirror image of
-    // #1550, and just as wrong.
+    // freeze under the user's thumb while the audio moved.
     const [gestureGain, setGestureGain] = useState<number | null>(null);
     const [gesturePan, setGesturePan] = useState<number | null>(null);
 
@@ -145,15 +138,13 @@ export function useChannelStripActions(track: Track): ChannelStripActions {
     // actually recorded an undo entry: a jittered first click re-committing
     // the unchanged gain is swallowed as a no-op, so the reset that follows
     // must be its own undo step rather than join whatever entry is on top of
-    // the stack (#4616). A discrete commit never re-arms it — see
-    // `commitGain`.
+    // the stack. A discrete commit never re-arms it.
     const lastGainSettleTime = useRef(0);
 
     const panGestureToken = useRef(0);
     const panGestureOpen = useRef(false);
     const displayedPan = useRef<number | null>(null);
     const pendingPanCommit = useRef<Promise<void>>(Promise.resolve());
-    // Same no-op-settle rule as `lastGainSettleTime`.
     const lastPanSettleTime = useRef(0);
 
     let displayGain = track.gain;
@@ -201,8 +192,7 @@ export function useChannelStripActions(track: Track): ChannelStripActions {
      * mirror is corrected with the strip gain rather than left on the abandoned
      * value. That also means the correction reaches the automation recorder
      * while a pass is rolling — a restatement being recorded as if it were a
-     * gesture, which is the same projection-versus-gesture gap tracked against
-     * `projectTrackToLiveStrip`.
+     * gesture.
      */
     const restoreEngineFromProjectTruth = (parameterId: 'gain' | 'pan'): void => {
         const committed = trackStore.value?.tracks.find((candidate) => candidate.id === track.id);
@@ -252,7 +242,7 @@ export function useChannelStripActions(track: Track): ChannelStripActions {
      * with, so that settle's stamp — if it recorded anything — is already
      * visible here. The stamp itself is written only when the dispatch left
      * the entry it recorded on top of the undo stack; a no-op or conflicted
-     * settle records nothing and must not arm the reset that follows (#4616).
+     * settle records nothing and must not arm the reset that follows.
      */
     const commitGain = async (value: number, token: number, wasGestureSettle: boolean): Promise<void> => {
         let coalesceWithPrevious = false;
@@ -362,9 +352,8 @@ export function useChannelStripActions(track: Track): ChannelStripActions {
             // flag at once, and the only handler that can do that
             // (`restoreTrackSoloStates`) is an inverse-only, `undoable: false`
             // action. Giving it an action means a new handler that can compute
-            // its own inverse, which is more than the routing change this file
-            // is. Tracked separately; until then a plain solo click stays
-            // unrecorded while a ⌘-click does not.
+            // its own inverse, which is more than this routing change is. A plain
+            // solo click stays unrecorded while a ⌘-click does not.
             soloTrackExclusive(track.id);
         },
         toggleArm: () => {
@@ -490,41 +479,72 @@ export function useChannelStripActions(track: Track): ChannelStripActions {
         },
         removeWithConfirm: () => {
             void (async () => {
-                const ok = await confirmUser({
-                    title: `Delete "${track.name}"?`,
-                    // Says what the delete costs rather than that it is
-                    // permanent, now that it is not. Same wording as the other
-                    // two delete gestures, which is the point.
-                    message: 'The track, its clips and its devices are removed. Undo restores them.',
-                    confirmLabel: 'Delete',
-                    variant: 'danger',
-                });
+                const ok = await confirmUser(describeTrackRemoval(track));
                 if (ok) {
                     void executeUserAppAction({ type: 'removeTrack', payload: { trackId: track.id } });
                 }
             })();
         },
-        toggleVca: (groupId) => {
-            if (track.vcaGroupId === groupId) {
-                void executeUserAppAction({ type: 'removeFromVca', payload: { trackId: track.id } });
-                return;
-            }
-            void executeUserAppAction({ type: 'assignToVca', payload: { trackId: track.id, vcaGroupId: groupId } });
+        toggleVca: (vcaTrackId) => {
+            const projectIdentity = captureProjectIdentity();
+            const nextVcaTrackId = track.vcaGroupId === vcaTrackId ? null : vcaTrackId;
+            void executeUserAppAction(
+                {
+                    type: 'setTrackVca',
+                    payload: {
+                        trackId: track.id,
+                        vcaTrackId: nextVcaTrackId,
+                        expectedVcaTrackId: track.vcaGroupId ?? null,
+                    },
+                },
+                { shouldExecute: () => captureProjectIdentity() === projectIdentity }
+            );
         },
         createVcaAndAssign: () => {
-            // Same sequential naming the bare `createAndAssignVcaGroup` use case used.
-            const groupCount = vcaGroupStore.value?.groups.length ?? 0;
-            void executeUserAppAction({
-                type: 'createVcaGroup',
-                payload: { name: `VCA ${String(groupCount + 1)}`, trackIds: [track.id] },
-            });
+            const projectIdentity = captureProjectIdentity();
+            const vcaCount = (trackStore.value?.tracks ?? []).filter((candidate) => candidate.kind === 'vca').length;
+            const vcaTrackId = `track-${crypto.randomUUID()}`;
+            const vcaName = `VCA ${String(vcaCount + 1)}`;
+            void executeUserAppActionBatch(
+                [
+                    {
+                        type: 'addTrack',
+                        payload: { id: vcaTrackId, name: vcaName, kind: 'vca', select: false },
+                    },
+                    {
+                        type: 'setTrackVca',
+                        payload: {
+                            trackId: track.id,
+                            vcaTrackId,
+                            expectedVcaTrackId: track.vcaGroupId ?? null,
+                        },
+                    },
+                ],
+                {
+                    groupLabel: `Create ${vcaName} and assign track`,
+                    shouldExecute: () => captureProjectIdentity() === projectIdentity,
+                }
+            );
         },
         removeFromVca: () => {
-            void executeUserAppAction({ type: 'removeFromVca', payload: { trackId: track.id } });
+            const projectIdentity = captureProjectIdentity();
+            void executeUserAppAction(
+                {
+                    type: 'setTrackVca',
+                    payload: {
+                        trackId: track.id,
+                        vcaTrackId: null,
+                        expectedVcaTrackId: track.vcaGroupId ?? null,
+                    },
+                },
+                { shouldExecute: () => captureProjectIdentity() === projectIdentity }
+            );
         },
         releaseGainAutomation: () => releaseTouch('gain'),
         releasePanAutomation: () => releaseTouch('pan'),
         displayGain,
         displayPan,
+        isSettingGain: gestureGain !== null,
+        isSettingPan: gesturePan !== null,
     };
 }

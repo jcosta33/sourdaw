@@ -1,9 +1,18 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 
+import { defaultTrackState } from '#/modules/Arrangement/stores';
+import {
+    createTrack,
+    getAutomationParameterRange,
+    getAutomationParameterUnavailableReason,
+    setTrackStoreState,
+} from '#/modules/Arrangement/useCases';
 import { type AppAction, type HandlerDescribeResult } from '#/utils/handlerContract';
 
 import { createAutomationLane, type AutomationPoint } from '../../../models/Automation';
 import { automationStore } from '../../../stores/automationStore';
+import { setAutomationParameterRangeResolver } from '../../../useCases/automation/automationParameterRangeDependencies';
+import { projectLaneForTransform } from '../automationTransformUndo';
 import { handleAddAutomationLane } from '../handleAddAutomationLane';
 import { handleInvertAutomation } from '../handleInvertAutomation';
 import { handleQuantizeAutomation } from '../handleQuantizeAutomation';
@@ -57,6 +66,11 @@ function applyInverse(inverse: AppAction | null | undefined): boolean {
 describe('automation transform handlers — execute → undo restores pre-state', () => {
     beforeEach(() => {
         automationStore.set({ lanes: [] });
+        setAutomationParameterRangeResolver(getAutomationParameterRange, getAutomationParameterUnavailableReason);
+        setTrackStoreState({
+            ...defaultTrackState,
+            tracks: [createTrack({ id: 't9', name: 'Track 9', kind: 'audio', withoutDefaultDevice: true })],
+        });
     });
 
     const cases: Array<{
@@ -382,6 +396,45 @@ describe('automation transform handlers — execute → undo restores pre-state'
                 payload: { laneId: LANE_ID, factor: 1, anchorBeat: 1 },
             })
         ).toBe(true);
+    });
+
+    it('projects and creates a send with the send range even when a device resolves the same target', () => {
+        const source = {
+            ...createTrack({ id: 't9', name: 'Source', kind: 'audio', withoutDefaultDevice: true }),
+            devices: [
+                { id: 'send', type: 'dutch-oven', name: 'Collision', bypassed: false, parameterValues: {} },
+                { id: 'device-1', type: 'dutch-oven', name: 'Reverb', bypassed: false, parameterValues: {} },
+            ],
+            sends: [{ busId: 'decay_eq_2', level: 0.5, preFader: false }],
+        };
+        setTrackStoreState({
+            ...defaultTrackState,
+            tracks: [source, createTrack({ id: 'decay_eq_2', name: 'Bus', kind: 'bus' })],
+        });
+        const deviceRange = getAutomationParameterRange({ trackId: 't9', parameterTargetId: 'device-1:decay_eq_2' });
+        expect(deviceRange).not.toBeNull();
+        if (!deviceRange) {
+            throw new Error('Expected a device parameter range');
+        }
+        expect(deviceRange).not.toEqual({ minValue: 0, maxValue: 1 });
+        expect(getAutomationParameterRange({ trackId: 't9', parameterTargetId: 'send:decay_eq_2' })).toEqual(
+            deviceRange
+        );
+
+        for (const [parameterId, range] of [
+            ['send:decay_eq_2', { minValue: 0, maxValue: 1 }],
+            ['device-1:decay_eq_2', deviceRange],
+        ] as const) {
+            const laneId = `lane-${parameterId}`;
+            const action = {
+                type: 'addAutomationLane' as const,
+                payload: { trackId: 't9', parameterId, parameterName: parameterId, laneId },
+            };
+            const projected = projectLaneForTransform(laneId, { actions: [action], actionIndex: 1 });
+            expect(projected.lane).toMatchObject(range);
+            expect(handleAddAutomationLane.execute(action)).toEqual({ status: 'written' });
+            expect(automationStore.value?.lanes.find((lane) => lane.id === laneId)).toMatchObject(range);
+        }
     });
 
     it('handleAddAutomationLane: undo removes only its allocated lane under a duplicate target', () => {

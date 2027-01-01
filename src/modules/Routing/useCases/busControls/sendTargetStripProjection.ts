@@ -4,8 +4,7 @@ let registeredProjector: SendTargetStripProjector | null = null;
 
 /**
  * Routing may not import Arrangement use cases, so the composition root
- * (`#/app/configureAudioEngineRuntime`) registers `ensureSendTargetLiveStrip`
- * at boot before live send previews run.
+ * registers `ensureSendTargetLiveStrip` at boot before live send previews run.
  */
 export const sendTargetStripProjection = {
     configure(projector: SendTargetStripProjector): void {

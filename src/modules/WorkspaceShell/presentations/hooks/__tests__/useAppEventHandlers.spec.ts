@@ -32,6 +32,7 @@ function createFakeEventBus(): WorkspaceEventBus & { fire: (event: string, paylo
 
 describe('useAppEventHandlers', () => {
     let bus: ReturnType<typeof createFakeEventBus>;
+    let onOpenAllProjects: ReturnType<typeof vi.fn<() => void>>;
     let onOpenExport: ReturnType<typeof vi.fn<() => void>>;
     let onOpenPreferences: ReturnType<typeof vi.fn<() => void>>;
 
@@ -40,48 +41,75 @@ describe('useAppEventHandlers', () => {
         vi.clearAllMocks();
         bus = createFakeEventBus();
         setWorkspaceEventBus(bus);
+        onOpenAllProjects = vi.fn<() => void>();
         onOpenExport = vi.fn<() => void>();
         onOpenPreferences = vi.fn<() => void>();
     });
 
+    it('forwards dialog.openAllProjects to the onOpenAllProjects callback', () => {
+        renderHook(() => useAppEventHandlers({ onOpenAllProjects, onOpenExport, onOpenPreferences }));
+
+        bus.fire('dialog.openAllProjects');
+
+        expect(onOpenAllProjects).toHaveBeenCalledTimes(1);
+        expect(onOpenExport).not.toHaveBeenCalled();
+        expect(onOpenPreferences).not.toHaveBeenCalled();
+    });
+
     it('forwards dialog.openExport to the onOpenExport callback', () => {
-        renderHook(() => useAppEventHandlers({ onOpenExport, onOpenPreferences }));
+        renderHook(() => useAppEventHandlers({ onOpenAllProjects, onOpenExport, onOpenPreferences }));
 
         bus.fire('dialog.openExport');
 
         expect(onOpenExport).toHaveBeenCalledTimes(1);
+        expect(onOpenAllProjects).not.toHaveBeenCalled();
         expect(onOpenPreferences).not.toHaveBeenCalled();
     });
 
     it('forwards dialog.openPreferences to the onOpenPreferences callback', () => {
-        renderHook(() => useAppEventHandlers({ onOpenExport, onOpenPreferences }));
+        renderHook(() => useAppEventHandlers({ onOpenAllProjects, onOpenExport, onOpenPreferences }));
 
         bus.fire('dialog.openPreferences');
 
         expect(onOpenPreferences).toHaveBeenCalledTimes(1);
+        expect(onOpenAllProjects).not.toHaveBeenCalled();
         expect(onOpenExport).not.toHaveBeenCalled();
     });
 
     it('unsubscribes every listener on unmount so later events are inert', () => {
-        const { unmount } = renderHook(() => useAppEventHandlers({ onOpenExport, onOpenPreferences }));
+        const { unmount } = renderHook(() =>
+            useAppEventHandlers({ onOpenAllProjects, onOpenExport, onOpenPreferences })
+        );
 
         unmount();
+        bus.fire('dialog.openAllProjects');
         bus.fire('dialog.openExport');
         bus.fire('dialog.openPreferences');
 
+        expect(onOpenAllProjects).not.toHaveBeenCalled();
         expect(onOpenExport).not.toHaveBeenCalled();
         expect(onOpenPreferences).not.toHaveBeenCalled();
     });
 
     it('re-subscribes when the callbacks change identity', () => {
         const { rerender } = renderHook(
-            ({ onExport, onPreferences }) =>
-                useAppEventHandlers({ onOpenExport: onExport, onOpenPreferences: onPreferences }),
-            { initialProps: { onExport: onOpenExport, onPreferences: onOpenPreferences } }
+            ({ onAllProjects, onExport, onPreferences }) =>
+                useAppEventHandlers({
+                    onOpenAllProjects: onAllProjects,
+                    onOpenExport: onExport,
+                    onOpenPreferences: onPreferences,
+                }),
+            {
+                initialProps: {
+                    onAllProjects: onOpenAllProjects,
+                    onExport: onOpenExport,
+                    onPreferences: onOpenPreferences,
+                },
+            }
         );
         const nextOnOpenExport = vi.fn<() => void>();
 
-        rerender({ onExport: nextOnOpenExport, onPreferences: onOpenPreferences });
+        rerender({ onAllProjects: onOpenAllProjects, onExport: nextOnOpenExport, onPreferences: onOpenPreferences });
         bus.fire('dialog.openExport');
 
         expect(nextOnOpenExport).toHaveBeenCalledTimes(1);

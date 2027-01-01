@@ -997,7 +997,32 @@ export function buildDevices({
         const struck = 64;
         const frameCount = 48_000;
         const instance = new dsp.LevainInstance(SAMPLE_RATE, 64);
-        const sampleId = instance.add_sample(loopSample(frameCount), frameCount, 1, SAMPLE_RATE);
+        instance.begin_sample_bank('violin-1');
+        const sampleData = loopSample(frameCount);
+        const sampleId = instance.begin_sample(frameCount, 1, SAMPLE_RATE);
+        if (sampleId === undefined) {
+            throw new Error('Levain begin_sample returned undefined');
+        }
+        let offset = 0;
+        while (offset < sampleData.length) {
+            const maxFloats = instance.sample_write_floats(sampleId);
+            if (maxFloats === 0) {
+                throw new Error(`Levain sample_write_floats returned 0 at offset ${offset}`);
+            }
+            const chunkFloats = Math.min(maxFloats, sampleData.length - offset);
+            const ptr = instance.sample_write_ptr(sampleId);
+            if (ptr === 0) {
+                throw new Error(`Levain sample_write_ptr returned 0 at offset ${offset}`);
+            }
+            new Float32Array(dsp.memory.buffer, ptr, chunkFloats).set(sampleData.subarray(offset, offset + chunkFloats));
+            if (!instance.commit_sample_frames(sampleId, chunkFloats)) {
+                throw new Error(`Levain commit_sample_frames failed at offset ${offset}`);
+            }
+            offset += chunkFloats;
+        }
+        if (!instance.seal_sample(sampleId)) {
+            throw new Error('Levain seal_sample failed');
+        }
         instance.add_zone(
             0,
             sampleId,
@@ -1022,7 +1047,12 @@ export function buildDevices({
             1.0,
             0.3
         );
-        instance.build_zone_map(1, 1);
+        if (!instance.build_zone_map(1, 1)) {
+            throw new Error('Levain build_zone_map failed');
+        }
+        if (!instance.commit_sample_bank()) {
+            throw new Error('Levain commit_sample_bank failed');
+        }
         for (const note of spreadNotes(struck)) {
             instance.note_on(note, 100);
         }

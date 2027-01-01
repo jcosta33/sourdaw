@@ -23,6 +23,32 @@ describe('Dialog', () => {
         expect(screen.getByText('Actions')).toBeInTheDocument();
     });
 
+    it('dims what lies behind it without blurring it', () => {
+        render(
+            <Dialog open>
+                <DialogContent showCloseButton={false} aria-describedby={undefined}>
+                    <DialogTitle>Scrim</DialogTitle>
+                </DialogContent>
+            </Dialog>
+        );
+
+        const scrim = document.querySelector('[data-slot="dialog-overlay"]');
+        expect(scrim).toHaveClass('bg-bg-scrim');
+        expect(scrim?.className).not.toContain('backdrop-blur');
+    });
+
+    it('drops the browser outline on its content', () => {
+        render(
+            <Dialog open>
+                <DialogContent showCloseButton={false} aria-describedby={undefined}>
+                    <DialogTitle>Outline</DialogTitle>
+                </DialogContent>
+            </Dialog>
+        );
+
+        expect(screen.getByRole('dialog')).toHaveClass('outline-none');
+    });
+
     it('provides a viewport-bounded workspace size for complex settings surfaces', () => {
         render(
             <Dialog open>
@@ -34,7 +60,7 @@ describe('Dialog', () => {
 
         const dialog = screen.getByRole('dialog');
         expect(dialog).toHaveClass(
-            'h-[680px]',
+            'h-[640px]',
             'max-h-[calc(100dvh-4rem)]',
             'w-[920px]',
             'max-w-[calc(100vw-4rem)]',
@@ -42,6 +68,18 @@ describe('Dialog', () => {
             'overflow-hidden'
         );
         expect(dialog).not.toHaveClass('sm:max-w-lg');
+    });
+
+    it('leaves the card to the caller with frame="none", carrying no surface class', () => {
+        render(
+            <Dialog open>
+                <DialogContent frame="none" showCloseButton={false} aria-describedby={undefined}>
+                    <DialogTitle>Unframed</DialogTitle>
+                </DialogContent>
+            </Dialog>
+        );
+
+        expect(screen.getByRole('dialog')).not.toHaveClass('daw-floating-surface');
     });
 });
 

@@ -10,16 +10,22 @@ import { DawTabStrip, type DawTabStripItem } from '#/components/daw/DawTabStrip'
 export type FermenterSection = 'osc' | 'filter' | 'env' | 'mod' | 'fx' | 'layers' | 'flow' | 'scene' | 'spectrum';
 
 const SECTIONS: readonly DawTabStripItem<FermenterSection>[] = [
-    { id: 'osc', label: 'Oscillator', activeClassName: 'bg-[var(--color-accent-lavender)] text-white' },
-    { id: 'filter', label: 'Filter', activeClassName: 'bg-[var(--color-accent-cyan)] text-white' },
-    { id: 'env', label: 'Envelopes', activeClassName: 'bg-[var(--color-accent-mint)] text-white' },
-    { id: 'mod', label: 'Modulation', activeClassName: 'bg-[var(--color-accent-peach)] text-white' },
-    { id: 'fx', label: 'Effects', activeClassName: 'bg-[var(--color-accent-lavender)] text-white' },
-    { id: 'layers', label: 'Layers', activeClassName: 'bg-[var(--color-accent-mint)] text-white' },
-    { id: 'flow', label: 'Signal Flow', activeClassName: 'bg-[var(--color-accent-cyan)] text-white' },
-    { id: 'scene', label: 'Scene Morph', activeClassName: 'bg-[var(--color-accent-lavender)] text-white' },
-    { id: 'spectrum', label: 'Spectrum', activeClassName: 'bg-[var(--color-accent-peach)] text-white' },
+    { id: 'osc', label: 'Oscillator' },
+    { id: 'filter', label: 'Filter' },
+    { id: 'env', label: 'Envelopes' },
+    { id: 'mod', label: 'Modulation' },
+    { id: 'fx', label: 'Effects' },
+    { id: 'layers', label: 'Layers' },
+    { id: 'flow', label: 'Signal Flow' },
+    { id: 'scene', label: 'Scene Morph' },
+    { id: 'spectrum', label: 'Spectrum' },
 ];
+
+// In a window under 24rem the tabs tighten, so the first five stay in view.
+const NARROW_TABS =
+    '@max-[24rem]/device-window:text-[11px] @max-[24rem]/device-window:[&_[data-slot=tab-shape]]:px-[5px]';
+// The gap between the tabs gives the width their 5px sides take.
+const NARROW_TAB_ROW = '@max-[24rem]/device-window:gap-0';
 
 type SectionNavProps = {
     active: FermenterSection;
@@ -36,8 +42,8 @@ export const SectionNav = ({ active, onChange, idPrefix, panelId }: SectionNavPr
         items={SECTIONS}
         activeId={active}
         onChange={onChange}
-        className="max-w-full"
-        scrollerClassName="pr-1"
-        tabClassName="h-6 rounded px-1 py-0.5 text-[length:var(--text-metadata)] font-medium text-muted-foreground hover:text-foreground"
+        size="panel"
+        tabClassName={NARROW_TABS}
+        scrollerClassName={NARROW_TAB_ROW}
     />
 );

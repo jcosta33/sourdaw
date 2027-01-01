@@ -14,6 +14,9 @@ import { recordingDiscardOwnerMatches } from './recordingReplayOwnership';
  * retirement a failed commit runs, so the two can never disagree.
  */
 export const handleDiscardRecording = createHandler<'discardRecording'>({
+    canReportConflict: true,
+    canReapplyAfterDivergence: (action) =>
+        typeof action.payload.clipId === 'string' && action.payload.clipId.length > 0,
     validate: recordingDiscardOwnerMatches,
     execute: (action, context) => {
         if (!recordingDiscardOwnerMatches(action, context)) {

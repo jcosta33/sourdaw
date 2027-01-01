@@ -2,9 +2,8 @@
  * The native wire's strip-report reader, shared by both native graph backends.
  *
  * `map_graph_batch` and `apply_graph_commands` answer the same
- * `StripReportPayload` shape (`crates/sourdaw-native/src/commands/graph.rs`),
- * so both backends read it here: a second reader is a second place one seam
- * shape can be believed differently.
+ * `StripReportPayload` shape, so both backends read it here: a second reader
+ * is a second place one seam shape can be believed differently.
  *
  * A malformed report throws rather than degrading to an empty list. Reports are
  * the only channel that says which devices a strip actually realized

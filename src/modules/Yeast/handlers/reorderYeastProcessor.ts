@@ -15,6 +15,7 @@ import {
     resolveNoopProcessorRack,
     withRackDevice,
 } from './rackState';
+import { isReorderYeastProcessorSessionEntry } from './yeastSessionEntryValidators';
 
 function isSameOrder(left: readonly string[], right: readonly string[]): boolean {
     return left.length === right.length && left.every((id, index) => id === right[index]);
@@ -77,7 +78,14 @@ export const handleReorderYeastProcessor = createHandler<'reorderYeastProcessor'
         if (fromIndex === action.payload.toIndex) {
             return { status: 'no-write' };
         }
-        const grooveChanged = reorderYeastProcessor(rack.deviceId, fromIndex, action.payload.toIndex);
+        let grooveChanged: boolean;
+        if (context?.executionMode === 'isolated-preview') {
+            grooveChanged = reorderYeastProcessor(rack.deviceId, fromIndex, action.payload.toIndex, {
+                deferRuntime: true,
+            });
+        } else {
+            grooveChanged = reorderYeastProcessor(rack.deviceId, fromIndex, action.payload.toIndex);
+        }
         if (!grooveChanged) {
             return { status: 'written' };
         }
@@ -102,24 +110,25 @@ export const handleReorderYeastProcessor = createHandler<'reorderYeastProcessor'
         const currentOrder = context ? plannedOrder(liveOrder, context, action) : liveOrder;
         const fromIndex = currentOrder.indexOf(action.payload.processorId);
         const movedOrder = moveProcessorId(currentOrder, action.payload.processorId, action.payload.toIndex);
+        let inverseAction: Extract<AppAction, { type: 'reorderYeastProcessor' }> | null = null;
+        if (fromIndex >= 0 && fromIndex !== action.payload.toIndex) {
+            inverseAction = {
+                type: 'reorderYeastProcessor',
+                payload: withRackDevice(
+                    {
+                        processorId: action.payload.processorId,
+                        toIndex: fromIndex,
+                        expectedOrder: movedOrder,
+                    },
+                    rack
+                ),
+            };
+        }
         return {
             label: 'Reorder Yeast processor',
             // Self-inverse: moving back is guarded on the post-move sequence,
             // which is exactly what this move produces.
-            inverseAction:
-                fromIndex < 0 || fromIndex === action.payload.toIndex
-                    ? null
-                    : {
-                          type: 'reorderYeastProcessor',
-                          payload: withRackDevice(
-                              {
-                                  processorId: action.payload.processorId,
-                                  toIndex: fromIndex,
-                                  expectedOrder: movedOrder,
-                              },
-                              rack
-                          ),
-                      },
+            inverseAction,
             redoAction: {
                 type: 'reorderYeastProcessor',
                 payload: withRackDevice(
@@ -137,5 +146,6 @@ export const handleReorderYeastProcessor = createHandler<'reorderYeastProcessor'
         bindFreshRackDevice(action.payload, context);
     },
     materializeCommandArgumentsAt: 'admission',
+    validateSessionEntry: isReorderYeastProcessorSessionEntry,
     undoable: true,
 });

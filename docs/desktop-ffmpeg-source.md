@@ -3,7 +3,7 @@
 Use the version and source revisions from the package's `legal/ELECTRON-SOURCES.json`.
 Look under `Contents/Resources` on macOS or `resources` on Windows and Linux.
 The [repository copy](../public/legal/ELECTRON-SOURCES.json) describes the runtime
-pinned by that checkout. The upstream links below document Electron 45.6.1.
+pinned by that checkout. The upstream links below document Electron 45.8.2.
 For another runtime, read the same files at the Electron and Chromium revisions
 recorded for your package.
 
@@ -15,16 +15,16 @@ with the required Windows SDK and set `DEPOT_TOOLS_WIN_TOOLCHAIN=0` before
 syncing to use the local toolchain. On Linux x64, let the sync hooks provision the
 pinned sysroot after installing the host build dependencies. On macOS arm64,
 use the pinned Electron checkout's Xcode and SDK requirements.
-[Build Tools](https://github.com/electron/electron/blob/5be310e6f2e0fe786f6496fb7cfbf113f99c8139/docs/development/build-instructions-gn.md#setting-up-electronbuild-tools-recommended) ·
-[Windows prerequisites](https://github.com/electron/electron/blob/5be310e6f2e0fe786f6496fb7cfbf113f99c8139/docs/development/build-instructions-windows.md#prerequisites) ·
-[Local Windows toolchain](https://github.com/electron/electron/blob/5be310e6f2e0fe786f6496fb7cfbf113f99c8139/docs/development/build-instructions-gn.md#im-being-asked-for-a-usernamepassword-for-chromium-internalgooglesourcecom) ·
-[Linux prerequisites](https://github.com/electron/electron/blob/5be310e6f2e0fe786f6496fb7cfbf113f99c8139/docs/development/build-instructions-linux.md#prerequisites) ·
-[macOS prerequisites](https://github.com/electron/electron/blob/5be310e6f2e0fe786f6496fb7cfbf113f99c8139/docs/development/build-instructions-macos.md#prerequisites)
+[Build Tools](https://github.com/electron/electron/blob/829b69e8cb3579771a0412e5ba35f46aabc55de8/docs/development/build-instructions-gn.md#setting-up-electronbuild-tools-recommended) ·
+[Windows prerequisites](https://github.com/electron/electron/blob/829b69e8cb3579771a0412e5ba35f46aabc55de8/docs/development/build-instructions-windows.md#prerequisites) ·
+[Local Windows toolchain](https://github.com/electron/electron/blob/829b69e8cb3579771a0412e5ba35f46aabc55de8/docs/development/build-instructions-gn.md#im-being-asked-for-a-usernamepassword-for-chromium-internalgooglesourcecom) ·
+[Linux prerequisites](https://github.com/electron/electron/blob/829b69e8cb3579771a0412e5ba35f46aabc55de8/docs/development/build-instructions-linux.md#prerequisites) ·
+[macOS prerequisites](https://github.com/electron/electron/blob/829b69e8cb3579771a0412e5ba35f46aabc55de8/docs/development/build-instructions-macos.md#prerequisites)
 
 Start with the release's exact source archives as the reference. In a new
 workspace, configure an unmanaged Electron checkout and select the full
 Electron revision from the manifest before syncing. Substitute that revision
-for `<electron-revision>`. [Electron checkout instructions](https://github.com/electron/electron/blob/5be310e6f2e0fe786f6496fb7cfbf113f99c8139/docs/development/build-instructions-gn.md#getting-the-code)
+for `<electron-revision>`. [Electron checkout instructions](https://github.com/electron/electron/blob/829b69e8cb3579771a0412e5ba35f46aabc55de8/docs/development/build-instructions-gn.md#getting-the-code)
 
 ```sh
 gclient config --name src/electron --unmanaged https://github.com/electron/electron
@@ -39,26 +39,28 @@ Electron's `DEPS` selects Chromium, whose `DEPS` selects
 order. Verify that the manifest's Chromium and FFmpeg base revisions are
 ancestors of `HEAD` in `src` and `src/third_party/ffmpeg`, respectively, and
 inspect the patch commits above those bases. Make your changes to the patched
-FFmpeg tree after sync. [Electron dependencies and hooks](https://github.com/electron/electron/blob/5be310e6f2e0fe786f6496fb7cfbf113f99c8139/DEPS) ·
-[Chromium's FFmpeg revision](https://github.com/chromium/chromium/blob/1a2e4e6fe632976b81792a677a258fff32de7c05/DEPS#L508-L512) ·
-[Electron patch configuration](https://github.com/electron/electron/blob/5be310e6f2e0fe786f6496fb7cfbf113f99c8139/patches/config.json#L4) ·
-[FFmpeg patch order](https://github.com/electron/electron/blob/5be310e6f2e0fe786f6496fb7cfbf113f99c8139/patches/ffmpeg/.patches)
+FFmpeg tree after sync. [Electron dependencies and hooks](https://github.com/electron/electron/blob/829b69e8cb3579771a0412e5ba35f46aabc55de8/DEPS) ·
+[Chromium's FFmpeg revision](https://github.com/chromium/chromium/blob/cabfd9f86d24cac5d80b14fe5922086df8517f4d/DEPS#L540) ·
+[Electron patch configuration](https://github.com/electron/electron/blob/829b69e8cb3579771a0412e5ba35f46aabc55de8/patches/config.json#L4) ·
+[FFmpeg patch order](https://github.com/electron/electron/blob/829b69e8cb3579771a0412e5ba35f46aabc55de8/patches/ffmpeg/.patches)
 
 ## Build the shared library
 
 Use Electron's `release.gn` configuration. It enables the shared FFmpeg library
-and inherits Chrome branding and proprietary codec support from `all.gn`.
+and inherits Chrome branding and proprietary codec support from `all.gn`. This
+is the stock proprietary-codecs configuration; the FFmpeg bundled in Sourdaw's
+desktop packages is the non-proprietary `ffmpeg-v...` build described below.
 The sync hooks fetch the profile-guided optimization inputs. To fetch them
 explicitly, run
 `python3 src/electron/script/pgo/download-profiles.py --targets <platform>,v8-builtins`
 from the workspace root. Use `macos-arm64`, `win-x64`, or `linux-x64` for
 `<platform>`. The matching files under `build/pgo_profiles` pin the profile
-names and digests. [Release arguments](https://github.com/electron/electron/blob/5be310e6f2e0fe786f6496fb7cfbf113f99c8139/build/args/release.gn) ·
-[Shared arguments](https://github.com/electron/electron/blob/5be310e6f2e0fe786f6496fb7cfbf113f99c8139/build/args/all.gn#L48-L50) ·
-[Profile download and verification](https://github.com/electron/electron/blob/5be310e6f2e0fe786f6496fb7cfbf113f99c8139/build/pgo_profiles/README.md)
+names and digests. [Release arguments](https://github.com/electron/electron/blob/829b69e8cb3579771a0412e5ba35f46aabc55de8/build/args/release.gn) ·
+[Shared arguments](https://github.com/electron/electron/blob/829b69e8cb3579771a0412e5ba35f46aabc55de8/build/args/all.gn#L53-L54) ·
+[Profile download and verification](https://github.com/electron/electron/blob/829b69e8cb3579771a0412e5ba35f46aabc55de8/build/pgo_profiles/README.md)
 
 From the workspace root, configure for your host. Use PowerShell on Windows.
-[Release build setup](https://github.com/electron/electron/blob/5be310e6f2e0fe786f6496fb7cfbf113f99c8139/.github/workflows/pipeline-segment-electron-build.yml#L211-L233)
+[Release build setup](https://github.com/electron/electron/blob/829b69e8cb3579771a0412e5ba35f46aabc55de8/.github/workflows/pipeline-segment-electron-build.yml#L211-L233)
 
 **Windows x64 and Linux x64**
 
@@ -73,7 +75,7 @@ e init -f --root=. --out=Default release --import release --target-cpu arm64
 ```
 
 After configuring, run the same build command on each platform.
-[Release build command](https://github.com/electron/electron/blob/5be310e6f2e0fe786f6496fb7cfbf113f99c8139/.github/actions/build-electron/action.yml#L163-L195)
+[Release build command](https://github.com/electron/electron/blob/829b69e8cb3579771a0412e5ba35f46aabc55de8/.github/actions/build-electron/action.yml#L163-L195)
 
 ```sh
 e build --target electron:release_build
@@ -84,13 +86,18 @@ on Windows, `libffmpeg.so` on Linux, and `libffmpeg.dylib` inside the Electron
 framework on macOS. The official Linux archive includes a stripping step. A
 local rebuild can produce different bytes from the upstream package. Verify
 that it works in the app using the replacement procedure below.
-[Distribution rules](https://github.com/electron/electron/blob/5be310e6f2e0fe786f6496fb7cfbf113f99c8139/BUILD.gn#L1888-L1919)
+[Distribution rules](https://github.com/electron/electron/blob/829b69e8cb3579771a0412e5ba35f46aabc55de8/BUILD.gn#L2129-L2156)
 
-Electron's standalone `ffmpeg-v<version>-<platform>-<arch>.zip` uses Chromium
-branding and disables proprietary codecs. Expect a different codec set when
-testing with that archive. Use the release configuration above to rebuild the
-configuration bundled with Electron. [Standalone build step](https://github.com/electron/electron/blob/5be310e6f2e0fe786f6496fb7cfbf113f99c8139/.github/actions/build-electron/action.yml#L332-L338) ·
-[Standalone arguments](https://github.com/electron/electron/blob/5be310e6f2e0fe786f6496fb7cfbf113f99c8139/build/args/ffmpeg.gn)
+Electron's standalone `ffmpeg-v<version>-<platform>-<arch>.zip` is the FFmpeg
+build Sourdaw ships. Its pinned `build/args/ffmpeg.gn` imports `all.gn` and sets
+`is_component_ffmpeg = true`, `ffmpeg_branding = "Chromium"`, and
+`proprietary_codecs = false`, so it excludes the AAC and H.264 software decoders.
+The stock `release` configuration above inherits proprietary codecs and rebuilds
+Electron's stock proprietary-codecs library. To rebuild the configuration Sourdaw
+ships, build with the non-proprietary `build/args/ffmpeg.gn` arguments instead of
+the stock `release` arguments.
+[Standalone build step](https://github.com/electron/electron/blob/829b69e8cb3579771a0412e5ba35f46aabc55de8/.github/actions/build-electron/action.yml#L342-L348) ·
+[Standalone arguments](https://github.com/electron/electron/blob/829b69e8cb3579771a0412e5ba35f46aabc55de8/build/args/ffmpeg.gn)
 
 ## Test a local replacement
 
@@ -103,11 +110,11 @@ for the same platform and CPU that preserves the Electron FFmpeg interface.
   inside the copy. Apply ad-hoc signing to the changed library, its enclosing
   framework, and the app, in that order. Preserve the existing entitlements and
   hardened runtime flags where present. Run `codesign --verify --deep --strict`
-  on the modified bundle, then launch it. [Sourdaw package layout](../scripts/releaseProof.ts) ·
+  on the modified bundle, then launch it. [Sourdaw package layout](../scripts/release-proof/contracts.ts) ·
   [Apple's nested signing instructions](https://developer.apple.com/library/archive/technotes/tn2206/_index.html)
 - **Windows x64.** Install the NSIS package and copy its installed directory to
   a writable location. Replace `ffmpeg.dll` alongside `Sourdaw.exe` and launch
-  that executable from the copy. [Electron Windows archive layout](https://github.com/electron/electron/blob/5be310e6f2e0fe786f6496fb7cfbf113f99c8139/script/zip_manifests/dist_zip.win.x64.manifest)
+  that executable from the copy. [Electron Windows archive layout](https://github.com/electron/electron/blob/829b69e8cb3579771a0412e5ba35f46aabc55de8/script/zip_manifests/dist_zip.win.x64.manifest)
 - **Linux x64.** Run the AppImage with `--appimage-extract` from a writable
   directory. Replace `libffmpeg.so` beside the executable in `squashfs-root`,
   then run `./squashfs-root/AppRun`. [AppImage extraction](https://docs.appimage.org/user-guide/run-appimages.html#extract-the-contents-of-an-appimage) ·

@@ -181,6 +181,12 @@ if (typeof FinalizationRegistry === 'undefined') {
  * WASM-exported Bacteria instance for AudioWorklet.
  */
 export class BacteriaInstance {
+    static __wrap(ptr) {
+        const obj = Object.create(BacteriaInstance.prototype);
+        obj.__wbg_ptr = ptr;
+        BacteriaInstanceFinalization.register(obj, obj.__wbg_ptr, obj);
+        return obj;
+    }
     __destroy_into_raw() {
         const ptr = this.__wbg_ptr;
         this.__wbg_ptr = 0;
@@ -337,6 +343,14 @@ export class BacteriaInstance {
         const len0 = WASM_VECTOR_LEN;
         wasm.bacteriainstance_set_param(this.__wbg_ptr, ptr0, len0, val2);
     }
+    /**
+     * @param {number} sample_rate
+     * @returns {BacteriaInstance}
+     */
+    static with_corrected_linear_crossover(sample_rate) {
+        const ret = wasm.bacteriainstance_with_corrected_linear_crossover(sample_rate);
+        return BacteriaInstance.__wrap(ret);
+    }
 }
 if (Symbol.dispose) BacteriaInstance.prototype[Symbol.dispose] = BacteriaInstance.prototype.free;
 
@@ -457,12 +471,47 @@ export class CrumbsInstance {
         wasm.crumbsinstance_note_off(this.__wbg_ptr, note);
     }
     /**
+     * Release only the held voices at `note` belonging to `channel`.
+     * @param {number} note
+     * @param {number} channel
+     */
+    note_off_with_channel(note, channel) {
+        wasm.crumbsinstance_note_off_with_channel(this.__wbg_ptr, note, channel);
+    }
+    /**
+     * Release only the held voices at `note` belonging to `voice_id`.
+     * @param {number} note
+     * @param {number} voice_id
+     */
+    note_off_with_voice(note, voice_id) {
+        wasm.crumbsinstance_note_off_with_voice(this.__wbg_ptr, note, voice_id);
+    }
+    /**
      * Trigger a note. Pitch is derived from the active sample's root note.
      * @param {number} note
      * @param {number} velocity
      */
     note_on(note, velocity) {
         wasm.crumbsinstance_note_on(this.__wbg_ptr, note, velocity);
+    }
+    /**
+     * Trigger a note owned by one MIDI channel.
+     * @param {number} note
+     * @param {number} velocity
+     * @param {number} channel
+     */
+    note_on_with_channel(note, velocity, channel) {
+        wasm.crumbsinstance_note_on_with_channel(this.__wbg_ptr, note, velocity, channel);
+    }
+    /**
+     * Trigger a note owned by one source voice identity.
+     * @param {number} note
+     * @param {number} velocity
+     * @param {number} channel
+     * @param {number} voice_id
+     */
+    note_on_with_voice(note, velocity, channel, voice_id) {
+        wasm.crumbsinstance_note_on_with_voice(this.__wbg_ptr, note, velocity, channel, voice_id);
     }
     /**
      * Release voices created by this pad audition.
@@ -634,6 +683,14 @@ export class CrustInstance {
         return ret >>> 0;
     }
     /**
+     * Preallocated per-frame saturation mix input, expressed in percent.
+     * @returns {number}
+     */
+    get_sat_mix_automation_ptr() {
+        const ret = wasm.crustinstance_get_sat_mix_automation_ptr(this.__wbg_ptr);
+        return ret >>> 0;
+    }
+    /**
      * 1.0 when the held true-peak maximum is above the configured ceiling.
      * @returns {number}
      */
@@ -666,6 +723,16 @@ export class CrustInstance {
      */
     process(block_size) {
         const ret = wasm.crustinstance_process(this.__wbg_ptr, block_size);
+        return ret >>> 0;
+    }
+    /**
+     * Process one whole block while applying mix values from first_active onward.
+     * @param {number} block_size
+     * @param {number} first_active
+     * @returns {number}
+     */
+    process_with_sat_mix_automation(block_size, first_active) {
+        const ret = wasm.crustinstance_process_with_sat_mix_automation(this.__wbg_ptr, block_size, first_active);
         return ret >>> 0;
     }
     /**
@@ -1758,34 +1825,10 @@ export class LevainInstance {
      * @param {number} dynamic
      * @param {number} sample_id
      * @param {number} crossfade_out_ms
+     * @param {number | null} [mic]
      */
-    add_legato_transition(interval, transition_type, dynamic, sample_id, crossfade_out_ms) {
-        wasm.levaininstance_add_legato_transition(this.__wbg_ptr, interval, transition_type, dynamic, sample_id, crossfade_out_ms);
-    }
-    /**
-     * Add a whole sample to the uniquely-owned loading bank in one call. `data`
-     * is interleaved f32 PCM. Returns `None` if the bank is already shared or
-     * exceeds limits.
-     *
-     * Not what the worklet calls: copying a whole sample is one message-sized
-     * cost on the render thread, which `begin_sample`, `sample_write_ptr` and
-     * `commit_sample_frames` bound to one chunk. The native host (which builds
-     * banks on a control thread) and the pinned wasm measurement recipes
-     * (`benches/wasm/deviceRecipes.js`) still use this one.
-     * @param {Float32Array | number[]} data
-     * @param {number} frame_count
-     * @param {number} channels
-     * @param {number} sample_rate
-     * @returns {number | undefined}
-     */
-    add_sample(data, frame_count, channels, sample_rate) {
-        const val2 = +frame_count;
-        const val3 = +channels;
-        const val4 = +sample_rate;
-        const ptr0 = passArrayF32ToWasm0(data, wasm.__wbindgen_malloc);
-        const len0 = WASM_VECTOR_LEN;
-        const ret = wasm.levaininstance_add_sample(this.__wbg_ptr, ptr0, len0, val2, val3, val4);
-        return ret === Number.MAX_SAFE_INTEGER ? undefined : ret;
+    add_legato_transition(interval, transition_type, dynamic, sample_id, crossfade_out_ms, mic) {
+        wasm.levaininstance_add_legato_transition(this.__wbg_ptr, interval, transition_type, dynamic, sample_id, crossfade_out_ms, isLikeNone(mic) ? 0xFFFFFF : mic);
     }
     /**
      * Add a zone to the zone map. Call build_zone_map() after all zones are added.
@@ -2345,13 +2388,6 @@ export class ProofInstance {
     /**
      * @returns {number}
      */
-    get_ab_gain_offset() {
-        const ret = wasm.proofinstance_get_ab_gain_offset(this.__wbg_ptr);
-        return ret;
-    }
-    /**
-     * @returns {number}
-     */
     get_correlation() {
         const ret = wasm.proofinstance_get_correlation(this.__wbg_ptr);
         return ret;
@@ -2529,6 +2565,14 @@ export class ProofInstance {
         const len0 = WASM_VECTOR_LEN;
         wasm.proofinstance_set_param(this.__wbg_ptr, ptr0, len0, val2);
     }
+    /**
+     * Set a known parameter by its stable id without crossing the WASM string bridge.
+     * @param {number} param_id
+     * @param {number} value
+     */
+    set_param_by_id(param_id, value) {
+        wasm.proofinstance_set_param_by_id(this.__wbg_ptr, param_id, value);
+    }
 }
 if (Symbol.dispose) ProofInstance.prototype[Symbol.dispose] = ProofInstance.prototype.free;
 
@@ -2597,6 +2641,22 @@ export class ToasterInstance {
         wasm.toasterinstance_note_off(this.__wbg_ptr, pad);
     }
     /**
+     * Release only the voices at `pad` belonging to `channel`.
+     * @param {number} pad
+     * @param {number} channel
+     */
+    note_off_with_channel(pad, channel) {
+        wasm.toasterinstance_note_off_with_channel(this.__wbg_ptr, pad, channel);
+    }
+    /**
+     * Release only the voices at `pad` belonging to `voice_id`.
+     * @param {number} pad
+     * @param {number} voice_id
+     */
+    note_off_with_voice(pad, voice_id) {
+        wasm.toasterinstance_note_off_with_voice(this.__wbg_ptr, pad, voice_id);
+    }
+    /**
      * Trigger a drum pad. `midi_note` controls pitch (60 = default/center pitch).
      * @param {number} pad
      * @param {number} velocity
@@ -2604,6 +2664,27 @@ export class ToasterInstance {
      */
     note_on(pad, velocity, midi_note) {
         wasm.toasterinstance_note_on(this.__wbg_ptr, pad, velocity, midi_note);
+    }
+    /**
+     * Trigger a pad hit owned by one MIDI channel.
+     * @param {number} pad
+     * @param {number} velocity
+     * @param {number} midi_note
+     * @param {number} channel
+     */
+    note_on_with_channel(pad, velocity, midi_note, channel) {
+        wasm.toasterinstance_note_on_with_channel(this.__wbg_ptr, pad, velocity, midi_note, channel);
+    }
+    /**
+     * Trigger a pad hit owned by one MIDI channel and source voice identity.
+     * @param {number} pad
+     * @param {number} velocity
+     * @param {number} midi_note
+     * @param {number} channel
+     * @param {number} voice_id
+     */
+    note_on_with_voice(pad, velocity, midi_note, channel, voice_id) {
+        wasm.toasterinstance_note_on_with_voice(this.__wbg_ptr, pad, velocity, midi_note, channel, voice_id);
     }
     /**
      * Process a block of audio. Returns pointer to left channel buffer.
@@ -2945,6 +3026,10 @@ function getUint8ArrayMemory0() {
         cachedUint8ArrayMemory0 = new Uint8Array(wasm.memory.buffer);
     }
     return cachedUint8ArrayMemory0;
+}
+
+function isLikeNone(x) {
+    return x === undefined || x === null;
 }
 
 function passArrayF32ToWasm0(arg, malloc) {

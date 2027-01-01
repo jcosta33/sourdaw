@@ -2,11 +2,11 @@ import { render, screen } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('#/modules/AudioEngine/useCases', () => ({
-    getMasterAnalyser: vi.fn(() => ({
+    getMasterSpectrumAnalyser: vi.fn(() => ({
         frequencyBinCount: 1024,
         getFloatFrequencyData: vi.fn((arr: Float32Array) => arr.fill(-100)),
     })),
-    getTrackAnalyser: vi.fn(),
+    getTrackSpectrumAnalyser: vi.fn(),
     getAudioSampleRate: vi.fn(() => 48000),
 }));
 

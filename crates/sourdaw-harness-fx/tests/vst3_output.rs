@@ -18,9 +18,11 @@ use daw_plugin_host::{
     HostParameterUpdate, HostedPluginRuntime, PluginParameterEvent, ProcessMode, Vst3Wrapper,
 };
 use sourdaw_harness_fx::{
-    held_as_f32, DRIVE_CEILING, DRIVE_MARKER_PITCH, DRIVE_PARAM_ID, EMITTED_DELAY_FRAMES,
-    EMITTED_TRANSPOSE, EMPTY_CLAIM_PARAM_ID, FLOOD_NOTES, FLOOD_PARAM_ID, MALFORMED_PARAM_ID,
-    METER_PARAM_ID, MODULATED_PARAM_ID, REFUSED_REPORT, REFUSE_PARAM_ID, VST3_EMITTER_CLASS_ID,
+    held_as_f32, ABOVE_RANGE_PARAM_ID, BELOW_RANGE_PARAM_ID, CHANNEL_NOTES_PARAM_ID, DRIVE_CEILING,
+    DRIVE_MARKER_PITCH, DRIVE_PARAM_ID, EMITTED_DELAY_FRAMES, EMITTED_TRANSPOSE,
+    EMPTY_CLAIM_PARAM_ID, EXTRA_REPORTS_PARAM_ID, EXTRA_REPORT_BASE_ID, EXTRA_REPORT_COUNT,
+    FLOOD_NOTES, FLOOD_PARAM_ID, MALFORMED_PARAM_ID, METER_PARAM_ID, METER_WRITABLE_PARAM_ID,
+    MODULATED_PARAM_ID, REFUSED_REPORT, REFUSE_PARAM_ID, REMAP_CC1_PARAM_ID, VST3_EMITTER_CLASS_ID,
     WELL_FORMED_PITCH,
 };
 use std::cell::Cell;
@@ -445,7 +447,180 @@ fn a_refused_idle_flush_forwards_nothing_the_processor_reported() {
     assert_eq!(captured, [], "a refused flush's note is not captured");
 }
 
+fn trigger(param_id: u32) -> HostParameterUpdate {
+    HostParameterUpdate {
+        param_id,
+        value: 1.0,
+        sample_offset: 0,
+    }
+}
+
+/// The output list has 64 queues. The 70 extra ids are reported first, so the
+/// meter finds none either: 64 are forwarded and 7 are counted.
+#[test]
+fn reports_past_the_output_list_are_counted_exactly() {
+    let _hint = flush_hint_guard();
+    let plugin = InstalledPlugin::create("vst3-output-surplus-reports");
+    let mut wrapper = emitter(&plugin);
+    observed(&wrapper);
+
+    process(&mut wrapper, &[], &[trigger(EXTRA_REPORTS_PARAM_ID)]);
+
+    let forwarded: Vec<u32> = observed(&wrapper)
+        .iter()
+        .map(|event| event.param_id)
+        .collect();
+    assert_eq!(
+        forwarded,
+        (EXTRA_REPORT_BASE_ID..EXTRA_REPORT_BASE_ID + 64).collect::<Vec<_>>()
+    );
+    assert_eq!(
+        wrapper.host_state().dropped_controller_updates(),
+        EXTRA_REPORT_COUNT - 64 + 1
+    );
+}
+
+/// The controller has not been drained, so the 64 extra ids of the first block
+/// still fill the store when the next block reports the meter.
+#[test]
+fn a_report_that_finds_the_controller_store_full_is_counted() {
+    let _hint = flush_hint_guard();
+    let plugin = InstalledPlugin::create("vst3-output-full-store");
+    let mut wrapper = emitter(&plugin);
+    process(&mut wrapper, &[], &[trigger(EXTRA_REPORTS_PARAM_ID)]);
+    let host = wrapper.host_state();
+    let after_first = host.dropped_controller_updates();
+
+    process(&mut wrapper, &[], &[]);
+
+    assert_eq!(host.dropped_controller_updates(), after_first + 1);
+}
+
+#[test]
+fn a_report_outside_the_normalised_range_is_clamped() {
+    let _hint = flush_hint_guard();
+    let plugin = InstalledPlugin::create("vst3-output-out-of-range");
+    let mut wrapper = emitter(&plugin);
+    observed(&wrapper);
+
+    for (param_id, clamped) in [(ABOVE_RANGE_PARAM_ID, 1.0), (BELOW_RANGE_PARAM_ID, 0.0)] {
+        process(&mut wrapper, &[], &[trigger(param_id)]);
+
+        assert_eq!(
+            observed(&wrapper),
+            [PluginParameterEvent::value(DRIVE_PARAM_ID, clamped)]
+        );
+        assert!(wrapper.flush_parameters_off_audio_thread());
+        assert_eq!(controller_value(&wrapper, DRIVE_PARAM_ID), clamped);
+    }
+}
+
+/// The report is clamped before it is compared with what the host wrote.
+#[test]
+fn a_report_above_the_range_against_a_write_of_one_is_an_echo() {
+    let _hint = flush_hint_guard();
+    let plugin = InstalledPlugin::create("vst3-output-clamped-echo");
+    let mut wrapper = emitter(&plugin);
+    observed(&wrapper);
+
+    process(
+        &mut wrapper,
+        &[],
+        &[drive(1.0), trigger(ABOVE_RANGE_PARAM_ID)],
+    );
+
+    assert_eq!(
+        observed(&wrapper),
+        [PluginParameterEvent::value(
+            MODULATED_PARAM_ID,
+            DRIVE_CEILING * 0.5
+        )]
+    );
+}
+
+// ── Controller re-reads ─────────────────────────────────────────────────
+
+/// A meter the plugin retitles as writable is observed from the next block,
+/// and left alone again once it is read-only, with no reactivation.
+#[test]
+fn a_title_change_re_reads_which_parameters_are_read_only() {
+    let _hint = flush_hint_guard();
+    let plugin = InstalledPlugin::create("vst3-output-retitle");
+    let mut wrapper = emitter(&plugin);
+    process(&mut wrapper, &[], &[]);
+    assert_eq!(observed(&wrapper), [], "the meter starts read-only");
+
+    wrapper.set_parameter(METER_WRITABLE_PARAM_ID, 1.0);
+    assert_eq!(wrapper.apply_component_restart().ok(), Some(false));
+    process(&mut wrapper, &[], &[]);
+
+    assert_eq!(
+        observed(&wrapper),
+        [PluginParameterEvent::value(METER_PARAM_ID, f64::from(PEAK))]
+    );
+
+    wrapper.set_parameter(METER_WRITABLE_PARAM_ID, 0.0);
+    assert_eq!(wrapper.apply_component_restart().ok(), Some(false));
+    process(&mut wrapper, &[], &[]);
+
+    assert_eq!(observed(&wrapper), []);
+}
+
+/// CC1 drives `Drive` until the plugin moves it, and only its new target after
+/// that, with no reactivation.
+#[test]
+fn a_controller_assignment_change_is_re_read() {
+    let _hint = flush_hint_guard();
+    let plugin = InstalledPlugin::create("vst3-output-remap");
+    let mut wrapper = emitter(&plugin);
+    let mod_wheel = HostMidiEvent {
+        message: HostMidiMessage::ControlChange {
+            controller: 1,
+            value: 64,
+        },
+        ..note(0, false, 0)
+    };
+    let moved = 64.0 / 127.0;
+    process(&mut wrapper, &[mod_wheel], &[]);
+    assert_eq!(
+        observed(&wrapper),
+        [PluginParameterEvent::value(MODULATED_PARAM_ID, moved * 0.5)],
+        "CC1 starts on Drive"
+    );
+
+    wrapper.set_parameter(REMAP_CC1_PARAM_ID, 1.0);
+    assert_eq!(wrapper.apply_component_restart().ok(), Some(false));
+    process(&mut wrapper, &[mod_wheel], &[]);
+
+    assert_eq!(
+        observed(&wrapper),
+        [PluginParameterEvent::value(
+            MODULATED_PARAM_ID,
+            moved * 0.25
+        )]
+    );
+}
+
 // ── Output events (#6562) ───────────────────────────────────────────────
+
+#[test]
+fn a_note_on_a_channel_outside_the_midi_range_is_refused() {
+    let plugin = InstalledPlugin::create("vst3-output-channels");
+    let mut wrapper = emitter(&plugin);
+    let notes = wrapper.output_note_queue();
+
+    process(&mut wrapper, &[], &[trigger(CHANNEL_NOTES_PARAM_ID)]);
+
+    let mut captured = Vec::new();
+    notes.drain(&mut captured);
+    assert_eq!(
+        captured
+            .iter()
+            .map(|captured| (captured.note, captured.channel))
+            .collect::<Vec<_>>(),
+        [(3, 0), (4, 15)]
+    );
+}
 
 /// Every note the plugin writes is captured with the frame it was stamped
 /// with inside its block.

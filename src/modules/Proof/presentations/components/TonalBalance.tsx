@@ -9,7 +9,9 @@
 import { type ReactElement, useRef, useEffect } from 'react';
 
 import { Row } from '#/components/layout';
+import { useFontRevision } from '#/components/useFontRevision';
 import { MAX_AUDIBLE_FREQ_HZ } from '#/utils/audioSpectrum';
+import { canvasFont } from '#/utils/UI/canvasFont';
 
 import { type ProofAnalyserStatus } from '../hooks/useProofAnalyser';
 
@@ -95,6 +97,7 @@ export const TonalBalance = ({
     height,
 }: Props): ReactElement => {
     const canvasRef = useRef<HTMLCanvasElement>(null);
+    const fontRevision = useFontRevision();
 
     useEffect(() => {
         const canvas = canvasRef.current;
@@ -143,7 +146,7 @@ export const TonalBalance = ({
 
         // Frequency labels
         ctx.fillStyle = 'rgba(255,255,255,0.22)';
-        ctx.font = '7px system-ui';
+        ctx.font = canvasFont({ family: 'sans', sizePx: 7 });
         ctx.textAlign = 'center';
         for (const freq of [100, 1000, 10000]) {
             const x = freqToX(freq, w);
@@ -265,10 +268,10 @@ export const TonalBalance = ({
 
         // Label
         ctx.fillStyle = 'rgba(76, 200, 200, 0.55)';
-        ctx.font = '7px system-ui';
+        ctx.font = canvasFont({ family: 'sans', sizePx: 7 });
         ctx.textAlign = 'left';
         ctx.fillText('Harman Target', 4, 10);
-    }, [fftData, fftVersion, sampleRate, fftSize, genre, width, height]);
+    }, [fftData, fftVersion, sampleRate, fftSize, genre, width, height, fontRevision]);
 
     return (
         <div className="relative" style={{ width, maxWidth: '100%', height }}>

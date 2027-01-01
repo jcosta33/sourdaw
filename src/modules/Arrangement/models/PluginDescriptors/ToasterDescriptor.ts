@@ -109,6 +109,6 @@ const TOASTER_DESCRIPTOR_DATA: PluginDescriptor = {
 
 export const TOASTER_DESCRIPTOR = applySingleDescriptorGuidance(
     TOASTER_DESCRIPTOR_DATA,
-    // No fallback: every parameter is authored in ToasterDescriptorGuidance.ts.
+    // No fallback: every parameter has authored guidance.
     descriptorGuidance('toaster', TOASTER_GUIDANCE, undefined, TOASTER_PARAMETER_GUIDANCE)
 );

@@ -1,3 +1,4 @@
+import { advanceUndoHistoryEpoch } from '../stores/undoHistoryEpoch';
 import { undoStore } from '../stores/undoStore';
 import { undoTreeStore } from '../stores/undoTree';
 
@@ -10,6 +11,7 @@ import { rebuildTreeFromPast } from './undoTree/rebuildTreeFromPast';
  * it fails, so the undo history a user had before the attempt is not lost.
  */
 export function restoreUndoHistory(state: UndoHistorySnapshot): void {
+    advanceUndoHistoryEpoch();
     undoStore.set(state);
     if (state.undoTree) {
         // A faithful compensation restores the mirror wholesale: it carries nodes for

@@ -11,8 +11,8 @@ vi.mock('../../setActiveInput', () => ({
     setActiveInput: (input: MIDIInput | null) => setActiveInputMock(input),
 }));
 
+import { admitHeldPedal } from '../../admitHeldPedal';
 import { heldPedalState } from '../../heldPedalState';
-import { ingestChannelControlChange } from '../../ingestChannelControlChange';
 import { memberExpressionState, setMemberExpression } from '../../memberExpressionState';
 import { resetChannelControllerState } from '../../resetChannelControllerState';
 import { detachActiveInput } from '../detachActiveInput';
@@ -29,7 +29,7 @@ describe('webMidi/lifecycle/helpers', () => {
     });
 
     const holdSustainPedal = (): void => {
-        ingestChannelControlChange({ channel: 0, cc: 64, value: 127 });
+        admitHeldPedal(0, 64, 127);
         expect(heldPedalState.get(0)?.get(64)).toBe(127);
     };
 

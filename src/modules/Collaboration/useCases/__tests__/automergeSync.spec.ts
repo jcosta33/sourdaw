@@ -12,6 +12,7 @@ import {
     getHeads,
     getMissingDeps,
     load,
+    merge,
     receiveSyncMessage,
     save,
     type Doc,
@@ -69,6 +70,7 @@ beforeAll(() => {
 });
 
 vi.mock('#/modules/Command/useCases', () => ({
+    isAppActionConflictError: vi.fn(() => false),
     commitUndoEntry: vi.fn(),
     createUndoEntry: vi.fn(),
     describeAppActionRefusal: vi.fn(),
@@ -89,6 +91,8 @@ vi.mock('#/modules/CrdtDocument/useCases', () => ({
     removeCrdtDoc: vi.fn(),
     hasCrdtDoc: vi.fn(),
     getCrdtDocIds: vi.fn().mockReturnValue([]),
+    // Every exchange here is between copies of one document.
+    readDocumentOrigins: () => [],
     persistCrdtProject: crdt_mocks.persist_project,
     runCrdtPersistenceBarrier: vi.fn(
         async (
@@ -159,7 +163,7 @@ function createAmDoc(): Doc<unknown> {
 type SeededDoc = {
     actionHistory?: { entries: { id: string }[] };
     projectId?: string;
-    projectMeta?: { projectId: string; name?: string };
+    projectMeta?: { projectId?: string; name?: string };
     /** A slot with no store projection — stands in for ordinary project truth. */
     peerProbe?: string;
 };
@@ -1556,11 +1560,9 @@ describe('AutomergeSync', () => {
         const sync = new AutomergeSync(makePeerManager(), {
             getProtectedProjectId: () => 'aaaaaaaa-aaaa-8aaa-8aaa-aaaaaaaaaaaa',
         });
+        // A guest that replaces the metadata without any ID must not drop the host's.
         const guest = change(remoteSeed, (draft) => {
-            draft.projectMeta = {
-                projectId: 'bbbbbbbb-bbbb-8bbb-8bbb-bbbbbbbbbbbb',
-                name: 'Guest edit accepted',
-            };
+            draft.projectMeta = { name: 'Guest edit accepted' };
         });
 
         for (const message of createPeerSyncMessages({ remote: guest, local: live })) {
@@ -1572,6 +1574,145 @@ describe('AutomergeSync', () => {
             projectId: 'aaaaaaaa-aaaa-8aaa-8aaa-aaaaaaaaaaaa',
             name: 'Guest edit accepted',
         });
+    });
+
+    it.each([
+        { outcome: 'wins', guestActor: 'ffffffffffffffff' },
+        { outcome: 'loses', guestActor: '1111111111111111' },
+    ])('refuses a guest root whose different project ID $outcome the merge', async ({ guestActor }) => {
+        const hostId = 'aaaaaaaa-aaaa-8aaa-8aaa-aaaaaaaaaaaa';
+        const canonical = change(seedAmDoc(), (draft) => {
+            draft.projectMeta = { projectId: hostId, name: 'Host project' };
+        });
+        const hostDocument = change(clone(canonical, 'cccccccccccccccc'), (draft) => {
+            draft.projectMeta = { projectId: hostId, name: 'Host rename' };
+        });
+        let live: Doc<unknown> = hostDocument;
+        vi.mocked(getCrdtDoc).mockImplementation(() => live);
+        vi.mocked(replaceCrdtDocInLineage).mockImplementation(({ doc }) => {
+            live = doc;
+        });
+        const onUnrelatedProject = vi.fn();
+        const sync = new AutomergeSync(makePeerManager(), {
+            getProtectedProjectId: () => hostId,
+            onUnrelatedProject,
+        });
+        const guest = change(clone(canonical, guestActor), (draft) => {
+            draft.projectMeta = { projectId: 'bbbbbbbb-bbbb-8bbb-8bbb-bbbbbbbbbbbb', name: 'Another song' };
+        });
+        const hostHeads = getHeads(hostDocument);
+
+        for (const message of createPeerSyncMessages({ remote: guest, local: live })) {
+            sync.receiveSync({ peerId: 'guest-peer', docId: 'root', syncMessageBase64: message });
+        }
+        await sync.flushPersistence();
+
+        expect(onUnrelatedProject).toHaveBeenCalledExactlyOnceWith({ peerId: 'guest-peer' });
+        // The handshake carries no change and may republish an equal copy, so heads prove nothing entered.
+        expect(getHeads(live)).toEqual(hostHeads);
+        expect((live as Doc<SeededDoc>).projectMeta).toEqual({ projectId: hostId, name: 'Host rename' });
+    });
+
+    it('applies nothing a refused peer had waiting, after the session has forgotten that peer', async () => {
+        const hostId = 'aaaaaaaa-aaaa-8aaa-8aaa-aaaaaaaaaaaa';
+        const canonical = change(seedAmDoc(), (draft) => {
+            draft.projectMeta = { projectId: hostId, name: 'Host project' };
+        });
+        const branch = change(automergeInit<{ note?: string }>(), (draft) => {
+            draft.note = 'before';
+        });
+        let live: Doc<unknown> = clone(canonical, 'aaaaaaaaaaaaaaaa');
+        const branchLive: Doc<unknown> = clone(branch);
+        vi.mocked(getCrdtDoc).mockImplementation((docId) => (docId === 'root' ? live : branchLive));
+        vi.mocked(replaceCrdtDocInLineage).mockImplementation(({ id, doc }) => {
+            if (id === 'root') {
+                live = doc;
+            }
+        });
+        const prepared = Promise.withResolvers<void>();
+        const release = Promise.withResolvers<void>();
+        const onUnrelatedProject = vi.fn(({ peerId }: { peerId: PeerId }) => sync.forgetPeer(peerId));
+        const sync: AutomergeSync = new AutomergeSync(makePeerManager(), {
+            getProtectedProjectId: () => hostId,
+            onUnrelatedProject,
+            prepareSyncPersistence: async () => {
+                prepared.resolve();
+                await release.promise;
+                return undefined;
+            },
+        });
+        const editBearingMessage = (remote: Doc<unknown>, local: Doc<unknown>): string =>
+            createPeerSyncMessages({ remote, local }).find(
+                (message) => decodeSyncMessage(base64ToBytes(message)).changes.length > 0
+            )!;
+        const editor = change(clone(canonical, 'bbbbbbbbbbbbbbbb'), (draft) => {
+            draft.peerProbe = 'editor edit';
+        });
+        const otherProject = change(clone(canonical, 'cccccccccccccccc'), (draft) => {
+            draft.projectMeta = { projectId: 'bbbbbbbb-bbbb-8bbb-8bbb-bbbbbbbbbbbb', name: 'Another song' };
+        });
+        const waitingRoot = change(clone(canonical, 'dddddddddddddddd'), (draft) => {
+            draft.projectMeta = { projectId: hostId, name: 'Refused peer rename' };
+        });
+        const waitingBranch = change(clone(branch), (draft) => {
+            draft.note = 'after';
+        });
+        const deliveries = [
+            { docId: 'root', message: editBearingMessage(otherProject, live) },
+            { docId: 'root', message: editBearingMessage(waitingRoot, live) },
+            { docId: 'branch_idea', message: editBearingMessage(waitingBranch, branchLive) },
+        ];
+
+        sync.receiveSync({
+            peerId: 'editor',
+            docId: 'root',
+            syncMessageBase64: editBearingMessage(editor, live),
+        });
+        await prepared.promise;
+        for (const { docId, message } of deliveries) {
+            sync.receiveSync({ peerId: 'stranger', docId, syncMessageBase64: message });
+        }
+        release.resolve();
+        await sync.flushPersistence();
+
+        expect(onUnrelatedProject).toHaveBeenCalledExactlyOnceWith({ peerId: 'stranger' });
+        expect(replaceCrdtDocInLineage).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: 'root' }));
+        expect((live as Doc<SeededDoc>).projectMeta).toEqual({ projectId: hostId, name: 'Host project' });
+        expect((live as Doc<SeededDoc>).peerProbe).toBe('editor edit');
+    });
+
+    it('accepts a guest edit while the host already holds a conflicting project ID', async () => {
+        const hostId = 'aaaaaaaa-aaaa-8aaa-8aaa-aaaaaaaaaaaa';
+        const canonical = change(seedAmDoc(), (draft) => {
+            draft.projectMeta = { projectId: hostId, name: 'Host project' };
+        });
+        const hostRename = change(clone(canonical, 'cccccccccccccccc'), (draft) => {
+            draft.projectMeta = { projectId: hostId, name: 'Host rename' };
+        });
+        const olderGuest = change(clone(canonical, '1111111111111111'), (draft) => {
+            draft.projectMeta = { projectId: 'bbbbbbbb-bbbb-8bbb-8bbb-bbbbbbbbbbbb', name: 'Another song' };
+        });
+        let live: Doc<unknown> = merge(hostRename, olderGuest);
+        vi.mocked(getCrdtDoc).mockImplementation(() => live);
+        vi.mocked(replaceCrdtDocInLineage).mockImplementation(({ doc }) => {
+            live = doc;
+        });
+        const onUnrelatedProject = vi.fn();
+        const sync = new AutomergeSync(makePeerManager(), {
+            getProtectedProjectId: () => hostId,
+            onUnrelatedProject,
+        });
+        const guest = change(clone(live, 'dddddddddddddddd'), (draft: { projectMeta?: Record<string, unknown> }) => {
+            draft.projectMeta!.name = 'Guest edit accepted';
+        });
+
+        for (const message of createPeerSyncMessages({ remote: guest, local: live })) {
+            sync.receiveSync({ peerId: 'guest-peer', docId: 'root', syncMessageBase64: message });
+        }
+        await sync.flushPersistence();
+
+        expect(onUnrelatedProject).not.toHaveBeenCalled();
+        expect((live as Doc<SeededDoc>).projectMeta).toMatchObject({ projectId: hostId, name: 'Guest edit accepted' });
     });
 
     it('removes a hostile migration-pending marker while preserving the canonical host identity', async () => {
@@ -1668,7 +1809,7 @@ describe('AutomergeSync', () => {
     });
 
     /**
-     * CC-3 — replay-authority invalidation is scoped to what the sync touched.
+     * Replay-authority invalidation is scoped to what the sync touched.
      *
      * Installs a mutable stand-in repository so a multi-round Automerge
      * handshake (the first message carries no changes) reaches `receiveSync`
@@ -2165,8 +2306,7 @@ describe('AutomergeSync', () => {
          * regardless of what the peer holds. That is not the Bloom-filter
          * false positive `deliverOne` chases past; it is the protocol's
          * ordinary first hop, and callers that need the content hop already
-         * call `deliverResend` again for it (see the sanitation-retry
-         * tests, which pace one call per delivery attempt on purpose).
+         * call `deliverResend` again for it.
          */
         async function deliverResend(): Promise<void> {
             sync.receiveSync({ peerId: 'editor', docId: doc_id, syncMessageBase64: resendFromPeer() });

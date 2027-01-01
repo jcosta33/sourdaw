@@ -4,14 +4,24 @@ import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { setTrackColor } from '../../useCases/setTrackGainPan/setTrackColor';
 import { getPlannedTrackState } from '../getPlannedTrackState';
 
+import { createGuardedTrackPropertySessionEntryValidator } from './isGuardedTrackPropertySessionEntry';
 import { readPlannedDisplayTrack } from './readPlannedDisplayTrack';
 
+const isSetTrackColorSessionEntry = createGuardedTrackPropertySessionEntryValidator({
+    readPayload: (action) => (action?.type === 'setTrackColor' ? action.payload : null),
+    readValue: (payload) => payload.color,
+    readExpected: (payload) => payload.expectedColor,
+    forbidForwardGuard: false,
+});
+
 export const handleSetTrackColor = createHandler<'setTrackColor'>({
+    canReportConflict: true,
     canReapplyAfterDivergence: (action) => action.payload.expectedColor !== undefined,
     validate: (action, context) => {
         const currentColor = getPlannedTrackState(context, action.payload.trackId)?.color;
         return action.payload.expectedColor === undefined || currentColor === action.payload.expectedColor;
     },
+    validateSessionEntry: isSetTrackColorSessionEntry,
     execute: (action) => {
         const currentColor = getTrackStoreState()?.tracks.find((track) => track.id === action.payload.trackId)?.color;
         if (action.payload.expectedColor !== undefined && currentColor !== action.payload.expectedColor) {

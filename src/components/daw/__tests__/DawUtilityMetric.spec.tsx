@@ -15,7 +15,8 @@ describe('DawUtilityMetric', () => {
 
     it('should omit meter when meterValue is undefined', () => {
         const { container } = render(<DawUtilityMetric label="CPU" value="ok" />);
-        expect(container.querySelector('.bg-surface-overlay')).toBeNull();
+        // The meter is the only part of a metric that sets a width.
+        expect(container.querySelector('[style*="width"]')).toBeNull();
     });
 
     it('should render children and optional meter styling', () => {

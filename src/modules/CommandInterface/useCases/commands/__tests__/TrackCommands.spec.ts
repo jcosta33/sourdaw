@@ -12,7 +12,8 @@ vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
 }));
 vi.mock('#/modules/Arrangement/useCases', () => ({ removeTrack: vi.fn() }));
 vi.mock('#/modules/Arrangement/stores', () => ({
-    trackStore: { value: { tracks: [] } },
+    trackStore: { value: { tracks: [], selectedTrackId: null } },
+    clipSelectionStore: { value: { selectedClipId: null, selectedClipIds: [], marqueeSelection: null } },
     resolveEligibleClipWriteTarget: vi.fn(),
 }));
 vi.mock('#/modules/Project/useCases', () => ({

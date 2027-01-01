@@ -1,12 +1,11 @@
 import { test, expect } from './e2eTest';
-import { setupWorkspace, wait_for_workspace_ready } from './e2eUtils';
+import { hover_track_row, open_tempo_popover, setupWorkspace, wait_for_workspace_ready } from './e2eUtils';
 
 test.describe('Transport with Pop Song template — deep integration', () => {
     test.beforeEach(async ({ page }) => {
         test.setTimeout(120000);
         await setupWorkspace(page);
         await page.getByLabel('Sourdaw — start a project').waitFor({ state: 'visible' });
-        await page.locator('#launch-from-template').click();
         await page.getByRole('button', { name: 'Pop Song' }).click();
         await wait_for_workspace_ready(page);
     });
@@ -59,6 +58,7 @@ test.describe('Transport with Pop Song template — deep integration', () => {
     test('record toggle changes aria-pressed on populated project', async ({ page }) => {
         const record = page.getByTestId('transport-record');
         // Arm the first track so Record has an eligible target (#3679).
+        await hover_track_row(page.locator('[data-testid^="track-arm-"]').first());
         await page.locator('[data-testid^="track-arm-"]').first().click();
         await expect(record).toBeVisible({ timeout: 15_000 });
         await expect(record).toHaveAttribute('aria-pressed', 'false');
@@ -71,6 +71,7 @@ test.describe('Transport with Pop Song template — deep integration', () => {
     });
 
     test('BPM spinbutton shows the template tempo', async ({ page }) => {
+        await open_tempo_popover(page);
         const bpmWrapper = page.getByTestId('transport-tempo-bpm');
         await expect(bpmWrapper).toBeVisible({ timeout: 15_000 });
 

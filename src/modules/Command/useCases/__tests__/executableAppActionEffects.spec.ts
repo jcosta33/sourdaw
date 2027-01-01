@@ -252,8 +252,8 @@ describe('executableAppActionEffectsByType', () => {
         });
     });
 
-    it('pins the exact effect object for assignToVca', () => {
-        expect(executableAppActionEffectsByType.assignToVca).toEqual({
+    it('pins the exact effect object for setTrackVca', () => {
+        expect(executableAppActionEffectsByType.setTrackVca).toEqual({
             dimensions: ['routing', 'processing'],
             scope: 'dependents',
         });

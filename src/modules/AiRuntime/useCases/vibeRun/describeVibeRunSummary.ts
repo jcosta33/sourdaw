@@ -2,6 +2,7 @@ import { type MetricGoalEvaluation } from '../../models/MetricGoalAdmission';
 import { type ProjectContext } from '../../models/ProjectContext';
 import { type ScheduledVibeRunBatch } from '../../models/VibeRunPlan';
 
+import { describeUnmatchedMixQualities } from './describeUnmatchedMixQualities';
 import { describeVibeRunObjective } from './describeVibeRunObjective';
 import { formatVibeFigure } from './formatVibeFigure';
 import { readVibeMetricLabel } from './readVibeMetricLabel';
@@ -78,12 +79,18 @@ function describeHeader(batches: readonly VibeRunBatchSummary[]): string {
 export function describeVibeRunSummary(input: {
     batches: readonly VibeRunBatchSummary[];
     context: Pick<ProjectContext, 'tracks'>;
+    unmatchedQualities?: readonly string[];
 }): string {
     const lines = [describeHeader(input.batches)];
     for (const summary of input.batches) {
         lines.push(
             `- Batch ${String(summary.position)} (${describeVibeRunObjective(summary.batch)}): ${describeOutcome(summary.outcome, input.context)}.`
         );
+    }
+    const unmatchedNotice =
+        input.unmatchedQualities === undefined ? null : describeUnmatchedMixQualities(input.unmatchedQualities);
+    if (unmatchedNotice !== null) {
+        lines.push(unmatchedNotice);
     }
     return lines.join('\n');
 }

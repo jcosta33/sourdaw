@@ -70,6 +70,33 @@ describe('subscribeToPublishedActionHistory', () => {
         expect(onRootReplaced).not.toHaveBeenCalled();
     });
 
+    it('skips reading or serializing actionHistory for hinted local writes to unrelated slots', () => {
+        const stringifySpy = vi.spyOn(JSON, 'stringify');
+        automergeRepository.changeDoc<{ midi?: { touched: boolean } }>(
+            'root',
+            (document) => {
+                document.midi = { touched: true };
+            },
+            undefined,
+            undefined,
+            ['midi']
+        );
+        expect(stringifySpy).not.toHaveBeenCalled();
+        expect(onHistory).not.toHaveBeenCalled();
+
+        automergeRepository.changeDoc<{ actionHistory: { entries: unknown[] } }>(
+            'root',
+            (document) => {
+                document.actionHistory.entries = [];
+            },
+            undefined,
+            undefined,
+            ['actionHistory']
+        );
+        expect(stringifySpy).toHaveBeenCalled();
+        expect(onHistory).toHaveBeenCalledExactlyOnceWith([]);
+    });
+
     it('ignores unrelated publications but emits a same-content empty clear', () => {
         mutateCrdtDoc<{ unrelated?: boolean }>({
             id: 'root',

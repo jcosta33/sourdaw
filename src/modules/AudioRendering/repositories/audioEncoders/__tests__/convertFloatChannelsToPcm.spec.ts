@@ -19,7 +19,7 @@ describe('convertFloatChannelsToPcm', () => {
         expect(result.peak).toBe(2);
         // The 2.0 peak lands exactly at full scale, and the 1.0 sample keeps
         // its relative level at half scale — a hard clamp would flatten both.
-        expect(Array.from(result.channels[0]!)).toEqual([0x7fff, -0x8000, Math.round(0x7fff * 0.5)]);
+        expect(Array.from(result.channels[0]!)).toEqual([0x7fff, -0x8000, 0x4000]);
     });
 
     it('should leave a sub-full-scale mix at its authored level', () => {
@@ -31,7 +31,7 @@ describe('convertFloatChannelsToPcm', () => {
         });
 
         expect(result.gain).toBe(1);
-        expect(Array.from(result.channels[0]!)).toEqual([Math.round(0x7fff * 0.5), -0x4000]);
+        expect(Array.from(result.channels[0]!)).toEqual([0x4000, -0x4000]);
     });
 
     it('should quantize to the requested bit depth', () => {
@@ -110,6 +110,6 @@ describe('convertFloatChannelsToPcm', () => {
         });
 
         expect(result.gain).toBe(1);
-        expect(Array.from(result.channels[0]!)).toEqual([0x7fff, -0x8000, 0, Math.round(0x7fff * 0.5)]);
+        expect(Array.from(result.channels[0]!)).toEqual([0x7fff, -0x8000, 0, 0x4000]);
     });
 });

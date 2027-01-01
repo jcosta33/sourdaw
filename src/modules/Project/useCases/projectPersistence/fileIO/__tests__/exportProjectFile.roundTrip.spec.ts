@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
 import { trackStore } from '#/modules/Arrangement/stores';
 import { normalizeTrack } from '#/modules/Arrangement/useCases';
-import { exportCachedAudioBuffers } from '#/modules/AudioEngine/useCases';
+import { openCachedAudioBufferExport } from '#/modules/AudioEngine/useCases';
 import { midiLearnStore } from '#/modules/ControlSurface/stores';
 import { agentProjectRepairStateStore } from '#/modules/CrdtDocument/stores';
 import {
@@ -21,9 +21,11 @@ import { defaultTransportState, transportStore } from '#/modules/Transport/store
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { installFakeIndexedDb } from '../../../../__tests__/fakeIndexedDb';
+import { captureWrittenPortableBundle } from '../../../../__tests__/portableBundleTestHelper';
 import { NAMED_PROJECT_KEY_PREFIX, type ProjectData } from '../../../../models/ProjectData';
 import { downloadProjectFile } from '../../../../repositories/project/downloadProjectFile';
 import { arrangementStore, defaultArrangementStoreState } from '../../../../stores/arrangementStore';
+import { projectLoadFailureStore } from '../../../../stores/projectLoadFailureStore';
 import { defaultProjectStoreState, projectStore } from '../../../../stores/projectStore';
 import { isHydratableProjectData } from '../../helpers/isHydratableProjectData';
 import { saveProject } from '../../saveProject/saveProject';
@@ -35,13 +37,23 @@ import { midiLearnProjection } from '../midiLearnProjection';
 
 // Heavy / side-effecting boundaries — stubbed so the export runs deterministically
 // against the real stores we seed below. vi.mock is hoisted above these imports.
+const exportReadersMock = vi.hoisted(() => vi.fn());
 vi.mock('../../../../repositories/project/downloadProjectFile', () => ({
-    downloadProjectFile: vi.fn(() => Promise.resolve('written' as const)),
+    downloadProjectFile: vi.fn(() => Promise.resolve({ status: 'written' as const, fileName: 'Project.sourdaw' })),
 }));
 vi.mock('../../../arrangement/syncCurrentArrangementToStore', () => ({ syncCurrentArrangementToStore: vi.fn() }));
 vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: vi.fn() }));
+function rejectLoopStationRuntime(): never {
+    throw new Error('Unexpected Loop Station playback or capture in the Project export fixture');
+}
+
 // The save reads the settled-take count with its snapshot; no take is recorded here.
-vi.mock('#/modules/Transport/useCases', () => ({ countSettledTakes: () => 0 }));
+vi.mock('#/modules/Transport/useCases', () => ({
+    beatAtSecondsFromAnchor: vi.fn(rejectLoopStationRuntime),
+    countSettledTakes: () => 0,
+    createMusicalPositionProjector: vi.fn(rejectLoopStationRuntime),
+    secondsBetweenBeats: vi.fn(rejectLoopStationRuntime),
+}));
 vi.mock('#/modules/Routing/useCases', () => ({
     addSidechainRouteSnapshot: vi.fn(),
     ensureBusStrip: vi.fn(),
@@ -59,6 +71,10 @@ vi.mock('#/modules/Routing/useCases', () => ({
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
     return {
+        readSoloWithheldPadIndexes: actual.readSoloWithheldPadIndexes,
+        initializeRetiredCrumbsFromSnapshot: vi.fn(),
+        engineParameterAdmissionRegistry: actual.engineParameterAdmissionRegistry,
+        setTrackVcaMultiplier: vi.fn(),
         isNativeProgrammeOutputOwned: () => false,
         requestNativeLiveClipMove: vi.fn(),
         resolveStoredControllerHosting: actual.resolveStoredControllerHosting,
@@ -85,6 +101,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         isDrumDevice: actual.isDrumDevice,
         resolveDrumKitBy: actual.resolveDrumKitBy,
         resolveDrumKitOutputGain: actual.resolveDrumKitOutputGain,
+        resolveDrumKitVoice: actual.resolveDrumKitVoice,
         resolveLiveNoteControls: actual.resolveLiveNoteControls,
         resolveNoteReceivingInstrument: actual.resolveNoteReceivingInstrument,
         openCachedAudioBufferHold: vi.fn(() => {
@@ -108,6 +125,10 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         projectsToDifferentNativeBank: vi.fn(() => false),
         nativeLiveGraphSessionSplice: vi.fn(() => Promise.resolve({ outcome: 'skipped', reason: 'no session' })),
         discardDecodedAudioFile: vi.fn(),
+        openCachedAudioBufferExport: vi.fn(({ bufferIds }: { bufferIds: string[] }) => ({
+            exportBuffers: () => exportReadersMock({ bufferIds }),
+            release: () => undefined,
+        })),
         exportCachedAudioBuffers: vi.fn().mockResolvedValue({}),
         addMidiFxToStrip: vi.fn(),
         analyzePitchForClip: vi.fn(),
@@ -117,6 +138,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         readAudioEngine: vi.fn(),
         cacheAudioBuffer: vi.fn(),
         clearReportedLatency: vi.fn(),
+        createNativeRecordingCaptureClock: vi.fn(rejectLoopStationRuntime),
         createRuntimeGraphTopologyFingerprint: vi.fn(),
         decodeAudioFile: vi.fn(),
         garbageCollectCachedAudioBuffersByAge: vi.fn(),
@@ -132,11 +154,13 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         getCompensationDelay: vi.fn(),
         getDefaultBendRangeSemitones: vi.fn(),
         getDeviceChainTailSeconds: vi.fn(),
+        getFrozenTrackPrintedLatency: vi.fn(() => 0),
         getFactoryDrumKitByIndex: vi.fn(),
         getRuntimeGraphRevision: vi.fn(),
         getTrackStrip: vi.fn(),
         initializeTrackStripFromSnapshot: vi.fn(),
         matchesRuntimeDeviceChainTopology: vi.fn(),
+        playLoopStationBuffer: vi.fn(rejectLoopStationRuntime),
         removeBusStrip: vi.fn(),
         removeMidiFxFromStrip: vi.fn(),
         removeTrackStrip: vi.fn(),
@@ -150,6 +174,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         setTrackPan: vi.fn(),
         setTrackSoloGate: vi.fn(),
         startInputMonitoring: vi.fn(),
+        startLoopStationCapture: vi.fn(rejectLoopStationRuntime),
         stopInputMonitoring: vi.fn(),
         updateDeviceBypass: vi.fn(),
         updateDeviceParam: vi.fn(),
@@ -169,8 +194,12 @@ vi.mock('#/modules/CrdtDocument/useCases', async (importOriginal) => ({
     persistCrdtProject: persistCrdtProjectMock,
 }));
 
-function written(): ProjectData {
-    return vi.mocked(downloadProjectFile).mock.calls[0]?.[0].data as ProjectData;
+async function writtenBundle() {
+    return captureWrittenPortableBundle(vi.mocked(downloadProjectFile).mock.calls[0]![0].writeBundle);
+}
+
+async function written(): Promise<ProjectData> {
+    return (await writtenBundle()).snapshot;
 }
 
 function seedSavableProject(createdAt: number): void {
@@ -238,11 +267,14 @@ cvGateProjection.configure({ readCvGate: () => cvGateStore.value });
 
 describe('exportProjectFile round-trip shape', () => {
     beforeEach(() => {
+        projectStore.set({ ...structuredClone(defaultProjectStoreState), loading: false });
+        projectLoadFailureStore.set(null);
         registerProjectSlotProjections();
         vi.mocked(downloadProjectFile).mockClear();
         vi.mocked(notifyUser).mockClear();
-        vi.mocked(exportCachedAudioBuffers).mockClear();
-        vi.mocked(exportCachedAudioBuffers).mockResolvedValue({});
+        vi.mocked(openCachedAudioBufferExport).mockClear();
+        exportReadersMock.mockReset();
+        exportReadersMock.mockResolvedValue({});
         persistCrdtProjectMock.mockReset();
         persistCrdtProjectMock.mockResolvedValue(undefined);
         trackStore.set({
@@ -312,7 +344,7 @@ describe('exportProjectFile round-trip shape', () => {
         try {
             clapAuxReturnStore.set({ routesByBusId: { [first.busId]: first } });
             await exportProjectFile();
-            const single = written();
+            const single = await written();
             expect(single.version).toBe(2);
             expect(single.clapAuxReturn).toEqual(first);
             expect(isHydratableProjectData(single)).toBe(true);
@@ -320,7 +352,7 @@ describe('exportProjectFile round-trip shape', () => {
             vi.mocked(downloadProjectFile).mockClear();
             clapAuxReturnStore.set({ routesByBusId: { [first.busId]: first, [second.busId]: second } });
             await exportProjectFile();
-            const paired = written();
+            const paired = await written();
             expect(paired.version).toBe(3);
             expect(paired.clapAuxReturn).toEqual([first, second]);
             expect(isHydratableProjectData(paired)).toBe(true);
@@ -332,7 +364,7 @@ describe('exportProjectFile round-trip shape', () => {
     it('writes the serialized bufferId/sampleStartBeat — not the runtime audioBufferId', async () => {
         await exportProjectFile();
 
-        const clip = written().arrangement.tracks[0]?.clips[0];
+        const clip = (await written()).arrangement.tracks[0]?.clips[0];
         expect(clip?.bufferId).toBe('buf-1');
         expect(clip?.sampleStartBeat).toBe(2);
         expect((clip as Record<string, unknown>).audioBufferId).toBeUndefined();
@@ -341,7 +373,7 @@ describe('exportProjectFile round-trip shape', () => {
     it('populates the exported MIDI maps from the MIDI store (no longer hard-coded empty)', async () => {
         await exportProjectFile();
 
-        const midi = written().midi;
+        const midi = (await written()).midi;
         expect(midi.notesByClipId['clip-midi']?.[0]?.pitch).toBe(64);
         expect(midi.ccByClipId['clip-midi']?.[0]?.controller).toBe(1);
         expect(midi.probabilitySeed).toBe(3_735_928_559);
@@ -380,14 +412,40 @@ describe('exportProjectFile round-trip shape', () => {
 
         await exportProjectFile();
 
-        const saved = written().midi;
+        const saved = (await written()).midi;
         expect(saved.notesByClipId['clip-midi']).toEqual([note]);
         expect(hydrateProjectMidi(saved).notesByClipId['clip-midi']).toEqual([note]);
     });
 
+    it('exports a note without a bend or pressure as one, apart from stored zeros and set values', async () => {
+        const base = { startBeat: 0, duration: 1, velocity: 100 };
+        midiStore.set({
+            probabilitySeed: 1,
+            notesByClipId: {
+                'clip-midi': [
+                    { ...base, id: 'absent', pitch: 60 },
+                    { ...base, id: 'zero', pitch: 62, pressure: 0, pitchBend: 0 },
+                    { ...base, id: 'bent', pitch: 64, pressure: 80, pitchBend: -2048, pitchBendRangeSemitones: 12 },
+                ],
+            },
+            ccByClipId: {},
+            pitchBendByClipId: {},
+        });
+
+        await exportProjectFile();
+
+        const saved = (await written()).midi;
+        for (const notes of [saved.notesByClipId['clip-midi'], hydrateProjectMidi(saved).notesByClipId['clip-midi']]) {
+            expect(notes?.[0]).not.toHaveProperty('pitchBend');
+            expect(notes?.[0]).not.toHaveProperty('pressure');
+            expect(notes?.[1]).toMatchObject({ pitchBend: 0, pressure: 0 });
+            expect(notes?.[2]).toMatchObject({ pitchBend: -2048, pressure: 80, pitchBendRangeSemitones: 12 });
+        }
+    });
+
     it('writes the live transport tempo into the export', async () => {
         await exportProjectFile();
-        expect(written().transport.tempo).toBe(99);
+        expect((await written()).transport.tempo).toBe(99);
     });
 
     it('should export cached audio buffers collected from current tracks and all arrangements', async () => {
@@ -483,8 +541,15 @@ describe('exportProjectFile round-trip shape', () => {
                 },
             ],
         });
-        const cached_buffer = { sampleRate: 48_000, numberOfChannels: 1, channelData: ['encoded'] };
-        vi.mocked(exportCachedAudioBuffers).mockResolvedValue({
+        const cached_samples = new Float32Array([0.1, -0.2, 0.3, -0.4]);
+        const cached_buffer = {
+            sampleRate: 48_000,
+            numberOfChannels: 1,
+            length: cached_samples.length,
+            readChannelSlice: (_ch: number, start: number, count: number) =>
+                cached_samples.subarray(start, start + count),
+        };
+        exportReadersMock.mockResolvedValue({
             'buf-current-clip': cached_buffer,
             'buf-arrangement-alt': cached_buffer,
         });
@@ -498,11 +563,20 @@ describe('exportProjectFile round-trip shape', () => {
                     automation: { lanes: [] },
                     midi: { notesByClipId: {}, ccByClipId: {}, pitchBendByClipId: {} },
                 },
+                {
+                    id: 'arrangement-live',
+                    name: 'Arrangement Live',
+                    tracks: { tracks: [], selectedTrackId: null },
+                    automation: { lanes: [] },
+                    midi: { notesByClipId: {}, ccByClipId: {}, pitchBendByClipId: {} },
+                },
             ],
-            activeArrangementId: 'arrangement-a',
+            activeArrangementId: 'arrangement-live',
         });
+        const arrangementStoreBefore = arrangementStore.value;
 
         await exportProjectFile();
+        expect(arrangementStore.value).toBe(arrangementStoreBefore);
 
         const expected_buffer_ids = [
             'buf-current-freeze',
@@ -512,18 +586,30 @@ describe('exportProjectFile round-trip shape', () => {
             'buf-arrangement-clip',
             'buf-arrangement-alt',
         ];
-        const export_input = vi.mocked(exportCachedAudioBuffers).mock.calls[0]?.[0];
+        const export_input = vi.mocked(openCachedAudioBufferExport).mock.calls[0]?.[0];
         expect(export_input?.bufferIds).toEqual(expect.arrayContaining(expected_buffer_ids));
         expect(export_input?.bufferIds).toHaveLength(expected_buffer_ids.length);
-        expect(written().audioBuffers).toEqual({
-            'buf-current-clip': cached_buffer,
-            'buf-arrangement-alt': cached_buffer,
-        });
-        const saved_arrangement_clip = written().arrangements?.[0]?.tracks?.tracks[0]?.clips[0];
+        const bundle = await writtenBundle();
+        const activeArrangement = bundle.snapshot.arrangements?.find(
+            (arrangement) => arrangement.id === bundle.snapshot.activeArrangementId
+        );
+        expect(activeArrangement?.tracks?.tracks).toEqual(bundle.snapshot.arrangement.tracks);
+        expect(activeArrangement?.tracks?.tracks.map((track) => track.id)).toEqual(['track-current']);
+        expect(bundle.manifest.assets).toHaveLength(1);
+        expect(bundle.manifest.assets[0]?.bufferIds).toEqual(['buf-current-clip', 'buf-arrangement-alt']);
+        expect(bundle.manifest.missingBufferIds).toEqual(
+            expect.arrayContaining([
+                'buf-current-freeze',
+                'buf-current-alt',
+                'buf-arrangement-freeze',
+                'buf-arrangement-clip',
+            ])
+        );
+        const saved_arrangement_clip = bundle.snapshot.arrangements?.[0]?.tracks?.tracks[0]?.clips[0];
         expect(saved_arrangement_clip).toMatchObject({ bufferId: 'buf-arrangement-clip' });
         expect(saved_arrangement_clip).not.toHaveProperty('audioBufferId');
         expect(notifyUser).toHaveBeenCalledWith(
-            '4 audio files could not be bundled with the export — the project may not play back correctly on another machine.',
+            'Project exported to "Project.sourdaw", but 4 audio files could not be bundled — the project may not play back correctly on another machine.',
             'warning'
         );
     });

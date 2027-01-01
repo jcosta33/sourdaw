@@ -3,6 +3,7 @@ import { createHandler } from '#/utils/createHandler';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { clearSolos } from '../../useCases/toggleTrackState/clearSolos';
 
+import { isClearSolosSessionEntry } from './isTrackSoloStatesSessionEntry';
 import { toSoloStateExecutionResult } from './toSoloStateExecutionResult';
 
 export const handleClearSolos = createHandler<'clearSolos'>({
@@ -33,5 +34,6 @@ export const handleClearSolos = createHandler<'clearSolos'>({
         };
     },
     isNoop: () => !(getTrackStoreState()?.tracks.some((track) => track.soloed) ?? false),
+    validateSessionEntry: isClearSolosSessionEntry,
     undoable: true,
 });

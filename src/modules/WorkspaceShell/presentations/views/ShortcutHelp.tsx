@@ -25,10 +25,17 @@ const deriveStoreShortcuts = (state: ShortcutStoreState): ShortcutRow[] =>
 
 type ShortcutHelpProps = {
     onOpenChange?: (open: boolean) => void;
+    disabled?: boolean;
 };
 
 /** The shortcuts sheet, with the store-owned bindings read from the shortcut store the keyboard handler reads. */
-export const ShortcutHelp = ({ onOpenChange }: ShortcutHelpProps): ReactElement => {
+export const ShortcutHelp = ({ onOpenChange, disabled = false }: ShortcutHelpProps): ReactElement => {
     const state = useStore<ShortcutStoreState>(shortcutStore, FALLBACK_STATE);
-    return <ShortcutCheatSheet onOpenChange={onOpenChange} storeShortcuts={deriveStoreShortcuts(state)} />;
+    return (
+        <ShortcutCheatSheet
+            onOpenChange={onOpenChange}
+            disabled={disabled}
+            storeShortcuts={deriveStoreShortcuts(state)}
+        />
+    );
 };

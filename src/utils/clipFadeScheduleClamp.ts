@@ -37,9 +37,9 @@ export function clampClipFadeOutStartSeconds(
     playbackStartSeconds: number,
     playDurationSeconds: number
 ): number {
-    const endSeconds = playbackStartSeconds + playDurationSeconds;
-    return Math.max(
-        playbackStartSeconds,
-        Math.max(requestedFadeOutStartSeconds, endSeconds - playDurationSeconds * 0.5)
-    );
+    // The same expression a capped fade-in ends at. `end - half` can round one
+    // ulp below it, and Web Audio then orders this fade's set event before the
+    // fade-in's ramp, holding silence through the whole fade-in.
+    const halfPointSeconds = playbackStartSeconds + playDurationSeconds * 0.5;
+    return Math.max(playbackStartSeconds, Math.max(requestedFadeOutStartSeconds, halfPointSeconds));
 }

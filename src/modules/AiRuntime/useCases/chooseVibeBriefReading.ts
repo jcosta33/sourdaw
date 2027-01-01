@@ -16,7 +16,6 @@ import {
 } from '../stores/pendingActionConfirmationStore';
 
 import { normalizeAgentFailure } from './agentErrorAndSaga';
-import { unionProposalProtectionFacts } from './agentReference/proposalGroundingBasis';
 import { createPromptConfirmationId } from './agentRequestOrchestration/createPromptConfirmationId';
 import { describeInitialMeasurementProgress } from './agentRequestOrchestration/describeInitialMeasurementProgress';
 import { materializePromptCommandPlan } from './agentRequestOrchestration/materializePromptCommandPlan';
@@ -30,6 +29,7 @@ import { agentRunCancellation } from './cancelAgentRun';
 import { describePendingActionConfirmation } from './describePendingActionConfirmation';
 import { getBriefMixIntentCatalog } from './getBriefMixIntentCatalog';
 import { getProjectContext } from './getProjectContext';
+import { unionProposalProtectionFacts } from './proposalShape/proposalGroundingBasis';
 import { type CatalogBriefMixIntent } from './readBriefMixIntent';
 import { readVibeBriefReadingAvailability } from './readVibeBriefReadingAvailability';
 import { stopMeasuredPreviewAudition } from './stopMeasuredPreviewAudition';
@@ -316,6 +316,7 @@ async function planAfterRetire(input: {
         signal: input.signal,
         admit: agentWorkBudget.admitMeasurement(run.runId),
         priorReceipts,
+        reading: reading.plan.constraintReading,
         expectedPlanDigest: reading.plan.planDigest,
         onProgress: (progress) =>
             updateChatMessage(assistantMessageId, { content: describeInitialMeasurementProgress(context, progress) }),
@@ -354,6 +355,22 @@ async function planAfterRetire(input: {
     return persistReadingCard({ ...input, replacementId, assistantMessageId, revision, context, result });
 }
 
+function buildChosenReadingProtectionFacts(
+    description: ReturnType<typeof describePendingActionConfirmation>,
+    reading: BriefReading
+) {
+    const noProtections = { protectedUnchanged: [], protectedControls: [] };
+    const facts = unionProposalProtectionFacts(noProtections, noProtections, {
+        protectedUnchanged: description.protectedUnchanged,
+        protectedControls: [],
+    });
+    const constraints = reading.plan.constraintReading;
+    if (constraints.constraints.length > 0 || constraints.unsupported.length > 0) {
+        facts.perceptualConstraints = constraints;
+    }
+    return facts;
+}
+
 /** The replacement brief card for the chosen reading, materialized and persisted as the first card was. */
 async function persistReadingCard(input: {
     confirmation: PendingAppActionConfirmation;
@@ -372,7 +389,12 @@ async function persistReadingCard(input: {
         actions: result.actions,
         context,
         prompt: run.request,
+        perceptualConstraints: reading.plan.constraintReading,
     });
+    const cardProtectionFacts = buildChosenReadingProtectionFacts(description, reading);
+    if (cardProtectionFacts.perceptualConstraints !== undefined) {
+        result.protectionFacts = cardProtectionFacts;
+    }
     const materialized = materializePromptCommandPlan({
         userText: run.request,
         runId: run.runId,
@@ -396,7 +418,6 @@ async function persistReadingCard(input: {
     if (!compiledActionExecution.requiresConfirmation) {
         return failReading(notPrepared);
     }
-    const noProtections = { protectedUnchanged: [], protectedControls: [] };
     const linesAfterDescription = [describeChosenBriefReading(reading)].concat(result.plannedRunLines ?? []);
     const persisted = persistPromptActionConfirmation({
         confirmationId: replacementId,
@@ -411,10 +432,7 @@ async function persistReadingCard(input: {
         affectedIds: description.affectedIds,
         protectedUnchanged: description.protectedUnchanged,
         metricGoalState: compiledActionExecution.metricGoalState,
-        protectionFacts: unionProposalProtectionFacts(noProtections, noProtections, {
-            protectedUnchanged: description.protectedUnchanged,
-            protectedControls: [],
-        }),
+        protectionFacts: cardProtectionFacts,
         batchPosition: readBatchPosition(result.batchSchedule),
         executionMode: result.executionMode,
         group: commandGroup,
@@ -426,12 +444,7 @@ async function persistReadingCard(input: {
         supersedes: confirmation.id,
     });
     if (persisted === null) {
-        return failReading({
-            run,
-            assistantMessageId,
-            reading,
-            reason: 'the reading could not be retained for approval',
-        });
+        return failReading({ ...notPrepared, reason: 'the reading could not be retained for approval' });
     }
     return { status: 'chosen' };
 }

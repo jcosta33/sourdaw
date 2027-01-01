@@ -1,13 +1,12 @@
 /**
- * What the live MIDI writer sends the engine, and when (#3892).
+ * What the live MIDI writer sends the engine, and when.
  *
  * The double is `readLiveMidiProgramme`, the one place the producer binds to
  * the stores. The projection's own laws — placement, overlap, the chance roll,
- * the exclusions — are proven where they live
- * (`projectLiveMidiProgramme.spec.ts`). What is proven here is everything
- * downstream of the notes: which of them leave on which tick, what the store's
- * capacity costs, what the trail gives back, and what a loop, a locate, an edit
- * and a stale epoch do to the cursor.
+ * the exclusions — are outside what this test owns. What is proven here is
+ * everything downstream of the notes: which of them leave on which tick, what
+ * the store's capacity costs, what the trail gives back, and what a loop, a
+ * locate, an edit and a stale epoch do to the cursor.
  *
  * The engine's own rules the batches are read against: an entry is addressed by
  * absolute frame and never consumed, so nothing but a `clear-midi` frees a
@@ -84,8 +83,8 @@ vi.mock('../readLiveMidiProgramme', () => ({
     // that answered the same notes whatever span it was handed would make a
     // locate indistinguishable from a no-op, and would hand the engine entries
     // behind its own playhead — which it counts late and never delivers.
-    // A strip the captured map names is moved by that figure, as the real reader moves it
-    // (`readLiveMidiProgramme.spec.ts` owns that law); the writer's part is handing the map over.
+    // A strip the captured map names is moved by that figure, as the real reader
+    // moves it; the writer's part is handing the map over.
     readLiveMidiProgramme: (input: {
         span: { startSeconds: number; endSeconds: number };
         compensationDelaysByStripId?: ReadonlyMap<string, number>;
@@ -288,6 +287,22 @@ function scheduledIn(index: number): AudioGraphMidiNoteEvent[] {
     return (batches()[index]?.commands ?? [])
         .filter((command): command is AudioGraphScheduleMidiCommand => command.kind === 'schedule-midi')
         .flatMap((command) => command.notes.filter(isMidiNoteEvent));
+}
+
+/** Every entry a batch schedules, channel messages included. */
+function entriesScheduledIn(index: number): AudioGraphScheduledMidiEvent[] {
+    return (batches()[index]?.commands ?? [])
+        .filter((command): command is AudioGraphScheduleMidiCommand => command.kind === 'schedule-midi')
+        .flatMap((command) => command.notes);
+}
+
+/** One controller move per frame group, 0.5 ms apart, each costing the store one entry. */
+function controllerRows(count: number, startSeconds: number): (typeof mocks.events)[number][] {
+    return Array.from({ length: count }, (_unused, index) => ({
+        time: startSeconds + index * 0.0005,
+        note: 0,
+        message: { kind: 'control-change', controller: 1, value: 1 },
+    }));
 }
 
 function clearsIn(index: number): AudioGraphClearMidiCommand[] {
@@ -1147,6 +1162,28 @@ describe('the live MIDI writer', () => {
         expect(mocks.warn).not.toHaveBeenCalled();
     });
 
+    // A release a key owes at the arm position is reserved outside the half-store
+    // lookahead budget, so each case sits exactly one entry inside it.
+    it('reserves an off on the arm frame of a key struck before it outside the lookahead budget', async () => {
+        mocks.events = [
+            { time: 0.5, note: 60, isNoteOn: true },
+            { time: 1, note: 60, isNoteOn: false, noteOnTime: 0.5 },
+            ...controllerRows(MIDI_NOTE_STORE_CAPACITY / 2, 1.1),
+        ];
+        await arm(1);
+        expect(entriesScheduledIn(0)).toHaveLength(1 + MIDI_NOTE_STORE_CAPACITY / 2);
+    });
+
+    it('counts a key struck on the arm frame and its off inside the lookahead budget', async () => {
+        mocks.events = [
+            { time: 1, note: 60, isNoteOn: true },
+            { time: 1.5, note: 60, isNoteOn: false },
+            ...controllerRows(MIDI_NOTE_STORE_CAPACITY / 2 - 1, 1.6),
+        ];
+        await arm(1);
+        expect(entriesScheduledIn(0)).toHaveLength(MIDI_NOTE_STORE_CAPACITY / 2);
+    });
+
     it('defers an independently representable paired group without warning until earlier residents can clear', async () => {
         mocks.events = [
             { time: 0.1, note: 127, channel: 15, isNoteOn: true },
@@ -1260,7 +1297,7 @@ describe('the live MIDI writer', () => {
         expect(scheduleCommands.flatMap((command) => command.notes).length).toBeGreaterThan(0);
     });
 
-    // A device the chain edit also removed is one `graph.rs` no longer holds a
+    // A device the chain edit also removed is one the engine no longer holds a
     // strip slot for: naming it in a `clear-midi` refuses the whole batch, so
     // the abandoned-target clear must skip exactly what the removal already
     // accounts for — and, once skipped, it stays skipped rather than being

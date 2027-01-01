@@ -124,4 +124,41 @@ describe('handleRemoveSidechainRoute', () => {
         expect(mocks.removeSidechainRouteSnapshot).toHaveBeenCalledWith(route);
         expect(result).toEqual({ status: 'written', afterCommit, afterAmbiguousCommit });
     });
+
+    it('declares conflict reporting', () => {
+        expect(handleRemoveSidechainRoute.canReportConflict).toBe(true);
+    });
+
+    it('certifies divergence reapplication only for trimmed non-empty ids and finite gain', () => {
+        const valid: Extract<AppAction, { type: 'removeSidechainRoute' }> = {
+            type: 'removeSidechainRoute',
+            payload: {
+                sourceTrackId: 'source',
+                targetTrackId: 'target',
+                routeId: 'route-1',
+                targetDeviceId: 'sidechain-device',
+                targetParameterId: 'threshold',
+                gain: 0.75,
+            },
+        };
+        expect(handleRemoveSidechainRoute.canReapplyAfterDivergence?.(valid)).toBe(true);
+        const invalidCases: Extract<AppAction, { type: 'removeSidechainRoute' }>[] = [
+            { ...valid, payload: { ...valid.payload, sourceTrackId: '   ' } },
+            { ...valid, payload: { ...valid.payload, targetTrackId: '' } },
+            { ...valid, payload: { ...valid.payload, routeId: '  ' } },
+            { ...valid, payload: { ...valid.payload, targetDeviceId: '' } },
+            { ...valid, payload: { ...valid.payload, targetParameterId: ' ' } },
+            { ...valid, payload: { ...valid.payload, gain: Number.NaN } },
+            { ...valid, payload: { ...valid.payload, gain: Number.POSITIVE_INFINITY } },
+        ];
+        for (const bad of invalidCases) {
+            expect(handleRemoveSidechainRoute.canReapplyAfterDivergence?.(bad)).toBe(false);
+            expect(handleRemoveSidechainRoute.validate?.(bad, { actions: [bad], actionIndex: 0 })).toBe(false);
+            expect(() => handleRemoveSidechainRoute.materializeCommandArguments?.(bad)).toThrow(
+                'Sidechain route arguments conflict with current project state'
+            );
+            expect(handleRemoveSidechainRoute.execute(bad)).toEqual({ status: 'conflict' });
+        }
+        expect(mocks.removeSidechainRouteSnapshot).not.toHaveBeenCalled();
+    });
 });

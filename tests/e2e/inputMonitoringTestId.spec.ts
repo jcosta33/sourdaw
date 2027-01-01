@@ -1,5 +1,5 @@
 import { test, expect } from './e2eTest';
-import { launch_new_project, setupWorkspace } from './e2eUtils';
+import { hover_track_row, launch_new_project, setupWorkspace } from './e2eUtils';
 
 async function addFirstTrack(page: import('@playwright/test').Page): Promise<void> {
     const emptyStateMidiButton = page.locator('button').filter({ hasText: 'MIDI' }).filter({ hasText: 'Keys' });
@@ -18,11 +18,13 @@ test.describe('Track input monitoring — test-id targeted', () => {
 
     test('input monitoring button is present on track header', async ({ page }) => {
         const monitor = page.getByRole('button', { name: /Input monitoring/i }).first();
+        await hover_track_row(monitor);
         await expect(monitor).toBeVisible({ timeout: 10_000 });
     });
 
     test('input monitoring shows a valid mode label', async ({ page }) => {
         const monitor = page.getByRole('button', { name: /Input monitoring/i }).first();
+        await hover_track_row(monitor);
         await expect(monitor).toBeVisible({ timeout: 10_000 });
 
         const label = await monitor.getAttribute('aria-label');
@@ -33,6 +35,7 @@ test.describe('Track input monitoring — test-id targeted', () => {
 
     test('input monitoring cycles through modes on click', async ({ page }) => {
         const monitor = page.getByRole('button', { name: /Input monitoring/i }).first();
+        await hover_track_row(monitor);
         await expect(monitor).toBeVisible({ timeout: 10_000 });
 
         const before = await monitor.getAttribute('aria-label');

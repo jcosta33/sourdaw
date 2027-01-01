@@ -13,17 +13,21 @@ import { getNextClipId } from '../../repositories/clipIdCounter';
 import { getTrackState } from '../../repositories/track/getTrackState';
 import { type ZeroCrossingPosition } from '../../services/snapSplitBeatToZeroCrossing';
 import { resolveEligibleClipWriteTarget } from '../../stores/resolveEligibleClipWriteTarget';
+import { takeLaneStore } from '../../stores/takeLaneStore';
 import { type Clip, type Track } from '../../stores/trackStore';
+import { readClipScopedAutomationLanes } from '../clip/readClipScopedAutomationLanes';
 import { captureClipSplitTakeReKeyTransitions } from '../comping/captureClipSplitTakeReKey';
 import { liveTempoTimeline } from '../liveTempoTimeline';
-import { resolveZeroCrossingPosition } from '../timelineInteractions/snapToZeroCrossing';
 
+import { applySlicedClipFades } from './applySlicedClipFades';
 import { audioSourceAtBeat } from './audioSourceAtBeat';
 import { consumedStretchFactor } from './consumedStretchFactor';
 import { type PreparedClipSplit } from './preparedClipSplit';
 import { projectClipSplitSourceWindow } from './projectClipSplitSourceWindow';
 import { readClipSplitIdentityIds } from './readClipSplitIdentityIds';
+import { resolveSplitPosition } from './resolveSplitPosition';
 import { prepareClipSplitSatellites } from './splitClipSatellites';
+import { stripCutEdgeMicroFades } from './stripCutEdgeMicroFades';
 
 function snapshotTakeReKeyTransitions(
     transitions: ReturnType<typeof captureClipSplitTakeReKeyTransitions>
@@ -80,6 +84,21 @@ type PrepareClipSplitInput = {
         readonly timeline: TempoTimeline;
     };
 };
+
+function snapshotSourceAutomationLanes(
+    clipId: string,
+    owners?: PrepareClipSplitInput['owners']
+): readonly ClipAutomationLaneSnapshot[] {
+    if (owners) {
+        return structuredClone(owners.automationLanes.filter((lane) => lane.clipId === clipId));
+    }
+    return structuredClone(readClipScopedAutomationLanes([clipId]));
+}
+
+function snapshotSourceTakeLanes(trackId: string, owners?: PrepareClipSplitInput['owners']): readonly TakeLane[] {
+    const lanes = owners?.takeLanes ?? takeLaneStore.value?.lanes ?? [];
+    return structuredClone(lanes.filter((lane) => lane.trackId === trackId));
+}
 
 export function prepareClipSplit({
     clipId,
@@ -139,7 +158,7 @@ export function prepareClipSplit({
     if (admittedSplitPosition !== undefined) {
         splitPosition = admittedSplitPosition;
     } else if (resolvedSplitBeat === undefined) {
-        splitPosition = resolveZeroCrossingPosition(clip, splitBeat, timeline);
+        splitPosition = resolveSplitPosition(clip, splitBeat, timeline);
     } else {
         splitPosition = { beat: resolvedSplitBeat };
     }
@@ -205,13 +224,20 @@ export function prepareClipSplit({
         reservedIdentityIds,
     });
 
-    const leftClip: Clip = {
-        ...clip,
-        endBeat: adjustedSplitBeat,
-        name: `${clip.name} (L)`,
-        fadeOutBeats: 0,
-        ...loopingMidiLengthEntry(clip),
-    };
+    const leftClip: Clip = stripCutEdgeMicroFades(
+        applySlicedClipFades(
+            {
+                ...clip,
+                endBeat: adjustedSplitBeat,
+                name: `${clip.name} (L)`,
+                ...loopingMidiLengthEntry(clip),
+            },
+            clip,
+            { startBeat: clip.startBeat, endBeat: adjustedSplitBeat },
+            timeline
+        ),
+        { start: false, end: true }
+    );
     // The right fragment's loop anchor follows its basis (#4988). A MIDI
     // fragment of a clip that does not loop re-bases its notes (offset 0,
     // notes shifted down by the split) into a fresh media basis the source's
@@ -237,15 +263,22 @@ export function prepareClipSplit({
     // Carried unshifted, a stretched split displaces the region by
     // `timelineSplitDelta * (stretch - 1)` source beats and the fragment
     // enters on the wrong material at the cut.
-    const rightClip: Clip = {
-        ...clip,
-        id: effectiveRightClipId,
-        name: `${clip.name} (R)`,
-        startBeat: adjustedSplitBeat,
-        fadeInBeats: 0,
-        ...projectClipSplitSourceWindow(clip, adjustedSplitBeat),
-        audioOffsetBeats: contentSplitBeats,
-    };
+    const rightClip: Clip = stripCutEdgeMicroFades(
+        applySlicedClipFades(
+            {
+                ...clip,
+                id: effectiveRightClipId,
+                name: `${clip.name} (R)`,
+                startBeat: adjustedSplitBeat,
+                ...projectClipSplitSourceWindow(clip, adjustedSplitBeat),
+                audioOffsetBeats: contentSplitBeats,
+            },
+            clip,
+            { startBeat: adjustedSplitBeat, endBeat: clip.endBeat },
+            timeline
+        ),
+        { start: true, end: false }
+    );
     if (capturesAudioSource) {
         Object.assign(leftClip, leftSource);
         Object.assign(rightClip, rightSource);
@@ -286,31 +319,27 @@ export function prepareClipSplit({
         capturesAudioSource,
         audioSourceTempoAtStart
     );
-    const prepared = {
+    return {
         adjustedMediaSplit,
         previous,
         next,
         rightClipId: effectiveRightClipId,
         targetNoteIds: midiPlan.targetNoteIds,
+        sourceAutomationLanes: snapshotSourceAutomationLanes(clipId, owners),
+        sourceTakeLanes: snapshotSourceTakeLanes(track.id, owners),
+        takeReKeyTransitions: snapshotTakeReKeyTransitions(
+            captureClipSplitTakeReKeyTransitions({
+                sourceClip: structuredClone(clip),
+                trackId: track.id,
+                clipId,
+                rightClipId: effectiveRightClipId,
+                splitBeat: adjustedSplitBeat,
+                clipStartBeat: clip.startBeat,
+                clipEndBeat: clip.endBeat,
+                lanes: owners?.takeLanes,
+                timeline,
+                sourceMidi: midiPlan.previousSource,
+            })
+        ),
     };
-    if (capturesAudioSource) {
-        return {
-            ...prepared,
-            takeReKeyTransitions: snapshotTakeReKeyTransitions(
-                captureClipSplitTakeReKeyTransitions({
-                    sourceClip: structuredClone(clip),
-                    trackId: track.id,
-                    clipId,
-                    rightClipId: effectiveRightClipId,
-                    splitBeat: adjustedSplitBeat,
-                    clipStartBeat: clip.startBeat,
-                    clipEndBeat: clip.endBeat,
-                    lanes: owners?.takeLanes,
-                    timeline,
-                    sourceMidi: midiPlan.previousSource,
-                })
-            ),
-        };
-    }
-    return prepared;
 }

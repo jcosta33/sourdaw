@@ -33,6 +33,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('#/modules/Routing/stores', () => ({
+    isSavedClapDetectorRoute: () => false,
     sidechainStore: mocks.sidechainStore,
     getClapAuxReturns: () => [],
     readPersistedClapAuxReturn: () => undefined,
@@ -103,6 +104,7 @@ function makeStrip(trackId = 'track-1'): OfflineTrackStrip {
         inputNode: makeNode() as unknown as GainNode,
         preFaderTap: makeNode() as unknown as GainNode,
         faderNode: makeNode() as unknown as GainNode,
+        vcaGainNode: makeNode() as unknown as GainNode,
         postFaderGain: makeNode() as unknown as GainNode,
         panNode: { connect: vi.fn(), pan: { value: 0 } } as unknown as StereoPannerNode,
         outputNode: makeNode() as unknown as GainNode,
@@ -154,6 +156,7 @@ function makeContext(): OfflineRenderContext {
         changes: [],
         startBeat: 0,
         durationSeconds: DURATION_SECONDS,
+        regionEndSeconds: DURATION_SECONDS,
         tailSeconds: 0,
         projectMidiEvents: ({ events }) => events,
         selectMidiEventProbability: () => true,

@@ -15,7 +15,11 @@ async function addMidiTrack(page: Page): Promise<void> {
     const trackList = page.getByRole('grid', { name: /Track list/i }).first();
     await expect(trackList).toBeVisible();
     await expect.poll(() => trackList.getByRole('row').count()).toBeGreaterThan(0);
-    await trackList.getByRole('row').filter({ hasText: /^MIDI/ }).first().click();
+    await trackList
+        .getByRole('row')
+        .filter({ hasText: /^MIDI/ })
+        .first()
+        .click({ position: { x: 8, y: 8 } });
 }
 
 test.describe('Inspector track notes and gain', () => {
@@ -42,11 +46,11 @@ test.describe('Inspector track notes and gain', () => {
         await expect(page.getByRole('textbox', { name: /^Notes for MIDI/ })).toHaveValue('This is a test note');
     });
 
-    test('MIDI gain starts at 80 and steps up', async ({ page }) => {
-        const gain = page.getByRole('slider', { name: /^MIDI(?: \d+)? gain$/ });
-        await expect(gain).toHaveAttribute('aria-valuenow', '80');
+    test('MIDI gain starts at its default level and steps up', async ({ page }) => {
+        const gain = page.getByRole('spinbutton', { name: /^MIDI(?: \d+)? volume$/ });
+        await expect(gain).toHaveAttribute('aria-valuetext', '-1.9 dB');
         await gain.focus();
         await page.keyboard.press('ArrowRight');
-        await expect(gain).toHaveAttribute('aria-valuenow', '81');
+        await expect(gain).toHaveAttribute('aria-valuetext', '-1.8 dB');
     });
 });

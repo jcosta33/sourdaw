@@ -76,8 +76,6 @@ import {
     settlePendingActionResourceLease,
 } from '../../stores/pendingActionConfirmationStore';
 import { selectAgentRunPendingEffectRecoveries } from '../../stores/selectAgentRunPendingEffectRecoveries';
-import { createStemImportConfirmationResourceLease } from '../agentReference/createStemImportConfirmationResourceLease';
-import { preparedStemImportResources } from '../agentReference/registerPreparedStemImportResources';
 import { AGENT_RUN_STALE_COMPLETION_WARNING } from '../agentRequestOrchestration/settleAgentRunWorkLeaseSafely';
 import { agentRunLifecycle } from '../agentRunLifecycle';
 import { recoverInterruptedAgentRuns } from '../agentRunRecovery';
@@ -87,6 +85,8 @@ import { compileAgentRiskApproval } from '../compileAgentRiskApproval';
 import { confirmPendingChatActions } from '../confirmPendingChatActions';
 import { issueAgentCommandApprovalBinding } from '../issueAgentCommandApprovalBinding';
 import { recoverAgentRunPendingEffects } from '../recoverAgentRunPendingEffects';
+import { createStemImportConfirmationResourceLease } from '../stemImport/createStemImportConfirmationResourceLease';
+import { preparedStemImportResources } from '../stemImport/registerPreparedStemImportResources';
 
 import {
     configureAiWorkflowCommandPreflightFixture,
@@ -174,14 +174,17 @@ function createRuntimeTestStrip(): NonNullable<ReturnType<typeof audioEngineUseC
         preFaderTap: context.createGain(),
         gainNode: context.createGain(),
         faderNode: context.createGain(),
+        vcaGainNode: context.createGain(),
         postFaderGain: context.createGain(),
         panNode: context.createStereoPanner(),
         meterNode: null,
         analyserNode: context.createAnalyser(),
         carrierGate: context.createGain(),
+        postFaderSendGate: context.createGain(),
         preFaderSendGate: context.createGain(),
         muted: false,
         nativeCarried: false,
+        directOutputMuted: false,
         soloGated: false,
         soloed: false,
         deviceNodes: [

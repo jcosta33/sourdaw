@@ -23,22 +23,37 @@ function listMovesReaching(channelBend: readonly ChannelBendPoint[], noteChannel
     return reaching;
 }
 
-/** The last move placed at or before `frame` that reaches a note on `noteChannel`: the bend in force there. */
+/**
+ * The last move placed at or before `frame` that reaches a note on `noteChannel` and satisfies `accept`:
+ * the bend in force there.
+ */
 export function findChannelBendInForce(
     channelBend: readonly ChannelBendPoint[],
     frame: number,
-    noteChannel: number | undefined
+    noteChannel: number | undefined,
+    accept?: (move: ChannelBendPoint) => boolean
 ): ChannelBendPoint | undefined {
     const reaching = noteChannel === undefined ? channelBend : listMovesReaching(channelBend, noteChannel);
     let low = 0;
     let high = reaching.length;
     while (low < high) {
         const middle = (low + high) >>> 1;
-        if (reaching[middle]!.frame <= frame) {
+        const candidate = reaching[middle];
+        if (candidate !== undefined && candidate.frame <= frame) {
             low = middle + 1;
         } else {
             high = middle;
         }
     }
-    return reaching[low - 1];
+    let index = low - 1;
+    if (accept !== undefined) {
+        while (index >= 0) {
+            const candidate = reaching[index];
+            if (candidate === undefined || accept(candidate)) {
+                break;
+            }
+            index -= 1;
+        }
+    }
+    return reaching[index];
 }

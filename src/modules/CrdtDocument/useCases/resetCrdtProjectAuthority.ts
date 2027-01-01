@@ -11,6 +11,7 @@ import { branchStore, createDefaultBranchStoreState, type BranchStoreState } fro
 
 import { beginPersistenceReplacement } from './beginPersistenceReplacement';
 import { DOC_PREFIX_ROOT } from './crdtDocumentTypes';
+import { projectStoreProjectionNotifications } from './projection/projectStoreProjectionSubscriptions';
 
 /**
  * The replacement a durable reset has already recorded.
@@ -96,4 +97,8 @@ export function resetCrdtProjectAuthority(
     // The memory projection is the last statement of the authority switch:
     // every reader after it must already see the replacement's branch list.
     branchStore.set(replacement?.branchState ?? createDefaultBranchStoreState());
+    // A reset establishes every store at its empty-root default without running
+    // the usual projection pass. Report that completion so retirement fences
+    // can resume for the template and imported-project hydrations that follow.
+    projectStoreProjectionNotifications.notify();
 }

@@ -10,7 +10,6 @@
 import { describe, expect, it } from 'vitest';
 
 import { type AudioGraphCommandBatch } from '../../../models/AudioGraphBackend';
-import { collectBufferedClipSources } from '../collectBufferedClipSources';
 import { serializeAudioGraphCommandBatch } from '../serializeAudioGraphCommandBatch';
 
 /** The smallest thing that reads as decoded material for this seam. */
@@ -452,6 +451,88 @@ describe('serializeAudioGraphCommandBatch', () => {
         // Flattened, not nested: the mirror has no `target` field to read.
         expect(Object.keys(sent)).toEqual(['kind', 'trackId', 'deviceId', 'note', 'velocity', 'channel', 'isNoteOn']);
     });
+
+    it('carries a live note source voice identity only when one is supplied', () => {
+        const wire = serializeAudioGraphCommandBatch({
+            schemaVersion: 1,
+            commands: [
+                {
+                    kind: 'send-midi-note',
+                    target: { trackId: 'track-1', deviceId: 'dev-plugin' },
+                    note: 60,
+                    velocity: 100,
+                    channel: 5,
+                    voiceId: 77,
+                    isNoteOn: true,
+                },
+                {
+                    kind: 'send-midi-note',
+                    target: { trackId: 'track-1', deviceId: 'dev-plugin' },
+                    note: 60,
+                    velocity: 0,
+                    channel: 5,
+                    isNoteOn: false,
+                },
+            ],
+        });
+
+        expect(wire.commands).toEqual([
+            {
+                kind: 'send-midi-note',
+                trackId: 'track-1',
+                deviceId: 'dev-plugin',
+                note: 60,
+                velocity: 100,
+                channel: 5,
+                voiceId: 77,
+                isNoteOn: true,
+            },
+            {
+                kind: 'send-midi-note',
+                trackId: 'track-1',
+                deviceId: 'dev-plugin',
+                note: 60,
+                velocity: 0,
+                channel: 5,
+                isNoteOn: false,
+            },
+        ]);
+        expect(wire.commands[1]).not.toHaveProperty('voiceId');
+    });
+
+    /**
+     * A live channel message and a chased one are the same payload under two
+     * kinds the engine routes differently: the live one lands at the block
+     * head and is the player's, the chased one is stored material a stop owes a
+     * lift. The kind is the whole of that difference, so it is pinned per kind,
+     * with the message nested exactly as `graph.rs` reads it.
+     */
+    it.each(['send-midi-channel', 'chase-midi-channel'] as const)(
+        'flattens a %s batch onto the graph.rs spelling, keeping the kind and the whole message',
+        (kind) => {
+            const wire = serializeAudioGraphCommandBatch({
+                schemaVersion: 1,
+                commands: [
+                    {
+                        kind,
+                        target: { trackId: 'track-1', deviceId: 'dev-plugin' },
+                        channel: 5,
+                        message: { kind: 'control-change', controller: 64, value: 127 },
+                    },
+                ],
+            });
+
+            const sent = wire.commands[0];
+            expect(sent).toEqual({
+                kind,
+                trackId: 'track-1',
+                deviceId: 'dev-plugin',
+                channel: 5,
+                message: { kind: 'control-change', controller: 64, value: 127 },
+            });
+            expect(Object.keys(sent ?? {})).toEqual(['kind', 'trackId', 'deviceId', 'channel', 'message']);
+        }
+    );
 
     /**
      * A live channel message reaches `graph.rs` under its own kind, which
@@ -1001,37 +1082,6 @@ describe('serializeAudioGraphCommandBatch', () => {
             })
         ).toThrow('gain envelope cannot cross the native wire');
     });
-});
-
-describe('collectBufferedClipSources', () => {
-    it('collects each buffered source once, first appearance winning', () => {
-        const first = fakeAudioBuffer(8);
-        const again = fakeAudioBuffer(4);
-        const playbackOf = (sourceId: string, buffer?: AudioBuffer) =>
-            ({
-                kind: 'schedule-clip',
-                playback: {
-                    trackId: 'track-1',
-                    source: buffer ? { sourceId, buffer } : { sourceId },
-                    startTime: 0,
-                    sourceOffsetSeconds: 0,
-                    durationSeconds: 0.1,
-                    playbackRate: 1,
-                    gain: 1,
-                    fade: { microFadeSeconds: 0 },
-                },
-            }) as const;
-
-        const sources = collectBufferedClipSources([
-            playbackOf('take-1', first),
-            playbackOf('take-1', again),
-            // Identity only: the pool may already hold it, so nothing to send.
-            playbackOf('take-2'),
-            { kind: 'set-transport', playing: true, positionSeconds: 0 },
-        ]);
-
-        expect(sources).toEqual([{ sourceId: 'take-1', buffer: first }]);
-    });
 
     it('carries the native lease without turning it into project correlation', () => {
         expect(serializeAudioGraphCommandBatch({ schemaVersion: 1, timelineLease: 'lease-1', commands: [] })).toEqual({
@@ -1152,5 +1202,47 @@ describe('native NAM protocol migration', () => {
             ],
         });
         expect(serializeAudioGraphCommandBatch({ schemaVersion: 1, commands: [] }).schemaVersion).toBe(1);
+    });
+
+    it('serializes set-transport-maps with an explicit loop region or null', () => {
+        const wire = serializeAudioGraphCommandBatch({
+            schemaVersion: 1,
+            commands: [
+                {
+                    kind: 'set-transport-maps',
+                    maps: {
+                        tempo: [{ startSeconds: 0, beatsPerMinute: 120 }],
+                        timeSignature: [{ startSeconds: 0, numerator: 4, denominator: 4 }],
+                        loopRegion: { enabled: true, startSeconds: 2, endSeconds: 4 },
+                    },
+                },
+                {
+                    kind: 'set-transport-maps',
+                    maps: {
+                        tempo: [{ startSeconds: 0, beatsPerMinute: 90 }],
+                        timeSignature: [],
+                        loopRegion: null,
+                    },
+                },
+            ],
+        });
+        expect(wire.commands).toEqual([
+            {
+                kind: 'set-transport-maps',
+                maps: {
+                    tempo: [{ startSeconds: 0, beatsPerMinute: 120 }],
+                    timeSignature: [{ startSeconds: 0, numerator: 4, denominator: 4 }],
+                    loopRegion: { enabled: true, startSeconds: 2, endSeconds: 4 },
+                },
+            },
+            {
+                kind: 'set-transport-maps',
+                maps: {
+                    tempo: [{ startSeconds: 0, beatsPerMinute: 90 }],
+                    timeSignature: [],
+                    loopRegion: null,
+                },
+            },
+        ]);
     });
 });

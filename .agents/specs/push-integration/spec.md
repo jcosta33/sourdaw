@@ -2,7 +2,7 @@
 type: spec
 id: SPEC-push-integration
 title: Ableton Push 2 hardware integration
-status: draft
+status: in-progress
 owner: The Sourdaw team
 sources:
     - ../hardware-controller-ecosystem/spec.md
@@ -462,8 +462,9 @@ source, protocol, confinement, and host tests under
       16-bit RGB565 (20 480 bytes) XORed with the Push 2 fixed mask. Decide whether these belong in a
       `Push2Protocol` model constant set or an appendix, but they must not be lost.
 - [ ] Q-007 — Function signature shape for the Push use-cases (restored detail). The existing
-      `pushIntegration` use-cases take positional args against the AGENTS.md single-object-param
-      rule: `setEncoderValue(encoderIndex, value)`, `handlePadPress(padIndex, velocity)`,
+      `pushIntegration` use-cases take positional args against the former AGENTS.md
+      single-object-param rule (since removed from current guidance):
+      `setEncoderValue(encoderIndex, value)`, `handlePadPress(padIndex, velocity)`,
       `setPadColor(padIndex, color)`. Decide whether the new `PushHardware` driver use-cases adopt
       the single-object-param convention from the start (and whether the existing three are
       realigned) so the driver layer is consistent.

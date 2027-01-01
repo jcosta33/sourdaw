@@ -43,6 +43,18 @@ describe('selectExecutableAppActionToolSchemasForPrompt', () => {
         expect(selected.map((tool) => tool.function.name)).toContain(actionType);
     });
 
+    it.each(['Add a C major chord at bar 3', 'add a chord at beat 8, F minor'])(
+        'offers the chord track command for "%s"',
+        (prompt) => {
+            const selected = selectExecutableAppActionToolSchemasForPrompt({
+                toolSchemas: getExecutableAppActionToolSchemas(),
+                prompt,
+            });
+
+            expect(selected.map((tool) => tool.function.name)).toContain('addChordEvent');
+        }
+    );
+
     it('uses stable registry order as the bounded fallback for an unmatched prompt', () => {
         const allTools = getExecutableAppActionToolSchemas();
         const selected = selectExecutableAppActionToolSchemasForPrompt({

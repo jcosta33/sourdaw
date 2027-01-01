@@ -55,6 +55,7 @@ vi.mock('#/infra/logger/appLogger', () => ({ logger: { warn: vi.fn() } }));
 
 const INSTANCE_ID = 'inst-1';
 const PLUGIN_ID = 'synth';
+const PLUGIN_NAME = 'Poly Synth';
 // base64 'c2F2ZWQ=' is "saved"; 'bGl2ZQ==' is "live".
 const SAVED_CHUNK = 'c2F2ZWQ=';
 const SAVED_BYTES = new Uint8Array([115, 97, 118, 101, 100]);
@@ -81,7 +82,7 @@ function pluginInstance(instanceId = INSTANCE_ID): PluginInstance {
 }
 
 function activate(stateChunk: string | undefined, pluginId = PLUGIN_ID, instanceId = INSTANCE_ID) {
-    return activateExternalPlugin({ pluginId, instanceId, stateChunk });
+    return activateExternalPlugin({ pluginId, pluginName: PLUGIN_NAME, instanceId, stateChunk });
 }
 
 /** Load both instances with the project chunk; each reports its own live state. */
@@ -395,8 +396,32 @@ describe('live plugin state across an app-initiated teardown', () => {
             expect(loadedExternalInstances.has(INSTANCE_ID)).toBe(false);
             await activate(SAVED_CHUNK);
 
-            expect(warnings()).toEqual([expect.stringContaining(PLUGIN_ID)]);
+            expect(warnings()).toEqual([expect.stringContaining(PLUGIN_NAME)]);
             expect(mocks.setPluginState.mock.calls).toEqual([[INSTANCE_ID, SAVED_BYTES]]);
+        });
+
+        it('does not call a plugin with no device name by its id when the read rejects', async () => {
+            await activateExternalPlugin({ pluginId: PLUGIN_ID, instanceId: INSTANCE_ID, stateChunk: SAVED_CHUNK });
+            mocks.getPluginState.mockRejectedValueOnce(new Error('control lock timed out'));
+
+            await unloadPluginCarryingLiveState(INSTANCE_ID);
+
+            expect(warnings()).toEqual([
+                'Unsaved edits in a plugin could not be read before unloading — the plugin comes back without them.',
+            ]);
+        });
+
+        it('names two lost devices of the same name once', async () => {
+            await activateBothAndEdit();
+            mocks.getPluginState.mockRejectedValue(new Error('control lock timed out'));
+
+            const retirement = await beginProjectSessionPluginRetirement();
+            await retirement.retire();
+            retirement.reopen();
+
+            expect(warnings()).toEqual([
+                `Unsaved edits in ${PLUGIN_NAME} could not be read before unloading — the plugin comes back without them.`,
+            ]);
         });
 
         it.each([
@@ -416,7 +441,7 @@ describe('live plugin state across an app-initiated teardown', () => {
                 vi.useRealTimers();
 
                 expect(mocks.unloadPlugin).toHaveBeenCalledWith(INSTANCE_ID);
-                expect(warnings()).toEqual([expect.stringContaining(PLUGIN_ID)]);
+                expect(warnings()).toEqual([expect.stringContaining(PLUGIN_NAME)]);
                 // An answer after the deadline must carry nothing.
                 lateRead.resolve(LIVE_BYTES);
                 await activate(chunk);
@@ -618,7 +643,7 @@ describe('live plugin state across an app-initiated teardown', () => {
             settleProjectSwitchPluginTeardown('refused');
             await activate(SAVED_CHUNK);
 
-            expect(warnings()).toEqual([expect.stringContaining(PLUGIN_ID)]);
+            expect(warnings()).toEqual([expect.stringContaining(PLUGIN_NAME)]);
             expect(mocks.setPluginState.mock.calls).toEqual([[INSTANCE_ID, SAVED_BYTES]]);
         });
 
@@ -685,7 +710,7 @@ describe('live plugin state across an app-initiated teardown', () => {
                 settleProjectSwitchPluginTeardown('refused');
                 await activate(SAVED_CHUNK);
 
-                expect(warnings()).toEqual([expect.stringContaining(PLUGIN_ID)]);
+                expect(warnings()).toEqual([expect.stringContaining(PLUGIN_NAME)]);
                 expect(mocks.setPluginState.mock.calls).toEqual([[INSTANCE_ID, SAVED_BYTES]]);
             });
         });
@@ -712,7 +737,7 @@ describe('live plugin state across an app-initiated teardown', () => {
             await resetExternalPluginRuntimeForGraphRebuild();
             await activate(SAVED_CHUNK);
 
-            expect(warnings()).toEqual([expect.stringContaining(PLUGIN_ID)]);
+            expect(warnings()).toEqual([expect.stringContaining(PLUGIN_NAME)]);
             expect(mocks.setPluginState.mock.calls).toEqual([[INSTANCE_ID, SAVED_BYTES]]);
         });
 
@@ -1305,7 +1330,7 @@ describe('live plugin state across an app-initiated teardown', () => {
             lateRead.resolve(LIVE_BYTES);
             await activate(SAVED_CHUNK);
 
-            expect(warnings()).toEqual([expect.stringContaining(PLUGIN_ID)]);
+            expect(warnings()).toEqual([expect.stringContaining(PLUGIN_NAME)]);
             expect(mocks.setPluginState.mock.calls).toEqual([[INSTANCE_ID, SAVED_BYTES]]);
         });
 
@@ -1485,7 +1510,7 @@ describe('live plugin state across an app-initiated teardown', () => {
             forgetRetiredPluginInstances([INSTANCE_ID]);
 
             expect(carriedExternalPluginStates.has(INSTANCE_ID)).toBe(false);
-            expect(warnings()).toEqual([expect.stringContaining(PLUGIN_ID)]);
+            expect(warnings()).toEqual([expect.stringContaining(PLUGIN_NAME)]);
         });
 
         it('warns by plugin name when the retire destroys an instance unloaded and reactivated after its read', async () => {
@@ -1498,7 +1523,7 @@ describe('live plugin state across an app-initiated teardown', () => {
             forgetRetiredPluginInstances([INSTANCE_ID]);
 
             expect(carriedExternalPluginStates.has(INSTANCE_ID)).toBe(false);
-            expect(warnings()).toEqual([expect.stringContaining(PLUGIN_ID)]);
+            expect(warnings()).toEqual([expect.stringContaining(PLUGIN_NAME)]);
         });
 
         it('does not warn for a retired instance activated after its read batch whose restore failed', async () => {
@@ -1535,8 +1560,10 @@ describe('live plugin state across an app-initiated teardown', () => {
             expect(mocks.setPluginState.mock.calls).toEqual([[INSTANCE_ID, SAVED_BYTES]]);
             // The rejection, then the retire destroying what the instance held after the fallback, unread.
             expect(warnings()).toEqual([
-                expect.stringMatching(new RegExp(`^Unsaved edits in ${PLUGIN_ID} could not be restored`)),
-                expect.stringMatching(new RegExp(`^Unsaved edits in ${PLUGIN_ID} could not be read before unloading`)),
+                expect.stringMatching(new RegExp(`^Unsaved edits in ${PLUGIN_NAME} could not be restored`)),
+                expect.stringMatching(
+                    new RegExp(`^Unsaved edits in ${PLUGIN_NAME} could not be read before unloading`)
+                ),
             ]);
         });
     });
@@ -1553,7 +1580,7 @@ describe('live plugin state across an app-initiated teardown', () => {
                 [INSTANCE_ID, LIVE_BYTES],
                 [INSTANCE_ID, SAVED_BYTES],
             ]);
-            expect(warnings()).toEqual([expect.stringContaining(PLUGIN_ID)]);
+            expect(warnings()).toEqual([expect.stringContaining(PLUGIN_NAME)]);
             expect(carriedExternalPluginStates.size).toBe(0);
         });
 
@@ -1655,10 +1682,15 @@ describe('live plugin state across an app-initiated teardown', () => {
             const removal = unloadPluginCarryingLiveState(INSTANCE_ID);
             await vi.waitFor(() => expect(mocks.unloadPlugin).toHaveBeenCalledWith(INSTANCE_ID));
             vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-            const reactivation = activate(SAVED_CHUNK);
+            const reactivation = activateExternalPlugin({
+                pluginId: PLUGIN_ID,
+                pluginName: 'Poly Synth',
+                instanceId: INSTANCE_ID,
+                stateChunk: SAVED_CHUNK,
+            });
             await vi.advanceTimersByTimeAsync(15_000);
 
-            const reason = `${PLUGIN_ID} is still unloading and did not finish; it was not reactivated.`;
+            const reason = 'Poly Synth is still unloading and did not finish; it was not reactivated.';
             await expect(reactivation).resolves.toEqual({ status: 'failed', stage: 'load', reason });
             expect(externalPluginActivationStore.value?.byInstanceId[INSTANCE_ID]).toEqual({
                 status: 'error',
@@ -1709,7 +1741,7 @@ describe('live plugin state across an app-initiated teardown', () => {
         });
 
         describe('after a reactivation timed out on an unload that then rejected', () => {
-            const TIMEOUT_REASON = `${PLUGIN_ID} is still unloading and did not finish; it was not reactivated.`;
+            const TIMEOUT_REASON = `${PLUGIN_NAME} is still unloading and did not finish; it was not reactivated.`;
 
             function slot() {
                 return externalPluginActivationStore.value?.byInstanceId[INSTANCE_ID];
@@ -1799,7 +1831,7 @@ describe('live plugin state across an app-initiated teardown', () => {
 
                 await timeOutThenRejectUnload(() => failUnresponsiveExternalPlugins(new Set([INSTANCE_ID]), new Map()));
 
-                expect(slot()).toEqual({ status: 'error', message: pluginUnresponsiveMessage(PLUGIN_ID) });
+                expect(slot()).toEqual({ status: 'error', message: pluginUnresponsiveMessage(PLUGIN_NAME) });
             });
         });
 
@@ -1895,7 +1927,7 @@ describe('live plugin state across an app-initiated teardown', () => {
             retirement.reopen();
             await activate(SAVED_CHUNK);
 
-            expect(warnings()).toEqual([expect.stringContaining(PLUGIN_ID)]);
+            expect(warnings()).toEqual([expect.stringContaining(PLUGIN_NAME)]);
             expect(mocks.setPluginState.mock.calls).toEqual([[INSTANCE_ID, SAVED_BYTES]]);
         });
 
@@ -1928,7 +1960,7 @@ describe('live plugin state across an app-initiated teardown', () => {
             lateRead.resolve(LIVE_BYTES);
             retirement.reopen();
             await activate(SAVED_CHUNK);
-            expect(warnings()).toEqual([expect.stringContaining(PLUGIN_ID)]);
+            expect(warnings()).toEqual([expect.stringContaining(PLUGIN_NAME)]);
             expect(mocks.setPluginState.mock.calls).toEqual([[INSTANCE_ID, SAVED_BYTES]]);
         });
     });

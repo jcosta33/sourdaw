@@ -3,9 +3,9 @@
  * when a platform feature is unavailable.
  *
  * `children` receives the disabled flag so the wrapped control renders itself
- * disabled. When `disabled` is true, the result is rendered with reduced
- * opacity, pointer-events disabled, and wrapped in a tooltip that explains why
- * the feature is unavailable.
+ * disabled. When `disabled` is true, pointer events are disabled and the
+ * control is wrapped in a tooltip that explains why the feature is unavailable.
+ * The control keeps its own unavailable styling; the wrapper does not fade it.
  *
  * When `disabled` is false, children render normally with no wrapper overhead.
  */
@@ -39,13 +39,11 @@ export function DisabledFeatureWrapper({
         <TooltipProvider delayDuration={400}>
             <Tooltip>
                 <TooltipTrigger asChild>
-                    <span className={`inline-flex cursor-not-allowed opacity-50 ${className ?? ''}`}>
+                    <span className={`inline-flex cursor-not-allowed ${className ?? ''}`}>
                         <span className="pointer-events-none">{children(true)}</span>
                     </span>
                 </TooltipTrigger>
-                <TooltipContent side="top" className="max-w-64 text-center">
-                    {reason}
-                </TooltipContent>
+                <TooltipContent side="top">{reason}</TooltipContent>
             </Tooltip>
         </TooltipProvider>
     );

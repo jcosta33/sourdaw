@@ -81,7 +81,6 @@ const packages = Object.fromEntries(
         spec.id,
         {
             crate: spec.crateDir,
-            crateSourceHash: wasmArtifacts.hashCrateClosure(spec.crateDir),
             schemaHash: 'fixture',
             artifacts: {},
         },
@@ -188,19 +187,19 @@ describe('hosted WASM source context CLI', () => {
         commit(input.source, 'fixture source pin');
         const shared = plan(input);
         expect(shared.status, shared.stderr).toBe(0);
-        expect(shared.stdout).toContain('selected: scoring, proof-chamber');
+        expect(shared.stdout).toContain('selected: scoring, proof-chamber, daw-dsp, daw-wasm-decoder');
         expect(readFileSync(join(dirname(input.source), 'github-output'), 'utf8')).toContain(
             'rust-toolchain=nightly-fixture-divergent'
         );
     }, 60_000);
 
-    it('selects source-context shared input and a narrow generator from actual source hashes', async () => {
+    it('selects source-context shared input and a narrow generator from Git closure inputs', async () => {
         const shared = await createCheckouts();
         writeFileSync(join(shared.source, 'scripts', 'hostedWasmSourceContext.ts'), 'control-only helper changed\n');
         commit(shared.source, 'fixture shared context input');
         const sharedPlan = plan(shared);
         expect(sharedPlan.status, sharedPlan.stderr).toBe(0);
-        expect(sharedPlan.stdout).toContain('selected: scoring, proof-chamber');
+        expect(sharedPlan.stdout).toContain('selected: scoring, proof-chamber, daw-dsp, daw-wasm-decoder');
 
         const narrow = await createCheckouts();
         writeFileSync(join(narrow.source, 'scripts', 'gen-scoring-worklet.ts'), 'generator changed\n');
@@ -257,16 +256,14 @@ describe('hosted WASM source context CLI', () => {
         expect(plan(input, nested).stderr).toContain('distinct siblings');
         rmSync(nested, { recursive: true });
 
-        const unsupported = await createCheckouts();
-        writeFileSync(
-            join(unsupported.source, 'crates/daw-wasm-decoder/src/lib.rs'),
-            '\n// unsupported stale closure\n',
-            {
-                flag: 'a',
-            }
-        );
-        commit(unsupported.source, 'fixture unsupported stale closure');
-        expect(plan(unsupported).stderr).toContain('Unsupported stale WASM package: daw-wasm-decoder');
+        const decoder = await createCheckouts();
+        writeFileSync(join(decoder.source, 'crates/daw-wasm-decoder/src/lib.rs'), '\n// decoder stale closure\n', {
+            flag: 'a',
+        });
+        commit(decoder.source, 'fixture decoder stale closure');
+        const decoderPlan = plan(decoder);
+        expect(decoderPlan.status, decoderPlan.stderr).toBe(0);
+        expect(decoderPlan.stdout).toContain('selected: daw-wasm-decoder');
 
         const incompatible = await createCheckouts();
         writeFileSync(

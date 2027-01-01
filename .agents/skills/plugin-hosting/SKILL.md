@@ -36,8 +36,6 @@ The native layer owns scan roots: `get_default_plugin_paths` returns them, and `
 
 **Why:** the renderer must not grant itself filesystem authority over IPC, a symlink under an allowed root would otherwise become an implicit grant outside it, and a check made against one path and a walk made against another is not a check. A third-party binary that crashes while being scanned takes down only the worker.
 
-**Enforced by:** review only; policy in `docs/architecture/04-plugin-hosting-security.md` §1–2 and `crates/daw-plugin-host/AGENTS.md` (Scan Policy & Worker Isolation).
-
 ### 4. Third-party plugin GUIs belong in native windows
 
 Never embed a native plugin editor inside the webview. DAW UI in the webview; plugin editor in separate native window(s).
@@ -77,7 +75,7 @@ Only scanning is process-isolated (rule 3). A hosted instance processes inline o
 
 ## References
 
-- [docs/architecture/04-plugin-hosting-security.md](../../../docs/architecture/04-plugin-hosting-security.md) — hosting security policy, scan roots, and IPC boundary.
-- [crates/daw-plugin-host/AGENTS.md](../../../crates/daw-plugin-host/AGENTS.md) — scan policy, worker isolation, and audio-thread rules for the host crate.
-- [.agents/decisions/0003-engine-owned-plugin-runtime-owner.md](../../decisions/0003-engine-owned-plugin-runtime-owner.md) — engine-owned plugin runtime.
-- [.agents/decisions/0004-plugin-hosting-security-policy.md](../../decisions/0004-plugin-hosting-security-policy.md) — security policy decision.
+When changing scan policy, worker isolation, or plugin runtime ownership, also read the daw-plugin-host crate's notes on scan policy, worker isolation and audio-thread rules. Two recorded decisions apply:
+
+- Engine-owned native plugins have a non-RT runtime owner. The engine remains the audio runtime executor and must not own plugin editor lifecycle or plugin state serialization. The owner holds the live instance, exposes an RT-safe processing and parameter endpoint to the engine, and exposes a slow-path control endpoint for state save and restore, capability queries and native editor windows. If a saved slot fails to instantiate, keep a visible non-processing error slot with retry metadata; never drop it or overwrite its saved state. Never reach state or editor through a duplicate wrapper, a mutex shared with the audio path, or a graph command.
+- Native plugin-hosting security policy is explicit: scan roots are native-owned, and custom roots need a native or user-granted directory choice (rule 3). Broad macOS plugin-host entitlements are tied to a plugin-hosting build or feature policy, so a distribution target that loads no third-party plugins never inherits a disabled sandbox or library validation. Scan and editor requests cross IPC as explicit DTOs, carrying no plugin-host domain rules or runtime handles.

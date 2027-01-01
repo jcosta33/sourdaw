@@ -1,11 +1,10 @@
 /**
  * What a topology batch's strip reports do to the session's record of what the
- * engine's chains hold (#3575).
+ * engine's chains hold.
  *
  * A topology batch tears every strip down inside its own fence, so the reports
  * are the whole record rather than an addition to it. The pedals its brand-new
- * bodies come up without ride the batch itself, which is pinned where that
- * batch is built (`nativeLiveGraphSession.spec.ts`).
+ * bodies come up without ride the batch itself.
  */
 
 import { afterEach, describe, expect, it } from 'vitest';

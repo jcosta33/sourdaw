@@ -4,7 +4,7 @@ import { fail, PR_STATE, type PullRequestState } from './prContract.ts';
 
 import type { RemoteBranch } from './measurementRevisionHolders.ts';
 
-/** The GitHub reads and the guarded branch delete `branch:prune` runs through its port. */
+/** The GitHub reads and the guarded branch delete that pruning runs through its port. */
 
 const [REQUIRED_OWNER, REQUIRED_NAME] = REQUIRED_REPOSITORY.split('/') as [string, string];
 
@@ -172,6 +172,27 @@ export function fetchBranchTip(name: string, gh: Gh): string | undefined {
     return ref.target.oid;
 }
 
+/**
+ * GitHub's retained final head ref of a pull request, or undefined when GitHub has no such ref. It is
+ * read over REST: GraphQL answers null for pull refs whether or not they exist, so it cannot tell a
+ * missing ref from an unreadable one. Any failure other than a 404 propagates.
+ */
+export function fetchRetainedPullHead(number: number, gh: Gh): string | undefined {
+    let answer: string;
+    try {
+        answer = gh(['api', `repos/${REQUIRED_REPOSITORY}/git/ref/pull/${number}/head`, '--jq', '.object.sha']);
+    } catch (error) {
+        if (error instanceof Error && /\bHTTP 404\b/u.test(error.message)) {
+            return undefined;
+        }
+        throw error;
+    }
+    if (!/^[0-9a-f]{40,64}$/u.test(answer)) {
+        fail(`invalid retained head response for #${number}`);
+    }
+    return answer;
+}
+
 const ZERO_OID = '0'.repeat(40);
 const DELETE_REF_MUTATION =
     'mutation($repositoryId:ID!,$name:GitRefname!,$beforeOid:GitObjectID!,$afterOid:GitObjectID!){' +
@@ -267,7 +288,7 @@ export function listOpenPullRequestHeads(gh: Gh): { heads: string[]; complete: b
     }
 }
 
-/** The branches of one status's `ledger-measurement.yml` runs, refused unless the pages add up to its total. */
+/** The branches of one status's measurement runs, refused unless the pages add up to its total. */
 function listLedgerMeasurementBranchesWithStatus(gh: Gh, workflowFile: string, status: string): string[] {
     const label = `${status} ledger measurement run listing`;
     const pages = JSON.parse(
@@ -305,7 +326,7 @@ function listLedgerMeasurementBranchesWithStatus(gh: Gh, workflowFile: string, s
 }
 
 /**
- * The branches of `ledger-measurement.yml` runs that have not completed, read in full for every live
+ * The branches of measurement runs that have not completed, read in full for every live
  * status; a listing that stops short of its total is refused, so the caller keeps every branch.
  */
 export function listLiveLedgerMeasurementBranches(gh: Gh, workflowFile: string): string[] {

@@ -1,8 +1,8 @@
 /**
- * The shape of `ledger-measurement.yml`, the measurement `pnpm deliver` admits for a lint-ledger
- * crossing. Its run executes pull-request code, so it must stay dispatch-only on its pair branch at
- * a commit main contains, read-only, secret-free and cache-write-free; and it must stay off the
- * required check, so no pull-request gate may wait on it or read it.
+ * The contract for the ledger measurement workflow, the measurement `pnpm deliver` admits for a
+ * lint-ledger crossing. Its run executes pull-request code, so it must stay dispatch-only on its
+ * pair branch at a commit main contains, read-only, secret-free and cache-write-free; and it must
+ * stay off the required check, so no pull-request gate may wait on it or read it.
  */
 
 import {
@@ -16,20 +16,6 @@ type UnknownRecord = Record<string, unknown>;
 export { LEDGER_MEASUREMENT_JOB_NAME };
 /** The file `deliver` looks for runs of, so the contract and the admission cannot name different files. */
 export const LEDGER_MEASUREMENT_WORKFLOW_FILE = LEDGER_MEASUREMENT_WORKFLOW_PATH.slice('.github/workflows/'.length);
-
-export const LEDGER_MEASUREMENT_STEPS = [
-    'Require the pair branch',
-    'Checkout the measured main',
-    'Require the measured commit on main',
-    'Set up pnpm',
-    'Set up Node',
-    'Merge the head into the measured main',
-    'Install dependencies',
-    'Lint',
-    'Size baseline only shrinks',
-    'Validate the dependency graph',
-    'Ledger consistency specs',
-] as const;
 
 const RUN_NAME = `${LEDGER_MEASUREMENT_RUN_NAME_PREFIX}\${{ inputs.head }}`;
 const CONCURRENCY = { group: 'ledger-measurement-${{ inputs.head }}', 'cancel-in-progress': true };
@@ -45,8 +31,8 @@ type LedgerEnforcingStep = 'Lint' | 'Size baseline only shrinks' | 'Validate the
  * - `partial`: reads a subset; the named step enforces the complete ledger;
  * - `helper`: a test helper that reads a live ledger and is reached only through listed specs;
  * - `excluded`: opens no ledger of the merged tree, for the stated reason.
- * `healthGatesWorkflow.spec.ts` derives every such file under `scripts/` and the repository root and
- * fails on one this map leaves out; importers of `step` and `helper` files are derived too.
+ * Every file that names a lint ledger, or imports a module that reads one, must be classified here
+ * so the measurement selects the right specs and enforcers.
  */
 export type LedgerReader =
     | { readonly kind: 'spec' }
@@ -80,6 +66,10 @@ export const LEDGER_READERS: Readonly<Record<string, LedgerReader>> = {
     'scripts/lintNativeExceptionGrowth.ts': { kind: 'step', step: 'Size baseline only shrinks' },
     'scripts/checkSizeBaselineShrinks.ts': { kind: 'step', step: 'Size baseline only shrinks' },
     'scripts/check-dependency-boundaries.mjs': { kind: 'step', step: 'Validate the dependency graph' },
+    'scripts/boundaries/dependency-warning-census.mjs': {
+        kind: 'excluded',
+        reason: 'defines the census path and row parsing/text helpers but opens no ledger; the boundary step opens it',
+    },
     'scripts/__tests__/helpers/lintMigratedRules.ts': { kind: 'helper' },
     'scripts/__tests__/helpers/lintStockAlternatives.ts': { kind: 'helper' },
     'scripts/__tests__/helpers/lintOctalSyntax.ts': { kind: 'helper' },
@@ -92,17 +82,21 @@ export const LEDGER_READERS: Readonly<Record<string, LedgerReader>> = {
         kind: 'excluded',
         reason: "runs the boundary gate's pure functions over fixture repositories; opens no baseline",
     },
+    'scripts/__tests__/dependency-warning-census.spec.ts': {
+        kind: 'excluded',
+        reason: 'exercises pure classifier/gate functions over fixtures and opens no repository ledger',
+    },
     'scripts/__tests__/moduleDependencyDirection.spec.ts': {
         kind: 'excluded',
         reason: 'runs boundary scanners and dependency cruises against temporary fixtures without opening a merged-tree ledger',
     },
-    'scripts/__tests__/resourceGuard.spec.ts': {
+    'scripts/__tests__/resourceGuardLintRecovery.spec.ts': {
         kind: 'excluded',
-        reason: "imports runLint.ts's argument parser only; opens no ledger",
+        reason: 'writes temporary oxlint config fixtures to test guard lint recovery; opens no repository ledger',
     },
-    'scripts/__tests__/evidenceClosure.spec.ts': {
+    'scripts/__tests__/reportPeakHeap.spec.ts': {
         kind: 'excluded',
-        reason: 'reads synthetic fixture ledgers, not a merged-tree ledger',
+        reason: "imports runLint.ts's environment builder only; opens no ledger",
     },
     'scripts/prChangedFilePreflight.ts': {
         kind: 'partial',
@@ -115,7 +109,6 @@ export const LEDGER_READERS: Readonly<Record<string, LedgerReader>> = {
     'scripts/__tests__/prValidationScope.spec.ts': { kind: 'excluded', reason: PATHS_AS_DATA },
     'scripts/__tests__/deliverPullRequest.spec.ts': { kind: 'excluded', reason: PATHS_AS_DATA },
     'scripts/__tests__/healthGatesWorkflow.spec.ts': { kind: 'excluded', reason: PATHS_AS_DATA },
-    'scripts/agent-campaign/evidenceGateContract.ts': { kind: 'excluded', reason: PATHS_AS_DATA },
     'scripts/lintLedgerCrossing.ts': {
         kind: 'excluded',
         reason: "deliver's admission itself: reads ledgers from git objects to find a crossing, not a check a merge can break",
@@ -247,7 +240,7 @@ const PINNED_STEPS: ReadonlyArray<{ readonly name: string; readonly env?: Unknow
             'test "$(git rev-parse HEAD)" = "$GITHUB_SHA"',
             'git fetch --no-tags origin "$HEAD_INPUT"',
             `test "$(git rev-parse --verify --end-of-options 'FETCH_HEAD^{commit}')" = "$HEAD_INPUT"`,
-            '# checkSizeBaselineShrinks.ts compares against origin/main.',
+            '# The size-baseline comparison reads origin/main, so pin it to the measured commit.',
             'git update-ref refs/remotes/origin/main "$GITHUB_SHA"',
             'git -c user.name=ledger-measurement -c user.email=ledger-measurement@users.noreply.github.com \\',
             '  merge --no-ff --no-edit "$HEAD_INPUT"',
@@ -256,7 +249,7 @@ const PINNED_STEPS: ReadonlyArray<{ readonly name: string; readonly env?: Unknow
     { name: 'Install dependencies', run: 'pnpm install --frozen-lockfile' },
     {
         name: 'Lint',
-        env: { SOURDAW_LINT_CONCURRENCY: 'auto', SOURDAW_LINT_THREADS: '0' },
+        env: { SOURDAW_LINT_CONCURRENCY: 'off', SOURDAW_LINT_THREADS: '0' },
         run: 'pnpm lint:full',
     },
     { name: 'Size baseline only shrinks', run: 'node scripts/checkSizeBaselineShrinks.ts' },

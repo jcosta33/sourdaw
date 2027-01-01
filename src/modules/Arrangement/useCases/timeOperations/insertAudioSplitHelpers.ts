@@ -13,13 +13,19 @@ import {
 import { type AutomationLaneValue } from '../clip/readClipScopedAutomationLanes';
 import { relocateAudioSourceTimeFields } from '../clip/relocateAudioSourceTimeFields';
 import { consumedStretchFactor } from '../clipEditing/consumedStretchFactor';
+import { cutEdgeFadeEntry } from '../clipEditing/cutEdgeFadeEntry';
 import { prepareAudioClipCutFields } from '../clipEditing/prepareAudioClipCutFields';
 import { prepareClipSplitSatellites } from '../clipEditing/splitClipSatellites';
-import { captureTakeReKeyTransitions } from '../comping/captureTakeReKeyTransitions';
+import { stripCutEdgeMicroFades } from '../clipEditing/stripCutEdgeMicroFades';
+import {
+    type TakeReKeySourceClipCollection,
+    captureTakeReKeyTransitions,
+} from '../comping/captureTakeReKeyTransitions';
 import { type TakeReKeyClipWindow, type TakeReKeyLaneTransition } from '../comping/takeReKeyTransition';
 import { liveTempoTimeline } from '../liveTempoTimeline';
 
 import { rebaseInsertSplitTakeReKeyTransitions } from './rebaseInsertSplitTakeReKeyTransitions';
+import { timeOperationAlternativeOwners } from './timeOperationAlternativeOwners';
 import { type TimeOperationDependencies } from './timeOperationDependencies';
 
 export type InsertTimeOperation = {
@@ -178,25 +184,33 @@ function splitInsertedAudioClip(input: {
     const timelineDelta = operation.atBeat - clip.startBeat;
     const contentSplitBeats = sourceContentBeatAt(clip, operation.atBeat);
     const anchoredLoopOrigin = resolveInsertedLoopOrigin(clip);
-    const leftClip: Clip = {
-        ...clip,
-        endBeat: operation.atBeat,
-        name: `${clip.name} (L)`,
-        fadeOutBeats: 0,
-        ...loopOriginEntry(anchoredLoopOrigin),
-        ...leftSource,
-    };
-    const rightClip: Clip = {
-        ...clip,
-        id: targetClipId,
-        startBeat: operation.atBeat + operation.durationBeats,
-        endBeat: clip.endBeat + operation.durationBeats,
-        name: `${clip.name} (R)`,
-        fadeInBeats: 0,
-        audioOffsetBeats: contentSplitBeats,
-        ...loopOriginEntry(anchoredLoopOrigin === undefined ? undefined : anchoredLoopOrigin + operation.durationBeats),
-        ...rightSource,
-    };
+    const leftClip: Clip = stripCutEdgeMicroFades(
+        {
+            ...clip,
+            endBeat: operation.atBeat,
+            name: `${clip.name} (L)`,
+            ...cutEdgeFadeEntry({ start: false, end: true }),
+            ...loopOriginEntry(anchoredLoopOrigin),
+            ...leftSource,
+        },
+        { start: false, end: true }
+    );
+    const rightClip: Clip = stripCutEdgeMicroFades(
+        {
+            ...clip,
+            id: targetClipId,
+            startBeat: operation.atBeat + operation.durationBeats,
+            endBeat: clip.endBeat + operation.durationBeats,
+            name: `${clip.name} (R)`,
+            ...cutEdgeFadeEntry({ start: true, end: false }),
+            audioOffsetBeats: contentSplitBeats,
+            ...loopOriginEntry(
+                anchoredLoopOrigin === undefined ? undefined : anchoredLoopOrigin + operation.durationBeats
+            ),
+            ...rightSource,
+        },
+        { start: true, end: false }
+    );
     const record: SplitAudioInsertRecord = {
         sourceTrackId: trackId,
         sourceClip: clip,
@@ -508,8 +522,13 @@ function captureInsertTakeReKeyTransitions(
             sourceClips.push(...collected.sourceClips);
         }
     }
+    const sourceClipCollections: readonly TakeReKeySourceClipCollection[] =
+        timeOperationAlternativeOwners.collectSourceClipCollections(
+            owners.filter((owner) => windowsByTrackId.has(owner.id))
+        );
     const transitions = captureTakeReKeyTransitions({
         sourceClips,
+        sourceClipCollections,
         windowsByTrackId,
         removedClipIds: new Set(),
         deleteStartBeat: operation.atBeat,

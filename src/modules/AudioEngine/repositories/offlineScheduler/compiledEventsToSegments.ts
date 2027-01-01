@@ -21,16 +21,15 @@ export function compiledEventsToSegments(
     sampleRate: number,
     compensationDelaySec: number
 ): OfflineAutomationSegment[] {
-    // Clip scheduling shifts audio by the track's latency compensation
-    // (M-038); a device parameter bound to a `segments` stream must land on
-    // that same shifted clock or its worklet steps before the audio it
-    // shapes. The shift is applied in seconds, on the compiled events, before
-    // the seconds→frames conversion below, so rounding happens exactly once.
-    // The region-start seed re-anchors at frame 0 — the same re-anchoring
-    // `scheduleAutomationOnParam` (:40-41) and the curve-write branch in
-    // `automationScheduling.ts` (`scheduleCurveWritePoints`) apply to theirs —
-    // so the device does not sit on its stale base value for the first
-    // `compensationDelaySec` of the render.
+    // Clip scheduling shifts audio by the track's latency compensation; a
+    // device parameter bound to a `segments` stream must land on that same
+    // shifted clock or its worklet steps before the audio it shapes. The shift
+    // is applied in seconds, on the compiled events, before the seconds→frames
+    // conversion below, so rounding happens exactly once. The region-start seed
+    // re-anchors at frame 0 — the same re-anchoring `scheduleAutomationOnParam`
+    // and `scheduleCurveWritePoints` apply to theirs — so the device does not
+    // sit on its stale base value for the first `compensationDelaySec` of the
+    // render.
     //
     // A lane whose window closes exactly at the region start compiles to
     // several events all sitting at time zero (the seed `set@0`, plus a
@@ -41,10 +40,12 @@ export function compiledEventsToSegments(
     // that question for the whole stream: shifting it (or opening a hold in
     // front of it) has no later material to lead into, and instead turns it
     // into a `[0, D]` span that overlaps whatever lane opens at the region
-    // start, which the merge then reads as a genuine clash and withholds a
-    // lane over (#4684). A stream whose last event is later than zero — a
-    // lone event later in the render included, no different from the tail of
-    // a multi-event stream — is shifted throughout, on every segment,
+    // start. That is a spurious overlap the scope law would have to resolve; a
+    // hold this lane's zero-width window does not own could take spans from the
+    // lane that does. The guard below keeps it from being emitted. A stream
+    // whose last event is later than zero — a lone event later in the render
+    // included, no different from the tail of a multi-event stream — is shifted
+    // throughout, on every segment,
     // including its last event, and gets the opening hold when its seed is a
     // time-zero `set`.
     // An empty stream has no seed, no spans and no terminator — the merge

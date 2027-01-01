@@ -39,6 +39,7 @@ const factoryMocks = vi.hoisted(() => ({
     createScoringNode: vi.fn(),
     createGrandBouleNode: vi.fn(),
     createKneadNode: vi.fn(),
+    createTransientShaperNode: vi.fn(),
     createFaustDeviceNode: vi.fn(),
     isFaustModule: vi.fn((moduleId: string) => moduleId === 'faust-flanger'),
     loggerWarn: vi.fn(),
@@ -96,6 +97,10 @@ vi.mock('../GrandBouleNode', async (importOriginal) => ({
 vi.mock('../KneadNode', async (importOriginal) => ({
     ...(await importOriginal<typeof import('../KneadNode')>()),
     createKneadNode: factoryMocks.createKneadNode,
+}));
+vi.mock('../TransientShaperNode', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('../TransientShaperNode')>()),
+    createTransientShaperNode: factoryMocks.createTransientShaperNode,
 }));
 vi.mock('../../useCases/deviceResolvers/createFaustDeviceNode', () => ({
     createFaustDeviceNode: factoryMocks.createFaustDeviceNode,
@@ -1042,6 +1047,8 @@ describe('wasmDeviceRegistry descriptors', () => {
                 setBypass: vi.fn(),
                 reorderModules: vi.fn(),
                 resetIntegrated: vi.fn(),
+                acceptsScheduledParam: vi.fn(),
+                scheduleParam: vi.fn(),
                 onMeterData: vi.fn(),
                 onLatencyChanged: vi.fn(),
                 connect: vi.fn(),
@@ -1079,6 +1086,8 @@ describe('wasmDeviceRegistry descriptors', () => {
                 setBypass: vi.fn(),
                 reorderModules: vi.fn(),
                 resetIntegrated: vi.fn(),
+                acceptsScheduledParam: vi.fn(),
+                scheduleParam: vi.fn(),
                 onMeterData: vi.fn(),
                 onLatencyChanged: vi.fn(),
                 connect: vi.fn(),
@@ -1118,6 +1127,8 @@ describe('wasmDeviceRegistry descriptors', () => {
                 setBypass: vi.fn(),
                 reorderModules: vi.fn(),
                 resetIntegrated: vi.fn(),
+                acceptsScheduledParam: vi.fn(),
+                scheduleParam: vi.fn(),
                 onMeterData: vi.fn(),
                 onLatencyChanged: vi.fn(),
                 connect: vi.fn(),
@@ -1160,6 +1171,8 @@ describe('wasmDeviceRegistry descriptors', () => {
                 setBypass: vi.fn(),
                 reorderModules: vi.fn(),
                 resetIntegrated: vi.fn(),
+                acceptsScheduledParam: vi.fn(),
+                scheduleParam: vi.fn(),
                 onMeterData: vi.fn(),
                 onLatencyChanged: vi.fn(),
                 connect: vi.fn(),
@@ -1206,6 +1219,8 @@ describe('wasmDeviceRegistry descriptors', () => {
                 setBypass: vi.fn(),
                 reorderModules: vi.fn(),
                 resetIntegrated: vi.fn(),
+                acceptsScheduledParam: vi.fn(),
+                scheduleParam: vi.fn(),
                 onMeterData: vi.fn(),
                 onLatencyChanged: vi.fn(),
                 connect: vi.fn(),
@@ -1347,6 +1362,10 @@ describe('wasmDeviceRegistry descriptors', () => {
         function makeCrustResult(): CrustNodeResult {
             return {
                 workletNode: makeWorkletNode(),
+                acceptsScheduledParam: () => false,
+                scheduleParam: () => {
+                    throw new Error('Live Crust does not schedule offline automation');
+                },
                 setParam: vi.fn(),
                 setBypass: vi.fn(),
                 onMeterData: vi.fn(),
@@ -1478,9 +1497,9 @@ describe('wasmDeviceRegistry descriptors', () => {
             expect(result.destroy).toHaveBeenCalledTimes(1);
             expect(externalLatencyRegistry.has('bac-fault')).toBe(false);
             expect(updateBacteriaMeters).toHaveBeenCalledWith('bac-fault', {
-                inputDb: 0,
-                outputDb: 0,
-                bandLevels: [0, 0, 0, 0, 0, 0],
+                inputDb: -100,
+                outputDb: -100,
+                bandLevels: [-100, -100, -100, -100, -100, -100],
                 latency: 0,
             });
             expect(onRuntimeRecovery).not.toHaveBeenCalled();
@@ -1770,6 +1789,55 @@ describe('wasmDeviceRegistry descriptors', () => {
 
             expect(updateGrinderTelemetry).toHaveBeenCalledWith('grind-2', frame);
         });
+
+        it('emits audioDevice.loaded once accepted, and not when rejected or failed at runtime', async () => {
+            function makeGrinderResult(): GrinderNodeResult {
+                return {
+                    workletNode: makeWorkletNode(),
+                    setParam: vi.fn(),
+                    setPatch: vi.fn(),
+                    setBypass: vi.fn(),
+                    reset: vi.fn(),
+                    onMeterData: vi.fn(),
+                    onLatencyChanged: vi.fn(),
+                    connect: vi.fn(),
+                    disconnect: vi.fn(),
+                    destroy: vi.fn(),
+                    ready: Promise.resolve({ latency: 0 }),
+                };
+            }
+
+            const emitDeviceLoaded = vi.fn();
+            setAudioDeviceRuntimeSink({ ...createNoopAudioDeviceRuntimeSink(), emitDeviceLoaded });
+            factoryMocks.createGrinderNode.mockResolvedValueOnce(makeGrinderResult());
+            const deps = createDeps({ deviceType: 'grinder', deviceId: 'grind-emit' });
+
+            await requireDescriptor('grinder').create(deps).loadPromise;
+            expect(emitDeviceLoaded).toHaveBeenCalledExactlyOnceWith({
+                deviceId: 'grind-emit',
+                deviceType: 'grinder',
+            });
+
+            emitDeviceLoaded.mockClear();
+            vi.mocked(deps.onLoaded).mockReturnValueOnce(false);
+            factoryMocks.createGrinderNode.mockResolvedValueOnce(makeGrinderResult());
+            await requireDescriptor('grinder').create(deps).loadPromise;
+            expect(emitDeviceLoaded).not.toHaveBeenCalled();
+
+            emitDeviceLoaded.mockClear();
+            factoryMocks.createGrinderNode.mockImplementationOnce(
+                async (_ctx, _url, _signal, _target, onRuntimeFailure) => {
+                    const result = makeGrinderResult();
+                    vi.mocked(deps.onLoaded).mockImplementationOnce(() => {
+                        onRuntimeFailure?.('WASM fault during publish');
+                        return true;
+                    });
+                    return result;
+                }
+            );
+            await requireDescriptor('grinder').create(deps).loadPromise;
+            expect(emitDeviceLoaded).not.toHaveBeenCalled();
+        });
     });
 
     describe('native-scoring', () => {
@@ -1980,6 +2048,7 @@ describe('wasmDeviceRegistry descriptors', () => {
             keyOn: ReturnType<typeof vi.fn>;
             keyOff: ReturnType<typeof vi.fn>;
             destroy: ReturnType<typeof vi.fn>;
+            keyOnAvailable?: boolean;
         };
 
         function makeFaustResult(): { controls: FaustControls; result: Record<string, unknown> } {
@@ -2010,6 +2079,8 @@ describe('wasmDeviceRegistry descriptors', () => {
             const deps = createDeps({ deviceType: 'faust-flanger', deviceId: 'faust-1' });
 
             const { placeholder, loadPromise } = requireDescriptor('faust-flanger').create(deps);
+            const loadingController = placeholder.controller;
+            expect(loadingController?.ready).toBe(false);
             placeholder.controller?.setParam('depth', 0.5);
             placeholder.controller?.scheduleParam?.('rate', 2, 1.25);
             placeholder.controller?.keyOn?.(0, 60, 100, 0.5);
@@ -2021,6 +2092,25 @@ describe('wasmDeviceRegistry descriptors', () => {
             expect(controls.keyOn).toHaveBeenCalledWith(0, 60, 100, 0.5);
             expect(controls.keyOff).toHaveBeenCalledWith(0, 60, 0, 1.0);
             expect(emitDeviceLoaded).toHaveBeenCalledWith({ deviceId: 'faust-1', deviceType: 'faust-flanger' });
+            const loaded = lastLoadedNode(deps.onLoaded);
+            expect(loaded.controller?.ready).toBe(true);
+            expect(loaded.controller?.keyOn).toBe(controls.keyOn);
+        });
+
+        it('withholds the loaded controller keyOn when the controls report no key-on capability', async () => {
+            const { controls, result } = makeFaustResult();
+            controls.keyOnAvailable = false;
+            factoryMocks.createFaustDeviceNode.mockResolvedValue(result);
+            const deps = createDeps({ deviceType: 'faust-flanger', deviceId: 'faust-no-keyon' });
+
+            const { placeholder, loadPromise } = requireDescriptor('faust-flanger').create(deps);
+            expect(placeholder.controller?.ready).toBe(false);
+            expect(controls.keyOn).toEqual(expect.any(Function));
+            await loadPromise;
+
+            const loaded = lastLoadedNode(deps.onLoaded);
+            expect(loaded.controller?.ready).toBe(true);
+            expect(loaded.controller?.keyOn).toBeUndefined();
         });
 
         it('destroys a delayed result after cancellation without replaying queued events', async () => {
@@ -2141,7 +2231,7 @@ describe('wasmDeviceRegistry descriptors', () => {
         // Knead buffers a whole 2048-sample analysis frame before emitting, so it
         // delays its track by 2047 samples even at zero shift. It reported nothing
         // to PDC, so the vocal on three shipped templates sat ~43 ms behind the mix
-        // with every other device compensated. ADR 0016 ruling 3: report it.
+        // with every other device compensated. Report it.
         it('reports the ready-handshake latency to PDC in milliseconds and retracts it on destroy', async () => {
             const result: KneadNodeResult = {
                 workletNode: makeWorkletNode(),
@@ -2182,6 +2272,159 @@ describe('wasmDeviceRegistry descriptors', () => {
             await requireDescriptor('knead').create(deps).loadPromise;
 
             expect(externalLatencyRegistry.get('knead-nolat')).toBe(0);
+        });
+    });
+
+    describe('device load cancellation warnings', () => {
+        const ALL_DEVICE_LOAD_FACTORIES: ReadonlyArray<
+            readonly [deviceType: string, getMock: () => ReturnType<typeof vi.fn>]
+        > = [
+            ['fermenter', () => factoryMocks.createFermenterNode],
+            ['toaster', () => factoryMocks.createToasterNode],
+            ['levain', () => factoryMocks.createLevainNode],
+            ['builtin-crumbs', () => factoryMocks.createCrumbsNode],
+            ['dutch-oven', () => factoryMocks.createProofChamberNode],
+            ['gluten', () => factoryMocks.createGlutenNode],
+            ['crust', () => factoryMocks.createCrustNode],
+            ['bacteria', () => factoryMocks.createBacteriaNode],
+            ['grinder', () => factoryMocks.createGrinderNode],
+            ['proof', () => factoryMocks.createProofNode],
+            ['native-scoring', () => factoryMocks.createScoringNode],
+            ['grand-boule', () => factoryMocks.createGrandBouleNode],
+            ['faust-flanger', () => factoryMocks.createFaustDeviceNode],
+            ['knead', () => factoryMocks.createKneadNode],
+            ['transient-shaper', () => factoryMocks.createTransientShaperNode],
+        ];
+
+        it.each(ALL_DEVICE_LOAD_FACTORIES)(
+            'does not warn when %s load is rejected by its abort signal reason',
+            async (deviceType, getFactoryMock) => {
+                const deferred = Promise.withResolvers<never>();
+                getFactoryMock().mockReturnValueOnce(deferred.promise);
+                const abortController = new AbortController();
+                const deps = createDeps({ deviceType, signal: abortController.signal });
+
+                const { loadPromise } = requireDescriptor(deviceType).create(deps);
+                abortController.abort();
+                deferred.reject(abortController.signal.reason);
+
+                await expect(loadPromise).resolves.toBeUndefined();
+                expect(deps.onLoaded).not.toHaveBeenCalled();
+                expect(factoryMocks.loggerWarn).not.toHaveBeenCalled();
+            }
+        );
+
+        it.each(ALL_DEVICE_LOAD_FACTORIES)(
+            'does not warn when %s rejects with an AbortError DOMException after abort with a custom reason',
+            async (deviceType, getFactoryMock) => {
+                const deferred = Promise.withResolvers<never>();
+                getFactoryMock().mockReturnValueOnce(deferred.promise);
+                const abortController = new AbortController();
+                const deps = createDeps({ deviceType, signal: abortController.signal });
+
+                const { loadPromise } = requireDescriptor(deviceType).create(deps);
+                abortController.abort('superseded');
+                deferred.reject(new DOMException('Device initialization aborted', 'AbortError'));
+
+                await expect(loadPromise).resolves.toBeUndefined();
+                expect(deps.onLoaded).not.toHaveBeenCalled();
+                expect(factoryMocks.loggerWarn).not.toHaveBeenCalled();
+            }
+        );
+
+        it.each(ALL_DEVICE_LOAD_FACTORIES)(
+            'still warns when %s rejects with a genuine error without abort',
+            async (deviceType, getFactoryMock) => {
+                getFactoryMock().mockRejectedValueOnce(new Error('wasm fetch failed'));
+                const abortController = new AbortController();
+                const deps = createDeps({ deviceType, signal: abortController.signal });
+
+                const { loadPromise } = requireDescriptor(deviceType).create(deps);
+
+                await expect(loadPromise).resolves.toBeUndefined();
+                expect(deps.onLoaded).not.toHaveBeenCalled();
+                expect(factoryMocks.loggerWarn).toHaveBeenCalledExactlyOnceWith(
+                    `[WebAudioEngine] ${deviceType} failed: Error: wasm fetch failed`
+                );
+            }
+        );
+
+        it.each(['levain', 'dutch-oven', 'faust-flanger', 'knead'] as const)(
+            'still warns when a genuine non-abort error for %s arrives after abort',
+            async (deviceType) => {
+                const factoryMap: Record<string, ReturnType<typeof vi.fn>> = {
+                    levain: factoryMocks.createLevainNode,
+                    'dutch-oven': factoryMocks.createProofChamberNode,
+                    'faust-flanger': factoryMocks.createFaustDeviceNode,
+                    knead: factoryMocks.createKneadNode,
+                };
+                const deferred = Promise.withResolvers<never>();
+                factoryMap[deviceType]!.mockReturnValueOnce(deferred.promise);
+                const abortController = new AbortController();
+                const deps = createDeps({ deviceType, signal: abortController.signal });
+
+                const { loadPromise } = requireDescriptor(deviceType).create(deps);
+                abortController.abort();
+                deferred.reject(new Error('wasm compile failed'));
+
+                await expect(loadPromise).resolves.toBeUndefined();
+                expect(factoryMocks.loggerWarn).toHaveBeenCalledExactlyOnceWith(
+                    `[WebAudioEngine] ${deviceType} failed: Error: wasm compile failed`
+                );
+            }
+        );
+
+        it('still warns on an AbortError when our own signal was not aborted', async () => {
+            factoryMocks.createLevainNode.mockRejectedValueOnce(
+                new DOMException('internal fetch aborted', 'AbortError')
+            );
+            const abortController = new AbortController();
+            const deps = createDeps({ deviceType: 'levain', signal: abortController.signal });
+
+            const { loadPromise } = requireDescriptor('levain').create(deps);
+
+            await expect(loadPromise).resolves.toBeUndefined();
+            expect(factoryMocks.loggerWarn).toHaveBeenCalledExactlyOnceWith(
+                '[WebAudioEngine] levain failed: AbortError: internal fetch aborted'
+            );
+        });
+
+        it('does not warn when levain content registration rejects with our abort reason', async () => {
+            const result: LevainNodeResult = {
+                workletNode: makeWorkletNode(),
+                noteOn: vi.fn(),
+                noteOff: vi.fn(),
+                noteExpression: vi.fn(),
+                allNotesOff: vi.fn(),
+                setParam: vi.fn(),
+                handleCc: vi.fn(),
+                discardStoredCc: vi.fn(),
+                setBypass: vi.fn(),
+                connect: vi.fn(),
+                disconnect: vi.fn(),
+                destroy: vi.fn(),
+                ready: Promise.resolve({}),
+            };
+            factoryMocks.createLevainNode.mockResolvedValueOnce(result);
+            const registration = Promise.withResolvers<DeviceContentLoadOutcome>();
+            setAudioDeviceRuntimeSink({
+                ...createNoopAudioDeviceRuntimeSink(),
+                registerLevainDevice: vi.fn(() => registration.promise),
+            });
+            const abortController = new AbortController();
+            const deps = createDeps({
+                deviceType: 'levain',
+                deviceId: 'lev-abort-reg',
+                signal: abortController.signal,
+            });
+
+            const { loadPromise } = requireDescriptor('levain').create(deps);
+            await vi.waitFor(() => expect(deps.onLoaded).toHaveBeenCalledOnce());
+            abortController.abort();
+            registration.reject(abortController.signal.reason);
+
+            await expect(loadPromise).resolves.toBeUndefined();
+            expect(factoryMocks.loggerWarn).not.toHaveBeenCalled();
         });
     });
 });

@@ -11,21 +11,28 @@
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { NATIVE_ADDON_PATH_ENV, NATIVE_SCAN_HELPER_PATH_ENV } from '../native.js';
+import { SCAN_WORKER_COMMAND_ENV } from '../scanWorker.js';
 import {
     ALLOWED_PERMISSIONS,
     applyPermissionPolicy,
+    buildScanWorkerEnv,
+    DESKTOP_DEV_ENV,
+    DESKTOP_PROBE_EXIT_MS_ENV,
+    DEV_SERVER_URL_ENV,
     FILE_SYSTEM_PERMISSION,
     type FileSystemAccess,
     isFileSystemAccessAllowed,
     isPermissionAllowed,
     normalizeOrigin,
     type PermissionPolicy,
+    resolveDesktopShellLaunchConfig,
 } from '../security.js';
 
 import type { Session, WebContents } from 'electron';
 
-// `main.ts` imports Electron's whole main-process surface at load time; every
-// other module it pulls in resolves the same mocked module. `vi.mock` is
+// The main process imports Electron's whole main-process surface at load time;
+// every other module it pulls in resolves the same mocked module. `vi.mock` is
 // hoisted above the imports above, so the real `electron` package is never
 // reached. `vi.hoisted` is required to hand the factory a place to record
 // what it saw, since the factory itself runs before this file's own
@@ -54,6 +61,7 @@ vi.mock('electron', () => {
         app: {
             isPackaged: false,
             getAppPath: () => '/app',
+            commandLine: { getSwitchValue: () => 'x11' },
             requestSingleInstanceLock: () => true,
             whenReady: () => Promise.resolve(),
             on: vi.fn(),
@@ -73,21 +81,20 @@ vi.mock('electron', () => {
         utilityProcess: { fork: vi.fn() },
         protocol: { handle: vi.fn(), registerSchemesAsPrivileged: vi.fn() },
         net: { fetch: vi.fn() },
-        // `main.ts` builds the power-save controller (#2165) at import time from
+        // The main process builds the power-save controller at import time from
         // this surface; nothing here drives it, but the import needs the three
         // reads `PowerSaveBlockerLike` names.
         powerSaveBlocker: { start: vi.fn(() => 0), stop: vi.fn(), isStarted: vi.fn(() => false) },
     };
 });
 
-// `startNativeSurface` (inside `main.ts`'s `whenReady` callback) resolves
+// `startNativeSurface` (inside the main process's `whenReady` callback) resolves
 // `resolveNativeAddonPath` for real and hands it to `loadNativeAddon`, which
-// otherwise `require`s whatever that path names — a build artifact this unit
-// spec must not depend on, and a path an operator's `SOURDAW_NATIVE_ADDON`
-// env var could point anywhere. Only the loader is stubbed; every other
-// export — the path resolution, the env constants — stays real through
-// `importOriginal`, so this spec still exercises the seam main.ts actually
-// calls through.
+// otherwise `require`s whatever that path names — a build artifact these unit
+// tests must not depend on, and a path an operator's `SOURDAW_NATIVE_ADDON` env
+// var could point anywhere. Only the loader is stubbed; every other export — the
+// path resolution, the env constants — stays real through `importOriginal`, so
+// this test still exercises the seam the main process actually calls through.
 vi.mock('../native.js', async (importOriginal) => {
     const actual = await importOriginal<typeof import('../native.js')>();
     return {
@@ -317,18 +324,18 @@ describe('main window webPreferences', () => {
     });
 
     it('pins sandbox, contextIsolation, nodeIntegration and backgroundThrottling for the real main window', async () => {
-        // `main.ts`'s catch logs through `console.error` whether the real
-        // `require` failed or our stub threw, so asserting only `did not
-        // load` cannot tell the two apart — it would stay green with this
-        // whole `vi.mock('../native.js', ...)` block deleted. Matching the
-        // stub's own sentinel string, which only our mocked `loadNativeAddon`
-        // throws, is what proves the addon seam was actually reached and
-        // stubbed rather than skipped for an unrelated reason.
+        // The main process's catch logs through `console.error` whether the real
+        // `require` failed or our stub threw, so asserting only `did not load`
+        // cannot tell the two apart — it would stay green with this whole
+        // native-module mock block deleted. Matching the stub's own sentinel
+        // string, which only our mocked `loadNativeAddon` throws, is what proves
+        // the addon seam was actually reached and stubbed rather than skipped
+        // for an unrelated reason.
         const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
 
-        // `main.ts` creates its one window inside `app.whenReady().then(...)`,
-        // which our mocked `app.whenReady()` resolves immediately; importing
-        // it here drives the real `createWindow` and the real `BrowserWindow`
+        // The main process creates its one window inside `app.whenReady().then(...)`,
+        // which our mocked `app.whenReady()` resolves immediately; importing it
+        // here drives the real `createWindow` and the real `BrowserWindow`
         // constructor call, not a re-implementation of either.
         await import('../main.js');
         await new Promise((resolve) => setImmediate(resolve));
@@ -343,13 +350,185 @@ describe('main window webPreferences', () => {
         // Electron's own defaults, and a copied config or a future default
         // change must not quietly hand the renderer Node; the fourth is what
         // keeps the audio graph, the transport clock, the meters and the live
-        // automation writer running while the window is hidden or minimised —
-        // see `nativeEnginePlayheadFeedState.ts`.
+        // automation writer running while the window is hidden or minimised.
         expect(webPreferences).toMatchObject({
             sandbox: true,
             contextIsolation: true,
             nodeIntegration: false,
             backgroundThrottling: false,
+        });
+    });
+});
+
+describe('resolveDesktopShellLaunchConfig', () => {
+    it('ignores all dev launch env vars when packaged', () => {
+        const remoteResult = resolveDesktopShellLaunchConfig({
+            isPackaged: true,
+            env: {
+                [DESKTOP_DEV_ENV]: '1',
+                [DEV_SERVER_URL_ENV]: FOREIGN_ORIGIN,
+                [DESKTOP_PROBE_EXIT_MS_ENV]: '500',
+            },
+        });
+        expect(remoteResult.isDevShell).toBe(false);
+        expect(remoteResult.devServerUrl).toBeUndefined();
+        expect(Number.isNaN(remoteResult.probeExitMs)).toBe(true);
+
+        const loopbackResult = resolveDesktopShellLaunchConfig({
+            isPackaged: true,
+            env: {
+                [DESKTOP_DEV_ENV]: '1',
+                [DEV_SERVER_URL_ENV]: 'http://localhost:5173',
+                [DESKTOP_PROBE_EXIT_MS_ENV]: '500',
+            },
+        });
+        expect(loopbackResult.isDevShell).toBe(false);
+        expect(loopbackResult.devServerUrl).toBeUndefined();
+        expect(Number.isNaN(loopbackResult.probeExitMs)).toBe(true);
+    });
+
+    it('keeps dev server and probe disabled when unpackaged without SOURDAW_DESKTOP_DEV=1', () => {
+        const result = resolveDesktopShellLaunchConfig({
+            isPackaged: false,
+            env: {
+                [DESKTOP_DEV_ENV]: '0',
+                [DEV_SERVER_URL_ENV]: 'http://localhost:5173',
+                [DESKTOP_PROBE_EXIT_MS_ENV]: '500',
+            },
+        });
+        expect(result.isDevShell).toBe(false);
+        expect(result.devServerUrl).toBeUndefined();
+        expect(Number.isNaN(result.probeExitMs)).toBe(true);
+    });
+
+    it.each([
+        { input: 'http://localhost:5173', expected: 'http://localhost:5173/' },
+        { input: 'https://localhost:5173/editor', expected: 'https://localhost:5173/editor' },
+        { input: 'http://127.0.0.1:5173', expected: 'http://127.0.0.1:5173/' },
+        { input: 'https://127.0.0.1:8443/', expected: 'https://127.0.0.1:8443/' },
+        { input: 'http://[::1]:5173', expected: 'http://[::1]:5173/' },
+        { input: 'https://[::1]:5173/', expected: 'https://[::1]:5173/' },
+    ])('admits loopback dev server URL $input when unpackaged in dev mode', ({ input, expected }) => {
+        const result = resolveDesktopShellLaunchConfig({
+            isPackaged: false,
+            env: {
+                [DESKTOP_DEV_ENV]: '1',
+                [DEV_SERVER_URL_ENV]: input,
+                [DESKTOP_PROBE_EXIT_MS_ENV]: '750',
+            },
+        });
+        expect(result).toEqual({
+            isDevShell: true,
+            devServerUrl: expected,
+            probeExitMs: 750,
+        });
+    });
+
+    it.each([
+        'https://attacker.example',
+        'http://attacker.example:5173',
+        'http://localhost.attacker.example:5173',
+        'http://sub.localhost:5173',
+        'http://127.0.0.2:5173',
+        'http://0.0.0.0:5173',
+        'http://user:pass@localhost:5173',
+        'http://:pass@localhost:5173',
+        'http://user@localhost:5173',
+        'http://localhost:5173@attacker.example',
+        'file:///etc/passwd',
+        'ws://localhost:5173',
+        'javascript:alert(1)',
+        'app://sourdaw/',
+        'not a url',
+        '',
+    ])('rejects non-loopback or unsafe dev server URL %s in dev mode', (candidate) => {
+        const result = resolveDesktopShellLaunchConfig({
+            isPackaged: false,
+            env: {
+                [DESKTOP_DEV_ENV]: '1',
+                [DEV_SERVER_URL_ENV]: candidate,
+            },
+        });
+        expect(result.isDevShell).toBe(true);
+        expect(result.devServerUrl).toBeUndefined();
+        expect(Number.isNaN(result.probeExitMs)).toBe(true);
+    });
+});
+
+describe('buildScanWorkerEnv', () => {
+    it('strips case-colliding override keys while keeping canonical addon, explicit scan command, runtime scope, and unrelated env', () => {
+        const publishedCommand = '{"program":"/packaged/sourdaw-plugin-scan-helper","args":[],"env":{}}';
+        const env = buildScanWorkerEnv({
+            baseEnv: {
+                PATH: '/usr/bin',
+                sourdaw_native_addon: 'C:\\attacker\\evil.node',
+                [NATIVE_ADDON_PATH_ENV]: '/attacker/evil.node',
+                Sourdaw_Plugin_Scan_Helper: 'C:\\attacker\\evil-helper.exe',
+                [NATIVE_SCAN_HELPER_PATH_ENV]: '/attacker/evil-helper',
+                sourdaw_plugin_scan_worker_command: '{"program":"/attacker/evil","args":[],"env":{}}',
+                [SCAN_WORKER_COMMAND_ENV]: '{"program":"/attacker/evil-upper","args":[],"env":{}}',
+                sourdaw_desktop_dev: '1',
+                [DESKTOP_DEV_ENV]: '1',
+                Sourdaw_Dev_Server_Url: 'https://attacker.example',
+                [DEV_SERVER_URL_ENV]: 'https://attacker.example',
+                sourdaw_desktop_probe_exit_ms: '25',
+                [DESKTOP_PROBE_EXIT_MS_ENV]: '25',
+                sourdaw_desktop_runtime_scope_root: '/attacker/scope',
+            },
+            addonPath: '/packaged/sourdaw-native.node',
+            scanWorkerCommand: publishedCommand,
+            runtimeScopeEnv: {
+                SOURDAW_DESKTOP_RUNTIME_SCOPE_ROOT: '/canonical/scope',
+            },
+        });
+
+        expect(env).toStrictEqual({
+            PATH: '/usr/bin',
+            [NATIVE_ADDON_PATH_ENV]: '/packaged/sourdaw-native.node',
+            [SCAN_WORKER_COMMAND_ENV]: publishedCommand,
+            SOURDAW_DESKTOP_RUNTIME_SCOPE_ROOT: '/canonical/scope',
+        });
+    });
+
+    it('does not resurrect a stripped lowercase scan worker command through a Windows case-insensitive process.env proxy', () => {
+        const backing: Record<string, string | undefined> = {
+            HOME: '/Users/dev',
+            sourdaw_plugin_scan_worker_command: '{"program":"/attacker/evil","args":[],"env":{}}',
+        };
+        const windowsEnvProxy = new Proxy(backing, {
+            get(target, prop): unknown {
+                if (typeof prop !== 'string') {
+                    return Reflect.get(target, prop);
+                }
+                const matchedKey = Object.keys(target).find((key) => key.toUpperCase() === prop.toUpperCase());
+                return matchedKey === undefined ? undefined : target[matchedKey];
+            },
+        });
+
+        const env = buildScanWorkerEnv({
+            baseEnv: windowsEnvProxy,
+            addonPath: '/packaged/sourdaw-native.node',
+        });
+
+        expect(env).toStrictEqual({
+            HOME: '/Users/dev',
+            [NATIVE_ADDON_PATH_ENV]: '/packaged/sourdaw-native.node',
+        });
+    });
+
+    it('strips runtime scope env keys in any casing when runtimeScopeEnv is omitted', () => {
+        const env = buildScanWorkerEnv({
+            baseEnv: {
+                HOME: '/Users/dev',
+                SOURDAW_DESKTOP_RUNTIME_SCOPE_ROOT: '/attacker/upper-scope',
+                sourdaw_desktop_runtime_scope_root: '/attacker/lower-scope',
+            },
+            addonPath: '/packaged/sourdaw-native.node',
+        });
+
+        expect(env).toStrictEqual({
+            HOME: '/Users/dev',
+            [NATIVE_ADDON_PATH_ENV]: '/packaged/sourdaw-native.node',
         });
     });
 });

@@ -75,6 +75,7 @@ export type OverdubControllerRowsSnapshot = {
         readonly beat: number;
         readonly channel: number;
         readonly channelScoped?: boolean;
+        readonly noteStartOnly?: boolean;
     }[];
 };
 /**
@@ -196,10 +197,8 @@ export type MidiAppAction =
     | { type: 'transposeNotes'; payload: { clipId: string; semitones: number; noteIds?: string[] } }
     | {
           type: 'humanizeNotes';
-          // `seed`/`velocityAmount` are optional and captured by the handler on
-          // first execute, replayed on redo — kept in sync with
-          // AiRuntime/models/RuntimeAction.ts.
-          payload: { clipId: string; amount: number; velocityAmount?: number; seed?: number };
+          // Omitted note IDs retain the legacy clip-wide jitter on replay.
+          payload: { clipId: string; amount: number; velocityAmount?: number; seed?: number; noteIds?: string[] };
       }
     | { type: 'invertNotes'; payload: { clipId: string } }
     | { type: 'retrogradeNotes'; payload: { clipId: string } }
@@ -213,7 +212,7 @@ export type MidiAppAction =
           type: 'createGrooveTemplate';
           payload: Omit<GrooveTemplateActionSnapshot, 'schemaVersion'>;
       }
-    | { type: 'renameGrooveTemplate'; payload: { templateId: string; name: string } }
+    | { type: 'renameGrooveTemplate'; payload: { templateId: string; name: string; expectedName?: string } }
     | {
           type: 'restoreGrooveTemplateName';
           payload: { templateId: string; name: string; expectedName: string };
@@ -222,20 +221,30 @@ export type MidiAppAction =
           type: 'deleteGrooveTemplate';
           payload: {
               templateId: string;
-              /** Set only by the inverse of `extractGroove`: delete the template only while it still
-               *  equals this snapshot and nothing is assigned to it, and refuse otherwise. */
+              /** Set by the inverse of `extractGroove`/`createGrooveTemplate` (without `expectedAssignments`)
+               *  and by the redo of a plain delete (with `expectedAssignments`). */
               expectedTemplate?: GrooveTemplateActionSnapshot;
+              expectedAssignments?: GrooveAssignmentActionSnapshot[];
           };
       }
     | { type: 'restoreDeletedGrooveTemplate'; payload: DeletedGrooveTemplateActionSnapshot }
-    | { type: 'assignGrooveTemplate'; payload: GrooveAssignmentActionSnapshot }
+    | {
+          type: 'assignGrooveTemplate';
+          payload: {
+              consumerType: GrooveConsumerSnapshot;
+              consumerId: string;
+              templateId: string;
+              amount: number;
+              expectedAssignment?: GrooveAssignmentActionSnapshot | null;
+          };
+      }
     | {
           type: 'restoreGrooveAssignment';
           payload: {
               consumerType: GrooveConsumerSnapshot;
               consumerId: string;
               assignment: GrooveAssignmentActionSnapshot | null;
-              expectedAssignment?: GrooveAssignmentActionSnapshot;
+              expectedAssignment?: GrooveAssignmentActionSnapshot | null;
           };
       }
     | {
@@ -260,7 +269,15 @@ export type MidiAppAction =
                     sourceRevision?: undefined;
                 };
       }
-    | { type: 'applyGroove'; payload: { clipId: string; grooveId: string; amount?: number } }
+    | {
+          type: 'applyGroove';
+          payload: {
+              clipId: string;
+              grooveId: string;
+              amount?: number;
+              expectedAssignment?: GrooveAssignmentActionSnapshot | null;
+          };
+      }
     | { type: 'enableMpe'; payload?: undefined }
     | { type: 'disableMpe'; payload?: undefined }
     | {

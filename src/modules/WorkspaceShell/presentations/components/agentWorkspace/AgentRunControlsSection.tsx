@@ -2,6 +2,7 @@ import { type ReactElement } from 'react';
 
 import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
+import { READABLE_WHEN_UNAVAILABLE_CLASS_NAME } from '#/utils/Styles/readableText';
 
 /** The run projection fields this section renders, as a leaf-owned structural shape. */
 type AgentRunControlsView = {
@@ -31,12 +32,12 @@ export const AgentRunControlsSection = ({
 
     return (
         <Stack as="section" gap={2} aria-label="Run controls">
-            <h4 className="text-xs font-semibold text-foreground">Run controls</h4>
+            <h4 className="text-xs font-semibold text-text-name">Run controls</h4>
             <Row gap={1}>
                 <Button
                     type="button"
                     size="xs"
-                    variant="secondary"
+                    variant="default"
                     aria-label="Cancel agent run"
                     disabled={!controls.allowedActions.cancel}
                     className="motion-reduce:transition-none"
@@ -48,7 +49,7 @@ export const AgentRunControlsSection = ({
             {controls.manualResumeReason === null ? null : (
                 <p className="text-xs text-muted-foreground">{controls.manualResumeReason}</p>
             )}
-            <h5 className="text-xs font-semibold text-foreground">Eligible retries</h5>
+            <h5 className="text-xs font-semibold text-text-name">Eligible retries</h5>
             {controls.allowedActions.retryWorkIds.length === 0 ? (
                 <p className="text-xs text-muted-foreground">None</p>
             ) : (
@@ -58,7 +59,7 @@ export const AgentRunControlsSection = ({
                     ))}
                 </ul>
             )}
-            <h5 className="text-xs font-semibold text-foreground">Committed receipts</h5>
+            <h5 className="text-xs font-semibold text-text-name">Committed receipts</h5>
             {controls.committedReceipts.length === 0 ? (
                 <p className="text-xs text-muted-foreground">None</p>
             ) : (
@@ -81,7 +82,13 @@ export const AgentRunControlsSection = ({
                                             className="motion-reduce:transition-none"
                                             onClick={() => onRevertGroup(revertGroupId)}
                                         >
-                                            {revertable ? 'Revert' : 'Revert unavailable'}
+                                            {revertable ? (
+                                                'Revert'
+                                            ) : (
+                                                <span className={READABLE_WHEN_UNAVAILABLE_CLASS_NAME}>
+                                                    Revert unavailable
+                                                </span>
+                                            )}
                                         </Button>
                                     )}
                                 </Row>

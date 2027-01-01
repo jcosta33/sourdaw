@@ -1,4 +1,4 @@
-import { render, screen, fireEvent } from '@testing-library/react';
+import { act, render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { pushUndoEntry } from '#/modules/Command/useCases';
@@ -104,6 +104,17 @@ const liveSetValue = vi.fn((clipId: string, noteId: string, value: number): void
     }
 });
 
+// The velocity setters as the app's behave: one note at a time rounds, a batch keeps the number.
+const roundingSetValue = vi.fn((clipId: string, noteId: string, value: number): void => {
+    liveSetValue(clipId, noteId, Math.round(Math.max(1, Math.min(127, value))));
+});
+
+const liveSetValues = vi.fn((clipId: string, updates: { noteId: string; velocity: number }[]): void => {
+    for (const { noteId, velocity } of updates) {
+        liveSetValue(clipId, noteId, velocity);
+    }
+});
+
 const getCanvas = (): HTMLCanvasElement => {
     const canvas = screen.getByRole('group').querySelector('canvas');
     expect(canvas).not.toBeNull();
@@ -152,10 +163,10 @@ describe('NotePropertyLane', () => {
         let rectSpy: { mockRestore: () => void };
 
         beforeEach(() => {
-            // Deterministic geometry: value = round((1 - (clientY - 2) / 127) * 127)
+            // Deterministic geometry: 17px free on top of a 127px scale, so value = 144 - clientY, clamped.
             rectSpy = vi
                 .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
-                .mockReturnValue(new DOMRect(0, 0, 200, 131));
+                .mockReturnValue(new DOMRect(0, 0, 200, 144));
         });
 
         afterEach(() => {
@@ -163,13 +174,14 @@ describe('NotePropertyLane', () => {
         });
 
         it('draws one bar per note with height proportional to its value', () => {
-            const roundRect = vi.spyOn(ctx2d, 'roundRect');
+            const fillRect = vi.spyOn(ctx2d, 'fillRect');
             seedNotes([makeNote('n1', 0, 127)]);
 
             render(<NotePropertyLane {...defaultProps} setValue={liveSetValue} />);
 
-            // barW = 1 beat * 40px - 2, barH = (127/127) * (131 - 4), barY = 131 - 127 - 2
-            expect(roundRect).toHaveBeenCalledWith(1, 2, 38, 127, [2, 2, 0, 0]);
+            // The body over the painted span of the note, and its 2px top edge.
+            expect(fillRect).toHaveBeenCalledWith(0.5, 17, 39, 127);
+            expect(fillRect).toHaveBeenCalledWith(0.5, 17, 39, 2);
         });
 
         it('draws a recorded curve as a step line with one step per point across the note span', () => {
@@ -198,15 +210,13 @@ describe('NotePropertyLane', () => {
                 />
             );
 
-            // y = 131 - (value / 127) * 127 - 2; x = beat * 40. The line starts
-            // at the bar's value, steps at beats 1 and 3, and ends at beat 4.
-            expect(moveTo).toHaveBeenCalledWith(0, 119);
+            expect(moveTo).toHaveBeenCalledWith(0, expect.closeTo(134, 5));
             expect(lineTo.mock.calls).toEqual([
-                [40, 119],
-                [40, 39],
-                [120, 39],
-                [120, 109],
-                [160, 109],
+                [40, expect.closeTo(134, 5)],
+                [40, expect.closeTo(54, 5)],
+                [120, expect.closeTo(54, 5)],
+                [120, expect.closeTo(124, 5)],
+                [160, expect.closeTo(124, 5)],
             ]);
         });
 
@@ -243,7 +253,6 @@ describe('NotePropertyLane', () => {
             render(<NotePropertyLane {...defaultProps} setValue={liveSetValue} />);
             const canvas = getCanvas();
 
-            // clientY = 2 → top of the usable range → value 127
             fireEvent.pointerDown(canvas, { pointerId: 1, clientX: 10, clientY: 2 });
             expect(liveSetValue).toHaveBeenCalledWith('clip-1', 'n1', 127);
 
@@ -281,11 +290,14 @@ describe('NotePropertyLane', () => {
                             occurrenceIndex: 0,
                             displayedStartBeat: 2,
                             displayedDuration: 1,
+                            soundingEndBeat: 16,
+                            showsNoteStart: true,
                         },
                     ],
                 ]),
                 coveredWindows: [{ startBeat: 0, endBeat: 4 }],
                 insertOwnerAtBeat: () => null,
+                takeRowRoomBeats: () => Infinity,
             };
             render(
                 <NotePropertyLane
@@ -323,12 +335,15 @@ describe('NotePropertyLane', () => {
                             row: original,
                             displayedStartBeat: 4,
                             displayedDuration: 2,
+                            soundingEndBeat: 16,
+                            showsNoteStart: true,
                         },
                     ],
                 ]),
                 ownersByViewId: new Map(),
                 coveredWindows: [{ startBeat: 2, endBeat: 4 }],
                 insertOwnerAtBeat: () => null,
+                takeRowRoomBeats: () => Infinity,
             };
             render(
                 <NotePropertyLane
@@ -369,13 +384,43 @@ describe('NotePropertyLane', () => {
 
             fireEvent.pointerDown(canvas, { pointerId: 1, clientX: 10, clientY: 2 });
             // n2 spans x 81–119; clientY 129 → bottom → value 0
-            fireEvent.pointerMove(canvas, { pointerId: 1, clientX: 90, clientY: 129 });
+            fireEvent.pointerMove(canvas, { pointerId: 1, clientX: 90, clientY: 144 });
 
             expect(liveSetValue).toHaveBeenLastCalledWith('clip-1', 'n2', 0);
 
-            fireEvent.pointerUp(canvas, { pointerId: 1, clientX: 90, clientY: 129 });
+            fireEvent.pointerUp(canvas, { pointerId: 1, clientX: 90, clientY: 144 });
             expect(pushUndoEntry).toHaveBeenCalledWith('Change velocity', expect.any(Function), expect.any(Function));
         });
+
+        it.each([
+            { selected: ['n1'], written: 'n1', expected: { n1: 63, n2: 100 } },
+            { selected: [], written: 'n2', expected: { n1: 100, n2: 63 } },
+        ])(
+            'press and stroke on a chord with $selected selected write $written alone, undone in one step',
+            async ({ selected, written, expected }) => {
+                seedNotes([makeNote('n1', 0, 100), makeNote('n2', 0, 100)]);
+                render(
+                    <NotePropertyLane {...defaultProps} setValue={liveSetValue} selectedNoteIds={new Set(selected)} />
+                );
+                const canvas = getCanvas();
+                const velocities = (): Record<string, number> =>
+                    Object.fromEntries(
+                        (laneMocks.midiState.notesByClipId['clip-1'] ?? []).map((note) => [note.id, note.velocity])
+                    );
+
+                fireEvent.pointerDown(canvas, { pointerId: 1, clientX: 10, clientY: 2 });
+                expect(liveSetValue.mock.calls).toEqual([['clip-1', written, 127]]);
+                fireEvent.pointerMove(canvas, { pointerId: 1, clientX: 20, clientY: 81 });
+                fireEvent.pointerUp(canvas, { pointerId: 1, clientX: 20, clientY: 81 });
+                expect(velocities()).toEqual(expected);
+
+                expect(pushUndoEntry).toHaveBeenCalledTimes(1);
+                await act(async () => {
+                    await vi.mocked(pushUndoEntry).mock.lastCall?.[1]();
+                });
+                expect(velocities()).toEqual({ n1: 100, n2: 100 });
+            }
+        );
 
         it('shift+drag with a multi-selection applies a linear ramp across the selected notes', () => {
             seedNotes([makeNote('n1', 0, 100), makeNote('n2', 2, 100), makeNote('n3', 4, 100)]);
@@ -390,7 +435,6 @@ describe('NotePropertyLane', () => {
 
             fireEvent.pointerDown(canvas, { pointerId: 1, clientX: 10, clientY: 2, shiftKey: true });
 
-            // anchor 100 → end 127 over 4 beats: n1 = 100, n2 = 114, n3 = 127
             expect(liveSetValue).toHaveBeenCalledWith('clip-1', 'n1', 100);
             expect(liveSetValue).toHaveBeenCalledWith('clip-1', 'n2', 114);
             expect(liveSetValue).toHaveBeenCalledWith('clip-1', 'n3', 127);
@@ -418,6 +462,203 @@ describe('NotePropertyLane', () => {
             expect(multi.container.querySelector('svg line')).not.toBeNull();
         });
 
+        it('holds a ramp handle at value 0 inside the lane, where a press changes nothing', () => {
+            seedNotes([makeNote('n1', 0, 0), makeNote('n3', 4, 100)]);
+            const { container } = render(
+                <NotePropertyLane {...defaultProps} setValue={liveSetValue} selectedNoteIds={new Set(['n1', 'n3'])} />
+            );
+            const handle = container.querySelectorAll<HTMLElement>('div.cursor-ns-resize')[0]!;
+            expect(handle.style.top).toBe('calc(100% - 6px)');
+
+            fireEvent.pointerDown(handle, { pointerId: 3, clientX: 23, clientY: 134 });
+            fireEvent.pointerMove(handle, { pointerId: 3, clientX: 23, clientY: 134 });
+            fireEvent.pointerUp(handle, { pointerId: 3, clientX: 23, clientY: 134 });
+
+            expect(liveSetValue).not.toHaveBeenCalled();
+            expect(pushUndoEntry).not.toHaveBeenCalled();
+        });
+
+        it.each([
+            { drag: 'straight up', clientX: 23, clientY: 40, value: 94 },
+            { drag: 'sideways', clientX: 63, clientY: 134, value: 0 },
+        ])('moves a ramp handle pressed off its centre by the travel $drag', ({ clientX, clientY, value }) => {
+            seedNotes([makeNote('n1', 0, 0), makeNote('n3', 4, 100)]);
+            const { container } = render(
+                <NotePropertyLane {...defaultProps} setValue={liveSetValue} selectedNoteIds={new Set(['n1', 'n3'])} />
+            );
+            const handle = container.querySelectorAll<HTMLElement>('div.cursor-ns-resize')[0]!;
+
+            fireEvent.pointerDown(handle, { pointerId: 3, clientX: 23, clientY: 134 });
+            fireEvent.pointerMove(handle, { pointerId: 3, clientX, clientY });
+
+            expect(laneMocks.midiState.notesByClipId['clip-1']?.map((note) => note.velocity)).toEqual([value, 100]);
+        });
+
+        it('does not jump an interior ramp handle pressed off its centre', () => {
+            seedNotes([makeNote('n1', 0, 20), makeNote('n3', 4, 100)]);
+            const { container } = render(
+                <NotePropertyLane {...defaultProps} setValue={liveSetValue} selectedNoteIds={new Set(['n1', 'n3'])} />
+            );
+            const handle = container.querySelectorAll<HTMLElement>('div.cursor-ns-resize')[1]!;
+
+            fireEvent.pointerDown(handle, { pointerId: 3, clientX: 180, clientY: 47 });
+            fireEvent.pointerMove(handle, { pointerId: 3, clientX: 180, clientY: 37 });
+
+            expect(laneMocks.midiState.notesByClipId['clip-1']?.map((note) => note.velocity)).toEqual([20, 110]);
+        });
+
+        it('keeps a note off the ramp line, stored finer than shown, when the handle is moved sideways', () => {
+            seedNotes([makeNote('n1', 0, 100), makeNote('n2', 2, 30.5), makeNote('n3', 4, 100)]);
+            const { container } = render(
+                <NotePropertyLane
+                    {...defaultProps}
+                    setValue={liveSetValue}
+                    selectedNoteIds={new Set(['n1', 'n2', 'n3'])}
+                />
+            );
+            const handle = container.querySelectorAll<HTMLElement>('div.cursor-ns-resize')[0]!;
+
+            fireEvent.pointerDown(handle, { pointerId: 3, clientX: 23, clientY: 47 });
+            fireEvent.pointerMove(handle, { pointerId: 3, clientX: 63, clientY: 47 });
+            fireEvent.pointerUp(handle, { pointerId: 3, clientX: 63, clientY: 47 });
+
+            expect(liveSetValue).not.toHaveBeenCalled();
+            expect(pushUndoEntry).not.toHaveBeenCalled();
+        });
+
+        it('restores every ramped note, with no undo entry, when a handle is dragged away and back', () => {
+            seedNotes([makeNote('n1', 0, 100), makeNote('n2', 2, 30.5), makeNote('n3', 4, 100)]);
+            const { container } = render(
+                <NotePropertyLane
+                    {...defaultProps}
+                    setValue={roundingSetValue}
+                    setValues={liveSetValues}
+                    selectedNoteIds={new Set(['n1', 'n2', 'n3'])}
+                />
+            );
+            const handle = container.querySelectorAll<HTMLElement>('div.cursor-ns-resize')[0]!;
+            const velocities = () => laneMocks.midiState.notesByClipId['clip-1']?.map((note) => note.velocity);
+
+            fireEvent.pointerDown(handle, { pointerId: 3, clientX: 23, clientY: 47 });
+            fireEvent.pointerMove(handle, { pointerId: 3, clientX: 23, clientY: 87 });
+            expect(velocities()).toEqual([60, 80, 100]);
+
+            fireEvent.pointerMove(handle, { pointerId: 3, clientX: 23, clientY: 47 });
+            fireEvent.pointerUp(handle, { pointerId: 3, clientX: 23, clientY: 47 });
+
+            expect(velocities()).toEqual([100, 30.5, 100]);
+            expect(pushUndoEntry).not.toHaveBeenCalled();
+        });
+
+        it('keeps an edit from elsewhere when a handle that has written no ramp is moved sideways', () => {
+            seedNotes([makeNote('n1', 0, 100), makeNote('n2', 2, 30), makeNote('n3', 4, 100)]);
+            const { container } = render(
+                <NotePropertyLane
+                    {...defaultProps}
+                    setValue={roundingSetValue}
+                    setValues={liveSetValues}
+                    selectedNoteIds={new Set(['n1', 'n2', 'n3'])}
+                />
+            );
+            const handle = container.querySelectorAll<HTMLElement>('div.cursor-ns-resize')[0]!;
+            const velocities = () => laneMocks.midiState.notesByClipId['clip-1']?.map((note) => note.velocity);
+
+            fireEvent.pointerDown(handle, { pointerId: 3, clientX: 23, clientY: 47 });
+            liveSetValue('clip-1', 'n2', 45);
+            fireEvent.pointerMove(handle, { pointerId: 3, clientX: 43, clientY: 47 });
+            expect(velocities()).toEqual([100, 45, 100]);
+
+            fireEvent.pointerMove(handle, { pointerId: 3, clientX: 43, clientY: 87 });
+            fireEvent.pointerMove(handle, { pointerId: 3, clientX: 43, clientY: 47 });
+            liveSetValue('clip-1', 'n2', 55);
+            fireEvent.pointerMove(handle, { pointerId: 3, clientX: 63, clientY: 47 });
+
+            expect(velocities()).toEqual([100, 55, 100]);
+        });
+
+        it('keeps the ramp on the value scale when the lane is resized', () => {
+            const resizes: (() => void)[] = [];
+            vi.stubGlobal(
+                'ResizeObserver',
+                class {
+                    constructor(callback: ResizeObserverCallback) {
+                        resizes.push(() => callback([], this));
+                    }
+                    observe = vi.fn();
+                    unobserve = vi.fn();
+                    disconnect = vi.fn();
+                }
+            );
+            seedNotes([makeNote('n1', 0, 68), makeNote('n3', 4, 25)]);
+            const { container } = render(
+                <NotePropertyLane {...defaultProps} setValue={liveSetValue} selectedNoteIds={new Set(['n1', 'n3'])} />
+            );
+            const wrapper = container.querySelector('svg')?.parentElement;
+            expect(wrapper?.style.top).toBe('17px');
+
+            vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 200, 47));
+            act(() => {
+                for (const resize of resizes) {
+                    resize();
+                }
+            });
+
+            expect(wrapper?.style.top).toBe('6px');
+            vi.unstubAllGlobals();
+        });
+
+        it('uses percentage y coordinates from the top of the value scale for the ramp guide and handles', () => {
+            seedNotes([makeNote('n1', 0, 68), makeNote('n3', 4, 25)]);
+            const { container, rerender } = render(
+                <NotePropertyLane {...defaultProps} setValue={liveSetValue} selectedNoteIds={new Set(['n1', 'n3'])} />
+            );
+
+            const line = container.querySelector('svg line');
+            const handles = container.querySelectorAll<HTMLDivElement>('div.cursor-ns-resize');
+            expect(line).not.toBeNull();
+            expect(handles).toHaveLength(2);
+
+            const initialLeftPct = (1 - 68 / 127) * 100;
+            const rightPct = (1 - 25 / 127) * 100;
+            expect(line?.getAttribute('y1')).toBe(`${initialLeftPct}%`);
+            expect(line?.getAttribute('y2')).toBe(`${rightPct}%`);
+            expect(line?.getAttribute('y1')).not.toContain('calc(');
+            expect(line?.getAttribute('y2')).not.toContain('calc(');
+
+            expect(handles[0]?.style.top).toMatch(/%$/);
+            expect(handles[1]?.style.top).toMatch(/%$/);
+            expect(Number.parseFloat(handles[0]?.style.top ?? '')).toBeCloseTo(initialLeftPct, 3);
+            expect(Number.parseFloat(handles[1]?.style.top ?? '')).toBeCloseTo(rightPct, 3);
+
+            const svg = container.querySelector('svg');
+            const wrapper = handles[0]?.parentElement;
+            expect(svg).not.toBeNull();
+            expect(svg?.parentElement).toBe(wrapper);
+            expect(wrapper).toBe(handles[1]?.parentElement);
+            expect(wrapper?.classList.contains('inset-x-0')).toBe(true);
+            expect(wrapper?.style.top).toBe('17px');
+            expect(wrapper?.classList.contains('bottom-0')).toBe(true);
+            expect(wrapper?.classList.contains('pointer-events-none')).toBe(true);
+            expect(svg?.classList.contains('h-full')).toBe(true);
+            expect(svg?.classList.contains('w-full')).toBe(true);
+            expect(svg?.classList.contains('overflow-visible')).toBe(true);
+            expect(handles[0]?.classList.contains('pointer-events-auto')).toBe(true);
+            expect(handles[1]?.classList.contains('pointer-events-auto')).toBe(true);
+
+            seedNotes([makeNote('n1', 0, 30), makeNote('n3', 4, 25)]);
+            rerender(
+                <NotePropertyLane {...defaultProps} setValue={liveSetValue} selectedNoteIds={new Set(['n1', 'n3'])} />
+            );
+
+            const updatedLeftPct = (1 - 30 / 127) * 100;
+            const updatedLine = container.querySelector('svg line');
+            const updatedHandles = container.querySelectorAll<HTMLDivElement>('div.cursor-ns-resize');
+            expect(updatedLine?.getAttribute('y1')).toBe(`${updatedLeftPct}%`);
+            expect(updatedLine?.getAttribute('y1')).not.toContain('calc(');
+            expect(updatedHandles[0]?.style.top).toMatch(/%$/);
+            expect(Number.parseFloat(updatedHandles[0]?.style.top ?? '')).toBeCloseTo(updatedLeftPct, 3);
+        });
+
         it('dragging the right ramp handle rewrites the ramp and undoes through setValues', () => {
             seedNotes([makeNote('n1', 0, 100), makeNote('n3', 4, 100)]);
             const setValues = vi.fn();
@@ -433,10 +674,9 @@ describe('NotePropertyLane', () => {
             const handles = container.querySelectorAll('div.cursor-ns-resize');
             expect(handles).toHaveLength(2);
 
-            fireEvent.pointerDown(handles[1]!, { pointerId: 3 });
+            fireEvent.pointerDown(handles[1]!, { pointerId: 3, clientY: 44 });
             fireEvent.pointerMove(handles[1]!, { pointerId: 3, clientY: 2 });
 
-            // left anchor stays at 100, right end pulls to 127
             expect(liveSetValue).toHaveBeenCalledWith('clip-1', 'n1', 100);
             expect(liveSetValue).toHaveBeenCalledWith('clip-1', 'n3', 127);
 
@@ -469,7 +709,7 @@ describe('NotePropertyLane', () => {
                 const canvas = getCanvas();
 
                 fireEvent.pointerDown(canvas, { pointerId: 1, clientX: 10, clientY: 2 });
-                fireEvent.pointerMove(canvas, { pointerId: 1, clientX: 90, clientY: 129 });
+                fireEvent.pointerMove(canvas, { pointerId: 1, clientX: 90, clientY: 144 });
                 expect(readVelocities()).toEqual({ n1: 127, n2: 0 });
 
                 pressEscape();
@@ -478,8 +718,8 @@ describe('NotePropertyLane', () => {
                 expect(pushUndoEntry).not.toHaveBeenCalled();
 
                 // The release the browser still delivers neither paints nor commits.
-                fireEvent.pointerMove(canvas, { pointerId: 1, clientX: 10, clientY: 66 });
-                fireEvent.pointerUp(canvas, { pointerId: 1, clientX: 10, clientY: 66 });
+                fireEvent.pointerMove(canvas, { pointerId: 1, clientX: 10, clientY: 81 });
+                fireEvent.pointerUp(canvas, { pointerId: 1, clientX: 10, clientY: 81 });
                 expect(readVelocities()).toEqual({ n1: 100, n2: 80 });
                 expect(pushUndoEntry).not.toHaveBeenCalled();
             });
@@ -523,13 +763,13 @@ describe('NotePropertyLane', () => {
                     <NotePropertyLane
                         {...defaultProps}
                         setValue={liveSetValue}
-                        setValues={vi.fn()}
+                        setValues={liveSetValues}
                         selectedNoteIds={new Set(['n1', 'n3'])}
                     />
                 );
                 const handles = container.querySelectorAll('div.cursor-ns-resize');
 
-                fireEvent.pointerDown(handles[1]!, { pointerId: 3 });
+                fireEvent.pointerDown(handles[1]!, { pointerId: 3, clientY: 84 });
                 fireEvent.pointerMove(handles[1]!, { pointerId: 3, clientY: 2 });
                 expect(readVelocities()).toEqual({ n1: 100, n3: 127 });
 
@@ -566,11 +806,14 @@ describe('NotePropertyLane', () => {
                                 occurrenceIndex: 0,
                                 displayedStartBeat: 2,
                                 displayedDuration: 1,
+                                soundingEndBeat: 16,
+                                showsNoteStart: true,
                             },
                         ],
                     ]),
                     coveredWindows: [{ startBeat: 0, endBeat: 4 }],
                     insertOwnerAtBeat: () => null,
+                    takeRowRoomBeats: () => Infinity,
                 };
                 render(
                     <NotePropertyLane
@@ -587,10 +830,10 @@ describe('NotePropertyLane', () => {
                 pressEscape();
                 expect(setFrozenValue).not.toHaveBeenCalled();
 
-                // The next gesture, on another note, commits only its own value, never the abandoned one.
-                // clientY 66 → (1 - 64/127) * 127 = 63
-                fireEvent.pointerDown(canvas, { pointerId: 2, clientX: 10, clientY: 66 });
-                fireEvent.pointerUp(canvas, { pointerId: 2, clientX: 10, clientY: 66 });
+                // The next gesture, on another note, commits only its own value,
+                // never the abandoned one.
+                fireEvent.pointerDown(canvas, { pointerId: 2, clientX: 10, clientY: 81 });
+                fireEvent.pointerUp(canvas, { pointerId: 2, clientX: 10, clientY: 81 });
                 expect(liveSetValue).toHaveBeenLastCalledWith('clip-1', 'plain', 63);
                 expect(setFrozenValue).not.toHaveBeenCalled();
             });
@@ -601,7 +844,6 @@ describe('NotePropertyLane', () => {
             // must draw and edit the notes of every clip that selection
             // reaches, addressing each through its own clip — the same
             // ownership rule the digit-key velocity presets follow.
-            // Geometry comes from the enclosing describe's rect spy.
 
             /** Primary clip holds n1 (beat 0); opened clip-2 holds n2/n3. */
             const seedTwoClips = (): Record<string, LaneNote[]> => {
@@ -613,7 +855,7 @@ describe('NotePropertyLane', () => {
 
             it('renders bars for secondary-clip notes once the selection reaches into their clip', () => {
                 const openedClipNotes = seedTwoClips();
-                const roundRect = vi.spyOn(ctx2d, 'roundRect');
+                const fillRect = vi.spyOn(ctx2d, 'fillRect');
 
                 render(
                     <NotePropertyLane
@@ -624,15 +866,13 @@ describe('NotePropertyLane', () => {
                     />
                 );
 
-                // n2: x = 2*40+1, height (80/127)*127, y = 131-80-2.
-                // n3: x = 4*40+1, height (60/127)*127, y = 131-60-2.
-                expect(roundRect).toHaveBeenCalledWith(81, 49, 38, 80, [2, 2, 0, 0]);
-                expect(roundRect).toHaveBeenCalledWith(161, 69, 38, 60, [2, 2, 0, 0]);
+                expect(fillRect).toHaveBeenCalledWith(80.5, expect.closeTo(64, 5), 39, expect.closeTo(80, 5));
+                expect(fillRect).toHaveBeenCalledWith(160.5, expect.closeTo(84, 5), 39, expect.closeTo(60, 5));
             });
 
             it('a single-clip selection keeps the lane scoped to the primary clip', () => {
                 const openedClipNotes = seedTwoClips();
-                const roundRect = vi.spyOn(ctx2d, 'roundRect');
+                const fillRect = vi.spyOn(ctx2d, 'fillRect');
 
                 render(
                     <NotePropertyLane
@@ -645,8 +885,9 @@ describe('NotePropertyLane', () => {
 
                 // Only n1's bar — the opened clip the selection does not touch
                 // stays out of the picture and out of the hit test.
-                expect(roundRect).toHaveBeenCalledTimes(1);
-                expect(roundRect).toHaveBeenCalledWith(1, 29, 38, 100, [2, 2, 0, 0]);
+                const barTops = fillRect.mock.calls.filter(([, , , height]) => height === 2);
+                expect(barTops.map(([left]) => left)).toEqual([0.5]);
+                expect(fillRect).toHaveBeenCalledWith(0.5, expect.closeTo(44, 5), 39, expect.closeTo(100, 5));
 
                 fireEvent.pointerDown(getCanvas(), { pointerId: 1, clientX: 90, clientY: 2 });
                 expect(liveSetValue).not.toHaveBeenCalled();
@@ -703,7 +944,6 @@ describe('NotePropertyLane', () => {
                     />
                 );
 
-                // anchor n1 (100) → end 127 over beats 0–4: n2 = 114, n3 = 127.
                 fireEvent.pointerDown(getCanvas(), { pointerId: 1, clientX: 10, clientY: 2, shiftKey: true });
 
                 expect(liveSetValue).toHaveBeenCalledWith('clip-1', 'n1', 100);
@@ -741,9 +981,7 @@ describe('NotePropertyLane', () => {
                 );
 
                 const leftHandle = container.querySelectorAll('div.cursor-ns-resize')[0]!;
-                // Left anchor lifts to 127 while the right holds 60: n1 → 127,
-                // n2 → round(127 + (60-127)/2) = 94, n3 stays 60 (excluded).
-                fireEvent.pointerDown(leftHandle, { pointerId: 3, clientY: 66 });
+                fireEvent.pointerDown(leftHandle, { pointerId: 3, clientY: 44 });
                 fireEvent.pointerMove(leftHandle, { pointerId: 3, clientY: 2 });
 
                 expect(liveSetValue).toHaveBeenCalledWith('clip-1', 'n1', 127);
@@ -866,7 +1104,7 @@ describe('NotePropertyLane', () => {
                 );
                 const handle = container.querySelectorAll('div.cursor-ns-resize')[1]!;
 
-                fireEvent.pointerDown(handle, { pointerId: 3, button: 2, clientY: 66 });
+                fireEvent.pointerDown(handle, { pointerId: 3, button: 2, clientY: 81 });
                 fireEvent.pointerMove(handle, { pointerId: 3, clientY: 2 });
 
                 expect(liveSetValue).not.toHaveBeenCalled();
@@ -883,7 +1121,7 @@ describe('NotePropertyLane', () => {
                 );
                 const handle = view.container.querySelectorAll('div.cursor-ns-resize')[1]!;
 
-                fireEvent.pointerDown(handle, { pointerId: 3, pointerType: 'touch', clientY: 66 });
+                fireEvent.pointerDown(handle, { pointerId: 3, pointerType: 'touch', clientY: 44 });
                 fireEvent.pointerMove(handle, { pointerId: 3, clientY: 2 });
                 expect(readVelocity('n3')).toBe(127);
 
@@ -928,7 +1166,7 @@ describe('NotePropertyLane', () => {
                 expect(pushUndoEntry).toHaveBeenCalledTimes(1);
 
                 liveSetValue.mockClear();
-                fireEvent.pointerMove(canvas, { pointerId: 1, clientX: 10, clientY: 129 });
+                fireEvent.pointerMove(canvas, { pointerId: 1, clientX: 10, clientY: 144 });
                 expect(liveSetValue).not.toHaveBeenCalled();
             });
 
@@ -938,7 +1176,7 @@ describe('NotePropertyLane', () => {
                 const canvas = getCanvas();
 
                 fireEvent.pointerDown(canvas, { pointerId: 9, pointerType: 'pen', clientX: 10, clientY: 2 });
-                fireEvent.pointerMove(canvas, { pointerId: 9, pointerType: 'pen', clientX: 90, clientY: 129 });
+                fireEvent.pointerMove(canvas, { pointerId: 9, pointerType: 'pen', clientX: 90, clientY: 144 });
 
                 expect(readVelocity('n1')).toBe(127);
                 expect(readVelocity('n2')).toBe(0);
@@ -950,8 +1188,7 @@ describe('NotePropertyLane', () => {
                 const canvas = getCanvas();
 
                 fireEvent.pointerDown(canvas, { pointerId: 1, clientX: 10, clientY: 2 });
-                // clientY 66 → (1 - 64/127) * 127 = 63
-                fireEvent.pointerMove(canvas, { pointerId: 1, clientX: 10, clientY: 66 });
+                fireEvent.pointerMove(canvas, { pointerId: 1, clientX: 10, clientY: 81 });
                 expect(readVelocity('n1')).toBe(63);
 
                 fireEvent.pointerCancel(canvas, { pointerId: 1 });
@@ -962,11 +1199,11 @@ describe('NotePropertyLane', () => {
                 );
 
                 liveSetValue.mockClear();
-                fireEvent.pointerMove(canvas, { pointerId: 1, clientX: 10, clientY: 129 });
+                fireEvent.pointerMove(canvas, { pointerId: 1, clientX: 10, clientY: 144 });
                 expect(liveSetValue).not.toHaveBeenCalled();
 
                 // The trailing pointerup the browser still delivers must not commit a second entry.
-                fireEvent.pointerUp(canvas, { pointerId: 1, clientX: 10, clientY: 129 });
+                fireEvent.pointerUp(canvas, { pointerId: 1, clientX: 10, clientY: 144 });
                 expect(pushUndoEntry).toHaveBeenCalledTimes(1);
             });
 
@@ -1010,7 +1247,7 @@ describe('NotePropertyLane', () => {
                 );
 
                 liveSetValue.mockClear();
-                fireEvent.pointerMove(canvas, { pointerId: 1, clientX: 10, clientY: 129 });
+                fireEvent.pointerMove(canvas, { pointerId: 1, clientX: 10, clientY: 144 });
                 expect(liveSetValue).not.toHaveBeenCalled();
             });
 
@@ -1025,7 +1262,7 @@ describe('NotePropertyLane', () => {
 
                 expect(pushUndoEntry).not.toHaveBeenCalled();
 
-                fireEvent.pointerMove(canvas, { pointerId: 1, clientX: 10, clientY: 129 });
+                fireEvent.pointerMove(canvas, { pointerId: 1, clientX: 10, clientY: 144 });
                 expect(readVelocity('n1')).toBe(0);
             });
 
@@ -1044,7 +1281,7 @@ describe('NotePropertyLane', () => {
                 );
 
                 liveSetValue.mockClear();
-                fireEvent.pointerMove(canvas, { pointerId: 1, clientX: 10, clientY: 129 });
+                fireEvent.pointerMove(canvas, { pointerId: 1, clientX: 10, clientY: 144 });
                 expect(liveSetValue).not.toHaveBeenCalled();
             });
 
@@ -1054,11 +1291,11 @@ describe('NotePropertyLane', () => {
                 const canvas = getCanvas();
 
                 fireEvent.pointerDown(canvas, { pointerId: 1, pointerType: 'touch', clientX: 10, clientY: 2 });
-                fireEvent.pointerUp(canvas, { pointerId: 2, pointerType: 'touch', clientX: 10, clientY: 129 });
+                fireEvent.pointerUp(canvas, { pointerId: 2, pointerType: 'touch', clientX: 10, clientY: 144 });
 
                 expect(pushUndoEntry).not.toHaveBeenCalled();
 
-                fireEvent.pointerMove(canvas, { pointerId: 1, pointerType: 'touch', clientX: 10, clientY: 129 });
+                fireEvent.pointerMove(canvas, { pointerId: 1, pointerType: 'touch', clientX: 10, clientY: 144 });
                 expect(readVelocity('n1')).toBe(0);
             });
 
@@ -1068,7 +1305,7 @@ describe('NotePropertyLane', () => {
                 const canvas = getCanvas();
 
                 fireEvent.pointerDown(canvas, { pointerId: 1, pointerType: 'touch', clientX: 10, clientY: 2 });
-                fireEvent.pointerMove(canvas, { pointerId: 2, pointerType: 'touch', clientX: 10, clientY: 129 });
+                fireEvent.pointerMove(canvas, { pointerId: 2, pointerType: 'touch', clientX: 10, clientY: 144 });
 
                 expect(readVelocity('n1')).toBe(127);
             });
@@ -1079,18 +1316,18 @@ describe('NotePropertyLane', () => {
                 const canvas = getCanvas();
 
                 fireEvent.pointerDown(canvas, { pointerId: 1, pointerType: 'touch', clientX: 10, clientY: 2 });
-                fireEvent.pointerDown(canvas, { pointerId: 2, pointerType: 'touch', clientX: 10, clientY: 129 });
+                fireEvent.pointerDown(canvas, { pointerId: 2, pointerType: 'touch', clientX: 10, clientY: 144 });
 
                 // The second contact must not have painted, nor taken ownership of the gesture.
                 expect(readVelocity('n1')).toBe(127);
 
-                fireEvent.pointerMove(canvas, { pointerId: 1, pointerType: 'touch', clientX: 10, clientY: 66 });
+                fireEvent.pointerMove(canvas, { pointerId: 1, pointerType: 'touch', clientX: 10, clientY: 81 });
                 expect(readVelocity('n1')).toBe(63);
             });
 
-            // jsdom's setPointerCapture is a no-op stub (src/setupTests.ts:163), so these two
-            // establish only that the call is made with the gesture's pointer id — no test in
-            // this repo can prove the browser actually retargets events.
+            // jsdom's setPointerCapture is a no-op stub, so these two establish
+            // only that the call is made with the gesture's pointer id — no test
+            // in this repo can prove the browser actually retargets events.
             it('calls setPointerCapture on the canvas with the pressing pointer id', () => {
                 seedNotes([makeNote('n1', 0, 100)]);
                 const capture = vi.spyOn(HTMLElement.prototype, 'setPointerCapture');
@@ -1113,7 +1350,7 @@ describe('NotePropertyLane', () => {
                 );
                 const handle = container.querySelectorAll('div.cursor-ns-resize')[1]!;
 
-                fireEvent.pointerDown(handle, { pointerId: 3, pointerType: 'touch', clientY: 66 });
+                fireEvent.pointerDown(handle, { pointerId: 3, pointerType: 'touch', clientY: 44 });
                 fireEvent.pointerMove(handle, { pointerId: 3, pointerType: 'touch', clientY: 2 });
                 expect(readVelocity('n3')).toBe(127);
 
@@ -1125,7 +1362,7 @@ describe('NotePropertyLane', () => {
                 );
 
                 liveSetValue.mockClear();
-                fireEvent.pointerMove(handle, { pointerId: 3, pointerType: 'touch', clientY: 129 });
+                fireEvent.pointerMove(handle, { pointerId: 3, pointerType: 'touch', clientY: 144 });
                 expect(liveSetValue).not.toHaveBeenCalled();
             });
 
@@ -1140,8 +1377,8 @@ describe('NotePropertyLane', () => {
                 );
                 const handles = container.querySelectorAll('div.cursor-ns-resize');
 
-                fireEvent.pointerDown(handles[0]!, { pointerId: 3, pointerType: 'touch', clientY: 66 });
-                fireEvent.pointerDown(handles[1]!, { pointerId: 4, pointerType: 'touch', clientY: 66 });
+                fireEvent.pointerDown(handles[0]!, { pointerId: 3, pointerType: 'touch', clientY: 44 });
+                fireEvent.pointerDown(handles[1]!, { pointerId: 4, pointerType: 'touch', clientY: 81 });
 
                 // Still the left handle's gesture: dragging pointer 3 to the top lifts n1, not n3.
                 fireEvent.pointerMove(handles[0]!, { pointerId: 3, pointerType: 'touch', clientY: 2 });
@@ -1161,7 +1398,7 @@ describe('NotePropertyLane', () => {
                 const handle = container.querySelectorAll('div.cursor-ns-resize')[0]!;
                 const capture = vi.spyOn(handle, 'setPointerCapture');
 
-                fireEvent.pointerDown(handle, { pointerId: 5, clientY: 66 });
+                fireEvent.pointerDown(handle, { pointerId: 5, clientY: 44 });
 
                 expect(capture).toHaveBeenCalledWith(5);
                 capture.mockRestore();
@@ -1178,7 +1415,7 @@ describe('NotePropertyLane', () => {
                 );
 
                 liveSetValue.mockClear();
-                fireEvent.pointerMove(handle, { pointerId: 5, clientY: 129 });
+                fireEvent.pointerMove(handle, { pointerId: 5, clientY: 144 });
                 expect(liveSetValue).not.toHaveBeenCalled();
             });
 
@@ -1265,7 +1502,7 @@ describe('NotePropertyLane', () => {
                 // Scroll so the note sits 400 px into the visible slice.
                 geometry.scrollLeft = noteX - 400;
                 seedNotes([makeNote('n-tail', noteBeat, 100)]);
-                const roundRect = vi.spyOn(ctx2d, 'roundRect');
+                const fillRect = vi.spyOn(ctx2d, 'fillRect');
 
                 render(
                     <NotePropertyLane
@@ -1284,12 +1521,11 @@ describe('NotePropertyLane', () => {
 
                 // Drawn: the bar is emitted in content coordinates, which the
                 // scroll translate maps onto the visible slice.
-                expect(roundRect).toHaveBeenCalledWith(
-                    noteX + 1,
+                expect(fillRect).toHaveBeenCalledWith(
+                    noteX + 0.5,
                     expect.any(Number),
-                    BEAT_WIDTH_AT_400_PERCENT - 2,
-                    expect.any(Number),
-                    [2, 2, 0, 0]
+                    BEAT_WIDTH_AT_400_PERCENT - 1,
+                    expect.any(Number)
                 );
 
                 // Hit-testable: a press 410 px into the viewport lands on it.
@@ -1302,27 +1538,46 @@ describe('NotePropertyLane', () => {
             setDevicePixelRatio(2);
             const noteX = 120 * BEAT_WIDTH_AT_400_PERCENT;
             geometry.contentWidth = LONG_CLIP_BEATS * BEAT_WIDTH_AT_400_PERCENT;
-            geometry.scrollLeft = 0;
-            seedNotes([makeNote('n-tail', 120, 100)]);
-            const scrollRef = scrollContainer(0, VIEWPORT_WIDTH);
-            const roundRect = vi.spyOn(ctx2d, 'roundRect');
+            const fillRect = vi.spyOn(ctx2d, 'fillRect');
+            const fillText = vi.spyOn(ctx2d, 'fillText');
+            const barArgs = [noteX + 0.5, expect.any(Number), BEAT_WIDTH_AT_400_PERCENT - 1, expect.any(Number)];
 
-            render(<NotePropertyLane {...defaultProps} beatWidth={BEAT_WIDTH_AT_400_PERCENT} scrollRef={scrollRef} />);
+            const takePaint = () => {
+                const paint = { rects: [...fillRect.mock.calls], texts: [...fillText.mock.calls] };
+                fillRect.mockClear();
+                fillText.mockClear();
+                return paint;
+            };
+            const paintAcrossScroll = (notes: Parameters<typeof seedNotes>[0]) => {
+                geometry.scrollLeft = 0;
+                seedNotes(notes);
+                const scrollRef = scrollContainer(0, VIEWPORT_WIDTH);
+                takePaint();
+                const view = render(
+                    <NotePropertyLane {...defaultProps} beatWidth={BEAT_WIDTH_AT_400_PERCENT} scrollRef={scrollRef} />
+                );
+                const atStart = takePaint();
 
-            // Beat 120 is far outside the first 1200 px, so nothing is painted.
-            expect(roundRect).not.toHaveBeenCalled();
+                geometry.scrollLeft = noteX - 400;
+                scrollRef.current.scrollLeft = geometry.scrollLeft;
+                fireEvent.scroll(scrollRef.current);
+                const scrolled = takePaint();
 
-            geometry.scrollLeft = noteX - 400;
-            scrollRef.current.scrollLeft = geometry.scrollLeft;
-            fireEvent.scroll(scrollRef.current);
+                view.unmount();
+                return { atStart, scrolled };
+            };
+            // A note in the first slice keeps both lanes past the empty-lane hint.
+            const head = makeNote('n-head', 1, 100);
 
-            expect(roundRect).toHaveBeenCalledWith(
-                noteX + 1,
-                expect.any(Number),
-                BEAT_WIDTH_AT_400_PERCENT - 2,
-                expect.any(Number),
-                [2, 2, 0, 0]
-            );
+            const without = paintAcrossScroll([head]);
+            const withTail = paintAcrossScroll([head, makeNote('n-tail', 120, 100)]);
+
+            // Beat 120 is far outside the first 1200 px, so it adds nothing there.
+            expect(withTail.atStart).toEqual(without.atStart);
+            // Scrolled into view, it adds its bar and its number.
+            expect(without.scrolled.rects).not.toContainEqual(barArgs);
+            expect(withTail.scrolled.rects).toContainEqual(barArgs);
+            expect(withTail.scrolled.texts.length).toBeGreaterThan(without.scrolled.texts.length);
         });
 
         it('a press lands on the note it is over, not on the beat that pixel held before the scroll', () => {
@@ -1365,6 +1620,60 @@ describe('NotePropertyLane', () => {
             liveSetValue.mockClear();
             fireEvent.pointerDown(getCanvas(), { pointerId: 3, clientX: 100, clientY: 2 });
             expect(liveSetValue).not.toHaveBeenCalled();
+        });
+
+        it('keeps scroll listeners and ResizeObserver attached across note/selection re-renders and disconnects on unmount', () => {
+            const scrollRef = scrollContainer(0, 200);
+            const addSpy = vi.spyOn(scrollRef.current, 'addEventListener');
+            const removeSpy = vi.spyOn(scrollRef.current, 'removeEventListener');
+            const observeSpy = vi.fn();
+            const disconnectSpy = vi.fn();
+            const originalResizeObserver = globalThis.ResizeObserver;
+            class FakeResizeObserver {
+                observe = observeSpy;
+                disconnect = disconnectSpy;
+                unobserve = vi.fn();
+            }
+            globalThis.ResizeObserver = FakeResizeObserver;
+            try {
+                seedNotes([makeNote('n1', 0, 100)]);
+                const { rerender, unmount } = render(
+                    <NotePropertyLane {...defaultProps} scrollRef={scrollRef} setValue={liveSetValue} />
+                );
+                const watched = [scrollRef.current, screen.getByRole('group')];
+                expect(addSpy).toHaveBeenCalledTimes(1);
+                expect(removeSpy).toHaveBeenCalledTimes(0);
+                expect(observeSpy.mock.calls.map(([target]) => target)).toEqual(watched);
+                expect(disconnectSpy).toHaveBeenCalledTimes(0);
+
+                seedNotes([makeNote('n1', 0, 42)]);
+                rerender(
+                    <NotePropertyLane
+                        {...defaultProps}
+                        scrollRef={scrollRef}
+                        selectedNoteIds={new Set(['n1'])}
+                        setValue={liveSetValue}
+                    />
+                );
+                expect(addSpy).toHaveBeenCalledTimes(1);
+                expect(removeSpy).toHaveBeenCalledTimes(0);
+                expect(observeSpy).toHaveBeenCalledTimes(2);
+                expect(disconnectSpy).toHaveBeenCalledTimes(0);
+
+                const fillTextSpy = vi.spyOn(ctx2d, 'fillText');
+                fillTextSpy.mockClear();
+                fireEvent.scroll(scrollRef.current);
+                expect(fillTextSpy.mock.calls.map(([text]) => text)).toEqual(['4', '2']);
+                fillTextSpy.mockRestore();
+
+                unmount();
+                expect(removeSpy).toHaveBeenCalledTimes(1);
+                expect(disconnectSpy).toHaveBeenCalledTimes(1);
+            } finally {
+                addSpy.mockRestore();
+                removeSpy.mockRestore();
+                globalThis.ResizeObserver = originalResizeObserver;
+            }
         });
     });
 });

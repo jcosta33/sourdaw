@@ -1,4 +1,5 @@
 export { scheduleNote } from './scheduleNote';
+export { scheduleAutomatedNote } from './scheduleAutomatedNote';
 export { getSynthParamsFromDevices } from './getSynthParamsFromDevices';
 export { scheduleNoteOffline } from './scheduleNoteOffline';
 export { scheduleKitNote } from './drumKitSynth';

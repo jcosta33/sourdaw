@@ -25,11 +25,41 @@ describe('handleSetMetronomeEnabled', () => {
         expect(setMetronomeEnabled).toHaveBeenCalledWith(true);
     });
 
-    it('captures the previous enabled state as its inverse', () => {
+    it('declares conflict reporting and reapplies only when guarded', () => {
+        expect(handleSetMetronomeEnabled.canReportConflict).toBe(true);
+        expect(
+            handleSetMetronomeEnabled.canReapplyAfterDivergence?.({
+                type: 'setMetronomeEnabled',
+                payload: { enabled: true },
+            })
+        ).toBe(false);
+        expect(
+            handleSetMetronomeEnabled.canReapplyAfterDivergence?.({
+                type: 'setMetronomeEnabled',
+                payload: { enabled: true, expectedEnabled: false },
+            })
+        ).toBe(true);
+    });
+
+    it('conflicts without writing when live metronomeEnabled diverges from expectedEnabled', () => {
+        vi.mocked(getTransportState).mockReturnValue({ ...defaultTransportState, metronomeEnabled: true });
+        const action = {
+            type: 'setMetronomeEnabled' as const,
+            payload: { enabled: true, expectedEnabled: false },
+        };
+
+        expect(handleSetMetronomeEnabled.validate?.(action, { actions: [action], actionIndex: 0 })).toBe(false);
+        expect(handleSetMetronomeEnabled.isNoop?.(action)).toBe(false);
+        expect(handleSetMetronomeEnabled.execute(action)).toEqual({ status: 'conflict' });
+        expect(setMetronomeEnabled).not.toHaveBeenCalled();
+    });
+
+    it('captures the previous enabled state as its inverse and redo with expectedEnabled guards', () => {
         expect(
             handleSetMetronomeEnabled.describe({ type: 'setMetronomeEnabled', payload: { enabled: true } })
         ).toMatchObject({
-            inverseAction: { type: 'setMetronomeEnabled', payload: { enabled: false } },
+            inverseAction: { type: 'setMetronomeEnabled', payload: { enabled: false, expectedEnabled: true } },
+            redoAction: { type: 'setMetronomeEnabled', payload: { enabled: true, expectedEnabled: false } },
         });
     });
 

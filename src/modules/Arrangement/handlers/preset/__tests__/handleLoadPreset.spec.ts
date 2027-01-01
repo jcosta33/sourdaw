@@ -2,7 +2,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
-import { type initializeTrackStripFromSnapshot } from '#/modules/AudioEngine/useCases';
+import {
+    engineParameterAdmissionRegistry,
+    type initializeTrackStripFromSnapshot,
+} from '#/modules/AudioEngine/useCases';
 import { clearHandlerRegistry, registerHandlerMap, undoStore } from '#/modules/Command/stores';
 import { clearUndoHistory, executeAppAction, isAppActionCommittedError } from '#/modules/Command/useCases';
 import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
@@ -33,8 +36,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
     return {
-        isMidiTransformDevice: actual.isMidiTransformDevice,
-        hostsPadOutputs: actual.hostsPadOutputs,
+        ...actual,
         createRuntimeGraphTopologyFingerprint: (node: unknown) => JSON.stringify(node),
         deactivateTrackStrip: mocks.deactivateTrackStrip,
         getRuntimeGraphRevision: vi.fn(() => 4),
@@ -42,8 +44,6 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         initializeTrackStripFromSnapshot: mocks.initializeTrackStripFromSnapshot,
         resolveToasterPadBinding: vi.fn(() => undefined),
         updateDeviceParam: mocks.updateDeviceParam,
-        isBuiltinSynthDevice: actual.isBuiltinSynthDevice,
-        isDrumDevice: actual.isDrumDevice,
     };
 });
 
@@ -150,6 +150,21 @@ function validate(actionToValidate: LoadPresetAction, context?: HandlerValidatio
     return handlerValidate(actionToValidate, context ?? { actions: [actionToValidate], actionIndex: 0 });
 }
 
+function testFermenterAdmission(
+    device: Parameters<typeof engineParameterAdmissionRegistry.resolve>[0]
+): Readonly<Record<string, number>> {
+    return {
+        eqLowFreq: 100,
+        eqHighFreq: 8000,
+        delayTime: 375,
+        macro0: 0.5,
+        ampRelease: device.deviceState === undefined ? 0.3 : 5,
+        ...device.parameterValues,
+    };
+}
+
+engineParameterAdmissionRegistry.configure({ fermenter: testFermenterAdmission });
+
 describe('handleLoadPreset', () => {
     beforeEach(() => {
         fillActionDispatchRegisteredPorts();
@@ -207,6 +222,69 @@ describe('handleLoadPreset', () => {
         expect(mocks.applyDeviceChainRuntimeDelta.mock.invocationCallOrder[0]).toBeLessThan(
             mocks.updateDeviceParam.mock.invocationCallOrder[0]!
         );
+    });
+
+    it('replays a sparse Fermenter preset from the panel defaults', async () => {
+        const fermenterDevice: DeviceSnapshot = {
+            id: 'fermenter-device',
+            name: 'Fermenter',
+            type: 'fermenter',
+            bypassed: false,
+            parameterValues: {},
+        };
+        mocks.getTrackStoreState
+            .mockReturnValueOnce({ tracks: [{ id: 'track-1', kind: 'midi', frozen: false, devices: [oldDevice] }] })
+            .mockReturnValueOnce({ tracks: [{ id: 'track-1', kind: 'midi', frozen: false, devices: [oldDevice] }] })
+            .mockReturnValue({ tracks: [{ id: 'track-1', kind: 'midi', frozen: false, devices: [fermenterDevice] }] });
+
+        const result = await handleLoadPreset.execute(action({ devices: [fermenterDevice] }));
+        if (!result || result.status !== 'written' || !result.afterCommit) {
+            throw new Error('Preset load did not schedule a post-commit runtime effect');
+        }
+        await result.afterCommit();
+
+        const replayed = new Map<string, number>();
+        for (const call of mocks.updateDeviceParam.mock.calls) {
+            expect(call[0]).toBe('track-1');
+            expect(call[1]).toBe('fermenter-device');
+            replayed.set(call[2], call[3]);
+        }
+        expect(replayed.get('eqLowFreq')).toBe(100);
+        expect(replayed.get('eqHighFreq')).toBe(8000);
+        expect(replayed.get('delayTime')).toBe(375);
+        expect(replayed.get('ampRelease')).toBe(0.3);
+        expect(replayed.get('macro0')).toBe(0.5);
+    });
+
+    it('replays a Fermenter snapshot and stored override from the whole device', async () => {
+        const fermenterDevice: DeviceSnapshot = {
+            id: 'fermenter-device',
+            name: 'Fermenter',
+            type: 'fermenter',
+            bypassed: false,
+            parameterValues: { eqLowFreq: 240 },
+            deviceState: { version: 1, data: { patch: { version: 1 } } },
+        };
+        mocks.getTrackStoreState
+            .mockReturnValueOnce({ tracks: [{ id: 'track-1', kind: 'midi', frozen: false, devices: [oldDevice] }] })
+            .mockReturnValueOnce({ tracks: [{ id: 'track-1', kind: 'midi', frozen: false, devices: [oldDevice] }] })
+            .mockReturnValue({ tracks: [{ id: 'track-1', kind: 'midi', frozen: false, devices: [fermenterDevice] }] });
+
+        const result = await handleLoadPreset.execute(action({ devices: [fermenterDevice] }));
+        if (!result || result.status !== 'written' || !result.afterCommit) {
+            throw new Error('Preset load did not schedule a post-commit runtime effect');
+        }
+        await result.afterCommit();
+
+        const replayed = new Map<string, number>();
+        for (const call of mocks.updateDeviceParam.mock.calls) {
+            expect(call[0]).toBe('track-1');
+            expect(call[1]).toBe('fermenter-device');
+            replayed.set(call[2], call[3]);
+        }
+        expect(replayed.get('ampRelease')).toBe(5);
+        expect(replayed.get('eqLowFreq')).toBe(240);
+        expect(replayed.get('eqHighFreq')).toBe(8000);
     });
 
     it('surfaces a rejected post-commit runtime receipt and does not apply parameters', async () => {
@@ -617,6 +695,35 @@ describe('handleLoadPreset', () => {
         expect(validate(planned, { actions: [add, planned], actionIndex: 1 })).toBe(true);
     });
 
+    it.each([2, 3, 2.00000001])(
+        'guards preset inverse topology using the Bacteria construction revision %s',
+        (revision) => {
+            const device: DeviceSnapshot = {
+                id: 'bacteria',
+                name: 'Bacteria',
+                type: 'bacteria',
+                bypassed: false,
+                parameterValues: { mix: 0.5, linearCrossoverRevision: revision },
+            };
+            const result = handleLoadPreset.describe(action({ devices: [device] }));
+            expect(result.inverseAction).toMatchObject({
+                type: 'restorePresetDeviceChain',
+                payload: {
+                    expectedBefore: {
+                        devices: [
+                            {
+                                id: 'bacteria',
+                                type: 'bacteria',
+                                parameterIds: revision === 2 ? ['linearCrossoverRevision', 'mix'] : ['mix'],
+                            },
+                        ],
+                    },
+                },
+            });
+            expect(device.parameterValues.linearCrossoverRevision).toBe(revision);
+        }
+    );
+
     it('captures an exact guarded inverse for undo/redo rather than reloading the mutable catalog', () => {
         const description = handleLoadPreset.describe(action());
 
@@ -873,5 +980,99 @@ describe('handleLoadPreset', () => {
         );
         expect(mocks.applyDeviceChainRuntimeDelta).not.toHaveBeenCalled();
         expect(mocks.updateTrack).toHaveBeenCalledOnce();
+    });
+
+    it('declares conflict reporting and structural divergence guards for loadPreset and restorePresetDeviceChain', () => {
+        expect(handleLoadPreset.canReportConflict).toBe(true);
+        expect(handleRestorePresetDeviceChain.canReportConflict).toBe(true);
+        mocks.getTrackStoreState.mockReturnValue({ tracks: [] });
+
+        const validLoad = action();
+        expect(handleLoadPreset.canReapplyAfterDivergence?.(validLoad)).toBe(true);
+        expect(handleLoadPreset.canReapplyAfterDivergence?.(action({ devices: [] }))).toBe(false);
+        expect(handleLoadPreset.canReapplyAfterDivergence?.(action({ presetId: '   ' }))).toBe(false);
+        expect(
+            handleLoadPreset.canReapplyAfterDivergence?.(
+                action({
+                    expectedBefore: {
+                        id: 'track-1',
+                        kind: 'midi',
+                        devices: [{ id: 'old-device', type: 'builtin-synth', parameterIds: [''] }],
+                    },
+                })
+            )
+        ).toBe(false);
+        expect(
+            handleLoadPreset.canReapplyAfterDivergence?.(
+                action({ expectedBefore: { ...validLoad.payload.expectedBefore, id: 'other-track' } })
+            )
+        ).toBe(false);
+        expect(handleLoadPreset.canReapplyAfterDivergence?.(action({ devices: [newDevice, newDevice] }))).toBe(false);
+        expect(
+            handleLoadPreset.canReapplyAfterDivergence?.(
+                action({
+                    expectedBefore: {
+                        id: 'track-1',
+                        kind: 'midi',
+                        devices: [{ id: 'old-device', type: 'builtin-synth', parameterIds: ['dup', 'dup'] }],
+                    },
+                })
+            )
+        ).toBe(false);
+
+        const emptyRestore = {
+            type: 'restorePresetDeviceChain' as const,
+            payload: {
+                trackId: 'toaster-folder',
+                expectedBefore: {
+                    id: 'toaster-folder',
+                    kind: 'folder' as const,
+                    devices: [{ id: 'toaster-device', type: 'toaster', parameterIds: ['masterGain'] }],
+                },
+                expectedFrozen: false,
+                replacementDevices: [],
+            },
+        };
+        expect(handleRestorePresetDeviceChain.canReapplyAfterDivergence?.(emptyRestore)).toBe(true);
+        expect(
+            handleRestorePresetDeviceChain.canReapplyAfterDivergence?.({
+                ...emptyRestore,
+                payload: {
+                    ...emptyRestore.payload,
+                    expectedBefore: { ...emptyRestore.payload.expectedBefore, id: 'wrong' },
+                },
+            })
+        ).toBe(false);
+        expect(
+            handleRestorePresetDeviceChain.canReapplyAfterDivergence?.({
+                ...emptyRestore,
+                payload: {
+                    ...emptyRestore.payload,
+                    replacementDevices: [{ ...newDevice, name: '   ' }],
+                },
+            })
+        ).toBe(false);
+        expect(
+            handleRestorePresetDeviceChain.canReapplyAfterDivergence?.({
+                ...emptyRestore,
+                payload: {
+                    ...emptyRestore.payload,
+                    replacementDevices: [newDevice, newDevice],
+                },
+            })
+        ).toBe(false);
+        expect(
+            handleRestorePresetDeviceChain.canReapplyAfterDivergence?.({
+                ...emptyRestore,
+                payload: {
+                    ...emptyRestore.payload,
+                    expectedBefore: {
+                        id: 'toaster-folder',
+                        kind: 'folder',
+                        devices: [{ id: 'toaster-device', type: 'toaster', parameterIds: ['a', 'a'] }],
+                    },
+                },
+            })
+        ).toBe(false);
     });
 });

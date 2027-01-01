@@ -1,7 +1,7 @@
 import { type AppAction, type AppActionType, type HandlerValidationContext } from '#/utils/handlerContract';
 
 import { type Track } from '../models/Track';
-import { decodeTrackSnapshot } from '../stores/trackStore';
+import { decodeTrackSnapshot } from '../stores/trackSnapshotDecode';
 import { getTrackStoreState } from '../useCases/getTrackStoreState';
 
 import { planDefaultTrackName } from './planDefaultTrackName';
@@ -33,15 +33,16 @@ function planAddedTrack(
                 action.payload.name ??
                 planDefaultTrackName(action.payload.kind, { actions: context.actions, actionIndex }),
             kind: action.payload.kind,
-            gain: 0.8,
+            gain: action.payload.kind === 'vca' ? 1 : 0.8,
             ...identity,
             initialDeviceId: action.payload.initialDeviceId,
             parentId: action.payload.parentId,
-            outputId: action.payload.outputId,
+            outputId: action.payload.kind === 'vca' ? '' : action.payload.outputId,
             withoutDefaultDevice: action.payload.withoutDefaultDevice,
         }),
         context,
-        actionIndex + 1
+        actionIndex + 1,
+        getPlannedTrackState
     );
 }
 
@@ -64,7 +65,8 @@ function planCreatedBus(
             ...identity,
         }),
         context,
-        actionIndex + 1
+        actionIndex + 1,
+        getPlannedTrackState
     );
 }
 
@@ -86,7 +88,8 @@ function planCreatedFolder(
             ...pinCreationIdentity(action.payload),
         }),
         context,
-        actionIndex + 1
+        actionIndex + 1,
+        getPlannedTrackState
     );
 }
 
@@ -105,7 +108,10 @@ function planDuplicatedTrack(
         return null;
     }
     const copy = createPlannedDuplicate(source, trackId);
-    return copy === null ? null : projectTrackThroughPriorBatchActions(copy, context, actionIndex + 1);
+    if (copy === null) {
+        return null;
+    }
+    return projectTrackThroughPriorBatchActions(copy, context, actionIndex + 1, getPlannedTrackState);
 }
 
 function planRestoredTrack(
@@ -118,7 +124,10 @@ function planRestoredTrack(
         return null;
     }
     const restored = decodeTrackSnapshot(action.payload.trackSnapshot);
-    return restored === null ? null : projectTrackThroughPriorBatchActions(restored, context, actionIndex + 1);
+    if (restored === null) {
+        return null;
+    }
+    return projectTrackThroughPriorBatchActions(restored, context, actionIndex + 1, getPlannedTrackState);
 }
 
 // Every action type states whether it creates the planned track: a new action does not compile until it does.
@@ -276,6 +285,7 @@ export const plannedTrackByActionType: {
     removeShortMidiOverlaps: noPlannedTrack,
     createDrumPreviewBranches: noPlannedTrack,
     deleteDrumPreviewBranches: noPlannedTrack,
+    pruneUnreachableYeastRacks: noPlannedTrack,
     copyMidiArticulations: noPlannedTrack,
     restoreMidiClipNotes: noPlannedTrack,
     quantizeNoteLengths: noPlannedTrack,
@@ -296,6 +306,7 @@ export const plannedTrackByActionType: {
     importMidiFile: noPlannedTrack,
     normalizeClip: noPlannedTrack,
     relinkClipAudioSources: noPlannedTrack,
+    setClipDenoiseAudio: noPlannedTrack,
     reverseClip: noPlannedTrack,
     restoreReversedClip: noPlannedTrack,
     glueClips: noPlannedTrack,
@@ -351,6 +362,7 @@ export const plannedTrackByActionType: {
     thinAutomation: noPlannedTrack,
     quantizeAutomation: noPlannedTrack,
     restoreAutomationLanePoints: noPlannedTrack,
+    recordHostedParameterTouch: noPlannedTrack,
     restoreAutomationPointPresence: noPlannedTrack,
     loadPreset: noPlannedTrack,
     restorePresetDeviceChain: noPlannedTrack,
@@ -364,6 +376,8 @@ export const plannedTrackByActionType: {
     restoreClipLoopLength: noPlannedTrack,
     createGrooveTemplate: noPlannedTrack,
     renameGrooveTemplate: noPlannedTrack,
+    editMixerSnapshot: noPlannedTrack,
+    applyMixerSnapshot: noPlannedTrack,
     restoreGrooveTemplateName: noPlannedTrack,
     deleteGrooveTemplate: noPlannedTrack,
     restoreDeletedGrooveTemplate: noPlannedTrack,
@@ -419,11 +433,8 @@ export const plannedTrackByActionType: {
     createProjectFromTemplate: noPlannedTrack,
     setProductionBrief: noPlannedTrack,
     repairProjectData: noPlannedTrack,
-    createVcaGroup: noPlannedTrack,
-    assignToVca: noPlannedTrack,
-    removeFromVca: noPlannedTrack,
-    setVcaGain: noPlannedTrack,
-    restoreLegacyVcaState: noPlannedTrack,
+    setProjectTuning: noPlannedTrack,
+    setTrackVca: noPlannedTrack,
     setMidiOutput: noPlannedTrack,
     clearMidiOutput: noPlannedTrack,
     restoreMidiOutput: noPlannedTrack,
@@ -479,6 +490,7 @@ export const plannedTrackByActionType: {
     searchSamples: noPlannedTrack,
     createCompGroup: noPlannedTrack,
     togglePunchRecording: noPlannedTrack,
+    editLoopStationSlot: noPlannedTrack,
     toggleLoopRecord: noPlannedTrack,
     triggerScene: noPlannedTrack,
     nextSetlistItem: noPlannedTrack,
@@ -529,6 +541,10 @@ export const plannedTrackByActionType: {
     discardRecording: noPlannedTrack,
     restoreRecording: noPlannedTrack,
     appendOverdubControllers: noPlannedTrack,
+    addMidiFx: noPlannedTrack,
+    removeMidiFx: noPlannedTrack,
+    bypassMidiFx: noPlannedTrack,
+    updateMidiFxParam: noPlannedTrack,
     removeOverdubControllers: noPlannedTrack,
 };
 
@@ -567,5 +583,8 @@ export function getPlannedTrackState(context: HandlerValidationContext, trackId:
         return planned;
     }
     const current = present ? getTrackStoreState()?.tracks.find((track) => track.id === trackId) : undefined;
-    return current ? projectTrackThroughPriorBatchActions(current, context) : null;
+    if (!current) {
+        return null;
+    }
+    return projectTrackThroughPriorBatchActions(current, context, 0, getPlannedTrackState);
 }

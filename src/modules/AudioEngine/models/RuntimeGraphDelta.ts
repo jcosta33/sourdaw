@@ -81,7 +81,7 @@ export type RuntimeGraphTrackStripInitializationDelta = Readonly<{
 
 export type RuntimeGraphDeltaNode = Readonly<{
     id: string;
-    kind: 'audio' | 'midi' | 'bus' | 'master' | 'folder';
+    kind: 'audio' | 'midi' | 'bus' | 'master' | 'folder' | 'vca';
     /** Ordered exactly as the owning project's device chain. */
     devices: readonly RuntimeGraphDeltaDevice[];
 }>;
@@ -149,3 +149,12 @@ export type RuntimeGraphDeltaResult =
           reason: string;
           runtimeRevision: number;
       }>;
+
+/** Dedicated retirement admission carries the recreated device ids on success. */
+export type RetiredCrumbsInitializationResult =
+    | Readonly<{
+          status: 'rehydrated';
+          graph: Extract<RuntimeGraphDeltaResult, { application: 'applied' }>;
+          deviceIds: readonly string[];
+      }>
+    | Readonly<{ status: 'retry' | 'discarded'; graph: Exclude<RuntimeGraphDeltaResult, { application: 'applied' }> }>;

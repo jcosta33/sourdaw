@@ -3,13 +3,54 @@ import { describe, it, expect } from 'vitest';
 import {
     getScaleLabel,
     getScalePattern,
+    keyUsesFlats,
     SCALE_LABELS,
     SCALE_PATTERNS,
     SCALE_NAMES,
     KEY_NAMES,
     quantizeCentsToScale,
     quantizeMidiNoteToScale,
+    nearestScaleSemitoneCents,
 } from '../MusicalScale';
+
+describe('nearestScaleSemitoneCents', () => {
+    it('takes the nearest semitone on the chromatic scale', () => {
+        expect(nearestScaleSemitoneCents(6033, 0, 'chromatic')).toBe(6000);
+        expect(nearestScaleSemitoneCents(6062, 0, 'chromatic')).toBe(6100);
+    });
+
+    it('takes the lower of two semitones that are as near', () => {
+        expect(nearestScaleSemitoneCents(6050, 0, 'chromatic')).toBe(6000);
+        expect(nearestScaleSemitoneCents(6100, 0, 'major')).toBe(6000);
+    });
+
+    it('reaches across the gaps of a narrow scale, from the root given', () => {
+        expect(nearestScaleSemitoneCents(6560, 0, 'pentatonicMajor')).toBe(6700);
+        expect(nearestScaleSemitoneCents(6540, 0, 'pentatonicMajor')).toBe(6400);
+        expect(nearestScaleSemitoneCents(6000, 2, 'major')).toBe(5900);
+    });
+
+    it('returns a pitch that is not a number as it is', () => {
+        expect(nearestScaleSemitoneCents(Number.NaN, 0, 'major')).toBeNaN();
+    });
+
+    it('returns the pitch as it is for a root between two semitones', () => {
+        expect(nearestScaleSemitoneCents(6033, 0.5, 'major')).toBe(6033);
+    });
+
+    it('returns a pitch too large to count semitones from as it is', () => {
+        expect(nearestScaleSemitoneCents(100 * 2 ** 61, 0, 'major')).toBe(100 * 2 ** 61);
+    });
+
+    // Numbers this far out are more than a semitone apart from their neighbours.
+    it.each([
+        { cents: 900719925474099100, root: 2, scaleName: 'pentatonicMajor', nearest: 900719925474099000 },
+        { cents: -900719925474099100, root: 7, scaleName: 'pentatonicMajor', nearest: -900719925474099000 },
+        { cents: 6000, root: 2 ** 70, scaleName: 'major', nearest: 6000 },
+    ])('ends its search for $cents cents from root $root', ({ cents, root, scaleName, nearest }) => {
+        expect(nearestScaleSemitoneCents(cents, root, scaleName)).toBe(nearest);
+    });
+});
 
 describe('scale labels', () => {
     it('labels every pattern with words, never its identifier', () => {
@@ -143,4 +184,66 @@ describe('getScalePattern', () => {
         expect(quantizeCentsToScale(150, 0, name)).toBe(150);
         expect(quantizeMidiNoteToScale(61, 0, name)).toBe(61);
     });
+});
+
+describe('keyUsesFlats', () => {
+    it.each([1, 3, 5, 8, 10])('uses flats for flat major root %i', (root) => {
+        expect(keyUsesFlats(root, 'major')).toBe(true);
+        expect(keyUsesFlats(root, 'pentatonicMajor')).toBe(true);
+    });
+
+    it.each([0, 2, 4, 6, 7, 9, 11])('uses sharps for non-flat major root %i', (root) => {
+        expect(keyUsesFlats(root, 'major')).toBe(false);
+        expect(keyUsesFlats(root, 'pentatonicMajor')).toBe(false);
+    });
+
+    it.each([0, 2, 5, 7, 10])('uses flats for minor-family keys with flat relative major (root %i)', (root) => {
+        expect(keyUsesFlats(root, 'minor')).toBe(true);
+        expect(keyUsesFlats(root, 'harmonicMinor')).toBe(true);
+        expect(keyUsesFlats(root, 'melodicMinor')).toBe(true);
+        expect(keyUsesFlats(root, 'pentatonicMinor')).toBe(true);
+        expect(keyUsesFlats(root, 'blues')).toBe(true);
+    });
+
+    it.each([1, 3, 4, 6, 8, 9, 11])(
+        'uses sharps for minor-family keys with sharp/natural relative major (root %i)',
+        (root) => {
+            expect(keyUsesFlats(root, 'minor')).toBe(false);
+            expect(keyUsesFlats(root, 'harmonicMinor')).toBe(false);
+            expect(keyUsesFlats(root, 'melodicMinor')).toBe(false);
+            expect(keyUsesFlats(root, 'pentatonicMinor')).toBe(false);
+            expect(keyUsesFlats(root, 'blues')).toBe(false);
+        }
+    );
+
+    it('resolves modal keys via their relative major', () => {
+        expect(keyUsesFlats(7, 'dorian')).toBe(true); // G dorian -> F major
+        expect(keyUsesFlats(2, 'dorian')).toBe(false); // D dorian -> C major
+        expect(keyUsesFlats(9, 'phrygian')).toBe(true); // A phrygian -> F major
+        expect(keyUsesFlats(4, 'phrygian')).toBe(false); // E phrygian -> C major
+        expect(keyUsesFlats(10, 'lydian')).toBe(true); // Bb lydian -> F major
+        expect(keyUsesFlats(5, 'lydian')).toBe(false); // F lydian -> C major
+        expect(keyUsesFlats(0, 'mixolydian')).toBe(true); // C mixolydian -> F major
+        expect(keyUsesFlats(7, 'mixolydian')).toBe(false); // G mixolydian -> C major
+    });
+
+    it.each(['chromatic', 'wholeTone', 'diminished', 'custom', '__proto__', 'constructor', 'toString'])(
+        'returns false for neutral, symmetric, unknown, or prototype scale %s',
+        (scaleName) => {
+            expect(keyUsesFlats(5, scaleName)).toBe(false);
+        }
+    );
+
+    it('normalizes negative and wrapped roots', () => {
+        expect(keyUsesFlats(-7, 'major')).toBe(true); // -7 ≡ 5 (F)
+        expect(keyUsesFlats(17, 'major')).toBe(true); // 17 ≡ 5 (F)
+        expect(keyUsesFlats(-1, 'major')).toBe(false); // -1 ≡ 11 (B)
+    });
+
+    it.each([Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY])(
+        'returns false for non-finite root %s',
+        (root) => {
+            expect(keyUsesFlats(root, 'major')).toBe(false);
+        }
+    );
 });

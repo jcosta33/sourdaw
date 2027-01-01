@@ -189,6 +189,17 @@ describe('TrackAutomationSection', () => {
         expect(mockRemoveAutomationLane).toHaveBeenCalledWith('lane-1');
     });
 
+    it('writes a parameter row quietly until it is acted on', () => {
+        render(<TrackAutomationSection track={mockTrack} />);
+        fireEvent.click(screen.getByRole('button', { name: 'Add automation lane' }));
+
+        expect(screen.getByRole('menuitem', { name: 'Gain' })).toHaveClass(
+            'text-text-secondary',
+            'hover:text-text-primary',
+            'focus-visible:text-text-primary'
+        );
+    });
+
     it('identifies an existing Gain lane and leaves it alone', () => {
         mockUseStore.mockReturnValue({
             lanes: [{ id: 'gain-1', trackId: 'track-1', parameterId: 'gain', parameterName: 'Gain', visible: true }],
@@ -197,6 +208,7 @@ describe('TrackAutomationSection', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Add automation lane' }));
         const existing = screen.getByRole('menuitem', { name: /Gain.*existing lane/i });
         expect(existing).toBeDisabled();
+        expect(screen.getByText('Existing lane')).toHaveClass('text-text-secondary!');
         fireEvent.click(existing);
         expect(executeUserAppAction).not.toHaveBeenCalled();
     });
@@ -261,5 +273,15 @@ describe('TrackAutomationSection', () => {
         );
         expect(await screen.findByRole('alert')).toHaveTextContent(/Gain.*try again/i);
         expect(screen.getByText('No automation lanes yet')).toBeInTheDocument();
+    });
+
+    it('omits Pan from the add automation lane menu for VCA tracks', () => {
+        const vcaTrack: Track = { ...mockTrack, id: 'vca-1', name: 'Drums VCA', kind: 'vca' };
+        render(<TrackAutomationSection track={vcaTrack} />);
+
+        fireEvent.click(screen.getByLabelText(/Add automation lane/i));
+
+        expect(screen.getByRole('menuitem', { name: 'Gain' })).toBeInTheDocument();
+        expect(screen.queryByRole('menuitem', { name: 'Pan' })).not.toBeInTheDocument();
     });
 });

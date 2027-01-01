@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import {
     configureAutomergeStoragePort,
@@ -11,6 +12,7 @@ import { trackStore } from '#/modules/Arrangement/stores';
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
 import {
     commandBatchPreflightPort,
+    commandProjectDivergencePort,
     commandProjectRevisionPort,
     configureCommandBatchIdempotency,
     resetActionReplayAuthority,
@@ -21,6 +23,8 @@ import {
     captureProjectRevision,
     createCrdtDoc,
     getCrdtDoc,
+    inspectAgentProjectDivergence,
+    mutateCrdtDoc,
     registerCrdtStorageRuntime,
     removeCrdtDoc,
     resetCrdtProjectAuthority,
@@ -30,17 +34,23 @@ import { type AppAction } from '#/utils/handlerContract';
 import { type AgentResourceLimits, DEFAULT_AGENT_RESOURCE_LIMITS } from '../../models/AgentResourceLimits';
 import { agentResourceLimitsStore } from '../../stores/agentResourceLimitsStore';
 import { persistAgentRunState, readAgentRunState } from '../../stores/agentRunStore';
+import * as chatStoreOperations from '../../stores/chatStore';
+import { chatStore } from '../../stores/chatStore';
 import {
     clearPendingActionConfirmations,
     getPendingActionConfirmation,
     pendingActionConfirmationStore,
+    proposePendingActionConfirmation,
+    settlePendingActionResourceLease,
 } from '../../stores/pendingActionConfirmationStore';
-import { preparedStemImportResources } from '../agentReference/registerPreparedStemImportResources';
 import { agentRunLifecycle } from '../agentRunLifecycle';
+import { cancelPendingChatActions } from '../cancelPendingChatActions';
 import { compilePlannedActionCommandBatch } from '../compilePlannedActionCommandBatch';
 import { confirmPendingChatActions } from '../confirmPendingChatActions';
+import { getAgentApprovalView } from '../getAgentApprovalView';
 import { getProjectContext } from '../getProjectContext';
-import { metricGoalStateCodec } from '../metricGoalStateCodec';
+import { reproposePendingChatActions } from '../reproposePendingChatActions';
+import { preparedStemImportResources } from '../stemImport/registerPreparedStemImportResources';
 import { submitAdmittedPromptRequest } from '../submitAdmittedPromptRequest';
 
 import {
@@ -49,7 +59,6 @@ import {
     getApplicationToolReceipts,
     isRecord,
 } from './highLevelIntentWorkflowFixture';
-import { literalMetricIntakeTurn } from './metricGoalWorkflowFixture';
 import { withWorkflowCapabilitySelection } from './workflowCapabilitySelectionFixture';
 
 registerDeviceEnginePorts();
@@ -168,6 +177,9 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
 }));
 // discardPreparedStemImportResources and createStemImportConfirmationResourceLease import getAssetTransfer.
 vi.mock('#/modules/Collaboration/useCases', () => ({
+    SharedAssetSizeError: class SharedAssetSizeError extends Error {},
+    exceedsAssetSizeLimit: () => false,
+    isCurrentAssetTransfer: () => true,
     getAssetTransfer: () => ({
         prepareDurablePromotionRecovery: mocks.prepareDurablePromotionRecovery,
         commitDurablePromotionRecovery: mocks.commitDurablePromotionRecovery,
@@ -270,11 +282,8 @@ function getStemImportCapability(userMessage: string) {
     return capabilities.stemImportCapability;
 }
 
-function stemImportProviderTurn(systemPrompt: string, userMessage: string) {
+function stemImportProviderTurn(_systemPrompt: string, userMessage: string) {
     const receipts = userMessage.includes('application-tool-loop') ? getApplicationToolReceipts(userMessage) : [];
-    if (!receipts.some((receipt) => isRecord(receipt) && receipt.toolName === 'selectCreativeInterpretation')) {
-        return literalMetricIntakeTurn(userMessage, systemPrompt);
-    }
     const selection = withWorkflowCapabilitySelection('stem-import-starting-mix', []);
     const capability = getStemImportCapability(userMessage);
     if (capability === undefined) {
@@ -374,9 +383,6 @@ async function submitPreparedStemImport() {
             assetLeaseId: durableBindings[1]!.leaseId,
         },
     ]);
-    expect(metricGoalStateCodec(confirmation.approvalSnapshot.metricGoalState)?.authorities).toMatchObject([
-        { kind: 'literal' },
-    ]);
     expect(getCrdtDoc<Record<string, unknown>>('owned')).not.toHaveProperty('stemImport');
     expect(mocks.importStemSetExecute).not.toHaveBeenCalled();
     expect(mocks.prepareDurablePromotionRecovery).not.toHaveBeenCalled();
@@ -412,6 +418,8 @@ describe('prompt stem import recovery', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         fillCommandRegisteredPorts();
+        fillCrdtDocumentRegisteredPorts();
+        commandProjectDivergencePort.setProvider(inspectAgentProjectDivergence);
         agentResourceLimitsStore.set(DEFAULT_AGENT_RESOURCE_LIMITS);
         mocks.pickFiles.mockResolvedValue(
             selectedStemNames.map((name) => new File([name], name, { type: 'audio/wav' }))
@@ -530,7 +538,11 @@ describe('prompt stem import recovery', () => {
         flushAutomergeStorageWrites();
     });
 
-    afterEach(() => {
+    afterEach(async () => {
+        for (const confirmation of pendingActionConfirmationStore.value?.confirmations ?? []) {
+            await settlePendingActionResourceLease({ confirmationId: confirmation.id, disposition: 'discard' });
+        }
+        clearPendingActionConfirmations();
         agentResourceLimitsStore.set(DEFAULT_AGENT_RESOURCE_LIMITS);
         clearHandlerRegistry();
         flushAutomergeStorageWrites();
@@ -539,6 +551,186 @@ describe('prompt stem import recovery', () => {
         removeCrdtDoc('owned');
         window.localStorage.clear();
         vi.unstubAllGlobals();
+    });
+
+    it('re-previews prepared stems after an unrelated project change', async () => {
+        const { submission, action } = await submitPreparedStemImport();
+        const source = getPendingActionConfirmation(submission.confirmationId);
+        const resourceBytes = action.payload.stems.reduce(
+            (total, stem) => total + stem.sourceBytes + stem.decodedBytes,
+            0
+        );
+        const sentinelRelease = vi.fn();
+        expect(
+            proposePendingActionConfirmation({
+                id: 'capacity-sentinel',
+                prompt: 'capacity sentinel',
+                assistantMessageId: 'capacity-sentinel-message',
+                actions: [],
+                actionLabels: [],
+                projectRevision: captureProjectRevision(),
+                resourceLease: { bytes: 2 * 1024 * 1024 * 1024 - resourceBytes, release: sentinelRelease },
+            })
+        ).not.toBeNull();
+        mutateCrdtDoc<Record<string, unknown>>({
+            id: 'owned',
+            changeFn: (doc) => {
+                doc.unrelatedFixtureChange = true;
+            },
+        });
+
+        expect(getAgentApprovalView({ confirmationId: submission.confirmationId })?.rePreview.available).toBe(true);
+        const result = await reproposePendingChatActions({ confirmationId: submission.confirmationId });
+        expect(result).toMatchObject({ status: 'reproposed', supersededConfirmationId: submission.confirmationId });
+        if (result.status !== 'reproposed') {
+            throw new TypeError('Expected a replacement confirmation.');
+        }
+        expect(result.confirmationId).not.toBe(submission.confirmationId);
+        expect(getPendingActionConfirmation(result.confirmationId)).toMatchObject({
+            status: 'proposed',
+            actions: source?.actions,
+        });
+        expect(getPendingActionConfirmation(submission.confirmationId)).toMatchObject({
+            status: 'invalidated',
+            supersededBy: result.confirmationId,
+        });
+        expect(mocks.pickFiles).toHaveBeenCalledOnce();
+        expect(mocks.decodeAudioFile).toHaveBeenCalledTimes(2);
+        expect(mocks.stageDurableAsset).toHaveBeenCalledTimes(2);
+        expect(mocks.releasePreviewAudioBuffer).not.toHaveBeenCalled();
+        expect(mocks.releaseStagedAsset).not.toHaveBeenCalled();
+        expect(sentinelRelease).not.toHaveBeenCalled();
+        expect(getCrdtDoc<Record<string, unknown>>('owned')).not.toHaveProperty('stemImport');
+        await expect(cancelPendingChatActions({ confirmationId: submission.confirmationId })).resolves.toEqual({
+            status: 'not_pending',
+            currentStatus: 'invalidated',
+        });
+        await expect(confirmPendingChatActions({ confirmationId: submission.confirmationId })).resolves.toEqual({
+            status: 'not_pending',
+            currentStatus: 'invalidated',
+        });
+        await expect(cancelPendingChatActions({ confirmationId: result.confirmationId })).resolves.toEqual({
+            status: 'cancelled',
+        });
+        expect(mocks.transitionDurablePromotionRecoveryToCleanup).toHaveBeenCalledExactlyOnceWith(
+            `stem-promotion:${submission.confirmationId}`,
+            durableBindings
+        );
+        expect(mocks.completeDurableCleanupRecovery).toHaveBeenCalledExactlyOnceWith(
+            `stem-promotion:${submission.confirmationId}`
+        );
+        expect(mocks.releasePreviewAudioBuffer).toHaveBeenCalledTimes(2);
+        await expect(cancelPendingChatActions({ confirmationId: result.confirmationId })).resolves.toEqual({
+            status: 'not_pending',
+            currentStatus: 'cancelled',
+        });
+        expect(mocks.releasePreviewAudioBuffer).toHaveBeenCalledTimes(2);
+        expect(sentinelRelease).not.toHaveBeenCalled();
+    });
+
+    it('keeps the replacement reachable when the old chat notice fails after handover', async () => {
+        const { submission } = await submitPreparedStemImport();
+        mutateCrdtDoc<Record<string, unknown>>({
+            id: 'owned',
+            changeFn: (doc) => {
+                doc.unrelatedFixtureChange = true;
+            },
+        });
+        const updateChatMessage = chatStoreOperations.updateChatMessage;
+        const oldMessageId = getPendingActionConfirmation(submission.confirmationId)?.assistantMessageId;
+        let denied = false;
+        const notice = vi.spyOn(chatStoreOperations, 'updateChatMessage').mockImplementation((id, update) => {
+            if (id === oldMessageId && update.pendingActionConfirmationStatus === 'invalidated') {
+                denied = true;
+                throw new Error('fixture old chat notice failure');
+            }
+            updateChatMessage(id, update);
+        });
+        try {
+            const result = await reproposePendingChatActions({ confirmationId: submission.confirmationId });
+            if (result.status !== 'reproposed') {
+                throw new TypeError(`Expected replacement, received ${result.status}`);
+            }
+            expect(denied).toBe(true);
+            expect(getPendingActionConfirmation(submission.confirmationId)).toMatchObject({
+                status: 'invalidated',
+                supersededBy: result.confirmationId,
+            });
+            expect(getPendingActionConfirmation(result.confirmationId)?.status).toBe('proposed');
+            expect(chatStore.value?.messages).toEqual(
+                expect.arrayContaining([
+                    expect.objectContaining({
+                        pendingActionConfirmationId: result.confirmationId,
+                        pendingActionConfirmationStatus: 'proposed',
+                        error: 'The replacement was created, but its run details could not be saved.',
+                    }),
+                ])
+            );
+            expect(mocks.releasePreviewAudioBuffer).not.toHaveBeenCalled();
+            expect(mocks.transitionDurablePromotionRecoveryToCleanup).not.toHaveBeenCalled();
+        } finally {
+            notice.mockRestore();
+        }
+    });
+
+    it('confirms a re-preview using the original durable promotion identity', async () => {
+        const { submission, action } = await submitPreparedStemImport();
+        mutateCrdtDoc<Record<string, unknown>>({
+            id: 'owned',
+            changeFn: (doc) => {
+                doc.unrelatedFixtureChange = true;
+            },
+        });
+        const result = await reproposePendingChatActions({ confirmationId: submission.confirmationId });
+        if (result.status !== 'reproposed') {
+            throw new TypeError(`Expected replacement, received ${result.status}`);
+        }
+        await expect(confirmPendingChatActions({ confirmationId: result.confirmationId })).resolves.toEqual({
+            status: 'executed',
+        });
+        expect(mocks.importStemSetExecute).toHaveBeenCalledExactlyOnceWith(action);
+        expect(mocks.prepareDurablePromotionRecovery).toHaveBeenCalledExactlyOnceWith(
+            `stem-promotion:${submission.confirmationId}`,
+            durableBindings,
+            expect.anything()
+        );
+        expect(mocks.commitDurablePromotionRecovery).toHaveBeenCalledExactlyOnceWith(
+            `stem-promotion:${submission.confirmationId}`
+        );
+        expect(mocks.completeDurablePromotionRecovery).toHaveBeenCalledExactlyOnceWith(
+            `stem-promotion:${submission.confirmationId}`
+        );
+        expect(mocks.releasePreviewAudioBuffer).not.toHaveBeenCalled();
+    });
+
+    it('cancels prepared stems once without changing the project', async () => {
+        const { submission } = await submitPreparedStemImport();
+        const revision = captureProjectRevision();
+        const cleanupId = `stem-promotion:${submission.confirmationId}`;
+
+        await expect(cancelPendingChatActions({ confirmationId: submission.confirmationId })).resolves.toEqual({
+            status: 'cancelled',
+        });
+        expect(mocks.transitionDurablePromotionRecoveryToCleanup).toHaveBeenCalledExactlyOnceWith(
+            cleanupId,
+            durableBindings
+        );
+        expect(mocks.completeDurableCleanupRecovery).toHaveBeenCalledExactlyOnceWith(cleanupId);
+        expect(mocks.releasePreviewAudioBuffer).toHaveBeenCalledTimes(2);
+        for (const name of selectedStemNames) {
+            expect(mocks.releasePreviewAudioBuffer).toHaveBeenCalledWith(`buffer-${name}`);
+        }
+        expect(captureProjectRevision()).toBe(revision);
+        expect(getCrdtDoc<Record<string, unknown>>('owned')).not.toHaveProperty('stemImport');
+
+        await expect(cancelPendingChatActions({ confirmationId: submission.confirmationId })).resolves.toEqual({
+            status: 'not_pending',
+            currentStatus: 'cancelled',
+        });
+        expect(mocks.transitionDurablePromotionRecoveryToCleanup).toHaveBeenCalledTimes(1);
+        expect(mocks.completeDurableCleanupRecovery).toHaveBeenCalledTimes(1);
+        expect(mocks.releasePreviewAudioBuffer).toHaveBeenCalledTimes(2);
+        expect(captureProjectRevision()).toBe(revision);
     });
 
     it('keeps exact durable stem promotion recovery pending when shared approval loses command commit truth', async () => {

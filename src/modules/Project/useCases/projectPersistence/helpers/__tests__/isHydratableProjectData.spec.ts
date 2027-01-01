@@ -172,6 +172,48 @@ function buildValidProjectData(): HydratableProjectData {
     };
 }
 
+describe('isHydratableProjectData mixer snapshot collections', () => {
+    const snapshot = {
+        id: 'verse',
+        name: 'Verse',
+        createdAt: 1,
+        channels: [{ trackId: 'track-1', gain: 0.5, pan: -10, muted: false, soloed: true }],
+    };
+
+    it('accepts legacy omission and losslessly readable current collections', () => {
+        const project = buildValidProjectData();
+        const { projectId: _projectId, ...legacyMeta } = project.meta;
+        expect(isHydratableProjectData({ ...project, version: 1, meta: legacyMeta })).toBe(true);
+        expect(isHydratableProjectData(project)).toBe(true);
+        expect(isHydratableProjectData({ ...project, mixerSnapshots: { snapshots: [] } })).toBe(true);
+        expect(isHydratableProjectData({ ...project, mixerSnapshots: { snapshots: [snapshot] } })).toBe(true);
+    });
+
+    it.each([
+        { name: 'an explicit undefined', payload: undefined },
+        { name: 'null', payload: null },
+        { name: 'an unknown shape', payload: { schemaVersion: 1, snapshots: {} } },
+        { name: 'duplicate snapshot IDs', payload: { snapshots: [snapshot, { ...snapshot, name: 'Duplicate' }] } },
+        { name: 'an unknown field', payload: { snapshots: [{ ...snapshot, extra: true }] } },
+        {
+            name: 'one malformed channel among valid data',
+            payload: {
+                snapshots: [
+                    snapshot,
+                    {
+                        id: 'bridge',
+                        name: 'Bridge',
+                        createdAt: 2,
+                        channels: [{ trackId: 'track-1', gain: 0.7, pan: 10, muted: false }],
+                    },
+                ],
+            },
+        },
+    ])('rejects a present collection containing $name', ({ payload }) => {
+        expect(isHydratableProjectData({ ...buildValidProjectData(), mixerSnapshots: payload })).toBe(false);
+    });
+});
+
 describe('isHydratableProjectData', () => {
     it.each(['active MIDI', 'saved arrangement', 'inline clip'])(
         'rejects malformed %s expression before import',
@@ -246,6 +288,29 @@ describe('isHydratableProjectData', () => {
         );
     });
 
+    it('accepts boolean noteStartOnly on pitch bends and rejects non-boolean values', () => {
+        const base = buildValidProjectData();
+        const withBends = (bends: unknown[]) => ({
+            ...base,
+            midi: { notesByClipId: {}, ccByClipId: {}, pitchBendByClipId: { 'clip-1': bends } },
+        });
+
+        expect(
+            isHydratableProjectData(
+                withBends([
+                    { beat: 2, value: 0, channel: 0, noteStartOnly: true },
+                    { beat: 2, value: 4096, channel: 1, channelScoped: true, noteStartOnly: false },
+                ])
+            )
+        ).toBe(true);
+        expect(isHydratableProjectData(withBends([{ beat: 2, value: 0, channel: 0, noteStartOnly: 'yes' }]))).toBe(
+            false
+        );
+        expect(isHydratableProjectData(withBends([{ beat: 2, value: 0, channel: 0, noteStartOnly: null }]))).toBe(
+            false
+        );
+    });
+
     it('accepts a note recorded in a later pass', () => {
         const base = buildValidProjectData();
         const note = { id: 'recorded', pitch: 60, startBeat: 0, duration: 1, velocity: 100, recordingPassIndex: 2 };
@@ -279,6 +344,32 @@ describe('isHydratableProjectData', () => {
     });
     it('accepts the minimal required shape', () => {
         expect(isHydratableProjectData(buildValidProjectData())).toBe(true);
+    });
+
+    it('validates optional renderSettings.printedLatencySeconds', () => {
+        const withPrintedLatency = (printedLatencySeconds?: unknown, omit = false) => {
+            const project = buildValidProjectData();
+            const renderSettings: Record<string, unknown> = {
+                sampleRate: 48000,
+                bitDepth: 32,
+                channelCount: 2,
+                tailLengthSeconds: 1,
+            };
+            if (!omit) {
+                renderSettings.printedLatencySeconds = printedLatencySeconds;
+            }
+            project.arrangement = {
+                tracks: [{ ...validTrack, freezeState: { status: 'frozen', renderSettings } as never }],
+            };
+            return project;
+        };
+
+        expect(isHydratableProjectData(withPrintedLatency(undefined, true))).toBe(true);
+        expect(isHydratableProjectData(withPrintedLatency(0))).toBe(true);
+        expect(isHydratableProjectData(withPrintedLatency(0.006))).toBe(true);
+        expect(isHydratableProjectData(withPrintedLatency(-0.001))).toBe(false);
+        expect(isHydratableProjectData(withPrintedLatency(Number.NaN))).toBe(false);
+        expect(isHydratableProjectData(withPrintedLatency('late'))).toBe(false);
     });
 
     it('accepts a native RFC-variant UUIDv4 project identity', () => {
@@ -580,6 +671,67 @@ describe('isHydratableProjectData', () => {
                         freezeProjectId: project.meta.createdAt,
                     },
                 },
+            })
+        ).toBe(false);
+    });
+
+    it('adopts saved loop PCM, preserves a missing owner, and rejects a present non-audio owner', () => {
+        const project = buildValidProjectData();
+        const bufferId = 'loop-pcm';
+        const track = { ...validTrack, id: 'saved-loop-track', clips: [] };
+        const loop = {
+            id: 'saved-loop',
+            trackId: track.id,
+            row: 0,
+            column: 1,
+            lengthBeats: 4,
+            audioBufferId: bufferId,
+            layers: [{ id: bufferId, layerIndex: 0, recordedAt: '2026-12-10T12:00:00.000Z', muted: false, volume: 1 }],
+            volume: 1,
+            quantize: false,
+            fadeBeats: 0,
+        };
+        const stereo = { sampleRate: 48_000, numberOfChannels: 2, channelData: ['left', 'right'] };
+        const arrangement = { id: 'saved-arrangement', name: 'Saved arrangement' };
+        const snapshot = {
+            ...project,
+            arrangement: { tracks: [] },
+            arrangements: [
+                arrangement,
+                {
+                    ...arrangement,
+                    id: 'with-loops',
+                    tracks: {
+                        tracks: [{ ...track, freezeState: { status: 'frozen', frozenBufferId: bufferId } }],
+                        selectedTrackId: null,
+                    },
+                },
+            ],
+            loopStation: { slots: [loop] },
+            audioBuffers: { [bufferId]: stereo },
+        };
+
+        expect(isHydratableProjectData(snapshot)).toBe(true);
+        expect(
+            isHydratableProjectData({
+                ...snapshot,
+                audioBuffers: { [bufferId]: { ...stereo, freezeProjectId: project.meta.createdAt } },
+            })
+        ).toBe(false);
+        // A concurrently removed owner is preserved so the merged project can open with its committed PCM.
+        expect(
+            isHydratableProjectData({
+                ...snapshot,
+                loopStation: { slots: [{ ...loop, trackId: 'missing-track' }] },
+            })
+        ).toBe(true);
+        // A present track with the loop's id but a non-audio kind is still not a valid loop owner.
+        expect(
+            isHydratableProjectData({
+                ...snapshot,
+                arrangements: [
+                    { ...arrangement, tracks: { tracks: [{ ...track, kind: 'midi' }], selectedTrackId: null } },
+                ],
             })
         ).toBe(false);
     });
@@ -961,5 +1113,75 @@ describe.each(['top-level', 'active saved arrangement', 'inactive saved arrangem
         ])('rejects malformed take range from $startBeat to $endBeat before hydration', ({ startBeat, endBeat }) => {
             expect(isHydratableProjectData(withTakeRange(startBeat, endBeat))).toBe(false);
         });
+    }
+);
+
+describe.each(['top-level', 'active saved arrangement', 'inactive saved arrangement'])(
+    'project comp region time range admission: %s',
+    (route) => {
+        function withCompRegionRange(startBeat: unknown, endBeat: unknown): unknown {
+            const takeLanes = {
+                lanes: [
+                    {
+                        id: 'take-lane',
+                        trackId: validTrack.id,
+                        takes: [
+                            {
+                                id: 'selected-take',
+                                clipId: validClip.id,
+                                name: 'Selected',
+                                startBeat: 0,
+                                endBeat: 4,
+                                selected: true,
+                            },
+                        ],
+                        activeCompRegions: [{ startBeat, endBeat, takeId: 'selected-take' }],
+                    },
+                ],
+            };
+            const data = buildValidProjectData();
+            if (route === 'top-level') {
+                return { ...data, takeLanes };
+            }
+            if (route === 'active saved arrangement') {
+                return {
+                    ...data,
+                    arrangements: [{ id: 'saved', name: 'Saved', takeLanes }],
+                    activeArrangementId: 'saved',
+                };
+            }
+            return {
+                ...data,
+                arrangements: [
+                    { id: 'first', name: 'First' },
+                    { id: 'saved', name: 'Saved', takeLanes },
+                ],
+                activeArrangementId: 'first',
+            };
+        }
+
+        it.each([
+            { startBeat: 0, endBeat: 2 },
+            { startBeat: 2, endBeat: 2 },
+            { startBeat: 0, endBeat: 0 },
+        ])('accepts comp region range from $startBeat to $endBeat', ({ startBeat, endBeat }) => {
+            expect(isHydratableProjectData(withCompRegionRange(startBeat, endBeat))).toBe(true);
+        });
+
+        it.each([
+            { startBeat: -1, endBeat: 2 },
+            { startBeat: 3, endBeat: 2 },
+            { startBeat: 0, endBeat: -1 },
+            { startBeat: -1, endBeat: -1 },
+            { startBeat: Number.NaN, endBeat: 2 },
+            { startBeat: 0, endBeat: Number.POSITIVE_INFINITY },
+            { startBeat: 0, endBeat: Number.NEGATIVE_INFINITY },
+            { startBeat: '0', endBeat: 2 },
+        ])(
+            'rejects malformed comp region range from $startBeat to $endBeat before hydration',
+            ({ startBeat, endBeat }) => {
+                expect(isHydratableProjectData(withCompRegionRange(startBeat, endBeat))).toBe(false);
+            }
+        );
     }
 );

@@ -1,11 +1,15 @@
 import { type Page } from '@playwright/test';
 
-import { createLoopbackAnswerIntake, createLoopbackAnswerToolCalls } from '../../scripts/loopbackOpenAiProvider';
+import { createLoopbackAnswerToolCalls, LOOPBACK_STRUCTURAL_ANSWER_PREFIX } from '../../scripts/loopbackOpenAiProvider';
 
 import { admitLoopbackProvider } from './admitLoopbackProvider';
 import { test, expect } from './e2eTest';
 import { add_midi_track, launch_new_project, setupWorkspace } from './e2eUtils';
-import { startLoopbackOpenAiProvider, type LoopbackOpenAiProvider } from './loopbackOpenAiProvider';
+import {
+    createLoopbackAddTracksProposalToolCalls,
+    startLoopbackOpenAiProvider,
+    type LoopbackOpenAiProvider,
+} from './loopbackOpenAiProvider';
 import { startScriptedToolProvider } from './scriptedToolProvider';
 
 const LOOPBACK_REPLY = 'Loopback provider reply for the confirm/apply/undo proof.';
@@ -133,21 +137,18 @@ test.describe('AI chat over an admitted loopback provider', () => {
         await input.press('Enter');
 
         const conversation = page.getByRole('log', { name: 'Chat conversation' });
-        await expect(conversation).toContainText(
-            `The project has ${String(baseline)} audio/MIDI track(s), 0 bus(es), and 0 folder(s). Master output is separate. Tempo is 120 BPM in 4/4.`,
-            {
-                timeout: 30_000,
-            }
-        );
+        await expect(conversation).toContainText(LOOPBACK_STRUCTURAL_ANSWER_PREFIX, {
+            timeout: 30_000,
+        });
         expect(provider.completionRequests.length).toBeGreaterThan(0);
         expect(provider.completionRequests[0]).toContain(provider.model);
-        expect(provider.completionRequests).toHaveLength(3);
+        expect(provider.completionRequests).toHaveLength(2);
         const first = JSON.parse(provider.completionRequests[0]) as { tools: Array<{ function: { name: string } }> };
-        const second = JSON.parse(provider.completionRequests[2]) as {
+        const second = JSON.parse(provider.completionRequests[1]) as {
             tools: Array<{ function: { name: string } }>;
             messages: Array<{ role: string; tool_call_id?: string; content: string }>;
         };
-        expect(first.tools.map((tool) => tool.function.name)).toContain('selectAnswerInterpretation');
+        expect(first.tools.map((tool) => tool.function.name)).toContain('project_query');
         expect(second.tools.map((tool) => tool.function.name)).toContain('answer_respond');
         const receipt = second.messages.find(
             (message) => message.role === 'tool' && message.tool_call_id === 'loopback-query'
@@ -160,7 +161,6 @@ test.describe('AI chat over an admitted loopback provider', () => {
         });
         await conversation.getByRole('button', { name: /Evidence/ }).click();
         await expect(conversation.getByRole('list', { name: 'Evidence' })).toContainText('project.query');
-        await expect(conversation.getByRole('list', { name: 'Evidence' })).toContainText('selectAnswerInterpretation');
         await expect(page.getByRole('button', { name: 'Confirm' })).toHaveCount(0);
         await expect(trackArmButtons(page)).toHaveCount(baseline);
         expect(await undo.isEnabled()).toBe(undoEnabled);
@@ -177,32 +177,10 @@ test.describe('AI chat over an admitted loopback provider', () => {
                 | undefined;
             const measuredProvider = await startScriptedToolProvider((request, turn) => {
                 if (turn === 0) {
-                    const call = createLoopbackAnswerIntake(request, {
-                        kind: 'measured-audio',
-                        topicIds: ['level'],
-                        scopeCandidateIds: ['master'],
-                        rangeCandidateId: 'arrangement',
-                    });
-                    expect(
-                        request.tools.some(
-                            (tool) =>
-                                tool.function.name ===
-                                (mode === 'explain' ? 'selectAnswerInterpretation' : 'selectCreativeInterpretation')
-                        )
-                    ).toBe(true);
-                    return [call];
-                }
-                if (turn === 1) {
                     return [{ id: 'query', name: 'project_query', arguments: { type: 'project-summary' } }];
                 }
-                if (turn === 2) {
-                    const wire = request.messages.find(
-                        (message) => message.role === 'tool' && message.tool_call_id === 'intake'
-                    );
-                    const data = JSON.parse(wire?.content ?? 'null') as {
-                        data: { range: { startBeat: number; endBeat: number } };
-                    };
-                    range = data.data.range;
+                if (turn === 1) {
+                    range = { startBeat: 0, endBeat: 4 };
                     return [
                         {
                             id: 'measure',
@@ -214,7 +192,7 @@ test.describe('AI chat over an admitted loopback provider', () => {
                         },
                     ];
                 }
-                expect(turn).toBe(3);
+                expect(turn).toBe(2);
                 const wire = request.messages.find(
                     (message) => message.role === 'tool' && message.tool_call_id === 'measure'
                 );
@@ -231,27 +209,15 @@ test.describe('AI chat over an admitted loopback provider', () => {
                 figures = receipt.data.targets[0].measurements;
                 expect(figures.integratedLoudness?.status).toBe('measured');
                 expect(figures.truePeak?.status).toBe('measured');
+                const loudness = figures.integratedLoudness!;
+                const peak = figures.truePeak!;
                 return [
                     {
                         id: 'answer',
                         name: 'answer_respond',
                         arguments: {
-                            intakeCallId: 'intake',
-                            statements: [
-                                { kind: 'query-page', callId: 'query' },
-                                {
-                                    kind: 'metric',
-                                    reference: {
-                                        callId: 'measure',
-                                        targetId: 'master',
-                                        metricId: 'integratedLoudness',
-                                    },
-                                },
-                                {
-                                    kind: 'metric',
-                                    reference: { callId: 'measure', targetId: 'master', metricId: 'truePeak' },
-                                },
-                            ],
+                            answer: `Master output integrated loudness is ${String(Math.round(loudness.value * 100) / 100)} ${loudness.unit} and true peak is ${String(Math.round(peak.value * 100) / 100)} ${peak.unit}.`,
+                            receiptIds: ['query', 'measure'],
                         },
                     },
                 ];
@@ -290,9 +256,9 @@ test.describe('AI chat over an admitted loopback provider', () => {
             await composer.fill('What are the master integrated loudness and true peak over the arrangement?');
             await composer.press('Enter');
             const conversation = page.getByRole('log', { name: 'Chat conversation' });
-            await expect(conversation).toContainText('Master output true peak is', { timeout: 45_000 });
+            await expect(conversation).toContainText('true peak is', { timeout: 45_000 });
             expect(measuredProvider.failures).toEqual([]);
-            expect(measuredProvider.requests).toHaveLength(4);
+            expect(measuredProvider.requests).toHaveLength(3);
             if (figures === undefined || range === undefined) {
                 throw new Error('Actual successful measurement did not reach the provider.');
             }
@@ -307,17 +273,12 @@ test.describe('AI chat over an admitted loopback provider', () => {
                 expect(Number.isFinite(value.value)).toBe(true);
                 const rounded = Math.round(value.value * 100) / 100;
                 await expect(conversation).toContainText(
-                    `Master output ${label} is ${String(Object.is(rounded, -0) ? 0 : rounded)} ${value.unit} (${value.confidence})`
+                    `${label} is ${String(Object.is(rounded, -0) ? 0 : rounded)} ${value.unit}`
                 );
             }
-            await expect(conversation).toContainText(
-                `Over “Arrangement” (beats ${String(range.startBeat)}–${String(range.endBeat)})`
-            );
             await conversation.getByRole('button', { name: /Evidence/ }).click();
             await expect(conversation.getByRole('list', { name: 'Evidence' })).toContainText('analysis.measure');
-            await expect(conversation.getByRole('list', { name: 'Evidence' })).toContainText(
-                mode === 'explain' ? 'selectAnswerInterpretation' : 'selectCreativeInterpretation'
-            );
+            await expect(conversation.getByRole('list', { name: 'Evidence' })).toContainText('project.query');
             await expect(page.getByRole('button', { name: 'Confirm' })).toHaveCount(0);
             expect(await projectTruth(page)).toEqual(before);
             expect(measuredProvider.completionRequests.join('\n')).not.toMatch(
@@ -327,35 +288,44 @@ test.describe('AI chat over an admitted loopback provider', () => {
     }
 
     test('confirming "create 3 audio tracks" adds the tracks, undo restores, redo re-applies', async ({ page }) => {
-        const input = page.getByTestId('chat-composer-input');
-        await expect(input).toBeEnabled();
+        const proposalProvider = await startLoopbackOpenAiProvider({
+            reply: LOOPBACK_REPLY,
+            toolCalls: createLoopbackAddTracksProposalToolCalls(3),
+        });
+        try {
+            await admitLoopbackProvider(page, proposalProvider);
+            const input = page.getByTestId('chat-composer-input');
+            await expect(input).toBeEnabled();
 
-        const executionMode = page.getByRole('combobox', { name: 'Agent execution mode' });
-        await executionMode.selectOption('apply');
-        await expect(executionMode).toHaveValue('apply');
-        const baseline = await trackArmButtons(page).count();
+            const executionMode = page.getByRole('combobox', { name: 'Agent execution mode' });
+            await executionMode.selectOption('apply');
+            await expect(executionMode).toHaveValue('apply');
+            const baseline = await trackArmButtons(page).count();
 
-        // Multi-action fast path forces a confirmation proposal.
-        await input.fill('create 3 audio tracks');
-        await input.press('Enter');
-        const confirm = page.getByRole('button', { name: 'Confirm' });
-        await expect(confirm).toBeVisible({ timeout: 15_000 });
+            // Multi-action apply batch planned through the admitted loopback provider forces a confirmation proposal.
+            await input.fill('create 3 audio tracks');
+            await input.press('Enter');
+            const confirm = page.getByRole('button', { name: 'Confirm' });
+            await expect(confirm).toBeVisible({ timeout: 15_000 });
 
-        await confirm.click();
-        // The confirmed batch runs through the action pipeline; give the
-        // tracks the same landing allowance the proposal needed.
-        await expect(trackArmButtons(page)).toHaveCount(baseline + 3, { timeout: 20_000 });
+            await confirm.click();
+            // The confirmed batch runs through the action pipeline; give the
+            // tracks the same landing allowance the proposal needed.
+            await expect(trackArmButtons(page)).toHaveCount(baseline + 3, { timeout: 20_000 });
 
-        // The batch is one grouped undo entry: undo removes all three tracks,
-        // redo re-applies them.
-        const undo = page.getByTestId('transport-undo');
-        const redo = page.getByTestId('transport-redo');
-        await expect(undo).toBeEnabled();
-        await undo.click();
-        await expect(trackArmButtons(page)).toHaveCount(baseline);
+            // The batch is one grouped undo entry: undo removes all three tracks,
+            // redo re-applies them.
+            const undo = page.getByTestId('transport-undo');
+            const redo = page.getByTestId('transport-redo');
+            await expect(undo).toBeEnabled();
+            await undo.click();
+            await expect(trackArmButtons(page)).toHaveCount(baseline);
 
-        await redo.click();
-        await expect(trackArmButtons(page)).toHaveCount(baseline + 3);
+            await redo.click();
+            await expect(trackArmButtons(page)).toHaveCount(baseline + 3);
+        } finally {
+            await proposalProvider.close();
+        }
     });
 });
 
@@ -381,12 +351,11 @@ test.describe('a Prompt Bar answer opened in the chat', () => {
     });
 
     async function askInPromptBar(page: Page): Promise<string> {
-        const tracks = await trackArmButtons(page).count();
-        const answer = `The project has ${String(tracks)} audio/MIDI track(s), 0 bus(es), and 0 folder(s). Master output is separate. Tempo is 120 BPM in 4/4.`;
+        const answer = `${LOOPBACK_STRUCTURAL_ANSWER_PREFIX} its current tracks and tempo setting.`;
         await page.getByTestId('prompt-input').fill(QUESTION);
         await page.getByTestId('prompt-input').press('Enter');
         await expect(page.getByText(answer)).toBeVisible({ timeout: 30_000 });
-        expect(provider.completionRequests).toHaveLength(3);
+        expect(provider.completionRequests).toHaveLength(2);
         await expect(page.getByTestId('chat-composer-input')).toHaveCount(0);
         return answer;
     }
@@ -399,7 +368,7 @@ test.describe('a Prompt Bar answer opened in the chat', () => {
 
         // A save writes into the document (its timestamp, the active arrangement's copy of the live
         // tracks) without changing what was answered about.
-        await page.getByRole('button', { name: 'Project menu', exact: true }).click();
+        await page.getByTestId('project-name').click();
         await page
             .getByRole('menu', { name: 'Project menu', exact: true })
             .getByRole('menuitem', { name: /^Save/ })
@@ -434,7 +403,7 @@ test.describe('a Prompt Bar answer opened in the chat', () => {
         const previousIdentity = await readyProjectIdentity(page);
         expect(previousIdentity).not.toBeNull();
 
-        await page.getByRole('button', { name: 'Project menu', exact: true }).click();
+        await page.getByTestId('project-name').click();
         await page.getByRole('menuitem', { name: 'New Project', exact: true }).click();
         // Playback controls can still belong to the outgoing project.
         await expect

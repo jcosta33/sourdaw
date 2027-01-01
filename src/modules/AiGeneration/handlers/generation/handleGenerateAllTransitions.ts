@@ -12,12 +12,10 @@ import {
 import { findDrumMidiTrack } from './generationHandlerHelpers';
 
 /**
- * #3765 — generated transition fills are actually placed: one MIDI clip on the
- * resolved drum track holding every boundary fill at its generated position,
- * written through the normal undoable action path (see `fillPlacement.ts`).
- * The single clip is what makes undo honest — an undo entry carries one
- * inverse action, and the guarded single-clip discard covers every boundary at
- * once.
+ * One MIDI clip on the resolved drum track holds every boundary fill at its
+ * generated position, written through the normal undoable action path. The
+ * single clip makes undo honest: an undo entry carries one inverse action, and
+ * the guarded single-clip discard covers every boundary at once.
  */
 function buildTransitionsPlan(): FillPlacementPlan | FillPlacementRefusal {
     const boundaryCount = detectTransitionPoints().length;
@@ -58,5 +56,6 @@ export const handleGenerateAllTransitions = createHandler<'generateAllTransition
             label: 'Generate All Transitions',
             buildPlan: buildTransitionsPlan,
         }),
+    canReportConflict: true,
     undoable: true,
 });

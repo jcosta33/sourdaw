@@ -1,18 +1,21 @@
 /**
- * Driving the already-connected packaged app, through its own UI, all the way
- * to a playing project with the harness plugin live on a track — the two legs
- * this harness measures are samples taken while that holds.
+ * Drives the already-connected packaged app, through its own UI, to a playing
+ * project with the harness plugin live on a track — the two legs this harness
+ * measures take their samples while that holds.
  *
- * Split out of `measureDesktopLatency.ts` to keep that driver under the
- * repository's per-file line budget; this file still drives a live `Page`, so
- * — like the driver, and unlike `desktopLatencyReadings.ts` — it is not
- * unit-testable without Playwright. Spawning the app and connecting to it
- * live in `packagedAppSession.ts`, shared with the agent-workspace proof.
+ * These helpers drive a live `Page`, so they are not unit-testable without
+ * Playwright.
  */
 
 import { type Page } from 'playwright';
 
-import { waitForLivePluginOnTrack, type Diagnostics } from './desktopLatencyDiagnostics.ts';
+import {
+    describePageErrors,
+    readEngineTitle,
+    waitForLivePluginOnTrack,
+    type Diagnostics,
+    type PluginLiveSample,
+} from './desktopLatencyDiagnostics.ts';
 import {
     dismissAlphaNotice,
     dismissOnboardingTour,
@@ -55,6 +58,38 @@ import {
 } from './desktopLatencyUiLoad.ts';
 import { step, STEP_TIMEOUT_MS, type CdpVersion } from './packagedAppSession.ts';
 
+export async function confirmPluginLive(
+    readTitle: () => Promise<string>,
+    pageErrors: readonly DiagnosticsEntry[]
+): Promise<void> {
+    let lastSample: PluginLiveSample | undefined;
+    let cancelled = false;
+    try {
+        await step('confirm the plugin is live on a track', (startedAt) =>
+            waitForLivePluginOnTrack(
+                readTitle,
+                startedAt,
+                STEP_TIMEOUT_MS,
+                (sample) => {
+                    lastSample = sample;
+                },
+                () => cancelled
+            )
+        );
+    } catch (error) {
+        cancelled = true;
+        const sample =
+            lastSample === undefined
+                ? 'no completed engine title sample'
+                : `engine title ${JSON.stringify(lastSample.title)} at ${String(lastSample.elapsedMs)} ms`;
+        const errors = describePageErrors(pageErrors);
+        throw new Error(
+            `${error instanceof Error ? error.message : String(error)} — ${sample}; page errors: ${errors}`,
+            { cause: error }
+        );
+    }
+}
+
 const SAMPLE_INTERVAL_MS = 1_000;
 
 /** `AppShell`'s transport toolbar — shared by the Play click and the play-start probe's capture listener so both target the same element. */
@@ -88,7 +123,7 @@ const PLAY_START_PROBE_WINDOW_MS = 5_000;
  */
 const PLAY_START_PROBE_KEY = '__sourdawPlayStartProbe';
 
-/** `electron/scan.ts`'s own `SCAN_TIMEOUT_MS` bounds a scan at 120 s; this adds margin on top of it. */
+/** The scanner's own `SCAN_TIMEOUT_MS` bounds a scan at 120 s; this adds margin on top of it. */
 const SCAN_STEP_TIMEOUT_MS = 150_000;
 
 /** Deadline, 250 ms sleep, and final read in `waitForAudibleLatencyReading` must finish before the step's timer. */
@@ -107,11 +142,11 @@ const LATENCY_READING_STEP_TIMEOUT_MS = STEP_TIMEOUT_MS + 5_000;
  */
 const EFFECTS_TAB_STEP_TIMEOUT_MS = STEP_TIMEOUT_MS * 5;
 
-/** `crates/sourdaw-harness-tone/src/descriptor.rs` — the name the plugin row shows. */
+/** The plugin name the plugin row shows. */
 const HARNESS_PLUGIN_NAME = 'Sourdaw Harness Tone';
 
 /**
- * The console text `refreshEngineRtDiagnostics.ts` produces for each drained
+ * The console text the native diagnostics refresh produces for each drained
  * event. Matched as a substring rather than a prefix on purpose: the packaged
  * build's console writer prepends `[Sourdaw][WARN]`, so a `startsWith` check
  * against the AudioEngine marker would never fire in the artefact this harness
@@ -120,11 +155,9 @@ const HARNESS_PLUGIN_NAME = 'Sourdaw Harness Tone';
 const STREAM_ERROR_MARKER = '[AudioEngine] native engine streamError';
 
 /**
- * The status bar collapses its secondary readouts — "Out" among them — into a
- * Radix Popover behind `button[aria-label="More application status"]` at or
- * below `COMPACT_STATUS_BAR_MAX_WIDTH` (1199 px) in `StatusBar.tsx`, which is
- * why `packagedAppSession.ts` pins the renderer to the app's own default
- * window size before this file ever reads the footer.
+ * A narrow status bar hides latency, then the rate. Hidden elements keep their
+ * text, and the packaged-app session pins the renderer to the app's own
+ * default window size, where both show.
  */
 const STATUS_BAR_SELECTOR = 'footer[aria-label="Application status"]';
 
@@ -138,9 +171,9 @@ type EngineDiagnosticsReading = {
  * Hands `readStatusBarInDocument` itself to `page.evaluate`, which serialises
  * it by its own source text and runs that text inside the page — the one
  * walk this harness reads the status bar with, run where the DOM actually is
- * rather than copied by hand into a second in-page version. See
- * `readStatusBarInDocument`'s own doc comment in `desktopLatencyReadings.ts`
- * for why it has to stay self-contained for this to work.
+ * rather than copied by hand into a second in-page version. It must stay
+ * self-contained because the serialised text runs in a realm carrying none of
+ * this module's imports, constants or sibling functions.
  */
 async function readStatusBar(page: Page): Promise<StatusBarReading> {
     return page.evaluate(readStatusBarInDocument, { selector: STATUS_BAR_SELECTOR });
@@ -440,7 +473,7 @@ async function clickPluginScanTrigger(page: Page): Promise<void> {
 
 /**
  * The scanner walks every platform plugin root out of process and the product
- * allows it up to `SCAN_TIMEOUT_MS` in `electron/scan.ts`, so this polls
+ * allows it up to the scanner's `SCAN_TIMEOUT_MS`, so this polls
  * rather than assuming a short, fixed wait. `PluginBrowser` renders the
  * "Scanning for plugins..." `DawInlineHint` only while `state.isScanning`; the
  * first poll waits for that hint to appear, or 2 s, whichever comes first, so
@@ -503,7 +536,7 @@ async function driveToPlayingProject(
         );
     }
 
-    // `AppShell.tsx` opens this the moment the project is initialized on a
+    // `AppShell` opens this the moment the project is initialized on a
     // fresh profile, before the onboarding tour below ever starts — and its
     // modal overlay marks every sibling `aria-hidden`, which is what the tour
     // step used to race against. Placed here so it also covers the
@@ -519,9 +552,9 @@ async function driveToPlayingProject(
         await panel.first().waitFor({ state: 'visible', timeout: STEP_TIMEOUT_MS });
     });
 
-    // Traced on #3070: fresh profile → alpha notice → onboarding tour, in
-    // that order. The tour spotlights the tab bar before this driver ever
-    // clicks it; the harness measures audio, not onboarding.
+    // Fresh profile → alpha notice → onboarding tour, in that order. The tour
+    // spotlights the tab bar before this driver ever clicks it; the harness
+    // measures audio, not onboarding.
     await step('dismiss the onboarding tour', () => dismissOnboardingTour(page, STEP_TIMEOUT_MS));
 
     await step('open the Effects tab', () => openEffectsTab(page, STEP_TIMEOUT_MS), EFFECTS_TAB_STEP_TIMEOUT_MS);
@@ -562,9 +595,7 @@ async function driveToPlayingProject(
         await page.getByText(HARNESS_PLUGIN_NAME, { exact: true }).first().click({ timeout: STEP_TIMEOUT_MS });
     });
 
-    await step('confirm the plugin is live on a track', () =>
-        waitForLivePluginOnTrack(page, pageErrors, STEP_TIMEOUT_MS)
-    );
+    await confirmPluginLive(() => readEngineTitle(page), pageErrors);
 
     await step('wait for the engine to report a running meter', async () => {
         const deadline = Date.now() + STEP_TIMEOUT_MS;
@@ -605,8 +636,8 @@ async function driveToPlayingProject(
     // both describe Web Audio. The native figure lands with the diagnostics
     // poll after that flip, not with the click itself, so `sample()`'s first
     // read (the idle leg's opening sample) has to wait for it: sampling right
-    // after the click recorded a healthy Web Audio figure under a native
-    // engine on 2026-09-13.
+    // after the click can record a healthy Web Audio figure under a native
+    // engine.
     // Also placed after the play-start probe is read: this wait consumes up to
     // STEP_TIMEOUT_MS of `page.evaluate` round trips, which would interleave
     // with the play-start probe's in-page poll loop and perturb the measurement.

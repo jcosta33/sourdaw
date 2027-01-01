@@ -34,6 +34,7 @@ export type MidiClipPitchBendSnapshot = {
     readonly beat: number;
     readonly channel: number;
     readonly channelScoped?: boolean;
+    readonly noteStartOnly?: boolean;
 };
 export type MidiClipDataActionSnapshot = {
     readonly notes: { readonly present: boolean; readonly value: readonly MidiClipNoteSnapshot[] };

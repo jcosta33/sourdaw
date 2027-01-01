@@ -21,4 +21,10 @@ describe('setNotePressure', () => {
         setNotePressure('clip1', 'n1', 200);
         expect(midiStore.value?.notesByClipId.clip1?.[0]?.pressure).toBe(127);
     });
+
+    it('removes the stored pressure when given undefined', () => {
+        setNotePressure('clip1', 'n1', 0);
+        setNotePressure('clip1', 'n1', undefined);
+        expect(midiStore.value?.notesByClipId.clip1?.[0]).not.toHaveProperty('pressure');
+    });
 });

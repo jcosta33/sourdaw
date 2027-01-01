@@ -12,6 +12,7 @@ import { type HandlerCommitValidation } from '#/utils/handlerContract';
 import { valuesEqual } from '#/utils/structuralEquality';
 
 import { type Track } from '../../models/Track';
+import { takeLaneStore } from '../../stores/takeLaneStore';
 import { selectOfflineRenderSubgraph } from '../selectOfflineRenderSubgraph';
 
 import { BOUNCE_OUTPUT_MISMATCH_PREFIX, BOUNCE_SOURCE_CHANGED_REASON } from './bounceAuthorityConstants';
@@ -84,6 +85,7 @@ export function captureSelectionBounceSource(track: Track, signal?: AbortSignal)
         timeline,
         commitValidation(replacementTracks: Track[]): HandlerCommitValidation {
             const replacementMidi = getMidiStoreState();
+            const replacementTakeLanes = takeLaneStore.value;
             const afterClipIds = new Set([
                 ...clipIds,
                 ...replacementTracks
@@ -95,6 +97,7 @@ export function captureSelectionBounceSource(track: Track, signal?: AbortSignal)
                 ...root,
                 tracks: { tracks: replacementTracks },
                 midi: valuesEqual(replacementMidi, project.midi) ? root.midi : replacementMidi,
+                takeLanes: valuesEqual(replacementTakeLanes, project.takeLanes) ? root.takeLanes : replacementTakeLanes,
             });
             return {
                 documentId: DOC_PREFIX_ROOT,

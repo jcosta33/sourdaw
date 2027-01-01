@@ -1,11 +1,9 @@
 /**
  * A plugin discovered by the native `scan_plugins` command.
  *
- * Single source of truth for the scanned-plugin shape: the bridge DTO
- * (`repositories/pluginBridge/types.ts`) and the scan store
- * (`stores/pluginScanStore.ts`) both reference this model so the store write
- * in `startPluginScan` cannot drift from the DTO it persists. Field names are
- * snake_case because this mirrors the serialized Rust payload verbatim.
+ * One shape serves both the native bridge payload and the scan store, so the
+ * stored record cannot drift from the payload. Field names are snake_case
+ * because this mirrors the serialized Rust payload verbatim.
  */
 export type ScannedPluginParameter = {
     id: number;
@@ -33,8 +31,8 @@ export type ScannedPlugin = {
      * hash of the current file path, this survives the plugin being moved or
      * reinstalled under a new path. Each format has one — CLAP's reverse-DNS
      * plugin id, VST3's class CID — and it is empty when the scan read no
-     * usable descriptor. The host resolves either one, so `id` remains the
-     * value to persist.
+     * usable descriptor. The host resolves either one. A project keeps `id` as
+     * its plugin id and stores this one beside it as the portable id.
      */
     descriptor_id: string;
     /**
@@ -50,8 +48,7 @@ export type ScannedPlugin = {
     /**
      * Whether the scanned instance answered that it offers its own editor.
      * `false` is an answer only when no `capability_metadata_reason` covering
-     * this field is present; with one it means "not asked" — see that field's
-     * own note.
+     * this field is present; with one it means "not asked".
      */
     has_custom_ui: boolean;
     /**
@@ -84,7 +81,7 @@ export type ScannedPlugin = {
 
 /**
  * A scan candidate the native host refuses to load because its own helper
- * process crashed or hung on a prior scan (#2911).
+ * process crashed or hung on a prior scan.
  *
  * Durable: the registry keeps this record across restarts and ordinary
  * incremental scans, so it survives a reload the same way `ScannedPlugin`

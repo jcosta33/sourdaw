@@ -2,17 +2,21 @@ import { logger } from '#/infra/logger/appLogger';
 import { transportStore } from '#/modules/Transport/stores';
 import { PITCH_BEND_CENTER } from '#/utils/midiData';
 
-import { CC_RESET_ALL_CONTROLLERS } from '../../models/MidiControllerState';
+import { CC_RESET_ALL_CONTROLLERS, isHeldPedalCc, MPE_FIRST_MEMBER_CHANNEL } from '../../models/MidiControllerState';
 import { createWebMidiNoteKey, MPE_SLIDE_CC, type WebMidiInputMessage } from '../../models/WebMidiTypes';
+import { admitHeldPedal } from '../../repositories/webMidi/admitHeldPedal';
 import { admitPitchBend } from '../../repositories/webMidi/admitPitchBend';
 import { admitResetAllControllers } from '../../repositories/webMidi/admitResetAllControllers';
 import { captureAdmittedWheels } from '../../repositories/webMidi/captureAdmittedWheels';
 import { getMpeEnabled } from '../../repositories/webMidi/getMpeEnabled';
 import { getTargetTrackId } from '../../repositories/webMidi/getTargetTrackId';
 import { memberExpressionGeneration } from '../../repositories/webMidi/memberExpressionGeneration';
+import { admittedMemberExpression } from '../../repositories/webMidi/memberExpressionState';
 import { parseWebMidiMessage } from '../../repositories/webMidi/messageHandlers';
 import { activeNotes } from '../../repositories/webMidi/state';
 
+import { admitQueuedControlChange } from './admitQueuedControlChange';
+import { admitQueuedPitchBend } from './admitQueuedPitchBend';
 import { captureCompensatedRecordingPosition } from './captureCompensatedRecordingPosition';
 import { captureEventPositionAt } from './captureEventBeat';
 import { captureRecordingMemberExpression } from './captureRecordingMemberExpression';
@@ -21,6 +25,7 @@ import { handleWebMidiChannelPressure } from './handleWebMidiChannelPressure';
 import { handleWebMidiNoteOff } from './handleWebMidiNoteOff';
 import { handleWebMidiNoteOn } from './handleWebMidiNoteOn';
 import { handleWebMidiPitchBend } from './handleWebMidiPitchBend';
+import { isCapturedByMidiLearn } from './isCapturedByMidiLearn';
 import { midiMessageHandlerDependencies } from './midiMessageHandlerDependencies';
 import { recordingMidiAdmissionPort } from './recordingMidiAdmissionPort';
 import { resolveBendRangeSemitones } from './resolveBendRangeSemitones';
@@ -72,6 +77,45 @@ function currentGeneration(): number {
         dispatchGeneration = generation;
     }
     return generation;
+}
+
+function hasPendingChannelWork(channel: number): boolean {
+    currentGeneration();
+    return channelTails.has(channel);
+}
+
+function admitQueuedCcDispatchTime(
+    channel: number,
+    cc: number,
+    value: number,
+    timeStamp: CapturedInputEventTime
+): CapturedInputEventTime {
+    const admittedTime = admitControllerTime(timeStamp);
+    if (!hasPendingChannelWork(channel)) {
+        return admittedTime;
+    }
+    const admittedControlChange = admitQueuedControlChange({ channel, cc, value, timeStamp: admittedTime });
+    if (!admittedControlChange) {
+        return admittedTime;
+    }
+    return { ...admittedTime, admittedControlChange };
+}
+
+function admitQueuedPitchBendDispatchTime(
+    channel: number,
+    lsb: number,
+    msb: number,
+    timeStamp: CapturedInputEventTime
+): CapturedInputEventTime {
+    const admittedTime = admitControllerTime(timeStamp);
+    if (!hasPendingChannelWork(channel)) {
+        return admittedTime;
+    }
+    const admittedPitchBend = admitQueuedPitchBend({ channel, lsb, msb, timeStamp: admittedTime });
+    if (!admittedPitchBend) {
+        return admittedTime;
+    }
+    return { ...admittedTime, admittedPitchBend };
 }
 
 function logHandlerFailure(error: unknown): void {
@@ -252,7 +296,7 @@ function handleAdmittedNoteOn(
                 velocity: message.velocity,
                 audioTime: timeStamp.audioTime,
                 position: captureCompensatedRecordingPosition(trackId, timeStamp.audioTime),
-                initialExpression: captureRecordingMemberExpression(channel),
+                initialExpression: captureRecordingMemberExpression(channel, admittedMemberExpression.read),
                 // The raw admitted beat, as the controller path reads it:
                 // placement latency-compensates internally, so both select
                 // the same clip and share one coordinate for the same instant.
@@ -287,6 +331,39 @@ function handleAdmittedNoteOn(
     );
 }
 
+function dispatchControlChange(
+    message: Extract<NonNullable<ReturnType<typeof parseWebMidiMessage>>, { type: 'cc' }>,
+    timeStamp: CapturedInputEventTime
+): Promise<void> | void {
+    const { channel } = message;
+    if (message.cc === MPE_SLIDE_CC) {
+        admitMemberExpression(channel, 'slide', message.value, timeStamp);
+    }
+    if (message.cc === CC_RESET_ALL_CONTROLLERS) {
+        admitResetAllControllers(channel);
+    }
+    if (isHeldPedalCc(message.cc)) {
+        admitHeldPedal(channel, message.cc, message.value);
+    }
+    const dispatchTime = admitQueuedCcDispatchTime(channel, message.cc, message.value, timeStamp);
+    let finishPendingSlide: (() => void) | undefined;
+    if (
+        message.cc === MPE_SLIDE_CC &&
+        getMpeEnabled() &&
+        channel >= MPE_FIRST_MEMBER_CHANNEL &&
+        !isCapturedByMidiLearn(midiMessageHandlerDependencies.getMidiLearnState())
+    ) {
+        finishPendingSlide = admittedMemberExpression.admitPendingSlide(channel, message.value);
+    }
+    return dispatchExpressionHandler(channel, () => {
+        try {
+            handleWebMidiCC(channel, message.cc, message.value, dispatchTime);
+        } finally {
+            finishPendingSlide?.();
+        }
+    });
+}
+
 /** Completion of accepted work, when that message had to wait in a queue. */
 export function handleWebMidiMessage(event: WebMidiInputMessage): Promise<void> | void {
     const message = parseWebMidiMessage(event);
@@ -319,34 +396,26 @@ export function handleWebMidiMessage(event: WebMidiInputMessage): Promise<void> 
                 admittedRelease(channel, message.note)
             );
         }
-        case 'cc': {
-            if (message.cc === MPE_SLIDE_CC) {
-                admitMemberExpression(channel, 'slide', message.value, timeStamp);
-            }
-            if (message.cc === CC_RESET_ALL_CONTROLLERS) {
-                admitResetAllControllers(channel);
-            }
-            const admittedTime = admitControllerTime(timeStamp);
-            return dispatchExpressionHandler(channel, () => {
-                handleWebMidiCC(channel, message.cc, message.value, admittedTime);
-            });
-        }
+        case 'cc':
+            return dispatchControlChange(message, timeStamp);
         case 'channelPressure':
+            if (getMpeEnabled() && channel >= MPE_FIRST_MEMBER_CHANNEL) {
+                admittedMemberExpression.admit(channel, { pressure: message.pressure });
+            }
             admitMemberExpression(channel, 'pressure', message.pressure, timeStamp);
             return dispatchExpressionHandler(channel, () =>
                 handleWebMidiChannelPressure(channel, message.pressure, timeStamp)
             );
         case 'pitchBend': {
-            admitMemberExpression(
-                channel,
-                'pitchBend',
-                ((message.msb << 7) | message.lsb) - PITCH_BEND_CENTER,
-                timeStamp
-            );
+            const pitchBend = ((message.msb << 7) | message.lsb) - PITCH_BEND_CENTER;
+            if (getMpeEnabled() && channel >= MPE_FIRST_MEMBER_CHANNEL) {
+                admittedMemberExpression.admit(channel, { pitchBend });
+            }
+            admitMemberExpression(channel, 'pitchBend', pitchBend, timeStamp);
             admitPitchBend(channel, message.lsb, message.msb);
-            const admittedTime = admitControllerTime(timeStamp);
+            const dispatchTime = admitQueuedPitchBendDispatchTime(channel, message.lsb, message.msb, timeStamp);
             return dispatchExpressionHandler(channel, () => {
-                handleWebMidiPitchBend(channel, message.lsb, message.msb, admittedTime);
+                handleWebMidiPitchBend(channel, message.lsb, message.msb, dispatchTime);
             });
         }
     }

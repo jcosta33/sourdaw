@@ -30,6 +30,11 @@ outcomes and exceptions. See [ADR 0026](.agents/decisions/0026-ownership-by-exce
   contradictory contracts. Check existing ownership first. Keep the assignment focused.
   Within scope, give sizeable fixes their own lanes and batch small unrelated fixes in a hygiene lane.
   For work left behind, file or update an actionable issue with evidence and a next step.
+- If you encounter a problem or an area needing attention, handle it without filing an issue when
+  it is within your assignment, or when it is close to that work and a quick win. If it is outside
+  your scope and not a quick win, file an actionable issue. Do not file an issue for work you are
+  about to take on anyway. Issues are a backlog drawn from later, not a list of current work: create
+  them for posterity. When the owner explicitly asks for issue-led work, follow that request.
 
 ### Decisions
 
@@ -54,10 +59,16 @@ actions require authority, full information and a durable record.
 
 One change, one owned lane, one PR. Survey live claims and overlaps first. Use
 [`lane:open`](.agents/skills/delivery-orchestration/SKILL.md#a-claim), claim bound issues
-immediately and edit tracked files and run local checks only in your lane.
+immediately and edit tracked files only in your lane.
 Stage only your changes. Use the [checkpoint commands](.agents/skills/delivery-orchestration/references/lane-operations.md#checkpoint-receipts).
 Reserve the protected primary for trusted operations, their credentials and ignored review
 files, and safe fast-forward synchronization with `origin/main`. Keep loose files out.
+
+Plan reviewable changes by responsibility, keeping behavior and its tests together. Check the
+complete merge-base-to-head diff, counting production additions and deletions and reviewing
+tests separately. Inspect resulting file sizes and direct source-file counts in affected
+folders. Keep stricter existing limits and avoid artificial splits that harm cohesion.
+Comply with existing gates without undertaking unrelated remediation solely for size.
 
 ## Architecture
 
@@ -79,40 +90,47 @@ files, and safe fast-forward synchronization with `origin/main`. Keep loose file
 
 Use `type`, named exports, explicit control flow, real types and meaningful assertions.
 Prefer small pure functions, immutable data, composition and early returns. Extract blocks
-that need explanation. Comment on non-obvious mechanics or reasons. Choose clear,
-conventional constructs over clever shortcuts. React Compiler owns memoization.
+that need explanation. Comments are for the rare cases where code genuinely cannot explain
+itself and cannot be improved to do so; otherwise use names, types, structure and tests.
+Reserve them for non-obvious reasons, invariants, safety constraints or necessary interface
+documentation, keep them minimal, and never name another file, path, skill, spec or decision
+record. Choose clear, conventional constructs over clever shortcuts.
+React Compiler owns memoization.
 Do not add `useMemo`, `useCallback`, `React.memo` or `forwardRef`.
 
 A port, migration or automated rewrite of audio, timing or project-format behavior preserves
 the old behavior, edge cases and public types unless the task changes them. Do not silently
-drop a throw, title, label or locale key. Run the rewritten code and compare behavior and
-public types before and after through the entry point callers use.
+drop a throw, title, label or locale key. PR CI exercises the rewritten code through the entry
+point callers use and compares behavior and public types before and after.
 
 ## Resource Safety
 
 All lanes share RAM, disk, processes, stash and author locks. Run commands sequentially
-within a lane. Use the [resource guard](docs/06-testing.md#9-running-tests) for every
-compute-heavy run. Never bypass it. Follow its install and recovery rules before continuing
-after a stop. Other lanes may validate concurrently only when admitted.
+within a lane.
 
 ## Checks
 
-Run exact affected tests and format owned changes. Never guess broader scope for shared
-code. PR CI owns broad suites, lint, all TypeScript checks, builds, boundaries, barrel mocks
-and release inventory. Inspect those results, including boundaries on cross-module changes.
-Follow the [local checks](docs/06-testing.md#9-running-tests) and
+Pull request CI owns checking; Nightly owns the complete unit suite. Fix the named cause and push
+the lane for fresh CI. An open delivery requires a manual test report: write what you tested and
+observed, and for anything you did not test say "Did not test" and give the reason it could not be
+tested. Do not substitute automated test or CI results for manual verification. Follow the
 [generation rules](.agents/skills/delivery-orchestration/references/delivery-checks.md#generated-artifacts-before-publication).
 Never hide failures with unsafe casts, suppressions, weakened tests or baseline edits.
 
-Demonstrate changed behavior through its normal entry point. Measure audio where the
+PR CI exercises changed behavior through its normal entry point. Measure audio where the
 claim is made. Distinguish simulations, browser output, native callbacks, packaged builds
-and physical devices. State what you observed and what remains unverified.
+and physical devices. State what CI observed and what remains unverified.
 
 | Need                      | Command                            |
 | ------------------------- | ---------------------------------- |
 | Restamp the wasm surface  | `pnpm release:restamp:wasm`        |
 | Restamp a tracked set     | `pnpm release:restamp:tracked-set` |
 | Restamp a dependency bump | `pnpm release:restamp`             |
+
+The claim-versus-state advisory checks an operator-facing message's claims across an enumerated
+state table before dispatch. Its per-claim readings are advice for the orchestrator, never a gate,
+and a live run spends against the operator's TypeSafe account. See
+[claim-versus-state advisory](.agents/skills/delivery-orchestration/references/claim-state-advisory.md).
 
 ## Review
 
@@ -126,10 +144,16 @@ Every changed head requires fresh CI and review.
 
 After ten `REQUEST_CHANGES` rounds, explain why and ask whether to continue or consolidate
 and supersede after replacement merges. The warning is advisory. Repair and confirmation
-remain available. For defects reaching `main`, identify what verification missed and add
-the regression lesson to each relevant domain guide.
+remain available. For defects reaching `main`, identify what verification missed and prevent recurrence with an
+executable test, boundary check or lint rule; update a skill only when a general rule is
+missing, never with per-incident logs or PR ID lists.
 
 ## Delivery
+
+When José assigns delivery, the Lead owns the PR through squash-merge to `main` via
+`pnpm deliver` and verification of the receipt. Once all required gates pass, proceed
+without a separate go-ahead from José, the Conductor or the Orchestrator. Respect
+narrower scopes, holds and actual permission refusals.
 
 Start independent authorized lanes as dependencies clear, regardless of other author count.
 Separate lanes may touch the same files. Coordinate unpublished dependencies and follow
@@ -144,17 +168,33 @@ Keep author and reviewer identities separate. Fix the named cause of a refusal a
 Never rerun to obtain green or bump a head to reroll CI. Preserve failures, including
 infrastructure failures and flaky passes. Follow [Gate recovery](.agents/skills/delivery-orchestration/SKILL.md#recovering-a-blocked-gate).
 Before approval and delivery require the whole exact-head `Health gates` workflow to succeed.
-Check mergeability and resolve every thread. After approval, [manually verify the approved head](.agents/skills/delivery-orchestration/SKILL.md#l-gate-and-deliver).
-Only `pnpm deliver` may squash-merge to `main`, with an exact-head reviewer App approval,
-its recorded authorization and a matching manual test report. Merge promptly when eligible.
+Check mergeability and resolve every thread. Only `pnpm deliver` may squash-merge to `main`, with
+an exact-head reviewer App approval, its recorded authorization and the required manual test report.
+Report untested behaviors and their concrete reasons. Merge promptly when eligible.
 Verify the receipt, tracker outcome and [cleanup](.agents/skills/delivery-orchestration/SKILL.md#m-after-delivery).
 
 ## Artifacts
 
-Keep private scratch work outside checkouts in the [artifact workspace](docs/agent-artifacts.md).
+Keep private scratch work outside checkouts in the artifact workspace on the primary
+checkout's drive: `<root>/.agents/artifacts/sourdaw/`, where `<root>` is the home directory
+when it is on that drive and otherwise the drive's mount point. If the primary checkout is
+itself the mount point, ask the owner for a directory on that drive outside the checkout.
+Never fall back to another drive.
 Use [GitHub issues](.agents/skills/delivery-orchestration/references/lane-publication.md#issue-filing-and-reconciliation)
 for future work. Limit manual corrections to the [allowed operations](.agents/skills/delivery-orchestration/references/trust-boundary.md#identities-and-permissions).
 The tracker is public. Record durable decisions in `.agents/decisions/` and its ledger.
+
+The native issue status is the workflow state: Todo is validated and claimable, In progress is
+claimed, In review is GitHub-advanced, and Backlog is not ready. The `status:*` labels are retired.
+Tracker-facing vocabulary is "epic", not "campaign".
+
+A session board is a user-level GitHub Project one orchestrator session uses as a view of its work.
+Membership defines session scope, not workflow truth or a claim. A session board may hold
+project-only drafts, issue-backed items and optional PR items; issues are backlog for future work,
+not mandatory task cards. Native Issue.status stays canonical through issue-status sync; a draft's
+Project Status is its only state. Run `pnpm session-board` from the protected primary for the board
+lifecycle; `issue:claim`, `issue:release` and `issue:handback` apply only to real issues.
+See [session boards](.agents/skills/delivery-orchestration/references/session-boards.md).
 
 ### Docs
 
@@ -163,10 +203,8 @@ Fix or file defects before removing drift notes. Preserve deliberate, test-guard
 
 ## Map
 
-- [System](docs/architecture/01-system.md) and [TypeScript modules](docs/architecture/03-typescript-module.md).
-  Domains live in `src/modules/`. Compose them in `src/app/`. Never import domains from
-  `src/infra/`, `src/helpers/` or `src/utils/`. Shared UI in `src/components/` must never
-  import stores or use cases directly.
-- [Rust backend](docs/architecture/02-rust-backend.md). Native audio and DSP live in
-  `crates/`. Desktop main, preload and IPC live in `electron/`.
-- [Conventions](docs/07-conventions.md) and [testing](docs/06-testing.md).
+Domains live in `src/modules/`. Compose them in `src/app/`. Never import domains from
+`src/infra/`, `src/helpers/` or `src/utils/`. Shared UI in `src/components/` must never
+import stores or use cases directly.
+
+Native audio and DSP live in `crates/`. Desktop main, preload and IPC live in `electron/`.

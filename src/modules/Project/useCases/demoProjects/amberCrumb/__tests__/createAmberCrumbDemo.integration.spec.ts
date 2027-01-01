@@ -44,6 +44,7 @@ import {
 } from '#/modules/MIDI/stores';
 import { getMidiNoteTransformHandlers } from '#/modules/MIDI/useCases';
 import { defaultSidechainStoreState, sidechainStore, type SidechainStoreState } from '#/modules/Routing/stores';
+import { createDefaultToasterDeviceState, hydrateToasterKitFromProject } from '#/modules/Toaster/useCases';
 import {
     defaultTransportState,
     timeSignatureMapStore,
@@ -94,8 +95,8 @@ const TOASTER_PAD_NAMES = [
     'Toaster Cowbell',
     'Toaster Clave',
     'Toaster Shaker',
-    'Toaster Perc 1',
-    'Toaster Perc 2',
+    'Toaster FM Block',
+    'Toaster FM Bell',
 ] as const;
 
 const UNUSED_TOASTER_PADS = new Set([
@@ -105,8 +106,8 @@ const UNUSED_TOASTER_PADS = new Set([
     'Toaster Ride',
     'Toaster Cowbell',
     'Toaster Clave',
-    'Toaster Perc 1',
-    'Toaster Perc 2',
+    'Toaster FM Block',
+    'Toaster FM Bell',
 ]);
 
 const FLAGSHIP_DEVICE_TYPES = [
@@ -460,7 +461,7 @@ function expectColdReopenPreservesDurableState(): void {
     for (const key of Object.keys(originalProjection) as Array<keyof typeof originalProjection>) {
         expect(originalRaw[key], `initial raw CRDT ${key} matches its projection`).toEqual(originalProjection[key]);
     }
-    expect(originalRaw.tracks).toHaveLength(34);
+    expect(originalRaw.tracks).toHaveLength(37);
     expect(originalRaw.tracks.filter((track) => track.kind === 'midi')).toHaveLength(24);
     expect(originalRaw.sidechainRoutes.routes, 'Kick Duck sidechain route survives in the raw document').toHaveLength(
         1
@@ -526,7 +527,7 @@ it('loads Amber Crumb as a complete editable lo-fi boom-bap performance', async 
     expectFourFourMeter();
 
     const tracks = trackStore.value?.tracks ?? [];
-    expect(tracks).toHaveLength(34);
+    expect(tracks).toHaveLength(37);
     const trackByName = new Map(tracks.map((track) => [track.name, track]));
     expect(tracks.map((track) => [track.name, track.kind])).toEqual([
         ['Master', 'master'],
@@ -551,8 +552,8 @@ it('loads Amber Crumb as a complete editable lo-fi boom-bap performance', async 
         ['Toaster Cowbell', 'midi'],
         ['Toaster Clave', 'midi'],
         ['Toaster Shaker', 'midi'],
-        ['Toaster Perc 1', 'midi'],
-        ['Toaster Perc 2', 'midi'],
+        ['Toaster FM Block', 'midi'],
+        ['Toaster FM Bell', 'midi'],
         ['Bass & Keys', 'folder'],
         ['Warm Sub Bass', 'midi'],
         ['Amped Rhodes', 'midi'],
@@ -563,6 +564,9 @@ it('loads Amber Crumb as a complete editable lo-fi boom-bap performance', async 
         ['Cello Warmth', 'midi'],
         ['Grain Cloud', 'midi'],
         ['Grain Stutter', 'midi'],
+        ['Drums VCA', 'vca'],
+        ['Bass & Keys VCA', 'vca'],
+        ['Textures VCA', 'vca'],
     ]);
 
     const toasterFolder = trackByName.get('Drums — Toaster Kit');
@@ -592,6 +596,25 @@ it('loads Amber Crumb as a complete editable lo-fi boom-bap performance', async 
             parameterValues: { masterGain: 1.1, reverbMix: 0.14, delayMix: 0.06, swing: 0 },
         },
     ]);
+    const toasterDevice = toasterFolder.devices[0];
+    assert.isDefined(toasterDevice, 'Toaster device');
+    expect(toasterDevice.deviceState).toEqual(createDefaultToasterDeviceState());
+    const hydratedToasterKit = hydrateToasterKitFromProject(toasterDevice.id);
+    if (hydratedToasterKit === null) {
+        throw new Error('The Toaster device did not hydrate from its seeded project state.');
+    }
+    expect(hydratedToasterKit.pads[9]?.engineParams.cymbal_articulation).toBe(2);
+    expect(hydratedToasterKit.pads[10]?.engineParams.cymbal_articulation).toBe(1);
+    expect(hydratedToasterKit.pads[13]?.engineParams.hand_percussion_articulation).toBe(4);
+    expect(hydratedToasterKit.pads.slice(0, 6).map((pad) => pad.volume)).toEqual([
+        0.475, 0.641, 0.514, 0.514, 0.589, 0.641,
+    ]);
+    expect(hydratedToasterKit.pads.slice(14).map((pad) => pad.name)).toEqual(['FM Block', 'FM Bell']);
+    const seededToasterPadTracks = tracks.filter((track) => track.parentId === toasterFolder.id);
+    expect(seededToasterPadTracks).toHaveLength(16);
+    expect(seededToasterPadTracks.map((track) => track.name)).toEqual(
+        hydratedToasterKit.pads.map((pad) => `Toaster ${pad.name}`)
+    );
     expect(toasterFolder.sends).toEqual([
         { busId: springRoom.id, level: 0.14, preFader: false },
         { busId: dustBus.id, level: 0.22, preFader: false },
@@ -730,21 +753,14 @@ it('loads Amber Crumb as a complete editable lo-fi boom-bap performance', async 
         ['Late Night Reprise', 176, 224],
         ['Warm Fade', 224, 256],
     ]);
-    expect(markerStore.value?.markers.map((marker) => [marker.name, marker.beat])).toEqual([
-        ['Rain on Glass', 0],
-        ['Dusty Pocket', 32],
-        ['Amber Hook', 96],
-        ['Tape Drop', 144],
-        ['Late Night Reprise', 176],
-        ['Warm Fade', 224],
-    ]);
-    expect(vcaGroupStore.value?.groups.map((group) => group.name)).toEqual([
-        'Drums VCA',
-        'Bass & Keys VCA',
-        'Textures VCA',
-    ]);
+    expect(markerStore.value?.markers).toEqual([]);
+    const vcaTracks = tracks.filter((track) => track.kind === 'vca');
+    expect(vcaTracks.map((track) => track.name)).toEqual(['Drums VCA', 'Bass & Keys VCA', 'Textures VCA']);
     const playableTracks = tracks.filter((track) => track.kind === 'midi');
-    const vcaMembership = vcaGroupStore.value?.groups.flatMap((group) => group.trackIds) ?? [];
+    const vcaIds = new Set(vcaTracks.map((track) => track.id));
+    const vcaMembership = tracks
+        .filter((track) => track.vcaGroupId !== null && vcaIds.has(track.vcaGroupId))
+        .map((track) => track.id);
     expect(new Set(vcaMembership).size).toBe(24);
     expect([...vcaMembership].sort()).toEqual(playableTracks.map((track) => track.id).sort());
 

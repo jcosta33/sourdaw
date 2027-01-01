@@ -2,11 +2,13 @@ import { change, clone, getConflicts, merge, type Doc } from '@automerge/automer
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { fillCommittedLoopSlotsPort } from '#/app/__tests__/fillCommittedLoopSlotsPort';
 import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandlerMaps';
 import { injectDependencies } from '#/infra/di/testing/injectDependencies';
 import * as automergeStorage from '#/infra/store/storage/createAutomergeStorage';
 import { trackStore } from '#/modules/Arrangement/stores';
 import { createTrack } from '#/modules/Arrangement/useCases';
+import { captureLiveClapAuxReturnRemoval } from '#/modules/AudioEngine/useCases';
 import { clearHandlerRegistry, undoHistoryStore } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
@@ -38,8 +40,16 @@ import {
 } from '../../stores/clapAuxReturnStore';
 import { readClapAuxReturnWitness } from '../../stores/clapAuxReturnWitnessStore';
 import { getClapAuxReturn } from '../clapAuxReturn/getClapAuxReturn';
+import { prepareLiveClapAuxReturnRemoval } from '../clapAuxReturn/prepareLiveClapAuxReturnRemoval';
 import { rememberClapAuxReturnWitness } from '../clapAuxReturn/rememberClapAuxReturnWitness';
 import { resetClapAuxReturnWitnesses } from '../clapAuxReturn/resetClapAuxReturnWitnesses';
+
+fillCommittedLoopSlotsPort();
+
+vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/AudioEngine/useCases')>()),
+    captureLiveClapAuxReturnRemoval: vi.fn(),
+}));
 
 const UNDO_SESSION_KEY = 'sourdaw-undo-session';
 
@@ -99,9 +109,38 @@ function hydratePeerDuringCommit(
 
 async function selectInPeer(shared: Doc<Record<string, unknown>>, actor: string, selection: ClapAuxReturn) {
     hydratePeer(clone(shared, { actor }));
-    await executeAppAction({ type: 'setClapAuxReturn', payload: { route: selection, expectedRoute: null } });
+    await executeAppAction(
+        { type: 'setClapAuxReturn', payload: { route: selection, expectedRoute: null } },
+        { skipUndo: true }
+    );
     expect(getClapAuxReturn(selection.busId)).toEqual(selection);
     return currentRouteDocument();
+}
+
+function prepareRollingProjectRemoval() {
+    const witness = { instanceId: 'loaded-a', layoutWitness: '57', name: 'Return A' };
+    rememberClapAuxReturnWitness(route, witness);
+    transportStore.set({ ...defaultTransportState, isPlaying: true });
+    return prepareLiveClapAuxReturnRemoval(route, {
+        route,
+        witness,
+        active: true,
+        reason: null,
+        admission: {
+            engineIncarnation: '12345678-1234-4234-8234-123456789abc:1',
+            batchesApplied: 6,
+            connectedBatch: 5,
+        },
+    });
+}
+
+type Removal = NonNullable<ReturnType<typeof captureLiveClapAuxReturnRemoval>>;
+
+function stubRollingRemoval() {
+    const receipt = { isCurrent: () => true, saved: vi.fn(), unsaved: vi.fn() };
+    const remove = vi.fn<Removal>().mockResolvedValue({ outcome: 'disconnected', receipt });
+    vi.mocked(captureLiveClapAuxReturnRemoval).mockReturnValue(remove);
+    return { remove, receipt };
 }
 
 describe('CLAP auxiliary return history', () => {
@@ -168,6 +207,137 @@ describe('CLAP auxiliary return history', () => {
         recordingStartStore.set(false);
         automergeStorage.configureAutomergeStoragePort(null);
         removeCrdtDoc('root');
+    });
+
+    it('publishes only after the callback acknowledgement and keeps rolling Undo blocked', async () => {
+        await executeAppAction({ type: 'setClapAuxReturn', payload: { route, expectedRoute: null } });
+        await executeAppAction({ type: 'setClapAuxReturn', payload: { route: second, expectedRoute: null } });
+        const siblingOwners = readClapAuxReturnRowIds(currentRouteDocument(), second);
+        const { remove, receipt } = stubRollingRemoval();
+        const acknowledgement = Promise.withResolvers<Awaited<ReturnType<Removal>>>();
+        remove.mockReturnValueOnce(acknowledgement.promise);
+        const prepared = prepareRollingProjectRemoval();
+        if ('reason' in prepared) {
+            throw new Error(prepared.reason);
+        }
+
+        const disconnect = executeAppAction(prepared.action);
+        await vi.waitFor(() => expect(remove).toHaveBeenCalledOnce());
+        expect(currentRouteDocument().clapAuxReturn).toEqual(both);
+        expect(readPersistedClapAuxReturn()).toEqual([route, second]);
+        acknowledgement.resolve({ outcome: 'disconnected', receipt });
+        await disconnect;
+        expect(readPersistedClapAuxReturn()).toEqual(second);
+        expect(readClapAuxReturnRowIds(currentRouteDocument(), second)).toEqual(siblingOwners);
+        expect(receipt.saved).toHaveBeenCalledOnce();
+        await undo();
+        expect(readPersistedClapAuxReturn()).toEqual(second);
+        transportStore.set(defaultTransportState);
+        await undo();
+        expect(readPersistedClapAuxReturn()).toEqual([route, second]);
+    });
+
+    it('keeps old project intent and asks the runtime to reconcile an aborted publication', async () => {
+        await executeAppAction({ type: 'setClapAuxReturn', payload: { route, expectedRoute: null } });
+        const { remove, receipt } = stubRollingRemoval();
+        const prepared = prepareRollingProjectRemoval();
+        if ('reason' in prepared) {
+            throw new Error(prepared.reason);
+        }
+
+        await executeAppAction(prepared.action, { shouldCommit: () => false });
+        expect(currentRouteDocument().clapAuxReturn).toEqual(firstOnly);
+        expect(remove).toHaveBeenCalledOnce();
+        expect(receipt.saved).not.toHaveBeenCalled();
+        expect(receipt.unsaved).toHaveBeenCalledOnce();
+    });
+
+    it('removes an admitted legacy singleton row through the same command', async () => {
+        hydratePeer(
+            change(clone(currentRouteDocument()), (draft) => {
+                draft.clapAuxReturn = { route };
+            })
+        );
+        expect(readPersistedClapAuxReturn()).toEqual(route);
+        const { receipt } = stubRollingRemoval();
+        const prepared = prepareRollingProjectRemoval();
+        if ('reason' in prepared) {
+            throw new Error(prepared.reason);
+        }
+
+        await executeAppAction(prepared.action);
+        expect(readPersistedClapAuxReturn()).toBeUndefined();
+        expect(currentRouteDocument().clapAuxReturn).toEqual(noReturns);
+        expect(receipt.saved).toHaveBeenCalledOnce();
+    });
+
+    it('refuses rolling removal of concurrent legacy slots without erasing either owner', () => {
+        const shared = currentRouteDocument();
+        const first = change(clone(shared, { actor: firstActor }), (draft) => {
+            draft.clapAuxReturn = { route };
+        });
+        const other = change(clone(shared, { actor: secondActor }), (draft) => {
+            draft.clapAuxReturn = { route: second };
+        });
+        hydratePeer(merge(first, other));
+        const before = currentRouteDocument();
+        const alternatives = getConflicts(before, 'clapAuxReturn');
+        expect(Object.values(alternatives ?? {})).toHaveLength(2);
+        expect(readPersistedClapAuxReturn()).toEqual([route, second]);
+        const { remove } = stubRollingRemoval();
+
+        expect(prepareRollingProjectRemoval()).toEqual({ reason: expect.any(String) });
+        expect(remove).not.toHaveBeenCalled();
+        expect(currentRouteDocument()).toBe(before);
+        expect(getConflicts(currentRouteDocument(), 'clapAuxReturn')).toEqual(alternatives);
+    });
+
+    it('requires Stop if removal would promote a suppressed saved Bus', async () => {
+        const shared = currentRouteDocument();
+        const competing = { ...second, portId: route.portId };
+        const first = await selectInPeer(shared, firstActor, route);
+        const other = await selectInPeer(shared, secondActor, competing);
+        hydratePeer(merge(clone(first), other));
+        expect(readPersistedClapAuxReturn()).toEqual(route);
+        const { remove } = stubRollingRemoval();
+
+        expect(prepareRollingProjectRemoval()).toEqual({
+            reason: expect.stringContaining('selects another saved CLAP return'),
+        });
+        expect(remove).not.toHaveBeenCalled();
+        expect(currentRouteDocument().clapAuxReturn).toBeDefined();
+    });
+
+    it('refuses a winning visible Bus after a losing nested peer row appears in the same lineage', async () => {
+        await executeAppAction({ type: 'setClapAuxReturn', payload: { route, expectedRoute: null } });
+        await executeAppAction({ type: 'setClapAuxReturn', payload: { route: second, expectedRoute: null } });
+        type RouteDocument = { clapAuxReturn: { routesByBusId: Record<string, ClapAuxReturn> } };
+        const shared = getCrdtDoc<RouteDocument>('root');
+        if (!shared) {
+            throw new Error('Expected a committed root document');
+        }
+        const peer = (actor: string, portId: number) =>
+            change(clone(shared, { actor }), (draft) => {
+                draft.clapAuxReturn.routesByBusId.return = { ...route, portId };
+            });
+        const winner = peer(secondActor, route.portId);
+        const loser = peer(firstActor, 97);
+        hydratePeer(winner);
+        const previous = readClapAuxReturnRowIds(currentRouteDocument(), route);
+        const { remove } = stubRollingRemoval();
+        const prepared = prepareRollingProjectRemoval();
+        if ('reason' in prepared) {
+            throw new Error(prepared.reason);
+        }
+        const merged = merge(clone(winner), loser);
+        hydratePeer(merged);
+        expect(readPersistedClapAuxReturn()).toEqual([route, second]);
+        expect(readClapAuxReturnRowIds(currentRouteDocument(), route)).toEqual(previous);
+        expect(Object.keys(getConflicts(merged.clapAuxReturn.routesByBusId, 'return') ?? {})).toHaveLength(2);
+
+        await expect(executeAppAction(prepared.action)).rejects.toThrow('The selected CLAP return changed');
+        expect(remove).not.toHaveBeenCalled();
+        expect(getCrdtDoc<RouteDocument>('root')).toBe(merged);
     });
 
     it('commits only the stable edge to the document and replays its exact inverse', async () => {

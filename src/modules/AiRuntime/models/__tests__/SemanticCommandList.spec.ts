@@ -64,4 +64,15 @@ describe('parseSemanticCommandList', () => {
         expect(() => parseSemanticCommandList(value)).not.toThrow();
         expect(parseSemanticCommandList(value).status).toBe('rejected');
     });
+
+    it('counts astral characters as single code points for bounded string maxLength', () => {
+        const makeWithId = (id: string) => ({
+            schemaVersion: 1,
+            items: [{ id, name: 'track.rename', arguments: {} }],
+        });
+
+        expect(parseSemanticCommandList(makeWithId('🎵'.repeat(200))).status).toBe('accepted');
+        expect(parseSemanticCommandList(makeWithId('🎵'.repeat(256))).status).toBe('accepted');
+        expect(parseSemanticCommandList(makeWithId('🎵'.repeat(257))).status).toBe('rejected');
+    });
 });

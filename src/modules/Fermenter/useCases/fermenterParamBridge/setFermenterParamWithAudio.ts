@@ -16,5 +16,17 @@ export function setFermenterParamWithAudio(deviceId: string, key: keyof Fermente
         fermenterStore.value?.[deviceId]?.patch ??
         hydrateFermenterFromProject(deviceId) ??
         getFermenterState(deviceId).patch;
-    loadFermenterPatchWithAudio(deviceId, { ...patch, [key]: boundedValue });
+    const nextPatch: FermenterPatch = { ...patch, [key]: boundedValue };
+    if (key === 'numLayers') {
+        // Match Rust (`value as usize`) and Array.from truncation when clamping activeLayer.
+        const maxActiveLayer = Math.max(0, Math.floor(boundedValue) - 1);
+        if (nextPatch.activeLayer > maxActiveLayer) {
+            nextPatch.activeLayer = clampDeviceParameterValue({
+                deviceType: 'fermenter',
+                paramId: 'activeLayer',
+                value: maxActiveLayer,
+            });
+        }
+    }
+    loadFermenterPatchWithAudio(deviceId, nextPatch);
 }

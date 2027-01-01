@@ -135,6 +135,19 @@ function materializeBusCreationIds(
     return { action: changed ? cloned : action, applicationAssignedIds };
 }
 
+function materializeAddMidiFxIds(action: ActionOf<'addMidiFx'>): MaterializedCommandApplicationIds {
+    if (action.payload.restore !== undefined) {
+        if (typeof action.payload.fxId === 'string' && action.payload.fxId !== '') {
+            return {
+                action,
+                applicationAssignedIds: [{ argument: 'fxId', value: action.payload.fxId }],
+            };
+        }
+        return { action, applicationAssignedIds: [] };
+    }
+    return materializeByIdRule(action);
+}
+
 function materializeByIdRule(action: AppAction): MaterializedCommandApplicationIds {
     const rule = Object.hasOwn(COMMAND_APPLICATION_ID_RULES, action.type)
         ? COMMAND_APPLICATION_ID_RULES[action.type]
@@ -149,6 +162,9 @@ function materializeByIdRule(action: AppAction): MaterializedCommandApplicationI
             action,
             applicationAssignedIds: [{ argument: rule.argument, value: existingValue }],
         };
+    }
+    if ((action.type === 'addMarker' || action.type === 'addSection') && payload.expectedAbsent === true) {
+        return { action, applicationAssignedIds: [] };
     }
 
     const cloned = structuredClone(action);
@@ -316,6 +332,7 @@ const applicationIdMaterializerByActionType: {
     removeShortMidiOverlaps: materializeByIdRule,
     createDrumPreviewBranches: materializeByIdRule,
     deleteDrumPreviewBranches: materializeByIdRule,
+    pruneUnreachableYeastRacks: materializeByIdRule,
     copyMidiArticulations: materializeByIdRule,
     restoreMidiClipNotes: materializeByIdRule,
     quantizeNoteLengths: materializeByIdRule,
@@ -336,6 +353,7 @@ const applicationIdMaterializerByActionType: {
     importMidiFile: materializeByIdRule,
     normalizeClip: materializeByIdRule,
     relinkClipAudioSources: materializeByIdRule,
+    setClipDenoiseAudio: materializeByIdRule,
     reverseClip: materializeByIdRule,
     restoreReversedClip: materializeByIdRule,
     glueClips: materializeByIdRule,
@@ -391,6 +409,7 @@ const applicationIdMaterializerByActionType: {
     thinAutomation: materializeByIdRule,
     quantizeAutomation: materializeByIdRule,
     restoreAutomationLanePoints: materializeByIdRule,
+    recordHostedParameterTouch: materializeByIdRule,
     restoreAutomationPointPresence: materializeByIdRule,
     loadPreset: materializeByIdRule,
     restorePresetDeviceChain: materializeByIdRule,
@@ -404,6 +423,8 @@ const applicationIdMaterializerByActionType: {
     restoreClipLoopLength: materializeByIdRule,
     createGrooveTemplate: materializeByIdRule,
     renameGrooveTemplate: materializeByIdRule,
+    editMixerSnapshot: materializeByIdRule,
+    applyMixerSnapshot: materializeByIdRule,
     restoreGrooveTemplateName: materializeByIdRule,
     deleteGrooveTemplate: materializeByIdRule,
     restoreDeletedGrooveTemplate: materializeByIdRule,
@@ -459,12 +480,9 @@ const applicationIdMaterializerByActionType: {
     createProjectFromTemplate: materializeByIdRule,
     setProductionBrief: materializeByIdRule,
     repairProjectData: materializeByIdRule,
-    createVcaGroup: materializeByIdRule,
-    assignToVca: materializeByIdRule,
-    removeFromVca: materializeByIdRule,
-    setVcaGain: materializeByIdRule,
-    restoreLegacyVcaState: materializeByIdRule,
+    setProjectTuning: materializeByIdRule,
     setMidiOutput: materializeByIdRule,
+    setTrackVca: materializeByIdRule,
     clearMidiOutput: materializeByIdRule,
     restoreMidiOutput: materializeByIdRule,
     addNotes: materializeNestedNoteIds,
@@ -519,6 +537,7 @@ const applicationIdMaterializerByActionType: {
     searchSamples: materializeByIdRule,
     createCompGroup: materializeByIdRule,
     togglePunchRecording: materializeByIdRule,
+    editLoopStationSlot: materializeByIdRule,
     toggleLoopRecord: materializeByIdRule,
     triggerScene: materializeByIdRule,
     nextSetlistItem: materializeByIdRule,
@@ -569,6 +588,10 @@ const applicationIdMaterializerByActionType: {
     discardRecording: materializeByIdRule,
     restoreRecording: materializeByIdRule,
     appendOverdubControllers: materializeByIdRule,
+    addMidiFx: materializeAddMidiFxIds,
+    removeMidiFx: materializeByIdRule,
+    bypassMidiFx: materializeByIdRule,
+    updateMidiFxParam: materializeByIdRule,
     removeOverdubControllers: materializeByIdRule,
 };
 

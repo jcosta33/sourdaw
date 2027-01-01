@@ -1,5 +1,5 @@
 import { expect, test } from './e2eTest';
-import { launch_new_project, setupWorkspace } from './e2eUtils';
+import { launch_new_project, open_view_menu, setupWorkspace } from './e2eUtils';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 
@@ -15,13 +15,12 @@ test.describe('Template Filtering and Loading', () => {
         const launch_screen = page.getByLabel('Sourdaw — start a project');
         await launch_screen.waitFor({ state: 'visible' });
 
-        await page.locator('#launch-from-template').click();
-        await expect(page.getByText('Start a new project')).toBeVisible();
+        await expect(page.getByRole('region', { name: 'Create a project' })).toBeVisible();
 
         await expect(page.getByRole('button', { name: 'EDM' })).toBeVisible();
         await expect(page.getByRole('button', { name: 'Cinematic' })).toBeVisible();
 
-        await page.getByRole('radio', { name: 'Film', exact: true }).click();
+        await page.getByRole('tab', { name: 'Film', exact: true }).click();
 
         await expect(page.getByRole('button', { name: 'Cinematic' })).toBeVisible();
         await expect(page.getByRole('button', { name: 'EDM' })).toBeHidden();
@@ -33,21 +32,23 @@ test.describe('Template Filtering and Loading', () => {
         const launch_screen = page.getByLabel('Sourdaw — start a project');
         await launch_screen.waitFor({ state: 'visible' });
 
-        await page.locator('#launch-demo-project').click();
-        await expect(page.getByText('Start a new project')).toBeVisible();
+        await page.getByRole('tab', { name: 'Demos', exact: true }).click();
         await expect(page.getByRole('button', { name: /Nebula Drift/i })).toBeVisible();
+        await expect(page.getByRole('button', { name: 'EDM' })).toBeHidden();
     });
 });
 
 test.describe('Session + Arrangement View', () => {
-    test('Toggle Session + Arrangement View button is clickable', async ({ page }) => {
+    test('the Session beside Arrangement entry is clickable', async ({ page }) => {
         await setupWorkspace(page);
         await launch_new_project(page);
 
-        const toggle = page.getByRole('button', { name: 'Toggle Session + Arrangement View' });
+        const toggle = page.getByTestId('toggle-dual-view');
+        await open_view_menu(page);
         await expect(toggle).toBeVisible();
         await toggle.click();
         await page.waitForTimeout(500);
+        await open_view_menu(page);
         await expect(toggle).toBeVisible();
     });
 });
@@ -140,18 +141,18 @@ test.describe('Inspector — MIDI FX Slots', () => {
     });
 });
 
-test.describe('Inspector — VCA Group', () => {
-    test('VCA group creation adds selector', async ({ page }) => {
+test.describe('Inspector — VCA Track', () => {
+    test('VCA track creation selects the new track', async ({ page }) => {
         await setupWorkspace(page);
         await launch_new_project(page);
         await add_track(page, 'MIDI');
 
         const inspector = page.getByRole('complementary', { name: 'Inspector panel' });
-        await inspector.getByRole('button', { name: /Create VCA group/i }).click();
-        await page.waitForTimeout(500);
+        await inspector.getByRole('button', { name: /Create VCA track/i }).click();
 
-        const vca_select = inspector.getByRole('combobox', { name: 'VCA group' });
+        const vca_select = inspector.getByRole('combobox', { name: 'VCA track' });
         await expect(vca_select).toBeVisible();
+        await expect(vca_select.locator('option:checked')).toHaveText('VCA 1');
     });
 });
 
@@ -192,7 +193,7 @@ test.describe('Status Bar Deep', () => {
         await launch_new_project(page);
 
         const status = page.getByRole('contentinfo', { name: 'Application status' });
-        const out = status.getByText(/Out/i).locator('..');
+        const out = status.getByTestId('status-level');
         await expect(out).toContainText('dB');
         const text = await out.textContent();
         expect(text).toMatch(/dB|inf|-|∞/i);

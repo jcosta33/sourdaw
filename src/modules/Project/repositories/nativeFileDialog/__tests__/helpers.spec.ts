@@ -7,6 +7,15 @@ function dispatchFileSelection(input: HTMLInputElement, files: File[]): void {
     input.dispatchEvent(new Event('change'));
 }
 
+function captureClickedInput(onClick?: (input: HTMLInputElement) => void): HTMLInputElement[] {
+    const clicked: HTMLInputElement[] = [];
+    vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(function (this: HTMLInputElement) {
+        clicked.push(this);
+        onClick?.(this);
+    });
+    return clicked;
+}
+
 describe('openViaBrowser', () => {
     afterEach(() => {
         vi.restoreAllMocks();
@@ -32,37 +41,155 @@ describe('openViaBrowser', () => {
         await expect(openViaBrowser({})).resolves.toBeNull();
     });
 
-    it('resolves null when the dialog is cancelled', async () => {
-        vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(function (this: HTMLInputElement) {
-            this.dispatchEvent(new Event('cancel'));
-        });
+    it('resolves null when a dialog that took the window focus is cancelled', async () => {
+        const clicked = captureClickedInput();
 
-        await expect(openViaBrowser({})).resolves.toBeNull();
+        const pending = openViaBrowser({});
+        window.dispatchEvent(new Event('blur'));
+        const input = clicked[0];
+        if (input === undefined) {
+            throw new Error('openViaBrowser did not create its file input');
+        }
+        input.dispatchEvent(new Event('cancel'));
+
+        await expect(pending).resolves.toBeNull();
+    });
+
+    it('ignores a cancel that arrives before the dialog took focus, even after a user interaction', async () => {
+        const file = new File(['content'], 'song.sourdaw');
+        const clicked = captureClickedInput((input) => input.dispatchEvent(new Event('cancel')));
+
+        const pending = openViaBrowser({});
+        window.dispatchEvent(new Event('pointerdown'));
+        const input = clicked[0];
+        if (input === undefined) {
+            throw new Error('openViaBrowser did not create its file input');
+        }
+        dispatchFileSelection(input, [file]);
+
+        await expect(pending).resolves.toEqual([file]);
     });
 
     it('configures multiple selection and the accept filter from the requested extensions', async () => {
         const capturedInputs: HTMLInputElement[] = [];
         vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(function (this: HTMLInputElement) {
             capturedInputs.push(this);
-            this.dispatchEvent(new Event('cancel'));
         });
 
-        await expect(
-            openViaBrowser({ multiple: true, filters: [{ name: 'Audio', extensions: ['wav', 'mp3'] }] })
-        ).resolves.toBeNull();
+        const pending = openViaBrowser({ multiple: true, filters: [{ name: 'Audio', extensions: ['wav', 'mp3'] }] });
+        window.dispatchEvent(new Event('blur'));
+        capturedInputs[0]?.dispatchEvent(new Event('cancel'));
+
+        await expect(pending).resolves.toBeNull();
 
         expect(capturedInputs[0]?.multiple).toBe(true);
         expect(capturedInputs[0]?.accept).toBe('.wav,.mp3');
     });
 
-    it('resolves null via the focus fallback when neither change nor cancel ever fires', async () => {
-        vi.useFakeTimers();
+    it('resolves null when a dismissed dialog returns focus and the user next acts on the page', async () => {
         vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(() => undefined);
 
         const pending = openViaBrowser({});
         window.dispatchEvent(new Event('focus'));
-        await vi.advanceTimersByTimeAsync(300);
+        window.dispatchEvent(new Event('pointerdown'));
 
         await expect(pending).resolves.toBeNull();
+    });
+
+    it('takes the selected files on the next interaction when no change event arrived', async () => {
+        const file = new File(['content'], 'song.sourdaw');
+        const clicked = captureClickedInput();
+
+        const pending = openViaBrowser({});
+        window.dispatchEvent(new Event('focus'));
+        const input = clicked[0];
+        if (input === undefined) {
+            throw new Error('openViaBrowser did not create its file input');
+        }
+        Object.defineProperty(input, 'files', { value: [file], configurable: true });
+        window.dispatchEvent(new Event('pointerdown'));
+
+        await expect(pending).resolves.toEqual([file]);
+    });
+
+    it('keeps a selection whose change event lands after the window focus returns', async () => {
+        const clicked = captureClickedInput();
+        const file = new File(['content'], 'song.sourdaw');
+
+        const pending = openViaBrowser({});
+        window.dispatchEvent(new Event('focus'));
+        const input = clicked[0];
+        if (input === undefined) {
+            throw new Error('openViaBrowser did not create its file input');
+        }
+        dispatchFileSelection(input, [file]);
+
+        await expect(pending).resolves.toEqual([file]);
+    });
+
+    it('keeps a selection whose dialog took focus before its change event lands', async () => {
+        const clicked = captureClickedInput();
+        const file = new File(['content'], 'song.sourdaw');
+
+        const pending = openViaBrowser({});
+        window.dispatchEvent(new Event('blur'));
+        const input = clicked[0];
+        if (input === undefined) {
+            throw new Error('openViaBrowser did not create its file input');
+        }
+        dispatchFileSelection(input, [file]);
+
+        await expect(pending).resolves.toEqual([file]);
+    });
+
+    it('settles a dismissed pick when a child stops the pointer event from bubbling', async () => {
+        vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(() => undefined);
+
+        const pending = openViaBrowser({});
+        window.dispatchEvent(new Event('focus'));
+        const child = document.createElement('div');
+        child.addEventListener('pointerdown', (event) => {
+            event.stopPropagation();
+        });
+        document.body.append(child);
+        try {
+            child.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+            await expect(pending).resolves.toBeNull();
+        } finally {
+            child.remove();
+        }
+    });
+
+    it('settles a dismissed pick on the next key press', async () => {
+        vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(() => undefined);
+
+        const pending = openViaBrowser({});
+        window.dispatchEvent(new Event('focus'));
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+
+        await expect(pending).resolves.toBeNull();
+    });
+
+    it('keeps waiting for a late change instead of settling on a focus timer', async () => {
+        vi.useFakeTimers();
+        const clicked = captureClickedInput();
+        const file = new File(['content'], 'song.sourdaw');
+
+        const pending = openViaBrowser({});
+        let settled = false;
+        const observed = pending.then((value) => {
+            settled = true;
+            return value;
+        });
+        window.dispatchEvent(new Event('focus'));
+        await vi.advanceTimersByTimeAsync(1000);
+        const input = clicked[0];
+        if (input === undefined) {
+            throw new Error('openViaBrowser did not create its file input');
+        }
+        expect(settled).toBe(false);
+        dispatchFileSelection(input, [file]);
+
+        await expect(observed).resolves.toEqual([file]);
     });
 });

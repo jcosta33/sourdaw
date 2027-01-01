@@ -11,25 +11,29 @@ import {
 } from '#/modules/CrdtDocument/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
+import { projectOriginalMediaPort } from '../../../ports/projectOriginalMediaPort';
 import { projectDirectory } from '../../../repositories/project/projectDirectory';
 import { projectDirectoryBinding } from '../../../repositories/project/projectDirectoryBinding';
+import { readNamedProjectJson } from '../../../repositories/project/readNamedProjectJson';
 import { writeNamedProjectJsonByKey } from '../../../repositories/project/writeNamedProjectJsonByKey';
 import { projectLoadFailureStore } from '../../../stores/projectLoadFailureStore';
 import { projectStore, type ProjectStoreState } from '../../../stores/projectStore';
 import { isNativeProjectRuntimeAvailable } from '../../isNativeProjectRuntimeAvailable';
 import { addToRecentProjects } from '../../recentProjects/addToRecentProjects';
+import { getRecentProjects } from '../../recentProjects/helpers';
 import { type buildProjectData } from '../fileIO/buildProjectData';
 import { getProjectSnapshotKey } from '../getProjectSnapshotKey';
+import { staleJoinIdentityCleanup } from '../helpers/clearStaleJoinIdentity';
 import { collectProjectFreezeOnlyBufferIds } from '../helpers/collectProjectFreezeOnlyBufferIds';
 import { collectProjectOriginalHashes } from '../helpers/collectProjectOriginalHashes';
 import { unsavedClosedTakes } from '../helpers/unsavedClosedTakes';
 import { migrateActiveProjectIdentity } from '../migrateActiveProjectIdentity';
-import { projectOriginalMediaPort } from '../projectOriginalMediaPort';
 
 import { buildPreparedProjectSaveData } from './buildPreparedProjectSaveData';
 import { captureExternalPluginStates } from './captureExternalPluginStates';
 import { collectProjectDirectoryPcm } from './collectProjectDirectoryPcm';
 import { pluginStateEditCount } from './pluginStateEditCount';
+import { ProjectSnapshotSupersededError } from './ProjectSnapshotSupersededError';
 
 const {
     beginProjectDirectorySelection,
@@ -44,24 +48,135 @@ type AudioDurabilityReceipt = {
     release: () => void;
 };
 
-/**
- * A later edit moved the project revision while this snapshot was being
- * persisted. The refusal is deliberate: the old snapshot must not certify the
- * newer changes. A background save treats that interruption as expected, while
- * an explicit Save still reports failure.
- */
-class ProjectSnapshotSupersededError extends Error {
-    constructor() {
-        super('[saveProject] Project or audio changed during snapshot persistence: the project revision moved');
-        this.name = 'ProjectSnapshotSupersededError';
+function readNamedSnapshotProjectId(raw: string | null): string | undefined {
+    if (raw === null) {
+        return undefined;
+    }
+    try {
+        const parsed: unknown = JSON.parse(raw);
+        if (typeof parsed !== 'object' || parsed === null || !('meta' in parsed)) {
+            return undefined;
+        }
+        const meta = parsed.meta;
+        if (typeof meta !== 'object' || meta === null || !('projectId' in meta)) {
+            return undefined;
+        }
+        return typeof meta.projectId === 'string' && meta.projectId.length > 0 ? meta.projectId : undefined;
+    } catch (error) {
+        logger.warn('[saveProject] Existing named snapshot could not be parsed for ownership check', error);
+        return undefined;
     }
 }
 
-function ensureSaveAudioBuffersDurable(
+function assertRecentKeyOwnedByProject(recentKey: string, projectId: string | undefined): void {
+    const existingRecent = getRecentProjects().find((entry) => entry.key === recentKey);
+    if (existingRecent?.projectId !== undefined && projectId !== undefined && existingRecent.projectId !== projectId) {
+        throw new Error('[saveProject] Named snapshot key belongs to a different project');
+    }
+}
+
+async function commitLockedProjectSnapshot(input: {
+    scope: Parameters<Parameters<typeof withProjectAudioStorageLock>[0]>[0];
+    admittedPreflightReceipt: AudioDurabilityReceipt;
+    releasePreflightReceipt: () => void;
+    persistedProject: ProjectStoreState;
+    recentKey: string;
+    folderSave: boolean;
+    selectedRoot: Promise<FileSystemDirectoryHandle> | null;
+    built: Awaited<ReturnType<typeof buildPreparedProjectSaveData>>['built'];
+    settledTakesAtSnapshot: number;
+    everyPluginCaptured: boolean;
+    pluginEditsAtCapture: number;
+    assertSnapshotContinuation: (audioDurabilityReceipt?: AudioDurabilityReceipt) => void;
+}): Promise<boolean> {
+    const {
+        scope,
+        admittedPreflightReceipt,
+        releasePreflightReceipt,
+        persistedProject,
+        recentKey,
+        folderSave,
+        selectedRoot,
+        built,
+        settledTakesAtSnapshot,
+        everyPluginCaptured,
+        pluginEditsAtCapture,
+        assertSnapshotContinuation,
+    } = input;
+    let audioDurabilityReceipt: AudioDurabilityReceipt | undefined;
+    try {
+        // A writer can publish its pending source after this Save
+        // queued but before it acquired the lock. Reject that
+        // receipt before awaiting any writer queued behind us.
+        assertSnapshotContinuation(admittedPreflightReceipt);
+        admittedPreflightReceipt.release();
+        releasePreflightReceipt();
+        const audioDurability = await ensureSaveAudioBuffersDurable(built.requiredAudioBufferIds, scope);
+        if (audioDurability.status !== 'durable') {
+            throw new Error('[saveProject] Required audio PCM could not be made durable');
+        }
+        audioDurabilityReceipt = audioDurability;
+        assertSnapshotContinuation(audioDurabilityReceipt);
+
+        assertRecentKeyOwnedByProject(recentKey, persistedProject.projectId);
+        const existingSnapshotProjectId = readNamedSnapshotProjectId(await readNamedProjectJson(recentKey));
+        assertSnapshotContinuation(audioDurabilityReceipt);
+        if (existingSnapshotProjectId !== undefined && existingSnapshotProjectId !== persistedProject.projectId) {
+            throw new Error('[saveProject] Named snapshot key belongs to a different project');
+        }
+
+        await persistCrdtProject();
+        assertSnapshotContinuation(audioDurabilityReceipt);
+
+        if (folderSave) {
+            await commitProjectDirectory({
+                projectId: persistedProject.projectId!,
+                createdAt: persistedProject.createdAt,
+                recentKey,
+                selectedRoot,
+                built,
+                audioDurabilityReceipt,
+                assertSnapshotContinuation,
+            });
+        }
+
+        // Awaited, so a rejected transaction reaches the catch below
+        // rather than being reported as a successful save.
+        await writeNamedProjectJsonByKey(recentKey, JSON.stringify(built.data));
+        assertSnapshotContinuation(audioDurabilityReceipt);
+
+        // Only record the recent-projects entry once the snapshot
+        // write committed for the exact revision it serialized.
+        addToRecentProjects(built.data.meta.name, recentKey, built.data.meta.projectId);
+        assertSnapshotContinuation(audioDurabilityReceipt);
+
+        // The CRDT snapshot and named project file establish the same
+        // durable project identity and exact PCM set. A plugin edit
+        // missing from it keeps the project dirty for the next save.
+        const latest = projectStore.value!;
+        projectStore.set({
+            ...latest,
+            dirty: !everyPluginCaptured || pluginStateEditCount.read() !== pluginEditsAtCapture,
+            identityPersistencePending: false,
+        });
+        unsavedClosedTakes.markSavedThrough(settledTakesAtSnapshot);
+        return true;
+    } finally {
+        audioDurabilityReceipt?.release();
+    }
+}
+
+type SaveAudioDurabilityResult = Awaited<ReturnType<typeof ensureCachedAudioBuffersDurable>>;
+
+async function ensureSaveAudioBuffersDurable(
     ids: readonly string[],
     scope?: Parameters<typeof ensureCachedAudioBuffersDurable>[1]
-) {
-    return ensureCachedAudioBuffersDurable(ids, scope, { preferWorkerRead: true });
+): Promise<SaveAudioDurabilityResult> {
+    const result = await ensureCachedAudioBuffersDurable(ids, scope, { preferWorkerRead: true });
+    if (result.status === 'superseded') {
+        throw new ProjectSnapshotSupersededError();
+    }
+    return result;
 }
 
 let latestSave: Promise<boolean> | undefined;
@@ -262,7 +377,7 @@ async function commitProjectDirectory({
  * publishes a fresh `updatedAt` into the project before it builds its
  * snapshot, so a second save overlapping the first (the 30 s autosave firing
  * during a Save the user asked for) moved the first one's revision and the
- * first save refused itself (#5984).
+ * first save refused itself.
  */
 export type SaveProjectOptions = {
     /**
@@ -315,7 +430,11 @@ async function runSaveAfter(
     if (predecessor) {
         // Only the order matters here; the predecessor's own caller receives
         // its result, rejection included, through the promise it was handed.
-        await predecessor.catch(() => undefined);
+        try {
+            await predecessor;
+        } catch (error) {
+            logger.warn('[saveProject] Predecessor save rejected before queued save began', error);
+        }
     }
     return persistProjectSnapshot(selectedRoot, outgoing, explicitUserSave);
 }
@@ -354,6 +473,92 @@ function captureSaveOwnership(outgoing: OutgoingSave | undefined): () => boolean
         }
         return projectStore.value?.loading === false;
     };
+}
+
+async function settlePendingJoinIdentityCleanupForSave(
+    recentKey: string,
+    projectId: string | undefined,
+    isCurrent: () => boolean
+): Promise<boolean> {
+    const staleIdentityCleared = await staleJoinIdentityCleanup.retry({ key: recentKey, projectId });
+    if (!staleIdentityCleared) {
+        throw new Error('[saveProject] The saved version from before joining could not be cleared');
+    }
+    return isCurrent();
+}
+
+type IdentityMigrationOutcome = { status: 'fulfilled' } | { status: 'rejected'; error: unknown };
+
+/** Logs a migration rejection without delaying the save's cleanup refusal. */
+function observeAbandonedIdentityMigration(
+    identityMigrationOutcome: Promise<IdentityMigrationOutcome>,
+    warningMessage: string
+): void {
+    void identityMigrationOutcome.then((migrationOutcome) => {
+        if (migrationOutcome.status === 'rejected') {
+            logger.warn(warningMessage, migrationOutcome.error);
+        }
+        return undefined;
+    });
+}
+
+async function prepareProjectSnapshotAuthority(
+    recentKey: string,
+    project: ProjectStoreState,
+    isCurrent: () => boolean
+): Promise<boolean> {
+    // Enter the identity migration in the save's own synchronous turn:
+    // the join cleanup read below yields, and the snapshot must wait for
+    // the migration the save started. Settle its outcome now so a
+    // rejection is observed on every path below.
+    const identityMigrationOutcome = migrateActiveProjectIdentity().then(
+        () => ({ status: 'fulfilled' as const }),
+        (error: unknown) => ({ status: 'rejected' as const, error })
+    );
+
+    let joinCleanupAccepted: boolean;
+    try {
+        joinCleanupAccepted = await settlePendingJoinIdentityCleanupForSave(recentKey, project.projectId, isCurrent);
+    } catch (cleanupError) {
+        observeAbandonedIdentityMigration(
+            identityMigrationOutcome,
+            '[saveProject] Identity migration failed after join identity cleanup threw:'
+        );
+        throw cleanupError;
+    }
+    if (!joinCleanupAccepted) {
+        observeAbandonedIdentityMigration(
+            identityMigrationOutcome,
+            '[saveProject] Identity migration failed after join identity cleanup refused the save:'
+        );
+        return false;
+    }
+    try {
+        assertRecentKeyOwnedByProject(recentKey, project.projectId);
+    } catch (ownershipError) {
+        observeAbandonedIdentityMigration(
+            identityMigrationOutcome,
+            '[saveProject] Identity migration failed after the named snapshot key ownership check refused the save:'
+        );
+        throw ownershipError;
+    }
+
+    const migrationOutcome = await identityMigrationOutcome;
+    if (migrationOutcome.status === 'rejected') {
+        throw migrationOutcome.error;
+    }
+    return isCurrent();
+}
+
+function assertSavedProjectCurrent(
+    project: ProjectStoreState,
+    isCurrent: () => boolean
+): { project: ProjectStoreState; projectId: string } {
+    const current = projectStore.value;
+    if (!isCurrent() || !current?.projectId || current.createdAt !== project.createdAt) {
+        throw new Error('[saveProject] Active project changed before persistence');
+    }
+    return { project: current, projectId: current.projectId };
 }
 
 async function persistProjectSnapshot(
@@ -404,27 +609,24 @@ async function persistProjectSnapshot(
     }
 
     try {
-        await migrateActiveProjectIdentity();
-        if (!isCurrent()) {
+        if (!(await prepareProjectSnapshotAuthority(recentKey, project, isCurrent))) {
             return false;
         }
 
         // Capture each loaded native plugin's live state chunk into project truth
         // before serialization, so a reopened project restores editor-driven state
-        // (presets, oversampling, internal routing) instead of plugin defaults
-        // (PH-3). A capture failure must not abort the save — the rest of the
+        // (presets, oversampling, internal routing) instead of plugin defaults.
+        // A capture failure must not abort the save — the rest of the
         // project still persists. A plugin whose state could not be read, a
         // rejected capture, or a failed capture leaves a live edit out of project
         // truth, so this save must not read as a clean success for it. Neither
-        // may a plugin edit reported after its state was read (#5989).
+        // may a plugin edit reported after its state was read.
         const pluginEditsAtCapture = pluginStateEditCount.read();
         const everyPluginCaptured = await captureEveryPluginState(() => shouldNotifyOutgoingSaveFailure(outgoing));
 
-        const current = projectStore.value;
-        if (!isCurrent() || !current?.projectId || current.createdAt !== project.createdAt) {
-            throw new Error('[saveProject] Active project changed before persistence');
-        }
+        const { project: current, projectId: currentProjectId } = assertSavedProjectCurrent(project, isCurrent);
         const persistedProject = current;
+        assertRecentKeyOwnedByProject(recentKey, persistedProject.projectId);
 
         // Write a flat-JSON ProjectData snapshot under the SAME key the
         // recent entry uses, so loadRecentProject can reopen it. The
@@ -434,8 +636,8 @@ async function persistProjectSnapshot(
         // they can't drift from the shape
         // hydrateModuleStoresFromProjectData expects.
         //
-        // The snapshot references audio by buffer id and embeds no PCM
-        // (ADR 0013 decision 2). The audio of record is the runtime cache's
+        // The snapshot references audio by buffer id and embeds no PCM.
+        // The audio of record is the runtime cache's
         // own IndexedDB store, which already holds the same samples as raw
         // Float32Array; base64 in this snapshot was a second copy of it,
         // paid for at ~430 ms of main thread per minute of stereo and 1.333x
@@ -443,7 +645,7 @@ async function persistProjectSnapshot(
         // exactly as the boot restore path already does.
         //
         const { built, settledTakesAtSnapshot } = await buildPreparedProjectSaveData({
-            projectId: current.projectId,
+            projectId: currentProjectId,
             createdAt: current.createdAt,
             isCurrent,
         });
@@ -465,63 +667,24 @@ async function persistProjectSnapshot(
             assertSnapshotContinuation(preflightReceipt);
 
             const admittedPreflightReceipt = preflightReceipt;
-            return await withProjectAudioStorageLock(async (scope) => {
-                let audioDurabilityReceipt: AudioDurabilityReceipt | undefined;
-                try {
-                    // A writer can publish its pending source after this Save
-                    // queued but before it acquired the lock. Reject that
-                    // receipt before awaiting any writer queued behind us.
-                    assertSnapshotContinuation(admittedPreflightReceipt);
-                    admittedPreflightReceipt.release();
-                    preflightReceipt = undefined;
-                    const lockedDurability = ensureSaveAudioBuffersDurable(built.requiredAudioBufferIds, scope);
-                    const audioDurability = await lockedDurability;
-                    if (audioDurability.status !== 'durable') {
-                        throw new Error('[saveProject] Required audio PCM could not be made durable');
-                    }
-                    audioDurabilityReceipt = audioDurability;
-                    assertSnapshotContinuation(audioDurabilityReceipt);
-
-                    await persistCrdtProject();
-                    assertSnapshotContinuation(audioDurabilityReceipt);
-
-                    if (folderSave) {
-                        await commitProjectDirectory({
-                            projectId: persistedProject.projectId!,
-                            createdAt: persistedProject.createdAt,
-                            recentKey,
-                            selectedRoot,
-                            built,
-                            audioDurabilityReceipt,
-                            assertSnapshotContinuation,
-                        });
-                    }
-
-                    // Awaited, so a rejected transaction reaches the catch below
-                    // rather than being reported as a successful save.
-                    await writeNamedProjectJsonByKey(recentKey, JSON.stringify(built.data));
-                    assertSnapshotContinuation(audioDurabilityReceipt);
-
-                    // Only record the recent-projects entry once the snapshot
-                    // write committed for the exact revision it serialized.
-                    addToRecentProjects(built.data.meta.name, recentKey);
-                    assertSnapshotContinuation(audioDurabilityReceipt);
-
-                    // The CRDT snapshot and named project file establish the same
-                    // durable project identity and exact PCM set. A plugin edit
-                    // missing from it keeps the project dirty for the next save.
-                    const latest = projectStore.value!;
-                    projectStore.set({
-                        ...latest,
-                        dirty: !everyPluginCaptured || pluginStateEditCount.read() !== pluginEditsAtCapture,
-                        identityPersistencePending: false,
-                    });
-                    unsavedClosedTakes.markSavedThrough(settledTakesAtSnapshot);
-                    return true;
-                } finally {
-                    audioDurabilityReceipt?.release();
-                }
-            });
+            return await withProjectAudioStorageLock((scope) =>
+                commitLockedProjectSnapshot({
+                    scope,
+                    admittedPreflightReceipt,
+                    releasePreflightReceipt: () => {
+                        preflightReceipt = undefined;
+                    },
+                    persistedProject,
+                    recentKey,
+                    folderSave,
+                    selectedRoot,
+                    built,
+                    settledTakesAtSnapshot,
+                    everyPluginCaptured,
+                    pluginEditsAtCapture,
+                    assertSnapshotContinuation,
+                })
+            );
         } finally {
             preflightReceipt?.release();
         }

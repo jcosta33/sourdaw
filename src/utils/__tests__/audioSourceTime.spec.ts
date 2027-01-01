@@ -10,7 +10,10 @@ import {
     resolveAudioLoopStartSeconds,
     captureAudioSourceState,
     resolveAudioTakeSource,
+    projectAudioLoopPassAnchoredSegments,
+    audioSourceSnapshotAtBeat,
 } from '../audioSourceTime';
+import { CLIP_LOOP_WINDOW_BEAT_TOLERANCE } from '../clipLoopOrigin';
 
 describe('audio take clock admission', () => {
     const clip = { startBeat: 3.3, audioOffsetBeats: 0.1 };
@@ -411,5 +414,262 @@ describe('initial audio pass continuity', () => {
                 seconds
             )
         ).toHaveLength(2);
+    });
+});
+
+describe('loop passes on grids that do not divide exactly in floating point', () => {
+    const passNumbers = Array.from({ length: 60 }, (_, pass) => pass);
+    const entries = { audioOffsetSeconds: 0.25, audioLoopStartSeconds: 1.5, audioLoopPassEntrySeconds: 0.75 };
+    const grids = [
+        { length: '1/3', loopLengthBeats: 1 / 3 },
+        { length: '2/3', loopLengthBeats: 2 / 3 },
+        { length: '4/3', loopLengthBeats: 4 / 3 },
+        { length: '0.8', loopLengthBeats: 0.8 },
+        { length: '0.75', loopLengthBeats: 0.75 },
+    ].flatMap((grid) => [0, 8].map((startBeat) => ({ ...grid, startBeat })));
+
+    type Grid = { startBeat: number; loopLengthBeats: number };
+    type Anchors = { loopOriginBeat?: number; audioLoopPassOriginBeat?: number };
+
+    const secondsAtBeat = (beat: number) => beat / 2;
+    const near = (actual: number, expected: number) => Math.abs(actual - expected) <= CLIP_LOOP_WINDOW_BEAT_TOLERANCE;
+    const passWindow = ({ startBeat, loopLengthBeats }: Grid, pass: number) => {
+        const iterationStartBeat = startBeat + pass * loopLengthBeats;
+        return { iterationStartBeat, iterationEndBeat: iterationStartBeat + loopLengthBeats };
+    };
+    const passInput = (grid: Grid, window: ReturnType<typeof passWindow>, anchors: Anchors = {}) => ({
+        clip: {
+            startBeat: grid.startBeat,
+            loopEnabled: true,
+            audioLoopPassOriginBeat: grid.startBeat,
+            ...entries,
+            ...anchors,
+        },
+        loopLengthBeats: grid.loopLengthBeats,
+        ...window,
+        stretchRatio: 1,
+        tempoAtClipStart: 120,
+        secondsAtBeat,
+    });
+    const phasedAnchors = ({ startBeat, loopLengthBeats }: Grid) => ({
+        loopOriginBeat: startBeat - loopLengthBeats / 4,
+    });
+    const midPassAnchors = ({ startBeat, loopLengthBeats }: Grid) => ({
+        audioLoopPassOriginBeat: startBeat - loopLengthBeats / 4,
+    });
+
+    it.each(grids)('reads each $length-beat pass once from its entry, clip at beat $startBeat', (grid) => {
+        const badPasses = passNumbers.filter((pass) => {
+            const window = passWindow(grid, pass);
+            const [only, ...rest] = projectAudioLoopPassSegments(passInput(grid, window));
+            const entry = pass === 0 ? entries.audioOffsetSeconds : entries.audioLoopPassEntrySeconds;
+            return !(
+                only !== undefined &&
+                rest.length === 0 &&
+                only.startOffsetBeats === 0 &&
+                only.endOffsetBeats === window.iterationEndBeat - window.iterationStartBeat &&
+                only.sourceStartSeconds === entry
+            );
+        });
+
+        expect(badPasses).toEqual([]);
+    });
+
+    it('emits no second segment when the window end rounds past the pass end', () => {
+        const grid = { startBeat: 8, loopLengthBeats: 0.8 };
+        const window = { iterationStartBeat: 8.8, iterationEndBeat: 9.600000000000001 };
+
+        expect(projectAudioLoopPassSegments(passInput(grid, window))).toEqual([
+            {
+                startOffsetBeats: 0,
+                endOffsetBeats: window.iterationEndBeat - window.iterationStartBeat,
+                sourceStartSeconds: entries.audioLoopPassEntrySeconds,
+            },
+        ]);
+    });
+
+    it.each(grids)('splits each phased $length-beat pass at its wrap, clip at beat $startBeat', (grid) => {
+        const badPasses = passNumbers.filter((pass) => {
+            const window = passWindow(grid, pass);
+            const [head, wrapped, ...rest] = projectAudioLoopPassSegments(passInput(grid, window, phasedAnchors(grid)));
+            const headEntry = pass === 0 ? entries.audioOffsetSeconds : entries.audioLoopPassEntrySeconds;
+            return !(
+                head !== undefined &&
+                wrapped !== undefined &&
+                rest.length === 0 &&
+                head.startOffsetBeats === 0 &&
+                near(head.endOffsetBeats, (grid.loopLengthBeats * 3) / 4) &&
+                wrapped.startOffsetBeats === head.endOffsetBeats &&
+                wrapped.endOffsetBeats === window.iterationEndBeat - window.iterationStartBeat &&
+                near(head.sourceStartSeconds, headEntry) &&
+                near(wrapped.sourceStartSeconds, entries.audioLoopStartSeconds)
+            );
+        });
+
+        expect(badPasses).toEqual([]);
+    });
+
+    it.each(grids)('enters mid-pass then at each $length-beat pass head, clip at beat $startBeat', (grid) => {
+        const badPasses = passNumbers.filter((pass) => {
+            const window = passWindow(grid, pass);
+            const [tail, head, ...rest] = projectAudioLoopPassAnchoredSegments(
+                passInput(grid, window, midPassAnchors(grid))
+            );
+            const laterTailEntry = entries.audioLoopPassEntrySeconds + secondsAtBeat(grid.loopLengthBeats / 4);
+            const tailEntry = pass === 0 ? entries.audioOffsetSeconds : laterTailEntry;
+            return !(
+                tail !== undefined &&
+                head !== undefined &&
+                rest.length === 0 &&
+                tail.startOffsetBeats === 0 &&
+                near(tail.endOffsetBeats, (grid.loopLengthBeats * 3) / 4) &&
+                head.startOffsetBeats === tail.endOffsetBeats &&
+                head.endOffsetBeats === window.iterationEndBeat - window.iterationStartBeat &&
+                near(tail.sourceStartSeconds, tailEntry) &&
+                near(head.sourceStartSeconds, entries.audioLoopPassEntrySeconds) &&
+                head.anchorSourceSeconds === entries.audioLoopPassEntrySeconds
+            );
+        });
+
+        expect(badPasses).toEqual([]);
+    });
+
+    it.each(
+        grids.flatMap((grid) => [
+            { ...grid, anchoring: 'on the grid', anchors: {} },
+            { ...grid, anchoring: 'phased', anchors: phasedAnchors(grid) },
+            { ...grid, anchoring: 'mid-pass', anchors: midPassAnchors(grid) },
+        ])
+    )('covers consecutive $length-beat passes without holes or slivers, $anchoring at beat $startBeat', (grid) => {
+        const badPasses = passNumbers.filter((pass) => {
+            const window = passWindow(grid, pass);
+            const segments = projectAudioLoopPassSegments(passInput(grid, window, grid.anchors));
+            let coveredBeats = 0;
+            for (const segment of segments) {
+                const lengthBeats = segment.endOffsetBeats - segment.startOffsetBeats;
+                if (segment.startOffsetBeats !== coveredBeats || lengthBeats < CLIP_LOOP_WINDOW_BEAT_TOLERANCE) {
+                    return true;
+                }
+                coveredBeats = segment.endOffsetBeats;
+            }
+            return !near(window.iterationStartBeat + coveredBeats, passWindow(grid, pass + 1).iterationStartBeat);
+        });
+
+        expect(badPasses).toEqual([]);
+    });
+
+    it.each([
+        {
+            noise: 'just above zero',
+            startBeat: 0.9,
+            firstEntry: entries.audioOffsetSeconds,
+            laterEntry: entries.audioLoopPassEntrySeconds,
+        },
+        {
+            noise: 'just below a whole loop',
+            startBeat: 1.2,
+            firstEntry: entries.audioLoopStartSeconds,
+            laterEntry: entries.audioLoopStartSeconds,
+        },
+    ])('reads one whole body when the loop phase is float noise $noise', ({ startBeat, firstEntry, laterEntry }) => {
+        const grid = { startBeat, loopLengthBeats: 0.3 };
+        const badPasses = passNumbers.filter((pass) => {
+            const window = passWindow(grid, pass);
+            const [only, ...rest] = projectAudioLoopPassSegments(passInput(grid, window, { loopOriginBeat: 0.3 }));
+            return !(
+                only !== undefined &&
+                rest.length === 0 &&
+                only.startOffsetBeats === 0 &&
+                only.endOffsetBeats === window.iterationEndBeat - window.iterationStartBeat &&
+                near(only.sourceStartSeconds, pass === 0 ? firstEntry : laterEntry)
+            );
+        });
+
+        expect(badPasses).toEqual([]);
+    });
+
+    it('reads a beat-only clip from its reset when the loop phase rounds to just under a whole loop', () => {
+        const grid = { startBeat: 1.2, loopLengthBeats: 0.3 };
+        const clip = { startBeat: 1.2, loopOriginBeat: 0.3, loopEnabled: true, audioOffsetBeats: 0.9 + 0.5 };
+        const badPasses = passNumbers.filter((pass) => {
+            const window = passWindow(grid, pass);
+            const [only, ...rest] = projectAudioLoopPassSegments({ ...passInput(grid, window), clip });
+            return !(only !== undefined && rest.length === 0 && near(only.sourceStartSeconds, secondsAtBeat(0.5)));
+        });
+
+        expect(badPasses).toEqual([]);
+    });
+
+    it('reads each pass within rounding of zero, never before it, when the clip starts one float step before a seam', () => {
+        const loopLengthBeats = 1 / 3;
+        const startBeat = Array.from({ length: 6 }, () => loopLengthBeats).reduce((sum, beats) => sum + beats);
+        const grid = { startBeat, loopLengthBeats };
+        const clip = {
+            startBeat,
+            loopEnabled: true,
+            audioOffsetSeconds: 0,
+            audioLoopStartSeconds: 0,
+            audioLoopPassEntrySeconds: 0,
+            audioLoopPassOriginBeat: 0,
+        };
+        expect(startBeat).toBeLessThan(6 * loopLengthBeats);
+        const badPasses = passNumbers.filter((pass) => {
+            const window = passWindow(grid, pass);
+            const [only, ...rest] = projectAudioLoopPassSegments({ ...passInput(grid, window), clip });
+            return !(
+                only !== undefined &&
+                rest.length === 0 &&
+                only.sourceStartSeconds >= 0 &&
+                near(only.sourceStartSeconds, 0)
+            );
+        });
+
+        expect(badPasses).toEqual([]);
+    });
+
+    it('reads the same source entry from a region rebased one float step after a seam', () => {
+        const snapshot = {
+            startBeat: 0,
+            audioOffsetSeconds: 1,
+            audioLoopStartSeconds: 1,
+            audioLoopPassEntrySeconds: 1,
+            audioLoopPassOriginBeat: 0,
+            loopOriginBeat: 0,
+            loopLength: 1 / 3,
+        };
+        const rebaseBeat = 2.3333333333333335;
+        const rebased = audioSourceSnapshotAtBeat(snapshot, rebaseBeat, 1, true, secondsAtBeat);
+        if (!rebased) {
+            throw new Error('Expected a rebased source');
+        }
+        const region = { ...rebased, startBeat: rebaseBeat };
+        const fromOriginal = audioSourceSnapshotAtBeat(snapshot, 2.416666666666667, 1, true, secondsAtBeat);
+        const fromRegion = audioSourceSnapshotAtBeat(region, 2.416666666666667, 1, true, secondsAtBeat);
+
+        expect(fromRegion?.audioOffsetSeconds).toBe(fromOriginal?.audioOffsetSeconds);
+    });
+
+    it.each([
+        { part: 'wrapped', advanceBeats: 1 / 480, headBeats: 2 / 3 - 1 / 480 },
+        { part: 'head', advanceBeats: 2 / 3 - 1 / 480, headBeats: 1 / 480 },
+    ])('keeps a 1/480-beat $part part as its own segment', ({ advanceBeats, headBeats }) => {
+        const grid = { startBeat: 8, loopLengthBeats: 2 / 3 };
+        const window = passWindow(grid, 0);
+        const segments = projectAudioLoopPassSegments(
+            passInput(grid, window, { loopOriginBeat: grid.startBeat - advanceBeats })
+        );
+
+        expect(segments).toEqual([
+            {
+                startOffsetBeats: 0,
+                endOffsetBeats: expect.closeTo(headBeats, 9),
+                sourceStartSeconds: entries.audioOffsetSeconds,
+            },
+            {
+                startOffsetBeats: expect.closeTo(headBeats, 9),
+                endOffsetBeats: window.iterationEndBeat - window.iterationStartBeat,
+                sourceStartSeconds: entries.audioLoopStartSeconds,
+            },
+        ]);
     });
 });

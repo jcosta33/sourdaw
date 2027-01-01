@@ -1,16 +1,21 @@
 import { expect, test } from './e2eTest';
-import { launch_from_template, setupWorkspace, wait_for_workspace_ready } from './e2eUtils';
+import {
+    launch_from_template,
+    open_tempo_popover,
+    open_undo_history,
+    setupWorkspace,
+    wait_for_workspace_ready,
+} from './e2eUtils';
 
 // ---------------------------------------------------------------------------
-// Chord track (Pop Song) — lane renders with chord content + add button.
+// Chord track (Pop Song) — lane renders with chord content + its options.
 // ---------------------------------------------------------------------------
 
 test.describe('Chord track content', () => {
-    test('Pop Song template shows chord track with seeded chords and add button', async ({ page }) => {
+    test('Pop Song template shows chord track with seeded chords and offers adding one', async ({ page }) => {
         test.setTimeout(60000);
         await setupWorkspace(page);
         await page.getByLabel('Sourdaw — start a project').waitFor({ state: 'visible' });
-        await page.locator('#launch-from-template').click();
         await page.getByRole('button', { name: 'Pop Song' }).click();
         await wait_for_workspace_ready(page);
 
@@ -18,8 +23,10 @@ test.describe('Chord track content', () => {
         await expect(chord_track).toBeVisible();
         // Seeded chords exist.
         expect(await chord_track.getByRole('button', { name: /chord at beat/i }).count()).toBeGreaterThan(0);
-        // Add button is present.
-        await expect(chord_track.getByRole('button', { name: /Add chord event/i })).toBeVisible();
+        // Adding is offered by the track's options key.
+        await chord_track.hover();
+        await page.getByRole('button', { name: 'Chord track options' }).click();
+        await expect(page.getByRole('menuitem', { name: 'Add Chord…', exact: true })).toBeVisible();
     });
 });
 
@@ -35,6 +42,7 @@ test.describe('Tempo editor', () => {
     });
 
     test('Tempo BPM display shows the template tempo', async ({ page }) => {
+        await open_tempo_popover(page);
         const bpm = page.getByLabel('Tempo BPM');
         await expect(bpm).toBeVisible();
         await expect(bpm).toContainText(/128/);
@@ -80,8 +88,7 @@ test.describe('Undo history panel', () => {
         await setupWorkspace(page);
         await launch_from_template({ page, template_name: /EDM/i });
 
-        const undo_toggle = page.getByRole('button', { name: /Toggle undo history panel/i });
-        await undo_toggle.click();
+        await open_undo_history(page);
 
         // The panel renders with a visible header.
         await expect(page.getByText(/Undo History/i)).toBeVisible();

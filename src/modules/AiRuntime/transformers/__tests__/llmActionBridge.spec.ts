@@ -6,7 +6,8 @@ import { createPunchRegionPatch } from '#/modules/Transport/useCases';
 import { FADER_MAX_GAIN, toLevelDb } from '#/utils/audioLevelLaw';
 
 import { type ProjectContext, type ProjectContextClip } from '../../models/ProjectContext';
-import { bridgeLlmToolCalls, buildLlmActionSystemPrompt, buildLlmActionUserMessage } from '../llmActionBridge';
+import { bridgeLlmToolCalls } from '../llmActionBridge';
+import { buildLlmActionSystemPrompt, buildLlmActionUserMessage } from '../llmActionMessages';
 
 const projectContext: ProjectContext = {
     tempo: 120,
@@ -23,7 +24,6 @@ const projectContext: ProjectContext = {
     metronomeVolume: 0.5,
     masterGain: 0.8,
     masterGainDb: toLevelDb(0.8),
-    vcaGroups: [{ id: 'vca-drums', name: 'Drum VCA', gain: 0.75, muted: false, trackIds: ['track-vocals'] }],
     automationLanes: [
         {
             id: 'lane-vocal-gain',
@@ -165,6 +165,25 @@ const projectContext: ProjectContext = {
             pan: 0,
             automationMode: 'read',
             outputId: 'hw_out',
+            clipCount: 0,
+            deviceCount: 0,
+            clips: [],
+            devices: [],
+            sends: [],
+        },
+        {
+            id: 'vca-drums',
+            name: 'Drum VCA',
+            kind: 'vca',
+            muted: false,
+            soloed: false,
+            soloSafe: false,
+            armed: false,
+            gain: 0.75,
+            gainDb: toLevelDb(0.75),
+            pan: 0,
+            automationMode: 'read',
+            outputId: 'master',
             clipCount: 0,
             deviceCount: 0,
             clips: [],
@@ -1203,215 +1222,89 @@ describe('bridgeLlmToolCalls', () => {
         ]);
     });
 
-    it('bridges only changed exact VCA-gain calls and rejects repeated writes', () => {
+    it('bridges canonical VCA track gain and rejects no-ops and repeated writes', () => {
         const changed = bridge({
-            calls: [{ name: 'setVcaGain', arguments: { vcaGroupId: 'vca-drums', gain: 0.65 } }],
+            calls: [{ name: 'setTrackGain', arguments: { trackId: 'vca-drums', gain: 0.65 } }],
         });
         const rejected = [
-            bridge({ calls: [{ name: 'setVcaGain', arguments: { vcaGroupId: 'missing', gain: 0.65 } }] }),
-            bridge({ calls: [{ name: 'setVcaGain', arguments: { vcaGroupId: 'vca-drums', gain: 0.75 } }] }),
-            bridge({ calls: [{ name: 'setVcaGain', arguments: { vcaGroupId: 'vca-drums', gain: -0.01 } }] }),
-            bridge({ calls: [{ name: 'setVcaGain', arguments: { vcaGroupId: 'vca-drums', gain: 2.01 } }] }),
+            bridge({ calls: [{ name: 'setTrackGain', arguments: { trackId: 'missing', gain: 0.65 } }] }),
+            bridge({ calls: [{ name: 'setTrackGain', arguments: { trackId: 'vca-drums', gain: -0.01 } }] }),
+            bridge({ calls: [{ name: 'setTrackGain', arguments: { trackId: 'vca-drums', gain: 2.01 } }] }),
             bridge({
-                calls: [{ name: 'setVcaGain', arguments: { vcaGroupId: 'vca-drums', gain: 0.65, extra: true } }],
-            }),
-            bridge({
-                calls: [{ name: 'setVcaGain', arguments: { vcaGroupId: 'vca-drums', gain: -0 } }],
-                context: {
-                    ...projectContext,
-                    vcaGroups: [{ ...projectContext.vcaGroups![0]!, gain: 0 }],
-                },
+                calls: [{ name: 'setTrackGain', arguments: { trackId: 'vca-drums', gain: 0.65, extra: true } }],
             }),
         ];
         const repeated = bridge({
             calls: [
-                { name: 'setVcaGain', arguments: { vcaGroupId: 'vca-drums', gain: 0.65 } },
-                { name: 'setVcaGain', arguments: { vcaGroupId: 'vca-drums', gain: 0.7 } },
+                { name: 'setTrackGain', arguments: { trackId: 'vca-drums', gain: 0.65 } },
+                { name: 'setTrackGain', arguments: { trackId: 'vca-drums', gain: 0.7 } },
             ],
         });
 
         expect(changed).toEqual({
-            actions: [{ type: 'setVcaGain', payload: { vcaGroupId: 'vca-drums', gain: 0.65 } }],
+            actions: [{ type: 'setTrackGain', payload: { trackId: 'vca-drums', gain: 0.65 } }],
             rejections: [],
         });
-        expect(rejected.map((result) => result.actions)).toEqual([[], [], [], [], [], []]);
-        expect(repeated.actions).toEqual([{ type: 'setVcaGain', payload: { vcaGroupId: 'vca-drums', gain: 0.65 } }]);
+        expect(rejected.map((result) => result.actions)).toEqual([[], [], [], []]);
+        expect(repeated.actions).toEqual([{ type: 'setTrackGain', payload: { trackId: 'vca-drums', gain: 0.65 } }]);
         expect(repeated.rejections).toEqual([
             {
                 index: 1,
-                name: 'setVcaGain',
+                name: 'setTrackGain',
                 reason: 'Provider batch writes the same target field more than once',
             },
         ]);
     });
 
-    it('bridges strict VCA membership lifecycle calls and rejects no-ops and collisions', () => {
+    it('bridges canonical VCA track creation and setTrackVca membership calls and rejects no-ops and collisions', () => {
         const created = bridge({
-            calls: [{ name: 'createVcaGroup', arguments: { name: 'Band', trackIds: ['bus-reverb'] } }],
+            calls: [{ name: 'addTrack', arguments: { name: 'Band VCA', kind: 'vca' } }],
         });
         const assigned = bridge({
-            calls: [{ name: 'assignToVca', arguments: { trackId: 'bus-reverb', vcaGroupId: 'vca-drums' } }],
+            calls: [{ name: 'setTrackVca', arguments: { trackId: 'bus-reverb', vcaTrackId: 'vca-drums' } }],
         });
         const removed = bridge({
-            calls: [{ name: 'removeFromVca', arguments: { trackId: 'track-vocals' } }],
-        });
-        const repaired = bridge({
-            calls: [{ name: 'assignToVca', arguments: { trackId: 'track-vocals', vcaGroupId: 'vca-drums' } }],
-            context: {
-                ...projectContext,
-                tracks: projectContext.tracks.map((track) =>
-                    track.id === 'track-vocals' ? { ...track, vcaGroupId: null } : track
-                ),
-            },
-        });
-        const repairedDuplicate = bridge({
-            calls: [{ name: 'assignToVca', arguments: { trackId: 'track-vocals', vcaGroupId: 'vca-drums' } }],
-            context: {
-                ...projectContext,
-                vcaGroups: projectContext.vcaGroups?.map((group) =>
-                    group.id === 'vca-drums' ? { ...group, trackIds: [...group.trackIds, 'track-vocals'] } : group
-                ),
-            },
+            calls: [{ name: 'setTrackVca', arguments: { trackId: 'track-vocals', vcaTrackId: null } }],
         });
         const rejected = [
             bridge({
-                calls: [{ name: 'createVcaGroup', arguments: { name: 'drum vca', trackIds: ['bus-reverb'] } }],
+                calls: [{ name: 'setTrackVca', arguments: { trackId: 'track-vocals', vcaTrackId: 'vca-drums' } }],
             }),
-            bridge({ calls: [{ name: 'createVcaGroup', arguments: { name: 'Band', trackIds: [] } }] }),
+            bridge({ calls: [{ name: 'setTrackVca', arguments: { trackId: 'bus-reverb', vcaTrackId: null } }] }),
             bridge({
-                calls: [
-                    {
-                        name: 'createVcaGroup',
-                        arguments: { name: 'Band', trackIds: ['bus-reverb', 'bus-reverb'] },
-                    },
-                ],
+                calls: [{ name: 'setTrackVca', arguments: { trackId: 'master', vcaTrackId: 'vca-drums' } }],
             }),
             bridge({
-                calls: [{ name: 'createVcaGroup', arguments: { name: 'Band', trackIds: ['master'] } }],
+                calls: [{ name: 'setTrackVca', arguments: { trackId: 'vca-drums', vcaTrackId: 'vca-drums' } }],
             }),
             bridge({
-                calls: [{ name: 'assignToVca', arguments: { trackId: 'track-vocals', vcaGroupId: 'vca-drums' } }],
-            }),
-            bridge({ calls: [{ name: 'removeFromVca', arguments: { trackId: 'bus-reverb' } }] }),
-            bridge({
-                calls: [{ name: 'assignToVca', arguments: { trackId: 'master', vcaGroupId: 'vca-drums' } }],
+                calls: [{ name: 'setTrackVca', arguments: { trackId: 'bus-reverb', vcaTrackId: 'missing-vca' } }],
             }),
             bridge({
-                calls: [
-                    {
-                        name: 'assignToVca',
-                        arguments: { trackId: 'bus-reverb', vcaGroupId: 'missing-vca' },
-                    },
-                ],
+                calls: [{ name: 'setTrackVca', arguments: { trackId: 'bus-reverb', vcaTrackId: 'track-vocals' } }],
             }),
         ];
         const membershipCollision = bridge({
             calls: [
-                { name: 'assignToVca', arguments: { trackId: 'bus-reverb', vcaGroupId: 'vca-drums' } },
-                { name: 'removeFromVca', arguments: { trackId: 'bus-reverb' } },
-            ],
-        });
-        const nameCollision = bridge({
-            calls: [
-                { name: 'createVcaGroup', arguments: { name: 'Band', trackIds: ['bus-reverb'] } },
-                { name: 'createVcaGroup', arguments: { name: 'band', trackIds: ['track-vocals'] } },
+                { name: 'setTrackVca', arguments: { trackId: 'bus-reverb', vcaTrackId: 'vca-drums' } },
+                { name: 'setTrackVca', arguments: { trackId: 'bus-reverb', vcaTrackId: null } },
             ],
         });
 
         expect(created.actions).toEqual([
-            { type: 'createVcaGroup', payload: { name: 'Band', trackIds: ['bus-reverb'] } },
+            { type: 'addTrack', payload: { name: 'Band VCA', kind: 'vca', select: false } },
         ]);
         expect(assigned.actions).toEqual([
-            { type: 'assignToVca', payload: { trackId: 'bus-reverb', vcaGroupId: 'vca-drums' } },
+            { type: 'setTrackVca', payload: { trackId: 'bus-reverb', vcaTrackId: 'vca-drums' } },
         ]);
-        expect(removed.actions).toEqual([{ type: 'removeFromVca', payload: { trackId: 'track-vocals' } }]);
-        expect(repaired.actions).toEqual([
-            { type: 'assignToVca', payload: { trackId: 'track-vocals', vcaGroupId: 'vca-drums' } },
+        expect(removed.actions).toEqual([
+            { type: 'setTrackVca', payload: { trackId: 'track-vocals', vcaTrackId: null } },
         ]);
-        expect(repairedDuplicate.actions).toEqual([
-            { type: 'assignToVca', payload: { trackId: 'track-vocals', vcaGroupId: 'vca-drums' } },
-        ]);
-        expect(rejected.map((result) => result.actions)).toEqual([[], [], [], [], [], [], [], []]);
+        expect(rejected.map((result) => result.actions)).toEqual([[], [], [], [], [], []]);
         expect(membershipCollision.actions).toEqual([
-            { type: 'assignToVca', payload: { trackId: 'bus-reverb', vcaGroupId: 'vca-drums' } },
+            { type: 'setTrackVca', payload: { trackId: 'bus-reverb', vcaTrackId: 'vca-drums' } },
         ]);
         expect(membershipCollision.rejections).toHaveLength(1);
-        expect(nameCollision.actions).toEqual([
-            { type: 'createVcaGroup', payload: { name: 'Band', trackIds: ['bus-reverb'] } },
-        ]);
-        expect(nameCollision.rejections).toHaveLength(1);
-    });
-
-    it('rejects both orders of VCA collection mutations that would stale grouped history', () => {
-        const bus = projectContext.tracks.find((track) => track.id === 'bus-reverb');
-        if (!bus) {
-            throw new Error('Expected reverb bus fixture');
-        }
-        const guitar = { ...bus, id: 'track-guitar', name: 'Guitar', vcaGroupId: null };
-        const keys = { ...bus, id: 'track-keys', name: 'Keys', vcaGroupId: null };
-        const assignContext = {
-            ...projectContext,
-            tracks: [...projectContext.tracks, guitar, keys],
-        };
-        const sharedGroupContext = {
-            ...assignContext,
-            tracks: assignContext.tracks.map((track) =>
-                track.id === 'bus-reverb' || track.id === 'track-guitar' ? { ...track, vcaGroupId: 'vca-drums' } : track
-            ),
-            vcaGroups: projectContext.vcaGroups?.map((group) =>
-                group.id === 'vca-drums'
-                    ? { ...group, trackIds: [...group.trackIds, 'bus-reverb', 'track-guitar'] }
-                    : group
-            ),
-        };
-        const cases = [
-            {
-                context: assignContext,
-                calls: [
-                    { name: 'createVcaGroup', arguments: { name: 'Band A', trackIds: ['bus-reverb'] } },
-                    { name: 'createVcaGroup', arguments: { name: 'Band B', trackIds: ['track-guitar'] } },
-                ],
-            },
-            {
-                context: assignContext,
-                calls: [
-                    { name: 'assignToVca', arguments: { trackId: 'bus-reverb', vcaGroupId: 'vca-drums' } },
-                    { name: 'assignToVca', arguments: { trackId: 'track-guitar', vcaGroupId: 'vca-drums' } },
-                ],
-            },
-            {
-                context: sharedGroupContext,
-                calls: [
-                    { name: 'removeFromVca', arguments: { trackId: 'bus-reverb' } },
-                    { name: 'removeFromVca', arguments: { trackId: 'track-guitar' } },
-                ],
-            },
-            {
-                context: sharedGroupContext,
-                calls: [
-                    { name: 'createVcaGroup', arguments: { name: 'Band', trackIds: ['track-guitar'] } },
-                    { name: 'removeFromVca', arguments: { trackId: 'bus-reverb' } },
-                ],
-            },
-            {
-                context: sharedGroupContext,
-                calls: [
-                    { name: 'createVcaGroup', arguments: { name: 'Band', trackIds: ['track-guitar'] } },
-                    { name: 'assignToVca', arguments: { trackId: 'track-keys', vcaGroupId: 'vca-drums' } },
-                ],
-            },
-        ];
-
-        const results = cases.flatMap(({ calls, context }) => [
-            bridge({ calls, context }),
-            bridge({ calls: calls.toReversed(), context }),
-        ]);
-
-        expect(results.every((result) => result.actions.length === 1)).toBe(true);
-        expect(results.every((result) => result.rejections.length === 1)).toBe(true);
-        expect(results.flatMap((result) => result.rejections).map(({ reason }) => reason)).toEqual(
-            Array.from({ length: results.length }, () => 'Provider batch writes the same target field more than once')
-        );
     });
 
     it('converts the reversible single-clip command packet for an available clip', () => {
@@ -3022,7 +2915,7 @@ describe('bridgeLlmToolCalls', () => {
                 { name: 'duplicateTrack', arguments: { trackId: 'missing' } },
                 { name: 'duplicateTrack', arguments: { trackId: 'master' } },
                 { name: 'reorderTrack', arguments: { trackId: 'track-vocals', newIndex: 1.5 } },
-                { name: 'reorderTrack', arguments: { trackId: 'track-vocals', newIndex: 3 } },
+                { name: 'reorderTrack', arguments: { trackId: 'track-vocals', newIndex: 4 } },
                 { name: 'setTrackColor', arguments: { trackId: 'track-vocals', color: 'url(javascript:alert(1))' } },
             ],
             context: projectContext,
@@ -3626,9 +3519,7 @@ describe('bridgeLlmToolCalls', () => {
         expect(userMessage).toContain('"productionBrief":{');
         expect(userMessage).toContain('"revision":3');
         expect(userMessage).toContain('"vision":"Intimate verses, explosive choruses"');
-        expect(userMessage).toContain(
-            '"vcaGroups":[{"id":"vca-drums","name":"Drum VCA","gain":0.75,"gainDb":-2.4987747321659985,"muted":false,"trackIds":["track-vocals"]}]'
-        );
+        expect(userMessage).toContain('"id":"vca-drums","name":"Drum VCA","kind":"vca"');
         expect(userMessage).toContain('"soloSafe":false');
         expect(userMessage).toContain('"automationLanes"');
         expect(userMessage).toContain('"id":"lane-vocal-gain"');

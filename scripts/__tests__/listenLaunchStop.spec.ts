@@ -32,7 +32,7 @@ afterEach(() => {
     }
 });
 
-/** A child whose command line carries `marker`, as Electron's carries the lane's main.js. Plays nothing. */
+/** A child whose command line carries `marker`, as Electron's carries the lane's Electron entry. Plays nothing. */
 function spawnMarked(marker: string): number {
     // The trailing `true` keeps sh from exec-ing sleep, which would drop the marker from the command line.
     const child = spawn('/bin/sh', ['-c', 'sleep 30; true', marker], { detached: true, stdio: 'ignore' });
@@ -47,7 +47,7 @@ function settleWith(launchStarted: boolean, appPid: number | null) {
     const restored: string[] = [];
     const settled = settleOutput(
         SNAPSHOT,
-        stopLaunchedApp({ appPid, launchStarted }),
+        stopLaunchedApp({ appPid, launchStarted, known: new Map() }),
         (snapshot) => {
             restored.push(snapshot.output);
             return { ok: true, readBack: snapshot.output, error: null };
@@ -70,8 +70,9 @@ describe('a launch whose pid was never learned', () => {
             laneHead: 'head',
             buildInputs: [],
             lockPath: 'lock',
+            restorePath: 'restore',
         });
-        record.appTree = stopLaunchedApp({ appPid: null, launchStarted: true });
+        record.appTree = stopLaunchedApp({ appPid: null, launchStarted: true, known: new Map() });
         record.outputHeld = settled.held;
 
         expect(restored).toEqual(['BlackHole 2ch']);

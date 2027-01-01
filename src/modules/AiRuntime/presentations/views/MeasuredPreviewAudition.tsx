@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 
+import { DawCompactSelect } from '#/components/daw/DawCompactSelect';
 import { Button } from '#/components/ui/button';
 import { useStore } from '#/infra/store/useStore';
 import { agentMeasurementArtifactStore } from '#/modules/AudioRendering/stores';
@@ -73,6 +74,38 @@ function useAuditionControls(input: AuditionProps) {
     };
 }
 
+/** What the selected comparison is matched at and, for an excerpt, how much of the part it plays. */
+function ComparisonNotes({ target }: { target: ReturnType<typeof useAuditionControls>['selected'] }) {
+    if (target?.available !== true) {
+        return null;
+    }
+    const range = target.measuredRange;
+    let rangeNote: string | null = null;
+    if (range !== null) {
+        const bounds = `beats ${String(range.startBeat)}–${String(range.endBeat)}`;
+        const label = range.sectionName ?? 'measured range';
+        if (target.excerptSeconds === null) {
+            const extent = range.sectionName === null ? 'full' : 'complete';
+            rangeNote = `Plays the ${extent} ${label} (${bounds})`;
+        } else {
+            const excerptLabel = range.sectionName ?? 'the measured range';
+            const seconds = Math.round(target.excerptSeconds);
+            const duration = `${String(seconds)} ${seconds === 1 ? 'second' : 'seconds'}`;
+            const excerpt = `Plays an excerpt of ${excerptLabel} (${bounds}).`;
+            rangeNote = `${excerpt} The baseline excerpt lasts about ${duration}.`;
+        }
+    }
+    return (
+        <>
+            <p>{`Loudness matched at ${target.matchedLufs.toFixed(1)} LUFS`}</p>
+            {rangeNote !== null ? <p>{rangeNote}</p> : null}
+            {rangeNote !== null || target.excerptSeconds === null ? null : (
+                <p>{`Plays the loudest ${String(Math.round(target.excerptSeconds))} seconds of the measured part`}</p>
+            )}
+        </>
+    );
+}
+
 /** The shared approval's only audible comparison; Confirm remains with its existing owner. */
 export function MeasuredPreviewAudition(input: AuditionProps) {
     const { view, selected, notice, available, stop, play, selectTarget } = useAuditionControls(input);
@@ -89,14 +122,15 @@ export function MeasuredPreviewAudition(input: AuditionProps) {
             data-confirmation-id={input.confirmationId}
             className="flex flex-col gap-1"
         >
-            <p>Hear the measured proposal before confirming</p>
+            <p className="text-text-name">Hear the measured proposal before confirming</p>
             <label>
                 <span>Audition target</span>
-                <select
+                <DawCompactSelect
                     aria-label="Audition target"
                     value={selected?.targetId ?? ''}
                     disabled={view.targets.length === 0}
                     onChange={(event) => selectTarget(event.currentTarget.value)}
+                    className="min-w-0 max-w-full"
                 >
                     {view.targets.length === 0 ? <option value="">No retained audio</option> : null}
                     {view.targets.map((target) => (
@@ -104,28 +138,20 @@ export function MeasuredPreviewAudition(input: AuditionProps) {
                             {target.targetName}
                         </option>
                     ))}
-                </select>
+                </DawCompactSelect>
             </label>
-            {selected?.available === true ? (
-                <p>{`Loudness matched at ${selected.matchedLufs.toFixed(1)} LUFS`}</p>
-            ) : null}
+            <ComparisonNotes target={selected} />
             <div className="flex gap-1">
                 <Button
                     type="button"
                     size="xs"
-                    variant="secondary"
+                    variant="default"
                     disabled={!available}
                     onClick={() => play('baseline')}
                 >
                     Baseline
                 </Button>
-                <Button
-                    type="button"
-                    size="xs"
-                    variant="secondary"
-                    disabled={!available}
-                    onClick={() => play('preview')}
-                >
+                <Button type="button" size="xs" variant="default" disabled={!available} onClick={() => play('preview')}>
                     Proposal
                 </Button>
                 <Button type="button" size="xs" variant="ghost" disabled={view.phase === 'idle'} onClick={stop}>

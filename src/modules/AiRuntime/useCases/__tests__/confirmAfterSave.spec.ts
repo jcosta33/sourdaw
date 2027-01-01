@@ -14,6 +14,7 @@ import {
     clearUndoHistory,
     compileVersionedCommandBatchEnvelope,
     configureCommandBatchIdempotency,
+    executeAppAction,
     migrateLegacyAppActionToVersionedCommandEnvelope,
     resetActionReplayAuthority,
     serializeVersionedCommandEnvelope,
@@ -30,6 +31,8 @@ import {
     removeCrdtDoc,
     resetCrdtProjectAuthority,
 } from '#/modules/CrdtDocument/useCases';
+import { chordTrackStore, defaultChordTrackState } from '#/modules/MIDI/stores';
+import { getChordTrackHandlers } from '#/modules/MIDI/useCases';
 import {
     arrangementStore,
     defaultArrangementId,
@@ -38,6 +41,7 @@ import {
     type ProjectStoreState,
 } from '#/modules/Project/stores';
 import { buildProjectData } from '#/modules/Project/useCases';
+import { getTransportHandlers } from '#/modules/Transport/useCases';
 
 import { type ExecutableRuntimeAction } from '../../models/ExecutableRuntimeAction';
 import { clearAiHistory } from '../../stores/aiActionHistoryStore';
@@ -52,6 +56,7 @@ import { confirmationAdmission } from '../agentRequestOrchestration/resolveConfi
 import { agentRunLifecycle } from '../agentRunLifecycle';
 import { compileAgentRiskApproval } from '../compileAgentRiskApproval';
 import { confirmPendingChatActions } from '../confirmPendingChatActions';
+import { describePendingActionConfirmation } from '../describePendingActionConfirmation';
 import { executePlannedActions } from '../executePlannedActions';
 import { getAgentApprovalView } from '../getAgentApprovalView';
 import { getProjectContext } from '../getProjectContext';
@@ -385,6 +390,69 @@ describe('Confirm after a save', () => {
             expect(vocalsColor()).toBe(DEFAULT_TRACK_COLOR);
         }
     );
+
+    it('keeps naming the meter a chord bar was counted in once the project meter changes', async () => {
+        registerHandlerMap(getChordTrackHandlers());
+        registerHandlerMap(getTransportHandlers());
+        chordTrackStore.set(defaultChordTrackState);
+        flushAutomergeStorageWrites();
+        const prompt = 'add a C major chord at bar 3';
+        const context = getProjectContext();
+        const projectRevision = captureProjectRevision();
+        const actions: ExecutableRuntimeAction[] = [
+            { type: 'addChordEvent', payload: { beat: 8, root: 0, quality: 'major' } },
+        ];
+        const commandBatch = compileVersionedCommandBatchEnvelope({
+            runId: CONFIRMATION_ID,
+            batchId: CONFIRMATION_ID,
+            projectId: captureProjectIdentity(),
+            baseRevision: projectRevision,
+            intent: prompt,
+            commands: actions.map((action) =>
+                serializeVersionedCommandEnvelope(
+                    migrateLegacyAppActionToVersionedCommandEnvelope({
+                        action,
+                        expectedEffect: 'A C major chord is added.',
+                        normalizedProjectRevision: projectRevision,
+                        options: { groupId: CONFIRMATION_ID, groupLabel: 'Add chord', source: 'prompt' },
+                    })
+                )
+            ),
+        });
+        const metricGoalState = configuredLiteralMetricState(commandBatch);
+        proposePendingActionConfirmation({
+            id: CONFIRMATION_ID,
+            prompt,
+            assistantMessageId: 'assistant-1',
+            actions,
+            actionLabels: describePendingActionConfirmation({ actions, context, prompt }).actionLabels,
+            commandBatch,
+            metricGoalState,
+            agentApproval: compileAgentRiskApproval({ commandBatch, metricGoalState }),
+            executionMode: 'atomic',
+            groupId: CONFIRMATION_ID,
+            groupLabel: 'Add chord',
+            projectRevision,
+        });
+        const planned = 'Add C major chord at bar 3 (3.1.1), length 1.0.0, planned in 4/4';
+
+        await executeAppAction({ type: 'setTimeSignature', payload: { numerator: 3, denominator: 4 } });
+        flushAutomergeStorageWrites();
+        expect(getProjectContext().timeSignature).toEqual([3, 4]);
+
+        await expect(confirmPendingChatActions({ confirmationId: CONFIRMATION_ID })).resolves.toMatchObject({
+            status: 'reapproval_required',
+        });
+        expect(chatStore.value?.messages[0]?.content).toContain(planned);
+        expect(chatStore.value?.messages[0]?.content).toContain('Review and confirm again');
+
+        await expect(confirmPendingChatActions({ confirmationId: CONFIRMATION_ID })).resolves.toEqual({
+            status: 'executed',
+        });
+        expect(chatStore.value?.messages[0]?.content).toContain(planned);
+        expect(chatStore.value?.messages[0]?.content).not.toContain('Review and confirm again');
+        expect(chordTrackStore.value?.events).toMatchObject([{ beat: 8, root: 0, quality: 'major' }]);
+    });
 
     it('refuses at execution a batch whose source revision differs in content, saved or not', async () => {
         proposeVocalsColor();

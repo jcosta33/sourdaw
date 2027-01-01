@@ -119,6 +119,7 @@ export const handleAutomateSendRanges = createHandler<'automateSendRanges'>({
         };
     },
     validateSessionEntry: isLegacyRangeWriteSessionEntry,
+    canReportConflict: true,
     undoable: true,
     previewExecution: 'isolated-project',
     requiresAbortCompensation: false,

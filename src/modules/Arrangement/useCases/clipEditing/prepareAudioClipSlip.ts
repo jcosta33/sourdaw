@@ -1,13 +1,15 @@
-import { captureAudioSourceState, type AudioSourceSnapshot } from '#/utils/audioSourceTime';
+import { type AudioSourceTile, captureAudioSourceState, type AudioSourceSnapshot } from '#/utils/audioSourceTime';
 import { projectClipLoopExpansion } from '#/utils/clipLoopProjection';
 import { hasExactAudioSourceFields } from '#/utils/hasExactAudioSourceFields';
 
-import { type TakeLane } from '../../models/TakeLane';
+import { type ResolvedClip } from '../../models/ResolvedClip';
+import { type CompRegion, type TakeLane } from '../../models/TakeLane';
 import { type TempoTimeline } from '../../models/TempoTimeline';
 import { type Clip } from '../../models/Track';
 import { decodeExactTakeLaneSnapshots } from '../../stores/takeLaneStore';
 import { captureResolvedAudioSourceSnapshot } from '../comping/captureResolvedAudioSourceSnapshot';
 import { resolveCompingProgramme } from '../comping/resolveCompingProgramme';
+import { resolveEffectiveCompRegions } from '../comping/resolveEffectiveCompRegions';
 
 export type AudioClipSlipSnapshot = { clip: Clip; lanes: TakeLane[] };
 
@@ -51,6 +53,30 @@ function projectSlipTakes(lane: TakeLane, clip: Clip, tempo: number, seconds: nu
     return takes;
 }
 
+function shouldPromoteSlipGap(input: {
+    lane: TakeLane;
+    effectiveRegions: readonly CompRegion[];
+    clipId: string;
+    fragment: ResolvedClip;
+    gaps: readonly AudioSourceTile[];
+}): boolean {
+    if (input.effectiveRegions.length === 0 && !input.lane.baseGapAudioSources?.length) {
+        return false;
+    }
+    const coveredByRegion = input.effectiveRegions.some(
+        (region) => region.startBeat < input.fragment.endBeat && region.endBeat > input.fragment.startBeat
+    );
+    if (coveredByRegion) {
+        return false;
+    }
+    return !input.gaps.some(
+        (tile) =>
+            tile.clipId === input.clipId &&
+            tile.startBeat <= input.fragment.startBeat &&
+            tile.endBeat >= input.fragment.endBeat
+    );
+}
+
 function projectSlipLane(
     lane: TakeLane,
     clip: Clip,
@@ -63,6 +89,7 @@ function projectSlipLane(
     if (!takes) {
         return null;
     }
+    const effectiveRegions = resolveEffectiveCompRegions(lane, [clip]);
     const targetTakes = new Set(lane.takes.filter((take) => take.clipId === clip.id).map((take) => take.id));
     const regions = [];
     for (const region of lane.activeCompRegions) {
@@ -86,19 +113,7 @@ function projectSlipLane(
         tile.clipId === clip.id ? { ...tile, audioSource: shiftedSnapshot(tile.audioSource, seconds) } : tile
     );
     for (const fragment of programme) {
-        if (
-            lane.activeCompRegions.some(
-                (region) => region.startBeat < fragment.endBeat && region.endBeat > fragment.startBeat
-            ) ||
-            gaps.some(
-                (tile) =>
-                    tile.clipId === clip.id && tile.startBeat <= fragment.startBeat && tile.endBeat >= fragment.endBeat
-            )
-        ) {
-            continue;
-        }
-        // With no mask/tiles, the raw clip itself owns the whole programme.
-        if (lane.activeCompRegions.length === 0 && !lane.baseGapAudioSources?.length) {
+        if (!shouldPromoteSlipGap({ lane, effectiveRegions, clipId: clip.id, fragment, gaps })) {
             continue;
         }
         const snapshot = captureResolvedAudioSourceSnapshot(fragment, timeline);
@@ -117,6 +132,18 @@ function projectSlipLane(
         next.baseGapAudioSources = gaps.sort((a, b) => a.clipId.localeCompare(b.clipId) || a.startBeat - b.startBeat);
     }
     return next;
+}
+
+function clearMicroFadeFlagsOnSlip(afterClip: Clip, seconds: number): void {
+    if (seconds === 0) {
+        return;
+    }
+    if (Object.hasOwn(afterClip, 'skipMicroFadeIn')) {
+        delete afterClip.skipMicroFadeIn;
+    }
+    if (Object.hasOwn(afterClip, 'skipMicroFadeOut')) {
+        delete afterClip.skipMicroFadeOut;
+    }
 }
 
 /** Translate media coordinates, retaining the independent first head and repeat grid. */
@@ -162,6 +189,7 @@ export function prepareAudioClipSlip(
     if (source.audioLoopPassEntrySeconds !== undefined) {
         afterClip.audioLoopPassEntrySeconds = source.audioLoopPassEntrySeconds + seconds;
     }
+    clearMicroFadeFlagsOnSlip(afterClip, seconds);
     if (!Number.isFinite(seconds) || !hasExactAudioSourceFields(afterClip)) {
         return null;
     }

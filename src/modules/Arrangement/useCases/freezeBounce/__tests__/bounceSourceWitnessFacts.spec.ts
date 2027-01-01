@@ -53,7 +53,6 @@ vi.mock('#/modules/AudioEngine/useCases', async (original) => {
             takeLanes: null,
             gainEnvelopes: {},
             sidechainRoutes: [],
-            vcaGroups: [],
             grooveTemplates: null,
             chordTrack: null,
             yeastProcessorsByDevice: {},

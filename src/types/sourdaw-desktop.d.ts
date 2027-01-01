@@ -1,10 +1,9 @@
 /**
  * Ambient shape of the Electron preload bridge at `window.sourdaw`.
  *
- * Hand-mirrors `SourdawBridge` in `electron/channels.ts` — the renderer build
- * must not import `electron/**`, so the type crosses as a declaration and
- * `src/utils/__tests__/sourdawDesktopBridge.spec.ts` pins the two assignable
- * in both directions.
+ * Hand-mirrors `SourdawBridge` because the renderer build must not import the
+ * Electron layer, so the type crosses as a declaration and must stay mutually
+ * assignable with the preload contract in both directions.
  */
 
 type SourdawDialogFilter = {
@@ -43,6 +42,7 @@ type SourdawNativeMenuAction =
     | 'project:import-audio'
     | 'project:import-midi'
     | 'project:open-recent'
+    | 'project:open-all'
     | 'project:save'
     | 'project:discard'
     | 'project:export-audio'
@@ -110,7 +110,7 @@ type SourdawDesktopBridge = {
         readonly cancel: (sessionId: string) => Promise<void>;
         readonly listenTerminal: (sessionId: string, callback: (event: string, payload: unknown) => void) => () => void;
     };
-    /** The frameless window chrome's controls (Linux). */
+    /** The window chrome's controls: the frameless Linux buttons and the window's own states. */
     windowControls: {
         readonly minimize: () => Promise<void>;
         /** Maximizes or restores; resolves with the resulting maximized state. */
@@ -118,6 +118,12 @@ type SourdawDesktopBridge = {
         readonly close: () => Promise<void>;
         readonly isMaximized: () => Promise<boolean>;
         readonly listenMaximized: (callback: (maximized: boolean) => void) => () => void;
+        readonly isFullScreen: () => Promise<boolean>;
+        /** Subscribe to native full-screen transitions. Returns the unsubscribe function. */
+        readonly listenFullScreen: (callback: (fullScreen: boolean) => void) => () => void;
+        readonly isHidden: () => Promise<boolean>;
+        /** Subscribe to hide/show and minimise/restore transitions. Returns the unsubscribe function. */
+        readonly listenHidden: (callback: (hidden: boolean) => void) => () => void;
     };
     nativeMenu: {
         readonly listen: (

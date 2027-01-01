@@ -20,13 +20,11 @@ import { agentResourceLimitsStore } from '../../stores/agentResourceLimitsStore'
 import { agentRunStore, readAgentRunState } from '../../stores/agentRunStore';
 import { llmStatusStore } from '../../stores/llmStatusStore';
 import { getAgentPlanProposalIdentity } from '../../transformers/normalizeAgentPlanProposal';
-import { bridgeGroundedLlmToolCalls } from '../agentReference/bridgeGroundedLlmToolCalls';
-import { preparedStemImportCleanup } from '../agentReference/discardPreparedStemImportResources';
-import { materializeBatchLocalActionIdentities } from '../agentReference/materializeBatchLocalActionIdentities';
-import { preparedStemImportResources } from '../agentReference/registerPreparedStemImportResources';
 import { agentRunLifecycle } from '../agentRunLifecycle';
 import { recoverInterruptedAgentRuns } from '../agentRunRecovery';
 import { agentRunWorkLease } from '../agentRunWorkLease';
+import { materializeBatchLocalActionIdentities } from '../batchBindings/materializeBatchLocalActionIdentities';
+import { bridgeLlmCommandBatch } from '../bridgeLlmCommandBatch';
 import { agentRunCancellation } from '../cancelAgentRun';
 import { compileArbitraryCommandList } from '../compileArbitraryCommandList';
 import { agentRunControls } from '../getAgentRunControlProjection';
@@ -34,6 +32,8 @@ import { materializeActionStateGuards } from '../materializeActionStateGuards';
 import { getPlanningProviderSchemaContract } from '../planningProviderSchema';
 import { type planPromptActions } from '../planPromptActions';
 import { sendChatMessage } from '../sendChatMessage';
+import { preparedStemImportCleanup } from '../stemImport/discardPreparedStemImportResources';
+import { preparedStemImportResources } from '../stemImport/registerPreparedStemImportResources';
 
 registerDeviceEnginePorts();
 
@@ -379,12 +379,11 @@ function createCommandGraphForwardingFixture() {
     if (compiled.status !== 'accepted' || compiled.compilerEvidence === undefined) {
         throw new Error(compiled.status === 'rejected' ? compiled.reason : 'Expected compiler evidence');
     }
-    const bridged = bridgeGroundedLlmToolCalls({
+    const bridged = bridgeLlmCommandBatch({
         calls: compiled.compilerEvidence.commands,
         compilerEvidence: compiled.compilerEvidence,
         context: commandGraphContext,
         projectRevision: 'revision-fixture',
-        prompt,
     });
     if (bridged.rejections.length > 0 || bridged.actionCommandGraph === undefined) {
         throw new Error(bridged.rejections[0]?.reason ?? 'Expected a compiler-produced action command graph');
@@ -710,7 +709,7 @@ describe('sendChatMessage retained-provider selection', () => {
         mocks.captureProjectRevision.mockReturnValue('revision-fixture');
         mocks.settlePendingProjectWritesAndCaptureRevision.mockReturnValue('revision-fixture');
         // Revisions here are labels with no document behind them, so the save-insensitive question is
-        // answered as equality with the live label; answerAfterSave.spec.ts asks it over a real save.
+        // answered as equality with the live label.
         mocks.projectRevisionMatchesLiveIgnoringSaveWrites.mockImplementation(
             (expectedRevision) => expectedRevision === mocks.captureProjectRevision()
         );
@@ -1507,6 +1506,48 @@ describe('sendChatMessage retained-provider selection', () => {
         }
     });
 
+    it.each(['apply', 'explain'] as const)(
+        'hides provider-planning internals from %s chat rejection content while keeping error verbatim',
+        async (mode) => {
+            if (mode === 'explain') {
+                mocks.getLlmEngine.mockReturnValue(createSuccessfulWebLlmEngine('unused'));
+            }
+            const rejectionReason =
+                'Provider planning rejected: Provider mixed the creative interpretation with other tool calls in one turn.';
+            const result: {
+                actions: [];
+                rawText: string;
+                requiresConfirmation: false;
+                rejectionReason: string;
+                planningOutcome?: { kind: 'denied'; reason: string };
+            } = {
+                actions: [],
+                rawText: 'Make the bass warmer',
+                requiresConfirmation: false,
+                rejectionReason,
+            };
+            if (mode === 'explain') {
+                result.planningOutcome = { kind: 'denied', reason: rejectionReason };
+            }
+            mocks.planPromptActions.mockResolvedValue({
+                context: {},
+                result,
+                projectRevision: 'revision-fixture',
+            });
+
+            await expect(sendChatMessage('Make the bass warmer', { mode })).resolves.toBeUndefined();
+
+            expect(mocks.appendChatMessage).toHaveBeenLastCalledWith(
+                expect.objectContaining({
+                    role: 'assistant',
+                    content:
+                        'Command not executed: The assistant could not complete this request. Try rephrasing or submitting it again.',
+                    error: rejectionReason,
+                })
+            );
+        }
+    );
+
     it('forwards same-run live prepared-stem readiness into application planning', async () => {
         configurePromptPlanning(createStemImportAction('buffer-ready'), 'ready');
 
@@ -1619,12 +1660,14 @@ describe('sendChatMessage retained-provider selection', () => {
             const cleanupStarted = new Promise<void>((resolve) => {
                 markCleanupStarted = resolve;
             });
-            const releasePreparedStems = vi
-                .spyOn(preparedStemImportCleanup, 'discardBestEffort')
-                .mockImplementation(() => {
-                    markCleanupStarted();
-                    return cleanupCompletion;
-                });
+            const releasePreparedStems = vi.fn(() => {
+                markCleanupStarted();
+                return cleanupCompletion;
+            });
+            const createCleanup = vi.spyOn(preparedStemImportCleanup, 'createRetryableCleanup').mockReturnValue({
+                discard: vi.fn(async () => undefined),
+                discardBestEffort: releasePreparedStems,
+            });
             const expectedMessage =
                 mode === 'plan'
                     ? 'Choose one before I continue:\n\n- Import each stem as a take'
@@ -1681,13 +1724,14 @@ describe('sendChatMessage retained-provider selection', () => {
                 expect(mocks.executeVersionedCommandBatchEnvelope).not.toHaveBeenCalled();
                 expect(mocks.executePlannedActions).not.toHaveBeenCalled();
                 expect(mocks.proposePendingActionConfirmation).not.toHaveBeenCalled();
-                expect(releasePreparedStems).toHaveBeenCalledWith(action.payload.stems, undefined);
+                expect(createCleanup).toHaveBeenCalledWith(action.payload.stems, undefined);
+                expect(releasePreparedStems).toHaveBeenCalledOnce();
                 expect(mocks.updateChatMessage).toHaveBeenCalledWith(
                     expect.any(String),
                     expect.objectContaining({ isStreaming: false, content: expectedMessage })
                 );
             } finally {
-                releasePreparedStems.mockRestore();
+                createCleanup.mockRestore();
             }
         }
     );
@@ -1813,14 +1857,16 @@ describe('sendChatMessage retained-provider selection', () => {
             markCleanupStarted = resolve;
         });
         const ordering: string[] = [];
-        const releasePreparedStems = vi
-            .spyOn(preparedStemImportCleanup, 'discardBestEffort')
-            .mockImplementation(async () => {
-                ordering.push('cleanup-started');
-                markCleanupStarted();
-                await cleanupCompletion;
-                ordering.push('cleanup-finished');
-            });
+        const releasePreparedStems = vi.fn(async () => {
+            ordering.push('cleanup-started');
+            markCleanupStarted();
+            await cleanupCompletion;
+            ordering.push('cleanup-finished');
+        });
+        const createCleanup = vi.spyOn(preparedStemImportCleanup, 'createRetryableCleanup').mockReturnValue({
+            discard: vi.fn(async () => undefined),
+            discardBestEffort: releasePreparedStems,
+        });
         mocks.updateChatMessage.mockImplementation((_messageId, update) => {
             // An update may stamp identity alone, with no content.
             if (typeof update.content === 'string' && update.content.startsWith('Planned without changing')) {
@@ -1837,6 +1883,7 @@ describe('sendChatMessage retained-provider selection', () => {
 
             expect(resolved).toBe(false);
             expect(ordering).toEqual(['cleanup-started']);
+            expect(createCleanup).toHaveBeenCalledWith(action.payload.stems, undefined);
             expect(mocks.updateChatMessage).not.toHaveBeenCalledWith(
                 expect.any(String),
                 expect.objectContaining({ content: expect.stringContaining('Planned without changing') })
@@ -1854,7 +1901,7 @@ describe('sendChatMessage retained-provider selection', () => {
                 })
             );
         } finally {
-            releasePreparedStems.mockRestore();
+            createCleanup.mockRestore();
         }
     });
 

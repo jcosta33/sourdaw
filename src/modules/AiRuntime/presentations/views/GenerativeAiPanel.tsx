@@ -5,6 +5,7 @@ import { X, Sparkles, Library, Loader2 } from 'lucide-react';
 import { DawCompactTextarea } from '#/components/daw/DawCompactTextarea';
 import { DawEyebrowLabel } from '#/components/daw/DawEyebrowLabel';
 import { DawHeaderBand } from '#/components/daw/DawHeaderBand';
+import { DawKeySlot } from '#/components/daw/DawKeySlot';
 import { DawUtilitySection } from '#/components/daw/DawUtilitySection';
 import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
@@ -20,6 +21,7 @@ import {
 } from '#/modules/AiGeneration/useCases';
 import { selectClip } from '#/modules/Arrangement/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
+import { READABLE_WHEN_UNAVAILABLE_CLASS_NAME } from '#/utils/Styles/readableText';
 
 import { AiTaskResultCard } from '../components/AiTaskResultCard';
 import { GenreGrid, MoodGrid, InstrumentGrid } from '../components/GenerativeParamGrids';
@@ -114,7 +116,7 @@ export const GenerativeAiPanel = (): ReactElement | null => {
                 className="h-[38px] px-3"
                 startSlot={<Sparkles className="size-4 text-[var(--color-accent-lavender)]" />}
                 title="Generate"
-                titleClassName="text-xs font-semibold normal-case tracking-tight text-foreground"
+                titleClassName="text-xs font-semibold normal-case tracking-tight text-text-name"
                 actions={
                     <Button
                         variant="ghost"
@@ -128,32 +130,26 @@ export const GenerativeAiPanel = (): ReactElement | null => {
                 }
             />
             {/* MIDI Sub-tabs */}
-            <Row align="stretch" gap={2} shrink={false} className="px-3 pt-2 pb-1">
-                <Button
-                    variant={midiSubTab === 'patterns' ? 'secondary' : 'ghost'}
-                    size="xs"
-                    className={
-                        midiSubTab === 'patterns'
-                            ? 'text-[var(--color-accent-lavender)] drop-shadow-[0_0_4px_var(--color-accent-lavender)]'
-                            : ''
-                    }
-                    onClick={() => setMidiSubTab('patterns')}
-                >
-                    <Library className="size-3" /> Patterns
-                </Button>
-                <Button
-                    variant={midiSubTab === 'ai' ? 'secondary' : 'ghost'}
-                    size="xs"
-                    className={
-                        midiSubTab === 'ai'
-                            ? 'text-[var(--color-accent-lavender)] drop-shadow-[0_0_4px_var(--color-accent-lavender)]'
-                            : ''
-                    }
-                    onClick={() => setMidiSubTab('ai')}
-                >
-                    <Sparkles className="size-3" /> AI
-                </Button>
-            </Row>
+            <div className="shrink-0 px-3 pt-2 pb-1">
+                <DawKeySlot outlined={false}>
+                    <Button
+                        variant="segment"
+                        size="sm"
+                        aria-pressed={midiSubTab === 'patterns'}
+                        onClick={() => setMidiSubTab('patterns')}
+                    >
+                        <Library className="size-3" /> Patterns
+                    </Button>
+                    <Button
+                        variant="segment"
+                        size="sm"
+                        aria-pressed={midiSubTab === 'ai'}
+                        onClick={() => setMidiSubTab('ai')}
+                    >
+                        <Sparkles className="size-3" /> AI
+                    </Button>
+                </DawKeySlot>
+            </div>
             {/* Content */}
             <div className="flex-1 overflow-y-auto">
                 {midiSubTab === 'patterns' ? (
@@ -228,13 +224,12 @@ export const GenerativeAiPanel = (): ReactElement | null => {
 
                             {midiIsProcessing ? (
                                 <Row align="stretch" gap={2}>
-                                    <Button variant="primary" className="flex-1 h-8 text-xs" disabled>
-                                        <Loader2 className="size-3.5 mr-2 animate-spin" /> Generating…
+                                    <Button variant="default" grow disabled>
+                                        <Loader2 className="size-3.5 mr-2 animate-spin" />
+                                        <span className={READABLE_WHEN_UNAVAILABLE_CLASS_NAME}>Generating…</span>
                                     </Button>
                                     <Button
                                         variant="ghost"
-                                        size="sm"
-                                        className="h-8 px-2 text-xs text-muted-foreground hover:text-foreground"
                                         onClick={handleCancelMidi}
                                         title="Force-stop — the background request may still complete"
                                         aria-label="Stop MIDI generation (background request may still complete)"
@@ -244,8 +239,8 @@ export const GenerativeAiPanel = (): ReactElement | null => {
                                 </Row>
                             ) : (
                                 <Button
-                                    variant="primary"
-                                    className="w-full h-8 text-xs"
+                                    variant="default"
+                                    fullWidth
                                     onClick={handleGenerate}
                                     disabled={!prompt.trim() && !midiGenre && !midiInstrument && !midiMood}
                                 >

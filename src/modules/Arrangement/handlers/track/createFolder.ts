@@ -3,6 +3,8 @@ import { type AppAction } from '#/utils/handlerContract';
 
 import { captureTrackRemovalSnapshot } from '../../useCases/captureTrackRemovalSnapshot';
 import { createFolder } from '../../useCases/folder/createFolder';
+import { getTrackStoreState } from '../../useCases/getTrackStoreState';
+import { hasAnyProjectEntityIdCollision } from '../projectEntityIdCollision';
 
 import { captureCreatedTrackGuards } from './captureCreatedTrackGuards';
 import { pinCreationIdentity } from './pinTrackCreationInputs';
@@ -40,18 +42,34 @@ function describeCreatedFolder(pending: MutableDescribeResult, folderTrackId: st
 }
 
 export const handleCreateFolder = createHandler<'createFolder'>({
+    canReportConflict: true,
+    batchExecution: 'singleton',
+    validate: (action, context) => {
+        const state = getTrackStoreState();
+        if (!state) {
+            return false;
+        }
+        const { folderTrackId } = action.payload;
+        const { initialAlternativeId } = pinCreationIdentity(action.payload);
+        const ids = folderTrackId === undefined ? [initialAlternativeId] : [folderTrackId, initialAlternativeId];
+        return !hasAnyProjectEntityIdCollision(ids, context);
+    },
     execute: (action) => {
-        const created = createFolder(
-            action.payload.name,
-            action.payload.folderTrackId,
-            pinCreationIdentity(action.payload)
-        );
-        const pending = pendingDescribeResults.get(action);
         const folderTrackId = action.payload.folderTrackId;
+        if (folderTrackId && getTrackStoreState()?.tracks.some((track) => track.id === folderTrackId)) {
+            pendingDescribeResults.delete(action);
+            return { status: 'conflict' };
+        }
+        const created = createFolder(action.payload.name, folderTrackId, pinCreationIdentity(action.payload));
+        if (!created) {
+            pendingDescribeResults.delete(action);
+            return { status: 'no-write' };
+        }
+        const pending = pendingDescribeResults.get(action);
         if (pending && folderTrackId) {
             describeCreatedFolder(pending, folderTrackId);
         }
-        return { status: created ? 'written' : 'no-write' };
+        return { status: 'written' };
     },
     describe: (alpha) => {
         pinCreationIdentity(alpha.payload);

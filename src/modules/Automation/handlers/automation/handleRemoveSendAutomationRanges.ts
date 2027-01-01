@@ -120,6 +120,7 @@ export const handleRemoveSendAutomationRanges = createHandler<'removeSendAutomat
         inverseAction: currentStateMatches(action) ? { type: 'automateSendRanges', payload: action.payload } : null,
     }),
     validateSessionActionArguments: isRemoveSendAutomationRangesPayload,
+    canReportConflict: true,
     undoable: true,
     previewExecution: 'isolated-project',
     requiresAbortCompensation: false,

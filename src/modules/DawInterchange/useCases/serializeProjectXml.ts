@@ -1,5 +1,8 @@
 import { clampFaderGain } from '#/utils/audioLevelLaw';
+import { deduplicateTrackIds } from '#/utils/deduplicateTrackIds';
+import { breakTrackParentCycles } from '#/utils/trackParentCycles';
 
+import { dawProjectTrackColor } from './dawProjectColor';
 import { DAW_PROJECT_XML_TAGS } from './dawProjectXmlTagNames';
 import { type ProjectClip, type ProjectData, type ProjectMidiNote, type ProjectTrack } from './projectDataContract';
 
@@ -34,10 +37,10 @@ const {
 } = DAW_PROJECT_XML_TAGS;
 
 /**
- * Version written into the `<Application>` header of an exported project.xml.
- * It tracks the app version in `package.json` (the `__APP_VERSION__` Vite
- * define is not importable from module code), and the parser ignores the
- * header, so bumping it never breaks reading an older export.
+ * Version written into the `<Application>` header of an exported project document.
+ * It tracks the app version (the `__APP_VERSION__` Vite define is not
+ * importable from module code), and the parser ignores the header, so bumping
+ * it never breaks reading an older export.
  */
 const DAWPROJECT_APPLICATION_VERSION = '0.1.0';
 
@@ -74,19 +77,15 @@ function contentTypeForKind(kind: ProjectTrack['kind']): string {
 /**
  * The `type` attribute the parser reads to recover a channel role.
  *
- * `contentType` cannot carry it: master is "mix" and a bus is indistinguishable
- * from an audio track, so a round-trip demoted both to plain audio tracks
- * (audit M-261). Empty for the kinds `contentType` already identifies, so
- * ordinary tracks keep the exact element they had before.
+ * `type` is not a DAWproject-standard attribute: the DAWproject spec puts the
+ * role on `<Channel role=…>` instead, which would require the parser to read
+ * that location as well. The parser already accepts these `type` values from
+ * foreign files.
  *
- * Provenance: the token names are not invented here — `parseProjectXml`'s
- * `classifyTrackKind` already accepted `type="masterChannel"`, `master="true"`
- * and `type="bus"` from foreign files. Only the writer was missing, so this
- * closes the loop with the vocabulary the reader already had. Judgement call
- * worth a second opinion: whether emitting a non-DAWproject-standard `type`
- * attribute is acceptable, or whether the role belongs on `<Channel role=…>`
- * as the DAWproject spec puts it — the latter would need the parser to learn a
- * new location as well.
+ * `contentType` cannot carry it: master is "mix" and a bus is indistinguishable
+ * from an audio track, so a round-trip would demote both to plain audio
+ * tracks. Empty for the kinds `contentType` already identifies, so
+ * ordinary tracks keep the exact element they had before.
  */
 function typeAttributeForKind(kind: ProjectTrack['kind']): string {
     if (kind === 'master') {
@@ -124,9 +123,9 @@ function renderDevicesXml(devices: ProjectTrack['devices'], indent: string): str
 /**
  * `<Volume>` carries the track's linear amplitude, and the fader's range is
  * `[0, FADER_MAX_GAIN]` — so the export clamp is the fader law, not unity.
- * Pinning it at 1 flattened every track carrying make-up gain down to unity on
+ * A unity clamp flattens every track carrying make-up gain down to unity on
  * the way out, silently and with no warning, so a round trip through
- * interchange lost up to 6 dB per track. Nothing in the interchange schema
+ * interchange loses up to 6 dB per track. Nothing in the interchange schema
  * requires a volume of at most 1; `mapToProjectData` reads the same range back.
  */
 function renderChannelXml(track: ProjectTrack, indent: string): string {
@@ -169,18 +168,29 @@ function buildTrackTree(tracks: ReadonlyArray<ProjectTrack>): TrackTreeNode[] {
     return roots;
 }
 
-function renderTrackNode(node: TrackTreeNode, indent: string): string {
-    const { track, children } = node;
-    const parts: string[] = [];
-    parts.push(
-        `${indent}<${TRACK} id="${escapeXml(track.id)}" name="${escapeXml(track.name)}" contentType="${contentTypeForKind(track.kind)}"${typeAttributeForKind(track.kind)} color="${escapeXml(track.color || '#64748b')}">`
-    );
-    parts.push(renderChannelXml(track, `${indent}    `));
-    for (const child of children) {
-        parts.push(renderTrackNode(child, `${indent}    `));
+function renderTrackNode(node: TrackTreeNode, indent: string, ancestors: Set<TrackTreeNode> = new Set()): string {
+    if (ancestors.has(node)) {
+        return '';
     }
-    parts.push(`${indent}</${TRACK}>`);
-    return parts.join('\n');
+    ancestors.add(node);
+    try {
+        const { track, children } = node;
+        const parts: string[] = [];
+        parts.push(
+            `${indent}<${TRACK} id="${escapeXml(track.id)}" name="${escapeXml(track.name)}" contentType="${contentTypeForKind(track.kind)}"${typeAttributeForKind(track.kind)} color="${escapeXml(dawProjectTrackColor.serialize(track.color))}">`
+        );
+        parts.push(renderChannelXml(track, `${indent}    `));
+        for (const child of children) {
+            const childXml = renderTrackNode(child, `${indent}    `, ancestors);
+            if (childXml) {
+                parts.push(childXml);
+            }
+        }
+        parts.push(`${indent}</${TRACK}>`);
+        return parts.join('\n');
+    } finally {
+        ancestors.delete(node);
+    }
 }
 
 function renderNotesXml(notes: ProjectMidiNote[], indent: string): string {
@@ -222,7 +232,7 @@ function renderClipXml(
         const lines: string[] = [];
         lines.push(`${header}>`);
         lines.push(`${indent}    <${AUDIO}>`);
-        lines.push(`${indent}        <${FILE} path="${escapeXml(path)}"/>`);
+        lines.push(`${indent}        <${FILE} path="${escapeXml(path)}" external="false"/>`);
         lines.push(`${indent}    </${AUDIO}>`);
         lines.push(`${indent}</${CLIP}>`);
         return lines.join('\n');
@@ -308,7 +318,7 @@ function renderMarkersXml(project: ProjectData, indent: string): string {
 
 export function serializeProjectXml(input: SerializeProjectXmlInput): string {
     const { project, audioPathByBufferId } = input;
-    const tracks = project.arrangement.tracks;
+    const tracks = breakTrackParentCycles(deduplicateTrackIds(project.arrangement.tracks));
     const notesByClipId = project.midi.notesByClipId;
 
     const structureTree = buildTrackTree(tracks);

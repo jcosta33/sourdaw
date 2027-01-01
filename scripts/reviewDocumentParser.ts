@@ -1,8 +1,6 @@
 /**
- * Parsing and shape contracts for the review and acceptance documents
- * (`review.json` / `acceptance.json`) posted by `review:publish` and
- * `review:accept`. Extracted from `publishReview.ts` so the publication
- * machinery and the document contract evolve independently.
+ * Parsing and shape contracts for the review and acceptance documents posted by publication and
+ * acceptance. The publication machinery and the document contract evolve independently.
  */
 import { assertPublicationSafeEvidence } from './evidenceSafety.ts';
 import { composeReviewCommentBody, fail, type ReviewCommentContent } from './prContract.ts';
@@ -45,10 +43,10 @@ export type ApprovalEvidence = {
 };
 
 /**
- * The orchestrator's delivery authorization (#3376, spec #3367 AC-005): a distinct authorization
- * bound to the current head (through the document's evidence), the durable evidence-manifest
- * digest, the reviewer App's approval review id, the observed unresolved-thread count, and the
- * delivery intent. Acceptance-only: a review document carrying it is refused.
+ * The orchestrator's delivery authorization: a distinct authorization bound to the current head
+ * (through the document's evidence), the durable evidence-manifest digest, the reviewer App's
+ * approval review id, the observed unresolved-thread count, and the delivery intent.
+ * Acceptance-only: a review document carrying it is refused.
  */
 export type DeliveryAuthorization = {
     intent: 'deliver';
@@ -66,23 +64,21 @@ export type ReviewDocument = {
     comments: ReviewComment[];
     evidence?: ApprovalEvidence;
     /**
-     * The model that performed the review stance, in the same token form
-     * `lane:open --model` records (e.g. `glm-5.3`, `glm-5.3-flash`). Required
-     * on fresh review publications so `review:publish` can enforce the
-     * reviewer-diversity rule and its governing same-model admission policy.
+     * The model that performed the review stance, in the lane model-name token form (e.g.
+     * `glm-5.3`, `glm-5.3-flash`). Required on fresh review publications to record the reviewer
+     * identity; model diversity is advisory.
      */
     reviewerModel?: string;
     /**
-     * Legacy same-model fallback when no other harness model was available:
-     * one non-empty line naming what was unavailable. Its presence is the
-     * deliberate fallback assertion, and the published body must still name the
-     * reviewer model so the deviation is recorded in the review itself.
+     * An optional historical reason recorded when no other harness model was
+     * available: one non-empty line naming what was unavailable. Parsed and
+     * validated when supplied; no longer required.
      */
     modelExhaustion?: string;
     /**
      * The round's completed draws. Required on a fresh plan-carrying reviewer publication, where
-     * `review:publish` derives the head's durable record from them and enforces the risk plan's
-     * stance floor; optional on the parse so legacy bundles and exact replays read unchanged.
+     * publication derives the head's durable record from them and enforces the risk plan's stance
+     * floor; optional on the parse so legacy bundles and exact replays read unchanged.
      */
     draws?: ReviewDraw[];
     /** The orchestrator's discarded candidates: shape-checked and evidence-safe, never posted. */
@@ -151,11 +147,6 @@ export function parseReviewDocument(value: unknown): ReviewDocument {
     return { event: record.event, body, comments, ...declared };
 }
 
-/**
- * The optional model fields, omitted entirely when absent: JSON cannot carry `undefined`, and
- * callers (and spec fixtures) distinguish "document declares no model" from a set value by key
- * presence.
- */
 const DRAW_KEYS = ['outcome', 'reviewerModel', 'stance', 'tier'].join(',');
 const DISCARD_KEYS = ['finding', 'reason'].join(',');
 const DRAW_TIERS: ReadonlySet<string> = new Set(['economy', 'standard', 'strongest']);

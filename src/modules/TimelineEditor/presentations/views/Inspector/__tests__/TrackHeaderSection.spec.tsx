@@ -30,20 +30,26 @@ vi.mock('#/components/daw/DawCompactInput', () => ({
         onBlur,
         onKeyDown,
         autoFocus,
+        className,
+        'aria-label': ariaLabel,
     }: {
         value: string;
         onChange: (e: React.ChangeEvent<HTMLInputElement>) => void;
         onBlur?: () => void;
         onKeyDown?: (e: React.KeyboardEvent) => void;
         autoFocus?: boolean;
+        className?: string;
+        'aria-label'?: string;
     }) => (
         <input
             data-testid="compact-input"
+            className={className}
             value={value}
             onChange={onChange}
             onBlur={onBlur}
             onKeyDown={onKeyDown}
             autoFocus={autoFocus}
+            aria-label={ariaLabel}
         />
     ),
 }));
@@ -74,9 +80,9 @@ vi.mock('#/components/ui/button', () => ({
     ),
 }));
 
-vi.mock('../../../components/Inspector/InsetPanel', () => ({
-    InsetPanel: ({ children, className }: { children: React.ReactNode; className?: string }) => (
-        <div data-testid="inset-panel" className={className}>
+vi.mock('../../../components/Inspector/SurfaceCard', () => ({
+    SurfaceCard: ({ children, className }: { children: React.ReactNode; className?: string }) => (
+        <div data-testid="surface-card" className={className}>
             {children}
         </div>
     ),
@@ -130,15 +136,74 @@ describe('TrackHeaderSection', () => {
         vi.clearAllMocks();
     });
 
-    it('should return null for master track', () => {
-        const masterTrack = { ...mockTrack, kind: 'master' as const };
-        const { container } = render(<TrackHeaderSection track={masterTrack} />);
-        expect(container.firstChild).toBeNull();
+    it('titles the master track with no rename, freeze or colour control', () => {
+        const masterTrack = { ...mockTrack, name: 'Master', kind: 'master' as const };
+        render(<TrackHeaderSection track={masterTrack} />);
+        expect(screen.getByRole('heading', { name: 'Master' })).toBeInTheDocument();
+        expect(screen.queryByRole('button')).not.toBeInTheDocument();
+    });
+
+    it('leaves the master strip neutral whatever colour its track stores', () => {
+        render(<TrackHeaderSection track={{ ...mockTrack, name: 'Master', kind: 'master' }} />);
+        const strip = screen.getByRole('heading').previousElementSibling;
+        expect(strip).toHaveClass('track-row-strip');
+        expect(strip?.getAttribute('style')).toBeNull();
+    });
+
+    it('gives the title button and the rename field the same type and sides', () => {
+        render(<TrackHeaderSection track={mockTrack} />);
+        const button = screen.getByRole('button', { name: 'Rename track: Test Track' });
+        expect(button).toHaveClass('-mx-1', 'px-1', 'text-base', 'leading-5');
+
+        fireEvent.click(button);
+        const field = screen.getByRole('textbox', { name: 'Track name for Test Track' });
+        expect(field).toHaveClass('-mx-1', 'px-1', 'text-base', 'leading-5', 'block', 'h-6', '-my-0.5', 'py-0');
+    });
+
+    it.each(['audio', 'midi'] as const)('puts Freeze on the Color line of a %s track', (kind) => {
+        render(<TrackHeaderSection track={{ ...mockTrack, kind }} />);
+        const colorLine = screen.getByText('Color').parentElement;
+        const freeze = screen.getByRole('button', { name: 'Freeze' });
+        const firstSwatch = screen.getByRole('button', { name: 'Set color #ff0000' });
+
+        expect(colorLine).toContainElement(freeze);
+        expect(freeze.compareDocumentPosition(firstSwatch)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    });
+
+    it.each(['folder', 'vca', 'bus'] as const)('draws the Color line of a %s track with no button on it', (kind) => {
+        render(<TrackHeaderSection track={{ ...mockTrack, kind }} />);
+        const colorLine = screen.getByText('Color').parentElement;
+
+        expect(screen.queryByRole('button', { name: 'Freeze' })).not.toBeInTheDocument();
+        expect(colorLine?.children).toHaveLength(1);
+        expect(screen.getAllByLabelText(/Set color/i)).toHaveLength(3);
+    });
+
+    it.each(['frozen', 'stale'] as const)('unfreezes a legacy %s bus', (status) => {
+        const bus = { ...mockTrack, kind: 'bus' as const, frozen: true, freezeState: { status } };
+        render(<TrackHeaderSection track={bus} />);
+        fireEvent.click(screen.getByRole('button', { name: 'Unfreeze' }));
+        expect(executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
+            type: 'unfreezeTrack',
+            payload: { trackId: 'track-1' },
+        });
+    });
+
+    it('keeps the freeze progress and its cancel on the Color line while rendering', () => {
+        const freezingTrack = {
+            ...mockTrack,
+            freezeState: { status: 'freezing' as const, renderProgress: 0.4 },
+        };
+        render(<TrackHeaderSection track={freezingTrack} />);
+        const colorLine = screen.getByText('Color').parentElement;
+
+        expect(colorLine).toContainElement(screen.getByRole('button', { name: 'Cancel' }));
+        expect(colorLine).toHaveTextContent('40%');
     });
 
     it('should render without crashing', () => {
         render(<TrackHeaderSection track={mockTrack} />);
-        expect(screen.getByTestId('inset-panel')).toBeInTheDocument();
+        expect(screen.getByTestId('surface-card')).toBeInTheDocument();
     });
 
     it('should display track name', () => {
@@ -153,10 +218,36 @@ describe('TrackHeaderSection', () => {
         expect(screen.getByTestId('compact-input')).toBeInTheDocument();
     });
 
-    it('should show track kind', () => {
+    it('names the track name button with its rename purpose and the track name', () => {
         render(<TrackHeaderSection track={mockTrack} />);
-        expect(screen.getByText('Kind:')).toBeInTheDocument();
-        expect(screen.getByText('audio')).toBeInTheDocument();
+        const renameButton = screen.getByRole('button', { name: 'Rename track: Test Track' });
+        expect(renameButton).toHaveAccessibleName('Rename track: Test Track');
+    });
+
+    it('names the title heading by the track name, at rest and while renaming', () => {
+        render(<TrackHeaderSection track={mockTrack} />);
+        expect(screen.getByRole('heading', { level: 2, name: 'Test Track' })).toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole('button', { name: 'Rename track: Test Track' }));
+        expect(screen.getByRole('heading', { level: 2, name: 'Test Track' })).toBeInTheDocument();
+    });
+
+    it('labels the editing name field with the authoritative track name and keeps it stable while typing', () => {
+        render(<TrackHeaderSection track={mockTrack} />);
+        fireEvent.click(screen.getByRole('button', { name: 'Rename track: Test Track' }));
+        const nameInput = screen.getByRole('textbox', { name: 'Track name for Test Track' });
+        expect(nameInput).toHaveAccessibleName('Track name for Test Track');
+        expect(nameInput).toHaveValue('Test Track');
+
+        fireEvent.change(nameInput, { target: { value: 'Renamed Track' } });
+        const editedInput = screen.getByRole('textbox', { name: 'Track name for Test Track' });
+        expect(editedInput).toHaveAccessibleName('Track name for Test Track');
+        expect(editedInput).toHaveValue('Renamed Track');
+    });
+
+    it('shows no kind beside an audio track name', () => {
+        render(<TrackHeaderSection track={mockTrack} />);
+        expect(screen.queryByText(/^audio$/i)).not.toBeInTheDocument();
     });
 
     it('should render freeze button', () => {
@@ -173,6 +264,26 @@ describe('TrackHeaderSection', () => {
     it('should not render freeze button for folder tracks', () => {
         const folderTrack = { ...mockTrack, kind: 'folder' as const };
         render(<TrackHeaderSection track={folderTrack} />);
+        expect(screen.queryByText(/Freeze|Unfreeze/i)).not.toBeInTheDocument();
+    });
+
+    it('shows no kind beside a MIDI track name', () => {
+        render(<TrackHeaderSection track={{ ...mockTrack, kind: 'midi' }} />);
+        expect(screen.queryByText(/^midi$/i)).not.toBeInTheDocument();
+    });
+
+    it.each([
+        ['bus', 'Bus'],
+        ['folder', 'Folder'],
+    ] as const)('shows the kind beside a %s track name', (kind, label) => {
+        render(<TrackHeaderSection track={{ ...mockTrack, kind }} />);
+        expect(screen.getByText(label)).toBeInTheDocument();
+    });
+
+    it('renders uppercase VCA kind and omits freeze controls for vca tracks', () => {
+        const vcaTrack = { ...mockTrack, kind: 'vca' as const };
+        render(<TrackHeaderSection track={vcaTrack} />);
+        expect(screen.getByText('VCA')).toBeInTheDocument();
         expect(screen.queryByText(/Freeze|Unfreeze/i)).not.toBeInTheDocument();
     });
 
@@ -237,6 +348,46 @@ describe('TrackHeaderSection', () => {
             payload: { trackId: 'track-1', name: 'New Name' },
         });
         expect(screen.queryByTestId('compact-input')).not.toBeInTheDocument();
+    });
+
+    it.each(['Enter', 'Escape'])('leaves a keyboard rename on the title after %s', (key) => {
+        render(<TrackHeaderSection track={mockTrack} />);
+        const titleName = `Rename track: ${mockTrack.name}`;
+        fireEvent.click(screen.getByRole('button', { name: titleName }));
+
+        const unprevented = fireEvent.keyDown(screen.getByRole('textbox'), { key });
+
+        expect(screen.getByRole('button', { name: titleName })).toHaveFocus();
+        expect(unprevented).toBe(key !== 'Enter');
+    });
+
+    it('leaves focus on the page after a rename opened with the mouse', () => {
+        render(<TrackHeaderSection track={mockTrack} />);
+        fireEvent.click(screen.getByRole('button', { name: `Rename track: ${mockTrack.name}` }), { detail: 1 });
+
+        fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter' });
+
+        expect(document.body).toHaveFocus();
+    });
+
+    it('ignores a repeated Enter on the title', () => {
+        render(<TrackHeaderSection track={mockTrack} />);
+        const title = screen.getByRole('button', { name: `Rename track: ${mockTrack.name}` });
+
+        // A prevented key press does not click the button.
+        expect(fireEvent.keyDown(title, { key: 'Enter', repeat: true })).toBe(false);
+        expect(fireEvent.keyDown(title, { key: 'Enter' })).toBe(true);
+    });
+
+    it('closes the name field on Escape without renaming', () => {
+        render(<TrackHeaderSection track={mockTrack} />);
+        fireEvent.click(screen.getByRole('button', { name: `Rename track: ${mockTrack.name}` }));
+        fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Discarded' } });
+
+        fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Escape' });
+
+        expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+        expect(executeUserAppAction).not.toHaveBeenCalled();
     });
 
     it('dispatches freezeTrack through executeUserAppAction when freeze button is clicked on unfrozen track', () => {

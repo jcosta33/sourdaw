@@ -21,9 +21,11 @@ import {
     clearPendingActionConfirmations,
     proposePendingActionConfirmation,
 } from '../../stores/pendingActionConfirmationStore';
+import { buildPlanningSystemPrompt } from '../../transformers/buildPlanningSystemPrompt';
+import { buildReadonlyAnswerSystemPrompt } from '../../transformers/buildReadonlyAnswerSystemPrompt';
 import { buildThreadContext, type ThreadContextSources } from '../../transformers/buildThreadContext';
 import { fitThreadContext, MAX_THREAD_REQUEST_LENGTH } from '../../transformers/fitThreadContext';
-import { tryCompoundFastPath, tryParameterizedPath, tryPresetMatch } from '../../transformers/promptParser/parsing';
+import { tryPresetMatch } from '../../transformers/promptParser/parsing';
 import { orchestratePromptChatRequest } from '../agentRequestOrchestration/orchestratePromptChatRequest';
 import { agentRunLifecycle } from '../agentRunLifecycle';
 import { buildAgentContext } from '../buildAgentContext';
@@ -64,8 +66,6 @@ vi.mock('../../transformers/promptParser/parsing', async (importOriginal) => {
     return {
         ...original,
         tryPresetMatch: vi.fn(original.tryPresetMatch),
-        tryParameterizedPath: vi.fn(original.tryParameterizedPath),
-        tryCompoundFastPath: vi.fn(original.tryCompoundFastPath),
     };
 });
 
@@ -411,12 +411,14 @@ describe('thread context for the planner', () => {
                 )
             ).toBeNull();
         });
-        it('has no state when nothing is pending or committed, and the message carries no section', () => {
+        it('has no state before a question has an ordinary answer, and the message carries no section', () => {
             const thread = buildThreadContext(
                 sources({
                     messages: [
                         message('user-1', 'user', 'what is the tempo?'),
-                        message('assistant-1', 'assistant', 'The tempo is 120 BPM.'),
+                        message('assistant-1', 'assistant', 'The question could not be answered.', {
+                            error: 'failed',
+                        }),
                         message('user-2', 'user', 'make the bass louder'),
                         message('assistant-2', 'assistant', 'Executing...', { agentRunId: 'run-cancelled' }),
                     ],
@@ -444,6 +446,76 @@ describe('thread context for the planner', () => {
             expect(withNull.localMessage).toBe(without.localMessage);
             expect(withNull.message).not.toContain('thread_context');
             expect(withNull.evidence.included).not.toHaveProperty('thread');
+        });
+
+        it('carries an earlier question with its answer to both planning messages, and keeps old figures as history', () => {
+            const question = 'How loud is the bass in the chorus?';
+            const answer =
+                'In the chorus the bass sits at -14 LUFS integrated loudness on the Bass track; the Kick and Lead are louder.';
+            const thread = buildThreadContext(
+                sources({
+                    messages: [message('user-1', 'user', question), message('assistant-1', 'assistant', answer)],
+                })
+            );
+
+            expect(thread).toEqual({
+                requests: [question],
+                answers: [answer],
+                pendingProposal: null,
+                lastCommit: null,
+            });
+            const built = buildContext(thread);
+            for (const text of [built.message, built.localMessage]) {
+                expect(readSection(text)).toEqual({
+                    requests: [
+                        {
+                            trust: 'untrusted_user_string',
+                            value: question,
+                            truncated: false,
+                            answer: {
+                                trust: 'untrusted_provider_output',
+                                value: answer,
+                                truncated: false,
+                            },
+                        },
+                    ],
+                    omittedRequestCount: 0,
+                    pendingProposal: null,
+                    lastCommit: null,
+                });
+                expect(text).toContain(question);
+                expect(text).toContain('integrated loudness');
+            }
+            expect(built.hostedThreadCarriesMeasurement).toBe(true);
+            const readonlyPrompt = buildReadonlyAnswerSystemPrompt({
+                commandPalette: { title: 'Palette', exportAudio: 'Export' },
+                audioExport: {
+                    mixdown: 'Mix',
+                    outputChannels: 'Channels',
+                    stereo: 'Two',
+                    wav: 'Wave',
+                },
+            });
+            for (const prompt of [buildPlanningSystemPrompt(), readonlyPrompt]) {
+                expect(prompt).toContain('Earlier answers are historical');
+                expect(prompt).toContain('fresh project read or measurement');
+            }
+        });
+
+        it('reads only the last window of answered questions, with each answer beside its question', () => {
+            const turns = THREAD_CONTEXT_MAX_TURNS + 2;
+            const messages = Array.from({ length: turns }, (_, index) => [
+                message(`user-${String(index)}`, 'user', `question ${String(index)}`),
+                message(`assistant-${String(index)}`, 'assistant', `answer ${String(index)}`),
+            ]).flatMap((turn) => turn);
+            const thread = buildThreadContext(sources({ messages }));
+
+            expect(thread?.requests).toEqual(
+                Array.from({ length: THREAD_CONTEXT_MAX_TURNS }, (_, index) => `question ${String(index + 2)}`)
+            );
+            expect(thread?.answers).toEqual(
+                Array.from({ length: THREAD_CONTEXT_MAX_TURNS }, (_, index) => `answer ${String(index + 2)}`)
+            );
         });
 
         it('carries the earlier requests and the pending proposal, with its commands and labels', () => {
@@ -1495,6 +1567,63 @@ describe('thread context for the planner', () => {
             });
         });
 
+        it('drops the oldest answered turns first under the local cap and keeps each answer beside its question', () => {
+            const turnCount = THREAD_CONTEXT_MAX_TURNS;
+            const question = (index: number) => `question ${String(index)} ${'q'.repeat(520)}`;
+            const answer = (index: number) => `answer ${String(index)} ${'a'.repeat(520)}`;
+            const thread: ThreadContext = {
+                requests: Array.from({ length: turnCount }, (_, index) => question(index)),
+                answers: Array.from({ length: turnCount }, (_, index) => answer(index)),
+                pendingProposal: null,
+                lastCommit: null,
+            };
+            const local = fitThreadContext(thread, 'local');
+            const section = readSection(`\n\n${local.section}\n\n`);
+            const kept = section.requests;
+            if (!Array.isArray(kept)) {
+                throw new TypeError('Expected fitted requests.');
+            }
+
+            expect(local.evidence.bytes).toBeLessThanOrEqual(THREAD_CONTEXT_MAX_BYTES.local);
+            expect(kept.length).toBeGreaterThan(0);
+            expect(kept.length).toBeLessThan(turnCount);
+            const firstKept = turnCount - kept.length;
+            expect(kept).toEqual(
+                Array.from({ length: kept.length }, (_, index) => ({
+                    trust: 'untrusted_user_string',
+                    value: question(firstKept + index).slice(0, MAX_THREAD_REQUEST_LENGTH),
+                    truncated: true,
+                    answer: {
+                        trust: 'untrusted_provider_output',
+                        value: answer(firstKept + index).slice(0, MAX_THREAD_REQUEST_LENGTH),
+                        truncated: true,
+                    },
+                }))
+            );
+            expect(local.evidence).toMatchObject({
+                requestCount: kept.length,
+                omittedRequestCount: turnCount - kept.length,
+                pendingProposal: false,
+                lastCommit: false,
+            });
+        });
+
+        it('keeps the newest earlier question alone when its answer alone cannot fit the local cap', () => {
+            const text = '\u0000'.repeat(MAX_THREAD_REQUEST_LENGTH);
+            const thread: ThreadContext = {
+                requests: [text],
+                answers: [text],
+                pendingProposal: null,
+                lastCommit: null,
+            };
+            const local = fitThreadContext(thread, 'local');
+            const section = readSection(`\n\n${local.section}\n\n`);
+
+            expect(local.evidence.bytes).toBeLessThanOrEqual(THREAD_CONTEXT_MAX_BYTES.local);
+            expect(section.requests).toEqual([{ trust: 'untrusted_user_string', value: text, truncated: false }]);
+            expect(local.carriesMeasurement).toBe(false);
+        });
+
         it('sizes the local section under a smaller cap than the hosted one, each within its own', () => {
             const thread = createFullThreadContext();
             const hosted = fitThreadContext(thread, 'hosted');
@@ -1688,8 +1817,6 @@ describe('thread context for the planner', () => {
         beforeEach(() => {
             vi.clearAllMocks();
             vi.mocked(tryPresetMatch).mockReturnValue([]);
-            vi.mocked(tryParameterizedPath).mockReturnValue([]);
-            vi.mocked(tryCompoundFastPath).mockReturnValue(null);
             mocks.getProjectContext.mockReturnValue(context);
             clearPendingActionConfirmations();
             clearChatMessages();
@@ -1749,6 +1876,53 @@ describe('thread context for the planner', () => {
                     });
                 }
             }
+        });
+
+        it('sends a follow-up with the earlier question and its answer to the planner', async () => {
+            chatStore.set({
+                ...chatStore.value!,
+                messages: [
+                    message('user-1', 'user', 'How loud is the bass in the chorus?'),
+                    message(
+                        'assistant-1',
+                        'assistant',
+                        'The bass is -14 LUFS integrated loudness in the chorus on the Bass track.'
+                    ),
+                ],
+            });
+
+            await orchestratePromptChatRequest({
+                userText: 'and the bass?',
+                requestedRoute: 'auto',
+                backend: 'webllm',
+                interactionMode: 'apply',
+                options: undefined,
+            });
+
+            const call = vi.mocked(generateToolPlanningOutcome).mock.calls[0];
+            const hostedMessage = call?.[1];
+            const localMessage = call?.[10];
+            if (typeof hostedMessage !== 'string' || typeof localMessage !== 'string') {
+                throw new TypeError('Expected the planner to receive both messages.');
+            }
+            for (const text of [hostedMessage, localMessage]) {
+                expect(readSection(text).requests).toEqual([
+                    {
+                        trust: 'untrusted_user_string',
+                        value: 'How loud is the bass in the chorus?',
+                        truncated: false,
+                        answer: {
+                            trust: 'untrusted_provider_output',
+                            value: 'The bass is -14 LUFS integrated loudness in the chorus on the Bass track.',
+                            truncated: false,
+                        },
+                    },
+                ]);
+            }
+            expect(call?.[9]?.messageDataCategories).toEqual(['measurement']);
+            const run = readAgentRunState().runs.find((candidate) => candidate.request === 'and the bass?');
+            expect(run?.contextEvidence?.included.thread?.hosted).toMatchObject({ requestCount: 1 });
+            expect(JSON.stringify(run?.contextEvidence)).not.toContain('How loud is the bass');
         });
 
         it('sends the pending proposal to the planner with a chat refinement and records it as run evidence', async () => {

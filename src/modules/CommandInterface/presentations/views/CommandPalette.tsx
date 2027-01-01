@@ -6,7 +6,7 @@ import { Button } from '#/components/ui/button';
 import { Dialog, DialogContent, DialogTitle } from '#/components/ui/dialog';
 import { Input } from '#/components/ui/input';
 import { useStore } from '#/infra/store/useStore';
-import { clipSelectionStore, trackStore } from '#/modules/Arrangement/stores';
+import { clipSelectionStore, timelineEditingStore, trackStore } from '#/modules/Arrangement/stores';
 import { automationStore } from '#/modules/Automation/stores';
 import { executeUserAppAction } from '#/modules/Command/useCases';
 import { workspaceStore } from '#/modules/WorkspaceShell/stores';
@@ -14,6 +14,7 @@ import { closeCommandPalette } from '#/modules/WorkspaceShell/useCases';
 import { cn } from '#/utils/Styles/cn';
 
 import { type CommandContext } from '../../models/CommandContext';
+import { COMMAND_PALETTE_LABELS } from '../../useCases/commandPaletteLabels';
 import { getCommandContext } from '../../useCases/getCommandContext';
 import { getCommandInapplicabilityReason } from '../../useCases/getCommandInapplicabilityReason';
 
@@ -22,6 +23,13 @@ import { discoverCommands, searchCommands, updateRecentCommandIds, type CommandE
 const handlePaletteOpenChange = (open: boolean): void => {
     if (!open) {
         closeCommandPalette();
+    }
+};
+
+/** A command that put focus somewhere keeps it there; the closing dialog would send it back to its opener. */
+const keepCommandFocus = (event: Event): void => {
+    if (document.activeElement !== document.body) {
+        event.preventDefault();
     }
 };
 
@@ -54,9 +62,9 @@ const CommandOption = ({
             aria-selected={isSelected}
             aria-disabled={inapplicabilityReason !== null}
             className={cn(
-                'flex w-full items-center justify-between border-l-2 px-4 py-3 text-left text-sm transition-colors',
+                'flex w-full items-center justify-between border-l-2 px-4 py-3 text-left text-sm whitespace-normal transition-colors',
                 isSelected
-                    ? 'border-primary bg-accent/80 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.05)]'
+                    ? 'border-lit bg-accent/80 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.05)]'
                     : 'border-transparent text-muted-foreground hover:bg-surface-overlay/50'
             )}
             onClick={onSelect}
@@ -172,13 +180,15 @@ export const CommandPalette = (): ReactElement | null => {
     const tracks = useStore(trackStore);
     const selection = useStore(clipSelectionStore);
     const automation = useStore(automationStore);
+    const timelineEditing = useStore(timelineEditingStore);
     const [query, setQuery] = useState('');
     const [selectedIndex, setSelectedIndex] = useState(0);
     // Session-only component state: recents never enter project or undo history.
     const [recentCommandIds, setRecentCommandIds] = useState<string[]>([]);
     const inputRef = useRef<HTMLInputElement>(null);
 
-    const groups = getCommandGroups(query, recentCommandIds, getCommandContext({ tracks, selection, automation }));
+    const context = getCommandContext({ tracks, selection, automation, timelineEditing });
+    const groups = getCommandGroups(query, recentCommandIds, context);
     const flattenedResults = groups.flatMap((group) => group.entries.map((entry) => entry.command));
 
     // Every keyboard and active-descendant lookup uses the same visual order
@@ -237,8 +247,9 @@ export const CommandPalette = (): ReactElement | null => {
                     event.preventDefault();
                     inputRef.current?.focus();
                 }}
+                onCloseAutoFocus={keepCommandFocus}
             >
-                <DialogTitle className="sr-only">Command Palette</DialogTitle>
+                <DialogTitle className="sr-only">{COMMAND_PALETTE_LABELS.title}</DialogTitle>
                 <Row className="daw-header-band rounded-t-lg px-3">
                     <span className="mr-2 text-sm text-muted-foreground">&gt;</span>
                     <Input

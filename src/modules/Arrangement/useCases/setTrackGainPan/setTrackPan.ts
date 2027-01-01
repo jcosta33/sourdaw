@@ -2,11 +2,12 @@ import { setTrackPan as engineSetTrackPan, updateDeviceParam } from '#/modules/A
 import { recordAutomationValue } from '#/modules/Automation/useCases';
 import { captureGestureBeat, transportStore } from '#/modules/Transport/stores';
 
+import { PAN_FIELD_FULL_SCALE } from '../../models/Track';
 import { getTrackById } from '../../repositories/track/getTrackById';
 import { updateTrack } from '../../repositories/track/updateTrack';
 import { getAllTracks } from '../getAllTracks';
 
-import { clampTrackPan, PAN_FIELD_FULL_SCALE } from './clampTrackPan';
+import { clampTrackPan } from './clampTrackPan';
 import { syncToasterPadParam } from './helpers';
 import { type AutomationRecordingOptions, maybeRecordAutomation } from './maybeRecordAutomation';
 
@@ -39,6 +40,10 @@ export function setTrackPan(
     isTransient = false,
     options: AutomationRecordingOptions = {}
 ): void {
+    const track = getTrackById(trackId);
+    if (track?.kind === 'vca') {
+        return;
+    }
     const clamped = clampTrackPan(pan);
     engineSetTrackPan(trackId, clamped);
     syncToasterPadParam(trackId, 'pan', clamped / PAN_FIELD_FULL_SCALE, { updateDeviceParam, getAllTracks });

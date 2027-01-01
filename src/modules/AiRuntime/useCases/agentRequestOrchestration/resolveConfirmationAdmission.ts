@@ -19,6 +19,7 @@ import { bindMetricGoalsToBatch } from '../bindMetricGoalsToBatch';
 import { compileAgentRiskApproval } from '../compileAgentRiskApproval';
 import { metricGoalStateCodec } from '../metricGoalStateCodec';
 import { readMidiNoteEditApprovalRefusal } from '../readMidiNoteEditApprovalRefusal';
+import { readRetiredRuntimeActionRefusal } from '../readRetiredRuntimeActionRefusal';
 
 import { admitCommittedSectionRenderRetry } from './admitCommittedSectionRenderRetry';
 import { confirmationTerminalSettlement } from './confirmationTerminalSettlement';
@@ -114,6 +115,18 @@ function readParkedVibeBatchBriefDrift(confirmation: PendingAppActionConfirmatio
 function settleUncommittedApprovalRefusal(
     confirmation: PendingAppActionConfirmation
 ): Promise<TerminalConfirmationResult> | null {
+    const retiredActionRefusal = readRetiredRuntimeActionRefusal({
+        actions: confirmation.actions,
+        approvalActions: confirmation.approvalSnapshot.actions,
+        commandBatch: confirmation.approvalSnapshot.commandBatch,
+    });
+    if (retiredActionRefusal !== null) {
+        return confirmationTerminalSettlement.failApprovalPreflight(
+            confirmation,
+            retiredActionRefusal,
+            'authorization'
+        );
+    }
     const selectionRefusal = readMidiNoteEditApprovalRefusal(
         confirmation.approvalSnapshot.actions,
         confirmation.projectRevision

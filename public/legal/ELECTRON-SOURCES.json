@@ -1,22 +1,22 @@
 {
     "schemaVersion": 1,
     "package": "electron",
-    "version": "45.6.1",
-    "specifier": "45.6.1",
-    "integrity": "sha512-HgOQLBBGC7adDbgrU/d75XczdR/MFledQootE+nLeXieizOCKaY32LmSb5yzz8MD7R4ILv8FF4ygkl8YmXk8Lw==",
+    "version": "45.8.3",
+    "specifier": "45.8.3",
+    "integrity": "sha512-Vw6IddBVwV6xCBpdLPOl7aPUUhLI7ZWbA7733YU1TXKj16d2tJ+5/6IsRA9K37Y9JtHNDE7NRn6ufcHYH8KrtA==",
     "license": "MIT",
     "repository": "https://github.com/electron/electron",
-    "revision": "5be310e6f2e0fe786f6496fb7cfbf113f99c8139",
+    "revision": "3063fa910c04f81378d6d50fe1927cad605131bf",
     "licenseSha256": "5154e165bd6c2cc0cfbcd8916498c7abab0497923bafcd5cb07673fe8480087d",
     "chromium": {
-        "version": "156.0.8078.129",
+        "version": "156.0.8078.159",
         "repository": "https://chromium.googlesource.com/chromium/src",
-        "revision": "1a2e4e6fe632976b81792a677a258fff32de7c05"
+        "revision": "cabfd9f86d24cac5d80b14fe5922086df8517f4d"
     },
     "node": {
-        "version": "v24.23.0",
+        "version": "v24.24.0",
         "repository": "https://github.com/nodejs/node",
-        "revision": "77ab945455a12bfcef0b1dc6c4a0b1dc6c76cee5"
+        "revision": "5ce7963b998f5e944b6f18def1dbe23e7e2e164d"
     },
     "ffmpeg": {
         "repository": "https://chromium.googlesource.com/chromium/third_party/ffmpeg",
@@ -27,30 +27,42 @@
         {
             "platform": "darwin",
             "arch": "arm64",
-            "archive": "electron-v45.6.1-darwin-arm64.zip",
-            "sha256": "dc75a922132e76691ab5fbbbd35c57faf0f584752ceb047cdb1cd207b3711eec",
-            "noticesSha256": "fc062f6fafed2689fda0d3e7d88b6375c9873fe18a73e38bebbca898cfc29618"
+            "archive": "electron-v45.8.3-darwin-arm64.zip",
+            "sha256": "84f1ec67f762bcdefc201c230cbbf289259e9e095ff7327094f6a3c9776a9cb2",
+            "ffmpegArchive": "ffmpeg-v45.8.3-darwin-arm64.zip",
+            "ffmpegArchiveSha256": "28f248207ee3eb984be9ea1a435ab6c59cb2fe461faad4d1f9326facf3d76a5a",
+            "ffmpegSha256": "9968fca06aed6753ce2f6079c01d9455e80e63afe900377bd82b4990f79b57f6",
+            "noticesSha256": "c53638bf45845d195cc3db2c21163eb4b515e7c8e4dd2d3637881d4be235f1b8"
         },
         {
             "platform": "linux",
             "arch": "arm64",
-            "archive": "electron-v45.6.1-linux-arm64.zip",
-            "sha256": "1943c907c218ad10579a0cab7b2a0e19c4ad3c3c0206f571de58b1cdba536213",
-            "noticesSha256": "fc062f6fafed2689fda0d3e7d88b6375c9873fe18a73e38bebbca898cfc29618"
+            "archive": "electron-v45.8.3-linux-arm64.zip",
+            "sha256": "25f49e194042f771abd72b5524ed4750112d4da7101a3ee35f788c8ddbe1f447",
+            "ffmpegArchive": "ffmpeg-v45.8.3-linux-arm64.zip",
+            "ffmpegArchiveSha256": "9fc39b70e8f6573914fe3c4a06f1fb57b53fa8c6ce1867c88478aebaa7073df3",
+            "ffmpegSha256": "bf0532599fcc7c6a75ab79a01c93473c5cc757f12c05b7dc3ca72f6b3e27e755",
+            "noticesSha256": "c53638bf45845d195cc3db2c21163eb4b515e7c8e4dd2d3637881d4be235f1b8"
         },
         {
             "platform": "linux",
             "arch": "x64",
-            "archive": "electron-v45.6.1-linux-x64.zip",
-            "sha256": "c0970f342bf3d1483195437015f1bb0d319478f6c3d210d538ed21e4222f6a3c",
-            "noticesSha256": "fc062f6fafed2689fda0d3e7d88b6375c9873fe18a73e38bebbca898cfc29618"
+            "archive": "electron-v45.8.3-linux-x64.zip",
+            "sha256": "274b637d90afc70e027efac2423161769b4ccc953c3af248d0287af6e6fe5d4c",
+            "ffmpegArchive": "ffmpeg-v45.8.3-linux-x64.zip",
+            "ffmpegArchiveSha256": "d3eaad314a5516f3e8c3a24c208cf9859ac8742dae56aad351d793b9fe2c6dd6",
+            "ffmpegSha256": "ff6693d83c30fc1e2bc791abf4750f4b4ae832be75430bd09468649381ed6eae",
+            "noticesSha256": "c53638bf45845d195cc3db2c21163eb4b515e7c8e4dd2d3637881d4be235f1b8"
         },
         {
             "platform": "win32",
             "arch": "x64",
-            "archive": "electron-v45.6.1-win32-x64.zip",
-            "sha256": "e7677a96d51a3c6f4eb6b3d9fc68600f50720e31b9d9ce2f5afab1bbe091348d",
-            "noticesSha256": "18dafa1588a758ede0cd0026f2878c8d613a88b99f05930816307b4ec340228e"
+            "archive": "electron-v45.8.3-win32-x64.zip",
+            "sha256": "ecd177071a451c969516cc945187ea1c9dcd5c95804c852081e8d36a994c7600",
+            "ffmpegArchive": "ffmpeg-v45.8.3-win32-x64.zip",
+            "ffmpegArchiveSha256": "c6eb904d882aa9bcf561947b23b31176904285629ce8cb6dcf49c564b099ea8a",
+            "ffmpegSha256": "3b86b373764a06ad7ce62519714e9b79c26fdd6ccfa945d3b4aab562e354d513",
+            "noticesSha256": "438eec3367c72097014af514ec0b7ddb3c8cc0830f7f699ab396931ed96ee888"
         }
     ]
 }

@@ -31,6 +31,7 @@ vi.mock('../../engine/TrackNode', () => ({
             preFaderTap: ReturnType<typeof makeNode>;
             analyserNode: ReturnType<typeof makeNode>;
             carrierGate: ReturnType<typeof makeNode>;
+            postFaderSendGate: ReturnType<typeof makeNode>;
             preFaderSendGate: ReturnType<typeof makeNode>;
             meterNode: ReturnType<typeof makeNode> | null;
             deviceNodes: unknown[];
@@ -99,6 +100,7 @@ vi.mock('../../engine/TrackNode', () => ({
                 preFaderTap: makeNode(),
                 analyserNode: makeNode(),
                 carrierGate: makeNode(),
+                postFaderSendGate: makeNode(),
                 preFaderSendGate: makeNode(),
                 meterNode: makeNode(),
                 deviceNodes: [],
@@ -177,7 +179,7 @@ describe('createWebAudioEngine — residual branch coverage', () => {
         vi.unstubAllGlobals();
     });
 
-    // ── Constructor closure arms (L234-236): the adjustment-layer runtime deps
+    // ── Constructor closure arms: the adjustment-layer runtime deps
     //    read the truthy arms of `?.strip.analyserNode ?? null` etc. when a
     //    matching track exists and exposes its output nodes.
     describe('adjustment-layer runtime constructor closures (truthy arms)', () => {
@@ -227,8 +229,7 @@ describe('createWebAudioEngine — residual branch coverage', () => {
     // `getMasterPeakLevel()` used to return a hardcoded `0` whenever the SAB-backed
     // metering-processor was not in the master chain. The status bar renders `0` as
     // "-∞ dB", so a meter with no tap at all was pixel-identical to a mix that is
-    // genuinely silent — while audio may be playing perfectly (ADR 0012: "no silent
-    // downgrade"; survey findings master-meter-silent-degrade-on-missing-sab).
+    // genuinely silent — while audio may be playing perfectly.
     //
     // The population below is every way the master meter tap can be absent, plus
     // the two states that must still report a real number. Each member gets its own
@@ -377,15 +378,15 @@ describe('createWebAudioEngine — residual branch coverage', () => {
             } as never);
             engine.wireSidechainRoute('rebuild-src', 'sc-tgt', 'sc-dev');
 
-            vi.mocked(srcStrip.carrierGate.connect).mockClear();
+            vi.mocked(srcStrip.postFaderSendGate.connect).mockClear();
             vi.mocked(srcStrip.analyserNode.connect).mockClear();
             vi.mocked(otherStrip.preFaderSendGate.connect).mockClear();
 
             getMockTrackNode(engine, 'rebuild-src').rebuildChain();
 
-            // The matching post-fader send re-attached from the carrier gate,
+            // The matching post-fader send re-attached from the post-fader send gate,
             // and the sidechain key from the ungated analyser.
-            expect(srcStrip.carrierGate.connect).toHaveBeenCalled();
+            expect(srcStrip.postFaderSendGate.connect).toHaveBeenCalled();
             expect(srcStrip.analyserNode.connect).toHaveBeenCalled();
             // The other track's pre-fader send gate was NOT re-attached here.
             expect(otherStrip.preFaderSendGate.connect).not.toHaveBeenCalled();
@@ -561,19 +562,19 @@ describe('createWebAudioEngine — residual branch coverage', () => {
             }
         });
 
-        it('selects the post-fader tap (carrierGate) when toggling pre → post', () => {
+        it('selects the post-fader tap (postFaderSendGate) when toggling pre → post', () => {
             vi.useFakeTimers();
             try {
                 const strip = engine.ensureTrackStrip('psrc');
                 engine.setSend('psrc', 'busP', 0.5, true); // pre first
-                vi.mocked(strip.carrierGate.connect).mockClear();
+                vi.mocked(strip.postFaderSendGate.connect).mockClear();
                 vi.mocked(strip.preFaderSendGate.connect).mockClear();
 
                 engine.setSend('psrc', 'busP', 0.5, false); // toggle to post
 
-                // The new tap is the post-fader carrierGate (the false arm of
-                // `preFader ? preFaderSendGate : carrierGate`).
-                expect(strip.carrierGate.connect).toHaveBeenCalled();
+                // The new tap is the post-fader send gate (the false arm of
+                // `preFader ? preFaderSendGate : postFaderSendGate`).
+                expect(strip.postFaderSendGate.connect).toHaveBeenCalled();
                 expect(strip.preFaderSendGate.connect).not.toHaveBeenCalled();
             } finally {
                 vi.useRealTimers();
@@ -862,7 +863,7 @@ describe('createWebAudioEngine — residual branch coverage', () => {
             // Shape the device registry actually produces: every instrument
             // descriptor publishes `controller.allNotesOff` alongside its
             // typed controls, and the stop sweep reads the generic one so a
-            // new instrument cannot be forgotten (audit MD-6). The intent of
+            // new instrument cannot be forgotten. The intent of
             // this test is unchanged — Levain is released by one silent
             // all-notes-off, never a 128-note fan-out.
             strip.deviceNodes.push({
@@ -919,15 +920,15 @@ describe('createWebAudioEngine — residual branch coverage', () => {
         });
     });
 
-    // ── reconcileToasterParent: the destinationNode-truthy detach path (L477)
-    //    and the missing-destinationNode path (L481).
+    // ── reconcileToasterParent: the destinationNode-truthy detach path
+    //    and the missing-destinationNode path.
     describe('reconcileToasterParent re-route and missing destination', () => {
         it('detaches an existing destinationNode and re-attaches when controls change', () => {
             // Pad routed by controls1 (destinationNode set). Manually evict
             // controls1's device from deviceNodes WITHOUT going through
             // removeDevice (which would detach via handleDeviceRemoved and null
             // the destinationNode first). Then reconcileToasterParent finds
-            // controls2 and must detach the still-present destinationNode (L477).
+            // controls2 and must detach the still-present destinationNode.
             engine.ensureTrackStrip('rp1');
             engine.ensureTrackStrip('rparent');
             engine.setTrackOutput('rp1', 'rparent', { toasterParentTrackId: 'rparent', padIndex: 0 });
@@ -967,7 +968,7 @@ describe('createWebAudioEngine — residual branch coverage', () => {
             const reconciler = engine.internals.reconcileToasterParent;
             reconciler('rparent');
 
-            // L477: destinationNode was truthy → controls1.disconnectPadOutput.
+            // destinationNode was truthy → controls1.disconnectPadOutput.
             expect(controls1.disconnectPadOutput).toHaveBeenCalledWith(0, expect.anything());
             // Re-attached under controls2.
             expect(controls2.connectPadOutput).toHaveBeenCalledTimes(1);
@@ -1011,14 +1012,14 @@ describe('createWebAudioEngine — residual branch coverage', () => {
             engine.internals.trackNodes.delete('rp2');
 
             const reconciler = engine.internals.reconcileToasterParent;
-            // No throw: destinationNode lookup returns undefined → continue (L481).
+            // No throw: destinationNode lookup returns undefined → continue.
             expect(() => reconciler('rparent3')).not.toThrow();
             expect(controls2.connectPadOutput).not.toHaveBeenCalled();
         });
     });
 
     // ── handleDeviceRemoved: route.controls differs from the removed device's
-    //    controls (L499 continue).
+    //    controls.
     describe('handleDeviceRemoved stale-controls skip', () => {
         it('skips a pad whose controls object differs from the removed device', () => {
             engine.ensureTrackStrip('sp1');
@@ -1052,7 +1053,7 @@ describe('createWebAudioEngine — residual branch coverage', () => {
     });
 
     // ── reconnectRoutingForTrack: sidechain belonging to a different source
-    //    track is skipped (L429 continue).
+    //    track is skipped.
     describe('reconnectRoutingForTrack sidechain skip', () => {
         it('re-attaches the matching sidechain and skips one from another track', () => {
             engine.ensureTrackStrip('sc-main');
@@ -1076,14 +1077,14 @@ describe('createWebAudioEngine — residual branch coverage', () => {
             vi.mocked(mainNode.defaultDestinationNode.disconnect).mockClear();
 
             // Rebuild sc-main: its sidechain (devA) re-attaches, sc-other's
-            // sidechain (devB) is skipped (L429 continue).
+            // sidechain (devB) is skipped.
             mainNode.rebuildChain();
             // sc-main's analyserNode got a new connect to its keyDelay.
             expect(mainNode.defaultDestinationNode).toBeDefined();
         });
     });
 
-    // ── removeTrackStrip: toaster parent with pad children (L562).
+    // ── removeTrackStrip: toaster parent with pad children.
     describe('removeTrackStrip toaster-parent child detach', () => {
         it('detaches pad children when their toaster parent track is removed', () => {
             engine.ensureTrackStrip('tpad1');
@@ -1105,7 +1106,7 @@ describe('createWebAudioEngine — residual branch coverage', () => {
             });
             expect(controls.connectPadOutput).toHaveBeenCalledTimes(2);
 
-            // Remove the parent: L562 sweeps its pad children.
+            // Remove the parent: the sweep detaches its pad children.
             engine.removeTrackStrip('tparent');
             // Both pads' routes were detached (setPadDryRouted false).
             expect(controls.disconnectPadOutput).toHaveBeenCalledTimes(2);
@@ -1126,7 +1127,7 @@ describe('createWebAudioEngine — residual branch coverage', () => {
         });
     });
 
-    // ── cancelTrackAutomationRamps: non-fallback path (the else arm L629).
+    // ── cancelTrackAutomationRamps: non-fallback path (the else arm).
     describe('cancelTrackAutomationRamps non-fallback', () => {
         it('forwards cancelAutomationRamps to each track node', () => {
             const strip = engine.ensureTrackStrip('auto-track');
@@ -1141,7 +1142,7 @@ describe('createWebAudioEngine — residual branch coverage', () => {
         });
     });
 
-    // ── replayPendingSidechainRoutes: non-empty path (L1012 else arm) is
+    // ── replayPendingSidechainRoutes: non-empty path (the else arm) is
     //    exercised when wireSidechainRoute runs on a ready engine that had
     //    pending routes queued... but pending routes only queue in fallback.
     //    Instead, call the private replay with a populated map via a second
@@ -1174,7 +1175,7 @@ describe('createWebAudioEngine — residual branch coverage', () => {
         });
     });
 
-    // ── Constructor closure truthy arms (L234-236): the `?.strip.X ?? null`
+    // ── Constructor closure truthy arms: the `?.strip.X ?? null`
     //    expressions need both a track-present and track-absent invocation to
     //    cover the `?.` short-circuit AND the `?? null` fallback.
     describe('constructor closure both arms', () => {
@@ -1206,7 +1207,7 @@ describe('createWebAudioEngine — residual branch coverage', () => {
         });
     });
 
-    // ── crossfadeSendTap: source-strip-missing early return (L889). The normal
+    // ── crossfadeSendTap: source-strip-missing early return. The normal
     //    API path can't reach this (setSend bails before crossfadeSendTap when
     //    the source strip is gone), so drive the private method directly with a
     //    fabricated send entry whose source track has no strip.
@@ -1243,7 +1244,7 @@ describe('createWebAudioEngine — residual branch coverage', () => {
         });
     });
 
-    // ── waitForDevices: normal completion (deadline NOT exceeded, L978 else).
+    // ── waitForDevices: normal completion (deadline NOT exceeded, the else arm).
     describe('waitForDevices normal completion', () => {
         it('awaits pending devices that resolve and clear before the deadline', async () => {
             const set = engine.internals.pendingDevicePromises;
@@ -1265,7 +1266,7 @@ describe('createWebAudioEngine — residual branch coverage', () => {
             set.add(pending);
             trackNode.capturePendingDeviceLoads.mockReturnValue([{ promise: pending, token }]);
 
-            // The loop enters (size > 0), deadline not exceeded (L978 else arm),
+            // The loop enters (size > 0), deadline not exceeded (the else arm),
             // awaits the promise which resolves and self-removes, then size == 0.
             await expect(engine.internals.waitForDevices(5000)).resolves.toMatchObject({
                 status: 'ready',

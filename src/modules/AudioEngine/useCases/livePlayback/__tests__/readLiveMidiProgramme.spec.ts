@@ -1,14 +1,13 @@
 /**
  * The notes a natively voiced strip is sent are delayed by that strip's latency
- * compensation, the figure its clips are delayed by (#7303).
+ * compensation, the figure its clips are delayed by.
  *
- * The projection is the double: its placement laws are proven in
- * `projectLiveMidiProgramme.spec.ts`, and the export calls the same projection
- * and adds its own shift, so the live shift has to be applied here, once, after
- * the projection answers. Every case reads the figure through the same
- * `getCompensationDelay` boundary `readLiveGraphProgramme` reads it through.
- * The projection is a stand-in here; which notes a looping pass admits is
- * `readLiveMidiProgrammeLoop.spec.ts`, on the real projection.
+ * The projection is the double: the export calls the same projection and adds
+ * its own shift, so the live shift has to be applied here, once, after the
+ * projection answers. Every case reads the figure through the same
+ * `getCompensationDelay` boundary `readLiveGraphProgramme` reads it through. The
+ * projection is a stand-in here; the real projection owns which notes a looping
+ * pass admits.
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -18,6 +17,7 @@ import { createTrack } from '#/modules/Arrangement/useCases';
 import { midiStore } from '#/modules/MIDI/stores';
 
 import { type AudioGraphMidiNoteEvent } from '../../../models/AudioGraphBackend';
+import { registeredParameterChase } from '../../../ports/registeredParameterChase';
 import { offlineMidiEventProjectorState } from '../../../repositories/offlineScheduler/offlineMidiEventProjectorState';
 import { offlinePpqEndpointProjectorState } from '../../../repositories/offlineScheduler/offlinePpqEndpointProjectorState';
 import { getCompensationDelay } from '../../latencyCompensation/compensation/getCompensationDelay';
@@ -85,6 +85,7 @@ beforeEach(() => {
     });
     offlineMidiEventProjectorState.createProjector = () => (input) => input.events;
     offlineMidiEventProjectorState.selectProbability = () => true;
+    registeredParameterChase.fill(() => []);
     vi.mocked(getCompensationDelay).mockClear();
 });
 

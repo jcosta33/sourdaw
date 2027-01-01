@@ -1,12 +1,15 @@
 import { type ApplicationToolReceipt } from '../../models/ApplicationOwnedTool';
 import { type IntentResult } from '../../models/IntentResult';
 import { type MeasurementAdmitter } from '../../models/MeasurementBudget';
+import { type PerceptualConstraintReading } from '../../models/PerceptualConstraint';
 import { type ProjectContext, type ProjectContextProductionBrief } from '../../models/ProjectContext';
 import { agentRunLifecycle } from '../agentRunLifecycle';
 import { type MeasurementUnitProgress } from '../measureProjectUnit';
 import { type CatalogBriefMixIntent } from '../readBriefMixIntent';
 
+import { describeUnmatchedMixQualities } from './describeUnmatchedMixQualities';
 import { planVibeRunSchedule } from './planVibeRunSchedule';
+import { readUnmatchedMixQualities } from './readUnmatchedMixQualities';
 
 export type PlannedBriefVibeRun = Pick<
     IntentResult,
@@ -29,24 +32,38 @@ export async function planBriefVibeRun(input: {
     admit: MeasurementAdmitter | undefined;
     priorReceipts: readonly ApplicationToolReceipt[];
     onProgress: ((progress: MeasurementUnitProgress) => void) | undefined;
+    /** Structured perceptual constraints for this request, when provided. */
+    reading?: PerceptualConstraintReading;
+    /** Track IDs structurally protected by the provider proposal scope. */
+    protectedTrackIds?: readonly string[];
     /** The plan a chosen reading retained; a live preparation that differs plans nothing. */
     expectedPlanDigest?: string;
 }): Promise<PlannedBriefVibeRun> {
+    const unmatchedNotice = describeUnmatchedMixQualities(
+        readUnmatchedMixQualities({
+            prompt: input.prompt,
+            context: input.context,
+            brief: input.brief,
+            perceptualConstraints: input.reading,
+        })
+    );
     if (
         input.runId === undefined ||
         input.sourceRevision === undefined ||
         input.signal === undefined ||
         input.admit === undefined
     ) {
-        return {
-            plannedRunLines: [
-                'No batches were scheduled after the brief: initial measurements require a live run, original revision, cancellation signal and budget admission.',
-            ],
-        };
+        const lines = [
+            'No batches were scheduled after the brief: initial measurements require a live run, original revision, cancellation signal and budget admission.',
+        ];
+        if (unmatchedNotice !== null) {
+            lines.push(unmatchedNotice);
+        }
+        return { plannedRunLines: lines };
     }
     const run = agentRunLifecycle.get(input.runId);
     if (run === null) {
-        return {};
+        return unmatchedNotice === null ? {} : { plannedRunLines: [unmatchedNotice] };
     }
     const planned = await planVibeRunSchedule({
         prompt: input.prompt,
@@ -59,11 +76,13 @@ export async function planBriefVibeRun(input: {
         signal: input.signal,
         admit: input.admit,
         priorReceipts: input.priorReceipts,
+        reading: input.reading,
+        protectedTrackIds: input.protectedTrackIds,
         onProgress: input.onProgress,
         expectedPlanDigest: input.expectedPlanDigest,
     });
     if (planned.status === 'none') {
-        return {};
+        return unmatchedNotice === null ? {} : { plannedRunLines: [unmatchedNotice] };
     }
     if (planned.status === 'unscheduled') {
         const collected = planned.receipts ?? [];

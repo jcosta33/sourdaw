@@ -7,6 +7,7 @@ export { createAutomationLane } from './automation/createAutomationLane';
 export { setAutomationParameterRangeResolver } from './automation/automationParameterRangeDependencies';
 export { clipAutomationMoveStateMatches } from './automation/clipAutomationMoveStateMatches';
 export { cloneClipAutomationLanes } from './automation/cloneClipAutomationLanes';
+export { cloneTrackAutomationLanes } from './automation/cloneTrackAutomationLanes';
 export { duplicateClipAutomation } from './automation/duplicateClipAutomation';
 export { duplicateClipAutomationBatch } from './automation/duplicateClipAutomationBatch';
 export { getClipAutomationMoveState } from './automation/getClipAutomationMoveState';
@@ -44,7 +45,9 @@ export { startAutomationRecording } from './automationRecording/startAutomationR
 export { stopAutomationRecording } from './automationRecording/stopAutomationRecording';
 export { captureTouchAutomationRecordingAuthority } from './automationRecording/captureTouchAutomationRecordingAuthority';
 export { releaseTouchAutomation } from './automationRecording/releaseTouchAutomation';
+export { releaseTouchAutomationForTrack } from './automationRecording/releaseTouchAutomationForTrack';
 export { resolveAutoMatchValue } from './automationRecording/resolveAutoMatchValue';
+export { isWritingAutomation } from './automationRecording/isWritingAutomation';
 
 export { beginDrawSession } from './beginDrawSession';
 export { paintDrawPoint } from './paintDrawPoint';
@@ -68,6 +71,7 @@ export { updateMapping } from './modulation/updateMapping';
 export { getAutomationLanes } from './getAutomationLanes';
 export { getAutomationStoreState } from './getAutomationStoreState';
 export { getAutomationHandlers } from './getAutomationHandlers';
+export { findFollowerLaneRefusal } from './automation/findFollowerLaneRefusal';
 
 export { deleteSelectedPoints } from './automationSelection/deleteSelectedPoints';
 export { getSelectionBounds } from './automationSelection/getSelectionBounds';
@@ -78,7 +82,17 @@ export { zoomToUsedRange } from './automationZoom/zoomToUsedRange';
 export { getAutomationValueAtBeat } from './automation/getAutomationValueAtBeat';
 export { insertAutomationLanePoints } from './automation/insertAutomationLanePoints';
 export { getAutomationLaneCeiling } from './automation/getAutomationLaneCeiling';
+export { getScaledGainAutomationPreview } from './automation/getScaledGainAutomationPreview';
 export { isLinearGainAutomationLane } from './automation/isLinearGainAutomationLane';
 export { isRecordingAutomation } from './automationRecording/isRecordingAutomation';
+export { isRecordingIntoPlayingLane } from './automationRecording/isRecordingIntoPlayingLane';
 
 export { createOfflineAutomationEvaluator } from './automation/createOfflineAutomationEvaluator';
+
+export { readActiveModulationValue } from './modulation/readActiveModulationValue';
+export { isGlutenLeafModulated } from './modulation/isGlutenLeafModulated';
+export { requestModulationRedelivery } from './modulation/requestModulationRedelivery';
+export { cancelModulationRedelivery } from './modulation/cancelModulationRedelivery';
+
+export { createHostedTouchAutomationRecording } from './automationRecording/createHostedTouchAutomationRecording';
+export { findEnabledTrackAutomationLane } from './automationRecording/findEnabledTrackAutomationLane';

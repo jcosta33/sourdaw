@@ -101,7 +101,7 @@ function uploadSample(processor: LevainProcessorLike, loadToken: number, sampleI
         channels: 1,
         sampleRate: SAMPLE_RATE,
     });
-    send(processor, { type: 'sampleChunk', loadToken, sampleId, data });
+    send(processor, { type: 'sampleChunk', loadToken, sampleId, floatOffset: 0, data });
     send(processor, { type: 'sealSample', loadToken, sampleId });
 }
 
@@ -340,10 +340,10 @@ describe('shipped LevainProcessor zone-table staging', () => {
         const processor = await createProcessor();
         stageBankContents(processor, 1, 'largest', zones, [sine(SAMPLE_FRAMES, 0.01)]);
         const accepted = recordAcceptedTables(processor);
-        const delivered: { type: string; entries: number }[] = [];
+        const delivered: { type: string; entries: number; table: unknown; start: unknown }[] = [];
         const deliver: Deliver = (data) => {
             send(processor, data);
-            delivered.push({ type: data.type, entries: messageEntries(data) });
+            delivered.push({ type: data.type, entries: messageEntries(data), table: data.table, start: data.start });
         };
 
         deliverZoneTables(deliver, 1, request, tables);
@@ -357,8 +357,8 @@ describe('shipped LevainProcessor zone-table staging', () => {
             Math.ceil(tables.lut.length / 2 / LEVAIN_ZONE_TABLE_CHUNK_ENTRIES) +
                 Math.ceil(tables.arena.length / LEVAIN_ZONE_TABLE_CHUNK_ENTRIES)
         );
-        expect(posted(processor).filter((message) => message.type === 'zoneTableChunkWritten')).toHaveLength(
-            chunks.length
+        expect(posted(processor).filter((message) => message.type === 'zoneTableChunkWritten')).toEqual(
+            chunks.map(({ table, start }) => ({ type: 'zoneTableChunkWritten', loadToken: 1, table, start }))
         );
         expect(firstMismatch(accepted.lut, tables.lut)).toBe(-1);
         expect(firstMismatch(accepted.arena, tables.arena)).toBe(-1);

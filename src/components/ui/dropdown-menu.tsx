@@ -1,10 +1,24 @@
-import { type ComponentPropsWithoutRef, type ElementRef, type HTMLAttributes, type Ref } from 'react';
+import {
+    type ComponentPropsWithoutRef,
+    createContext,
+    type ElementRef,
+    type HTMLAttributes,
+    type Ref,
+    use,
+} from 'react';
 
 import * as DropdownMenuPrimitive from '@radix-ui/react-dropdown-menu';
 import { Check, ChevronRight, Circle } from 'lucide-react';
 
 import { Row } from '#/components/layout';
 import { cn } from '#/utils/Styles/cn';
+import {
+    MENU_ENTRY_CLASS_NAME,
+    MENU_ENTRY_TONE_CLASS_NAME,
+    MENU_MARGIN_SLOT_CLASS_NAME,
+    MENU_PANEL_CLASS_NAME,
+    MENU_SEPARATOR_CLASS_NAME,
+} from '#/utils/Styles/menuShape';
 
 const DropdownMenu = DropdownMenuPrimitive.Root;
 
@@ -16,26 +30,44 @@ const DropdownMenuPortal = DropdownMenuPrimitive.Portal;
 
 const DropdownMenuSub = DropdownMenuPrimitive.Sub;
 
-const DropdownMenuRadioGroup = DropdownMenuPrimitive.RadioGroup;
+const DropdownMenuRadioValueContext = createContext<string | undefined>(undefined);
+
+type DropdownMenuRadioGroupProps = ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.RadioGroup> & {
+    ref?: Ref<ElementRef<typeof DropdownMenuPrimitive.RadioGroup>>;
+};
+
+function DropdownMenuRadioGroup({ value, ref, ...props }: DropdownMenuRadioGroupProps) {
+    return (
+        <DropdownMenuRadioValueContext value={value}>
+            <DropdownMenuPrimitive.RadioGroup ref={ref} value={value} {...props} />
+        </DropdownMenuRadioValueContext>
+    );
+}
+DropdownMenuRadioGroup.displayName = DropdownMenuPrimitive.RadioGroup.displayName;
 
 type DropdownMenuSubTriggerProps = ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.SubTrigger> & {
-    inset?: boolean;
     ref?: Ref<ElementRef<typeof DropdownMenuPrimitive.SubTrigger>>;
 };
 
-function DropdownMenuSubTrigger({ className, inset, children, ref, ...props }: DropdownMenuSubTriggerProps) {
+function DropdownMenuSubTrigger({ className, children, ref, ...props }: DropdownMenuSubTriggerProps) {
     return (
         <DropdownMenuPrimitive.SubTrigger
             ref={ref}
             className={cn(
-                'flex cursor-default select-none items-center gap-2 rounded-sm px-2 py-1.5 text-[11px] text-text-primary outline-none transition-[background,color,box-shadow] focus:bg-white/[0.06] data-[state=open]:bg-white/[0.06] [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0',
-                inset ? 'pl-8' : '',
+                'flex cursor-default select-none items-center gap-2 outline-none transition-[background,color,box-shadow] [&_svg]:pointer-events-none',
+                MENU_ENTRY_TONE_CLASS_NAME,
+                'focus:bg-accent focus:text-text-primary data-[state=open]:bg-accent',
+                'data-[disabled]:pointer-events-none',
+                // Icons take the margin slot. The chevron is the last child and stays at the right edge.
+                '[&>svg:not(:last-child)]:absolute [&>svg:not(:last-child)]:left-[7px] [&>svg:not(:last-child)]:top-1/2 [&>svg:not(:last-child)]:size-3 [&>svg:not(:last-child)]:-translate-y-1/2 [&>svg:not(:last-child)]:shrink-0',
+                'data-[disabled]:text-label-unavailable',
+                MENU_ENTRY_CLASS_NAME,
                 className
             )}
             {...props}
         >
             {children}
-            <ChevronRight className="ml-auto text-text-tertiary" />
+            <ChevronRight className="ml-auto size-3 text-text-tertiary in-data-[disabled]:text-label-unavailable" />
         </DropdownMenuPrimitive.SubTrigger>
     );
 }
@@ -50,10 +82,8 @@ function DropdownMenuSubContent({ className, ref, ...props }: DropdownMenuSubCon
         <DropdownMenuPrimitive.SubContent
             ref={ref}
             className={cn(
-                'daw-floating-surface z-50 min-w-[10rem] overflow-hidden rounded-md p-1 text-popover-foreground',
-                'data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0',
-                'data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[side=bottom]:slide-in-from-top-2',
-                'data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 origin-[--radix-dropdown-menu-content-transform-origin]',
+                'daw-floating-surface z-50 min-w-[10rem] overflow-hidden text-popover-foreground',
+                MENU_PANEL_CLASS_NAME,
                 className
             )}
             {...props}
@@ -73,10 +103,8 @@ function DropdownMenuContent({ className, sideOffset = 6, ref, ...props }: Dropd
                 ref={ref}
                 sideOffset={sideOffset}
                 className={cn(
-                    'daw-floating-surface z-50 max-h-[min(28rem,var(--radix-dropdown-menu-content-available-height))] min-w-[10rem] overflow-y-auto overflow-x-hidden rounded-md p-1 text-popover-foreground',
-                    'data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0',
-                    'data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[side=bottom]:slide-in-from-top-2',
-                    'data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 origin-[--radix-dropdown-menu-content-transform-origin]',
+                    'daw-floating-surface z-50 max-h-[min(28rem,var(--radix-dropdown-menu-content-available-height))] min-w-[10rem] overflow-y-auto overflow-x-hidden text-popover-foreground',
+                    MENU_PANEL_CLASS_NAME,
                     className
                 )}
                 {...props}
@@ -87,18 +115,20 @@ function DropdownMenuContent({ className, sideOffset = 6, ref, ...props }: Dropd
 DropdownMenuContent.displayName = DropdownMenuPrimitive.Content.displayName;
 
 type DropdownMenuItemProps = ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.Item> & {
-    inset?: boolean;
     ref?: Ref<ElementRef<typeof DropdownMenuPrimitive.Item>>;
 };
 
-function DropdownMenuItem({ className, inset, ref, ...props }: DropdownMenuItemProps) {
+function DropdownMenuItem({ className, ref, ...props }: DropdownMenuItemProps) {
     return (
         <DropdownMenuPrimitive.Item
             ref={ref}
             className={cn(
-                'relative flex cursor-default select-none items-center gap-2 rounded-sm px-2 py-1.5 text-[11px] text-text-primary outline-none transition-[background,color,box-shadow]',
-                'focus:bg-white/[0.06] focus:text-text-primary data-[disabled]:pointer-events-none data-[disabled]:opacity-45 [&>svg]:size-4 [&>svg]:shrink-0',
-                inset ? 'pl-8' : '',
+                'flex cursor-default select-none items-center outline-none transition-[background,color,box-shadow]',
+                MENU_ENTRY_TONE_CLASS_NAME,
+                'focus:bg-accent focus:text-text-primary data-[disabled]:pointer-events-none data-[disabled]:text-label-unavailable',
+                // Icons take the margin slot, so they never push the label.
+                '[&>svg]:absolute [&>svg]:left-[7px] [&>svg]:top-1/2 [&>svg]:size-3 [&>svg]:-translate-y-1/2 [&>svg]:shrink-0',
+                MENU_ENTRY_CLASS_NAME,
                 className
             )}
             {...props}
@@ -116,16 +146,18 @@ function DropdownMenuCheckboxItem({ className, children, checked, ref, ...props 
         <DropdownMenuPrimitive.CheckboxItem
             ref={ref}
             className={cn(
-                'relative flex cursor-default select-none items-center rounded-sm py-1.5 pl-8 pr-2 text-[11px] text-text-primary outline-none transition-[background,color]',
-                'focus:bg-white/[0.06] focus:text-text-primary data-[disabled]:pointer-events-none data-[disabled]:opacity-45',
+                'flex cursor-default select-none items-center outline-none transition-[background,color]',
+                checked === true ? 'text-text-primary' : MENU_ENTRY_TONE_CLASS_NAME,
+                'focus:bg-accent focus:text-text-primary data-[disabled]:pointer-events-none data-[disabled]:text-label-unavailable',
+                MENU_ENTRY_CLASS_NAME,
                 className
             )}
             checked={checked}
             {...props}
         >
-            <Row as="span" justify="center" className="absolute left-2 h-3.5 w-3.5 text-accent-cyan">
+            <Row as="span" justify="center" className={MENU_MARGIN_SLOT_CLASS_NAME}>
                 <DropdownMenuPrimitive.ItemIndicator>
-                    <Check className="h-4 w-4" />
+                    <Check className="size-3" />
                 </DropdownMenuPrimitive.ItemIndicator>
             </Row>
             {children}
@@ -139,19 +171,26 @@ type DropdownMenuRadioItemProps = ComponentPropsWithoutRef<typeof DropdownMenuPr
 };
 
 function DropdownMenuRadioItem({ className, children, ref, ...props }: DropdownMenuRadioItemProps) {
+    const radioValue = use(DropdownMenuRadioValueContext);
+    const chosen = props.value === radioValue;
+
     return (
         <DropdownMenuPrimitive.RadioItem
             ref={ref}
             className={cn(
-                'relative flex cursor-default select-none items-center rounded-sm py-1.5 pl-8 pr-2 text-[11px] text-text-primary outline-none transition-[background,color]',
-                'focus:bg-white/[0.06] focus:text-text-primary data-[disabled]:pointer-events-none data-[disabled]:opacity-45',
+                'flex cursor-default select-none items-center outline-none transition-[background,color]',
+                'focus:bg-accent focus:text-text-primary data-[disabled]:pointer-events-none',
+                chosen
+                    ? 'daw-quiet-chosen text-text-primary data-[disabled]:text-(--quiet-label)'
+                    : cn(MENU_ENTRY_TONE_CLASS_NAME, 'data-[disabled]:text-label-unavailable'),
+                MENU_ENTRY_CLASS_NAME,
                 className
             )}
             {...props}
         >
-            <Row as="span" justify="center" className="absolute left-2 h-3.5 w-3.5 text-accent-cyan">
+            <Row as="span" justify="center" className={cn(MENU_MARGIN_SLOT_CLASS_NAME, 'text-choice')}>
                 <DropdownMenuPrimitive.ItemIndicator>
-                    <Circle className="h-2 w-2 fill-current" />
+                    <Circle className="icon-dot h-2 w-2 fill-current" />
                 </DropdownMenuPrimitive.ItemIndicator>
             </Row>
             {children}
@@ -161,19 +200,14 @@ function DropdownMenuRadioItem({ className, children, ref, ...props }: DropdownM
 DropdownMenuRadioItem.displayName = DropdownMenuPrimitive.RadioItem.displayName;
 
 type DropdownMenuLabelProps = ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.Label> & {
-    inset?: boolean;
     ref?: Ref<ElementRef<typeof DropdownMenuPrimitive.Label>>;
 };
 
-function DropdownMenuLabel({ className, inset, ref, ...props }: DropdownMenuLabelProps) {
+function DropdownMenuLabel({ className, ref, ...props }: DropdownMenuLabelProps) {
     return (
         <DropdownMenuPrimitive.Label
             ref={ref}
-            className={cn(
-                'px-2 py-1.5 text-[10px] font-semibold tracking-[0.18em] text-text-tertiary uppercase',
-                inset ? 'pl-8' : '',
-                className
-            )}
+            className={cn('py-1.5 pl-[26px] pr-2 text-caption font-medium text-text-tertiary', className)}
             {...props}
         />
     );
@@ -186,19 +220,19 @@ type DropdownMenuSeparatorProps = ComponentPropsWithoutRef<typeof DropdownMenuPr
 
 function DropdownMenuSeparator({ className, ref, ...props }: DropdownMenuSeparatorProps) {
     return (
-        <DropdownMenuPrimitive.Separator
-            ref={ref}
-            className={cn('-mx-1 my-1 h-px bg-white/[0.06]', className)}
-            {...props}
-        />
+        <DropdownMenuPrimitive.Separator ref={ref} className={cn(MENU_SEPARATOR_CLASS_NAME, className)} {...props} />
     );
 }
 DropdownMenuSeparator.displayName = DropdownMenuPrimitive.Separator.displayName;
 
 const DropdownMenuShortcut = ({ className, ...props }: HTMLAttributes<HTMLSpanElement>) => {
+    // A shortcut belongs to its entry's name, so it turns quiet with the entry.
     return (
         <span
-            className={cn('ml-auto text-[10px] tracking-[0.18em] text-text-tertiary uppercase', className)}
+            className={cn(
+                'ml-auto pl-4 text-caption text-text-tertiary in-data-[disabled]:text-label-unavailable',
+                className
+            )}
             {...props}
         />
     );

@@ -23,6 +23,7 @@ vi.mock('../../../useCases/marker/sectionOperations/removeSection', () => ({ rem
 vi.mock('../../../useCases/marker/sectionOperations/renameSection', () => ({ renameSection: mocks.renameSection }));
 vi.mock('../../../useCases/timelineQueries', () => ({ getMarkerState: mocks.getMarkerState }));
 
+import { MARKER_COLOR_PRESETS } from '../../../models/ColorPalette';
 import { handleAddMarker } from '../handleAddMarker';
 import { handleAddSection } from '../handleAddSection';
 import { handleRemoveMarker } from '../handleRemoveMarker';
@@ -127,7 +128,25 @@ describe('marker action handlers', () => {
         await handleAddMarker.execute(action);
 
         expect(mocks.addMarker).toHaveBeenCalledWith(4, 'Intro', 'marker-fixed', undefined, {});
-        expect(desc.inverseAction).toEqual({ type: 'removeMarker', payload: { markerId: 'marker-fixed' } });
+        expect(desc.inverseAction).toEqual({
+            type: 'removeMarker',
+            payload: {
+                markerId: 'marker-fixed',
+                expectedBeat: 4,
+                expectedName: 'Intro',
+                expectedColor: MARKER_COLOR_PRESETS[0],
+            },
+        });
+        expect(desc.redoAction).toEqual({
+            type: 'addMarker',
+            payload: {
+                beat: 4,
+                name: 'Intro',
+                markerId: 'marker-fixed',
+                color: MARKER_COLOR_PRESETS[0],
+                expectedAbsent: true,
+            },
+        });
     });
 
     it('handleAddSection mints one id shared by the execute call and the inverse', async () => {
@@ -178,12 +197,18 @@ describe('marker action handlers', () => {
         expect(desc.label).toBe('Remove marker "Verse" at beat 8 (m1)');
         expect(desc.inverseAction).toEqual({
             type: 'addMarker',
-            payload: { beat: 8, name: 'Verse', markerId: 'm1', color: '#abc', index: 0 },
+            payload: { beat: 8, name: 'Verse', markerId: 'm1', color: '#abc', index: 0, expectedAbsent: true },
+        });
+        expect(desc.redoAction).toEqual({
+            type: 'removeMarker',
+            payload: { markerId: 'm1', expectedBeat: 8, expectedName: 'Verse', expectedColor: '#abc' },
         });
         if (desc.inverseAction?.type !== 'addMarker') {
             throw new Error('expected an addMarker inverse');
         }
 
+        // Reflect the removed marker before replaying its expectedAbsent inverse.
+        mocks.getMarkerState.mockReturnValue({ markers: [], sections: [] });
         await handleAddMarker.execute(desc.inverseAction);
 
         expect(mocks.addMarker).toHaveBeenCalledWith(8, 'Verse', 'm1', '#abc', { index: 0 });
@@ -214,12 +239,32 @@ describe('marker action handlers', () => {
         expect(desc.label).toBe('Remove section "Chorus" from beat 8 to beat 16 (s1)');
         expect(desc.inverseAction).toEqual({
             type: 'addSection',
-            payload: { startBeat: 8, endBeat: 16, name: 'Chorus', sectionId: 's1', color: '#def', index: 0 },
+            payload: {
+                startBeat: 8,
+                endBeat: 16,
+                name: 'Chorus',
+                sectionId: 's1',
+                color: '#def',
+                index: 0,
+                expectedAbsent: true,
+            },
+        });
+        expect(desc.redoAction).toEqual({
+            type: 'removeSection',
+            payload: {
+                sectionId: 's1',
+                expectedStartBeat: 8,
+                expectedEndBeat: 16,
+                expectedName: 'Chorus',
+                expectedColor: '#def',
+            },
         });
         if (desc.inverseAction?.type !== 'addSection') {
             throw new Error('expected an addSection inverse');
         }
 
+        // Reflect the removed section before replaying its expectedAbsent inverse.
+        mocks.getMarkerState.mockReturnValue({ markers: [], sections: [] });
         await handleAddSection.execute(desc.inverseAction);
 
         expect(mocks.addSection).toHaveBeenCalledWith(8, 16, 'Chorus', 's1', '#def', { index: 0 });
@@ -239,7 +284,11 @@ describe('marker action handlers', () => {
         expect(desc.label).toBe('Rename section "Old Name" to "New Name" from beat 8 to beat 16 (s1)');
         expect(desc.inverseAction).toEqual({
             type: 'renameSection',
-            payload: { sectionId: 's1', name: 'Old Name' },
+            payload: { sectionId: 's1', name: 'Old Name', expectedName: 'New Name' },
+        });
+        expect(desc.redoAction).toEqual({
+            type: 'renameSection',
+            payload: { sectionId: 's1', name: 'New Name', expectedName: 'Old Name' },
         });
     });
 

@@ -66,6 +66,9 @@ const mocks = vi.hoisted(() => ({
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
     return {
+        readSoloWithheldPadIndexes: actual.readSoloWithheldPadIndexes,
+        initializeRetiredCrumbsFromSnapshot: vi.fn(),
+        engineParameterAdmissionRegistry: actual.engineParameterAdmissionRegistry,
         resolveStoredControllerHosting: actual.resolveStoredControllerHosting,
         getSidechainTargetCapability: actual.getSidechainTargetCapability,
         findMidiTransformDevice: actual.findMidiTransformDevice,
@@ -87,6 +90,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         getRuntimeGraphRevision: mocks.getRuntimeGraphRevision,
         resolveToasterPadBinding: mocks.resolveToasterPadBinding,
         setTrackGain: mocks.setTrackGain,
+        setTrackVcaMultiplier: vi.fn(),
         setTrackMute: mocks.setTrackMute,
         setTrackOutput: mocks.setTrackOutput,
         setTrackPan: mocks.setTrackPan,
@@ -112,6 +116,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         isDrumDevice: actual.isDrumDevice,
         resolveDrumKitBy: actual.resolveDrumKitBy,
         resolveDrumKitOutputGain: actual.resolveDrumKitOutputGain,
+        resolveDrumKitVoice: actual.resolveDrumKitVoice,
         resolveLiveNoteControls: actual.resolveLiveNoteControls,
         resolveNoteReceivingInstrument: actual.resolveNoteReceivingInstrument,
     };
@@ -129,11 +134,13 @@ collaborationAssetTransfer.configure({
 vi.mock('#/modules/PluginHost/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/PluginHost/useCases')>();
     return {
+        captureExternalPluginAttachment: () => null,
         isFaustInstrumentModule: vi.fn(() => false),
         registerFaustDSP: vi.fn(),
         activateExternalPlugin: mocks.activateExternalPlugin,
         unloadPluginCarryingLiveState: vi.fn(() => Promise.resolve()),
         isFaustModule: actual.isFaustModule,
+        findScannedPluginForDevice: actual.findScannedPluginForDevice,
         compileFaustDSP: actual.compileFaustDSP,
         createFaustNode: actual.createFaustNode,
         getFaustModuleLatencyMs: actual.getFaustModuleLatencyMs,

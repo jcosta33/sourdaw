@@ -512,11 +512,6 @@ function adoptedRecoveryOwner(
                 legacyIncident === undefined
                     ? requireReviewPublicationOwner(originalOwner, number).mutation.epoch + 1
                     : 1,
-            // An attested no-mutation proof must survive adoption: without it a crash between
-            // adoption and receipt persistence recreates the unrecoverable owner it closed.
-            ...(legacyIncident === undefined && journaledOwner!.mutation.definitiveNoMutationHttpStatus === 422
-                ? { definitiveNoMutationHttpStatus: 422 as const }
-                : {}),
         },
         ...(legacyIncident !== undefined
             ? {
@@ -532,8 +527,7 @@ function adoptedRecoveryOwner(
 function absentReleaseAuthorizedByOperator(outcome: 'landed' | 'absent', attestation: AttestedRecoveryOwner): boolean {
     const absentReleaseAuthorizedByJournal =
         attestation.journaledOwner?.mutation.phase === 'prepared' ||
-        attestation.legacyIncident?.definitiveNoMutationHttpStatus === 422 ||
-        attestation.journaledOwner?.mutation.definitiveNoMutationHttpStatus === 422;
+        attestation.legacyIncident?.definitiveNoMutationHttpStatus === 422;
     if (outcome === 'absent' && !absentReleaseAuthorizedByJournal && !attestation.attestAbsent) {
         fail(
             'review-publication recovery cannot release an owner that attempted a remote mutation without landed evidence'

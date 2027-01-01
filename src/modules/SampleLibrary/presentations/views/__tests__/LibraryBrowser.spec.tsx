@@ -1,3 +1,5 @@
+import { useLayoutEffect } from 'react';
+
 import { act, fireEvent, render as renderTestingLibrary, screen, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, type Mock } from 'vitest';
 
@@ -10,6 +12,23 @@ import { LibraryBrowser } from '../LibraryBrowser';
 import { LibrarySourceBpmDraftsProvider } from '../LibrarySourceBpmDrafts';
 
 const render = (ui: React.ReactElement) => renderTestingLibrary(ui, { wrapper: LibrarySourceBpmDraftsProvider });
+
+const toggleSync = () => fireEvent.click(screen.getByRole('button', { name: 'Sync to project tempo' }));
+const sourceBpmFigure = () => screen.getByRole('button', { name: /^Source BPM .*, type to change$/ });
+
+function enterSourceBpm(value: string): void {
+    fireEvent.click(sourceBpmFigure());
+    const input = screen.getByRole('spinbutton', { name: 'Source BPM' });
+    fireEvent.change(input, { target: { value } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+}
+
+function LayoutStopProbe({ onLayout }: { onLayout: () => void }): null {
+    useLayoutEffect(() => {
+        onLayout();
+    });
+    return null;
+}
 
 type Preview = React.ComponentProps<typeof LibraryBrowser>['preview'];
 
@@ -28,6 +47,8 @@ type LibraryBrowserMocks = {
         play: Mock<NonNullable<ReturnType<Preview['begin']>>['play']>;
         playFile: Mock<NonNullable<ReturnType<Preview['begin']>>['playFile']>;
         stop: Mock<() => void>;
+        auditioned: Preview['auditioned'];
+        playheadSeconds: Preview['playheadSeconds'];
     };
     projectSpatialMap: ReturnType<typeof vi.fn>;
     readNativeLibrarySampleFile: ReturnType<typeof vi.fn>;
@@ -56,6 +77,8 @@ const mocks = vi.hoisted((): LibraryBrowserMocks => ({
         play: vi.fn<NonNullable<ReturnType<Preview['begin']>>['play']>(),
         playFile: vi.fn<NonNullable<ReturnType<Preview['begin']>>['playFile']>(),
         stop: vi.fn<() => void>(),
+        auditioned: null,
+        playheadSeconds: () => null,
     },
     projectSpatialMap: vi.fn(),
     readNativeLibrarySampleFile: vi.fn(),
@@ -194,24 +217,25 @@ describe('LibraryBrowser', () => {
         setSearchQuery('');
     });
 
-    it('hides the empty-library picker and disables the toolbar without folder access', () => {
+    it('hides the empty-library picker and the toolbar without folder access', () => {
         vi.stubGlobal('showDirectoryPicker', undefined);
         try {
             render(<LibraryBrowser preview={mocks.preview} />);
-            expect(screen.getByRole('button', { name: 'Connect Folder' })).toBeDisabled();
+            expect(screen.queryByRole('button', { name: 'Connect Folder' })).not.toBeInTheDocument();
             expect(screen.queryByRole('button', { name: 'Connect Sample Folder' })).not.toBeInTheDocument();
             expect(screen.getByText('Open the desktop app to connect a sample folder.')).toBeVisible();
+            expect(screen.queryByText('Folders')).not.toBeInTheDocument();
         } finally {
             vi.unstubAllGlobals();
         }
     });
 
-    it('offers both desktop folder controls without a browser picker', () => {
+    it('offers the desktop empty-library picker without a browser picker', () => {
         vi.stubGlobal('showDirectoryPicker', undefined);
         vi.stubGlobal('sourdaw', {});
         try {
             render(<LibraryBrowser preview={mocks.preview} />);
-            expect(screen.getByRole('button', { name: 'Connect Folder' })).toBeEnabled();
+            expect(screen.queryByRole('button', { name: 'Connect Folder' })).not.toBeInTheDocument();
             expect(screen.getByRole('button', { name: 'Connect Sample Folder' })).toBeEnabled();
             expect(screen.queryByText(/browser.*folder access/i)).not.toBeInTheDocument();
         } finally {
@@ -219,12 +243,11 @@ describe('LibraryBrowser', () => {
         }
     });
 
-    it('enables the toolbar and opens the picker from an empty library with folder access', () => {
+    it('opens the picker from the empty-library key with folder access', () => {
         const picker = vi.fn().mockRejectedValue(new DOMException('cancel', 'AbortError'));
         vi.stubGlobal('showDirectoryPicker', picker);
         try {
             render(<LibraryBrowser preview={mocks.preview} />);
-            expect(screen.getByRole('button', { name: 'Connect Folder' })).toBeEnabled();
             fireEvent.click(screen.getByRole('button', { name: 'Connect Sample Folder' }));
             expect(picker).toHaveBeenCalledOnce();
         } finally {
@@ -248,43 +271,6 @@ describe('LibraryBrowser', () => {
         expect(buttons.length).toBeGreaterThanOrEqual(0);
     });
 
-    it('offers an audition level control for the selected Library candidate', () => {
-        mocks.libraryState = createLibraryState({
-            provider: 'browser',
-            ext: 'wav',
-            rootRef: '',
-            relativePath: 'First.wav',
-            displayName: 'First',
-        });
-        render(<LibraryBrowser preview={mocks.preview} />);
-        const output = screen.getByRole('combobox', { name: 'Audition output' });
-        expect(output).toHaveValue('main');
-        expect(screen.getByRole('option', { name: 'Cue 3/4' })).toBeDisabled();
-        expect(output).toHaveAccessibleDescription('Cue needs an output with at least four channels.');
-        const level = screen.getByRole('slider', { name: 'Audition level' });
-        expect(level).toHaveValue('70');
-        fireEvent.change(level, { target: { value: '0' } });
-        expect(mocks.preview.setGain).toHaveBeenCalledWith(0);
-        expect(level).toHaveAttribute('aria-valuetext', '70%');
-    });
-
-    it('dispatches the available Cue choice through the Library view', () => {
-        mocks.libraryState = createLibraryState({
-            provider: 'browser',
-            ext: 'wav',
-            rootRef: '',
-            relativePath: 'First.wav',
-            displayName: 'First',
-        });
-        mocks.cueAvailability = 'available';
-        render(<LibraryBrowser preview={mocks.preview} />);
-        fireEvent.change(screen.getByRole('combobox', { name: 'Audition output' }), { target: { value: 'cue' } });
-        expect(mocks.executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
-            type: 'setAuditionOutput',
-            payload: { destination: 'cue' },
-        });
-    });
-
     it('sends a source BPM only for the candidate it was entered for, while Raw stays the default', () => {
         const state = createLibraryState({
             provider: 'browser',
@@ -305,17 +291,17 @@ describe('LibraryBrowser', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Play First' }));
         expect(mocks.preview.play).toHaveBeenLastCalledWith('sample1', buffer);
 
-        fireEvent.click(screen.getByRole('checkbox', { name: 'Sync to project tempo' }));
-        fireEvent.change(screen.getByRole('spinbutton', { name: 'Source BPM' }), { target: { value: '120' } });
+        toggleSync();
+        enterSourceBpm('120');
         fireEvent.click(screen.getByRole('button', { name: 'Play First' }));
         expect(mocks.preview.prepareSync).toHaveBeenLastCalledWith(120);
         expect(mocks.preview.play).toHaveBeenLastCalledWith('sample1', buffer, schedule);
 
         fireEvent.click(screen.getByRole('button', { name: 'Play Second' }));
         expect(mocks.preview.play).toHaveBeenCalledTimes(2);
-        expect(screen.getByRole('spinbutton', { name: 'Source BPM' })).toHaveValue(null);
+        expect(sourceBpmFigure()).toHaveAccessibleName('Source BPM unknown, type to change');
 
-        fireEvent.click(screen.getByRole('checkbox', { name: 'Sync to project tempo' }));
+        toggleSync();
         fireEvent.click(screen.getByRole('button', { name: 'Play Second' }));
         expect(mocks.preview.play).toHaveBeenLastCalledWith('sample2', buffer);
     });
@@ -333,27 +319,26 @@ describe('LibraryBrowser', () => {
         sample.sync = { ...sample.sync, mtimeMs: 1 };
         mocks.libraryState = state;
         const { rerender } = render(<LibraryBrowser preview={mocks.preview} />);
-        fireEvent.click(screen.getByRole('checkbox', { name: 'Sync to project tempo' }));
-        const bpm = screen.getByRole('spinbutton', { name: 'Source BPM' });
-        expect(bpm).toHaveValue(120);
-        fireEvent.change(bpm, { target: { value: '' } });
+        toggleSync();
+        expect(sourceBpmFigure()).toHaveTextContent('120');
+        enterSourceBpm('');
         state.samples[0] = { ...sample, favorite: true };
         rerender(<LibraryBrowser preview={mocks.preview} />);
-        expect(bpm).toHaveValue(null);
-        fireEvent.change(bpm, { target: { value: '401' } });
+        expect(sourceBpmFigure()).toHaveAccessibleName('Source BPM unknown, type to change');
+        enterSourceBpm('401');
         state.samples[0] = { ...sample, favorite: true };
         rerender(<LibraryBrowser preview={mocks.preview} />);
-        expect(bpm).toHaveValue(401);
-        expect(bpm).toHaveAccessibleDescription(/Source BPM is invalid/);
+        expect(sourceBpmFigure()).toHaveTextContent('401');
+        expect(sourceBpmFigure()).toHaveAccessibleDescription(/Source BPM is invalid/);
         state.samples[0] = { ...sample, sync: { ...sample.sync, mtimeMs: 2 } };
         rerender(<LibraryBrowser preview={mocks.preview} />);
-        expect(bpm).toHaveValue(120);
+        expect(sourceBpmFigure()).toHaveTextContent('120');
         state.samples[0] = { ...sample, sync: { ...sample.sync, mtimeMs: 1 } };
         rerender(<LibraryBrowser preview={mocks.preview} />);
-        expect(bpm).toHaveValue(120);
+        expect(sourceBpmFigure()).toHaveTextContent('120');
     });
 
-    it('describes each focused candidate before Sync playback and keeps BPM specific to it', () => {
+    it('describes each focused candidate before Sync playback and keeps BPM specific to it', async () => {
         const state = createLibraryState({
             provider: 'browser',
             ext: 'wav',
@@ -373,8 +358,8 @@ describe('LibraryBrowser', () => {
         mocks.preview.prepareSync.mockReturnValue(schedule);
         mocks.getCachedAudioBuffer.mockReturnValue(buffer);
         render(<LibraryBrowser preview={mocks.preview} />);
-        fireEvent.click(screen.getByRole('checkbox', { name: 'Sync to project tempo' }));
-        const known = screen.getByRole('option', { name: 'Sample A known' });
+        toggleSync();
+        const known = screen.getByRole('option', { name: "Sample A known, 120 BPM, fits the song's tempo" });
         act(() => known.focus());
         fireEvent.keyDown(known, { key: 'Enter' });
         expect(mocks.preview.prepareSync).toHaveBeenLastCalledWith(120);
@@ -383,8 +368,9 @@ describe('LibraryBrowser', () => {
         const oneShot = screen.getByRole('option', { name: 'Sample B one shot' });
         expect(oneShot).toHaveFocus();
         expect(oneShot).toHaveAccessibleDescription(/source BPM.*unknown/i);
-        expect(screen.getByRole('spinbutton', { name: 'Source BPM' })).toHaveValue(null);
-        expect(screen.getByText(/B one shot.*source BPM.*unknown/i)).toBeInTheDocument();
+        const player = await screen.findByRole('group', { name: 'Player, B one shot' });
+        expect(player).toHaveTextContent(/source BPM is unknown/i);
+        expect(sourceBpmFigure()).toHaveAccessibleName('Source BPM unknown, type to change');
         fireEvent.keyDown(oneShot, { key: 'Enter' });
         fireEvent.keyDown(oneShot, { key: ' ' });
         fireEvent.keyDown(oneShot, { key: 'ArrowDown' });
@@ -403,24 +389,26 @@ describe('LibraryBrowser', () => {
         expect(mocks.preview.prepareSync).toHaveBeenCalledTimes(1);
         expect(mocks.preview.play).toHaveBeenCalledTimes(1);
         expect(mocks.preview.playFile).not.toHaveBeenCalled();
-        fireEvent.change(screen.getByRole('spinbutton', { name: 'Source BPM' }), { target: { value: '401' } });
+        enterSourceBpm('401');
         expect(rhythm).toHaveAccessibleDescription(/source BPM.*invalid/i);
         fireEvent.keyDown(rhythm, { key: 'Enter' });
         expect(mocks.preview.prepareSync).toHaveBeenCalledTimes(1);
-        fireEvent.change(screen.getByRole('spinbutton', { name: 'Source BPM' }), { target: { value: '90' } });
+        enterSourceBpm('90');
         fireEvent.keyDown(rhythm, { key: 'Enter' });
         expect(mocks.preview.prepareSync).toHaveBeenLastCalledWith(90);
         expect(mocks.preview.play).toHaveBeenLastCalledWith('sample3', buffer, schedule);
         act(() => screen.getByRole('button', { name: 'Play B one shot' }).focus());
-        expect(screen.getByRole('spinbutton', { name: 'Source BPM' })).toHaveValue(null);
-        fireEvent.click(screen.getByRole('checkbox', { name: 'Sync to project tempo' }));
-        expect(screen.getByRole('button', { name: 'Play C rhythm' })).not.toHaveAttribute('tabindex', '-1');
+        await screen.findByRole('group', { name: 'Player, B one shot' });
+        expect(sourceBpmFigure()).toHaveAccessibleName('Source BPM unknown, type to change');
+        toggleSync();
+        expect(screen.getByRole('button', { name: 'Play B one shot' })).not.toHaveAttribute('tabindex', '-1');
+        expect(screen.getByRole('button', { name: 'Play C rhythm' })).toHaveAttribute('tabindex', '-1');
         fireEvent.keyDown(oneShot, { key: ' ' });
         expect(mocks.preview.play).toHaveBeenLastCalledWith('sample2', buffer);
         expect(mocks.preview.prepareSync).toHaveBeenCalledTimes(2);
     });
 
-    it('keeps the selected Raw candidate when an earlier row action receives focus', () => {
+    it('moves the cursor to the row whose action receives focus with Sync off', () => {
         const state = createLibraryState({
             provider: 'browser',
             ext: 'wav',
@@ -441,10 +429,15 @@ describe('LibraryBrowser', () => {
         const lastRow = screen.getByRole('option', { name: 'Sample C' });
         expect(lastRow).toHaveFocus();
         const earlierAction = screen.getByRole('button', { name: 'Play B' });
-        expect(earlierAction).not.toHaveAttribute('tabindex', '-1');
+        expect(earlierAction).toHaveAttribute('tabindex', '-1');
+        expect(screen.getByRole('button', { name: 'Play C' })).not.toHaveAttribute('tabindex', '-1');
         act(() => earlierAction.focus());
-        expect(lastRow).toHaveAttribute('tabindex', '0');
-        expect(lastRow).toHaveAttribute('aria-selected', 'true');
+        const focusedRow = screen.getByRole('option', { name: 'Sample B' });
+        expect(focusedRow).toHaveAttribute('tabindex', '0');
+        expect(focusedRow).toHaveAttribute('aria-selected', 'true');
+        expect(lastRow).toHaveAttribute('tabindex', '-1');
+        expect(earlierAction).not.toHaveAttribute('tabindex', '-1');
+        expect(screen.getByRole('group', { name: 'Player, B' })).toBeInTheDocument();
     });
 
     it('drags only the row’s own Sync tempo and preserves a deliberate Raw drag', () => {
@@ -460,9 +453,8 @@ describe('LibraryBrowser', () => {
         mocks.libraryState = state;
         render(<LibraryBrowser preview={mocks.preview} />);
 
-        const sync = screen.getByRole('checkbox', { name: 'Sync to project tempo' });
-        fireEvent.click(sync);
-        fireEvent.change(screen.getByRole('spinbutton', { name: 'Source BPM' }), { target: { value: '120' } });
+        toggleSync();
+        enterSourceBpm('120');
         const firstRow = screen.getByRole('option', { name: 'Sample First' });
         const secondRow = screen.getByRole('option', { name: 'Sample Second' });
         const dataTransfer = { setData: vi.fn<(type: string, data: string) => void>(), effectAllowed: '' };
@@ -488,7 +480,7 @@ describe('LibraryBrowser', () => {
             'warning'
         );
 
-        fireEvent.click(sync);
+        toggleSync();
         fireEvent.dragStart(secondRow, { dataTransfer });
         expect(dataTransfer.setData).toHaveBeenCalledWith(
             'application/x-sourdaw-sample',
@@ -641,6 +633,104 @@ describe('LibraryBrowser', () => {
             'Open folder Snares, 0 files',
             'Open folder Vinyl, 0 files',
         ]);
+    });
+
+    it.each<[string, string[], string]>([
+        ['holds nothing at all', [], 'Samples0'],
+        ['has a sample beside its subfolder', ['', 'Drums'], 'Samples1'],
+    ])('titles the sample list of a folder that %s', (_case, sampleFolders, title) => {
+        const state = createLibraryState({
+            provider: 'desktop',
+            ext: 'wav',
+            rootRef: '/Samples',
+            relativePath: 'Kick.wav',
+            displayName: 'Kick',
+        });
+        const base = state.samples[0]!;
+        state.samples = sampleFolders.map((folder, index) => ({ ...base, id: `sample${index}`, folder }));
+        mocks.libraryState = state;
+
+        render(<LibraryBrowser preview={mocks.preview} />);
+
+        expect(screen.getByRole('listbox', { name: 'Samples' }).previousElementSibling).toHaveTextContent(title);
+    });
+
+    it('keeps the sample count of a folder beside a subfolder when favorites only hides all its samples', () => {
+        const state = createLibraryState({
+            provider: 'desktop',
+            ext: 'wav',
+            rootRef: '/Samples',
+            relativePath: 'Kick.wav',
+            displayName: 'Kick',
+        });
+        const base = state.samples[0]!;
+        state.samples = [base, { ...base, id: 'sample2', folder: 'Drums' }];
+        state.favoritesOnly = true;
+        mocks.libraryState = state;
+
+        render(<LibraryBrowser preview={mocks.preview} />);
+
+        expect(screen.getByRole('listbox', { name: 'Samples' }).previousElementSibling).toHaveTextContent('Samples0');
+    });
+
+    it('inside a folder hides the root list and its back control steps one level up', () => {
+        const state = createLibraryState({
+            provider: 'desktop',
+            ext: 'wav',
+            rootRef: '/Users/jose/Samples',
+            relativePath: 'Drums/Kits/Kick.wav',
+            displayName: 'Kick',
+        });
+        state.samples[0]!.folder = 'Drums/Kits';
+        state.currentFolder = 'Drums/Kits';
+        mocks.libraryState = state;
+
+        const { unmount } = render(<LibraryBrowser preview={mocks.preview} />);
+
+        expect(screen.queryByRole('button', { name: /^Library folder Samples,/ })).toBeNull();
+        const back = screen.getByRole('button', { name: 'Back to Drums from Kits' });
+        expect(back).toHaveTextContent('Kits');
+        expect(back).toHaveAttribute('title', 'Samples/Drums/Kits');
+        fireEvent.click(back);
+        const afterBack = libraryStore.value;
+        if (!afterBack) {
+            throw new Error('library store is empty after back navigation');
+        }
+        expect(afterBack.currentFolder).toBe('Drums');
+        unmount();
+
+        state.currentFolder = 'Drums';
+        const topFolder = render(<LibraryBrowser preview={mocks.preview} />);
+
+        expect(screen.queryByRole('button', { name: /^Library folder Samples,/ })).toBeNull();
+        const rootBack = screen.getByRole('button', { name: 'Back to Samples from Drums' });
+        expect(rootBack).toHaveTextContent('Drums');
+        fireEvent.click(rootBack);
+        const afterRootBack = libraryStore.value;
+        if (!afterRootBack) {
+            throw new Error('library store is empty after root back navigation');
+        }
+        expect(afterRootBack.currentFolder).toBeNull();
+        topFolder.unmount();
+
+        state.currentFolder = null;
+        const { rerender } = render(<LibraryBrowser preview={mocks.preview} />);
+
+        expect(screen.queryByRole('button', { name: /^Library folder Samples,/ })).toBeNull();
+        // Only folders here, so no "Samples 0" header sits between them and the empty list.
+        const lastFolderRow = screen.getByRole('listbox', { name: 'Samples' }).previousElementSibling;
+        expect(lastFolderRow).toHaveAccessibleName(/^Open folder Drums,/);
+        const folderListBack = screen.getByRole('button', { name: 'Back to Folders from Samples' });
+        expect(folderListBack).toHaveTextContent('Samples');
+        fireEvent.click(folderListBack);
+        const afterFolderListBack = libraryStore.value;
+        if (!afterFolderListBack) {
+            throw new Error('library store is empty after folder list back navigation');
+        }
+        expect(afterFolderListBack.activeRootId).toBeNull();
+        mocks.libraryState = { ...state, activeRootId: afterFolderListBack.activeRootId };
+        rerender(<LibraryBrowser preview={mocks.preview} />);
+        expect(screen.getByRole('button', { name: /^Library folder Samples,/ })).toBeInTheDocument();
     });
 
     it('should not show the browser risky-format warning in the native runtime', async () => {
@@ -846,13 +936,65 @@ describe('LibraryBrowser', () => {
         expect(preview.stop).toHaveBeenCalledTimes(1);
     });
 
+    it('stops the replacement preview handle on unmount after the preview prop changes', () => {
+        const initialPreview = { ...mocks.preview, stop: vi.fn() };
+        const updatedPreview = { ...mocks.preview, stop: vi.fn() };
+        const { rerender, unmount } = render(<LibraryBrowser preview={initialPreview} />);
+
+        rerender(<LibraryBrowser preview={updatedPreview} />);
+        unmount();
+
+        expect(initialPreview.stop).not.toHaveBeenCalled();
+        expect(updatedPreview.stop).toHaveBeenCalledTimes(1);
+    });
+
+    it('uses the latest preview stop handle for a layout-effect handler after the preview prop changes', () => {
+        mocks.libraryState = createLibraryState({
+            provider: 'desktop',
+            ext: 'wav',
+            rootRef: '/Users/jose/Samples',
+            relativePath: 'Drums/Kick.wav',
+            displayName: 'Kick',
+        });
+        const initialPreview = { ...mocks.preview, playingId: 'sample1', stop: vi.fn() };
+        const updatedPreview = { ...mocks.preview, playingId: 'sample1', stop: vi.fn() };
+        let stopOnLayout = false;
+        const layoutProbe = () => (
+            <LayoutStopProbe
+                onLayout={() => {
+                    if (stopOnLayout) {
+                        screen.getByRole('button', { name: 'Stop Kick' }).click();
+                    }
+                }}
+            />
+        );
+        const { rerender } = render(
+            <>
+                <LibraryBrowser preview={initialPreview} />
+                {layoutProbe()}
+            </>
+        );
+
+        stopOnLayout = true;
+        rerender(
+            <>
+                <LibraryBrowser preview={updatedPreview} />
+                {layoutProbe()}
+            </>
+        );
+
+        expect(updatedPreview.stop).toHaveBeenCalledTimes(1);
+        expect(initialPreview.stop).not.toHaveBeenCalled();
+    });
+
     it('plays cached factory sample buffer when clicked on browser provider', async () => {
         const dummyBuffer = {
             duration: 1,
             length: 44100,
             numberOfChannels: 2,
             sampleRate: 44100,
-        } as AudioBuffer;
+            getChannelData: () => new Float32Array(1),
+        } as unknown as AudioBuffer;
         mocks.getCachedAudioBuffer.mockReturnValue(dummyBuffer);
         mocks.isNativeSampleLibraryRuntimeAvailable.mockReturnValue(false);
 
@@ -897,6 +1039,10 @@ describe('LibraryBrowser', () => {
 
         render(<LibraryBrowser preview={mocks.preview} />);
 
+        // Inside a root, the crumb names the open folder as a back control to the root, and the root list is hidden.
+        expect(screen.getByRole('button', { name: 'Back to Factory Samples from Drums' })).toHaveTextContent('Drums');
+        expect(screen.queryByRole('button', { name: /^Library folder Factory Samples,/ })).toBeNull();
+
         fireEvent.click(screen.getByRole('button', { name: 'Play Kick' }));
 
         await waitFor(() => {
@@ -911,7 +1057,8 @@ describe('LibraryBrowser', () => {
             length: 44100,
             numberOfChannels: 2,
             sampleRate: 44100,
-        } as AudioBuffer;
+            getChannelData: () => new Float32Array(1),
+        } as unknown as AudioBuffer;
         mocks.getCachedAudioBuffer.mockReturnValue(dummyBuffer);
         mocks.isNativeSampleLibraryRuntimeAvailable.mockReturnValue(true);
 

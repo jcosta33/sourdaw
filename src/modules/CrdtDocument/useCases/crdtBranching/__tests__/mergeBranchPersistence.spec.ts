@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 
 import { automergeRepository } from '../../../repositories/automergeRepository';
-import { loadAllFromIdb } from '../../../repositories/crdtPersistence/loadAllFromIdb';
+import { loadPersistenceSnapshotFromIdb } from '../../../repositories/crdtPersistence/loadPersistenceSnapshotFromIdb';
 import { EMPTY_PERSISTENCE_AUTHORITY } from '../../../repositories/crdtPersistence/persistenceAuthorityModel';
 import {
     TransactionalPersistence,
@@ -34,7 +34,8 @@ vi.mock('#/infra/store/storage/createAutomergeStorage', async (importOriginal) =
     ...(await importOriginal<typeof import('#/infra/store/storage/createAutomergeStorage')>()),
     flushAutomergeStorageWrites: vi.fn(),
 }));
-vi.mock('../../../stores/branchStore', () => ({
+vi.mock('../../../stores/branchStore', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('../../../stores/branchStore')>()),
     get branchStore() {
         return { value: mocks.branchState, set: vi.fn() };
     },
@@ -53,8 +54,8 @@ vi.stubGlobal(
 async function readBundle(
     persistence: TransactionalPersistence,
     occurrence: number
-): Promise<Awaited<ReturnType<typeof loadAllFromIdb>>> {
-    const load = loadAllFromIdb();
+): Promise<NonNullable<Awaited<ReturnType<typeof loadPersistenceSnapshotFromIdb>>>['bundle']> {
+    const load = loadPersistenceSnapshotFromIdb().then((snapshot) => snapshot?.bundle ?? null);
     const transaction = await persistence.waitForTransaction('readonly', occurrence);
     transaction.complete();
     return load;

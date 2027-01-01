@@ -1,9 +1,9 @@
+import { type AnalysisMeasureRead } from '../models/AnalysisMeasureRead';
 import { type ApplicationToolReceipt } from '../models/ApplicationOwnedTool';
 import { type MeasurementAdmitter } from '../models/MeasurementBudget';
 import { type ProjectContextSection } from '../models/ProjectContext';
 import { type ToolCallResult } from '../models/ToolCallResult';
 
-import { type AnalysisMeasureRead } from './answerContractTypes';
 import { executePreviewMeasurement } from './executePreviewMeasurement';
 import { measurementFailureReceipt } from './measurementFailureReceipt';
 import { measureProjectScope } from './measureProjectScope';
@@ -68,14 +68,5 @@ export async function executeAnalysisMeasure(input: ExecuteAnalysisMeasureInput)
     if (measured.status === 'failed') {
         return read(measurementFailureReceipt(input, measured.failure));
     }
-    return {
-        ...read(projectMeasurementReceipt(input, parsed.value, measured.measurement)),
-        answerMeasurement: {
-            revision: input.projectRevision,
-            scope: parsed.value.scope,
-            range: measured.measurement.range,
-            metrics: parsed.value.metrics,
-            targets: measured.measurement.targets,
-        },
-    };
+    return read(projectMeasurementReceipt(input, parsed.value, measured.measurement));
 }

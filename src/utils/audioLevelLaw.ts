@@ -1,6 +1,6 @@
 /**
  * Level laws: the shared dB ↔ linear-gain conversion, the fader ceiling, and
- * the send-control taper (FX-7).
+ * the send-control taper.
  *
  * Two distinct things are easy to conflate here:
  *
@@ -11,11 +11,10 @@
  *   project saved with `gain: 0.8` keeps `0.8`, and only what a control
  *   *displays* for that value can change.
  * - **Control position** is what a slider reports (0–100). Mapping that
- *   position linearly onto gain is the ergonomics defect FX-7 names: half the
- *   travel is spent between −6 dB and 0 dB, while the entire useful bottom of
- *   a send (−60 dB … −20 dB) is crushed into the last three steps. The taper
- *   below spends the travel evenly in **decibels** instead, which is what a
- *   first-class mixer does.
+ *   position linearly onto gain spends half the travel between −6 dB and 0 dB,
+ *   while the entire useful bottom of a send (−60 dB … −20 dB) is crushed into
+ *   the last three steps. The taper below spends the travel evenly in
+ *   **decibels** instead, which is what a first-class mixer does.
  *
  * Pan appears here only as a unit conversion (`toStereoPan` /
  * `fromStereoPan`). `StereoPannerNode` — used by both the live strip and the
@@ -146,16 +145,11 @@ export type GainDbFormat = {
 /**
  * The shared fader dB readout: `-∞` at silence, one decimal everywhere else.
  * Every fader-style dB readout in the mixer (track strip, master strip)
- * formats through here rather than through its own arithmetic — a hand-rolled
- * formula per strip is how the track strip ended up reporting "0.0 dB" at a
- * gain of 0.8 (true value ≈ −1.9 dB) and the master strip disagreed with it
- * on a different wrong number.
+ * formats through here rather than through its own arithmetic.
  *
  * The AI confirmation prose formats through here too, at two trimmed
- * decimals. Its own copy of this arithmetic was a fourth statement of the
- * same law, free to drift from the three the mixer already shares — and a
- * confirmation sentence that disagrees with the strip the user is about to
- * look at is worse than no sentence.
+ * decimals. A confirmation sentence that disagrees with the strip the user is
+ * about to look at is worse than no sentence.
  */
 export function formatGainDb(gain: number, format: GainDbFormat = {}): string {
     return formatDecibels(gainToDb(gain), format);
@@ -189,12 +183,9 @@ export const FADER_HEADROOM_DB = 6;
  *
  * This is a **product invariant, not an implementation detail** — every writer
  * of a track's fader gain must apply it, or a value the fader itself cannot
- * produce reaches the output. #789 found the first half of that divergence (a
- * stored gain above unity rendered louder on export than it ever played back)
- * and fixed the static strip gain; {@link clampFaderGain} is the shared law
- * both runtimes now route through, including gain *automation*, which
- * escaped the offline clamp because it writes the AudioParam directly rather
- * than through the strip's initial value.
+ * produce reaches the output. {@link clampFaderGain} is the shared law both
+ * runtimes route through, including gain *automation*, which writes the
+ * AudioParam directly and would otherwise escape the offline clamp.
  */
 export const FADER_MAX_GAIN = dbToGain(FADER_HEADROOM_DB);
 
@@ -204,10 +195,7 @@ export const FADER_MAX_GAIN = dbToGain(FADER_HEADROOM_DB);
  * A tool description that names a ceiling is a *contract with the model*, and
  * the model will not ask for a value it has been told is out of range. Every
  * such description therefore derives its number from here rather than typing
- * one: the literals this constant replaced still read `1.0` after the ceiling
- * moved to `+{@link FADER_HEADROOM_DB} dB`, so the widened acceptor was
- * unreachable from the tool path — the model asked for `1.0` and got unity
- * when the user asked for make-up gain.
+ * one.
  *
  * Three decimals, rounded down by truncation of the trailing digits, so the
  * advertised value is always one the acceptor honours.
@@ -455,7 +443,7 @@ export function resolveLevelArgument(argument: LevelArgument, current: number, l
  * itself: `FADER_MAX_GAIN` is defined as `dbToGain(FADER_HEADROOM_DB)`, and
  * re-deriving the figure through `gainToDb` loses a step of binary precision
  * (`5.999999999999998`), which refused the +6 dB the fader's own travel
- * offers (#4964). `TRACK_FADER_LAW` states this same ceiling exactly.
+ * offers. `TRACK_FADER_LAW` states this same ceiling exactly.
  */
 function laneCeilingDb(maxValue: number): number {
     if (maxValue === FADER_MAX_GAIN) {
@@ -565,15 +553,13 @@ export function resolveSendLevelFields(
  * Ceiling for a VCA group's own gain multiplier, before it folds into a
  * member track's fader. Deliberately **not** derived from {@link
  * FADER_HEADROOM_DB} — a VCA multiplier is not a fader position, and the
- * render fold already clamps the *composed* result to {@link
- * FADER_MAX_GAIN} regardless of how large the raw multiplier is
- * (`createOfflineTrackStrip.ts`'s `clampFaderGain(track.gain *
- * vcaMultiplier)`, `graph.rs`'s `folded.min(fader_max_gain())`). This is the
- * bound the engine's actual VCA write path enforces on the multiplier
- * itself — `setVcaGain.ts` clamps to this same constant — so any AI-facing
- * check of a raw VCA gain value matches it, rather than being either looser
- * than what a person can never reach or stricter than what a person's own
- * slider already allows.
+ * render fold already clamps the *composed* result of track gain × VCA
+ * multiplier to {@link FADER_MAX_GAIN} regardless of how large the raw
+ * multiplier is. This is the bound the engine's actual VCA write path enforces
+ * on the multiplier itself — canonical VCA track gain writes clamp to this same
+ * constant — so any AI-facing check of a raw VCA gain value matches it, rather
+ * than being either looser than what a person can never reach or stricter than
+ * what a person's own slider already allows.
  */
 export const VCA_MAX_GAIN = 2;
 export const VCA_LEVEL_LAW: LevelLaw = { floorDb: SEND_MIN_DB, ceilingDb: gainToDb(VCA_MAX_GAIN), unity: 1 };
@@ -668,6 +654,23 @@ export function fromStereoPan(nodePan: number): number {
  * stores, and merging them would silently make that impossible.
  */
 export const METER_FLOOR_DB = -60;
+
+/**
+ * A measured level as a meter's figure, without its unit: `-∞` at or below {@link METER_FLOOR_DB}, and
+ * `+∞` for the infinite sample of a blown-up signal.
+ */
+export function formatMeterDb(db: number): string {
+    if (db === Number.POSITIVE_INFINITY) {
+        return '+∞';
+    }
+    return formatDecibels(db <= METER_FLOOR_DB ? Number.NEGATIVE_INFINITY : db);
+}
+
+/** A level meter's colour turns from safe to hot above this level. */
+export const METER_HOT_DB = -12;
+
+/** A level meter's colour turns to clip above this level. */
+export const METER_CLIP_DB = -3;
 
 /**
  * EBU R 128 broadcast loudness target, also the common streaming delivery

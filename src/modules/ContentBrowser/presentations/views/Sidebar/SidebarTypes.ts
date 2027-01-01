@@ -1,9 +1,9 @@
 /**
  * Shared type for the Sidebar view tree.
  *
- * Lives at the same depth as the Sidebar tab files so both the parent
- * Sidebar.tsx and the child tab views can import it without forming a
- * cycle through `../Sidebar`.
+ * Lives at the same depth as the Sidebar tab views so both the parent Sidebar
+ * and the child tabs can import it without forming a cycle through the Sidebar
+ * module.
  */
 
 export type SidebarRoute = {

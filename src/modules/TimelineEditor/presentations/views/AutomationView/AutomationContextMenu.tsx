@@ -5,7 +5,6 @@ import { type ReactElement, useRef } from 'react';
 
 import { DawContextMenuSurface } from '#/components/daw/DawContextMenuSurface';
 import { DawMenuButton, DawMenuSectionLabel, DawMenuSeparator } from '#/components/daw/DawMenuParts';
-import { cn } from '#/utils/Styles/cn';
 import { useContextMenuDismiss } from '#/utils/UI/useContextMenuDismiss';
 
 import { type AutomationPoint, type AutomationCurveType } from '../../../models/AutomationViewTypes';
@@ -51,15 +50,12 @@ export const AutomationContextMenu = ({
         >
             {section !== 'shape' ? (
                 <>
-                    <DawMenuSectionLabel className="px-2">Curve Type</DawMenuSectionLabel>
+                    <DawMenuSectionLabel>Curve Type</DawMenuSectionLabel>
                     {CURVE_OPTIONS.map((opt) => (
                         <DawMenuButton
                             key={opt.value}
-                            className={cn(
-                                'justify-start px-3 text-foreground hover:bg-accent/50 hover:text-foreground',
-                                points.find((param) => Math.abs(param.beat - beat) < 0.05)?.curve === opt.value &&
-                                    'text-primary font-medium'
-                            )}
+                            active={points.find((param) => Math.abs(param.beat - beat) < 0.05)?.curve === opt.value}
+                            className="justify-start hover:bg-accent/50"
                             onClick={() => onCurveSelect(opt.value)}
                         >
                             {opt.label}
@@ -68,13 +64,13 @@ export const AutomationContextMenu = ({
                     <DawMenuSeparator />
                 </>
             ) : null}
-            <DawMenuSectionLabel className="px-2">Insert Shape</DawMenuSectionLabel>
+            <DawMenuSectionLabel>Insert Shape</DawMenuSectionLabel>
             {SHAPE_OPTIONS.map((opt) => (
                 <DawMenuButton
                     key={opt.value}
-                    className="justify-start px-3 text-foreground hover:bg-accent/50 hover:text-foreground"
+                    className="justify-start hover:bg-accent/50"
                     leadingContent={
-                        <span aria-hidden="true" className="w-4 shrink-0 text-center">
+                        <span aria-hidden="true" className="shrink-0 text-center">
                             {opt.glyph}
                         </span>
                     }

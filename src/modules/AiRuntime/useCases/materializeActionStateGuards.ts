@@ -4,6 +4,7 @@ import { type MaterializableRuntimeAction } from '../models/ExecutableRuntimeAct
 import { type RuntimeActionType } from '../models/RuntimeAction';
 
 import { guardTrackAction } from './actionStateGuards/guardTrackAction';
+import { listBatchParameterWrites } from './actionStateGuards/listBatchParameterWrites';
 import {
     type MaterializationState,
     type MaterializationStep,
@@ -219,10 +220,11 @@ const materializerByActionType: { readonly [Type in RuntimeActionType]: ActionMa
     saveTrackTemplate: passThrough,
     deleteTrackTemplate: passThrough,
     setProductionBrief: passThrough,
-    createVcaGroup: passThrough,
-    assignToVca: passThrough,
-    removeFromVca: passThrough,
-    setVcaGain: passThrough,
+    setTrackVca: (action, state) =>
+        guardTrackAction(state, action.payload.trackId, (track) => ({
+            type: 'setTrackVca',
+            payload: { ...action.payload, expectedVcaTrackId: track.vcaGroupId ?? null },
+        })),
     addNotes: passThrough,
     addChordEvent: passThrough,
     toggleChordTrack: passThrough,
@@ -294,6 +296,8 @@ export function materializeActionStateGuards(
         reservedAdjustmentRegionIds,
         projectedAdjustmentLayers,
         deviceIdsByTrack,
+        batchParameterWrites: listBatchParameterWrites(actions),
+        heldParameterValues: new Map(),
     };
     const materialized: AppAction[] = [];
 

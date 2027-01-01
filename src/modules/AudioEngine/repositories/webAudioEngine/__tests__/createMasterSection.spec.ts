@@ -77,7 +77,7 @@ describe('createMasterSection', () => {
         const section = createMasterSection({ context, mode: 'live' });
 
         // gain0 master, gain1 mono, gain2 dim, gain3 preview gate, gain4 tap sink;
-        // analyser0 master, analyser1/2 left/right.
+        // analyser0 master, analyser1/2 left/right, analyser3 spectrum.
         expect(log).toEqual([
             'gain0->analyser0',
             'analyser0->gain3',
@@ -89,6 +89,8 @@ describe('createMasterSection', () => {
             'splitter0->analyser2:1',
             'analyser1->gain4',
             'analyser2->gain4',
+            'analyser0->analyser3',
+            'analyser3->gain4',
             'gain4->destination0',
         ]);
         expect(section.gainNode.gain.value).toBe(0.8);
@@ -96,6 +98,9 @@ describe('createMasterSection', () => {
         expect(section.analyser.smoothingTimeConstant).toBe(0.8);
         expect(section.analyserLeft.fftSize).toBe(256);
         expect(section.analyserRight.fftSize).toBe(256);
+        expect(section.spectrumAnalyser).toBeDefined();
+        expect(section.spectrumAnalyser.fftSize).toBe(4096);
+        expect(section.spectrumAnalyser.smoothingTimeConstant).toBe(0.8);
         expect(section.stereoTapSink.gain.value).toBe(0);
         expect(section.meterNode()).toBeUndefined();
         expect(section.readPeak()).toBeNull();
@@ -169,7 +174,7 @@ describe('createMasterSection', () => {
             effect();
         }
 
-        expect(effects).toHaveLength(10);
+        expect(effects).toHaveLength(11);
         expect(log).toEqual([
             'gain0 x',
             'meter0 x',
@@ -180,6 +185,7 @@ describe('createMasterSection', () => {
             'splitter0 x',
             'analyser1 x',
             'analyser2 x',
+            'analyser3 x',
             'gain4 x',
         ]);
         expect(section.meterNode()).toBeUndefined();

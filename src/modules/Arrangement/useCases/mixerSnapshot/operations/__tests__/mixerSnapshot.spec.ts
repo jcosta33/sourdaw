@@ -1,8 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+import { handleApplyMixerSnapshot } from '../../../../handlers/mixerSnapshot/handleApplyMixerSnapshot';
 import { mixerSnapshotStore } from '../../../../stores/mixerSnapshotStore';
 import { deleteMixerSnapshot } from '../deleteMixerSnapshot';
-import { recallMixerSnapshot } from '../recallMixerSnapshot';
 import { saveMixerSnapshot } from '../saveMixerSnapshot';
 
 import type * as trackStateRepo from '../../../../repositories/track/getTrackState';
@@ -81,23 +81,27 @@ describe('saveMixerSnapshot', () => {
     });
 });
 
-describe('recallMixerSnapshot', () => {
+function recall(snapshotId: string) {
+    return { type: 'applyMixerSnapshot' as const, payload: { kind: 'recall' as const, snapshotId } };
+}
+
+describe('applyMixerSnapshot', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         mixerSnapshotStore.set({ snapshots: [] });
     });
 
-    it('returns null when snapshot not found', () => {
+    it('writes nothing when snapshot not found', () => {
         mocks.getTrackState.mockReturnValue({ tracks: make_tracks(), selectedTrackId: 't1' } as never);
-        expect(recallMixerSnapshot('nonexistent')).toBeNull();
+        expect(handleApplyMixerSnapshot.execute(recall('nonexistent'))).toEqual({ status: 'no-write' });
     });
 
-    it('returns null when no track state', () => {
+    it('writes nothing when no track state', () => {
         mocks.getTrackState.mockReturnValue(null);
-        expect(recallMixerSnapshot('any')).toBeNull();
+        expect(handleApplyMixerSnapshot.execute(recall('any'))).toEqual({ status: 'no-write' });
     });
 
-    it('restores channel values and returns previous state', () => {
+    it('restores channel values and captures their previous state', () => {
         const tracks = make_tracks();
         mocks.getTrackState.mockReturnValue({ tracks, selectedTrackId: 't1' } as never);
         const snap = saveMixerSnapshot('Baseline');
@@ -111,9 +115,14 @@ describe('recallMixerSnapshot', () => {
             selectedTrackId: 't1',
         } as never);
 
-        const previous = recallMixerSnapshot(snap!.id);
-        expect(previous).not.toBeNull();
-        expect(previous![0]).toMatchObject({ trackId: 't1', gain: 1.0, muted: true });
+        const action = recall(snap!.id);
+        expect(handleApplyMixerSnapshot.describe(action).inverseAction).toMatchObject({
+            type: 'applyMixerSnapshot',
+            payload: {
+                replacement: [expect.objectContaining({ trackId: 't1', gain: 1, muted: true }), expect.any(Object)],
+            },
+        });
+        expect(handleApplyMixerSnapshot.execute(action)).toMatchObject({ status: 'written' });
         expect(mocks.setTrackState).toHaveBeenCalled();
     });
 });

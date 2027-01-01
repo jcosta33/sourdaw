@@ -227,7 +227,7 @@ export const RetainedSectionRenderManualReview = ({
 
     const hasUnavailableEvidence = review.jobs.some(({ availability }) => availability === 'unavailable');
     return (
-        <section className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2.5 text-xs">
+        <section className="rounded-lg border border-edge-sheet bg-amber-500/10 px-3 py-2.5 text-xs">
             <p className="font-medium text-foreground">Retained section render requires review</p>
             <p className="mt-1 text-muted-foreground">
                 Receipt {review.binding.receiptIdentity}; {review.binding.commands.length} render command(s).
@@ -250,7 +250,7 @@ export const RetainedSectionRenderManualReview = ({
                                     <Row gap={2} className="mt-1.5">
                                         <Button
                                             size="xs"
-                                            variant="secondary"
+                                            variant="default"
                                             className="h-7 gap-1 text-[11px]"
                                             aria-label={`${playingJobKey === jobKey ? 'Stop' : 'Play'} ${job.job.sectionName}`}
                                             aria-pressed={playingJobKey === jobKey}
@@ -266,7 +266,7 @@ export const RetainedSectionRenderManualReview = ({
                                         </Button>
                                         <Button
                                             size="xs"
-                                            variant="secondary"
+                                            variant="default"
                                             className="h-7 gap-1 text-[11px]"
                                             aria-label={`Export ${job.job.sectionName} WAV`}
                                             disabled={isSettling || workingJobKey !== null}
@@ -287,7 +287,7 @@ export const RetainedSectionRenderManualReview = ({
             {hasUnavailableEvidence ? (
                 <Button
                     size="xs"
-                    variant="secondary"
+                    variant="default"
                     className="mt-2 h-7 text-[11px]"
                     disabled={isSettling}
                     onClick={() => settle('missing-evidence')}

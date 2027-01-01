@@ -38,7 +38,7 @@ registerSupportingServicePorts();
 
 /**
  * A re-preview of a vibe batch card measures the refreshed batch and recomposes the card from that
- * measurement. The hosted provider is scripted at the wire, as in `vibeBatchValueChoice.spec.ts`.
+ * measurement. The hosted provider is scripted at the wire.
  */
 const runtimeMocks = vi.hoisted(() => ({ backend: { value: 'cloud' } }));
 const planning = vi.hoisted(() => ({
@@ -84,7 +84,7 @@ vi.mock('../llmOrchestration/inference', async (importOriginal) => {
     };
 });
 
-// A committed batch builds a live strip and its EQ filters on this context, as the skip spec stubs it.
+// A committed batch builds a live strip and its EQ filters on this context.
 vi.hoisted(() => {
     const OriginalAudioContext = globalThis.AudioContext;
     const createAudioParam = (value: number) => ({
@@ -278,8 +278,8 @@ describe('a re-previewed vibe batch card (#6551, #6629)', () => {
             () => drumsChoice(),
             ['Recipe: Shell weight lifted, cymbal shelf eased on Drums — values chosen from measurements.'],
             [
-                'Fresh approval preview on Drums, arrangement [0, 4]: frequency-band energy (bass) 0.5 → 0.76 (verified).',
-                'Fresh approval preview on Drums, arrangement [0, 4]: spectral centroid 1509.09 Hz → 1106.29 Hz (verified).',
+                'Fresh approval preview on Drums, arrangement [0, 4]: frequency-band energy (bass) 0.5 → 0.68 (verified).',
+                'Fresh approval preview on Drums, arrangement [0, 4]: spectral centroid 1536.28 Hz → 1268.6 Hz (verified).',
             ],
         ],
         [
@@ -292,8 +292,8 @@ describe('a re-previewed vibe batch card (#6551, #6629)', () => {
                 'Recipe values are catalogue defaults: the hosted provider declined to choose values (Already warm).',
             ],
             [
-                'Fresh approval preview on Drums, arrangement [0, 4]: frequency-band energy (bass) 0.5 → 0.76 (verified).',
-                'Fresh approval preview on Drums, arrangement [0, 4]: spectral centroid 1509.09 Hz → 1106.28 Hz (verified).',
+                'Fresh approval preview on Drums, arrangement [0, 4]: frequency-band energy (bass) 0.5 → 0.69 (verified).',
+                'Fresh approval preview on Drums, arrangement [0, 4]: spectral centroid 1536.28 Hz → 1248.58 Hz (verified).',
             ],
         ],
     ])('recomposes its %s card from the fresh measurement', async (_case, script, recipeLines, freshFigures) => {
@@ -337,8 +337,8 @@ describe('a re-previewed vibe batch card (#6551, #6629)', () => {
         const centroid = getAgentApprovalView({ confirmationId: replacement.id })
             ?.measuredPreview?.targets.find((target) => target.targetId === DRUMS_ID)
             ?.metrics.find((metric) => metric.metricId === 'spectralCentroid');
-        expect(centroid?.baseline?.value).toBeCloseTo(1509.09, 2);
-        expect(centroid?.preview?.value).toBeCloseTo(1222.59, 2);
+        expect(centroid?.baseline?.value).toBeCloseTo(1536.28, 2);
+        expect(centroid?.preview?.value).toBeCloseTo(1390.845, 2);
     });
 
     // Red when a card proposed before snapshots recorded the value choice no longer re-previews.

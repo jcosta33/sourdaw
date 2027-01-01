@@ -26,7 +26,7 @@ export function selectFreezePrintInput(trackId: string, source: FreezePrintSourc
         targetTrack: target,
         allTracks,
         sidechainRoutes: source.sidechainRoutes,
-        includeSendReturns: true,
+        includeSendReturns: false,
     });
     const input = selectSubgraphPrintInput({ targetTrackId: trackId, renderTracks: subgraph.renderTracks, source });
     return { target, subgraph, input };

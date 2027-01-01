@@ -50,7 +50,7 @@ export const TrackRoutingSection = ({ track }: TrackRoutingSectionProps): ReactE
 
     return (
         <div>
-            <DawHeaderBand compact className="mb-2 rounded-sm" title="Routing" />
+            <DawHeaderBand compact placement="inPanel" title="Routing" />
             <SurfaceCard>
                 <DawReadoutRow label="Output" value={outputLabel} />
                 {inputNames.length > 0 ? (

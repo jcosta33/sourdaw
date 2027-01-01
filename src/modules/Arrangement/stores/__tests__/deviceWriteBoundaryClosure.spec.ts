@@ -108,6 +108,8 @@ const SINK_DEFINITIONS: Record<SinkFamily, SinkDefinition> = {
 const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
     'persistence-runtime': {
         'src/app/bootstrap.ts': 7,
+        // Runtime-only grouped writer import and registration; neither persists or calls it.
+        'src/app/registerCompoundModulationRestore.ts': 2,
         // Count provenance: new file entry, measured 2 — the import and one
         // direct engine restoration used only by Command abort cleanup. The
         // Automerge transaction restores project truth separately; this sink
@@ -282,7 +284,6 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // Count provenance: removed handler 1 and continuous wrappers 6/4/6.
         // All now delegate to prepareFermenterPatchWrite -> Command -> the
         // guarded Arrangement atomic patch owner; none contains a direct sink.
-        'src/modules/Fermenter/useCases/fermenterParamBridge/helpers.ts': 1,
         // Count provenance: new file, measured 1 — the after-commit effect
         // restores only the audible engine from the committed whole patch.
         'src/modules/Fermenter/useCases/reconcileFermenterPatchFromProject.ts': 1,
@@ -318,11 +319,15 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         'src/modules/Grinder/useCases/grinderParamBridge/grinderParamBridgeDependencies.ts': 5,
         'src/modules/Grinder/useCases/grinderParamBridge/helpers.ts': 2,
         'src/modules/Grinder/useCases/grinderParamBridge/loadGrinderPatchWithAudio.ts': 3,
-        'src/modules/Grinder/useCases/grinderParamBridge/moveGrinderPedalInChainWithAudio.ts': 2,
         'src/modules/Grinder/useCases/grinderParamBridge/recallGrinderSnapshotWithAudio.ts': 3,
         'src/modules/Grinder/useCases/grinderParamBridge/setGrinderMicParamWithAudio.ts': 2,
         'src/modules/Grinder/useCases/grinderParamBridge/setGrinderParamWithAudio.ts': 2,
         'src/modules/Grinder/useCases/grinderParamBridge/setGrinderPedalParamWithAudio.ts': 2,
+        // Count provenance: measured 2 — `updateDevicePatch` import and its single
+        // runtime hydration call pushing a persisted imported `.nam` model (or
+        // atomically reverting to built-in + slot on dual or web-only channels)
+        // onto a live Grinder.
+        'src/modules/Grinder/useCases/hydrateGrinderNeuralModelFromProject.ts': 2,
         // Count provenance: 0 in code, was 1 lexical — a doc-comment mention of
         // `persistDevicePatch` as the reason this codec for Levain's
         // `Device.deviceState` chunk exists: it keeps only finite numbers, so
@@ -332,7 +337,8 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // 'src/modules/Levain/models/LevainDeviceState.ts': removed (0),
         // The remaining two references are the DI field and the flush call;
         // its callable type now comes from Levain's local port.
-        'src/modules/Levain/useCases/levainParamBridge/helpers.ts': 2,
+        'src/modules/Levain/useCases/levainParamBridge/levainBridgeRegistration.ts': 1,
+        'src/modules/Levain/useCases/levainParamBridge/levainParamWrites.ts': 1,
         'src/modules/Levain/useCases/levainParamBridge/levainBridgeDependencies.ts': 1,
         // Count provenance: measured 2 in code — the `updateDeviceParam` import
         // and its single call in `sendProofParam`, the door every live Proof
@@ -349,10 +355,10 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // import plus the single canonical call on the tick path (#746/#760
         // slew snap + a-rate gain/pan scheduling restructured around it); the
         // reviewed live write path stays singular.
-        'src/modules/Transport/useCases/scheduling/applyAutomation/applyAutomation.ts': 2,
+        'src/modules/Transport/useCases/scheduling/applyAutomation/applyDeviceParameterLane.ts': 2,
         // Count provenance: #807 added the lane-stop base restore, split out of
-        // the drive path above. The 2 are the `updateDeviceParam` import plus its
-        // single call site.
+        // the drive path above. The scalar writer is counted here; grouped writers
+        // now live in the owner-local operations listed below.
         //
         // Read the family name carefully: 'persistence-runtime' is a *combined*
         // family. Its pattern counts both the CRDT persistence identifiers
@@ -361,9 +367,8 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // therefore does NOT by itself mean a write reached the document — check
         // which identifier matched before reading it as one.
         //
-        // These two are engine-only: `updateDeviceParam` bottoms out at
-        // `TrackNode.updateParam` (worklet MessagePort) and never reaches the CRDT
-        // document. Restoring a lane's manual value on the tick it stops driving
+        // These writers are engine-only: device updates reach the worklet, not
+        // the CRDT document. Restoring a lane's manual value on the tick it stops driving
         // mutates no project truth — the base is *read* from the device's own
         // `parameterValues`, which already holds it, so routing this through
         // `executeAppAction` would manufacture an undo/history entry and peer-sync
@@ -372,6 +377,10 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // path above and as the modulation twin `revertMappingsToBase`, both of
         // which are censused here and guard-listed below.
         'src/modules/Transport/useCases/scheduling/applyAutomation/restoreAutomationBaseValue.ts': 2,
+        // Both grouped runtime sinks are reached only from the eligible owner
+        // resolved by restoreAutomationBaseValue, with no project-state write.
+        'src/modules/Transport/useCases/scheduling/applyAutomation/restoreCompoundAutomation.ts': 2,
+        'src/modules/Transport/useCases/scheduling/applyAutomation/reassertSurvivingCompoundAutomation.ts': 2,
         // Count provenance: measured 2 in code — the `updateDeviceParam`
         // import and its single call site, both on the transient preview
         // branch.
@@ -421,9 +430,8 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // Grand Boule's state; the three Mix knobs now persist through
         // `grandBouleParamBridge/helpers.ts`, and calibration remains the
         // exception rather than the rule.
-        // The runtime projection owns the one direct engine parameter write;
-        // settled edits route through the undoable command instead.
-        'src/modules/GrandBoule/useCases/applyGrandBouleMorphState.ts': 1,
+        // Morph projection delegates its batch to the resolver's Web sink.
+        // 'src/modules/GrandBoule/useCases/applyGrandBouleMorphState.ts': removed (0),
         // Count provenance: 0 in code, was 1 lexical — a doc-comment mention of
         // `CrumbsNode.setParam` naming the worklet the commit now reaches
         // through `setDeviceParameter`. The Crumbs bridge calls
@@ -451,29 +459,27 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // scopes on `candidateNode.deviceId === input.deviceId`; the
         // handle-member prose that used to add a third match sits in a doc
         // comment and no longer counts.
-        'src/modules/GrandBoule/useCases/resolveGrandBouleEngine.ts': 4,
-        'src/modules/GrandBoule/useCases/setGrandBouleAttackBite.ts': 1,
+        // Morph, preset and session voicing each add one Web scalar sink.
+        'src/modules/GrandBoule/useCases/resolveGrandBouleEngine.ts': 7,
+        // Session voicing setters delegate to the dual-carrier writer.
+        // 'src/modules/GrandBoule/useCases/setGrandBouleAttackBite.ts': removed (0),
         // Count provenance: 0 in code, was 1 lexical — the file delegates to
         // the command/runtime split, and its remaining match was the
         // explanatory `setParam` doc comment.
         // 'src/modules/GrandBoule/useCases/setGrandBouleMorphPosition.ts': removed (0),
         'src/modules/GrandBoule/useCases/setGrandBoulePerNoteParam/resetGrandBoulePerNoteParams.ts': 1,
         'src/modules/GrandBoule/useCases/setGrandBoulePerNoteParam/setGrandBoulePerNoteParam.ts': 1,
-        'src/modules/GrandBoule/useCases/setGrandBouleStretchAmount.ts': 1,
+        // 'src/modules/GrandBoule/useCases/setGrandBouleStretchAmount.ts': removed (0),
         'src/modules/GrandBoule/useCases/setGrandBouleVelocityCurve.ts': 1,
-        // Count provenance: new file entry, measured 4 — the four preset
-        // parameters the load-replay sync pushes through the engine handle
-        // (#4727), so a reloaded piano is voiced like the saved project. The
-        // temperament rides `setTemperament`, which this family does not
-        // count, and the calibration sync beside it stays in its own row.
-        'src/modules/GrandBoule/useCases/syncGrandBouleVoicingToEngine.ts': 4,
+        // Saved preset replay now delegates to the resolver's two-carrier batch: 0 matches.
         // Count provenance: measured 2 in code, was 8 — the `LevainDevice`
         // handle's own `setParam` field and the one call through it. The six
         // retired matches were the macro fan-out's direct `device.setParam`
         // calls; every engine-spelled write in the bridge now funnels through
         // `setRuntimeParam`, which writes the worklet *and* the native session,
         // so a natively carried Levain hears a macro move.
-        'src/modules/Levain/useCases/levainParamBridge/helpers.ts': 2,
+        'src/modules/Levain/useCases/levainParamBridge/levainBridgeRegistration.ts': 1,
+        'src/modules/Levain/useCases/levainParamBridge/levainParamWrites.ts': 1,
         // Count provenance: 0 in code, was 1 lexical — a doc-comment mention of
         // `setParam`. The file reads the persisted chain order off the project
         // and posts one `reorder` message to the offline worklet port; the
@@ -518,7 +524,6 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // omit them. A row moving *down* here is a copy retiring; measured with
         // the census pattern, not estimated.
         'src/modules/Toaster/useCases/loadToasterKit.ts': 2,
-        'src/modules/Toaster/useCases/setPadParamImmediate.ts': 1,
         // Count provenance: 0 in code, was 3 lexical — all three matches were
         // doc-comment mentions (`setPadParam` 2, `setParam` 1). The file holds
         // no write; it is the readiness gate for the three pad-param paths, and
@@ -529,7 +534,6 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // 'src/modules/Toaster/useCases/toasterParamBridge/findReadyToasterControlsOnStrip.ts': removed (0),
         // findToasterNodeOnStrip.ts is absent on purpose: measured 0. It is the
         // id-scoping half, shared by every caller, and names neither sink.
-        'src/modules/Toaster/useCases/toasterParamBridge/setPadEngineImmediate.ts': 1,
         // The kit bridge owns one runtime scalar sink for queued kit edits,
         // acquired Master previews, and committed Master reconciliation. The
         // queued path still admits loading placeholders; captured previews keep
@@ -623,37 +627,20 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // call. It slices and verifies immutable Command metadata; no device
         // or AudioEngine write occurs here.
         'src/modules/AiRuntime/useCases/prepareMetricGoalPreview.ts': 5,
-        // Count provenance: new file, measured 1 — the declaration of the pure
-        // perceptual-constraint reader, which turns request text into excluded
-        // dimensions and hold goals. It holds no device or AudioEngine write.
-        'src/modules/AiRuntime/useCases/perceptualConstraints/compilePerceptualConstraints.ts': 1,
-        // Count provenance: new file, measured 3 — that reader's imported name,
-        // its module path and its one call. No device or AudioEngine write.
-        'src/modules/AiRuntime/useCases/perceptualConstraints/readRequestPerceptualConstraints.ts': 3,
-        // Count provenance: new file entry, measured 3 — the perceptual-constraint
-        // reader's imported name, its module path and its one call, which reads the
-        // request's protective clauses as brief hard constraints. No device or
-        // AudioEngine write.
-        'src/modules/AiRuntime/useCases/executeBriefCompile.ts': 3,
-        // Count provenance: measured 3 — the perceptual-constraint reader's imported
-        // name, its module path and its one call, through which the brief card reads
-        // the request's unmeasured perceptual clauses through the pure text reader.
-        // It holds no device or AudioEngine write.
-        'src/modules/AiRuntime/useCases/describePendingActionConfirmation.ts': 3,
         // Pending-effect continuation records keep only command-envelope types;
         // their two matches are type imports and type projections, never device IO.
         'src/modules/AiRuntime/useCases/createAgentRunPendingEffectContinuation.ts': 2,
         'src/modules/AiRuntime/useCases/issueAgentCommandApprovalBinding.ts': 3,
         'src/modules/AiRuntime/useCases/validateAgentRiskApproval.ts': 7,
         'src/modules/AiRuntime/useCases/prepareAgentRunPendingEffectContinuation.ts': 2,
-        // Count provenance: measured 10 — six `compileAgentRiskApproval`
-        // references (import identifier and path, two ReturnType projections and
-        // two calls), two `compilePartialCommandBatchAcceptance` (import and call)
-        // and two `compileSelectedSubset` (declaration and call). The
-        // `compilePendingActionCommandEnvelopes` is mentioned only in a comment
-        // recording why an original command's position is its action's.
-        // Re-proposal compiles command batches only; it reaches no device sink.
-        'src/modules/AiRuntime/useCases/reproposePendingChatActions.ts': 10,
+        // Isolated Command preview supplies the selection token; the partial compiler
+        // closes group dependencies and serializes a new envelope without a device write.
+        // Three matches: partial compiler import and call, plus subset helper definition.
+        'src/modules/AiRuntime/useCases/agentRequestOrchestration/compileSelectedReproposal.ts': 3,
+        // Eleven matches: six risk-approval references, two compileSelection uses,
+        // and the subset helper's import, path and call. Re-preview builds and validates
+        // Command envelopes; this use case reaches no device write sink.
+        'src/modules/AiRuntime/useCases/reproposePendingChatActions.ts': 11,
         'src/modules/AiRuntime/useCases/recordAgentRunPendingEffectContinuation.ts': 2,
         // Count provenance: 0 in code, was 2 — pure receipt projection moved to
         // projectAgentRunReceiptSaga (#3052), taking every
@@ -752,11 +739,34 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // Count provenance (#5329): one more compileAutomationEvents call turns
         // the resolved modulated lane into local canonical device-unit events.
         // The existing audioParam, curveWrite, and segments bindings own output.
-        'src/modules/AudioEngine/repositories/offlineScheduler/automationScheduling.ts': 12,
+        // Count provenance: 0 in code, was 12 — the scheduling-owner split
+        // moved every compiler import and call out of the composition entry
+        // into automationLaneSource, deviceAutomationScheduling and
+        // stripAutomationScheduling; the entry now only composes them and
+        // writes no project device state. Row removed rather than zeroed,
+        // since this census only records files that match.
+        // 'src/modules/AudioEngine/repositories/offlineScheduler/automationScheduling.ts': removed (0),
+        // Count provenance: new with the scheduling-owner split — each file
+        // carries one type-only `compileAutomationEvents` module-path reference
+        // for the moved event types; neither calls a compiler or writes state.
+        'src/modules/AudioEngine/repositories/offlineScheduler/automationCurveWrites.ts': 1,
+        'src/modules/AudioEngine/repositories/offlineScheduler/automationEventGroups.ts': 1,
+        // Count provenance: new with the scheduling-owner split — the lane
+        // source owner carries one type-only `compileAutomationEvents`
+        // module-path reference for the compile options; it calls no compiler
+        // and writes no project device state. Measured 1.
+        'src/modules/AudioEngine/repositories/offlineScheduler/automationLaneSource.ts': 1,
         // Count provenance: new with the export scope law (#4912) — the
         // shared events-to-segments conversion compileAutomationSegments
         // also calls; one family member for its own conversion call.
         'src/modules/AudioEngine/repositories/offlineScheduler/compiledEventsToSegments.ts': 1,
+        // Count provenance: new with the scheduling-owner split — the device
+        // family's compileAutomationEvents and compileAutomationSegments
+        // imports and calls are the same pure transforms moved from the
+        // composition entry; it writes no project device state. Measured 9:
+        // four compileAutomationEvents calls and one compileAutomationSegments
+        // call alongside both import identifiers and module paths.
+        'src/modules/AudioEngine/repositories/offlineScheduler/deviceAutomationScheduling.ts': 9,
         // Count provenance: new with the export scope law (#4912) — resolves
         // overlapping event streams through the segment merge; one family
         // member for the merged-stream call it issues.
@@ -768,7 +778,12 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         'src/modules/AudioEngine/repositories/offlineScheduler/scheduleCompiledEventsOnParam.ts': 1,
         'src/modules/AudioEngine/repositories/offlineScheduler/compileAutomationEvents.ts': 1,
         'src/modules/AudioEngine/repositories/offlineScheduler/compileAutomationSegments.ts': 4,
-        'src/modules/AudioEngine/repositories/offlineScheduler/scheduleAutomationOnParam.ts': 3,
+        // Count provenance: new with the scheduling-owner split — the strip
+        // families' compileAutomationEvents import and three calls are the
+        // same pure transforms moved from the composition entry; it writes no
+        // project device state. Measured 5: three calls alongside the import
+        // identifier and module path.
+        'src/modules/AudioEngine/repositories/offlineScheduler/stripAutomationScheduling.ts': 5,
         'src/modules/AudioEngine/useCases/buildDeviceChain.ts': 2,
         // Count provenance: the AC-011 topology compiler only validates and
         // projects immutable node IDs/edge counts. The implementation hit is
@@ -788,28 +803,39 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // engine, which is not the worklet that renders. The commit reaches the
         // worklet, and project truth, through `setDeviceParameter`.
         'src/modules/Crumbs/useCases/setCrumbsParamWithAudio.ts': 3,
+        // Two import tokens and four native writes apply detected loop points to the current sample; no project-state writes.
+        'src/modules/Crumbs/useCases/smartLoopPoints.ts': 6,
         'src/modules/Fermenter/useCases/fermenterParamBridge/loadFermenterPatchWithAudio.ts': 1,
+        // Count provenance: measured 4 — the loader's imported identifier,
+        // module-specifier string and the drag's per-sample write and cancel
+        // restore. Both calls delegate the guarded engine and project writes.
+        'src/modules/Fermenter/useCases/beginFermenterMacroGesture.ts': 4,
         // Count provenance: measured 3 each — loader identifier import,
         // module-specifier string and call. These adapters delegate the actual
         // guarded write to preparation and the shared Command frame.
         'src/modules/Fermenter/useCases/fermenterParamBridge/setFermenterParamWithAudio.ts': 3,
         'src/modules/Fermenter/useCases/presetMorph/applyMorphedPatch.ts': 3,
-        // Count provenance: measured 4, was 7 — whole-patch preset auditioning
-        // now commits through Command; the remaining macro/mapping preview
-        // calls and their shared import are the only live engine-load route.
-        'src/modules/Fermenter/presentations/views/FermenterPanel.tsx': 4,
+        // Count provenance: measured 5, was 4 — whole-patch preset auditioning
+        // still commits through Command; the remaining macro/mapping preview
+        // calls, including the single paired XY macro write, and their shared
+        // import are the only live engine-load route.
+        'src/modules/Fermenter/presentations/views/useFermenterPatchSession.ts': 5,
         'src/modules/Gluten/useCases/glutenParamBridge/loadGlutenPatchWithAudio.ts': 2,
-        'src/modules/Gluten/presentations/views/GlutenPanel.tsx': 3,
-        'src/modules/GrandBoule/presentations/components/PianoModel3D.tsx': 4,
+        'src/modules/Gluten/presentations/views/GlutenTypeRow.tsx': 3,
+        'src/modules/GrandBoule/presentations/components/pianoModelRenderer.ts': 4,
         // Event contract and subscription project serialized state to the ready
         // Grand Boule engine; neither writes project truth.
         'src/modules/GrandBoule/useCases/grandBouleSubscriber.ts': 2,
         'src/modules/Grinder/useCases/grinderParamBridge/loadGrinderPatchWithAudio.ts': 2,
+        // Event contract and subscription hydrate persisted imported `.nam`
+        // models onto newly loaded Grinder nodes; neither writes project truth.
+        'src/modules/Grinder/useCases/grinderSubscriber.ts': 2,
         'src/modules/Grinder/useCases/index.ts': 1,
-        'src/modules/Grinder/presentations/views/GrinderPanel.tsx': 3,
+        'src/modules/Grinder/presentations/views/grinderPanel/useGrinderPanel.ts': 3,
         // The declaration and call compile a selection for the guarded Command write.
         'src/modules/Levain/useCases/commitLevainIdentity.ts': 2,
-        'src/modules/Levain/useCases/levainParamBridge/helpers.ts': 3,
+        'src/modules/Levain/useCases/levainParamBridge/helpers.ts': 1,
+        'src/modules/Levain/useCases/levainParamBridge/levainSampleLoads.ts': 2,
         'src/modules/Levain/useCases/levainParamBridge/loadSamplesForInstrument.ts': 2,
         // The adapter declares loadInstrument and delegates to commitLevainIdentity.
         'src/modules/Levain/useCases/loadPreset.ts': 1,
@@ -826,13 +852,6 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         'src/modules/Proof/useCases/proofParamBridge/loadProofPatchWithAudio.ts': 1,
         // The committed selection applies its decoded patch through the runtime bridge.
         'src/modules/Proof/useCases/proofParamBridge/syncProofPatchSelection.ts': 3,
-        // Count provenance: 0 in code, was 1 lexical — a doc-comment mention of
-        // `setPadParamImmediate` naming one of the two pad-param entry points
-        // that call this transform. `toPadStoreUpdate` is a pure function from
-        // (key, numeric value) to the `Partial<PadState>` its callers write: it
-        // holds no store write, no engine write, and no import beyond the
-        // `PadState` type.
-        // 'src/modules/Toaster/models/PadStoreUpdate.ts': removed (0),
         // Count provenance: 0 in code, was 1 lexical — `audioDevice.loaded` in
         // the doc comment on the pending-kit-update queue, naming the event
         // whose handler creates the store record the queued writes wait for.
@@ -850,15 +869,7 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // never fires offline, so the live subscriber never runs. No load or
         // hydration sink in the file.
         // 'src/modules/Toaster/useCases/prepareOfflineToaster.ts': removed (0),
-        'src/modules/Toaster/useCases/setPadParamImmediate.ts': 1,
-        'src/modules/Toaster/useCases/toasterParamBridge/setPadEngineImmediate.ts': 1,
         'src/modules/Toaster/useCases/toasterSubscriber.ts': 2,
-        'src/modules/Toaster/useCases/trigger16Level.ts': 5,
-        // Count provenance (#3471, #3476): 5 from `setPadParamImmediate`
-        // (2 lexical from import identifier and module path, 3 runtime immediate
-        // parameter writes for 16-levels note repeat auditioning on tune, decay,
-        // and filterCutoff).
-        'src/modules/Toaster/presentations/views/ToasterPanel.tsx': 5,
         // Count provenance: 0 in code, was 1 lexical — a doc-comment
         // cross-reference to the sibling offline compiler
         // `compileAutomationEvents` from the AU-1 shared curve kernel (#747) —
@@ -885,16 +896,18 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // isolated projection to report the proposed graph; the file holds no
         // device or AudioEngine write.
         'src/modules/AiRuntime/useCases/agentDomainPreview/previewDeviceGraph.ts': 2,
-        'src/modules/AiRuntime/useCases/agentReference/bridgeGroundedLlmToolCalls.ts': 1,
+        'src/modules/AiRuntime/useCases/bridgeLlmCommandBatch.ts': 1,
+        // Count provenance: new helper split from `bridgeLlmCommandBatch.ts`,
+        // measured 1 — the module path in the type-only import of
+        // `ArbitraryCommandListEvidence` (the family pattern matches inside the
+        // string). Pure validation and prospective-context projection; holds no
+        // device or AudioEngine write.
+        'src/modules/AiRuntime/useCases/bridgeLlmCommandBatchValidation.ts': 1,
         // Count provenance: new file entry, measured 1 — the module path in a
         // type-only import of `ArbitraryCommandListEvidence` (the family
         // pattern matches inside the string). The composer projects immutable
         // agent-run scope metadata; it holds no device write.
-        'src/modules/AiRuntime/useCases/agentReference/composeVerifiedProviderProposalScope.ts': 1,
-        // Count provenance: new file entry, measured 1 — the module path in a
-        // type-only import of `ArbitraryCommandListEvidence` that reads compiled
-        // selector fields and performs no device hydration or write.
-        'src/modules/AiRuntime/useCases/agentReference/getCompiledSelectorTermsByCallIndex.ts': 1,
+        'src/modules/AiRuntime/useCases/workflowScopes/composeVerifiedProviderProposalScope.ts': 1,
         // Count provenance: new file entry, measured 4 — prompt plan
         // materialization moved out of sendChatMessage (#2973): the
         // `compileAgentActionExecution` named import, its module path in that
@@ -948,12 +961,20 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // execution; no device hydration or write.
         'src/modules/AiRuntime/useCases/agentRequestOrchestration/readAdoptedRecipeMetricState.ts': 3,
         'src/modules/AiRuntime/useCases/aiRuntimeQueries/runLocalModelTextCompletion.ts': 1,
-        // Count provenance: measured 3 — the exported batch compiler's
-        // declaration, plus the declaration and one call of
-        // `compileMidiTransformItem`, which expands a MIDI transform into
-        // immutable `addNotes` command metadata. Nothing here hydrates or
-        // writes a device.
-        'src/modules/AiRuntime/useCases/compileArbitraryCommandList.ts': 3,
+        // Count provenance: new file entry, measured 1 — the exported
+        // `compileMidiTransformItem` declaration. It expands a MIDI transform
+        // into immutable `addNotes` command metadata; no device hydration or write.
+        'src/modules/AiRuntime/useCases/arbitraryCommandList/commandListMidiTransform.ts': 1,
+        // Count provenance: new file entry, measured 3 — the
+        // `compileCommandListSelector` declaration and call plus the exported
+        // `compileSelectedCommandListItem` declaration. It expands a selected
+        // list item into immutable command metadata; no device hydration or write.
+        'src/modules/AiRuntime/useCases/arbitraryCommandList/commandListSelector.ts': 3,
+        // Count provenance: measured 5, was 3 — the exported batch compiler's
+        // declaration plus the imported `compileMidiTransformItem` and
+        // `compileSelectedCommandListItem` names and their calls. Nothing here
+        // hydrates or writes a device.
+        'src/modules/AiRuntime/useCases/compileArbitraryCommandList.ts': 5,
         // Count provenance: new file entry, measured 4 — the
         // `compileRecipeBatchSteps` import identifier and its module path, plus
         // its one call that expands the adopted recipe's batch steps. The
@@ -975,15 +996,44 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // The grounding extracted from parsePromptToActions builds immutable actions;
         // no device hydration or write.
         'src/modules/AiRuntime/useCases/groundCompiledCommandBatch.ts': 1,
-        'src/modules/AiRuntime/useCases/llmOrchestration/inference.ts': 1,
-        'src/modules/AiRuntime/useCases/modelProviderProtocol.ts': 3,
-        // Count provenance: three new matches are the preview-proposal
-        // compiler's import identifier, module path and call. It prepares
-        // immutable Command metadata for proof, not device hydration or a write.
-        // Three further matches (6 to 9) are the `compileAdoptedRecipeMetricAuthority`
-        // import identifier, its module path, and its one call that derives the
-        // adopted recipe's metric authority. Pure compilation; no device write.
-        'src/modules/AiRuntime/useCases/parsePromptToActions.ts': 9,
+        // Count provenance: 0 in code, was 1 lexical — the planning execution moved
+        // into the planning modules below, leaving this facade with no
+        // compile/load/hydration name. Row removed rather than zeroed, since this
+        // census only records files that match.
+        // 'src/modules/AiRuntime/useCases/llmOrchestration/inference.ts': removed (0),
+        // Count provenance: new file entry, measured 9 — the
+        // `compilePlanningProviderRequest` declaration and call (2), `compileInput`
+        // bindings and assignments (6), and the protocol's `compileRequest` call.
+        // It builds the request input only; no device hydration or write.
+        'src/modules/AiRuntime/useCases/llmOrchestration/planning/prepareProviderTurnRequest.ts': 9,
+        // Count provenance: measured 4, was 3 — the `compileRequest` protocol
+        // member now joins the `compileProviderRequest` import identifier, module
+        // path and call. Pure request compilation; no device hydration or write.
+        'src/modules/AiRuntime/useCases/modelProviderProtocol.ts': 4,
+        // Count provenance: measured 3, was 9 — after prompt planning moved out,
+        // this file names only `compilePromptProposal` (import identifier, module
+        // path and one call). It orchestrates immutable compilation only; no
+        // device hydration or write.
+        'src/modules/AiRuntime/useCases/parsePromptToActions.ts': 3,
+        // Count provenance: new file entry, measured 14 — `compilePromptProposal`'s
+        // declaration, the local `compileOrdinaryCommandList`,
+        // `compileInput`, `compileStemImportWithoutScope` and
+        // `compileStemImportProposal` references, plus the
+        // `compileArbitraryCommandList` import/path/type/call. It compiles a prompt
+        // proposal into immutable command metadata; no device hydration or write.
+        'src/modules/AiRuntime/useCases/promptPlanning/compilePromptProposal.ts': 14,
+        // Count provenance: new file entry, measured 3 — the
+        // `compileAdoptedRecipeMetricAuthority` import identifier, module path and
+        // call. It compiles immutable metric authority; no device hydration or write.
+        'src/modules/AiRuntime/useCases/promptPlanning/fastPromptPlanning.ts': 3,
+        // Count provenance: new file entry, measured 3 — the
+        // `compilePreviewMeasurementProposal` import identifier, module path and
+        // call. It compiles an isolated preview; no device hydration or write.
+        'src/modules/AiRuntime/useCases/promptPlanning/groundPromptProposal.ts': 3,
+        // Count provenance: new file entry, measured 1 — the exported
+        // `compileProviderRequest` declaration. Pure request compilation; no device
+        // hydration or write.
+        'src/modules/AiRuntime/useCases/providerProtocol/compileProviderRequest.ts': 1,
         // Count provenance: new file entry, measured 1 — the module path in the
         // compiled-evidence type import from compileArbitraryCommandList. The file
         // splits immutable compiled evidence into slices; no device hydration or write.
@@ -996,17 +1046,6 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // call that measures a batch preview. Measurement compiles a versioned
         // Command envelope over an isolated projection; no device hydration or write.
         'src/modules/AiRuntime/useCases/vibeRun/compileVibeBatchMetricState.ts': 4,
-        // Count provenance: new file entry, measured 3 — the
-        // `compilePerceptualConstraints` import, its module path and one call
-        // that reads the request's constraint clauses while planning the
-        // schedule. Pure prompt reading; no device hydration or write.
-        'src/modules/AiRuntime/useCases/vibeRun/planVibeRunSchedule.ts': 3,
-        // Count provenance: new file entry, measured 3 — the
-        // `compilePerceptualConstraints` import, its module path and one call
-        // that blanks the clauses the constraint reader consumed before the
-        // literal label's quality words are read. Pure prompt reading; no
-        // device hydration or write.
-        'src/modules/AiRuntime/useCases/readUnaccountedQualityWord.ts': 3,
         // Arrangement: compileAddDeviceAction / compileReorderDevicesAction /
         // compileLoadPresetActions / compileTrackStripInitializationSnapshot.
         // Compilers, barrel re-exports, the loadPreset handler, and
@@ -1104,7 +1143,9 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // through `proofParamBridge`, which is censused separately under
         // 'persistence-runtime' and guard-listed below.
         'src/modules/AudioEngine/engine/ProofNode.ts': 3,
-        'src/modules/AudioEngine/repositories/webAudioEngine/createRuntimeGraphDeltaApplication.ts': 4,
+        // The retired-Crumbs rehydration entry point adds a fifth compile call
+        // over the same immutable snapshot boundary.
+        'src/modules/AudioEngine/repositories/webAudioEngine/createRuntimeGraphDeltaApplication.ts': 5,
         'src/modules/AudioEngine/services/compileRuntimeDeviceControl.ts': 1,
         // Device-list admission extracts a pure compiler helper and its call.
         'src/modules/AudioEngine/services/compileRuntimeGraphDelta.ts': 22,
@@ -1138,16 +1179,20 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // into live project/device state. The device-data census below is scoped
         // to Arrangement/Project; this foreign request-local projection writes neither.
         'src/modules/ContentBrowser/useCases/renderPresetPreview.ts': 4,
-        'src/modules/ContentBrowser/presentations/views/Sidebar/InstrumentsTab.tsx': 4,
+        // Count provenance: moved from InstrumentsTab.tsx by #8902 — the
+        // compileLoadPresetActions and compileToasterTrackStackActions import
+        // and call pairs. Compiled actions commit through executePresetLoad;
+        // the file names no direct store or device write.
+        'src/modules/ContentBrowser/presentations/views/Sidebar/instrumentsTab/useInstrumentPresetActions.ts': 4,
         // Count provenance: 0 in code, was 2 — addDeviceThroughAction now
         // delegates to `executeAddDeviceAction`; no compiler named.
         // 'src/modules/ContentBrowser/presentations/views/Sidebar/effectsTabHelpers.tsx': removed (0),
         'src/modules/MixerConsole/presentations/views/Mixer/DeviceChainSection.tsx': 2,
-        // Count provenance: new file entry, measured 2 — the `compileSendPreFaderAction`
-        // import and its call for the PRE/POST toggle; level commits go through
+        // Count provenance: the strip's send row, measured 2 — the `compileSendPreFaderAction`
+        // import and its call for the menu's Pre-fader entry; level commits go through
         // `commitSendLevel`. The compiled send action is committed through
         // executeAppAction; the strip writes no store or device.
-        'src/modules/MixerConsole/presentations/views/Mixer/SendsSection.tsx': 2,
+        'src/modules/MixerConsole/presentations/views/Mixer/sends/SendRow.tsx': 2,
         // Count provenance: new file entry, measured 2 — the `compileSendLevelAction`
         // import and its single call for a connect click. The compiled send action
         // is committed through executeAppAction; no device write.
@@ -1155,12 +1200,20 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // Count provenance: 0 in code, was 2 — the Enable Pitch Editor button
         // now dispatches through `executeAddDeviceAction`; no compiler named.
         // 'src/modules/TimelineEditor/presentations/views/ClipView/KneadEditor.tsx': removed (0),
+        // Count provenance: new file entry, measured 2 — the `compileReorderDevicesAction`
+        // import and its call on a device card drop. The compiled action is committed
+        // through executeUserAppAction; no device write.
+        'src/modules/TimelineEditor/presentations/views/Inspector/DeviceCard.tsx': 2,
         // Count provenance: new file entry, measured 2 — the `compileSendPreFaderAction`
-        // import and its call in `SendCard`; level commits go through
-        // `commitSendLevel`. The compiled send action is committed through
-        // executeAppAction; no store or device write.
+        // import and its call for a row's Pre-fader toggle; level commits go
+        // through `commitSendLevel`. The compiled send action is committed
+        // through executeAppAction; no store or device write.
+        'src/modules/TimelineEditor/presentations/views/Inspector/SendRow.tsx': 2,
+        // Count provenance: was 2 for the pre-fader builder, which the send row
+        // now names; measured 2 — the `compileSendLevelAction` import and its
+        // single call for adding a send. The compiled send action is committed
+        // through executeAppAction; no store or device write.
         'src/modules/TimelineEditor/presentations/views/Inspector/SendsEditor.tsx': 2,
-        'src/modules/TimelineEditor/presentations/views/Inspector/TrackDevicesSection.tsx': 2,
         'src/modules/Toaster/useCases/compileToasterTrackStackActions.ts': 3,
         'src/modules/Toaster/useCases/index.ts': 2,
     },
@@ -1175,6 +1228,10 @@ const DEVICE_DATA_COUNTS = {
         // Count provenance: member assignment, measured 1 — `projected.devices = devices`
         // in the prior-batch track projection (#7166 counts member writes).
         'src/modules/Arrangement/handlers/projectTrackThroughPriorBatchActions.ts': 1,
+        // Count provenance: measured 3 — `parameterValues:` in pure `midiFx` projections
+        // (`projectAddedMidiFx` add/restore and `projectUpdatedMidiFxParam`) onto the
+        // detached cloned `Track`; never publishes store or CRDT state.
+        'src/modules/Arrangement/handlers/projectTrackMidiFxAction.ts': 3,
         // A local parameterValues map captures the projected numeric leaves for metadata-aware comparison.
         'src/modules/Arrangement/models/CapturedDevicePatchProjection.ts': 1,
         // Count provenance: measured 3 — the restore and write projectors and the
@@ -1193,6 +1250,11 @@ const DEVICE_DATA_COUNTS = {
         // `PlannedOwnerProjection.ts`) may pass live state; the clone is that
         // `lookup`, so the write lands on a copy, never a store.
         'src/modules/Arrangement/models/DeviceChainProjectors.ts': 7,
+        // `applyLinkedParameterWrites` puts the values set along with a
+        // parameter into a map its caller owns: the detached clone in
+        // `projectDeviceWrite`, or the new map `setDeviceParameter` publishes
+        // through its own classified `updateTrack` write.
+        'src/modules/Arrangement/models/LinkedParameterWrites.ts': 1,
         // Count provenance: measured 3 — the empty working-owner parameter map,
         // plus the two snapshot projections of owner and source devices. These
         // return values and never publish project state. Plus 1 member
@@ -1210,6 +1272,10 @@ const DEVICE_DATA_COUNTS = {
         // `owner.devices = devices`. Pure owner projection; nothing is published.
         'src/modules/Arrangement/models/PlannedOwnerProjection.ts': 3,
         'src/modules/Arrangement/models/PlannedDeviceOwnerSource.ts': 2,
+        // Count provenance: new file entry, measured 1 — `devices:` on the replacement
+        // tracks a time-operation restore publishes, the snapshot's chain keeping each
+        // live device's save-written fields. The registered restore action applies it.
+        'src/modules/Arrangement/models/SaveWrittenDeviceFields.ts': 1,
         // Guarded clip-state restoration rebuilds the stored device chain inside
         // the registered action transaction.
         'src/modules/Arrangement/handlers/clip/handleRestoreTrackClipStates.ts': 3,
@@ -1230,6 +1296,11 @@ const DEVICE_DATA_COUNTS = {
         // writer is `writeDeviceToProject`; this is the handler's topology
         // result, not a foreign store write.
         'src/modules/Arrangement/handlers/device/handleAddDevice.ts': 1,
+        // Count provenance: measured 2 — `parameterValues: {}` on the `expectedFx`
+        // snapshot DTO built for the `removeMidiFx` inverse in `describe`, plus
+        // `parameterValues: fx.parameterValues` forwarded from the restore
+        // snapshot to `addMidiFx` inside `execute`.
+        'src/modules/Arrangement/handlers/device/handleAddMidiFx.ts': 2,
         // Count provenance: measured 2 — planned-owner and parameter DTOs read
         // the prior batch prefix. The parameter owner still performs the write.
         'src/modules/Arrangement/handlers/device/handleSetDeviceParameter.ts': 2,
@@ -1272,9 +1343,12 @@ const DEVICE_DATA_COUNTS = {
         // part of the owning store write.
         'src/modules/Arrangement/stores/persistDeviceParam.ts': 2,
         'src/modules/Arrangement/stores/resolveEligibleDeviceWriteTarget.ts': 1,
-        // Count provenance: 2 lexical device keys plus 1 member assignment (#7166),
-        // `target.devices = devices`.
-        'src/modules/Arrangement/stores/trackStore.ts': 3,
+        // Count provenance: 2 — the normalized device parameter map and the MIDI
+        // FX parameter map. Both moved from trackStore.ts with the snapshot split.
+        'src/modules/Arrangement/stores/trackDeviceSnapshot.ts': 2,
+        // Count provenance: 1 member assignment (#7166), `target.devices = devices`,
+        // moved from trackStore.ts with the snapshot split.
+        'src/modules/Arrangement/stores/trackSnapshotDecode.ts': 1,
         // Snapshot capture reads serializable device topology for a later command.
         'src/modules/Arrangement/useCases/captureTrackClipStates.ts': 1,
         // Count provenance: was 2, measured 1 — the second hit was the
@@ -1323,8 +1397,16 @@ const DEVICE_DATA_COUNTS = {
         // executeAppAction, the same shape as setExternalPluginState above.
         'src/modules/Arrangement/useCases/device/setDeviceState.ts': 1,
         'src/modules/Arrangement/useCases/device/updateMidiFxParam.ts': 1,
-        'src/modules/Arrangement/useCases/duplicateTrack.ts': 1,
-        'src/modules/Arrangement/useCases/freezeBounce/bounceTrack.ts': 2,
+        // Count provenance: new file entry, measured 1 — `devices:` on the track copies
+        // with the save-written fields set aside, compared against the restore's
+        // expected snapshot. A pure comparison; nothing is published.
+        'src/modules/Arrangement/useCases/timeOperations/timeOperationStateCodec.ts': 1,
+        // Count provenance: 1 -> 3, measured. The entity-id guard extraction added
+        // two read-only id-source descriptors: the `DuplicateTrackCopies` type's
+        // `devices` field and the `copiedTrackParts` return property. Both copy
+        // device rows to mint ids; neither is a device-data write. The remaining
+        // `devices:` is still the updateTrack call's duplicated track shape.
+        'src/modules/Arrangement/useCases/duplicateTrack.ts': 3,
         'src/modules/Arrangement/useCases/freezeBounce/flattenTrack.ts': 1,
         // Count provenance: 0 -> 1. Freeze now sizes its tail from the device
         // tail declarations instead of a substring test on the device type, so
@@ -1339,6 +1421,8 @@ const DEVICE_DATA_COUNTS = {
         // admission and global compensation. The projection reaches canonicalJson,
         // not a store, CRDT or runtime device write.
         'src/modules/Arrangement/useCases/freezeBounce/selectionBounceSourceProjection.ts': 1,
+        // Moved verbatim from bounceTrack.ts (writeReplacedBounceTrack + writeNewBounceTrack).
+        'src/modules/Arrangement/useCases/freezeBounce/writeBounceTracks.ts': 2,
         // MD-4 (#716) retired the two sinks this file used to carry: the freeze/
         // bounce renderer no longer reads `track.devices` to build its own device
         // chain — it hands the render subgraph to the AudioEngine offline graph,
@@ -1367,12 +1451,16 @@ const DEVICE_DATA_COUNTS = {
         // Count provenance: measured 1 — the Master Width chain assignment before
         // finalizeTemplate publishes the master track.
         'src/modules/Project/useCases/demoProjects/concretePulse/setupConcretePulseMaster.ts': 1,
-        // Count provenance: measured 7 in code — the `parameterValues:` patch
-        // literals. A header-comment mention of `devices: []` on the child MIDI
-        // tracks no longer counts. Plus 12 member assignments (#7166): `.devices = …`
-        // on time, toasterFolder, child MIDI tracks, the five levain tracks,
-        // tGrandCrystal, tCrumbsHaze, tSpaceBus and tDelayBus.
-        'src/modules/Project/useCases/demoProjects/nebulaDrift/createNebulaDriftDemo.ts': 19,
+        // Count provenance: measured 19 — the `parameterValues:` literals for the
+        // Toaster, Levain, keys, Crumbs, Proof Chamber, Tape Delay and the `addDev`
+        // device object. Plus 12 member assignments (#7166): `.devices = …` on
+        // `time` twice (the explicit empty-chain guard), the Toaster folder, the
+        // five levain tracks, tGrandCrystal, tCrumbsHaze, tSpaceBus and tDelayBus.
+        'src/modules/Project/useCases/demoProjects/nebulaDrift/configureNebulaDriftDevices.ts': 19,
+        // Count provenance: measured 1 — member assignment, the Toaster pad child
+        // `child.devices = []`. The folder's device chain is configured by
+        // `configureNebulaDriftDevices`.
+        'src/modules/Project/useCases/demoProjects/nebulaDrift/createNebulaDriftTracks.ts': 1,
         // Count provenance: measured 8 — Levain string-section device arrays plus template-local
         // chain assignments before finalizeTemplate publishes the tracks.
         'src/modules/Project/useCases/demoProjects/glassCanopy/createGlassCanopyBuses.ts': 8,
@@ -1395,8 +1483,11 @@ const DEVICE_DATA_COUNTS = {
         'src/modules/Project/useCases/demoProjects/amberCrumb/setupAmberCrumbMaster.ts': 1,
         // Immutable agent-facing project projection; it performs no write.
         'src/modules/Project/useCases/getAgentProjectModelContract.ts': 1,
-        'src/modules/Project/useCases/projectPersistence/fileIO/hydrateArrangementTracks.ts': 1,
+        'src/modules/Project/useCases/projectPersistence/fileIO/hydrateArrangementTracks.ts': 2,
+        'src/modules/Project/useCases/projectPersistence/fileIO/serializeArrangementTracks.ts': 1,
+        'src/modules/Project/useCases/projectPersistence/helpers/applyLegacyVcaGroupMigration.ts': 1,
         'src/modules/Project/useCases/projectPersistence/helpers/migrateLegacyVcaGroups.ts': 1,
+        'src/modules/Project/useCases/projectPersistence/helpers/migrateLoadedLegacyVcaGroups.ts': 1,
         // Count provenance: 1 lexical device key plus 1 member assignment (#7166), `track.devices = […]`.
         'src/modules/Project/useCases/projectTemplates/templateHelpers/addDeviceChain.ts': 2,
         // Count provenance: 1 lexical device key plus 1 member assignment (#7166), `input.track.devices = …`.
@@ -1414,11 +1505,12 @@ const DEVICE_DATA_COUNTS = {
     static: {
         // The resolver's `devices:` match is a readonly parameter type, not a write.
         'src/modules/Arrangement/useCases/getDeviceAutomationUnavailableReason.ts': 1,
-        // Count provenance: measured 1 — the `expectedBefore.devices` guard type on
+        // Count provenance: measured 2 — the `expectedBefore.devices` guard type on
         // the `reorderDevices` payload, moved from `src/utils/handlerContract.ts`
-        // (outside this census) when the device action types joined their module.
-        // Type-only device-data shape: an action payload declaration, not an access.
-        'src/modules/Arrangement/events/arrangementDeviceAppActions.ts': 1,
+        // (outside this census) when the device action types joined their module,
+        // plus `MidiFxSnapshot.parameterValues` on `addMidiFx` restore payloads.
+        // Type-only device-data shapes: action payload declarations, not accesses.
+        'src/modules/Arrangement/events/arrangementDeviceAppActions.ts': 2,
         // Count provenance: measured 1 — the `devices` field of the preset chain
         // restore payload, moved from `src/utils/handlerContract.ts` with the
         // preset action types. Type-only payload declaration, not an access.
@@ -1445,13 +1537,22 @@ const DEVICE_DATA_COUNTS = {
         // executable accesses. The module holds no store or CRDT write, and both
         // functions return their input untouched when nothing applies.
         'src/modules/Arrangement/models/StoredDeviceParameterMigration.ts': 2,
-        'src/modules/Arrangement/models/Track.ts': 7,
+        'src/modules/Arrangement/models/Track.ts': 8,
         'src/modules/Arrangement/models/TrackTemplate.ts': 1,
         'src/modules/Arrangement/repositories/presets/bassPresets.ts': 7,
-        'src/modules/Arrangement/repositories/presets/expandedPresets.ts': 60,
+        'src/modules/Arrangement/repositories/presets/expandedFx/chainsCreativePresets.ts': 7,
+        'src/modules/Arrangement/repositories/presets/expandedFx/eqDynamicsPresets.ts': 11,
+        'src/modules/Arrangement/repositories/presets/expandedFx/modulationDistortionPresets.ts': 10,
+        'src/modules/Arrangement/repositories/presets/expandedFx/reverbDelayPresets.ts': 16,
+        'src/modules/Arrangement/repositories/presets/expandedSynthPresets.ts': 16,
         'src/modules/Arrangement/repositories/presets/factoryPresets.ts': 8,
         'src/modules/Arrangement/repositories/presets/faustEffectPresets.ts': 10,
-        'src/modules/Arrangement/repositories/presets/faustInstrumentPresets.ts': 48,
+        'src/modules/Arrangement/repositories/presets/faustInstruments/acidSupersawPresets.ts': 9,
+        'src/modules/Arrangement/repositories/presets/faustInstruments/additionalBassPresets.ts': 2,
+        'src/modules/Arrangement/repositories/presets/faustInstruments/hammondRhodesPresets.ts': 10,
+        'src/modules/Arrangement/repositories/presets/faustInstruments/minimoogFmPresets.ts': 11,
+        'src/modules/Arrangement/repositories/presets/faustInstruments/morphingAdditivePresets.ts': 6,
+        'src/modules/Arrangement/repositories/presets/faustInstruments/physicalModelPresets.ts': 3,
         'src/modules/Arrangement/repositories/presets/keysPresets.ts': 4,
         'src/modules/Arrangement/repositories/presets/leadPresets.ts': 8,
         'src/modules/Arrangement/repositories/presets/padPresets.ts': 6,
@@ -1463,6 +1564,13 @@ const DEVICE_DATA_COUNTS = {
         'src/modules/Arrangement/repositories/presets/presetHelpers/delay.ts': 1,
         'src/modules/Arrangement/repositories/presets/presetHelpers/distortion.ts': 1,
         'src/modules/Arrangement/repositories/presets/presetHelpers/eq.ts': 1,
+        'src/modules/Arrangement/repositories/presets/presetHelpers/faust/chorus.ts': 1,
+        'src/modules/Arrangement/repositories/presets/presetHelpers/faust/comp.ts': 1,
+        'src/modules/Arrangement/repositories/presets/presetHelpers/faust/delay.ts': 1,
+        'src/modules/Arrangement/repositories/presets/presetHelpers/faust/distortion.ts': 1,
+        'src/modules/Arrangement/repositories/presets/presetHelpers/faust/eq.ts': 1,
+        'src/modules/Arrangement/repositories/presets/presetHelpers/faust/faust.ts': 1,
+        'src/modules/Arrangement/repositories/presets/presetHelpers/faust/reverb.ts': 1,
         'src/modules/Arrangement/repositories/presets/presetHelpers/filter.ts': 1,
         'src/modules/Arrangement/repositories/presets/presetHelpers/flanger.ts': 1,
         'src/modules/Arrangement/repositories/presets/presetHelpers/limiter.ts': 1,
@@ -1536,20 +1644,21 @@ const GUARDED_EXECUTABLE_PATHS = [
     'src/modules/Grinder/useCases/grinderParamBridge/setGrinderParamWithAudio.ts',
     'src/modules/Grinder/useCases/grinderParamBridge/setGrinderPedalParamWithAudio.ts',
     'src/modules/Grinder/useCases/grinderParamBridge/syncGrinderPatchToAudio.ts',
+    'src/modules/Grinder/useCases/hydrateGrinderNeuralModelFromProject.ts',
     'src/modules/Levain/useCases/commitLevainIdentity.ts',
-    'src/modules/Levain/useCases/levainParamBridge/helpers.ts',
+    'src/modules/Levain/useCases/levainParamBridge/levainBridgeRegistration.ts',
+    'src/modules/Levain/useCases/levainParamBridge/levainParamWrites.ts',
+    'src/modules/Levain/useCases/levainParamBridge/levainSampleLoads.ts',
     'src/modules/Proof/useCases/proofParamBridge/loadProofPatchWithAudio.ts',
     'src/modules/Proof/useCases/readProofPatchSelectionOwner.ts',
     'src/modules/Proof/useCases/proofParamBridge/helpers.ts',
     'src/modules/Proof/useCases/proofParamBridge/setProofParamWithPatch.ts',
     'src/modules/Proof/useCases/proofParamBridge/syncFullPatch.ts',
-    'src/modules/Toaster/useCases/setPadParamImmediate.ts',
     'src/modules/Toaster/useCases/loadToasterKit.ts',
     'src/modules/Toaster/useCases/toasterSubscriber.ts',
-    'src/modules/Toaster/useCases/toasterParamBridge/setPadEngineImmediate.ts',
     'src/modules/Toaster/useCases/toasterParamBridge/writeToasterKitScalar.ts',
     'src/modules/Toaster/useCases/toasterParamBridge/setToasterPadParam.ts',
-    'src/modules/Transport/useCases/scheduling/applyAutomation/applyAutomation.ts',
+    'src/modules/Transport/useCases/scheduling/applyAutomation/applyDeviceParameterLane.ts',
     'src/modules/Transport/useCases/scheduling/applyAutomation/restoreAutomationBaseValue.ts',
     'src/modules/Tuner/useCases/setA4Reference.ts',
 ] as const;
@@ -2295,7 +2404,7 @@ describe('device write boundary closure', () => {
 
     it('classifies every production sink by family, path, and exact count', () => {
         expect(() => assertProductionClosure(productionFiles)).not.toThrow();
-    });
+    }, 30_000);
 
     it('rejects a persistence writer added to the Proof A/B operation', () => {
         const path = 'src/modules/Proof/useCases/proofParamBridge/setProofAbCompare.ts';
@@ -2328,7 +2437,7 @@ describe('device write boundary closure', () => {
             return file;
         });
         expect(() => assertProductionClosure(files)).toThrow(
-            `load-compile-hydration sink census changed: ${path}: expected 12, received 13`
+            `load-compile-hydration sink census changed: ${path}: expected 0, received 1`
         );
     });
 

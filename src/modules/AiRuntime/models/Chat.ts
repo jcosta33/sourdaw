@@ -35,6 +35,11 @@ export type ChatMessage = {
     /** The identity of the project that run planned against, so another project's commit never reads as this one's. */
     projectId?: string;
     /**
+     * The exact content of a report that only lists what was applied, carrying no warning or notice.
+     * While the content still equals it, the message's change line says all it says.
+     */
+    plainApplyReport?: string;
+    /**
      * Set only on a vibe run's summary when at least one batch after the brief was applied: the run
      * whose applied batches the summary's "Revert run" undoes together, leaving the brief as written.
      */

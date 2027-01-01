@@ -1,7 +1,10 @@
+import { Component, type ReactNode } from 'react';
+
 import { render, screen, fireEvent, act, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { TooltipProvider } from '#/components/ui/tooltip';
+import { logger } from '#/infra/logger/appLogger';
 import { type Store } from '#/infra/store/types';
 import { automationStore } from '#/modules/Automation/stores';
 import { preferencesStore } from '#/modules/Preferences/stores';
@@ -10,9 +13,11 @@ import { playheadPositionRef } from '#/modules/Transport/stores';
 
 import { createTrack, type Clip, type Track } from '../../../models/Track';
 import { clipSelectionStore } from '../../../stores/clipSelectionStore';
+import { defaultSoloModeState, soloModeStore } from '../../../stores/soloModeStore';
 import { defaultTimelineEditingState, timelineEditingStore } from '../../../stores/timelineEditingStore';
-import { setAutoScroll, setScrollX, setTimelineViewportSize } from '../../../stores/timelineViewStore';
+import { setAutoScroll, setScrollX, setTimelineViewportSize, zoomTimeline } from '../../../stores/timelineViewStore';
 import { toggleInlineAutomation } from '../../../useCases/timelineEditing/toggleInlineAutomation';
+import { useTimelineGestures } from '../../hooks/useTimelineGestures';
 import { useTimelineInteractions } from '../../hooks/useTimelineInteractions';
 import { createTimelineRenderer } from '../../renderers/createTimelineRenderer';
 import { TimelineSurface } from '../TimelineSurface';
@@ -25,6 +30,7 @@ const zoomHandlers = vi.hoisted(() => ({
     selection: null as null | ((range: { startBeat: number; endBeat: number }) => void),
     playhead: null as null | (() => void),
     trackStoreRef: { current: null as null | Store<unknown> },
+    warpStateStoreRef: { current: null as null | Store<unknown> },
     timelineViewStoreRef: { current: null as null | Store<unknown> },
     transportStoreRef: { current: null as null | Store<unknown> },
 }));
@@ -106,6 +112,27 @@ vi.mock('../../renderers/createTimelineRenderer', () => ({
     ),
 }));
 
+const pendingGain = vi.hoisted(() => ({
+    active: false,
+    preview: {
+        confirmationId: 'gain-confirmation',
+        laneId: 'gain-lane',
+        trackId: 'bass',
+        points: [
+            { beat: 2, value: 0.25 },
+            { beat: 6, value: 0.75 },
+        ],
+        valueAtBeat: (beat: number) => 0.25 + (beat - 2) / 8,
+    },
+}));
+vi.mock('#/modules/AiRuntime/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/AiRuntime/useCases')>()),
+    getPendingGainAutomationPreviewSource: () => ({
+        getSnapshot: () => (pendingGain.active ? pendingGain.preview : null),
+        subscribeReact: () => () => {},
+    }),
+}));
+
 const renderModelRef = vi.hoisted(() => ({
     tracks: [] as Array<{ id: string; height: number; variationLanes?: unknown[]; automationLanes?: unknown[] }>,
 }));
@@ -152,8 +179,14 @@ vi.mock('../../../stores/timelineViewStore', () => {
         timelineViewStore: store,
         setAutoScroll: vi.fn(),
         setTimelineViewportSize: vi.fn(),
+        // This fixture holds no viewport height and no rows, so there is nothing for the vertical bar to show.
+        getTimelineMaxScrollY: vi.fn(() => 0),
         setScrollX: vi.fn(setScrollX),
         setTimelineZoom: vi.fn(setTimelineZoom),
+        zoomTimeline: vi.fn(),
+        scrollTimeline: vi.fn(),
+        setScrollY: vi.fn(),
+        setTimelineViewportHeight: vi.fn(),
     };
 });
 
@@ -168,6 +201,9 @@ vi.mock('#/utils/DOM/AnimationScheduler', () => ({
         unregister: vi.fn(),
     },
 }));
+
+const presenceOverlayLoader = vi.hoisted(() => ({ loadPresenceOverlay: vi.fn<() => Promise<unknown>>() }));
+vi.mock('../loadPresenceOverlay', () => ({ loadPresenceOverlay: presenceOverlayLoader.loadPresenceOverlay }));
 
 vi.mock('../ClipContextMenu', () => ({
     ClipContextMenu: ({ onClose }: any) => (
@@ -238,6 +274,12 @@ vi.mock('../../../stores/takeLaneStore', () => ({
     takeLaneStore: createReactiveStoreFixture({ initialValue: { lanes: [] } }),
 }));
 
+vi.mock('../../../stores/warpStates', () => {
+    const store = createReactiveStoreFixture({ initialValue: { states: {} } });
+    zoomHandlers.warpStateStoreRef.current = store;
+    return { warpStateStore: store };
+});
+
 vi.mock('#/modules/Transport/stores', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/Transport/stores')>();
     const store = createReactiveStoreFixture({ initialValue: { isPlaying: false } });
@@ -275,6 +317,33 @@ const renderWithTooltip = (ui: React.ReactElement) => {
     return render(<TooltipProvider>{ui}</TooltipProvider>);
 };
 
+class TestAppErrorBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+    state: { failed: boolean } = { failed: false };
+
+    static getDerivedStateFromError(): { failed: boolean } {
+        return { failed: true };
+    }
+
+    render(): ReactNode {
+        if (this.state.failed) {
+            return <p>Something went wrong</p>;
+        }
+        return this.props.children;
+    }
+}
+
+const enablePresenceOverlayLoader = async (): Promise<void> => {
+    const { PresenceOverlay } = await import('#/modules/Collaboration/presentations/views');
+    presenceOverlayLoader.loadPresenceOverlay.mockImplementation(async () => PresenceOverlay);
+};
+
+beforeEach(() => {
+    // Tests that do not exercise presence keep its optional chunk pending, as it
+    // is before the browser has fetched it; presence tests opt in explicitly.
+    presenceOverlayLoader.loadPresenceOverlay.mockReset();
+    presenceOverlayLoader.loadPresenceOverlay.mockImplementation(() => new Promise<unknown>(() => undefined));
+});
+
 describe('TimelineSurface', () => {
     beforeEach(() => {
         vi.clearAllMocks();
@@ -283,6 +352,13 @@ describe('TimelineSurface', () => {
     it('should render without crashing', () => {
         const { container } = renderWithTooltip(<TimelineSurface />);
         expect(container.firstChild).toBeTruthy();
+    });
+
+    it('marks the surface and its canvas for the tour', () => {
+        const { container } = renderWithTooltip(<TimelineSurface />);
+
+        const marked = container.querySelector('[data-onboarding="timeline"]');
+        expect(marked).toContainElement(container.querySelector('canvas'));
     });
 
     it('should render canvas element', () => {
@@ -295,6 +371,47 @@ describe('TimelineSurface', () => {
         const { container } = renderWithTooltip(<TimelineSurface />);
         const canvas = container.querySelector('canvas');
         expect(canvas).toHaveAttribute('aria-label', 'Timeline editor surface');
+    });
+
+    it('shows keyboard focus and clears the indicator for pointer interaction without blurring', () => {
+        const { container } = renderWithTooltip(<TimelineSurface />);
+        const canvas = container.querySelector('canvas')!;
+
+        act(() => canvas.focus());
+        expect(canvas).toHaveClass('focus-visible:outline-ring', 'forced-colors:focus-visible:daw-forced-focus');
+
+        fireEvent.pointerDown(canvas, { pointerType: 'mouse' });
+        expect(canvas).toHaveFocus();
+        expect(canvas).not.toHaveClass('focus-visible:outline-ring');
+
+        fireEvent.keyDown(canvas, { key: 'ArrowRight' });
+        expect(canvas).toHaveFocus();
+        expect(canvas).toHaveClass('focus-visible:outline-ring');
+
+        fireEvent.pointerDown(canvas, { pointerType: 'touch' });
+        act(() => canvas.blur());
+        act(() => canvas.focus());
+        expect(canvas).toHaveClass('focus-visible:outline-ring');
+    });
+
+    it('restores focus styling when a pointer interaction did not focus the canvas', () => {
+        const { container } = renderWithTooltip(
+            <>
+                <button>Other control</button>
+                <TimelineSurface />
+            </>
+        );
+        const canvas = container.querySelector('canvas')!;
+        const button = screen.getByRole('button', { name: 'Other control' });
+
+        act(() => button.focus());
+        fireEvent.pointerDown(canvas, { pointerType: 'touch' });
+        expect(button).toHaveFocus();
+        expect(canvas).not.toHaveClass('focus-visible:outline-ring');
+
+        act(() => canvas.focus());
+        expect(canvas).toHaveFocus();
+        expect(canvas).toHaveClass('focus-visible:outline-ring', 'forced-colors:focus-visible:daw-forced-focus');
     });
 
     it('keeps the measured canvas viewport free of the Browse control', () => {
@@ -380,8 +497,50 @@ describe('TimelineSurface', () => {
     });
 
     it('should render PresenceOverlay', async () => {
+        await enablePresenceOverlayLoader();
         renderWithTooltip(<TimelineSurface />);
         expect(await screen.findByTestId('presence-overlay')).toBeInTheDocument();
+    });
+
+    it('keeps the timeline usable when the optional presence overlay chunk rejects, then retries it', async () => {
+        vi.useFakeTimers();
+        const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
+        const failure = new Error('Failed to fetch dynamically imported module');
+        presenceOverlayLoader.loadPresenceOverlay.mockRejectedValueOnce(failure).mockImplementationOnce(async () => {
+            const { PresenceOverlay } = await import('#/modules/Collaboration/presentations/views');
+            return PresenceOverlay;
+        });
+
+        try {
+            const { container } = renderWithTooltip(
+                <TestAppErrorBoundary>
+                    <TimelineSurface />
+                </TestAppErrorBoundary>
+            );
+            expect(container.querySelector('canvas')).toBeInTheDocument();
+
+            await act(async () => {});
+
+            expect(container.querySelector('canvas')).toBeInTheDocument();
+            expect(screen.queryByText('Something went wrong')).not.toBeInTheDocument();
+            expect(screen.queryByTestId('presence-overlay')).not.toBeInTheDocument();
+            expect(warn).toHaveBeenCalledExactlyOnceWith(
+                '[Arrangement] Could not load the presence overlay; retrying later',
+                failure
+            );
+
+            await act(async () => {
+                await vi.advanceTimersByTimeAsync(1_000);
+            });
+
+            expect(screen.getByTestId('presence-overlay')).toBeInTheDocument();
+            expect(container.querySelector('canvas')).toBeInTheDocument();
+            expect(screen.queryByText('Something went wrong')).not.toBeInTheDocument();
+            expect(presenceOverlayLoader.loadPresenceOverlay).toHaveBeenCalledTimes(2);
+        } finally {
+            warn.mockRestore();
+            vi.useRealTimers();
+        }
     });
 
     it('should handle drag over state', () => {
@@ -512,6 +671,96 @@ describe('TimelineSurface', () => {
             act(() => setTrackHeight(previousMode));
         }
     });
+
+    it('repaints a paused timeline when the document theme changes', async () => {
+        const root = document.documentElement;
+        try {
+            scheduler.loop = null;
+            zoomHandlers.transportStoreRef.current?.set({ isPlaying: false });
+            renderWithTooltip(<TimelineSurface />);
+            await waitFor(() => expect(scheduler.loop).not.toBeNull());
+            const renderer = await vi.mocked(createTimelineRenderer).mock.results.at(-1)!.value;
+            act(() => scheduler.loop!());
+            vi.mocked(renderer.render).mockClear();
+            act(() => scheduler.loop!());
+            expect(renderer.render).not.toHaveBeenCalled();
+
+            act(() => {
+                root.classList.add('light');
+            });
+
+            await waitFor(() => {
+                act(() => scheduler.loop!());
+                expect(renderer.render).toHaveBeenCalled();
+            });
+        } finally {
+            root.classList.remove('light');
+        }
+    });
+
+    it('redraws when warpStateStore updates while transport is stopped and unsubscribes on unmount', async () => {
+        try {
+            scheduler.loop = null;
+            zoomHandlers.transportStoreRef.current?.set({ isPlaying: false });
+            renderModelRef.tracks = [{ id: 'audio-1', height: 64 }];
+            const { unmount } = renderWithTooltip(<TimelineSurface />);
+            await waitFor(() => expect(scheduler.loop).not.toBeNull());
+            const renderer = await vi.mocked(createTimelineRenderer).mock.results.at(-1)!.value;
+
+            act(() => scheduler.loop!());
+            vi.mocked(renderer.render).mockClear();
+            act(() => scheduler.loop!());
+            expect(renderer.render).not.toHaveBeenCalled();
+
+            act(() => {
+                zoomHandlers.warpStateStoreRef.current?.set({
+                    states: {
+                        'clip-1': {
+                            enabled: true,
+                            originalTempo: 120,
+                            stretchMode: 'repitch',
+                            markers: [{ id: 'm1', originalBeat: 2, warpedBeat: 3 }],
+                        },
+                    },
+                });
+            });
+            act(() => scheduler.loop!());
+            expect(renderer.render).toHaveBeenCalledOnce();
+
+            vi.mocked(renderer.render).mockClear();
+            unmount();
+            act(() => {
+                zoomHandlers.warpStateStoreRef.current?.set({ states: {} });
+            });
+            expect(renderer.render).not.toHaveBeenCalled();
+        } finally {
+            renderModelRef.tracks = [];
+            zoomHandlers.warpStateStoreRef.current?.set({ states: {} });
+        }
+    });
+
+    it('redraws when the solo mode changes while transport is stopped', async () => {
+        try {
+            scheduler.loop = null;
+            zoomHandlers.transportStoreRef.current?.set({ isPlaying: false });
+            renderWithTooltip(<TimelineSurface />);
+            await waitFor(() => expect(scheduler.loop).not.toBeNull());
+            const renderer = await vi.mocked(createTimelineRenderer).mock.results.at(-1)!.value;
+
+            act(() => scheduler.loop!());
+            vi.mocked(renderer.render).mockClear();
+            act(() => scheduler.loop!());
+            expect(renderer.render).not.toHaveBeenCalled();
+
+            act(() => {
+                soloModeStore.set({ soloMode: 'pfl' });
+            });
+            act(() => scheduler.loop!());
+            expect(renderer.render).toHaveBeenCalledOnce();
+        } finally {
+            soloModeStore.set(defaultSoloModeState);
+        }
+    });
 });
 
 const makeClip = (overrides: Partial<Clip> = {}): Clip => ({
@@ -582,7 +831,7 @@ describe('TimelineSurface — marquee selection box', () => {
         const { container } = renderWithTooltip(<TimelineSurface />);
         // The marquee box is the only absolutely-positioned div with a numeric
         // left/top style derived from the selection.
-        const marquee = container.querySelector('[style*="left: 20px"]') as HTMLElement | null;
+        const marquee = container.querySelector<HTMLElement>('[style*="left: 20px"]');
         expect(marquee).not.toBeNull();
         // 40px (track a) + 60px (track b) = 100px tall; left=20px (2 beats * 10ppb).
         expect(marquee!.style.height).toBe('100px');
@@ -606,7 +855,7 @@ describe('TimelineSurface — marquee selection box', () => {
         });
 
         const { container } = renderWithTooltip(<TimelineSurface />);
-        const marquee = container.querySelector('[style*="left: 0px"]') as HTMLElement | null;
+        const marquee = container.querySelector<HTMLElement>('[style*="left: 0px"]');
         expect(marquee).not.toBeNull();
         // Row a 40 + two 24px lanes, then row b 50.
         expect(marquee!.style.height).toBe('138px');
@@ -627,7 +876,7 @@ describe('TimelineSurface — marquee selection box', () => {
         });
 
         const { container } = renderWithTooltip(<TimelineSurface />);
-        const marquee = container.querySelector('[style*="left: 0px"]') as HTMLElement | null;
+        const marquee = container.querySelector<HTMLElement>('[style*="left: 0px"]');
         expect(marquee!.style.height).toBe('64px');
     });
 
@@ -649,13 +898,14 @@ describe('TimelineSurface — marquee selection box', () => {
         });
 
         const { container } = renderWithTooltip(<TimelineSurface />);
-        const marquee = container.querySelector('[style*="left: 0px"]') as HTMLElement | null;
+        const marquee = container.querySelector<HTMLElement>('[style*="left: 0px"]');
         expect(marquee).not.toBeNull();
         expect(marquee!.style.top).toBe('64px');
         expect(marquee!.style.height).toBe('50px');
     });
 
     it('moves the following marquee and presence with automation layout changes alone', async () => {
+        await enablePresenceOverlayLoader();
         const track = { id: 'a', height: 40, variationLanes: [{}] };
         const following = { id: 'b', height: 50 };
         renderModelRef.tracks = [track, following];
@@ -699,6 +949,30 @@ describe('TimelineSurface — marquee selection box', () => {
         } finally {
             act(toggleInlineAutomation);
         }
+    });
+
+    it.each([
+        { view: 'fully in view', scrollX: 0, frame: { left: '48px', width: '48px' } },
+        { view: 'its start scrolled off', scrollX: 72, frame: { left: '0px', width: '24px' } },
+        { view: 'scrolled away completely', scrollX: 96, frame: null },
+    ])('ends the marquee box at its last beat: $view', ({ scrollX, frame }) => {
+        renderModelRef.tracks = [{ id: 'a', height: 40 }];
+        zoomHandlers.timelineViewStoreRef.current?.set({
+            scrollX,
+            scrollY: 0,
+            pixelsPerBeat: 12,
+            autoScrollEnabled: true,
+        });
+        clipSelectionStore.set({
+            selectedClipId: null,
+            selectedClipIds: [],
+            marqueeSelection: { startBeat: 4, endBeat: 8, trackIds: ['a'] },
+        });
+
+        const { container } = renderWithTooltip(<TimelineSurface />);
+        const marquee = container.querySelector<HTMLElement>('.border-dashed');
+
+        expect(marquee && { left: marquee.style.left, width: marquee.style.width }).toEqual(frame);
     });
 
     it('renders no marquee box when the selection trackIds match no rendered track', () => {
@@ -928,6 +1202,44 @@ describe('TimelineSurface — drag leave & presence overlay', () => {
         expect(handleMouseUp).not.toHaveBeenCalled();
     });
 
+    it('keeps the drawn selection band on its starting beat and track as the view moves', () => {
+        vi.mocked(useTimelineInteractions).mockReturnValue({
+            handleMouseDown: vi.fn(),
+            handleMouseMove: vi.fn(),
+            handleMouseUp: vi.fn(),
+            handleMouseLeave: vi.fn(),
+            handleDoubleClick: vi.fn(),
+            handleContextMenu: vi.fn(),
+            handlePointerDown: vi.fn(),
+            handlePointerMove: vi.fn(),
+            handlePointerUp: vi.fn(),
+            handlePointerCancel: vi.fn(),
+            handleFileDrop: vi.fn(),
+            getCursor: vi.fn(() => 'default'),
+            setIsDragOver: vi.fn(),
+            isDragOver: false,
+            isImporting: false,
+            rubberBand: { start: { beat: 2, contentY: 100 }, end: { x: 300, y: 200 } },
+            contextMenu: null,
+            setContextMenu: vi.fn(),
+        });
+        const view = { scrollX: 0, scrollY: 0, pixelsPerBeat: 100, autoScrollEnabled: true };
+        const showView = (change: Partial<typeof view>) =>
+            act(() => {
+                zoomHandlers.timelineViewStoreRef.current?.set({ ...view, ...change });
+            });
+        showView({});
+        const { container } = renderWithTooltip(<TimelineSurface />);
+        const band = container.querySelector<HTMLElement>('[style*="left: 200px"]');
+        expect(band).toHaveStyle({ left: '200px', top: '100px', width: '100px', height: '100px' });
+
+        showView({ scrollX: 150, scrollY: 40 });
+        expect(band).toHaveStyle({ left: '50px', top: '60px', width: '250px', height: '140px' });
+
+        showView({ scrollX: 150, pixelsPerBeat: 200 });
+        expect(band).toHaveStyle({ left: '250px', top: '100px', width: '50px', height: '100px' });
+    });
+
     it('clears the drag-over state on drag leave when leaving the container', () => {
         const setIsDragOver = vi.fn();
         vi.mocked(useTimelineInteractions).mockReturnValue({
@@ -968,7 +1280,8 @@ describe('TimelineSurface — presence overlay coordinate callbacks', () => {
         delete (globalThis as { __presenceProps?: unknown }).__presenceProps;
     });
 
-    it('maps a beat to an x pixel via beatToX', () => {
+    it('maps a beat to an x pixel via beatToX', async () => {
+        await enablePresenceOverlayLoader();
         zoomHandlers.timelineViewStoreRef.current?.set({
             scrollX: 100,
             scrollY: 0,
@@ -976,21 +1289,25 @@ describe('TimelineSurface — presence overlay coordinate callbacks', () => {
             autoScrollEnabled: true,
         });
         renderWithTooltip(<TimelineSurface />);
+        await screen.findByTestId('presence-overlay');
         const props = (globalThis as { __presenceProps?: Record<string, unknown> }).__presenceProps!;
         const beatToX = props.beatToX as (beat: number) => number;
         // beat 10, scrollX 100, ppb 10 → (10 - 100/10) * 10 = (10-10)*10 = 0.
         expect(beatToX(10)).toBe(0);
     });
 
-    it('returns 0 from beatToX when the view store is null', () => {
+    it('returns 0 from beatToX when the view store is null', async () => {
+        await enablePresenceOverlayLoader();
         zoomHandlers.timelineViewStoreRef.current?.set(null);
         renderWithTooltip(<TimelineSurface />);
+        await screen.findByTestId('presence-overlay');
         const props = (globalThis as { __presenceProps?: Record<string, unknown> }).__presenceProps!;
         const beatToX = props.beatToX as (beat: number) => number;
         expect(beatToX(5)).toBe(0);
     });
 
-    it('maps a track id to its center across alternative lanes and vertical scroll, or null when absent', () => {
+    it('maps a track id to its center across alternative lanes and vertical scroll, or null when absent', async () => {
+        await enablePresenceOverlayLoader();
         zoomHandlers.timelineViewStoreRef.current?.set({
             scrollX: 0,
             scrollY: 10,
@@ -1002,6 +1319,7 @@ describe('TimelineSurface — presence overlay coordinate callbacks', () => {
             { id: 'b', height: 60 },
         ];
         renderWithTooltip(<TimelineSurface />);
+        await screen.findByTestId('presence-overlay');
         const props = (globalThis as { __presenceProps?: Record<string, unknown> }).__presenceProps!;
         const trackIdToCenterY = props.trackIdToCenterY as (trackId: string) => number | null;
         expect(trackIdToCenterY('b')).toBe(40 + 24 + 30 - 10);
@@ -1009,9 +1327,11 @@ describe('TimelineSurface — presence overlay coordinate callbacks', () => {
         renderModelRef.tracks = [];
     });
 
-    it('returns null from trackIdToCenterY when the view store is null', () => {
+    it('returns null from trackIdToCenterY when the view store is null', async () => {
+        await enablePresenceOverlayLoader();
         zoomHandlers.timelineViewStoreRef.current?.set(null);
         renderWithTooltip(<TimelineSurface />);
+        await screen.findByTestId('presence-overlay');
         const props = (globalThis as { __presenceProps?: Record<string, unknown> }).__presenceProps!;
         const trackIdToCenterY = props.trackIdToCenterY as (trackId: string) => number | null;
         expect(trackIdToCenterY('a')).toBeNull();
@@ -1416,5 +1736,433 @@ describe('TimelineSurface — stopped locate scrolls the playhead into view', ()
         });
 
         expect(setScrollX).not.toHaveBeenCalled();
+    });
+});
+
+describe('TimelineSurface — GPU device loss recovery', () => {
+    const defaultRendererImpl = (canvas: HTMLCanvasElement) =>
+        Promise.resolve({
+            backend: 'webgpu' as const,
+            resize: vi.fn((w: number, h: number) => {
+                const dpr = window.devicePixelRatio || 1;
+                canvas.width = w * dpr;
+                canvas.height = h * dpr;
+                canvas.style.width = `${w}px`;
+                canvas.style.height = `${h}px`;
+            }),
+            render: vi.fn(),
+            dispose: vi.fn(),
+        });
+
+    type Interactions = ReturnType<typeof useTimelineInteractions>;
+
+    const defaultInteractionsImpl = (): Interactions => ({
+        handleMouseDown: vi.fn<Interactions['handleMouseDown']>(),
+        handleMouseMove: vi.fn<Interactions['handleMouseMove']>(),
+        handleMouseUp: vi.fn<Interactions['handleMouseUp']>(),
+        handleMouseLeave: vi.fn<Interactions['handleMouseLeave']>(),
+        handleDoubleClick: vi.fn<Interactions['handleDoubleClick']>(),
+        handleContextMenu: vi.fn<Interactions['handleContextMenu']>(),
+        handlePointerDown: vi.fn<Interactions['handlePointerDown']>(),
+        handlePointerMove: vi.fn<Interactions['handlePointerMove']>(),
+        handlePointerUp: vi.fn<Interactions['handlePointerUp']>(),
+        handlePointerCancel: vi.fn<Interactions['handlePointerCancel']>(),
+        handleFileDrop: vi.fn<Interactions['handleFileDrop']>(),
+        getCursor: vi.fn<Interactions['getCursor']>(() => 'default'),
+        setIsDragOver: vi.fn<Interactions['setIsDragOver']>(),
+        isDragOver: false,
+        isImporting: false,
+        rubberBand: null,
+        contextMenu: null,
+        setContextMenu: vi.fn<Interactions['setContextMenu']>(),
+    });
+
+    const makeStubRenderer = (backend: 'webgpu' | 'canvas2d' = 'webgpu') => ({
+        backend,
+        resize: vi.fn(),
+        render: vi.fn(),
+        dispose: vi.fn(),
+    });
+
+    beforeEach(() => {
+        vi.clearAllMocks();
+        scheduler.loop = null;
+        zoomHandlers.transportStoreRef.current?.set({ isPlaying: false });
+    });
+
+    afterEach(() => {
+        vi.mocked(createTimelineRenderer).mockImplementation(defaultRendererImpl);
+        vi.mocked(useTimelineInteractions).mockImplementation(defaultInteractionsImpl);
+        vi.restoreAllMocks();
+    });
+
+    it('recovers onto a fresh canvas, restores focus, resizes, repaints, and keeps wheel handling active', async () => {
+        const rectSpy = vi
+            .spyOn(HTMLDivElement.prototype, 'getBoundingClientRect')
+            .mockReturnValue(new DOMRect(0, 0, 640, 240));
+        const renderers: ReturnType<typeof makeStubRenderer>[] = [];
+        const callbacks: Array<(() => void) | undefined> = [];
+        const mockCreate = vi.mocked(createTimelineRenderer);
+        mockCreate.mockImplementation((_canvas, options?: { onDeviceLost?: () => void }) => {
+            const renderer = makeStubRenderer('webgpu');
+            renderers.push(renderer);
+            callbacks.push(options?.onDeviceLost);
+            return Promise.resolve(renderer);
+        });
+        vi.mocked(useTimelineInteractions).mockImplementation((canvasRef, surfaceVersion) => {
+            useTimelineGestures(canvasRef, surfaceVersion);
+            return defaultInteractionsImpl();
+        });
+
+        const { container } = renderWithTooltip(<TimelineSurface />);
+        await waitFor(() => expect(mockCreate).toHaveBeenCalledTimes(1));
+        const firstCanvas = container.querySelector('canvas')!;
+        expect(firstCanvas).toBeInTheDocument();
+        firstCanvas.focus();
+        expect(document.activeElement).toBe(firstCanvas);
+        expect(callbacks[0]).toBeTypeOf('function');
+
+        act(() => {
+            callbacks[0]!();
+        });
+
+        await waitFor(() => expect(mockCreate).toHaveBeenCalledTimes(2));
+        const secondCanvas = container.querySelector('canvas')!;
+        expect(secondCanvas).not.toBe(firstCanvas);
+        expect(renderers[0]!.dispose).toHaveBeenCalledOnce();
+        expect(mockCreate.mock.calls[1]![0]).toBe(secondCanvas);
+        expect(mockCreate.mock.calls[1]![1]).toEqual({
+            onDeviceLost: expect.any(Function),
+            onWebGpuContextLocked: expect.any(Function),
+        });
+        expect(renderers[1]!.resize).toHaveBeenCalledWith(640, 240);
+        expect(document.activeElement).toBe(secondCanvas);
+
+        act(() => {
+            scheduler.loop!();
+        });
+        expect(renderers[1]!.render).toHaveBeenCalledOnce();
+
+        act(() => {
+            fireEvent.wheel(secondCanvas, { deltaY: -10, ctrlKey: true, cancelable: true });
+        });
+        expect(zoomTimeline).toHaveBeenCalled();
+        rectSpy.mockRestore();
+    });
+
+    it('disposes the lost renderer and recovers when onDeviceLost fires before creation resolves', async () => {
+        let resolveFirst!: (renderer: ReturnType<typeof makeStubRenderer>) => void;
+        let firstOnDeviceLost: (() => void) | undefined;
+        const firstRenderer = makeStubRenderer('webgpu');
+        const secondRenderer = makeStubRenderer('webgpu');
+        const mockCreate = vi.mocked(createTimelineRenderer);
+        mockCreate
+            .mockImplementationOnce((_canvas, options?: { onDeviceLost?: () => void }) => {
+                firstOnDeviceLost = options?.onDeviceLost;
+                return new Promise((resolve) => {
+                    resolveFirst = resolve;
+                });
+            })
+            .mockImplementationOnce(() => Promise.resolve(secondRenderer));
+
+        const { container } = renderWithTooltip(<TimelineSurface />);
+        await waitFor(() => expect(mockCreate).toHaveBeenCalledTimes(1));
+        const firstCanvas = container.querySelector('canvas')!;
+        expect(firstOnDeviceLost).toBeTypeOf('function');
+
+        act(() => {
+            firstOnDeviceLost!();
+        });
+        await act(async () => {
+            resolveFirst(firstRenderer);
+            await Promise.resolve();
+            await Promise.resolve();
+        });
+
+        await waitFor(() => expect(mockCreate).toHaveBeenCalledTimes(2));
+        expect(firstRenderer.dispose).toHaveBeenCalledOnce();
+        expect(container.querySelector('canvas')).not.toBe(firstCanvas);
+        expect(mockCreate.mock.calls[1]![1]).toEqual({
+            onDeviceLost: expect.any(Function),
+            onWebGpuContextLocked: expect.any(Function),
+        });
+    });
+
+    it('remounts directly into canvas2d when onWebGpuContextLocked fires during creation', async () => {
+        let resolveFirst!: (renderer: ReturnType<typeof makeStubRenderer>) => void;
+        let firstOnContextLocked: (() => void) | undefined;
+        const firstRenderer = makeStubRenderer('canvas2d');
+        const secondRenderer = makeStubRenderer('canvas2d');
+        const mockCreate = vi.mocked(createTimelineRenderer);
+        mockCreate
+            .mockImplementationOnce((_canvas, options?: { onWebGpuContextLocked?: () => void }) => {
+                firstOnContextLocked = options?.onWebGpuContextLocked;
+                return new Promise((resolve) => {
+                    resolveFirst = resolve;
+                });
+            })
+            .mockImplementationOnce(() => Promise.resolve(secondRenderer));
+
+        const { container } = renderWithTooltip(<TimelineSurface />);
+        await waitFor(() => expect(mockCreate).toHaveBeenCalledTimes(1));
+        const firstCanvas = container.querySelector('canvas')!;
+        expect(firstOnContextLocked).toBeTypeOf('function');
+
+        act(() => {
+            firstOnContextLocked!();
+        });
+        await act(async () => {
+            resolveFirst(firstRenderer);
+            await Promise.resolve();
+            await Promise.resolve();
+        });
+
+        await waitFor(() => expect(mockCreate).toHaveBeenCalledTimes(2));
+        expect(firstRenderer.dispose).toHaveBeenCalledOnce();
+        expect(container.querySelector('canvas')).not.toBe(firstCanvas);
+        expect(mockCreate.mock.calls[1]![1]).toMatchObject({
+            onDeviceLost: expect.any(Function),
+            onWebGpuContextLocked: expect.any(Function),
+            preferredBackend: 'canvas2d',
+        });
+    });
+
+    it('does not steal focus to the recovered canvas when another element is focused', async () => {
+        const callbacks: Array<(() => void) | undefined> = [];
+        const mockCreate = vi.mocked(createTimelineRenderer);
+        mockCreate.mockImplementation((_canvas, options?: { onDeviceLost?: () => void }) => {
+            callbacks.push(options?.onDeviceLost);
+            return Promise.resolve(makeStubRenderer('webgpu'));
+        });
+
+        const { container } = renderWithTooltip(
+            <div>
+                <button type="button">Other control</button>
+                <TimelineSurface />
+            </div>
+        );
+        await waitFor(() => expect(mockCreate).toHaveBeenCalledTimes(1));
+        const button = screen.getByRole('button', { name: 'Other control' });
+        button.focus();
+        expect(document.activeElement).toBe(button);
+
+        act(() => {
+            callbacks[0]!();
+        });
+
+        await waitFor(() => expect(mockCreate).toHaveBeenCalledTimes(2));
+        expect(document.activeElement).toBe(button);
+        expect(document.activeElement).not.toBe(container.querySelector('canvas'));
+    });
+
+    it('treats performance.now() === 0 as a valid first loss timestamp', async () => {
+        let now = 0;
+        vi.spyOn(performance, 'now').mockImplementation(() => now);
+        const callbacks: Array<(() => void) | undefined> = [];
+        const mockCreate = vi.mocked(createTimelineRenderer);
+        mockCreate.mockImplementation((_canvas, options?: { onDeviceLost?: () => void }) => {
+            callbacks.push(options?.onDeviceLost);
+            return Promise.resolve(makeStubRenderer('webgpu'));
+        });
+
+        renderWithTooltip(<TimelineSurface />);
+        await waitFor(() => expect(mockCreate).toHaveBeenCalledTimes(1));
+
+        act(() => {
+            callbacks[0]!();
+        });
+        await waitFor(() => expect(mockCreate).toHaveBeenCalledTimes(2));
+        expect(mockCreate.mock.calls[1]![1]).not.toHaveProperty('preferredBackend');
+
+        now = 9_999;
+        act(() => {
+            callbacks[1]!();
+        });
+        await waitFor(() => expect(mockCreate).toHaveBeenCalledTimes(3));
+        expect(mockCreate.mock.calls[2]![1]).toMatchObject({
+            onDeviceLost: expect.any(Function),
+            onWebGpuContextLocked: expect.any(Function),
+            preferredBackend: 'canvas2d',
+        });
+    });
+
+    it('disposes a renderer that resolves after unmount and ignores a device loss fired while pending', async () => {
+        let resolvePending!: (renderer: ReturnType<typeof makeStubRenderer>) => void;
+        let capturedOnDeviceLost: (() => void) | undefined;
+        const renderer = makeStubRenderer('webgpu');
+        const mockCreate = vi.mocked(createTimelineRenderer);
+        mockCreate.mockImplementationOnce((_canvas, options?: { onDeviceLost?: () => void }) => {
+            capturedOnDeviceLost = options?.onDeviceLost;
+            return new Promise((resolve) => {
+                resolvePending = resolve;
+            });
+        });
+
+        const { unmount } = renderWithTooltip(<TimelineSurface />);
+        await waitFor(() => expect(mockCreate).toHaveBeenCalledTimes(1));
+        expect(capturedOnDeviceLost).toBeTypeOf('function');
+
+        unmount();
+        act(() => {
+            capturedOnDeviceLost!();
+        });
+        await act(async () => {
+            resolvePending(renderer);
+            await Promise.resolve();
+            await Promise.resolve();
+        });
+
+        expect(renderer.dispose).toHaveBeenCalledOnce();
+        expect(mockCreate).toHaveBeenCalledTimes(1);
+    });
+
+    it('falls back to canvas2d when a second device loss occurs within 10 seconds', async () => {
+        let now = 1_000;
+        vi.spyOn(performance, 'now').mockImplementation(() => now);
+        const callbacks: Array<(() => void) | undefined> = [];
+        const mockCreate = vi.mocked(createTimelineRenderer);
+        mockCreate.mockImplementation((_canvas, options?: { onDeviceLost?: () => void }) => {
+            callbacks.push(options?.onDeviceLost);
+            return Promise.resolve(makeStubRenderer('webgpu'));
+        });
+
+        renderWithTooltip(<TimelineSurface />);
+        await waitFor(() => expect(mockCreate).toHaveBeenCalledTimes(1));
+
+        act(() => {
+            callbacks[0]!();
+        });
+        await waitFor(() => expect(mockCreate).toHaveBeenCalledTimes(2));
+        expect(mockCreate.mock.calls[1]![1]).not.toHaveProperty('preferredBackend');
+
+        now = 10_999;
+        act(() => {
+            callbacks[1]!();
+        });
+        await waitFor(() => expect(mockCreate).toHaveBeenCalledTimes(3));
+        expect(mockCreate.mock.calls[2]![1]).toMatchObject({
+            onDeviceLost: expect.any(Function),
+            preferredBackend: 'canvas2d',
+        });
+    });
+
+    it('retries WebGPU when a second device loss occurs at least 10 seconds after the first', async () => {
+        let now = 1_000;
+        vi.spyOn(performance, 'now').mockImplementation(() => now);
+        const callbacks: Array<(() => void) | undefined> = [];
+        const mockCreate = vi.mocked(createTimelineRenderer);
+        mockCreate.mockImplementation((_canvas, options?: { onDeviceLost?: () => void }) => {
+            callbacks.push(options?.onDeviceLost);
+            return Promise.resolve(makeStubRenderer('webgpu'));
+        });
+
+        renderWithTooltip(<TimelineSurface />);
+        await waitFor(() => expect(mockCreate).toHaveBeenCalledTimes(1));
+
+        act(() => {
+            callbacks[0]!();
+        });
+        await waitFor(() => expect(mockCreate).toHaveBeenCalledTimes(2));
+
+        now = 11_000;
+        act(() => {
+            callbacks[1]!();
+        });
+        await waitFor(() => expect(mockCreate).toHaveBeenCalledTimes(3));
+        expect(mockCreate.mock.calls[2]![1]).toEqual({
+            onDeviceLost: expect.any(Function),
+            onWebGpuContextLocked: expect.any(Function),
+        });
+        expect(mockCreate.mock.calls[2]![1]).not.toHaveProperty('preferredBackend');
+    });
+
+    it('disposes cleanly on unmount and ignores a late onDeviceLost', async () => {
+        let capturedOnDeviceLost: (() => void) | undefined;
+        const renderer = makeStubRenderer('webgpu');
+        const mockCreate = vi.mocked(createTimelineRenderer);
+        mockCreate.mockImplementationOnce((_canvas, options?: { onDeviceLost?: () => void }) => {
+            capturedOnDeviceLost = options?.onDeviceLost;
+            return Promise.resolve(renderer);
+        });
+
+        const { unmount } = renderWithTooltip(<TimelineSurface />);
+        await waitFor(() => expect(mockCreate).toHaveBeenCalledTimes(1));
+        expect(capturedOnDeviceLost).toBeTypeOf('function');
+
+        unmount();
+        expect(renderer.dispose).toHaveBeenCalledOnce();
+
+        act(() => {
+            capturedOnDeviceLost!();
+        });
+        expect(mockCreate).toHaveBeenCalledTimes(1);
+    });
+});
+describe('TimelineSurface — pending gain automation', () => {
+    afterEach(() => {
+        pendingGain.active = false;
+        renderModelRef.tracks = [];
+    });
+
+    it('draws a dashed noninteractive curve in the visible gain row and follows the shared view geometry', () => {
+        pendingGain.active = true;
+        const preceding = {
+            id: 'other',
+            height: 60,
+            variationLanes: [{}],
+            automationLanes: [{}],
+        };
+        const gain = {
+            id: 'gain-lane',
+            trackId: 'bass',
+            parameterId: 'gain',
+            parameterName: 'Volume',
+            minValue: 0,
+            maxValue: 1,
+            valueAtBeat: () => 0.8,
+        };
+        const pan = { ...gain, id: 'pan-lane', parameterId: 'pan' };
+        const bass = {
+            id: 'bass',
+            height: 80,
+            variationLanes: [{}, {}],
+            automationLanes: [pan, gain],
+        };
+        renderModelRef.tracks = [preceding, bass];
+        const view = {
+            scrollX: 10,
+            scrollY: 20,
+            pixelsPerBeat: 20,
+            viewportWidth: 120,
+            autoScrollEnabled: false,
+        };
+        const movedView = { ...view, scrollX: 40, scrollY: 50, pixelsPerBeat: 40 };
+        zoomHandlers.timelineViewStoreRef.current?.set(view);
+        const mounted = renderWithTooltip(<TimelineSurface />);
+        const overlay = screen.getByTestId('pending-gain-automation-overlay');
+        expect(overlay.style.top).toBe('272px');
+        expect(overlay.style.pointerEvents).toBe('none');
+        expect(overlay).toHaveAttribute('aria-hidden', 'true');
+        expect(overlay.querySelectorAll('button, input, [tabindex]')).toHaveLength(0);
+        const path = overlay.querySelector('path');
+        expect(path).toHaveAttribute('stroke-dasharray', '4 3');
+        const coordinates = () => {
+            const data = path?.getAttribute('d');
+            const numbers = data?.match(/-?\d+(?:\.\d+)?/g);
+            return numbers?.map(Number);
+        };
+        expect(coordinates()?.slice(0, 4)).toEqual([0, expect.closeTo(35.75), 4, expect.closeTo(34.85)]);
+        expect(path?.getAttribute('d')?.match(/M /g)).toHaveLength(1);
+        act(() => {
+            zoomHandlers.timelineViewStoreRef.current?.set(movedView);
+        });
+        expect(overlay.style.top).toBe('242px');
+        expect(coordinates()?.slice(0, 4)).toEqual([0, expect.closeTo(33.5), 4, expect.closeTo(33.05)]);
+        act(() => {
+            renderModelRef.tracks = [preceding];
+            zoomHandlers.timelineViewStoreRef.current?.set(view);
+        });
+        expect(screen.queryByTestId('pending-gain-automation-overlay')).toBeNull();
+        mounted.unmount();
     });
 });

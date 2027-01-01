@@ -1,10 +1,12 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+import { DAW_PANEL_SURFACE_BORDER_WIDTH } from '#/components/daw/DawPanelSurface';
 import { scrollTimelineViewportHorizontallyFromWheel } from '#/modules/Arrangement/useCases';
 
 import { type AutomationLane } from '../../../models/AutomationViewTypes';
 import { type Track } from '../../../models/TrackViewTypes';
+import { ArrangeFrame } from '../ArrangeView/ArrangeFrame';
 import { AutomationBottomPanel } from '../AutomationBottomPanel';
 
 const mocks = vi.hoisted(() => ({
@@ -23,8 +25,16 @@ const mocks = vi.hoisted(() => ({
     scrollTimelineViewportHorizontallyFromWheel: vi.fn(),
     setAutomationMode: vi.fn(),
     addAutomationLane: vi.fn(),
+    executeUserAppAction: vi.fn(() => Promise.resolve()),
+    executeUserAppActionBatch: vi.fn(() => Promise.resolve()),
     toggleLaneCollapsed: vi.fn(),
     removeAutomationLane: vi.fn(),
+    restoreAutomationLanes: vi.fn(),
+    pushUndoEntry: vi.fn(),
+    getAutomationParameterOptions: vi.fn(() => [
+        { id: 'volume', name: 'Volume' },
+        { id: 'pan', name: 'Pan' },
+    ]),
 }));
 
 vi.mock('#/components/daw/DawBlockedState', () => ({
@@ -52,14 +62,27 @@ vi.mock('#/components/daw/DawHeaderBand', () => ({
     ),
 }));
 
-vi.mock('#/components/daw/DawPanelSurface', () => ({
-    DawPanelSurface: ({ children, className }: { children: React.ReactNode; className?: string }) => (
-        <div className={className}>{children}</div>
-    ),
-}));
+vi.mock('#/components/daw/DawPanelSurface', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('#/components/daw/DawPanelSurface')>();
+    return {
+        ...actual,
+        DawPanelSurface: ({ children, className }: { children: React.ReactNode; className?: string }) => (
+            <div className={className}>{children}</div>
+        ),
+    };
+});
 
 vi.mock('#/modules/Arrangement/presentations/views', () => ({
-    BeatRulerBar: () => <div data-testid="beat-ruler">Beat Ruler</div>,
+    // The layout module reads the row heights from this barrel; the panel draws none of them.
+    BEAT_RULER_HEIGHT: 22,
+    TIMELINE_HORIZONTAL_SCROLLBAR_HEIGHT: 10,
+    getAdjustmentLayerStripHeight: () => 0,
+    getArrangementBarHeight: () => 0,
+    BeatRulerBar: ({ showsPlayhead = false }: { showsPlayhead?: boolean }) => (
+        <div data-testid="beat-ruler" data-shows-playhead={showsPlayhead}>
+            Beat Ruler
+        </div>
+    ),
     TimelineChromeSurface: ({
         children,
         className,
@@ -75,17 +98,20 @@ vi.mock('#/modules/Arrangement/presentations/views', () => ({
     ),
 }));
 
-vi.mock('#/modules/Automation/stores', () => ({
+vi.mock('#/modules/Automation/stores', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Automation/stores')>()),
     automationStore: mocks.automationStore,
 }));
 
-vi.mock('#/modules/Arrangement/stores', () => ({
+vi.mock('#/modules/Arrangement/stores', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Arrangement/stores')>()),
     trackStore: mocks.trackStore,
     timelineViewStore: mocks.timelineViewStore,
     scrollTimeline: mocks.rawScrollTimeline,
 }));
 
-vi.mock('#/modules/Arrangement/useCases', () => ({
+vi.mock('#/modules/Arrangement/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Arrangement/useCases')>()),
     setAutomationMode: mocks.setAutomationMode,
     scrollTimelineViewportHorizontallyFromWheel: mocks.scrollTimelineViewportHorizontallyFromWheel,
 }));
@@ -96,9 +122,26 @@ vi.mock('#/modules/WorkspaceShell/stores', () => ({
 }));
 
 vi.mock('../AutomationView/AutomationLaneRow', () => ({
-    AutomationLaneRow: ({ lane, containerWidth }: { lane: { id: string }; containerWidth: number }) => (
-        <div data-testid={`lane-row-${lane.id}`} data-width={containerWidth}>
+    AutomationLaneRow: ({
+        lane,
+        containerWidth,
+        onCollapse,
+    }: {
+        lane: { id: string };
+        containerWidth: number;
+        onCollapse?: () => void;
+    }) => (
+        <div
+            data-testid={`lane-row-${lane.id}`}
+            data-width={containerWidth}
+            data-has-collapse={String(typeof onCollapse === 'function')}
+        >
             Lane {lane.id}
+            {onCollapse ? (
+                <button type="button" onClick={onCollapse}>
+                    collapse-{lane.id}
+                </button>
+            ) : null}
         </div>
     ),
 }));
@@ -120,10 +163,7 @@ vi.mock('../AutomationView/AutomationControls', async (importOriginal) => {
 });
 
 vi.mock('../../helpers/automationViewHelpers', () => ({
-    getAutomatableParams: vi.fn(() => [
-        { id: 'volume', name: 'Volume' },
-        { id: 'pan', name: 'Pan' },
-    ]),
+    getAutomationParameterOptions: mocks.getAutomationParameterOptions,
     LANE_HEIGHT: 120,
 }));
 
@@ -131,10 +171,20 @@ vi.mock('../../../models/AutomationViewTypes', () => ({
     // Type only
 }));
 
-vi.mock('#/modules/Automation/useCases', () => ({
+vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Command/useCases')>()),
+    executeUserAppAction: mocks.executeUserAppAction,
+    executeUserAppActionBatch: mocks.executeUserAppActionBatch,
+    pushUndoEntry: mocks.pushUndoEntry,
+}));
+
+vi.mock('#/modules/Automation/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Automation/useCases')>()),
     addAutomationLane: mocks.addAutomationLane,
+    getSendAutomationBusId: () => null,
     toggleLaneCollapsed: mocks.toggleLaneCollapsed,
     removeAutomationLane: mocks.removeAutomationLane,
+    restoreAutomationLanes: mocks.restoreAutomationLanes,
     getAutomationLaneCeiling: vi.fn(),
 }));
 
@@ -204,6 +254,10 @@ describe('AutomationBottomPanel', () => {
                 disconnect(): void {}
             }
         );
+        mocks.getAutomationParameterOptions.mockReturnValue([
+            { id: 'volume', name: 'Volume' },
+            { id: 'pan', name: 'Pan' },
+        ]);
         mocks.trackStore.value = { tracks: [], selectedTrackId: null };
         mocks.timelineViewStore.value = {
             scrollX: 0,
@@ -218,6 +272,79 @@ describe('AutomationBottomPanel', () => {
     it('should render without crashing', () => {
         render(<AutomationBottomPanel />);
         expect(screen.getByTestId('blocked-state')).toBeInTheDocument();
+    });
+
+    it('puts the name of a collapsed lane on an opaque ground above its curve', () => {
+        mocks.trackStore.value = { tracks: [makeTrack()], selectedTrackId: 'track-1' };
+        mocks.automationStore.value.lanes = [
+            {
+                id: 'gain-lane',
+                trackId: 'track-1',
+                parameterId: 'gain',
+                parameterName: 'Gain',
+                // A curve, and so a name, is drawn from two points up.
+                points: [
+                    { beat: 0, value: 1, curve: 'linear', tension: 0 },
+                    { beat: 4, value: 1.5, curve: 'linear', tension: 0 },
+                ],
+                objects: [],
+                visible: true,
+                enabled: true,
+                collapsed: true,
+                minValue: 0,
+                maxValue: 2,
+            },
+        ];
+
+        // The curve is drawn once the lane viewport has a width.
+        vi.stubGlobal(
+            'ResizeObserver',
+            class {
+                constructor(readonly receive: (entries: { contentRect: { width: number } }[]) => void) {}
+
+                observe(): void {
+                    this.receive([{ contentRect: { width: 480 } }]);
+                }
+
+                disconnect(): void {}
+            }
+        );
+
+        render(<AutomationBottomPanel />);
+
+        const curve = screen.getByRole('button', { name: 'Expand Gain lane' });
+        expect(within(curve).getByText('Gain').parentElement).toHaveClass('z-10', 'rounded-micro', 'bg-surface-base');
+    });
+
+    it('removes a lane through one undoable entry that restores the lane with its points', () => {
+        mocks.trackStore.value = { tracks: [makeTrack()], selectedTrackId: 'track-1' };
+        mocks.automationStore.value.lanes = [
+            {
+                id: 'gain-lane',
+                trackId: 'track-1',
+                parameterId: 'gain',
+                parameterName: 'Gain',
+                points: [{ id: 'p1', beat: 0, value: 0.5, curve: 'linear', tension: 0 }],
+                objects: [],
+                visible: true,
+                enabled: true,
+                collapsed: false,
+                minValue: 0,
+                maxValue: 2,
+            },
+        ];
+
+        render(<AutomationBottomPanel />);
+        fireEvent.click(screen.getByRole('button', { name: 'Remove Gain lane' }));
+
+        expect(mocks.removeAutomationLane).toHaveBeenCalledWith('gain-lane');
+        expect(mocks.pushUndoEntry).toHaveBeenCalledTimes(1);
+        const [, undoFn] = mocks.pushUndoEntry.mock.calls[0]!;
+        undoFn();
+        expect(mocks.restoreAutomationLanes).toHaveBeenCalledWith(
+            [expect.objectContaining({ id: 'gain-lane', points: [expect.objectContaining({ id: 'p1' })] })],
+            ['gain-lane']
+        );
     });
 
     it('should show blocked state when no track is selected', () => {
@@ -325,14 +452,73 @@ describe('AutomationBottomPanel', () => {
         }
     });
 
+    describe('beat 1 under the arrangement’s frame', () => {
+        const framePadding = () => {
+            const { container, unmount } = render(<ArrangeFrame>{null}</ArrangeFrame>);
+            const padding = Number.parseFloat((container.firstElementChild as HTMLElement).style.paddingLeft);
+            unmount();
+            return padding;
+        };
+
+        const renderPanel = (trackListOpen: boolean) => {
+            mocks.trackStore.value = { tracks: [makeTrack()], selectedTrackId: 'track-1' };
+            mocks.workspaceStore.value = { trackListOpen, trackListWidth: 200 };
+            render(<AutomationBottomPanel />);
+            return screen.getByTestId('beat-ruler');
+        };
+
+        it('starts the ruler and lanes past the track list and the frame', () => {
+            const padding = framePadding();
+            const ruler = renderPanel(true);
+
+            expect(padding).toBeGreaterThan(0);
+            expect(ruler.closest('.grid')).toHaveStyle({
+                gridTemplateColumns: `${200 + padding - DAW_PANEL_SURFACE_BORDER_WIDTH}px minmax(0,1fr)`,
+            });
+        });
+
+        // No lanes under this ruler draw a playhead, so the ruler has to.
+        it.each([true, false])('asks its ruler for the playhead, track list open: %s', (trackListOpen) => {
+            expect(renderPanel(trackListOpen)).toHaveAttribute('data-shows-playhead', 'true');
+        });
+
+        it('keeps the frame’s inset with the track list closed', () => {
+            const padding = framePadding();
+            const ruler = renderPanel(false);
+
+            expect(ruler.parentElement).toHaveStyle({
+                paddingLeft: `${padding - DAW_PANEL_SURFACE_BORDER_WIDTH}px`,
+            });
+        });
+    });
+
     it('lets the full track name wrap in its own header row', () => {
         const name = 'Long unbroken track identity with additional take and microphone details';
         mocks.trackStore.value = { tracks: [makeTrack({ name })], selectedTrackId: 'track-1' };
         render(<AutomationBottomPanel />);
         const label = screen.getByText(name);
-        expect(label).toHaveClass('break-words');
+        expect(label).toHaveClass('break-words', 'text-text-name');
         expect(label.closest('.h-7')).toBeNull();
         expect(screen.getByTestId('mode-control')).toHaveAttribute('data-count', '0');
+    });
+
+    it('adds the selected send target from the bottom panel picker', () => {
+        mocks.getAutomationParameterOptions.mockReturnValue([{ id: 'send:room', name: 'Send: Room' }]);
+        renderSelectedTrack();
+        fireEvent.click(screen.getByRole('button', { name: 'Add Lane' }));
+        fireEvent.click(within(screen.getByRole('menu')).getByRole('button', { name: 'Send: Room' }));
+        expect(mocks.executeUserAppAction).toHaveBeenCalledExactlyOnceWith(
+            {
+                type: 'addAutomationLane',
+                payload: {
+                    trackId: 'track-1',
+                    parameterId: 'send:room',
+                    parameterName: 'Send: Room',
+                    laneId: expect.stringMatching(/^auto-/),
+                },
+            },
+            expect.objectContaining({ shouldExecute: expect.any(Function), shouldCommit: expect.any(Function) })
+        );
     });
 
     it('puts the add-lane action inside the empty state it explains', () => {
@@ -355,10 +541,77 @@ describe('AutomationBottomPanel', () => {
             expect(menu).toHaveTextContent('Add parameter');
             fireEvent.click(within(menu).getByRole('button', { name: 'Volume' }));
 
-            expect(mocks.addAutomationLane).toHaveBeenCalledWith('track-1', 'volume', 'Volume');
+            expect(mocks.addAutomationLane).not.toHaveBeenCalled();
+            expect(mocks.executeUserAppAction).toHaveBeenCalledExactlyOnceWith(
+                {
+                    type: 'addAutomationLane',
+                    payload: {
+                        trackId: 'track-1',
+                        parameterId: 'volume',
+                        parameterName: 'Volume',
+                        laneId: expect.stringMatching(/^auto-/),
+                    },
+                },
+                expect.objectContaining({ shouldExecute: expect.any(Function), shouldCommit: expect.any(Function) })
+            );
         } finally {
             clientWidth.mockRestore();
         }
+    });
+
+    it('batches a missing built-in device base value with addAutomationLane', () => {
+        mocks.getAutomationParameterOptions.mockReturnValue([
+            { id: 'dutch-oven-1:decay_eq_2', name: 'Proof Chamber → Decay EQ Mid' },
+        ]);
+        mocks.trackStore.value = {
+            tracks: [
+                makeTrack({
+                    devices: [
+                        {
+                            id: 'dutch-oven-1',
+                            name: 'Proof Chamber',
+                            type: 'dutch-oven',
+                            bypassed: false,
+                            parameterValues: { mix: 1 },
+                        },
+                    ],
+                }),
+            ],
+            selectedTrackId: 'track-1',
+        };
+        mocks.workspaceStore.value = { trackListOpen: false, trackListWidth: 200 };
+
+        render(<AutomationBottomPanel />);
+        const addLaneButton = screen.getByRole('button', { name: 'Add Lane' });
+        fireEvent.click(addLaneButton);
+        const menu = screen.getByRole('menu');
+        fireEvent.click(within(menu).getByRole('button', { name: 'Proof Chamber → Decay EQ Mid' }));
+
+        expect(mocks.addAutomationLane).not.toHaveBeenCalled();
+        expect(mocks.executeUserAppActionBatch).toHaveBeenCalledExactlyOnceWith(
+            [
+                expect.objectContaining({
+                    type: 'setDeviceParameter',
+                    payload: expect.objectContaining({
+                        deviceId: 'dutch-oven-1',
+                        paramId: 'decay_eq_2',
+                        value: 1,
+                        expectedValuePresent: false,
+                        automationRecordingPolicy: 'suppressed',
+                    }),
+                }),
+                {
+                    type: 'addAutomationLane',
+                    payload: {
+                        trackId: 'track-1',
+                        parameterId: 'dutch-oven-1:decay_eq_2',
+                        parameterName: 'Proof Chamber → Decay EQ Mid',
+                        laneId: expect.stringMatching(/^auto-/),
+                    },
+                },
+            ],
+            expect.objectContaining({ groupLabel: expect.any(String) })
+        );
     });
 
     it('should route horizontal wheel movement through the Arrangement horizontal scroll use case', () => {
@@ -413,5 +666,130 @@ describe('AutomationBottomPanel', () => {
             shiftKey: false,
         });
         expect(mocks.rawScrollTimeline).not.toHaveBeenCalled();
+    });
+
+    describe('lane collapse and expand controls with hidden track list', () => {
+        const stubPositiveResizeObserver = () => {
+            vi.stubGlobal(
+                'ResizeObserver',
+                class {
+                    constructor(readonly receive: (entries: { contentRect: { width: number } }[]) => void) {}
+
+                    observe(): void {
+                        this.receive([{ contentRect: { width: 480 } }]);
+                    }
+
+                    disconnect(): void {}
+                }
+            );
+        };
+
+        it('exposes a collapse control on each expanded lane when the track list is hidden', () => {
+            stubPositiveResizeObserver();
+            mocks.trackStore.value = { tracks: [makeTrack()], selectedTrackId: 'track-1' };
+            mocks.workspaceStore.value = { trackListOpen: false, trackListWidth: 200 };
+            mocks.automationStore.value.lanes = [
+                {
+                    id: 'gain-lane',
+                    trackId: 'track-1',
+                    parameterId: 'gain',
+                    parameterName: 'Gain',
+                    points: [],
+                    objects: [],
+                    visible: true,
+                    enabled: true,
+                    collapsed: false,
+                    minValue: 0,
+                    maxValue: 2,
+                },
+                {
+                    id: 'pan-lane',
+                    trackId: 'track-1',
+                    parameterId: 'pan',
+                    parameterName: 'Pan',
+                    points: [],
+                    objects: [],
+                    visible: true,
+                    enabled: true,
+                    collapsed: false,
+                    minValue: -1,
+                    maxValue: 1,
+                },
+            ];
+
+            render(<AutomationBottomPanel />);
+
+            expect(screen.getByTestId('lane-row-gain-lane')).toHaveAttribute('data-has-collapse', 'true');
+            expect(screen.getByTestId('lane-row-pan-lane')).toHaveAttribute('data-has-collapse', 'true');
+
+            fireEvent.click(screen.getByRole('button', { name: 'collapse-gain-lane' }));
+            expect(mocks.toggleLaneCollapsed).toHaveBeenCalledWith('gain-lane');
+
+            fireEvent.click(screen.getByRole('button', { name: 'collapse-pan-lane' }));
+            expect(mocks.toggleLaneCollapsed).toHaveBeenCalledWith('pan-lane');
+        });
+
+        it('does not pass onCollapse to lane rows when the track list is open', () => {
+            stubPositiveResizeObserver();
+            mocks.trackStore.value = { tracks: [makeTrack()], selectedTrackId: 'track-1' };
+            mocks.workspaceStore.value = { trackListOpen: true, trackListWidth: 200 };
+            mocks.automationStore.value.lanes = [
+                {
+                    id: 'gain-lane',
+                    trackId: 'track-1',
+                    parameterId: 'gain',
+                    parameterName: 'Gain',
+                    points: [],
+                    objects: [],
+                    visible: true,
+                    enabled: true,
+                    collapsed: false,
+                    minValue: 0,
+                    maxValue: 2,
+                },
+            ];
+
+            render(<AutomationBottomPanel />);
+
+            expect(screen.getByTestId('lane-row-gain-lane')).toHaveAttribute('data-has-collapse', 'false');
+            expect(screen.queryByRole('button', { name: 'collapse-gain-lane' })).not.toBeInTheDocument();
+        });
+
+        it.each([
+            ['zero points', []],
+            ['one point', [{ beat: 0, value: 1, curve: 'linear' as const, tension: 0 }]],
+        ])(
+            'keeps the expand control and label on a collapsed lane with %s when the track list is hidden',
+            (_label, points) => {
+                stubPositiveResizeObserver();
+                mocks.trackStore.value = { tracks: [makeTrack()], selectedTrackId: 'track-1' };
+                mocks.workspaceStore.value = { trackListOpen: false, trackListWidth: 200 };
+                mocks.automationStore.value.lanes = [
+                    {
+                        id: 'gain-lane',
+                        trackId: 'track-1',
+                        parameterId: 'gain',
+                        parameterName: 'Gain',
+                        points,
+                        objects: [],
+                        visible: true,
+                        enabled: true,
+                        collapsed: true,
+                        minValue: 0,
+                        maxValue: 2,
+                    },
+                ];
+
+                render(<AutomationBottomPanel />);
+
+                const expandButton = screen.getByRole('button', { name: 'Expand Gain lane' });
+                expect(expandButton).toHaveAttribute('aria-expanded', 'false');
+                expect(within(expandButton).getByText('Gain')).toBeInTheDocument();
+                expect(expandButton.querySelector('svg:not(.lucide)')).toBeNull();
+
+                fireEvent.click(expandButton);
+                expect(mocks.toggleLaneCollapsed).toHaveBeenCalledWith('gain-lane');
+            }
+        );
     });
 });

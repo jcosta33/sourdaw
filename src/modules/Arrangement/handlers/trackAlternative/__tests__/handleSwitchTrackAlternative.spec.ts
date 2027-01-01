@@ -288,6 +288,30 @@ describe('handleSwitchTrackAlternative', () => {
         expect(mocks.setTrackStoreState).not.toHaveBeenCalled();
     });
 
+    it('returns conflict when expectedActiveAlternativeId diverges even if target is already active', () => {
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [
+                {
+                    id: 't1',
+                    activeAlternativeId: 'alt2',
+                    clips: [],
+                    alternatives: [
+                        { id: 'alt1', clips: [] },
+                        { id: 'alt2', clips: [] },
+                    ],
+                },
+            ],
+        });
+
+        const result = handleSwitchTrackAlternative.execute({
+            type: 'switchTrackAlternative',
+            payload: { trackId: 't1', alternativeId: 'alt2', expectedActiveAlternativeId: 'alt1' },
+        });
+
+        expect(result).toEqual({ status: 'conflict' });
+        expect(mocks.setTrackStoreState).not.toHaveBeenCalled();
+    });
+
     it('bails if switching to the already active alternative', () => {
         mocks.getTrackStoreState.mockReturnValue({
             tracks: [{ id: 't1', activeAlternativeId: 'alt1', alternatives: [{ id: 'alt1' }] }],
@@ -352,7 +376,11 @@ describe('handleSwitchTrackAlternative', () => {
 
         expect(desc.inverseAction).toEqual({
             type: 'switchTrackAlternative',
-            payload: { trackId: 't1', alternativeId: 'alt1' },
+            payload: { trackId: 't1', alternativeId: 'alt1', expectedActiveAlternativeId: 'alt2' },
+        });
+        expect(desc.redoAction).toEqual({
+            type: 'switchTrackAlternative',
+            payload: { trackId: 't1', alternativeId: 'alt2', expectedActiveAlternativeId: 'alt1' },
         });
     });
 

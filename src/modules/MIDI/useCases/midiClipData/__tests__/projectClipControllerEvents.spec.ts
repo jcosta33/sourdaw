@@ -1582,7 +1582,7 @@ describe('projectClipControllerEvents — a head row sits on the clip start bit 
         expect(noteBeatsOf(clipB, contentBeatB)).toEqual([0.9, 1.25, 1.6]);
     });
 
-    it('keeps (1e-12, 1e-9] trailing loop passes identically across notes and controllers on unanchored and headOnSeam clips', () => {
+    it('keeps (4e-11, 1e-9] trailing loop passes identically across notes and controllers on unanchored and headOnSeam clips', () => {
         const projection = getGrooveProjection({ templates: [], assignments: [] });
         const noteBeatsOf = (clip: Clip, startBeat: number, duration: number): number[] => {
             const loopLengthBeats = clip.loopLength ?? clip.endBeat - clip.startBeat;
@@ -1643,5 +1643,52 @@ describe('projectClipControllerEvents — a head row sits on the clip start bit 
             loopLength: 2,
         };
         expect(beatsOf(clip, [controller('cc-entry', -2 + 5e-11, 64, 1)])).toEqual([4 - 1e-10, 4 - 1e-10 + 5e-11]);
+    });
+});
+
+describe('projectClipControllerEvents on a triplet loop far along the timeline', () => {
+    it('places one move per whole loop and none for a rounding pass', () => {
+        const mismatches: Array<{ startSteps: number; loopSteps: number; loops: number; placedMoves: number }> = [];
+        for (let startSteps = 0; startSteps < 6; startSteps++) {
+            for (let loopSteps = 1; loopSteps <= 4; loopSteps++) {
+                for (let loops = 2; loops <= 12; loops++) {
+                    const startBeat = 10_000 + startSteps / 3;
+                    const endBeat = 10_000 + (startSteps + loops * loopSteps) / 3;
+                    const moves = projectClipControllerEvents({
+                        controlChanges: [controller('a', 0, 64, 1)],
+                        clip: { startBeat, endBeat, loopEnabled: true, loopLength: loopSteps / 3 },
+                        fromBeat: startBeat,
+                        toBeat: endBeat,
+                    });
+                    if (moves.length !== loops) {
+                        mismatches.push({ startSteps, loopSteps, loops, placedMoves: moves.length });
+                    }
+                }
+            }
+        }
+        expect(mismatches).toEqual([]);
+    });
+});
+
+describe('projectClipControllerEvents closing line of a triplet loop far along the timeline', () => {
+    it('plays a pedal lift stored on the closing line once, on the clip end, and at no inner seam', () => {
+        const clip = {
+            startBeat: 10_000 + 2 * (1 / 3),
+            endBeat: 10_000 + 4 * (1 / 3),
+            loopEnabled: true,
+            loopLength: 1 / 3,
+        };
+
+        const events = projectClipControllerEvents({
+            controlChanges: [controller('press', 1 / 6, 127), controller('lift', 1 / 3, 0)],
+            clip,
+            fromBeat: clip.startBeat,
+            toBeat: clip.endBeat,
+        });
+
+        const lifts = events.filter((event) => event.value === 0);
+        expect(lifts.map(({ beat, closesClip }) => ({ beat, closesClip }))).toEqual([
+            { beat: clip.endBeat, closesClip: true },
+        ]);
     });
 });

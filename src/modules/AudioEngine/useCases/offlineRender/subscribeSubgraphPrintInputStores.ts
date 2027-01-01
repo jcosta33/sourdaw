@@ -1,10 +1,4 @@
-import {
-    adjustmentLayerStore,
-    gainEnvelopeStore,
-    takeLaneStore,
-    trackStore,
-    vcaGroupStore,
-} from '#/modules/Arrangement/stores';
+import { adjustmentLayerStore, gainEnvelopeStore, takeLaneStore, trackStore } from '#/modules/Arrangement/stores';
 import { automationStore, modulationStore } from '#/modules/Automation/stores';
 import { midiStore } from '#/modules/MIDI/stores';
 import { sidechainStore } from '#/modules/Routing/stores';
@@ -19,7 +13,6 @@ export function subscribeSubgraphPrintInputStores(listener: () => void): () => v
         midiStore.subscribe(listener),
         automationStore.subscribe(listener),
         sidechainStore.subscribe(listener),
-        vcaGroupStore.subscribe(listener),
         takeLaneStore.subscribe(listener),
         gainEnvelopeStore.subscribe(listener),
         adjustmentLayerStore.subscribe(listener),

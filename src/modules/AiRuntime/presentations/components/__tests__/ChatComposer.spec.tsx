@@ -22,13 +22,15 @@ describe('ChatComposer', () => {
                 onToggleReasoning={vi.fn()}
                 onSend={vi.fn()}
                 onStop={vi.fn()}
+                llmAvailable
+                isCheckingLlmAvailability={false}
             />
         );
         expect(screen.getByRole('textbox')).toHaveValue('hello');
         expect(screen.getByRole('combobox', { name: 'Agent execution mode' })).toHaveValue('explain');
     });
 
-    it('renders mode select with DawCompactSelect classes and handles mode change', () => {
+    it('labels apply "Apply directly" while the stored mode stays apply', () => {
         const textareaRef = createRef<HTMLTextAreaElement>();
         const onExecutionModeChange = vi.fn();
         render(
@@ -45,14 +47,52 @@ describe('ChatComposer', () => {
                 onToggleReasoning={vi.fn()}
                 onSend={vi.fn()}
                 onStop={vi.fn()}
+                llmAvailable
+                isCheckingLlmAvailability={false}
             />
         );
 
         const select = screen.getByRole('combobox', { name: 'Agent execution mode' });
-        expect(select).toBeInTheDocument();
-        expect(select).toHaveClass('h-5', 'bg-surface-inset');
+        expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual([
+            'Explain',
+            'Plan',
+            'Preview',
+            'Apply directly',
+            'Macro',
+        ]);
+        expect(screen.getByRole('option', { name: 'Apply directly' })).toHaveValue('apply');
 
         fireEvent.change(select, { target: { value: 'apply' } });
         expect(onExecutionModeChange).toHaveBeenCalledWith('apply');
+    });
+
+    it.each([
+        { state: 'idle', inputValue: '', isGenerating: false, name: 'Send message', disabled: true },
+        { state: 'ready to send', inputValue: 'hello', isGenerating: false, name: 'Send message', disabled: false },
+        { state: 'generating', inputValue: '', isGenerating: true, name: 'Stop generation', disabled: false },
+    ])('draws the $state send button as a ghost icon button', ({ inputValue, isGenerating, name, disabled }) => {
+        render(
+            <ChatComposer
+                executionMode="explain"
+                executionModes={['explain']}
+                enableReasoning={false}
+                isGenerating={isGenerating}
+                inputValue={inputValue}
+                textareaRef={createRef<HTMLTextAreaElement>()}
+                onChange={vi.fn()}
+                onKeyDown={vi.fn()}
+                onExecutionModeChange={vi.fn()}
+                onToggleReasoning={vi.fn()}
+                onSend={vi.fn()}
+                onStop={vi.fn()}
+                llmAvailable
+                isCheckingLlmAvailability={false}
+            />
+        );
+
+        const button = screen.getByRole('button', { name });
+        expect(button).toHaveAttribute('data-variant', 'ghost');
+        expect(button).toHaveAttribute('data-size', 'icon-sm');
+        expect(button.hasAttribute('disabled')).toBe(disabled);
     });
 });

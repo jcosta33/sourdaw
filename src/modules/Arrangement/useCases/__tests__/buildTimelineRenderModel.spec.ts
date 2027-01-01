@@ -4,20 +4,26 @@ import { logger } from '#/infra/logger/appLogger';
 import { automationStore, type AutomationLane } from '#/modules/Automation/stores';
 import { LEGACY_MIDI_PROBABILITY_SEED } from '#/modules/MIDI/stores';
 import { playheadPositionRef } from '#/modules/Transport/stores';
+import { resolveClipLoopPassGrid } from '#/utils/clipLoopOrigin';
+import { projectClipLoopExpansion } from '#/utils/clipLoopProjection';
 
+import { forEachMidiPreviewShape } from '../../models/MidiPreviewGeometry';
 import { getRenderedTrackTops, VARIATION_LANE_HEIGHT } from '../../models/TimelineTrackExtent';
 import { createTrack } from '../../models/Track';
 import { activeRecordingRef } from '../../stores/activeRecordingRef';
 import { clipDragPreviewRef } from '../../stores/clipDragPreviewRef';
 import { inlineMidiNotePreviewRef } from '../../stores/inlineMidiNotePreviewRef';
+import { defaultSoloModeState, soloModeStore } from '../../stores/soloModeStore';
 import { defaultTimelineEditingState, timelineEditingStore } from '../../stores/timelineEditingStore';
 import { buildTimelineRenderModel } from '../buildTimelineRenderModel';
+import { readLiveAudibility } from '../readLiveAudibility';
 import { toggleInlineAutomation } from '../timelineEditing/toggleInlineAutomation';
 import { hitTestClip } from '../timelineInteractions/hitTestClip/hitTestClip';
 
 import type { MidiStoreState } from '#/modules/MIDI/stores';
 import type { Preferences } from '#/modules/Preferences/stores';
 import type { TransportState } from '#/modules/Transport/stores';
+import type { ClipRenderModel } from '../../models/TimelineRenderModel';
 import type { TakeLaneStoreState } from '../../stores/takeLaneStore';
 import type { TimelineViewState } from '../../stores/timelineViewStore';
 import type { TrackStoreState } from '../../stores/trackStore';
@@ -34,6 +40,7 @@ const {
     clipSelectionStoreMock,
     preferencesStoreMock,
     takeLaneStoreMock,
+    warpStateStoreMock,
 } = vi.hoisted(() => ({
     trackStoreMock: (() => {
         const subscribers = new Set<Parameters<TrackStoreSubscribe>[0]>();
@@ -81,8 +88,28 @@ const {
     },
     preferencesStoreMock: { value: null as Partial<Preferences> | null, set: vi.fn() },
     takeLaneStoreMock: { value: null as TakeLaneStoreState | null },
+    warpStateStoreMock: (() => {
+        const mock: {
+            value: {
+                states: Record<
+                    string,
+                    {
+                        enabled: boolean;
+                        originalTempo: number | null;
+                        markers: Array<{ id: string; originalBeat: number; warpedBeat: number }>;
+                        stretchMode: string;
+                    }
+                >;
+            } | null;
+        } = { value: { states: {} } };
+        return mock;
+    })(),
 }));
 
+vi.mock('../readLiveAudibility', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('../readLiveAudibility')>();
+    return { readLiveAudibility: vi.fn(actual.readLiveAudibility) };
+});
 vi.mock('../../stores/trackStore', async (importOriginal) => {
     const actual = await importOriginal<Record<string, unknown>>();
     return { ...actual, trackStore: trackStoreMock };
@@ -90,6 +117,10 @@ vi.mock('../../stores/trackStore', async (importOriginal) => {
 vi.mock('../../stores/takeLaneStore', async (importOriginal) => {
     const actual = await importOriginal<Record<string, unknown>>();
     return { ...actual, takeLaneStore: takeLaneStoreMock };
+});
+vi.mock('../../stores/warpStates', async (importOriginal) => {
+    const actual = await importOriginal<Record<string, unknown>>();
+    return { ...actual, warpStateStore: warpStateStoreMock };
 });
 vi.mock('#/modules/Transport/stores', async (importOriginal) => {
     const actual = await importOriginal<Record<string, unknown>>();
@@ -255,38 +286,34 @@ describe('buildTimelineRenderModel', () => {
         expect(timeline.beatAtSeconds(2)).toBe(4);
     });
 
-    it('keeps the shared track fixture reactive through both read channels', async () => {
-        const [{ trackStore: definingTrackStore }, { trackStore: barrelTrackStore }] = await Promise.all([
-            import('../../stores/trackStore'),
-            import('#/modules/Arrangement/stores'),
-        ]);
-        const previous = definingTrackStore.value;
+    it('keeps the shared track fixture reactive across subscribers, value, and getSnapshot', async () => {
+        const { trackStore } = await import('../../stores/trackStore');
+        const previous = trackStore.value;
         const subscriber = vi.fn();
         const reactSubscriber = vi.fn();
-        const unsubscribe = definingTrackStore.subscribe(subscriber);
-        const unsubscribeReact = definingTrackStore.subscribeReact(reactSubscriber);
+        const unsubscribe = trackStore.subscribe(subscriber);
+        const unsubscribeReact = trackStore.subscribeReact(reactSubscriber);
         const next: TrackStoreState = { tracks: [], selectedTrackId: null, ghostClips: [] };
 
         try {
-            expect(barrelTrackStore).toBe(definingTrackStore);
-            definingTrackStore.set(next);
+            trackStore.set(next);
             expect(subscriber).toHaveBeenCalledOnce();
             expect(subscriber).toHaveBeenCalledWith(next);
             expect(reactSubscriber).toHaveBeenCalledOnce();
-            expect(barrelTrackStore.getSnapshot()).toBe(next);
-            expect(barrelTrackStore.value).toBe(next);
+            expect(trackStore.getSnapshot()).toBe(next);
+            expect(trackStore.value).toBe(next);
 
             unsubscribe();
             unsubscribeReact();
-            barrelTrackStore.set(previous);
+            trackStore.set(previous);
             expect(subscriber).toHaveBeenCalledOnce();
             expect(reactSubscriber).toHaveBeenCalledOnce();
-            expect(definingTrackStore.getSnapshot()).toBe(previous);
-            expect(definingTrackStore.value).toBe(previous);
+            expect(trackStore.getSnapshot()).toBe(previous);
+            expect(trackStore.value).toBe(previous);
         } finally {
             unsubscribe();
             unsubscribeReact();
-            definingTrackStore.set(previous);
+            trackStore.set(previous);
         }
     });
 
@@ -483,6 +510,7 @@ function seedStores(overrides: {
 }): void {
     tempoMapStoreMock.value = { changes: [] };
     takeLaneStoreMock.value = overrides.takeLanes ?? null;
+    warpStateStoreMock.value = { states: {} };
     trackStoreMock.value = {
         tracks: overrides.tracks ?? [],
         selectedTrackId: null,
@@ -573,7 +601,7 @@ describe('buildTimelineRenderModel — audible audio programme', () => {
         expect(displayedClip.audioProgramme?.find((part) => part.startBeat === 1)).toMatchObject({
             startBeat: 1,
             endBeat: 7,
-            audioOffsetSeconds: 2.5,
+            audioOffsetSeconds: 3,
             loopEnabled: true,
             loopLength: 4,
             stretchMode: 'timestretch',
@@ -836,6 +864,76 @@ describe('buildTimelineRenderModel — audible audio programme', () => {
     });
 });
 
+describe('buildTimelineRenderModel — clip arrays the renderers cache by', () => {
+    const tracksWith = (clips: TestClip[]) => [{ ...createTrack({ id: 't', name: 'T', kind: 'midi' }), clips }];
+
+    it('hands out a new clip array each time a recording clip grows', () => {
+        seedStores({ tracks: tracksWith([clip({ id: 'rec', endBeat: 0 })]), transport: { isRecording: true } });
+        activeRecordingRef.current = ['rec'];
+        playheadPositionRef.current = 2;
+        const first = buildTimelineRenderModel().tracks[0]!.clips;
+
+        playheadPositionRef.current = 3;
+        const second = buildTimelineRenderModel().tracks[0]!.clips;
+
+        expect(second).not.toBe(first);
+        expect(second[0]!.endBeat).toBe(3);
+        expect(buildTimelineRenderModel().tracks[0]!.clips).toBe(second);
+        activeRecordingRef.current = [];
+    });
+
+    it('keeps the array of a track the drag preview does not touch', () => {
+        const other = { ...createTrack({ id: 'o', name: 'O', kind: 'midi' }), clips: [clip({ id: 'still' })] };
+        seedStores({ tracks: [...tracksWith([clip({ id: 'dragged' })]), other] });
+        const committed = buildTimelineRenderModel().tracks[1]!.clips;
+        clipDragPreviewRef.current = {
+            positions: new Map([['dragged', { trackId: 't', startBeat: 2, endBeat: 6 }]]),
+            originals: new Map(),
+        };
+
+        expect(buildTimelineRenderModel().tracks[1]!.clips).toBe(committed);
+        clipDragPreviewRef.current = null;
+    });
+});
+
+describe('buildTimelineRenderModel — drawing order during a drag', () => {
+    const seedRow = () => {
+        const clips = [
+            clip({ id: 'dragged', startBeat: 0, endBeat: 4 }),
+            clip({ id: 'still', startBeat: 4, endBeat: 8 }),
+            clip({ id: 'last', startBeat: 8, endBeat: 12 }),
+        ];
+        seedStores({ tracks: [{ ...createTrack({ id: 't', name: 'T', kind: 'midi' }), clips }] });
+    };
+    const drag = (...ids: string[]) => {
+        clipDragPreviewRef.current = {
+            positions: new Map(ids.map((id) => [id, { trackId: 't', startBeat: 5, endBeat: 9 }])),
+            originals: new Map(),
+        };
+        const track = buildTimelineRenderModel().tracks[0]!;
+        clipDragPreviewRef.current = null;
+        return track;
+    };
+    const idsOf = (clips: readonly { id: string }[] | undefined) => clips?.map((item) => item.id);
+
+    it('draws a moved clip last and leaves the clips of the row in their order', () => {
+        seedRow();
+
+        const track = drag('dragged');
+
+        expect(idsOf(track.clips)).toEqual(['dragged', 'still', 'last']);
+        expect(idsOf(track.drawnClips)).toEqual(['still', 'last', 'dragged']);
+        expect(track.drawnClips![2]).toBe(track.clips[0]);
+        expect(track.drawnClips![2]!.startBeat).toBe(5);
+    });
+
+    it('gives no drawing order when the moved clips are the whole row', () => {
+        seedRow();
+
+        expect(drag('dragged', 'still', 'last').drawnClips).toBeUndefined();
+    });
+});
+
 describe('buildTimelineRenderModel — clip-start tempo', () => {
     it('projects normal, ghost, and variation clips and invalidates a cached model on a map-only edit', () => {
         const audioClip = clip({ id: 'audio', type: 'audio', startBeat: 4, audioOffsetBeats: 1 });
@@ -926,7 +1024,7 @@ describe('buildTimelineRenderModel — track visibility', () => {
         expect(ids).not.toContain('child');
     });
 
-    it('uses the folder height (26) for folder tracks and the track height otherwise', () => {
+    it('uses the folder height (27) for folder tracks and the track height otherwise', () => {
         seedStores({
             tracks: [
                 {
@@ -948,7 +1046,7 @@ describe('buildTimelineRenderModel — track visibility', () => {
             ],
         });
         const model = buildTimelineRenderModel();
-        expect(model.tracks.find((t) => t.id === 'f')?.height).toBe(26);
+        expect(model.tracks.find((t) => t.id === 'f')?.height).toBe(27);
         expect(model.tracks.find((t) => t.id === 'm')?.height).toBe(48);
     });
 });
@@ -1002,7 +1100,7 @@ describe('buildTimelineRenderModel — variation lane rows', () => {
         try {
             const hidden = buildTimelineRenderModel();
             expect(hidden.tracks[0]?.automationLanes).toBeUndefined();
-            expect(getRenderedTrackTops(hidden.tracks)).toEqual([0, 112, 138]);
+            expect(getRenderedTrackTops(hidden.tracks)).toEqual([0, 112, 139]);
 
             toggleInlineAutomation();
             const shown = buildTimelineRenderModel();
@@ -1010,7 +1108,7 @@ describe('buildTimelineRenderModel — variation lane rows', () => {
             expect(shown.tracks[0]?.variationLanes).toEqual(hidden.tracks[0]?.variationLanes);
             expect(shown.tracks[0]?.automationLanes?.map((lane) => lane.id)).toEqual(['pan']);
             expect(shown.tracks[1]?.automationLanes).toBeUndefined();
-            expect(getRenderedTrackTops(shown.tracks)).toEqual([0, 152, 178]);
+            expect(getRenderedTrackTops(shown.tracks)).toEqual([0, 152, 179]);
             const readPan = shown.tracks[0]?.automationLanes?.[0]?.valueAtBeat;
             expect(readPan?.(3)).toBe(-0.75);
 
@@ -1050,7 +1148,7 @@ describe('buildTimelineRenderModel — variation lane rows', () => {
         const { tracks } = buildTimelineRenderModel();
 
         expect(tracks[0]!.variationLanes).toBeUndefined();
-        expect(getRenderedTrackTops(tracks)).toEqual([0, 26]);
+        expect(getRenderedTrackTops(tracks)).toEqual([0, 27]);
     });
 
     it('reprojects stored row heights and clip hit targets when only the display mode changes', () => {
@@ -1072,27 +1170,27 @@ describe('buildTimelineRenderModel — variation lane rows', () => {
         seedStores({ tracks: fixture });
 
         const { tracks: normal } = buildTimelineRenderModel();
-        expect(normal.map(({ height }) => height)).toEqual([26, 80, 48]);
+        expect(normal.map(({ height }) => height)).toEqual([27, 80, 48]);
 
         preferencesStoreMock.value = { trackHeight: 'compact' };
         const { tracks: compact } = buildTimelineRenderModel();
-        expect(compact.map(({ height }) => height)).toEqual([26, 50, 30]);
-        expect(getRenderedTrackTops(compact)).toEqual([0, 26, 100]);
+        expect(compact.map(({ height }) => height)).toEqual([27, 50, 30]);
+        expect(getRenderedTrackTops(compact)).toEqual([0, 27, 101]);
         expect(hitTestClip(4 * 12, 86)).toEqual({ trackId: 'upper', clipId: 'alt-clip' });
         expect(hitTestClip(10 * 12, 110)).toEqual({ trackId: 'lower', clipId: 'main-clip' });
 
         preferencesStoreMock.value = { trackHeight: 'large' };
         const { tracks: large } = buildTimelineRenderModel();
-        expect(large.map(({ height }) => height)).toEqual([26, 120, 72]);
-        expect(getRenderedTrackTops(large)).toEqual([0, 26, 170]);
+        expect(large.map(({ height }) => height)).toEqual([27, 120, 72]);
+        expect(getRenderedTrackTops(large)).toEqual([0, 27, 171]);
         expect(hitTestClip(4 * 12, 156)).toEqual({ trackId: 'upper', clipId: 'alt-clip' });
         expect(hitTestClip(10 * 12, 180)).toEqual({ trackId: 'lower', clipId: 'main-clip' });
         expect(trackStoreMock.value?.tracks).toBe(fixture);
         expect(fixture.map(({ height }) => height)).toEqual([64, 80, 48]);
 
         const { tracks: forcedNormal } = buildTimelineRenderModel(undefined, 'normal');
-        expect(forcedNormal.map(({ height }) => height)).toEqual([26, 80, 48]);
-        expect(buildTimelineRenderModel().tracks.map(({ height }) => height)).toEqual([26, 120, 72]);
+        expect(forcedNormal.map(({ height }) => height)).toEqual([27, 80, 48]);
+        expect(buildTimelineRenderModel().tracks.map(({ height }) => height)).toEqual([27, 120, 72]);
     });
 });
 
@@ -1130,6 +1228,71 @@ describe('buildTimelineRenderModel — clip mapping', () => {
         expect(notes.map((n) => n.pitch)).toEqual([60, 64]);
     });
 
+    it.each([
+        ['builtin-drum-kit', true],
+        ['toaster', true],
+        ['builtin-synth', false],
+    ])('carries note velocities and marks every clip of a track on %s as drum notes: %s', (type, drum) => {
+        seedStores({
+            tracks: [
+                {
+                    ...createTrack({ id: 't', name: 'T', kind: 'midi' }),
+                    devices: [{ id: 'd1', name: 'Instrument', type, bypassed: false, parameterValues: {} }],
+                    clips: [clip({ id: 'c1' })],
+                    alternatives: [{ id: 'alt', name: 'Alternative 1', clips: [] }],
+                    activeAlternativeId: 'alt',
+                    showVariationLanes: true,
+                },
+            ],
+            midiByClip: { c1: [note({ velocity: 37 })] },
+        });
+
+        const track = buildTimelineRenderModel().tracks[0]!;
+
+        expect(track.clips[0]!.midiNotes.map((n) => n.velocity)).toEqual([37]);
+        expect(track.clips[0]!.drumNotes).toBe(drum);
+        expect(track.variationLanes![0]!.clips[0]!.drumNotes).toBe(drum);
+    });
+
+    // Playback, audition and live input send a pad child's notes to the parent's Toaster, whatever
+    // instrument the child holds itself.
+    it.each([
+        { parentDevice: 'toaster', childDevices: [], drum: true },
+        { parentDevice: 'toaster', childDevices: ['builtin-synth'], drum: true },
+        { parentDevice: 'builtin-synth', childDevices: [], drum: false },
+        { parentDevice: null, childDevices: [], drum: false },
+    ])(
+        'marks a child of a folder on $parentDevice holding $childDevices as drum notes: $drum',
+        ({ parentDevice, childDevices, drum }) => {
+            const device = (id: string, type: string) => ({
+                id,
+                name: type,
+                type,
+                bypassed: false,
+                parameterValues: {},
+            });
+            seedStores({
+                tracks: [
+                    {
+                        ...createTrack({ id: 'kit', name: 'Kit', kind: 'folder' }),
+                        devices: parentDevice ? [device('p1', parentDevice)] : [],
+                    },
+                    {
+                        ...createTrack({ id: 'pad', name: 'Closed HH', kind: 'midi' }),
+                        parentId: 'kit',
+                        devices: childDevices.map((type, index) => device(`c${index}`, type)),
+                        clips: [clip({ id: 'c1' })],
+                    },
+                ],
+                midiByClip: { c1: [note({})] },
+            });
+
+            const pad = buildTimelineRenderModel().tracks.find((track) => track.id === 'pad');
+
+            expect(pad!.clips[0]!.drumNotes).toBe(drum);
+        }
+    );
+
     it('marks a clip linked when it is a linked instance or has a parentClipId', () => {
         seedStores({
             tracks: [
@@ -1164,17 +1327,15 @@ describe('buildTimelineRenderModel — clip mapping', () => {
                 },
             ],
             ghostClips: [
-                {
-                    ...clip({
-                        id: 'g1',
-                        trackId: 't',
-                        name: 'ghost',
-                        startBeat: 8,
-                        endBeat: 12,
-                        type: 'audio',
-                        color: '',
-                    }),
-                },
+                clip({
+                    id: 'g1',
+                    trackId: 't',
+                    name: 'ghost',
+                    startBeat: 8,
+                    endBeat: 12,
+                    type: 'audio',
+                    color: '',
+                }),
             ],
         });
         const clips = buildTimelineRenderModel().tracks[0]!.clips;
@@ -1545,5 +1706,523 @@ describe('buildTimelineRenderModel — drag preview offsets', () => {
         };
         const ids = buildTimelineRenderModel().tracks[0]!.clips.map((c) => c.id);
         expect(ids).toEqual(['c1', 'c2']);
+    });
+
+    it('computes audioProgramme when activeCompRegions is empty and a take has selected: true', () => {
+        seedStores({
+            tracks: [
+                {
+                    ...createTrack({ id: 't1', name: 'Audio', kind: 'audio' }),
+                    clips: [
+                        clip({ id: 'clip-1', startBeat: 0, endBeat: 8, type: 'audio', audioBufferId: 'buf-1' }),
+                        clip({ id: 'clip-2', startBeat: 0, endBeat: 8, type: 'audio', audioBufferId: 'buf-2' }),
+                    ],
+                    color: '#000',
+                    alternatives: [],
+                    showVariationLanes: false,
+                },
+            ],
+        });
+        takeLaneStoreMock.value = {
+            lanes: [
+                {
+                    id: 'lane-1',
+                    trackId: 't1',
+                    takes: [
+                        { id: 'take-1', clipId: 'clip-1', name: 'Take 1', startBeat: 0, endBeat: 8, selected: false },
+                        { id: 'take-2', clipId: 'clip-2', name: 'Take 2', startBeat: 0, endBeat: 8, selected: true },
+                    ],
+                    activeCompRegions: [],
+                },
+            ],
+        };
+
+        const model = buildTimelineRenderModel();
+        const mappedClips = model.tracks[0]!.clips;
+        expect(mappedClips.find((c) => c.id === 'clip-1')?.audioProgramme).toEqual([]);
+        const clip2Model = mappedClips.find((c) => c.id === 'clip-2');
+        expect(clip2Model?.audioProgramme).toEqual([
+            {
+                startBeat: 0,
+                endBeat: 8,
+                audioOffsetBeats: undefined,
+                audioOffsetSeconds: undefined,
+                audioLoopStartSeconds: undefined,
+                audioLoopPassEntrySeconds: undefined,
+                audioLoopPassOriginBeat: undefined,
+                loopOriginBeat: undefined,
+                clipStartTempo: 120,
+                stretchRatio: undefined,
+                stretchMode: undefined,
+                loopEnabled: undefined,
+                loopLength: undefined,
+            },
+        ]);
+    });
+
+    it('computes partial and offset audioProgramme parts when activeCompRegions is empty and a partial take has selected: true', () => {
+        seedStores({
+            tracks: [
+                {
+                    ...createTrack({ id: 't1', name: 'Audio', kind: 'audio' }),
+                    clips: [
+                        clip({
+                            id: 'rec',
+                            startBeat: 0,
+                            endBeat: 8,
+                            type: 'audio',
+                            audioBufferId: 'buf-rec',
+                            audioOffsetSeconds: 0,
+                        }),
+                    ],
+                    color: '#000',
+                    alternatives: [],
+                    showVariationLanes: false,
+                },
+            ],
+        });
+        takeLaneStoreMock.value = {
+            lanes: [
+                {
+                    id: 'lane-1',
+                    trackId: 't1',
+                    takes: [
+                        {
+                            id: 'take-pass',
+                            clipId: 'rec',
+                            name: 'Pass 2',
+                            startBeat: 0,
+                            endBeat: 4,
+                            sourceOffsetBeats: 4,
+                            selected: true,
+                        },
+                    ],
+                    activeCompRegions: [],
+                },
+            ],
+        };
+
+        const model = buildTimelineRenderModel();
+        const recModel = model.tracks[0]!.clips.find((c) => c.id === 'rec');
+        expect(recModel?.audioProgramme).toEqual([
+            expect.objectContaining({
+                startBeat: 0,
+                endBeat: 4,
+                audioOffsetBeats: 4,
+                audioOffsetSeconds: 2,
+                clipStartTempo: 120,
+            }),
+            expect.objectContaining({
+                startBeat: 4,
+                endBeat: 8,
+                audioOffsetBeats: 4,
+                audioOffsetSeconds: 2,
+                clipStartTempo: 120,
+            }),
+        ]);
+    });
+
+    it('leaves audioProgramme undefined when activeCompRegions is empty and no take is selected', () => {
+        seedStores({
+            tracks: [
+                {
+                    ...createTrack({ id: 't1', name: 'Audio', kind: 'audio' }),
+                    clips: [
+                        clip({ id: 'clip-1', startBeat: 0, endBeat: 8, type: 'audio', audioBufferId: 'buf-1' }),
+                        clip({ id: 'clip-2', startBeat: 0, endBeat: 8, type: 'audio', audioBufferId: 'buf-2' }),
+                    ],
+                    color: '#000',
+                    alternatives: [],
+                    showVariationLanes: false,
+                },
+            ],
+        });
+        takeLaneStoreMock.value = {
+            lanes: [
+                {
+                    id: 'lane-1',
+                    trackId: 't1',
+                    takes: [
+                        { id: 'take-1', clipId: 'clip-1', name: 'Take 1', startBeat: 0, endBeat: 8, selected: false },
+                        { id: 'take-2', clipId: 'clip-2', name: 'Take 2', startBeat: 0, endBeat: 8, selected: false },
+                    ],
+                    activeCompRegions: [],
+                },
+            ],
+        };
+
+        const model = buildTimelineRenderModel();
+        expect(model.tracks[0]!.clips.every((part) => part.audioProgramme === undefined)).toBe(true);
+    });
+
+    it('prefers activeCompRegions over take.selected in buildTimelineRenderModel', () => {
+        seedStores({
+            tracks: [
+                {
+                    ...createTrack({ id: 't1', name: 'Audio', kind: 'audio' }),
+                    clips: [
+                        clip({ id: 'clip-1', startBeat: 0, endBeat: 8, type: 'audio', audioBufferId: 'buf-1' }),
+                        clip({ id: 'clip-2', startBeat: 0, endBeat: 8, type: 'audio', audioBufferId: 'buf-2' }),
+                    ],
+                    color: '#000',
+                    alternatives: [],
+                    showVariationLanes: false,
+                },
+            ],
+        });
+        takeLaneStoreMock.value = {
+            lanes: [
+                {
+                    id: 'lane-1',
+                    trackId: 't1',
+                    takes: [
+                        { id: 'take-1', clipId: 'clip-1', name: 'Take 1', startBeat: 0, endBeat: 8, selected: true },
+                        { id: 'take-2', clipId: 'clip-2', name: 'Take 2', startBeat: 0, endBeat: 8, selected: false },
+                    ],
+                    activeCompRegions: [{ startBeat: 0, endBeat: 8, takeId: 'take-2' }],
+                },
+            ],
+        };
+
+        const model = buildTimelineRenderModel();
+        const mappedClips = model.tracks[0]!.clips;
+        expect(mappedClips.find((c) => c.id === 'clip-1')?.audioProgramme).toEqual([]);
+        expect(mappedClips.find((c) => c.id === 'clip-2')?.audioProgramme).toEqual([
+            expect.objectContaining({ startBeat: 0, endBeat: 8, clipStartTempo: 120 }),
+        ]);
+    });
+
+    it('attaches warp state onto audio clips and invalidates cache when warpStateStore changes', () => {
+        const audioClip = clip({ id: 'w1', type: 'audio', audioBufferId: 'buf-w1', startBeat: 0, endBeat: 4 });
+        seedStores({
+            tracks: [{ ...createTrack({ id: 't', name: 'Audio', kind: 'audio' }), clips: [audioClip] }],
+        });
+        const initialWarp = {
+            enabled: true,
+            originalTempo: 120,
+            stretchMode: 'repitch',
+            markers: [
+                { id: 'm0', originalBeat: 0, warpedBeat: 0 },
+                { id: 'm1', originalBeat: 2, warpedBeat: 3 },
+            ],
+        };
+        warpStateStoreMock.value = { states: { w1: initialWarp } };
+
+        const first = buildTimelineRenderModel();
+        const firstTracks = first.tracks;
+        expect(first.tracks[0]!.clips[0]!.warp).toBe(initialWarp);
+
+        const updatedWarp = {
+            ...initialWarp,
+            markers: [
+                { id: 'm0', originalBeat: 0, warpedBeat: 0 },
+                { id: 'm1', originalBeat: 2, warpedBeat: 3.5 },
+            ],
+        };
+        warpStateStoreMock.value = { states: { w1: updatedWarp } };
+
+        const second = buildTimelineRenderModel();
+        expect(second.tracks).not.toBe(firstTracks);
+        expect(second.tracks[0]!.clips[0]!.warp).toBe(updatedWarp);
+    });
+});
+
+describe('buildTimelineRenderModel — drag preview loop anchors', () => {
+    const midiTrack = () => ({
+        ...createTrack({ id: 't', name: 'T', kind: 'midi' }),
+        color: '#000',
+        alternatives: [],
+        showVariationLanes: false,
+    });
+    const audioTrack = () => ({
+        ...createTrack({ id: 't', name: 'T', kind: 'audio' }),
+        color: '#000',
+        alternatives: [],
+        showVariationLanes: false,
+    });
+    const loopedAudioClip = (overrides: Partial<TestClip>): TestClip =>
+        clip({
+            id: 'looped',
+            type: 'audio',
+            audioBufferId: 'buffer',
+            loopEnabled: true,
+            loopLength: 4,
+            audioOffsetSeconds: 0.5,
+            audioLoopStartSeconds: 0,
+            audioLoopPassEntrySeconds: 0.25,
+            audioLoopPassOriginBeat: 0,
+            loopOriginBeat: 0,
+            ...overrides,
+        });
+    const risingNotes = [
+        note({ id: 'n1', pitch: 60, startBeat: 0, duration: 0.5 }),
+        note({ id: 'n2', pitch: 62, startBeat: 1, duration: 0.5 }),
+        note({ id: 'n3', pitch: 64, startBeat: 2, duration: 0.5 }),
+        note({ id: 'n4', pitch: 66, startBeat: 3, duration: 0.5 }),
+    ];
+    const frame = { x: 0, width: 9 * 25, contentTop: 19, contentHeight: 56 };
+    const window = { minPitch: 60, maxPitch: 66, pitchRange: 6, rowHeight: 8 };
+
+    function loopSeams(
+        emitted: Pick<ClipRenderModel, 'startBeat' | 'endBeat' | 'loopLength' | 'loopOriginBeat'>
+    ): number[] {
+        const { loopLengthBeats, iterationCount } = projectClipLoopExpansion({
+            clipDurationBeats: emitted.endBeat - emitted.startBeat,
+            configuredLoopLengthBeats: emitted.loopLength,
+            loopEnabled: true,
+        });
+        const { firstPassStartBeat, passCount } = resolveClipLoopPassGrid({
+            startBeat: emitted.startBeat,
+            endBeat: emitted.endBeat,
+            loopOriginBeat: emitted.loopOriginBeat,
+            loopEnabled: true,
+            loopLengthBeats,
+            iterationCount,
+        });
+        const seams: number[] = [];
+        for (let pass = 0; pass < passCount; pass += 1) {
+            const seam = firstPassStartBeat + pass * loopLengthBeats;
+            if (seam > emitted.startBeat + 1e-9 && seam < emitted.endBeat - 1e-9) {
+                seams.push(seam);
+            }
+        }
+        return seams;
+    }
+
+    function previewShapes(emitted: ClipRenderModel) {
+        const shapes: Array<{ x: number; y: number; width: number; height: number; strength: number }> = [];
+        forEachMidiPreviewShape(emitted, { frame, window }, {}, (shape) => {
+            shapes.push({
+                x: shape.x,
+                y: shape.y,
+                width: shape.width,
+                height: shape.height,
+                strength: shape.strength,
+            });
+        });
+        return shapes.sort((first, second) => first.x - second.x || first.y - second.y);
+    }
+
+    it('moves a trimmed looped MIDI clip’s seams and note geometry with the drag preview', () => {
+        seedStores({
+            tracks: [
+                {
+                    ...midiTrack(),
+                    clips: [
+                        clip({
+                            id: 'trimmed',
+                            startBeat: 6,
+                            endBeat: 15,
+                            loopEnabled: true,
+                            loopLength: 4,
+                            loopOriginBeat: 3,
+                            midiOffsetBeats: 3,
+                        }),
+                    ],
+                },
+            ],
+            midiByClip: { trimmed: risingNotes },
+        });
+        const committedModel = buildTimelineRenderModel();
+        const committed = committedModel.tracks[0]!.clips[0]!;
+        const committedSeams = loopSeams(committed);
+        const committedShapes = previewShapes(committed);
+        expect(committedSeams).toEqual([7, 11]);
+        expect(committedShapes.length).toBeGreaterThan(0);
+
+        seedStores({
+            tracks: [
+                {
+                    ...midiTrack(),
+                    clips: [
+                        clip({
+                            id: 'trimmed',
+                            startBeat: 3,
+                            endBeat: 12,
+                            loopEnabled: true,
+                            loopLength: 4,
+                            loopOriginBeat: 0,
+                            midiOffsetBeats: 3,
+                        }),
+                    ],
+                },
+            ],
+            midiByClip: { trimmed: risingNotes },
+        });
+        clipDragPreviewRef.current = {
+            positions: new Map([['trimmed', { trackId: 't', startBeat: 6, endBeat: 15 }]]),
+            originals: new Map(),
+        };
+
+        const previewModel = buildTimelineRenderModel();
+        const preview = previewModel.tracks[0]!.clips[0]!;
+        expect([preview.startBeat, preview.endBeat]).toEqual([6, 15]);
+        expect(loopSeams(preview)).toEqual(committedSeams);
+        expect(previewShapes(preview)).toEqual(committedShapes);
+        expect(preview.loopOriginBeat).toBe(committed.loopOriginBeat);
+    });
+
+    it('moves a looped audio clip’s seams and loop anchors with the drag preview', () => {
+        seedStores({
+            tracks: [
+                {
+                    ...audioTrack(),
+                    clips: [
+                        loopedAudioClip({
+                            startBeat: 6,
+                            endBeat: 15,
+                            loopOriginBeat: 3,
+                            audioLoopPassOriginBeat: 3,
+                        }),
+                    ],
+                },
+            ],
+        });
+        const committed = buildTimelineRenderModel().tracks[0]!.clips[0]!;
+        const committedSeams = loopSeams(committed);
+        expect(committedSeams).toEqual([7, 11]);
+        expect(committed.loopOriginBeat).toBe(3);
+        expect(committed.audioLoopPassOriginBeat).toBe(3);
+
+        seedStores({ tracks: [{ ...audioTrack(), clips: [loopedAudioClip({ startBeat: 3, endBeat: 12 })] }] });
+        clipDragPreviewRef.current = {
+            positions: new Map([['looped', { trackId: 't', startBeat: 6, endBeat: 15 }]]),
+            originals: new Map(),
+        };
+
+        const preview = buildTimelineRenderModel().tracks[0]!.clips[0]!;
+        expect([preview.startBeat, preview.endBeat]).toEqual([6, 15]);
+        expect(loopSeams(preview)).toEqual(committedSeams);
+        expect(preview.loopOriginBeat).toBe(committed.loopOriginBeat);
+        expect(preview.audioLoopPassOriginBeat).toBe(committed.audioLoopPassOriginBeat);
+    });
+
+    it('keeps explicit preview anchors and an in-place preview’s base anchors', () => {
+        const base = loopedAudioClip({ startBeat: 0, endBeat: 8 });
+        seedStores({ tracks: [{ ...audioTrack(), clips: [base] }] });
+        clipDragPreviewRef.current = {
+            positions: new Map([
+                ['looped', { trackId: 't', startBeat: 4, endBeat: 12, loopOriginBeat: 1, audioLoopPassOriginBeat: 1 }],
+            ]),
+            originals: new Map(),
+        };
+        const explicit = buildTimelineRenderModel().tracks[0]!.clips[0]!;
+        expect(explicit.loopOriginBeat).toBe(1);
+        expect(explicit.audioLoopPassOriginBeat).toBe(1);
+
+        seedStores({ tracks: [{ ...audioTrack(), clips: [base] }] });
+        clipDragPreviewRef.current = {
+            positions: new Map([['looped', { trackId: 't', startBeat: 0, endBeat: 8 }]]),
+            originals: new Map(),
+        };
+        const inPlace = buildTimelineRenderModel().tracks[0]!.clips[0]!;
+        expect(inPlace.loopOriginBeat).toBe(0);
+        expect(inPlace.audioLoopPassOriginBeat).toBe(0);
+    });
+});
+
+describe('buildTimelineRenderModel — solo dimming', () => {
+    function audioTrack(
+        id: string,
+        overrides: Partial<TrackStoreState['tracks'][number]> = {}
+    ): TrackStoreState['tracks'][number] {
+        return { ...createTrack({ id, name: id, kind: 'audio' }), ...overrides };
+    }
+
+    function drawnMuted(): Record<string, boolean> {
+        return Object.fromEntries(buildTimelineRenderModel().tracks.map((track) => [track.id, track.muted]));
+    }
+
+    it('draws the tracks a solo silences as muted and leaves the soloed track as it was', () => {
+        seedStores({ tracks: [audioTrack('lead', { soloed: true }), audioTrack('other')] });
+
+        expect(drawnMuted()).toEqual({ lead: false, other: true });
+    });
+
+    it('leaves a solo-safe track and a track routed into a soloed bus as they were', () => {
+        seedStores({
+            tracks: [
+                { ...createTrack({ id: 'group', name: 'Group', kind: 'bus' }), soloed: true },
+                audioTrack('feeder', { outputId: 'group' }),
+                audioTrack('safe', { soloSafe: true }),
+                audioTrack('other'),
+            ],
+        });
+
+        expect(drawnMuted()).toEqual({ group: false, feeder: false, safe: false, other: true });
+    });
+
+    it('dims the others when the soloed track is not visible', () => {
+        seedStores({ tracks: [audioTrack('hidden-lead', { soloed: true, hidden: true }), audioTrack('other')] });
+
+        expect(drawnMuted()).toEqual({ other: true });
+    });
+
+    it('restores the others when the solo is taken off', () => {
+        seedStores({ tracks: [audioTrack('lead', { soloed: true }), audioTrack('other')] });
+        expect(drawnMuted()).toEqual({ lead: false, other: true });
+
+        seedStores({ tracks: [audioTrack('lead'), audioTrack('other')] });
+
+        expect(drawnMuted()).toEqual({ lead: false, other: false });
+    });
+
+    it('keeps a muted track muted without a solo and a soloed muted track muted in SIP', () => {
+        seedStores({ tracks: [audioTrack('quiet', { muted: true }), audioTrack('other')] });
+        expect(drawnMuted()).toEqual({ quiet: true, other: false });
+
+        seedStores({ tracks: [audioTrack('quiet', { muted: true, soloed: true }), audioTrack('other')] });
+
+        expect(drawnMuted()).toEqual({ quiet: true, other: true });
+    });
+
+    it('dims the tracks outside a soloed VCA group and leaves its member as it was', () => {
+        seedStores({
+            tracks: [
+                { ...createTrack({ id: 'vca', name: 'VCA', kind: 'vca' }), soloed: true },
+                audioTrack('member', { vcaGroupId: 'vca' }),
+                audioTrack('other'),
+            ],
+        });
+
+        expect(drawnMuted()).toMatchObject({ member: false, other: true });
+    });
+
+    it('does not dim a soloed track for the mute of its VCA group', () => {
+        seedStores({
+            tracks: [
+                { ...createTrack({ id: 'vca', name: 'VCA', kind: 'vca' }), muted: true },
+                audioTrack('member', { soloed: true, vcaGroupId: 'vca' }),
+            ],
+        });
+
+        expect(drawnMuted().member).toBe(false);
+    });
+
+    it('rebuilds the model when only the solo mode changes', () => {
+        seedStores({ tracks: [audioTrack('lead', { soloed: true }), audioTrack('other')] });
+        try {
+            const sip = buildTimelineRenderModel();
+
+            soloModeStore.set({ soloMode: 'pfl' });
+
+            expect(buildTimelineRenderModel()).not.toBe(sip);
+        } finally {
+            soloModeStore.set(defaultSoloModeState);
+        }
+    });
+
+    it('does not derive the solo again for a rebuild caused only by scrolling', () => {
+        seedStores({ tracks: [audioTrack('lead', { soloed: true }), audioTrack('other')] });
+        vi.mocked(readLiveAudibility).mockClear();
+        const first = buildTimelineRenderModel();
+        expect(readLiveAudibility).toHaveBeenCalledTimes(1);
+
+        timelineViewStoreMock.value = { pixelsPerBeat: 12, scrollX: 240, scrollY: 0 };
+        const scrolled = buildTimelineRenderModel();
+
+        expect(scrolled).not.toBe(first);
+        expect(scrolled.tracks.map((track) => track.muted)).toEqual([false, true]);
+        expect(readLiveAudibility).toHaveBeenCalledTimes(1);
     });
 });

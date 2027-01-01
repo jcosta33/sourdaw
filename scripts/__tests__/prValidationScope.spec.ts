@@ -15,6 +15,7 @@ import { dirname, join, posix, resolve } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { manifestDigest } from '../prManifestDigest';
 import { parseChangedPaths, selectValidationPlan } from '../prValidationScope';
 
 // Synchronous Git fixture and planner child-process work can exceed Vitest's 5000 ms default on shared CI runners.
@@ -22,7 +23,7 @@ const GIT_PLANNER_CASE_TIMEOUT_MS = 30_000;
 const IMMUTABLE_PACKAGE_ROUTES_TIMEOUT_MS = 60_000;
 
 // Pull requests run no end-to-end test, so the planner only chooses a validation profile and
-// whether CodeQL runs. No path selects a browser suite, whatever it touches.
+// lint plan. No path selects a browser suite, whatever it touches.
 const PRODUCT_PATHS = [
     'src/modules/Tuner/presentations/views/TunerPanel.tsx',
     'src/modules/AudioRendering/presentations/views/ExportDialog.tsx',
@@ -43,7 +44,10 @@ const REVIEW_HELPER_STEMS = [
     'reviewDossierReassessed',
     'reviewDossierViews',
     'reviewPublicationBinding',
+    'reviewApprovalAuthorization',
     'reviewAfterApproval',
+    'healthGateProvenance',
+    'deliverGithubRest',
     'reviewPublicationShellPort',
     'reviewPublicationRecoveryDocument',
     'reviewPublicationEscalation',
@@ -90,6 +94,14 @@ const NEW_REVIEW_TOOLING_PATHS = [
     'scripts/reviewRiskPolicy.ts',
     'scripts/savedProjectStatePaths.ts',
     'scripts/trustedGithubWriteBootstrap.ts',
+    'scripts/trusted-github/command-closures.json',
+    'scripts/trusted-github/command-closures.ts',
+    'scripts/trusted-github/gate-workflow.ts',
+    'scripts/trusted-github/import-scan.ts',
+    'scripts/trusted-github/runtime.ts',
+    'scripts/trusted-github/snapshot-runner.ts',
+    'scripts/trusted-github/source-graph.ts',
+    'scripts/trusted-github/source-lexer.ts',
 ];
 const PR_5158_SCOPE_PATHS = [
     '.agents/skills/review-stances/security-and-platform.md',
@@ -179,20 +191,19 @@ beforeEach(() => {
 describe('required validation plan', () => {
     it('carries no browser decision in the plan', () => {
         const plan = selectValidationPlan(['src/app/bootstrap.ts']);
-        expect(Object.keys(plan).sort()).toEqual(['codeql', 'profile', 'reasons', 'version']);
+        expect(Object.keys(plan).sort()).toEqual(['profile', 'reasons', 'version']);
+        expect(plan).not.toHaveProperty('codeql');
     });
 
-    it('runs no code validation for documentation and no security analysis', () => {
+    it('runs no code validation for documentation', () => {
         expect(selectValidationPlan(['docs/06-testing.md', 'AGENTS.md'])).toMatchObject({
             profile: 'docs',
-            codeql: false,
         });
     });
 
     it('treats documentation PNGs as docs and every other image as product', () => {
         expect(selectValidationPlan(['README.md', 'docs/concrete-pulse.png'])).toMatchObject({
             profile: 'docs',
-            codeql: false,
         });
         for (const path of [
             'public/concrete-pulse.png',
@@ -219,19 +230,18 @@ describe('required validation plan', () => {
     it('keeps a unit spec under src on broad validation', () => {
         expect(selectValidationPlan(['src/modules/Tuner/useCases/__tests__/tune.spec.ts'])).toMatchObject({
             profile: 'broad',
-            codeql: true,
         });
     });
 
     it('keeps known review tooling security checked in the tooling profile', () => {
         expect(
             selectValidationPlan(['scripts/publishReview.ts', 'scripts/__tests__/reviewDossier.spec.ts'])
-        ).toMatchObject({ profile: 'tooling', codeql: true });
+        ).toMatchObject({ profile: 'tooling' });
     });
 
     it.each(REVIEW_HELPER_STEMS)('admits exact review helper source and matching spec %s', (stem) => {
         for (const path of [`scripts/${stem}.ts`, `scripts/__tests__/${stem}.spec.ts`]) {
-            expect(selectValidationPlan([path]), path).toMatchObject({ profile: 'tooling', codeql: true });
+            expect(selectValidationPlan([path]), path).toMatchObject({ profile: 'tooling' });
         }
     });
 
@@ -240,7 +250,7 @@ describe('required validation plan', () => {
             'scripts/reviewStructuralAdmission.ts',
             'scripts/__tests__/reviewStructuralAdmission.spec.ts',
         ];
-        expect(selectValidationPlan(helperPaths)).toMatchObject({ profile: 'tooling', codeql: true });
+        expect(selectValidationPlan(helperPaths)).toMatchObject({ profile: 'tooling' });
         for (const path of [
             'scripts/reviewStructuralAdmissionFuture.ts',
             'scripts/__tests__/reviewStructuralAdmissionFuture.spec.ts',
@@ -248,7 +258,6 @@ describe('required validation plan', () => {
         ]) {
             expect(selectValidationPlan([...helperPaths, path]), path).toMatchObject({
                 profile: 'broad',
-                codeql: true,
             });
         }
     });
@@ -260,13 +269,12 @@ describe('required validation plan', () => {
                 'scripts/prValidationScopeCheckout.ts',
                 'scripts/__tests__/prValidationScope.spec.ts',
             ])
-        ).toMatchObject({ profile: 'tooling', codeql: true });
+        ).toMatchObject({ profile: 'tooling' });
     });
 
     it.each(REVIEW_SPEC_ONLY_STEMS)('admits the review-only spec %s but not a same-named source', (stem) => {
         expect(selectValidationPlan([`scripts/__tests__/${stem}.spec.ts`])).toMatchObject({
             profile: 'tooling',
-            codeql: true,
         });
         expect(selectValidationPlan([`scripts/${stem}.ts`]).profile).toBe('broad');
     });
@@ -276,7 +284,6 @@ describe('required validation plan', () => {
         (stem) => {
             expect(selectValidationPlan([`scripts/__tests__/${stem}.spec.ts`])).toMatchObject({
                 profile: 'tooling',
-                codeql: true,
             });
             expect(selectValidationPlan([`scripts/${stem}.ts`]).profile).toBe('broad');
         }
@@ -288,13 +295,12 @@ describe('required validation plan', () => {
     });
 
     it.each(RELEASE_METADATA)('keeps release metadata %s narrow', (path) => {
-        expect(selectValidationPlan([path])).toMatchObject({ profile: 'tooling', codeql: false });
+        expect(selectValidationPlan([path])).toMatchObject({ profile: 'tooling' });
     });
 
-    it('keeps release metadata narrow beside review helpers, with CodeQL for TypeScript', () => {
+    it('keeps release metadata narrow beside review helpers', () => {
         expect(selectValidationPlan([...RELEASE_METADATA, 'scripts/reviewRepair.ts'])).toMatchObject({
             profile: 'tooling',
-            codeql: true,
         });
     });
 
@@ -311,30 +317,13 @@ describe('required validation plan', () => {
     it('keeps mixed docs, tooling and product paths broad', () => {
         expect(selectValidationPlan(['README.md', 'scripts/reviewRepair.ts', 'src/app/bootstrap.ts'])).toMatchObject({
             profile: 'broad',
-            codeql: true,
         });
         expect(selectValidationPlan(['README.md', 'scripts/reviewRepair.ts']).profile).toBe('tooling');
     });
 
-    it('reserves CodeQL for executable JS/TS and security configuration', () => {
-        expect(selectValidationPlan(['public/concrete-pulse.png']).codeql).toBe(false);
-        expect(selectValidationPlan(['crates/daw-engine/src/lib.rs']).codeql).toBe(false);
-        for (const path of [
-            'src/app/bootstrap.ts',
-            'scripts/foo.mjs',
-            '.github/workflows/validation.yml',
-            'package.json',
-            'pnpm-lock.yaml',
-            'tsconfig.json',
-            '.gitleaks.toml',
-        ]) {
-            expect(selectValidationPlan([path]).codeql, path).toBe(true);
-        }
-    });
-
     it('keeps a package.json change broad unless the caller proved it an operational script route', () => {
-        expect(selectValidationPlan(['package.json'])).toMatchObject({ profile: 'broad', codeql: true });
-        expect(selectValidationPlan(['package.json'], true)).toMatchObject({ profile: 'tooling', codeql: true });
+        expect(selectValidationPlan(['package.json'])).toMatchObject({ profile: 'broad' });
+        expect(selectValidationPlan(['package.json'], true)).toMatchObject({ profile: 'tooling' });
     });
 
     it('keeps either side of a rename in the classification', () => {
@@ -357,18 +346,15 @@ describe('required validation plan', () => {
 });
 
 describe('required validation plan classification', () => {
-    const broadWithReason = (path: string, reason: string, codeql?: boolean) => {
+    const broadWithReason = (path: string, reason: string) => {
         const plan = selectValidationPlan([path]);
         expect(plan, path).toMatchObject({ profile: 'broad' });
-        if (codeql !== undefined) {
-            expect(plan.codeql, path).toBe(codeql);
-        }
         expect(plan.reasons, path).toEqual([{ path, reason }]);
     };
 
     it.each(SHARED_SCRIPTS)('keeps shared or browser-owned script %s on broad validation', (stem) => {
         for (const path of [`scripts/${stem}.ts`, `scripts/__tests__/${stem}.spec.ts`]) {
-            expect(selectValidationPlan([path]), path).toMatchObject({ profile: 'broad', codeql: true });
+            expect(selectValidationPlan([path]), path).toMatchObject({ profile: 'broad' });
         }
     });
 
@@ -378,16 +364,20 @@ describe('required validation plan classification', () => {
             expect.arrayContaining([
                 ...RESOURCE_GUARD_SPECS,
                 'scripts/resourceGuard.ts',
+                'scripts/resourceGuardProcessStart.ts',
                 'scripts/resourceGuardProcessTree.ts',
                 'scripts/resourceGuardStorage.ts',
-                'scripts/resourceGuardStorageProcessProof.ts',
                 'scripts/pnpmModulesPreflight.ts',
             ])
         );
         expect(closure.every((path) => path.startsWith('scripts/'))).toBe(true);
         expect(closure.filter((path) => selectValidationPlan([path]).profile !== 'broad')).toEqual([]);
-        for (const path of ['scripts/resourceGuardProcessTree.ts', 'scripts/resourceGuardStorageProcessProof.ts']) {
-            expect(selectValidationPlan([path])).toMatchObject({ profile: 'broad', codeql: true });
+        for (const path of [
+            'scripts/resourceGuardProcessStart.ts',
+            'scripts/resourceGuardProcessTree.ts',
+            'scripts/resourceGuardStorage.ts',
+        ]) {
+            expect(selectValidationPlan([path])).toMatchObject({ profile: 'broad' });
         }
     });
 
@@ -399,24 +389,24 @@ describe('required validation plan classification', () => {
         'scripts/nested/reviewPublicationBinding.ts',
         'scripts/__tests__/nested/reviewPublicationBinding.spec.ts',
     ])('keeps unclassified lookalike or nested script %s on broad validation', (path) => {
-        expect(selectValidationPlan([path])).toMatchObject({ profile: 'broad', codeql: true });
+        expect(selectValidationPlan([path])).toMatchObject({ profile: 'broad' });
     });
 
     it('keeps known review tooling and guidance in the tooling scope', () => {
         const plan = selectValidationPlan(REVIEW_GUIDANCE_PATHS);
-        expect(plan).toMatchObject({ profile: 'tooling', codeql: true });
+        expect(plan).toMatchObject({ profile: 'tooling' });
         expect(plan.reasons.map(({ path }) => path)).toEqual(REVIEW_GUIDANCE_PATHS);
     });
 
     it('keeps review preparation and delivery tooling in tooling scope', () => {
         const plan = selectValidationPlan(REVIEW_DELIVERY_PATHS);
-        expect(plan).toMatchObject({ profile: 'tooling', codeql: true });
+        expect(plan).toMatchObject({ profile: 'tooling' });
         expect(plan.reasons.map(({ path }) => path)).toEqual(REVIEW_DELIVERY_PATHS);
     });
 
     it('keeps the exact seven-path review receipt change in the tooling profile', () => {
         const plan = selectValidationPlan(PR_5158_SCOPE_PATHS);
-        expect(plan).toMatchObject({ profile: 'tooling', codeql: true });
+        expect(plan).toMatchObject({ profile: 'tooling' });
         expect(plan.reasons).toEqual(
             PR_5158_SCOPE_PATHS.map((path, index) => ({
                 path,
@@ -426,10 +416,9 @@ describe('required validation plan classification', () => {
     });
 
     it('admits exact retarget helper paths while their package change stays broad', () => {
-        expect(selectValidationPlan(RETARGET_SCOPE_PATHS)).toMatchObject({ profile: 'tooling', codeql: true });
+        expect(selectValidationPlan(RETARGET_SCOPE_PATHS)).toMatchObject({ profile: 'tooling' });
         expect(selectValidationPlan([...RETARGET_SCOPE_PATHS, 'package.json'])).toMatchObject({
             profile: 'broad',
-            codeql: true,
         });
     });
 
@@ -437,31 +426,29 @@ describe('required validation plan classification', () => {
         'selects cleanup tooling and its exact spec for %s',
         (name) => {
             for (const path of [`scripts/${name}.ts`, `scripts/__tests__/${name}.spec.ts`]) {
-                expect(selectValidationPlan([path]), path).toMatchObject({ profile: 'tooling', codeql: true });
+                expect(selectValidationPlan([path]), path).toMatchObject({ profile: 'tooling' });
             }
         }
     );
 
     it.each(NEW_REVIEW_TOOLING_PATHS)('recognizes added review tooling path %s', (path) => {
-        expect(selectValidationPlan([path])).toMatchObject({ profile: 'tooling', codeql: true });
+        expect(selectValidationPlan([path])).toMatchObject({ profile: 'tooling' });
     });
 
     it.each([...RELEASE_METADATA, ...REVIEW_REPAIR_TOOLING])(
         'keeps known tooling source %s in tooling scope',
         (path) => {
-            expect(selectValidationPlan([path])).toMatchObject({ profile: 'tooling', codeql: path.endsWith('.ts') });
+            expect(selectValidationPlan([path])).toMatchObject({ profile: 'tooling' });
         }
     );
 
-    it('keeps release metadata and review helpers narrow together, with CodeQL for TypeScript', () => {
-        expect(selectValidationPlan(RELEASE_METADATA)).toMatchObject({ profile: 'tooling', codeql: false });
+    it('keeps release metadata and review helpers narrow together', () => {
+        expect(selectValidationPlan(RELEASE_METADATA)).toMatchObject({ profile: 'tooling' });
         expect(selectValidationPlan([...RELEASE_METADATA, 'scripts/prepareReview.ts'])).toMatchObject({
             profile: 'tooling',
-            codeql: true,
         });
         expect(selectValidationPlan([...RELEASE_METADATA, ...REVIEW_REPAIR_TOOLING])).toMatchObject({
             profile: 'tooling',
-            codeql: true,
         });
     });
 
@@ -493,7 +480,6 @@ describe('required validation plan classification', () => {
     it('keeps mixed delivery tooling with product, unknown and lookalike paths broad', () => {
         expect(selectValidationPlan([...REVIEW_DELIVERY_PATHS, 'src/app/bootstrap.ts'])).toMatchObject({
             profile: 'broad',
-            codeql: true,
         });
         for (const path of [
             'scripts/newBuildStep.ts',
@@ -502,7 +488,6 @@ describe('required validation plan classification', () => {
         ]) {
             expect(selectValidationPlan([...REVIEW_DELIVERY_PATHS, path]), path).toMatchObject({
                 profile: 'broad',
-                codeql: true,
             });
         }
     });
@@ -561,10 +546,9 @@ describe('required validation plan classification', () => {
             };
             expect(planAt(base)).toMatchObject({
                 profile: 'tooling',
-                codeql: false,
                 reasons: [...RELEASE_METADATA].sort().map((path) => ({ path, reason: TOOLING_REASON })),
             });
-            const nodePaths = ['scripts/prepareReview.ts', ...REVIEW_REPAIR_TOOLING];
+            const nodePaths = ['scripts/prepareReview.ts', 'scripts/reviewBundleRecovery.ts', ...REVIEW_REPAIR_TOOLING];
             for (const path of nodePaths) {
                 mkdirSync(join(root, dirname(path)), { recursive: true });
                 writeFileSync(join(root, path), 'export const fixture = true;\n');
@@ -573,33 +557,23 @@ describe('required validation plan classification', () => {
             git(['commit', '--quiet', '-m', 'Node-only review tooling']);
             expect(planAt(base)).toMatchObject({
                 profile: 'tooling',
-                codeql: true,
                 reasons: [...RELEASE_METADATA, ...nodePaths].sort().map((path) => ({ path, reason: TOOLING_REASON })),
             });
-            expect(readFileSync(output, 'utf8')).toContain('profile=tooling\ncodeql=true\nlint=');
+            expect(readFileSync(output, 'utf8')).toContain('profile=tooling\nlint=');
             mkdirSync(join(root, 'src/app'), { recursive: true });
             writeFileSync(join(root, 'src/app/bootstrap.ts'), '// product fixture\n');
             writeFileSync(join(root, 'vite.config.ts'), '// config fixture\n');
             git(['add', 'src/app/bootstrap.ts', 'vite.config.ts']);
             git(['commit', '--quiet', '-m', 'mixed product and config']);
-            expect(planAt(base)).toMatchObject({ profile: 'broad', codeql: true });
+            expect(planAt(base)).toMatchObject({ profile: 'broad' });
             const broadHead = git(['rev-parse', 'HEAD']);
             writeFileSync(join(root, 'scripts/newBuildStep.ts'), 'export const fixture = true;\n');
             git(['add', 'scripts/newBuildStep.ts']);
             git(['commit', '--quiet', '-m', 'unknown module']);
-            expect(planAt(broadHead)).toMatchObject({ profile: 'broad', codeql: true });
+            expect(planAt(broadHead)).toMatchObject({ profile: 'broad' });
         },
         GIT_PLANNER_CASE_TIMEOUT_MS
     );
-
-    it('reserves CodeQL for executable JS/TS and security configuration across asset types', () => {
-        for (const path of ['src/assets/texture.png', 'src/styles/transport.css', 'crates/audio/src/lib.rs']) {
-            expect(selectValidationPlan([path]).codeql, path).toBe(false);
-        }
-        for (const path of ['.github/workflows/health-gates.yml', 'src/app/bootstrap.ts']) {
-            expect(selectValidationPlan([path]).codeql, path).toBe(true);
-        }
-    });
 
     it.each([
         'scripts/__tests__/restampWasmInventory.spec.ts',
@@ -620,7 +594,7 @@ describe('required validation plan classification', () => {
         const oldPath = '.dependency-cruiser.types.cjs';
         const newPath = 'scripts/boundaries/dependency-cruiser.types.cjs';
         for (const paths of [[oldPath], [newPath], parseChangedPaths(`R100\0${oldPath}\0${newPath}\0`)]) {
-            expect(selectValidationPlan(paths)).toMatchObject({ profile: 'broad', codeql: true });
+            expect(selectValidationPlan(paths)).toMatchObject({ profile: 'broad' });
         }
     });
 
@@ -638,11 +612,8 @@ describe('required validation plan classification', () => {
         }
     });
 
-    it.each([
-        ['.gitleaksignore', false],
-        ['.gitleaks.toml', true],
-    ] as const)('preserves broad validation and CodeQL selection for %s', (path, codeql) => {
-        expect(selectValidationPlan([path])).toMatchObject({ profile: 'broad', codeql });
+    it.each(['.gitleaksignore', '.gitleaks.toml'])('preserves broad validation selection for %s', (path) => {
+        expect(selectValidationPlan([path])).toMatchObject({ profile: 'broad' });
     });
 
     it.each(['.gitleaksignore.bak', '.gitleaks.toml.bak', 'config/.gitleaksignore', 'config/.gitleaks.toml'])(
@@ -695,6 +666,7 @@ describe('required validation plan classification', () => {
         '.dependency-cruiser-known-violations-reachability.json',
         '.dependency-cruiser-known-violations-types.json',
         '.dependency-cruiser-known-violations-tests.json',
+        '.dependency-cruiser-warning-census.json',
     ])('keeps deletion of %s on broad validation', (path) => {
         expect(selectValidationPlan(parseChangedPaths(`D\0${path}\0`)).profile).toBe('broad');
     });
@@ -707,13 +679,13 @@ describe('required validation plan classification', () => {
         'Cargo.lock',
         'rust-toolchain.toml',
         '.github/workflows/nightly.yml',
-        'evidence/agent-campaign/manifest.json',
         'evidence/agent-campaign/corpora/held-out.json',
         '.dependency-cruiser.cjs',
         '.dependency-cruiser.shared.cjs',
         '.dependency-cruiser-known-violations-contract-reexports.json',
         '.dependency-cruiser.module-tiers.cjs',
         '.dependency-cruiser-known-violations.json',
+        '.dependency-cruiser-warning-census.json',
         '.prettierignore',
         '.prettierrc',
         '.editorconfig',
@@ -769,7 +741,6 @@ describe('required validation plan classification', () => {
         'src/modules/Tuner/useCases/detectPitch.test.ts',
     ])('keeps a lone unit spec %s on broad validation with its reason', (path) => {
         broadWithReason(path, PRODUCT_REASON);
-        expect(selectValidationPlan([path]).codeql).toBe(true);
     });
 
     it.each([
@@ -812,7 +783,7 @@ describe('required validation plan command', () => {
     }
 
     it(
-        'writes the profile and CodeQL outputs and never a browser output',
+        'writes the profile, lint outputs and never a browser output',
         () => {
             const root = temporaryRoot();
             mkdirSync(join(root, 'tests/e2e'), { recursive: true });
@@ -833,19 +804,73 @@ describe('required validation plan command', () => {
             writeFileSync(join(root, 'docs/a.md'), '# b\n');
             git('commit', '-q', '-am', 'docs change');
             const docs = plan(root, base, git('rev-parse', 'HEAD'));
-            expect(docs).toMatchObject({ version: 1, profile: 'docs', codeql: false });
+            expect(docs).toMatchObject({ version: 2, profile: 'docs' });
             const output = readFileSync(join(root, 'github-output'), 'utf8');
-            expect(output).toMatch(/^profile=docs\ncodeql=false\nlint=/u);
-            expect(output).not.toMatch(/browser|matrix/u);
+            expect(output).toMatch(/^profile=docs\nlint=/u);
+            expect(output).not.toMatch(/browser|matrix|codeql/u);
 
             git('checkout', '-q', 'main');
             git('checkout', '-q', '-b', 'e2e');
             writeFileSync(join(root, 'tests/e2e/tuner.spec.ts'), 'export const a = 2;\n');
             git('commit', '-q', '-am', 'e2e change');
             const e2e = plan(root, base, git('rev-parse', 'HEAD'));
-            expect(e2e).toMatchObject({ profile: 'broad', codeql: true });
+            expect(e2e).toMatchObject({ profile: 'broad' });
             expect(e2e).not.toHaveProperty('matrix');
             expect(e2e).not.toHaveProperty('browser');
+        },
+        GIT_PLANNER_CASE_TIMEOUT_MS
+    );
+
+    it(
+        'writes v2 identity, canonical change records, diff summary and a content digest',
+        () => {
+            const root = temporaryRoot();
+            mkdirSync(join(root, 'src'), { recursive: true });
+            mkdirSync(join(root, 'scripts'), { recursive: true });
+            mkdirSync(join(root, 'docs'), { recursive: true });
+            writeFileSync(join(root, '.gitignore'), 'github-output\npr-validation-scope.json\n');
+            writeFileSync(join(root, 'src/keep.ts'), 'export const keep = 1;\n');
+            writeFileSync(join(root, 'scripts/mode.ts'), 'export const mode = 1;\n');
+            writeFileSync(join(root, 'docs/old.md'), '# old\n\nline\n');
+            const git = (...args: string[]) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
+            git('init', '-q', '-b', 'main');
+            git('config', 'user.email', 'ci@example.invalid');
+            git('config', 'user.name', 'Scope test');
+            git('config', 'core.filemode', 'true');
+            git('add', '.');
+            git('commit', '-q', '-m', 'base');
+            const base = git('rev-parse', 'HEAD');
+
+            git('checkout', '-q', '-b', 'candidate');
+            renameSync(join(root, 'docs/old.md'), join(root, 'docs/new.md'));
+            chmodSync(join(root, 'scripts/mode.ts'), 0o755);
+            git('add', '-A');
+            git('commit', '-q', '-m', 'rename and mode change');
+            const head = git('rev-parse', 'HEAD');
+
+            const manifest = plan(root, base, head);
+            expect(manifest).toMatchObject({ version: 2, profile: 'broad', base, head, checkout: head });
+            const changes = manifest.changes as { path: string; status: string }[];
+            expect(changes.map((entry) => entry.path)).toEqual(['docs/new.md', 'docs/old.md', 'scripts/mode.ts']);
+            expect(changes.map((entry) => entry.status)).toEqual([
+                expect.stringMatching(/^R\d+$/u),
+                expect.stringMatching(/^R\d+$/u),
+                'M',
+            ]);
+            const diffSummary = manifest.diffSummary as string[];
+            expect(diffSummary).toContain('mode change 100644 => 100755 scripts/mode.ts');
+            expect(
+                diffSummary.some(
+                    (line) => line.startsWith('rename ') && line.includes('old.md') && line.includes('new.md')
+                )
+            ).toBe(true);
+
+            const { digest, ...content } = manifest;
+            expect(typeof digest).toBe('string');
+            expect(manifestDigest(content)).toBe(digest);
+            expect(manifestDigest({ ...content, head: 'f'.repeat(40) })).not.toBe(digest);
+            expect(readFileSync(join(root, 'github-output'), 'utf8')).toMatch(/^profile=broad\nlint=/u);
+            expect(plan(root, base, head)).toEqual(manifest);
         },
         GIT_PLANNER_CASE_TIMEOUT_MS
     );
@@ -875,7 +900,7 @@ describe('required validation plan command', () => {
     }
 
     it(
-        'emits exact integration lint targets and falls back for an unproven edit',
+        'emits focused lint targets, declared skips and explicit full lint only for rule, config or baseline edits',
         () => {
             const root = temporaryRoot();
             const native = 'crates/daw-engine/src/probe.rs';
@@ -903,44 +928,75 @@ describe('required validation plan command', () => {
             write('scripts/onMain.ts', 'export const baseOnly = 1;\n');
             commit('advance main');
             const output = join(root, 'github-output');
-            const plan = (head: string, codeql: boolean) => {
+            const plan = (head: string) => {
                 const result = runPlan(root, base, head, output);
                 expect(result.status, result.stderr).toBe(0);
                 const manifest = readManifest(root);
-                expect(readFileSync(output, 'utf8')).toMatch(
-                    new RegExp(`^profile=broad\\ncodeql=${codeql}\\nlint=\\{.*\\}\\n$`, 'u')
-                );
+                expect(readFileSync(output, 'utf8')).toMatch(new RegExp('^profile=broad\\nlint=\\{.*\\}\\n$', 'u'));
                 expect(readLintOutput(output)).toEqual(manifest.lint);
                 return manifest.lint;
             };
-            const cases: [name: string, path: string, source: string, expected: { mode: string; files?: string[] }][] =
+            const filesExpected = (path: string, status: string) => ({
+                mode: 'files' as const,
+                diff: `${status}\0${path}\0`,
+                changes: [{ path, status }],
+                files: [path],
+                skipped: [],
+            });
+            const cases: [
+                name: string,
+                path: string,
+                source: string,
+                expected:
+                    | { mode: 'full'; reason: string }
+                    | {
+                          mode: 'files';
+                          diff: string;
+                          changes: { path: string; status: string }[];
+                          files: string[];
+                          skipped: { path: string; reason: string }[];
+                      }
+                    | {
+                          mode: 'skipped';
+                          diff: string;
+                          changes: { path: string; status: string }[];
+                          skipped: { path: string; reason: string }[];
+                      },
+            ][] = [
                 [
-                    ['native', native, 'fn changed() {}\n', { mode: 'rust-only' }],
-                    ['body', spec, after, { mode: 'files', files: [spec] }],
-                    ['outside', spec, `${after}export const outside = 1;\n`, { mode: 'full' }],
-                    [
-                        'dependency',
-                        spec,
-                        after.replace('expect(2)', "void import('./other'); expect(2)"),
-                        { mode: 'full' },
-                    ],
-                    ['config', '.oxlintrc.json', '{}\n', { mode: 'full' }],
-                    ['global', spec, after.replace("import { expect, it } from 'vitest';\n", ''), { mode: 'full' }],
-                    ['syntax', spec, after.replace('expect(2)', 'const = 2; expect(2)'), { mode: 'full' }],
-                ];
+                    'native',
+                    native,
+                    'fn changed() {}\n',
+                    {
+                        mode: 'skipped',
+                        diff: `M\0${native}\0`,
+                        changes: [{ path: native, status: 'M' }],
+                        skipped: [{ path: native, reason: 'not-a-lint-target' }],
+                    },
+                ],
+                ['body', spec, after, filesExpected(spec, 'M')],
+                ['outside', spec, `${after}export const outside = 1;\n`, filesExpected(spec, 'M')],
+                [
+                    'dependency',
+                    spec,
+                    after.replace('expect(2)', "void import('./other'); expect(2)"),
+                    filesExpected(spec, 'M'),
+                ],
+                ['config', '.oxlintrc.json', '{}\n', { mode: 'full', reason: 'lint-rule-config-or-baseline' }],
+                ['global', spec, after.replace("import { expect, it } from 'vitest';\n", ''), filesExpected(spec, 'M')],
+                ['syntax', spec, after.replace('expect(2)', 'const = 2; expect(2)'), filesExpected(spec, 'M')],
+            ];
             for (const [name, path, source, expected] of cases) {
                 git('checkout', '-qb', name, base);
                 write(path, source);
                 const head = commit(name);
-                expect(plan(head, path.endsWith('.ts')), `${name} without an integration checkout`).toEqual({
-                    mode: 'full',
-                });
+                const withoutCheckout = expected.mode === 'full' ? expected : { ...expected, checkout: head };
+                expect(plan(head), `${name} without an integration checkout`).toEqual(withoutCheckout);
                 git('checkout', '-qb', `integration-${name}`, 'main');
                 git('merge', '-q', '--no-ff', '-m', name, head);
                 const checkout = git('rev-parse', 'HEAD');
-                expect(plan(head, path.endsWith('.ts')), name).toEqual(
-                    expected.mode === 'full' ? expected : { ...expected, checkout }
-                );
+                const withCheckout = expected.mode === 'full' ? expected : { ...expected, checkout };
+                expect(plan(head), name).toEqual(withCheckout);
             }
         },
         GIT_PLANNER_CASE_TIMEOUT_MS
@@ -995,7 +1051,6 @@ describe('required validation plan command', () => {
             expect(result.status, result.stderr).toBe(0);
             expect(readManifest(root)).toMatchObject({
                 profile: 'tooling',
-                codeql: true,
                 reasons: [{ path: 'package.json' }, { path: 'scripts/claimTrackerIssue.ts' }],
             });
             const firstParent = git('rev-parse', 'HEAD^1');
@@ -1062,9 +1117,7 @@ describe('required validation plan command', () => {
                 const result = runPlan(root, base, head, output);
                 expect(result.status, result.stderr).toBe(0);
                 const plan = readManifest(root);
-                expect(readFileSync(output, 'utf8')).toContain(
-                    `profile=${String(plan.profile)}\ncodeql=${String(plan.codeql)}\nlint=`
-                );
+                expect(readFileSync(output, 'utf8')).toContain(`profile=${String(plan.profile)}\nlint=`);
                 return plan;
             };
             const expectRefusal = (base: string, head: string) => {
@@ -1073,7 +1126,7 @@ describe('required validation plan command', () => {
                 expect(result.stderr).toContain('not a two-parent merge of the candidate head');
             };
             const expectBroad = (base: string, head: string) => {
-                expect(planAt(base, head)).toMatchObject({ profile: 'broad', codeql: true });
+                expect(planAt(base, head)).toMatchObject({ profile: 'broad' });
             };
 
             git(['init', '--quiet']);
@@ -1093,7 +1146,6 @@ describe('required validation plan command', () => {
             const head = commit('known operational route and tooling');
             expect(planAt(base, head)).toMatchObject({
                 profile: 'tooling',
-                codeql: true,
                 reasons: expect.arrayContaining([
                     {
                         path: 'package.json',
@@ -1101,14 +1153,14 @@ describe('required validation plan command', () => {
                     },
                 ]),
             });
-            expect(readFileSync(output, 'utf8')).toMatch(/^profile=tooling\ncodeql=true\nlint=/u);
+            expect(readFileSync(output, 'utf8')).toMatch(/^profile=tooling\nlint=/u);
             writePackage(
                 packageText({ ...known, surprise: 'node scripts/other.ts' }, { dependencies: { new: '1.0.0' } })
             );
             expect(planAt(base, head).profile).toBe('tooling');
             writePackage(packageText(baseline));
             const removalHead = commit('remove known route');
-            expect(planAt(head, removalHead)).toMatchObject({ profile: 'tooling', codeql: true });
+            expect(planAt(head, removalHead)).toMatchObject({ profile: 'tooling' });
             expectRefusal(base, head);
 
             writePackage(packageText({ ...baseline, 'retarget:plan': 'node scripts/unknown.ts' }));

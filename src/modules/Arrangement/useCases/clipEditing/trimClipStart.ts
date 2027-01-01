@@ -6,6 +6,7 @@ import { getTrackState } from '../../repositories/track/getTrackState';
 import { updateClip } from '../../repositories/track/updateClip';
 import { findClipById } from '../../services/findClipById';
 
+import { clipHasNotesBeforeOffset } from './clipHasNotesBeforeOffset';
 import { normalizeTrimRestoration } from './normalizeTrimRestoration';
 import { planStartTrim } from './planStartTrim';
 import { prepareAudioClipStartTrim } from './prepareAudioClipStartTrim';
@@ -118,6 +119,7 @@ export function trimClipStart(
                 anchorBeat: restoreAnchorBeat,
                 audioOffsetBeats: restoreAudioOffsetBeats,
                 midiOffsetBeats: restoreMidiOffsetBeats,
+                hasNotesBeforeOffset: clipHasNotesBeforeOffset(context, Math.max(0, newStartBeat)),
             });
             if (plan === null) {
                 return context;

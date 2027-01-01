@@ -111,7 +111,6 @@ export function createPresetPreviewProject(devices: Device[]) {
             takeLanes: { lanes: [] },
             gainEnvelopes: {},
             sidechainRoutes: [],
-            vcaGroups: [],
             grooveTemplates: { templates: [], assignments: [] },
             chordTrack: { enabled: false, events: [] },
             yeastProcessorsByDevice: {},

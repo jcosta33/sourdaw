@@ -1,13 +1,18 @@
 import { captureAutomergeStorageTransactionScope } from '#/infra/store/storage/createAutomergeStorage';
 import { cacheAudioBuffer } from '#/modules/AudioEngine/useCases';
 import { pushUndoEntry } from '#/modules/Command/useCases';
-import { DEFAULT_TEMPO_BPM, readBeatAtSamples, readSecondsAtBeat, transportStore } from '#/modules/Transport/stores';
+import { readBeatAtSamples, readSecondsAtBeat } from '#/modules/Transport/stores';
 import { type HandlerCommitValidation } from '#/utils/handlerContract';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
+import { type RetiredTakeLaneSnapshot } from '../../events/arrangementClipStateSnapshots';
 import { type Clip, type Track } from '../../models/Track';
+import { takeLaneStore } from '../../stores/takeLaneStore';
 import { getTrackEligibility } from '../../stores/trackEligibility';
 import { trackStore, type TrackStoreState } from '../../stores/trackStore';
+import { removeTakesForClips } from '../comping/removeTakesForClips';
+import { restoreTakesForClip } from '../comping/restoreTakesForClip';
+import { resolveClipsWithComping } from '../resolveComping';
 import { collectTracksClipBufferIds } from '../timeOperations/collectTracksClipBufferIds';
 
 import { BOUNCE_SOURCE_CHANGED_MESSAGE } from './bounceAuthorityConstants';
@@ -16,15 +21,16 @@ import {
     type BounceTrackCommitValidationInput,
     type BounceTrackSource,
 } from './captureBounceTrackSource';
-import { commitMixerAutomation, type CommittedMixerAutomation } from './commitMixerAutomation';
+import { type CommittedMixerAutomation } from './commitMixerAutomation';
+import { type CopiedMixerAutomation } from './copyTrackMixerAutomation';
 import { detectSilentBake } from './detectSilentBake';
+import { DRUM_PAD_TRACK_RENDER_REFUSAL_MESSAGE, isDrumPadTrack } from './isDrumPadTrack';
+import { refuseRoutedMidiBake } from './refuseRoutedMidiBake';
 import { renderTrackOffline, type RenderOfflineOptions, type RenderScheduleTally } from './renderOffline';
 import { resolveBouncedClipEndBeat } from './resolveBouncedClipEndBeat';
-
-/** Fader position of a track whose mixer moves now live in its bounced samples. */
-const COMMITTED_FADER_GAIN = 1;
-/** Pan position of a track whose mixer moves now live in its bounced samples. */
-const COMMITTED_PAN = 0;
+import { type BouncedClipMicroFadeFlags, resolveBouncedClipMicroFadeFlags } from './resolveBouncedClipMicroFadeFlags';
+import { resolveBounceSpan, type BounceSpan, type BounceTailHandling } from './resolveBounceSpan';
+import { writeBounceTracks, type WriteBounceResult } from './writeBounceTracks';
 
 /**
  * Re-enters an open storage transaction. Structural twin of the type in
@@ -36,6 +42,7 @@ export type BounceTransactionScope = <Result>(callback: () => Result) => Result;
 export type AppliedBounceTrackWrite = {
     trackId: string;
     addedClipId: string;
+    retiredAutomationLaneIds: string[];
 };
 
 export type PreparedBounceTrackWrite = {
@@ -48,7 +55,7 @@ export type BounceOptions = {
     includeSends: boolean;
     includeAutomation: boolean;
     normalization: 'off' | 'protection' | 'full';
-    tailHandling: 'auto' | 'manual' | 'off';
+    tailHandling: BounceTailHandling;
     destination: 'new-track' | 'replace';
     /**
      * Whether this bounce files its own callback undo entry. Defaults to `true`, because a
@@ -94,38 +101,28 @@ export type BounceOptions = {
     withinOpenTransaction?: boolean;
 };
 
-type BounceSpan = {
-    startBeat: number;
-    endBeat: number;
-    finalEndBeat: number;
-};
-
-function resolveBounceSpan(clips: readonly Clip[], tailHandling: BounceOptions['tailHandling']): BounceSpan {
-    let startBeat = Infinity;
-    let endBeat = -Infinity;
-    for (const clip of clips) {
-        if (clip.startBeat < startBeat) {
-            startBeat = clip.startBeat;
-        }
-        if (clip.endBeat > endBeat) {
-            endBeat = clip.endBeat;
-        }
-    }
-    let finalEndBeat = endBeat;
-    if (tailHandling === 'manual') {
-        const tempo = transportStore.value?.tempo ?? DEFAULT_TEMPO_BPM;
-        finalEndBeat += (5 * tempo) / 60;
-    }
-    return { startBeat, endBeat, finalEndBeat };
+function keepsUnbakedPreFaderSend(track: Track, includeSends: boolean): boolean {
+    return !includeSends && track.sends.some((send) => send.preFader);
 }
 
-function resolveRenderOptions(
-    options: BounceOptions,
-    onScheduled: (tally: RenderScheduleTally) => void,
-    isCurrentProject: () => boolean
-): RenderOfflineOptions {
+type ResolveRenderOptionsInput = {
+    options: BounceOptions;
+    keepLiveMixer: boolean;
+    onScheduled: (tally: RenderScheduleTally) => void;
+    onRenderedEdge: (edge: { hasPreEdgeSound: boolean; preEdgeMatchesMicroFadeOut: boolean }) => void;
+    isCurrentProject: () => boolean;
+};
+
+function resolveRenderOptions({
+    options,
+    keepLiveMixer,
+    onScheduled,
+    onRenderedEdge,
+    isCurrentProject,
+}: ResolveRenderOptionsInput): RenderOfflineOptions {
     const renderOptions: RenderOfflineOptions = {
         onScheduled,
+        onRenderedEdge,
         onWarning: (message) => {
             if (isCurrentProject()) {
                 notifyUser(message, 'warning');
@@ -138,6 +135,9 @@ function resolveRenderOptions(
         autoTail: options.tailHandling === 'auto',
         cropPrintedLatency: true,
     };
+    if (keepLiveMixer) {
+        renderOptions.targetMixer = 'keepLive';
+    }
     if (options.signal !== undefined) {
         renderOptions.abortSignal = options.signal;
     }
@@ -151,6 +151,7 @@ function buildBouncedClip(input: {
     startBeat: number;
     endBeat: number;
     audioBufferId: string;
+    microFadeFlags: BouncedClipMicroFadeFlags;
 }): Clip {
     return {
         id: `bounced-clip-${crypto.randomUUID()}`,
@@ -166,91 +167,8 @@ function buildBouncedClip(input: {
         color: '',
         locked: false,
         muted: false,
+        ...input.microFadeFlags,
     };
-}
-
-type WriteBounceInput = {
-    freshState: TrackStoreState;
-    targetTrackIndex: number;
-    targetTrack: Track;
-    bouncedClip: Clip;
-    options: BounceOptions;
-    commitsMixer: boolean;
-};
-
-type WriteBounceResult = {
-    tracksAfter: Track[];
-    writtenTrack: Track;
-    insertedTrack?: Track;
-    committedMixerAutomation: CommittedMixerAutomation | null;
-};
-
-function writeReplacedBounceTrack({
-    freshState,
-    targetTrack,
-    bouncedClip,
-    options,
-    commitsMixer,
-}: WriteBounceInput): WriteBounceResult {
-    const replacedTrack: Track = {
-        ...targetTrack,
-        clips: [bouncedClip],
-        devices: options.includeInserts ? [] : targetTrack.devices,
-        sends: options.includeSends ? [] : targetTrack.sends,
-        gain: commitsMixer ? COMMITTED_FADER_GAIN : targetTrack.gain,
-        pan: commitsMixer ? COMMITTED_PAN : targetTrack.pan,
-    };
-    const tracks = freshState.tracks.map((candidate) => (candidate.id === targetTrack.id ? replacedTrack : candidate));
-    trackStore.set({ ...freshState, tracks });
-    const committedMixerAutomation = commitsMixer ? commitMixerAutomation(targetTrack.id) : null;
-    return {
-        tracksAfter: structuredClone(trackStore.value?.tracks ?? []),
-        writtenTrack: replacedTrack,
-        committedMixerAutomation,
-    };
-}
-
-function writeNewBounceTrack({
-    freshState,
-    targetTrackIndex,
-    targetTrack,
-    bouncedClip,
-    options,
-    commitsMixer,
-}: WriteBounceInput): WriteBounceResult {
-    const altId = `alt-bounce-${crypto.randomUUID().slice(0, 8)}`;
-    const newTrack: Track = {
-        ...targetTrack,
-        id: bouncedClip.trackId,
-        name: `${targetTrack.name} (bounce)`,
-        kind: 'audio',
-        clips: [bouncedClip],
-        devices: options.includeInserts ? [] : targetTrack.devices,
-        sends: options.includeSends ? [] : targetTrack.sends,
-        gain: commitsMixer ? COMMITTED_FADER_GAIN : targetTrack.gain,
-        pan: commitsMixer ? COMMITTED_PAN : targetTrack.pan,
-        frozen: false,
-        freezeState: { status: 'unfrozen' },
-        alternatives: [{ id: altId, name: 'Bounced', clips: [bouncedClip] }],
-        activeAlternativeId: altId,
-    };
-
-    const tracks = [...freshState.tracks];
-    tracks.splice(targetTrackIndex + 1, 0, newTrack);
-    trackStore.set({ ...freshState, tracks });
-    return {
-        tracksAfter: structuredClone(trackStore.value?.tracks ?? []),
-        writtenTrack: newTrack,
-        insertedTrack: newTrack,
-        committedMixerAutomation: null,
-    };
-}
-
-function writeBounceTracks(input: WriteBounceInput): WriteBounceResult {
-    if (input.options.destination === 'replace') {
-        return writeReplacedBounceTrack(input);
-    }
-    return writeNewBounceTrack(input);
 }
 
 type PublishBounceInput = {
@@ -260,6 +178,9 @@ type PublishBounceInput = {
     tracksBefore: Track[];
     tracksAfter: Track[];
     committedMixerAutomation: CommittedMixerAutomation | null;
+    copiedMixerAutomation: CopiedMixerAutomation | null;
+    replacedClipIds: string[];
+    retiredTakeLanes: readonly RetiredTakeLaneSnapshot[];
 };
 
 function createPublishBounceEffect({
@@ -269,6 +190,9 @@ function createPublishBounceEffect({
     tracksBefore,
     tracksAfter,
     committedMixerAutomation,
+    copiedMixerAutomation,
+    replacedClipIds,
+    retiredTakeLanes,
 }: PublishBounceInput): () => void {
     const restoresBufferIds = [
         ...new Set([...collectTracksClipBufferIds(tracksBefore), ...collectTracksClipBufferIds(tracksAfter)]),
@@ -284,15 +208,19 @@ function createPublishBounceEffect({
                 const current = trackStore.value;
                 if (current) {
                     trackStore.set({ ...current, tracks: tracksBefore });
+                    restoreTakesForClip(retiredTakeLanes);
                 }
                 committedMixerAutomation?.restore();
+                copiedMixerAutomation?.remove();
             },
             () => {
                 const current = trackStore.value;
                 if (current) {
                     trackStore.set({ ...current, tracks: tracksAfter });
+                    removeTakesForClips(replacedClipIds);
                 }
                 committedMixerAutomation?.retire();
+                copiedMixerAutomation?.restore();
             },
             { restoresBufferIds }
         );
@@ -323,12 +251,20 @@ function buildValidationOutcome(input: {
     written: WriteBounceResult;
 }): BounceTrackCommitValidationInput {
     const retiredAutomationLaneIds = input.written.committedMixerAutomation?.retiredLanes.map((lane) => lane.id);
-    return {
+    const copiedLanes = input.written.copiedMixerAutomation?.copiedLanes;
+    const outcome: BounceTrackCommitValidationInput = {
         replacementTracks: input.written.tracksAfter,
         addedTrackIds: input.written.insertedTrack ? [input.written.insertedTrack.id] : undefined,
         addedClipIds: [input.bouncedClipId],
         retiredAutomationLaneIds,
     };
+    if (copiedLanes && copiedLanes.length > 0) {
+        outcome.addedAutomationLanes = copiedLanes;
+    }
+    if (input.written.retiredTakeLanes.length > 0) {
+        outcome.replacementTakeLanes = structuredClone(takeLaneStore.value);
+    }
+    return outcome;
 }
 
 type StageBounceWriteInput = {
@@ -338,6 +274,7 @@ type StageBounceWriteInput = {
     startBeat: number;
     bouncedEndBeat: number;
     renderedBuffer: AudioBuffer;
+    microFadeFlags: BouncedClipMicroFadeFlags;
     verifySource: boolean;
 };
 
@@ -352,7 +289,12 @@ function resolveLiveBounceTarget(trackId: string): {
     }
     const targetTrackIndex = freshState.tracks.findIndex((candidate) => candidate.id === trackId);
     const targetTrack = targetTrackIndex === -1 ? undefined : freshState.tracks[targetTrackIndex];
-    if (!targetTrack || targetTrack.clips.length === 0 || !getTrackEligibility(targetTrack.kind).acceptsBounce) {
+    if (
+        !targetTrack ||
+        targetTrack.clips.length === 0 ||
+        !getTrackEligibility(targetTrack.kind).acceptsBounce ||
+        isDrumPadTrack(freshState.tracks, trackId)
+    ) {
         notifyUser(BOUNCE_SOURCE_CHANGED_MESSAGE, 'warning');
         return null;
     }
@@ -366,6 +308,7 @@ function stageBounceWrite({
     startBeat,
     bouncedEndBeat,
     renderedBuffer,
+    microFadeFlags,
     verifySource,
 }: StageBounceWriteInput): AppliedBounceTrackWrite | null {
     if (verifySource && !source.matches()) {
@@ -386,15 +329,21 @@ function stageBounceWrite({
         startBeat,
         endBeat: bouncedEndBeat,
         audioBufferId,
+        microFadeFlags,
     });
     const tracksBefore = structuredClone(freshState.tracks);
-    const commitsMixer = options.includeAutomation && options.recordUndoEntry !== false;
+    const commitsMixer = options.includeAutomation && !keepsUnbakedPreFaderSend(targetTrack, options.includeSends);
     const written = writeBounceTracks({
         freshState,
         targetTrackIndex,
         targetTrack,
         bouncedClip,
-        options,
+        options: {
+            destination: options.destination,
+            includeInserts: options.includeInserts,
+            includeSends: options.includeSends,
+            ownsTakeRetirement: !options.deferTrackWrite,
+        },
         commitsMixer,
     });
 
@@ -412,6 +361,9 @@ function stageBounceWrite({
         tracksBefore,
         tracksAfter: written.tracksAfter,
         committedMixerAutomation: written.committedMixerAutomation,
+        copiedMixerAutomation: written.copiedMixerAutomation,
+        replacedClipIds: written.replacedClipIds,
+        retiredTakeLanes: written.retiredTakeLanes,
     });
     if (options.deferUndoEntry) {
         options.deferUndoEntry(publish);
@@ -421,33 +373,49 @@ function stageBounceWrite({
     return {
         trackId,
         addedClipId: bouncedClip.id,
+        retiredAutomationLaneIds: written.committedMixerAutomation?.retiredLanes.map((lane) => lane.id) ?? [],
     };
 }
 
-async function renderBounceAudio(
-    track: Track,
-    span: BounceSpan,
-    options: BounceOptions,
-    source: BounceTrackSource
-): Promise<{ renderedBuffer: AudioBuffer; scheduleTally: RenderScheduleTally } | null> {
+type RenderBounceAudioInput = {
+    track: Track;
+    span: BounceSpan;
+    options: BounceOptions;
+    keepLiveMixer: boolean;
+    source: BounceTrackSource;
+};
+
+async function renderBounceAudio({ track, span, options, keepLiveMixer, source }: RenderBounceAudioInput): Promise<{
+    renderedBuffer: AudioBuffer;
+    scheduleTally: RenderScheduleTally;
+    hasPreEdgeSound: boolean;
+    preEdgeMatchesMicroFadeOut: boolean;
+} | null> {
     let scheduleTally: RenderScheduleTally = { scheduledNotes: 0, scheduledBuffers: [], withheldDeviceTypes: [] };
+    let hasPreEdgeSound = false;
+    let preEdgeMatchesMicroFadeOut = false;
     try {
         const renderedBuffer = await renderTrackOffline(
             track,
             span.startBeat,
             span.finalEndBeat,
-            resolveRenderOptions(
+            resolveRenderOptions({
                 options,
-                (tally) => {
+                keepLiveMixer,
+                onScheduled: (tally) => {
                     scheduleTally = tally;
                 },
-                source.isCurrentProject
-            )
+                onRenderedEdge: (edge) => {
+                    hasPreEdgeSound = edge.hasPreEdgeSound;
+                    preEdgeMatchesMicroFadeOut = edge.preEdgeMatchesMicroFadeOut;
+                },
+                isCurrentProject: source.isCurrentProject,
+            })
         );
         if (!renderedBuffer) {
             return null;
         }
-        return { renderedBuffer, scheduleTally };
+        return { renderedBuffer, scheduleTally, hasPreEdgeSound, preEdgeMatchesMicroFadeOut };
     } catch (error) {
         if (source.isCurrentProject()) {
             notifyUser(error instanceof Error ? error.message : String(error), 'error');
@@ -457,7 +425,18 @@ async function renderBounceAudio(
 }
 
 function isEligibleBounceTarget(trackId: string): boolean {
-    const initialTrack = trackStore.value?.tracks.find((candidate) => candidate.id === trackId);
+    const tracks = trackStore.value?.tracks;
+    if (!tracks) {
+        return false;
+    }
+    if (isDrumPadTrack(tracks, trackId)) {
+        notifyUser(DRUM_PAD_TRACK_RENDER_REFUSAL_MESSAGE, 'warning');
+        return false;
+    }
+    const initialTrack = tracks.find((candidate) => candidate.id === trackId);
+    if (initialTrack && refuseRoutedMidiBake(initialTrack, tracks)) {
+        return false;
+    }
     return (
         initialTrack !== undefined &&
         initialTrack.clips.length > 0 &&
@@ -465,8 +444,29 @@ function isEligibleBounceTarget(trackId: string): boolean {
     );
 }
 
+function resolveBounceEdgeMicroFadeFlags(
+    track: Track,
+    startBeat: number,
+    endBeat: number,
+    rendered: {
+        renderedBuffer: AudioBuffer;
+        hasPreEdgeSound: boolean;
+        preEdgeMatchesMicroFadeOut: boolean;
+    }
+): BouncedClipMicroFadeFlags {
+    const edgeCheckClips = resolveClipsWithComping(track.id, track.clips);
+    return resolveBouncedClipMicroFadeFlags({
+        clips: edgeCheckClips,
+        startBeat,
+        endBeat,
+        renderedBuffer: rendered.renderedBuffer,
+        hasPreEdgeSound: rendered.hasPreEdgeSound,
+        preEdgeMatchesMicroFadeOut: rendered.preEdgeMatchesMicroFadeOut,
+    });
+}
+
 export async function bounceTrack(trackId: string, options: BounceOptions): Promise<boolean> {
-    if (options.signal?.aborted) {
+    if (options.signal?.aborted || !isEligibleBounceTarget(trackId)) {
         return false;
     }
 
@@ -474,10 +474,6 @@ export async function bounceTrack(trackId: string, options: BounceOptions): Prom
     // storage transaction has stopped being ambient. Capture here while it is
     // still ambient; `await` outside, verify authority and write inside.
     const scope = options.transactionScope ?? captureAutomergeStorageTransactionScope();
-
-    if (!isEligibleBounceTarget(trackId)) {
-        return false;
-    }
 
     const source = captureBounceTrackSource({
         trackId,
@@ -491,8 +487,10 @@ export async function bounceTrack(trackId: string, options: BounceOptions): Prom
     }
 
     const track = source.track;
+    const keepLiveMixer = keepsUnbakedPreFaderSend(track, options.includeSends);
+    const commitsMixer = options.includeAutomation && !keepLiveMixer;
     const span = resolveBounceSpan(track.clips, options.tailHandling);
-    const rendered = await renderBounceAudio(track, span, options, source);
+    const rendered = await renderBounceAudio({ track, span, options, keepLiveMixer, source });
     if (!rendered) {
         return false;
     }
@@ -505,7 +503,7 @@ export async function bounceTrack(trackId: string, options: BounceOptions): Prom
         track,
         buffer: rendered.renderedBuffer,
         tally: rendered.scheduleTally,
-        bakedFaderGain: options.includeAutomation ? track.gain : 1,
+        bakedFaderGain: commitsMixer ? track.gain : 1,
         bakesAutomation: options.includeAutomation,
         operation: 'Bounce',
     });
@@ -521,6 +519,7 @@ export async function bounceTrack(trackId: string, options: BounceOptions): Prom
         finalEndBeat: span.finalEndBeat,
         renderedBuffer: rendered.renderedBuffer,
     });
+    const microFadeFlags = resolveBounceEdgeMicroFadeFlags(track, span.startBeat, bouncedEndBeat, rendered);
 
     if (options.deferTrackWrite) {
         options.deferTrackWrite({
@@ -533,6 +532,7 @@ export async function bounceTrack(trackId: string, options: BounceOptions): Prom
                     startBeat: span.startBeat,
                     bouncedEndBeat,
                     renderedBuffer: rendered.renderedBuffer,
+                    microFadeFlags,
                     verifySource: false,
                 }),
         });
@@ -548,6 +548,7 @@ export async function bounceTrack(trackId: string, options: BounceOptions): Prom
                 startBeat: span.startBeat,
                 bouncedEndBeat,
                 renderedBuffer: rendered.renderedBuffer,
+                microFadeFlags,
                 verifySource: true,
             })
         ) !== null

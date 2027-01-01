@@ -1,6 +1,6 @@
 import { type Clip } from '../../models/Track';
 
-import { captureTakeReKeyTransitions } from './captureTakeReKeyTransitions';
+import { type TakeReKeySourceClipCollection, captureTakeReKeyTransitions } from './captureTakeReKeyTransitions';
 import { collectTakeReKeyWindows } from './collectTakeReKeyWindows';
 import { type TakeReKeyClipGeometry, type TakeReKeyLaneTransition } from './takeReKeyTransition';
 
@@ -26,6 +26,7 @@ type TakeReKeyTrackProjection = {
  */
 export function captureTrackTakeReKeyTransitions(input: {
     owners: readonly TakeReKeyOwnerProjection[];
+    sourceClipCollections?: readonly TakeReKeySourceClipCollection[];
     afterTracks: readonly TakeReKeyTrackProjection[];
     reKeyTargets: ReadonlyMap<string, string>;
     removedClipIds: ReadonlySet<string>;
@@ -53,8 +54,14 @@ export function captureTrackTakeReKeyTransitions(input: {
         deleteStartBeat: input.deleteStartBeat,
         deleteEndBeat: input.deleteEndBeat,
     });
+    for (const owner of input.owners) {
+        if (!windowsByTrackId.has(owner.id) && owner.clips.some((clip) => input.removedClipIds.has(clip.source.id))) {
+            windowsByTrackId.set(owner.id, []);
+        }
+    }
     return captureTakeReKeyTransitions({
         sourceClips: input.owners.flatMap((owner) => owner.clips.map((clip) => clip.source)),
+        sourceClipCollections: input.sourceClipCollections,
         windowsByTrackId,
         removedClipIds: input.removedClipIds,
         deleteStartBeat: input.deleteStartBeat,

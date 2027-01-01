@@ -43,7 +43,11 @@ type ScoringTelemetry = Parameters<ScoringNodeResult['onTelemetry']>[0] extends 
     ? Telemetry
     : never;
 
-export type CapturedOfflineInstrument = (input: { port: MessagePort; signal?: AbortSignal }) => Promise<void>;
+export type CapturedOfflineInstrument = (input: {
+    port: MessagePort;
+    applyPatch?: (patch: Record<string, unknown>) => void;
+    signal?: AbortSignal;
+}) => Promise<void>;
 
 export type AudioDeviceRuntimeSink = {
     /** Synchronous owner capture; the returned preparation never reads current project state. */
@@ -65,10 +69,31 @@ export type AudioDeviceRuntimeSink = {
      */
     unregisterLevainDevice: (deviceId: string, port: MessagePort) => void;
     setLevainEngineReady: (input: { deviceId: string; isReady: boolean }) => void;
+    acquireCrumbsTelemetry: (deviceId: string) => {
+        isPending: () => boolean;
+        promote: () => boolean;
+        isCurrent: () => boolean;
+        publish: (reading: { activeVoices: number }) => void;
+        clear: () => void;
+        release: () => void;
+        isNativeOwned: () => boolean;
+    };
     acquireFermenterTelemetry: (deviceId: string) => {
         publish: (telemetry: FermenterTelemetry) => void;
         release: () => void;
     };
+    /**
+     * The native Fermenter bodies' readings, carried on the transport poll
+     * (`EngineTransportPosition.fermenterTelemetry`) and published by
+     * `publishNativeFermenterTelemetry` for the devices that session actually
+     * sounds.
+     *
+     * A complete replacement map: entries absent from it are cleared, so an
+     * empty map ends the previous native reading and lets the store reveal the
+     * web lease's current reading (or nothing). The store arbitrates between
+     * the two carriers, with native winning while a device is present.
+     */
+    updateNativeFermenterTelemetry: (readings: Readonly<Record<string, FermenterTelemetry>>) => void;
     updateGlutenMeters: (deviceId: string, meters: GlutenMeterData) => void;
     deleteGlutenMeters: (deviceId: string) => void;
     updateCrustMeters: (deviceId: string, meters: CrustMeterData) => void;
@@ -125,7 +150,11 @@ export type AudioDeviceRuntimeSink = {
         deviceType: string;
         /** Opaque snapshot state; only the owning device module may decode it. */
         deviceState?: unknown;
+        /** Snapshotted device parameters for uncaptured offline render paths. */
+        parameterValues?: Readonly<Record<string, unknown>>;
         port: MessagePort;
+        /** Posts a structured neural patch through the offline node's own target and sequence. */
+        applyPatch?: (patch: Record<string, unknown>) => void;
         /** Aborts the setup when the export is cancelled or outruns its deadline. */
         signal?: AbortSignal;
     }) => Promise<void>;
@@ -134,11 +163,10 @@ export type AudioDeviceRuntimeSink = {
      * merged into `parameterValues`, or `null` when the type carries no such
      * projection.
      *
-     * `Device.deviceState` never crosses the wire to the native engine
-     * (`serializeAudioGraphCommand.ts` drops it) — it is opaque project-owned
-     * state only the owning module can decode, the same reason
-     * `prepareOfflineInstrument` exists for the offline worklet path. This is
-     * the live/offline-via-native mirror of that seam:
+     * `Device.deviceState` never crosses the wire to the native engine — it is
+     * opaque project-owned state only the owning module can decode, the same
+     * reason `prepareOfflineInstrument` exists for the offline worklet path.
+     * This is the live/offline-via-native mirror of that seam:
      * `projectDeviceForNativeBody` calls it, pure and synchronous, to fold a
      * device's kit into the record a native body actually receives. A type with
      * nothing beyond `parameterValues` — most native built-ins — answers `null`.
@@ -158,18 +186,23 @@ export type AudioDeviceRuntimeSink = {
          * per-device state that shares its id.
          */
         projectOnly?: boolean;
+        /**
+         * Captured runtime calibration for a supplied document. Null means
+         * explicitly absent; omission asks the device owner to resolve it.
+         */
+        calibration?: Readonly<Record<string, number>> | null;
     }) => Readonly<Record<string, number>> | null;
     /**
      * A bacteria device's whole modulation-assignment table, mapped onto the
      * engine's own numeric grammar, or `null` for a type with no such table
      * or a chunk this cannot read.
      *
-     * `Device.deviceState` never crosses the wire to the native engine
-     * (`serializeAudioGraphCommand.ts` drops it), and only the owning module
-     * can decode a bacteria device's chunk — the same reason
-     * `projectNativeDeviceState` exists, answered from the same composition
-     * root. `projectDeviceForNativeBody` calls this, pure and synchronous, to
-     * fold the table into the device the native body actually receives.
+     * `Device.deviceState` never crosses the wire to the native engine, and
+     * only the owning module can decode a bacteria device's chunk — the same
+     * reason `projectNativeDeviceState` exists, answered from the same
+     * composition root. `projectDeviceForNativeBody` calls this, pure and
+     * synchronous, to fold the table into the device the native body actually
+     * receives.
      */
     nativeModAssignments: (input: {
         deviceType: string;
@@ -182,20 +215,19 @@ export type AudioDeviceRuntimeSink = {
      * A sampler is the one built-in whose body cannot be built from its
      * `parameterValues` at all: `map_device` answers `Err` for a Levain device
      * that names no committed bank rather than splicing a mute sampler onto the
-     * strip, and on an audible strip that refuses the batch whole
-     * (`crates/sourdaw-native/src/commands/graph.rs`). So the key has to reach
-     * the wire beside the record, and only the owning module can read which
-     * instrument a device's opaque `deviceState` selects — the same reason
-     * `projectNativeDeviceState` exists, answered from the same composition
-     * root.
+     * strip, and on an audible strip that refuses the batch whole. So the key
+     * has to reach the wire beside the record, and only the owning module can
+     * read which instrument a device's opaque `deviceState` selects — the same
+     * reason `projectNativeDeviceState` exists, answered from the same
+     * composition root.
      */
     nativeSampleBankKey: (input: { deviceType: string; deviceState: DeviceStateChunk | undefined }) => string | null;
     /**
      * The engine's own name for one project-side parameter id of a built-in
      * body, or `null` for an id that body does not address.
      *
-     * Most built-ins state their vocabulary in `nativeBuiltinBodies`' own table
-     * or in a mapper this module holds. A device module whose panel writes to
+     * Most built-ins state their vocabulary in the built-in body table or in a
+     * mapper this module holds. A device module whose panel writes to
      * the engine *directly* cannot be read from there: it imports this module
      * to deliver those writes, so this module importing it back would close a
      * cycle. Answered from the composition root instead, which may see both.
@@ -226,7 +258,7 @@ export type AudioDeviceRuntimeSink = {
      * The node may join the graph before its sample commits, but the descriptor
      * awaits this outcome so readiness never claims the device is playable
      * early. The ownership signal cancels that wait on removal, timeout, or
-     * teardown. The offline path also awaits; see `prepareOfflineInstrument`.
+     * teardown. The offline path also awaits it through `prepareOfflineInstrument`.
      */
     prepareCrumbsDevice: (input: {
         deviceId: string;

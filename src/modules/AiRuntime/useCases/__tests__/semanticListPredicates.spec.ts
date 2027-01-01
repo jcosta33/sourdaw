@@ -12,7 +12,7 @@ import type { ProjectContext } from '../../models/ProjectContext';
 
 registerDeviceEnginePorts();
 
-/** Same base track shape `compileArbitraryCommandList.spec.ts` uses, widened with the owner facts a `match` predicate reads. */
+/** Base track shape, widened with the owner facts a `match` predicate reads. */
 const context: ProjectContext = {
     tempo: 120,
     timeSignature: [4, 4],
@@ -155,7 +155,7 @@ const context: ProjectContext = {
             id: 'track-vox',
             name: 'Lead Vox',
             kind: 'audio',
-            // `getCanonicalTrackRole` (Project/useCases) resolves an authored production-brief role
+            // `getCanonicalTrackRole` resolves an authored production-brief role
             // before it ever consults name tags, and 'Doubler' (this fixture's own brief role for
             // this track, above) is not a member of `CANONICAL_TRACK_ROLES` — so the real derivation
             // is 'unknown', never 'lead vocal', regardless of this track's name.

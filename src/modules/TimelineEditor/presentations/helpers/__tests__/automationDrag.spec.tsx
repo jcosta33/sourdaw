@@ -4,13 +4,7 @@ import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { type AutomationLane, type AutomationPoint } from '../../../models/AutomationViewTypes';
-import {
-    onDrawMouseDown,
-    onRubberBandStart,
-    onTensionMouseDown,
-    onPointMouseDown,
-    applyCurveSelect,
-} from '../automationDrag';
+import { onDrawMouseDown, onRubberBandStart, onTensionMouseDown, onPointMouseDown } from '../automationDrag';
 
 const mocks = vi.hoisted(() => ({
     automationState: {
@@ -52,6 +46,7 @@ vi.mock('#/modules/Automation/useCases', async (importOriginal) => ({
 }));
 
 vi.mock('#/modules/Command/useCases', () => ({
+    executeAppAction: vi.fn(),
     executeUserAppAction: mocks.executeUserAppAction,
     commitUndoEntry: vi.fn(),
     createUndoEntry: vi.fn(),
@@ -121,6 +116,7 @@ describe('automationDrag', () => {
         vi.clearAllMocks();
         mocks.automationState = { lanes: [] };
         mocks.selectPointsInRange.mockReturnValue([]);
+        mocks.beginDrawSession.mockReturnValue(true);
         mocks.updateAutomationPoint.mockReset();
         mocks.updateAutomationPoint.mockReturnValue(true);
     });
@@ -185,6 +181,24 @@ describe('automationDrag', () => {
             expect(mocks.endDrawSession).not.toHaveBeenCalled();
             expect(mocks.cancelDrawSession).toHaveBeenCalledTimes(1);
         });
+
+        it('returns a noop cancel without painting or attaching listeners when beginDrawSession returns false', () => {
+            mocks.beginDrawSession.mockReturnValue(false);
+            const lane = makeLane([]);
+            const surface = renderSurface({
+                onSurfaceMouseDown: (event) => onDrawMouseDown(event, lane, 0.25, coords),
+            });
+
+            fireEvent.mouseDown(surface, { clientX: 50, clientY: 40 });
+            expect(mocks.beginDrawSession).toHaveBeenCalledWith('lane-1', 0.25, false);
+            expect(mocks.paintDrawPoint).not.toHaveBeenCalled();
+
+            fireEvent.mouseMove(window, { clientX: 80, clientY: 20 });
+            fireEvent.mouseUp(window, { clientX: 80, clientY: 20 });
+            expect(mocks.paintDrawPoint).not.toHaveBeenCalled();
+            expect(mocks.endDrawSession).not.toHaveBeenCalled();
+            expect(mocks.cancelDrawSession).not.toHaveBeenCalled();
+        });
     });
 
     describe('onRubberBandStart', () => {
@@ -195,7 +209,8 @@ describe('automationDrag', () => {
             });
 
             fireEvent.mouseDown(surface, { clientX: 50, clientY: 40 });
-            expect(setSelectedPoints).toHaveBeenCalledWith([]);
+            const clear = setSelectedPoints.mock.lastCall?.[0];
+            expect(clear([3])).toEqual([]);
             expect(setRubberBand).toHaveBeenCalledWith({ x1: 50, y1: 40, x2: 50, y2: 40 });
 
             fireEvent.mouseUp(window, { clientX: 50, clientY: 40 });
@@ -230,7 +245,8 @@ describe('automationDrag', () => {
 
             // beats 5..15, values low→high from the y extremes
             expect(mocks.selectPointsInRange).toHaveBeenCalledWith('lane-1', 5, 15, expect.closeTo(0.2), 0.6);
-            expect(setSelectedPoints).toHaveBeenLastCalledWith([1, 2]);
+            const select = setSelectedPoints.mock.lastCall?.[0];
+            expect(select([3])).toEqual([1, 2]);
             expect(mocks.executeUserAppAction).not.toHaveBeenCalled();
             expect(setRubberBand).toHaveBeenLastCalledWith(null);
         });
@@ -322,7 +338,7 @@ describe('automationDrag', () => {
             expect(mocks.setAutomationPointCurve).not.toHaveBeenCalled();
         });
 
-        it('Escape restores the tension to its pre-drag value and clears the drag state', () => {
+        it('Escape clears the drag state and tears the gesture down', () => {
             const lane = makeLane([makePoint(2, 0.5, { curve: 's-curve', tension: 0.2 })]);
             const surface = renderSurface({
                 onSurfaceMouseDown: (event) => onTensionMouseDown(2, event, lane, setTensionDrag),
@@ -334,10 +350,6 @@ describe('automationDrag', () => {
 
             fireEvent.keyDown(window, { key: 'Escape' });
 
-            // The store already holds the live-dragged tension (1) — cancel must
-            // write the original (0.2) back through the same use case, not merely
-            // clear local state.
-            expect(mocks.setAutomationPointCurve).toHaveBeenLastCalledWith('lane-1', 2, 's-curve', 0.2);
             expect(setTensionDrag).toHaveBeenLastCalledWith(null);
 
             // Listeners are torn down: a mouseup after Escape does nothing further.
@@ -352,7 +364,7 @@ describe('automationDrag', () => {
             const lane = makeLane([makePoint(2, 0.5)]);
             const surface = renderSurface({
                 onSurfaceMouseDown: (event) =>
-                    onPointMouseDown(2, event, lane, setDragPointBeat, setSelectedPoints, coords),
+                    onPointMouseDown(2, event, lane, setDragPointBeat, setSelectedPoints, coords, undefined, []),
             });
 
             fireEvent.mouseDown(surface, { clientX: 20, clientY: 50, shiftKey: true });
@@ -370,7 +382,7 @@ describe('automationDrag', () => {
             };
             const surface = renderSurface({
                 onSurfaceMouseDown: (event) =>
-                    onPointMouseDown(2, event, lane, setDragPointBeat, setSelectedPoints, coords),
+                    onPointMouseDown(2, event, lane, setDragPointBeat, setSelectedPoints, coords, undefined, []),
             });
 
             fireEvent.mouseDown(surface, { clientX: 20, clientY: 50 });
@@ -401,7 +413,7 @@ describe('automationDrag', () => {
             const lane = makeLane([makePoint(2, 0.5)]);
             const surface = renderSurface({
                 onSurfaceMouseDown: (event) =>
-                    onPointMouseDown(2, event, lane, setDragPointBeat, setSelectedPoints, coords),
+                    onPointMouseDown(2, event, lane, setDragPointBeat, setSelectedPoints, coords, undefined, []),
             });
 
             fireEvent.mouseDown(surface, { clientX: 20, clientY: 50 });
@@ -434,7 +446,7 @@ describe('automationDrag', () => {
             };
             const surface = renderSurface({
                 onSurfaceMouseDown: (event) =>
-                    onPointMouseDown(2, event, lane, setDragPointBeat, setSelectedPoints, coords),
+                    onPointMouseDown(2, event, lane, setDragPointBeat, setSelectedPoints, coords, undefined, []),
             });
 
             fireEvent.mouseDown(surface, { clientX: 20, clientY: 50 });
@@ -461,7 +473,7 @@ describe('automationDrag', () => {
             const lane = makeLane([neighbor, target]);
             const surface = renderSurface({
                 onSurfaceMouseDown: (event) =>
-                    onPointMouseDown(2, event, lane, setDragPointBeat, setSelectedPoints, coords, 'target'),
+                    onPointMouseDown(2, event, lane, setDragPointBeat, setSelectedPoints, coords, 'target', []),
             });
             fireEvent.mouseDown(surface, { clientX: 20, clientY: 50 });
             fireEvent.mouseMove(window, { clientX: 50, clientY: 30 });
@@ -494,7 +506,7 @@ describe('automationDrag', () => {
             const lane = makeLane([makePoint(2, 0.5, { id: 'target' })]);
             const surface = renderSurface({
                 onSurfaceMouseDown: (event) =>
-                    onPointMouseDown(2, event, lane, setDragPointBeat, setSelectedPoints, coords, 'target'),
+                    onPointMouseDown(2, event, lane, setDragPointBeat, setSelectedPoints, coords, 'target', []),
             });
             fireEvent.mouseDown(surface, { clientX: 20, clientY: 50 });
             fireEvent.mouseMove(window, { clientX: 40, clientY: 30 });
@@ -526,7 +538,7 @@ describe('automationDrag', () => {
             const lane = makeLane(points);
             const surface = renderSurface({
                 onSurfaceMouseDown: (event) =>
-                    onPointMouseDown(2, event, lane, setDragPointBeat, setSelectedPoints, coords, id),
+                    onPointMouseDown(2, event, lane, setDragPointBeat, setSelectedPoints, coords, id, []),
             });
             fireEvent.mouseDown(surface, { clientX: 20, clientY: 50 });
             fireEvent.mouseMove(window, { clientX: 50, clientY: 30 });
@@ -540,7 +552,7 @@ describe('automationDrag', () => {
             const lane = makeLane([makePoint(2, 0.5, { id: 'target' })]);
             const surface = renderSurface({
                 onSurfaceMouseDown: (event) =>
-                    onPointMouseDown(2, event, lane, setDragPointBeat, setSelectedPoints, coords, 'target'),
+                    onPointMouseDown(2, event, lane, setDragPointBeat, setSelectedPoints, coords, 'target', []),
             });
             fireEvent.mouseDown(surface, { clientX: 20, clientY: 50 });
             fireEvent.mouseMove(window, { clientX: 50, clientY: 30 });
@@ -556,7 +568,7 @@ describe('automationDrag', () => {
             mocks.updateAutomationPoint.mockReturnValueOnce(false).mockReturnValueOnce(true);
             const surface = renderSurface({
                 onSurfaceMouseDown: (event) =>
-                    onPointMouseDown(2, event, lane, setDragPointBeat, setSelectedPoints, coords),
+                    onPointMouseDown(2, event, lane, setDragPointBeat, setSelectedPoints, coords, undefined, []),
             });
             fireEvent.mouseDown(surface, { clientX: 20, clientY: 70 });
             fireEvent.mouseMove(window, { clientX: 40, clientY: 40 });
@@ -587,7 +599,7 @@ describe('automationDrag', () => {
             mocks.updateAutomationPoint.mockReturnValueOnce(true).mockReturnValueOnce(false);
             const surface = renderSurface({
                 onSurfaceMouseDown: (event) =>
-                    onPointMouseDown(2, event, lane, setDragPointBeat, setSelectedPoints, coords),
+                    onPointMouseDown(2, event, lane, setDragPointBeat, setSelectedPoints, coords, undefined, []),
             });
             fireEvent.mouseDown(surface, { clientX: 20, clientY: 70 });
             fireEvent.mouseMove(window, { clientX: 35, clientY: 40 });
@@ -623,7 +635,7 @@ describe('automationDrag', () => {
             };
             const surface = renderSurface({
                 onSurfaceMouseDown: (event) =>
-                    onPointMouseDown(2, event, lane, setDragPointBeat, setSelectedPoints, coords),
+                    onPointMouseDown(2, event, lane, setDragPointBeat, setSelectedPoints, coords, undefined, []),
             });
 
             fireEvent.mouseDown(surface, { clientX: 20, clientY: 50 });
@@ -639,7 +651,7 @@ describe('automationDrag', () => {
             };
             const surface = renderSurface({
                 onSurfaceMouseDown: (event) =>
-                    onPointMouseDown(2, event, lane, setDragPointBeat, setSelectedPoints, coords),
+                    onPointMouseDown(2, event, lane, setDragPointBeat, setSelectedPoints, coords, undefined, []),
             });
 
             fireEvent.mouseDown(surface, { clientX: 20, clientY: 50 });
@@ -659,14 +671,6 @@ describe('automationDrag', () => {
             fireEvent.mouseUp(window, { clientX: 40, clientY: 30 });
             expect(mocks.updateAutomationPoint).toHaveBeenCalledTimes(callsAfterCancel);
             expect(mocks.pushUndoEntry).not.toHaveBeenCalled();
-        });
-    });
-
-    describe('applyCurveSelect', () => {
-        it('applies the picked curve with the default 0.5 tension', () => {
-            applyCurveSelect('lane-1', 3, 'stairs');
-
-            expect(mocks.setAutomationPointCurve).toHaveBeenCalledWith('lane-1', 3, 'stairs', 0.5);
         });
     });
 });

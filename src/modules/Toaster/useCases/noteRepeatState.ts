@@ -1,7 +1,10 @@
+import { type LivePadLock } from './triggerPad';
+
 export type NoteRepeatSession = {
     deviceId: string;
     padIndex: number;
     velocity: number;
+    lock?: LivePadLock;
     timeoutId: ReturnType<typeof setTimeout>;
     nextTriggerTime: number;
     intervalSec: number;

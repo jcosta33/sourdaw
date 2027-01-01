@@ -30,12 +30,17 @@ export function captureRecordedControllerRetirement(clipId: string, createOwner 
         if (buffer && successor) {
             buffer.cc.splice(0, successor.cc);
             buffer.pitchBend.splice(0, successor.pitchBend);
+            if (successor.declared) {
+                const { insertedIds } = successor.declared;
+                buffer.cc = buffer.cc.filter((row) => !insertedIds.has(row.id));
+            }
         } else {
             state.buffers.delete(clipId);
         }
         state.openedClipIds.delete(clipId);
         state.committedClipIds.delete(clipId);
         state.carriedOverClips.delete(clipId);
+        state.preparedCommitClipIds.delete(clipId);
         for (const [index, map] of [state.heldPedalSeeds, state.bendRangeSeeds, state.heldWheelSeeds].entries()) {
             if (map.get(clipId) === seeds[index]) {
                 map.delete(clipId);

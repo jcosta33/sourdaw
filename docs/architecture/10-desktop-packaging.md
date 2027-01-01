@@ -31,21 +31,20 @@ away from the paths this script reads. See Cargo's
 [build options](https://doc.rust-lang.org/cargo/commands/cargo-build.html) and
 [verbose version query](https://doc.rust-lang.org/cargo/commands/cargo-version.html).
 
-To check the producer on a native runner, invoke it from the repository root with
-`CARGO_TARGET_DIR` set to a path containing spaces, then inspect the two staged
-files. For example, in a POSIX shell:
+To check the producer on a native runner as optional diagnostics, never a required
+PR or delivery gate, invoke it from the repository root with `CARGO_TARGET_DIR`
+set to a path containing spaces, then inspect the two staged files. For example, in a POSIX shell:
 
 ```sh
-CARGO_TARGET_DIR="target/native desktop" pnpm guard --profile broad -- node scripts/buildNativeAddon.ts
+CARGO_TARGET_DIR="target/native desktop" node scripts/buildNativeAddon.ts
 ```
 
 Setting `CARGO_BUILD_TARGET=wasm32-unknown-unknown` on that invocation must exit
 nonzero with `CARGO_BUILD_TARGET must be the native Cargo host ... or host-tuple`
 before compilation. Process-boundary doubles cover output routing and staging;
 they do not establish actual Windows or Linux compilation, loadability, or package
-acceptance. The CI native-parity job invokes this same CLI and requires the staged
-addon before loading it for parity checks. The `Desktop package smoke` workflow
-exercises `desktop:build` on native runners and verifies the finished packages.
+acceptance. The Nightly `native-parity` job invokes this same CLI and requires the staged
+addon before loading it for parity checks.
 
 ## Native artifact admission
 
@@ -77,7 +76,7 @@ Linux arm64 identity does not add a distribution target.
 
 Each offered platform needs native addon and helper builds from the same source
 revision on its corresponding native runner, followed by packaging and verification
-of the final artifacts. The package smoke workflow mounts the macOS ARM64 DMG,
+of the final artifacts. Distribution verification mounts the macOS ARM64 DMG,
 extracts the macOS ARM64 ZIP, silently installs the Windows x64 NSIS installer,
 and extracts and runs the Linux x64 AppImage under Xvfb. Each launch uses a fresh
 profile and checks the packaged `app://` renderer, a bundled sample, native IPC and
@@ -89,9 +88,9 @@ pinned Electron license and Chromium notices for that target.
 
 The macOS packages declare macOS 13.0 (Ventura) as the minimum, following the
 [Electron runtime requirement](https://www.electronjs.org/docs/latest/breaking-changes#removed-macos-12-support).
-Before each launch, the smoke workflow checks `LSMinimumSystemVersion` in the
+Before each launch, the launch check verifies `LSMinimumSystemVersion` in the
 packaged app's `Contents/Info.plist` and records it in the successful DMG and ZIP
-receipts. The native launch runs on `macos-15`. Runtime acceptance on macOS 13
+receipts. Run the native distribution launch on `macos-15`. Runtime acceptance on macOS 13
 requires a separate run on that OS.
 
 - macOS distribution requires a Developer ID signing setup, notarization and

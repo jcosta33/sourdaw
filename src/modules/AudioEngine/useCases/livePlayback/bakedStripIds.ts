@@ -8,6 +8,7 @@
  */
 
 import { type Track } from '#/modules/Arrangement/stores';
+import { resolveMidiOutputDestinationTrack } from '#/utils/midiOutputRouting';
 
 import { frozenBake } from './frozenBake';
 
@@ -20,7 +21,15 @@ export type BakedStripIdsInput = Readonly<{
 export function bakedStripIds(input: BakedStripIdsInput): ReadonlySet<string> {
     return new Set(
         input.stripTracks
-            .filter((track) => frozenBake({ track, readBuffer: input.readBuffer }) !== null)
+            .filter((track) => {
+                if (frozenBake({ track, readBuffer: input.readBuffer }) === null) {
+                    return false;
+                }
+                if (track.kind !== 'midi') {
+                    return true;
+                }
+                return resolveMidiOutputDestinationTrack(input.stripTracks, track)?.id === track.id;
+            })
             .map((track) => track.id)
     );
 }

@@ -23,6 +23,7 @@ vi.mock('#/modules/Transport/useCases', () => ({
     repairRuntimeGraphFromProject: boundary.repair,
 }));
 vi.mock('#/modules/PluginHost/useCases', () => ({
+    captureExternalPluginAttachment: () => null,
     beginProjectSessionPluginRetirement: async () => ({ retire: boundary.retirePlugins, reopen: boundary.reopen }),
 }));
 

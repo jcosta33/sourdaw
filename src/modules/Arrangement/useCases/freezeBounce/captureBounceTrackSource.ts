@@ -23,12 +23,14 @@ import { valuesEqual } from '#/utils/structuralEquality';
 
 import { type Track } from '../../models/Track';
 import { takeLaneCrdtEntityIdentity } from '../../stores/takeLaneStore';
+import { encodeTracksForCrdt, trackCrdtEntityIdentity } from '../../stores/trackCrdtEncoding';
 import { getTrackEligibility } from '../../stores/trackEligibility';
-import { encodeTracksForCrdt, trackCrdtEntityIdentity, trackStore } from '../../stores/trackStore';
+import { trackStore } from '../../stores/trackStore';
 import { selectOfflineRenderSubgraph } from '../selectOfflineRenderSubgraph';
 
 import { BOUNCE_OUTPUT_MISMATCH_PREFIX, BOUNCE_SOURCE_CHANGED_REASON } from './bounceAuthorityConstants';
 import { captureBounceSourceWitnessFacts } from './bounceSourceWitnessFacts';
+import { isDrumPadTrack } from './isDrumPadTrack';
 import { selectionBounceSourceProjection } from './selectionBounceSourceProjection';
 
 type ProjectSource = ReturnType<typeof captureOfflineRenderProjectSource>;
@@ -50,6 +52,7 @@ export type BounceTrackCommitValidationInput = {
     addedTrackIds?: readonly string[];
     addedClipIds: readonly string[];
     retiredAutomationLaneIds?: readonly string[];
+    addedAutomationLanes?: readonly AutomationLanes[number][];
     replacementTakeLanes?: unknown;
 };
 
@@ -102,7 +105,6 @@ function buildLiveSourceDocument(
         takeLanes: project.takeLanes,
         gainEnvelopes: { envelopes: project.gainEnvelopes },
         sidechainRoutes: project.sidechainRoutes,
-        vcaGroups: project.vcaGroups,
         adjustmentLayers: session.adjustmentLayers,
         modulation: { modulators: session.modulators },
         grooveTemplates: project.grooveTemplates,
@@ -120,7 +122,12 @@ function areTargetTracksBounceable(targetTrackIds: readonly string[]): boolean {
     }
     return targetTrackIds.every((trackId) => {
         const current = liveTracks.find((candidate) => candidate.id === trackId);
-        return current !== undefined && current.clips.length > 0 && getTrackEligibility(current.kind).acceptsBounce;
+        return (
+            current !== undefined &&
+            current.clips.length > 0 &&
+            getTrackEligibility(current.kind).acceptsBounce &&
+            !isDrumPadTrack(liveTracks, trackId)
+        );
     });
 }
 
@@ -164,17 +171,24 @@ function reconcileExpectedSlot(input: {
 function resolveExpectedAutomationSlot(
     rawAutomation: unknown,
     initialAutomationLanes: AutomationLanes,
-    retiredLaneIds: readonly string[] | undefined
+    retiredLaneIds: readonly string[] | undefined,
+    addedAutomationLanes: readonly AutomationLanes[number][] | undefined
 ): unknown {
-    if (!retiredLaneIds || retiredLaneIds.length === 0) {
+    const hasRetired = retiredLaneIds !== undefined && retiredLaneIds.length > 0;
+    const hasAdded = addedAutomationLanes !== undefined && addedAutomationLanes.length > 0;
+    if (!hasRetired && !hasAdded) {
         return rawAutomation;
     }
-    const retired = new Set(retiredLaneIds);
+    const retired = new Set(retiredLaneIds ?? []);
+    const nextLanes = initialAutomationLanes.filter((lane) => !retired.has(lane.id));
+    if (addedAutomationLanes) {
+        nextLanes.push(...addedAutomationLanes);
+    }
     return reconcileExpectedSlot({
         rawSlot: rawAutomation,
         key: 'automation',
         baseValue: { lanes: initialAutomationLanes },
-        value: { lanes: initialAutomationLanes.filter((lane) => !retired.has(lane.id)) },
+        value: { lanes: nextLanes },
     });
 }
 
@@ -249,7 +263,8 @@ function buildCommitValidation(input: BuildCommitValidationInput): HandlerCommit
         automation: resolveExpectedAutomationSlot(
             root.automation,
             witness.initialAutomationLanes,
-            outcome.retiredAutomationLaneIds
+            outcome.retiredAutomationLaneIds,
+            outcome.addedAutomationLanes
         ),
         takeLanes: resolveExpectedTakeLanesSlot(root.takeLanes, witness.initialTakeLanes, outcome.replacementTakeLanes),
     });
@@ -317,7 +332,12 @@ function resolveSampledTargetTracks(
     const sampled: Track[] = [];
     for (const id of requestedIds) {
         const candidate = allTracks.find((row) => row.id === id);
-        if (!candidate || candidate.clips.length === 0 || !getTrackEligibility(candidate.kind).acceptsBounce) {
+        if (
+            !candidate ||
+            candidate.clips.length === 0 ||
+            !getTrackEligibility(candidate.kind).acceptsBounce ||
+            isDrumPadTrack(allTracks, id)
+        ) {
             return null;
         }
         sampled.push(candidate);

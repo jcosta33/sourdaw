@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { canonicalJson } from '#/utils/canonicalDigest';
 import { type AppAction } from '#/utils/handlerContract';
 
-import { proposalCommandShape } from '../../useCases/agentReference/proposalCommandShape';
+import { proposalCommandShape } from '../../useCases/proposalShape/proposalCommandShape';
 import { diffProposalCommands } from '../diffProposalCommands';
 
 type Proposal = Parameters<typeof diffProposalCommands>[0];
@@ -14,6 +14,26 @@ function diff(previous: Proposal, next: Proposal) {
 }
 
 describe('diffProposalCommands', () => {
+    it('distinguishes identical Yeast processor IDs on different devices', () => {
+        const first = proposalCommandShape.identity('setYeastProcessorBypass', {
+            deviceId: 'device-a',
+            processorId: 'duplicate',
+            bypassed: true,
+        });
+        const same = proposalCommandShape.identity('setYeastProcessorBypass', {
+            deviceId: 'device-a',
+            processorId: 'duplicate',
+            bypassed: false,
+        });
+        const other = proposalCommandShape.identity('setYeastProcessorBypass', {
+            deviceId: 'device-b',
+            processorId: 'duplicate',
+            bypassed: true,
+        });
+        expect(first.object).toBe(same.object);
+        expect(first.object).not.toBe(other.object);
+    });
+
     it('retains the actual unchanged occurrence when an earlier clip on the same track is removed', () => {
         const bar1 = { type: 'addClip', payload: { trackId: 'midi-1', startBeat: 0, endBeat: 4 } };
         const bar2 = { type: 'addClip', payload: { trackId: 'midi-1', startBeat: 4, endBeat: 8 } };
@@ -287,30 +307,7 @@ describe('diffProposalCommands', () => {
             ]);
         });
 
-        it('pairs a VCA group and a gain range whose member set changed, by type', () => {
-            expect(
-                changedOnly(
-                    'createVcaGroup',
-                    { name: 'Kit', trackIds: ['track-1', 'track-2'] },
-                    { name: 'Kit', trackIds: ['track-1', 'track-2', 'track-3'] }
-                )
-            ).toEqual({
-                changes: [
-                    {
-                        kind: 'changed',
-                        actionType: 'createVcaGroup',
-                        label: 'After',
-                        fields: [
-                            {
-                                field: 'trackIds',
-                                previous: canonicalJson(['track-1', 'track-2']),
-                                next: canonicalJson(['track-1', 'track-2', 'track-3']),
-                            },
-                        ],
-                    },
-                ],
-                unchangedCount: 0,
-            });
+        it('pairs a gain range whose member set changed, by type', () => {
             expect(
                 changedOnly(
                     'automateTrackGainRange',
@@ -409,29 +406,6 @@ describe('diffProposalCommands', () => {
                     { actions: [sendRange(['track-3'], 3)], actionLabels: ['Keys send'] }
                 ).changes.map(({ kind }) => kind)
             ).toEqual(['added', 'removed', 'removed']);
-        });
-
-        it('pairs a VCA group whose every member changed, by type, since its members are no identity', () => {
-            expect(
-                changedOnly(
-                    'createVcaGroup',
-                    { name: 'Kit', trackIds: ['track-1', 'track-2'] },
-                    { name: 'Kit', trackIds: ['track-3', 'track-4'] }
-                ).changes
-            ).toEqual([
-                {
-                    kind: 'changed',
-                    actionType: 'createVcaGroup',
-                    label: 'After',
-                    fields: [
-                        {
-                            field: 'trackIds',
-                            previous: canonicalJson(['track-1', 'track-2']),
-                            next: canonicalJson(['track-3', 'track-4']),
-                        },
-                    ],
-                },
-            ]);
         });
 
         it('pairs each of two send ranges whose sources only reordered with its own, by its sorted sources', () => {

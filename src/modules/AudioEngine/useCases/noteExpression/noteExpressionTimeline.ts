@@ -33,6 +33,8 @@ export type ChannelBendPoint = {
      * master's) bends every note of the track (`reachesChannel`).
      */
     channelScoped: boolean;
+    /** True on MPE switch rows: they apply to notes struck at or after the switch, not held notes. */
+    noteStartOnly?: true;
 };
 
 export type ProjectedNoteExpressionChange = {

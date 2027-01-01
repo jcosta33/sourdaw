@@ -1,7 +1,9 @@
+import { resolveBacteriaFactoryPatchDeviceStateDataKeys } from '#/utils/bacteriaFactoryPatchScope';
 import { type AppAction, type AppActionType, type HandlerValidationContext } from '#/utils/handlerContract';
 import { DEVICE_TYPE_IDS } from '#/utils/nativeDspDeviceTypes';
 
 import { planDevicePatchWrite } from '../../models/DevicePatchWritePlan';
+import { asRecordedReplay } from '../../models/LinkedParameterWrites';
 import { readPlannedDeviceOwnerSource } from '../../models/PlannedDeviceOwnerSource';
 import { type PlannedDevicePresence, type PlannedDeviceWriteStep } from '../../models/PlannedDeviceWrite';
 import { getPlatformPlugins } from '../getPlatformPlugins';
@@ -66,7 +68,7 @@ function toasterKitStep(action: ActionOf<'setToasterFactoryKit'>): PlannedDevice
 }
 
 function bacteriaFactoryPatchStep(action: ActionOf<'setBacteriaFactoryPatch'>): PlannedDeviceWriteStep {
-    const { trackId, deviceId, deviceIds, before, after } = action.payload;
+    const { trackId, deviceId, deviceIds, before, after, deviceStateDataKeys } = action.payload;
     return {
         kind: 'patch',
         trackId,
@@ -76,6 +78,7 @@ function bacteriaFactoryPatchStep(action: ActionOf<'setBacteriaFactoryPatch'>): 
         expectedDeviceType: DEVICE_TYPE_IDS.bacteria,
         expected: before,
         after,
+        deviceStateDataKeys: resolveBacteriaFactoryPatchDeviceStateDataKeys(deviceStateDataKeys),
     };
 }
 
@@ -253,6 +256,7 @@ export const plannedDeviceWriteStepByActionType: {
     removeShortMidiOverlaps: commandStep,
     createDrumPreviewBranches: commandStep,
     deleteDrumPreviewBranches: commandStep,
+    pruneUnreachableYeastRacks: commandStep,
     copyMidiArticulations: commandStep,
     restoreMidiClipNotes: commandStep,
     quantizeNoteLengths: commandStep,
@@ -273,6 +277,7 @@ export const plannedDeviceWriteStepByActionType: {
     importMidiFile: commandStep,
     normalizeClip: commandStep,
     relinkClipAudioSources: commandStep,
+    setClipDenoiseAudio: commandStep,
     reverseClip: commandStep,
     restoreReversedClip: commandStep,
     glueClips: commandStep,
@@ -328,6 +333,7 @@ export const plannedDeviceWriteStepByActionType: {
     thinAutomation: commandStep,
     quantizeAutomation: commandStep,
     restoreAutomationLanePoints: commandStep,
+    recordHostedParameterTouch: commandStep,
     restoreAutomationPointPresence: commandStep,
     loadPreset: commandStep,
     restorePresetDeviceChain: commandStep,
@@ -341,6 +347,8 @@ export const plannedDeviceWriteStepByActionType: {
     restoreClipLoopLength: commandStep,
     createGrooveTemplate: commandStep,
     renameGrooveTemplate: commandStep,
+    editMixerSnapshot: commandStep,
+    applyMixerSnapshot: commandStep,
     restoreGrooveTemplateName: commandStep,
     deleteGrooveTemplate: commandStep,
     restoreDeletedGrooveTemplate: commandStep,
@@ -396,12 +404,9 @@ export const plannedDeviceWriteStepByActionType: {
     createProjectFromTemplate: commandStep,
     setProductionBrief: commandStep,
     repairProjectData: commandStep,
-    createVcaGroup: commandStep,
-    assignToVca: commandStep,
-    removeFromVca: commandStep,
-    setVcaGain: commandStep,
-    restoreLegacyVcaState: commandStep,
+    setProjectTuning: commandStep,
     setMidiOutput: commandStep,
+    setTrackVca: commandStep,
     clearMidiOutput: commandStep,
     restoreMidiOutput: commandStep,
     addNotes: commandStep,
@@ -456,6 +461,7 @@ export const plannedDeviceWriteStepByActionType: {
     searchSamples: commandStep,
     createCompGroup: commandStep,
     togglePunchRecording: commandStep,
+    editLoopStationSlot: commandStep,
     toggleLoopRecord: commandStep,
     triggerScene: commandStep,
     nextSetlistItem: commandStep,
@@ -506,6 +512,10 @@ export const plannedDeviceWriteStepByActionType: {
     discardRecording: commandStep,
     restoreRecording: commandStep,
     appendOverdubControllers: commandStep,
+    addMidiFx: commandStep,
+    removeMidiFx: commandStep,
+    bypassMidiFx: commandStep,
+    updateMidiFxParam: commandStep,
     removeOverdubControllers: commandStep,
 };
 
@@ -525,7 +535,7 @@ function adaptPriorSiblingActions(
 ): PlannedDeviceWriteStep[] | null {
     const steps: PlannedDeviceWriteStep[] = [];
     for (const action of context?.actions.slice(0, context.actionIndex) ?? []) {
-        const step = lookup(action, trackIds);
+        const step = lookup(asRecordedReplay(action, context?.replaysRecordedHistory), trackIds);
         if (!step) {
             return null;
         }
@@ -537,7 +547,7 @@ function adaptPriorSiblingActions(
 /** Plan only prior siblings from the initial projection; execution checks its actual midpoint separately. */
 export function getPlannedDevicePatchState(input: Input): Extract<PlannedDevicePresence, { kind: 'device' }> | null {
     const source = (getTrackStoreState()?.tracks ?? []).map(readPlannedDeviceOwnerSource);
-    if (source.some((owner) => owner === null)) {
+    if (source.includes(null)) {
         return null;
     }
     const owners = source.filter((owner) => owner !== null);

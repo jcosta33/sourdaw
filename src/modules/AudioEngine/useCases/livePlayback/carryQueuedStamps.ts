@@ -1,32 +1,22 @@
-/**
- * Carry over unlanded queued stamps from an outgoing pass or span to an incoming one
- * (#3068, #3464, #3568, D3.c.4b).
- */
+/** Carry over unlanded queued stamps from an outgoing pass or span to an incoming one. */
 
+import { liveAutomationTargetKey } from './liveAutomationTargetKey';
 import { type LiveAutomationWriterTarget } from './nativeLiveAutomationWriterState';
 
 /** The identity the engine addresses a queue by: the whole target, spelled out. */
 function targetKey(slot: LiveAutomationWriterTarget): string {
-    const { target } = slot;
-    if (target.kind === 'track-send-level') {
-        return JSON.stringify([target.kind, target.trackId, target.busId]);
-    }
-    if (target.kind === 'device-parameter') {
-        return JSON.stringify([target.kind, target.trackId, target.deviceId, target.parameterId]);
-    }
-    return JSON.stringify([target.kind, target.trackId]);
+    return liveAutomationTargetKey(slot.target);
 }
 
 /**
  * Whether a locate cancels what this slot has queued.
  *
- * Only for a strip parameter. `QueueBudgets::apply_seek`
- * (`crates/sourdaw-native/src/commands/graph.rs`) walks `self.automation` and
+ * Only for a strip parameter. The engine's seek walks strip automation and
  * leaves the device-parameter depths untouched, deliberately: a hosted stamp
  * is not canceled by a locate. Explicit parameter Hold releases only its own
- * accepted tail, so a mirror that pruned a device stamp here
- * would free a slot the engine still charges and the next batch that believed
- * it would be refused whole.
+ * accepted tail, so a mirror that pruned a device stamp here would free a slot
+ * the engine still charges and the next batch that believed it would be
+ * refused whole.
  */
 function seekPrunes(slot: LiveAutomationWriterTarget): boolean {
     return slot.target.kind !== 'device-parameter';

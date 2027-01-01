@@ -36,7 +36,6 @@ vi.mock('#/modules/Arrangement/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/Arrangement/useCases')>()),
     resetArrangementStoresForProject: vi.fn(record('Arrangement.resetArrangementStoresForProject')),
     restoreAdjustmentLayerSnapshot: vi.fn(record('Arrangement.restoreAdjustmentLayerSnapshot')),
-    hydrateVcaGroups: vi.fn(record('Arrangement.hydrateVcaGroups')),
     hydrateClipGainEnvelopes: vi.fn(record('Arrangement.hydrateClipGainEnvelopes')),
     hydrateClipWarpStates: vi.fn(record('Arrangement.hydrateClipWarpStates')),
 }));
@@ -169,7 +168,6 @@ const HYDRATE_ORDER = [
     'MIDI.replaceChordTrackState',
     'MIDI.hydrateGrooveTemplates',
     'Yeast.hydrateYeastState',
-    'Arrangement.hydrateVcaGroups',
     'Arrangement.hydrateClipGainEnvelopes',
     'Arrangement.hydrateClipWarpStates',
     'Automation.hydrateModulationState',

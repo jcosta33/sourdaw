@@ -1,0 +1,134 @@
+import { useLayoutEffect, useState } from 'react';
+
+import { useStore } from '#/infra/store/useStore';
+import { adjustmentLayerStore, markerStore, timelineViewStore } from '#/modules/Arrangement/stores';
+import { chordTrackStore } from '#/modules/MIDI/stores';
+import { preferencesStore } from '#/modules/Preferences/stores';
+import { setTimelineMinimapHeight } from '#/modules/Preferences/useCases';
+import { updateWorkspaceState } from '#/modules/WorkspaceShell/useCases';
+import {
+    getTimelineMinimapDisplayHeight,
+    normalizeTimelineMinimapHeight,
+} from '#/utils/TimelineMinimap/timelineMinimapHeight';
+
+import { showsChordRow } from '../Timeline/chordTrack/chordTrackModel';
+
+type MinimapResizeState = {
+    persistedHeight: number;
+    visible: boolean;
+    previewHeight: number | null;
+};
+
+type PreferencesSnapshot = NonNullable<ReturnType<typeof preferencesStore.getSnapshot>>;
+type TimelineViewSnapshot = NonNullable<ReturnType<typeof timelineViewStore.getSnapshot>>;
+type AdjustmentSnapshot = NonNullable<ReturnType<typeof adjustmentLayerStore.getSnapshot>>;
+
+const isMinimapTruthChanged = (state: MinimapResizeState, persistedHeight: number, visible: boolean): boolean =>
+    state.persistedHeight !== persistedHeight || state.visible !== visible;
+
+const readActiveMinimapHeight = (state: MinimapResizeState, persistedHeight: number, truthChanged: boolean): number => {
+    if (truthChanged) {
+        return persistedHeight;
+    }
+    return state.previewHeight ?? persistedHeight;
+};
+
+const readAdjustmentLayerCount = (adjustmentState: AdjustmentSnapshot): number => adjustmentState.layers.length;
+
+const readPixelsPerBeat = (viewState: TimelineViewSnapshot): number => viewState.pixelsPerBeat;
+
+const readScrollX = (viewState: TimelineViewSnapshot): number => viewState.scrollX;
+
+/** The strip's height on screen; 0 while the minimap is hidden. */
+const readMinimapHeight = (showMinimap: boolean, activeMinimapHeight: number): number =>
+    showMinimap ? getTimelineMinimapDisplayHeight(activeMinimapHeight) : 0;
+
+const useArrangeMinimapState = (preferences: PreferencesSnapshot) => {
+    const showMinimap = preferences.showMinimap;
+    const persistedMinimapHeight = normalizeTimelineMinimapHeight(preferences.timelineMinimapHeight);
+    const [minimapResizeState, setMinimapResizeState] = useState<MinimapResizeState>({
+        persistedHeight: persistedMinimapHeight,
+        visible: showMinimap,
+        previewHeight: null,
+    });
+    const minimapTruthChanged = isMinimapTruthChanged(minimapResizeState, persistedMinimapHeight, showMinimap);
+    if (minimapTruthChanged) {
+        setMinimapResizeState({
+            persistedHeight: persistedMinimapHeight,
+            visible: showMinimap,
+            previewHeight: null,
+        });
+    }
+    const activeMinimapHeight = readActiveMinimapHeight(
+        minimapResizeState,
+        persistedMinimapHeight,
+        minimapTruthChanged
+    );
+    const handleMinimapResizePreview = (height: number): void => {
+        setMinimapResizeState((current) => ({
+            ...current,
+            previewHeight: normalizeTimelineMinimapHeight(height),
+        }));
+    };
+    const handleMinimapResizeCommit = (height: number): void => {
+        const normalizedHeight = normalizeTimelineMinimapHeight(height);
+        setMinimapResizeState((current) => ({
+            ...current,
+            previewHeight: normalizedHeight,
+        }));
+        setTimelineMinimapHeight(normalizedHeight);
+    };
+    const handleMinimapResizeCancel = (): void => {
+        setMinimapResizeState((current) => ({
+            ...current,
+            previewHeight: null,
+        }));
+    };
+    const minimapPreviewHeight = minimapResizeState.previewHeight;
+    useLayoutEffect(() => {
+        updateWorkspaceState({ timelineMinimapPreviewHeight: minimapPreviewHeight });
+    }, [minimapPreviewHeight]);
+    useLayoutEffect(() => {
+        return () => updateWorkspaceState({ timelineMinimapPreviewHeight: null });
+    }, []);
+    return {
+        showMinimap,
+        persistedMinimapHeight,
+        activeMinimapHeight,
+        minimapPreviewHeight,
+        handleMinimapResizePreview,
+        handleMinimapResizeCommit,
+        handleMinimapResizeCancel,
+    };
+};
+
+export const useArrangeViewState = () => {
+    const viewState = useStore(timelineViewStore, {
+        scrollX: 0,
+        scrollY: 0,
+        pixelsPerBeat: 12,
+        autoScrollEnabled: true,
+    });
+    const chordState = useStore(chordTrackStore, { enabled: false, events: [] });
+    const adjustmentState = useStore(adjustmentLayerStore, { layers: [] });
+    const preferences = useStore(preferencesStore);
+    const sectionCount = useStore(markerStore, { markers: [], sections: [] }).sections.length;
+    const minimap = useArrangeMinimapState(preferences);
+    const hasChords = showsChordRow(chordState);
+    const adjustmentLayerCount = readAdjustmentLayerCount(adjustmentState);
+    const pixelsPerBeat = readPixelsPerBeat(viewState);
+    const scrollX = readScrollX(viewState);
+    const minimapHeight = readMinimapHeight(minimap.showMinimap, minimap.activeMinimapHeight);
+    return {
+        ...minimap,
+        minimapHeight,
+        chordState,
+        hasChords,
+        adjustmentLayerCount,
+        sectionCount,
+        pixelsPerBeat,
+        scrollX,
+    };
+};
+
+export type ArrangeViewState = ReturnType<typeof useArrangeViewState>;

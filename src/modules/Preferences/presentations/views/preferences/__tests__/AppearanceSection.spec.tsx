@@ -11,17 +11,20 @@ vi.mock('#/components/ui/slider', () => ({
         onValueCommit,
         max,
         'aria-label': ariaLabel,
+        'aria-describedby': ariaDescribedBy,
     }: {
         value: number[];
         onValueChange: (values: number[]) => void;
         onValueCommit?: (values: number[]) => void;
         max?: number;
         'aria-label'?: string;
+        'aria-describedby'?: string;
     }) => (
         <>
             <input
                 type="range"
                 aria-label={ariaLabel}
+                aria-describedby={ariaDescribedBy}
                 value={value[0]}
                 max={max}
                 onChange={(event) => onValueChange([Number(event.target.value)])}
@@ -37,34 +40,44 @@ describe('AppearanceSection', () => {
     beforeEach(() => {
         document.documentElement.classList.remove('dark', 'light');
         document.documentElement.style.colorScheme = '';
-        document.head.innerHTML = '<meta name="theme-color" content="#020100" />';
+        document.head.innerHTML = '<meta name="theme-color" content="#000000" />';
     });
 
-    it('marks the active theme button as selected', () => {
+    it('marks the active theme as chosen', () => {
         render(<AppearanceSection prefs={{ ...defaultPreferences, theme: 'dark' }} update={vi.fn()} />);
 
-        expect(screen.getByRole('button', { name: /dark/i })).toHaveAttribute('aria-pressed', 'true');
-        expect(screen.getByRole('button', { name: /system/i })).toHaveAttribute('aria-pressed', 'false');
-        expect(screen.getByRole('button', { name: /light/i })).toHaveAttribute('data-variant', 'outline');
+        expect(screen.getByRole('radio', { name: 'Dark' })).toBeChecked();
+        expect(screen.getByRole('radio', { name: 'System' })).not.toBeChecked();
+        expect(screen.getByRole('radio', { name: 'Light' })).not.toBeChecked();
     });
 
     it('lets the user return to system appearance', () => {
         const update = vi.fn();
         render(<AppearanceSection prefs={{ ...defaultPreferences, theme: 'dark' }} update={update} />);
-        fireEvent.click(screen.getByRole('button', { name: /system/i }));
+
+        fireEvent.click(screen.getByRole('radio', { name: 'System' }));
+
         expect(update).toHaveBeenCalledWith({ theme: 'system' });
     });
 
-    it('reflects colorblindMode in the ToggleRow and calls update on toggle', () => {
-        const update = vi.fn();
-        render(<AppearanceSection prefs={{ ...defaultPreferences, colorblindMode: false }} update={update} />);
+    it('describes the UI scale slider with when a change applies', () => {
+        render(<AppearanceSection prefs={defaultPreferences} update={vi.fn()} />);
 
-        const toggle = screen.getByRole('switch');
-        expect(toggle).toHaveAttribute('aria-checked', 'false');
+        expect(screen.getByRole('slider', { name: 'UI Scale' })).toHaveAccessibleDescription(
+            'Size of the whole interface. Dragging applies it when you let go; a key press applies it at once.'
+        );
+    });
 
-        fireEvent.click(toggle);
+    it('holds the panel placements', () => {
+        render(<AppearanceSection prefs={defaultPreferences} update={vi.fn()} />);
 
-        expect(update).toHaveBeenCalledWith({ colorblindMode: true });
+        expect(screen.getByRole('region', { name: 'Panel Placement' })).toBeInTheDocument();
+    });
+
+    it('hides the inactive colorblind mode even when saved as enabled', () => {
+        render(<AppearanceSection prefs={{ ...defaultPreferences, colorblindMode: true }} update={vi.fn()} />);
+
+        expect(screen.queryByRole('switch', { name: 'Colorblind Mode' })).not.toBeInTheDocument();
     });
 
     it('shows the current UI scale as a rounded percentage', () => {

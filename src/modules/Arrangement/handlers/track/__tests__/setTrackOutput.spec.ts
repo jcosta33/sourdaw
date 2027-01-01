@@ -72,9 +72,14 @@ describe('handleSetTrackOutput', () => {
             payload: { trackId: 't1', outputId: 'bus-1' },
         } as const;
 
-        expect(handleSetTrackOutput.describe(action).inverseAction).toEqual({
+        const described = handleSetTrackOutput.describe(action);
+        expect(described.inverseAction).toEqual({
             type: 'setTrackOutput',
             payload: { trackId: 't1', outputId: 'master', expectedOutputId: 'bus-1' },
+        });
+        expect(described.redoAction).toEqual({
+            type: 'setTrackOutput',
+            payload: { trackId: 't1', outputId: 'bus-1', expectedOutputId: 'master' },
         });
         expect(
             handleSetTrackOutput.isNoop?.({
@@ -82,6 +87,24 @@ describe('handleSetTrackOutput', () => {
                 payload: { trackId: 't1', outputId: 'master' },
             })
         ).toBe(true);
+    });
+
+    it('describes inverse outputId from batch-projected track state after an earlier output or bus change', () => {
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [
+                { id: 't1', kind: 'audio', outputId: 'bus-1', sends: [], clips: [], devices: [], alternatives: [] },
+                { id: 'bus-1', kind: 'bus', outputId: 'master', sends: [], clips: [], devices: [], alternatives: [] },
+            ],
+        });
+        const removeBus = { type: 'removeTrack', payload: { trackId: 'bus-1' } } as const;
+        const setOut = { type: 'setTrackOutput', payload: { trackId: 't1', outputId: 'hw_out' } } as const;
+
+        const desc = handleSetTrackOutput.describe(setOut, { actions: [removeBus, setOut], actionIndex: 1 });
+
+        expect(desc.inverseAction).toEqual({
+            type: 'setTrackOutput',
+            payload: { trackId: 't1', outputId: 'master', expectedOutputId: 'hw_out' },
+        });
     });
 
     it('rejects a conditional inverse after the route changed again', () => {

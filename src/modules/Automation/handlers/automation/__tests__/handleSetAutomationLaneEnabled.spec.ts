@@ -75,7 +75,7 @@ describe('handleSetAutomationLaneEnabled', () => {
         expect(automationStore.value?.lanes[0]?.enabled).toBe(false);
         expect(description.inverseAction).toEqual({
             type: 'setAutomationLaneEnabled',
-            payload: { laneId: LANE_ID, enabled: true },
+            payload: { laneId: LANE_ID, enabled: true, expectedEnabled: false },
         });
 
         if (description.inverseAction?.type !== 'setAutomationLaneEnabled') {

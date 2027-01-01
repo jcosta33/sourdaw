@@ -17,7 +17,7 @@ export type AutomergeStorageWriteMetadataHooks<TData, TWriteMetadata> = (
     reduce(input: { readonly current: TWriteMetadata | null; readonly captured: TWriteMetadata }): TWriteMetadata;
 };
 
-type AutomergeStorageWriteMetadataJournal<TData, TWriteMetadata> = {
+export type AutomergeStorageWriteMetadataJournal<TData, TWriteMetadata> = {
     freeze(metadata: TWriteMetadata): TWriteMetadata;
     capture(beforeValue: TData | null, nextValue: TData | null, operation: 'set' | 'clear'): TWriteMetadata | null;
     /** Folds a captured write into the metadata already journaled; `current` is returned when nothing was captured. */

@@ -77,7 +77,7 @@ export type AgentProjectClip = {
 export type AgentProjectTrack = {
     id: string;
     name: string;
-    type: 'audio' | 'midi' | 'bus' | 'master' | 'folder';
+    type: 'audio' | 'midi' | 'bus' | 'master' | 'folder' | 'vca';
     order: number;
     hierarchy: { parentId: string | null; groupId: string | null };
     tags: string[];

@@ -45,7 +45,7 @@ function ranged(value: unknown): value is Record<string, unknown> & { startBeat:
         value.endBeat >= value.startBeat
     );
 }
-function ownerKey(owner: Owner): string {
+function ownerKey(owner: Pick<Owner, 'trackId' | 'collection' | 'alternativeId' | 'clipId'>): string {
     return JSON.stringify([owner.trackId, owner.collection, owner.alternativeId, owner.clipId]);
 }
 function pick(value: Record<string, unknown>, keys: readonly string[]) {
@@ -253,6 +253,54 @@ function collectLaneRegions(
     return regions;
 }
 
+function resolveEffectiveTakeSpans(
+    takes: readonly unknown[],
+    regions: { startBeat: number; endBeat: number }[],
+    takeOwners: ReadonlyMap<string, Owner>,
+    owner: Owner
+): { startBeat: number; endBeat: number }[] {
+    if (regions.length > 0) {
+        return regions;
+    }
+    const selectedTakes = takes.filter(
+        (take): take is Record<string, unknown> & { id: string; startBeat: number; endBeat: number } => {
+            if (
+                !isRecord(take) ||
+                take.selected !== true ||
+                !identity(take.id) ||
+                !ranged(take) ||
+                take.endBeat <= take.startBeat
+            ) {
+                return false;
+            }
+            const takeOwner = takeOwners.get(take.id);
+            if (!takeOwner) {
+                return false;
+            }
+            return (
+                takeOwner.collection === owner.collection &&
+                takeOwner.alternativeId === owner.alternativeId &&
+                takeOwner.clip.startBeat < take.endBeat &&
+                takeOwner.clip.endBeat > take.startBeat
+            );
+        }
+    );
+    const spans: { startBeat: number; endBeat: number }[] = [];
+    for (const take of selectedTakes) {
+        const takeOwner = takeOwners.get(take.id);
+        if (!takeOwner) {
+            continue;
+        }
+        const startBeat = Math.max(take.startBeat, takeOwner.clip.startBeat);
+        const endBeat = Math.min(take.endBeat, takeOwner.clip.endBeat);
+        if (startBeat >= endBeat) {
+            continue;
+        }
+        spans.push({ startBeat, endBeat });
+    }
+    return spans.sort((a, b) => a.startBeat - b.startBeat);
+}
+
 function collectLaneRequirement(
     lane: unknown,
     laneIds: Set<string>,
@@ -285,11 +333,12 @@ function collectLaneRequirement(
     if (!Array.isArray(tiles) || !tiles.every(isAudioSourceTile) || !hasValidAudioSourceTiles(tiles)) {
         return false;
     }
-    if (regions.length === 0 && tiles.length === 0) {
-        return true;
-    }
     for (const owner of laneOwners) {
-        for (const gap of compBaseGapWindows(owner.clip, regions)) {
+        const effectiveSpans = resolveEffectiveTakeSpans(lane.takes, regions, takeOwners, owner);
+        if (effectiveSpans.length === 0 && tiles.length === 0) {
+            continue;
+        }
+        for (const gap of compBaseGapWindows(owner.clip, effectiveSpans)) {
             for (const window of partitionAudioSourceTiles(owner.clipId, gap.startBeat, gap.endBeat, tiles)) {
                 if (!window.audioSource) {
                     required.set(ownerKey(owner), owner);
@@ -378,6 +427,39 @@ const takeInputs = [
     'passSourceEndSeconds',
 ];
 
+type ClipDelta = TempoAudioSourcePromotionSnapshot['clips'][number];
+
+function clipCoverageMatches(neededOwners: Owner[], deltas: readonly ClipDelta[]): boolean {
+    if (neededOwners.length === 0) {
+        return true;
+    }
+    const candidates = new Map<string, ClipDelta[]>();
+    for (const [index, delta] of deltas.entries()) {
+        // Array.some skips sparse slots; entries yields them.
+        if (!(index in deltas)) {
+            continue;
+        }
+        const key = ownerKey(delta);
+        const existing = candidates.get(key);
+        if (existing) {
+            existing.push(delta);
+        } else {
+            candidates.set(key, [delta]);
+        }
+    }
+    return neededOwners.every(
+        (owner) =>
+            candidates
+                .get(ownerKey(owner))
+                ?.some(
+                    (delta) =>
+                        valuesEqual(pick(owner.clip, clipInputs), delta.inputs) &&
+                        (valuesEqual(pick(owner.clip, clipFields), delta.before) ||
+                            valuesEqual(pick(owner.clip, clipFields), delta.after))
+                ) ?? false
+    );
+}
+
 /** Completeness is a read-set guard. Existing per-owner guards authorize writes. */
 export function tempoAudioSourceCoverageMatches(
     document: Readonly<Record<string, unknown>>,
@@ -391,16 +473,7 @@ export function tempoAudioSourceCoverageMatches(
         return needed.clips.length + needed.takes.length + needed.regions.length + needed.gaps.length === 0;
     }
     return (
-        needed.clips.every((owner) =>
-            promotion.clips.some(
-                (delta) =>
-                    ownerKey(owner) ===
-                        JSON.stringify([delta.trackId, delta.collection, delta.alternativeId, delta.clipId]) &&
-                    valuesEqual(pick(owner.clip, clipInputs), delta.inputs) &&
-                    (valuesEqual(pick(owner.clip, clipFields), delta.before) ||
-                        valuesEqual(pick(owner.clip, clipFields), delta.after))
-            )
-        ) &&
+        clipCoverageMatches(needed.clips, promotion.clips) &&
         needed.takes.every((owner) =>
             promotion.takes.some(
                 (delta) =>

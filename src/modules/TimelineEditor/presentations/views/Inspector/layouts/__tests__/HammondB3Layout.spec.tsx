@@ -23,10 +23,19 @@ vi.mock('#/modules/Arrangement/useCases', () => ({
 }));
 
 vi.mock('#/components/ui/slider', () => ({
-    Slider: ({ value, onValueChange }: { value: number[]; onValueChange: (values: number[]) => void }) => (
+    Slider: ({
+        value,
+        onValueChange,
+        'aria-label': ariaLabel,
+    }: {
+        value: number[];
+        onValueChange: (values: number[]) => void;
+        'aria-label'?: string;
+    }) => (
         <input
             type="range"
             data-testid="slider"
+            aria-label={ariaLabel}
             value={value[0]}
             onChange={(event) => onValueChange([Number(event.target.value)])}
         />
@@ -51,21 +60,24 @@ const DRAWBAR_IDS = [
     'drawbar_135',
     'drawbar_113',
     'drawbar_1',
-];
+] as const;
 
-const makeParam = (id: string): DeviceParameterView => ({
-    id,
-    deviceId: 'device-1',
-    name: id,
-    type: 'float',
-    value: 8,
-    defaultValue: 8,
-    minValue: 0,
-    maxValue: 8,
-    unit: '',
-    automatable: true,
-    hasAutomation: false,
-});
+const makeParam = (id: string): DeviceParameterView => {
+    const name = id.startsWith('drawbar_') ? `Drawbar ${id.slice('drawbar_'.length)}` : id;
+    return {
+        id,
+        deviceId: 'device-1',
+        name,
+        type: 'float',
+        value: 8,
+        defaultValue: 8,
+        minValue: 0,
+        maxValue: 8,
+        unit: '',
+        automatable: true,
+        hasAutomation: false,
+    };
+};
 
 const makeDevice = (overrides: Partial<Device> = {}): Device => ({
     id: 'device-1',
@@ -104,6 +116,48 @@ describe('HammondB3Layout', () => {
 
         fireEvent.change(sliders[0]!, { target: { value: '6' } });
         expect(mockSetDeviceParameter).toHaveBeenCalledWith('device-9', 'drawbar_16', 2); // 8 - 6
+    });
+
+    // The vertical slider is never shorter than h-44, so a shorter box would let it run over the labels.
+    it('gives each drawbar a box as tall as the shortest vertical slider', () => {
+        render(<Layout device={makeDevice()} trackId="track-1" parameters={DRAWBAR_IDS.map(makeParam)} />);
+
+        expect(screen.getAllByTestId('slider')[0]?.parentElement).toHaveClass('h-44');
+    });
+
+    it('labels each drawbar with its registered footage in layout order and never a repeated Drawbar label', () => {
+        render(<Layout device={makeDevice()} trackId="track-1" parameters={DRAWBAR_IDS.map(makeParam)} />);
+
+        const expectedFootage = ["16'", "5⅓'", "8'", "4'", "2⅔'", "2'", "1⅗'", "1⅓'", "1'"];
+        const sliders = screen.getAllByRole('slider');
+        expect(sliders).toHaveLength(9);
+
+        for (const [index, slider] of sliders.entries()) {
+            expect(slider).toHaveAccessibleName(expectedFootage[index]!);
+        }
+
+        const visibleFootage = sliders.map((slider) => slider.parentElement?.nextElementSibling?.textContent ?? null);
+        expect(visibleFootage).toEqual(expectedFootage);
+        expect(screen.queryAllByText('Drawbar')).toEqual([]);
+    });
+
+    it('lays the drawbars out as a flex-wrap bank of fixed non-shrinking columns', () => {
+        // jsdom has no layout, so pin the structure that keeps nine 24px columns on one row at the
+        // default Inspector width and lets them wrap, rather than overflow, when it narrows.
+        render(<Layout device={makeDevice()} trackId="track-1" parameters={DRAWBAR_IDS.map(makeParam)} />);
+
+        const heading = screen.getByRole('heading', { name: 'Drawbars' });
+        const bank = heading.nextElementSibling;
+        if (bank === null) {
+            throw new Error('expected the Drawbars heading to precede the drawbar bank');
+        }
+        expect(bank).toHaveClass('flex', 'flex-wrap');
+
+        const columns = Array.from(bank.children);
+        expect(columns).toHaveLength(9);
+        for (const column of columns) {
+            expect(column).toHaveClass('w-6', 'shrink-0');
+        }
     });
 
     it('renders a Controls section only when non-drawbar params are present', () => {

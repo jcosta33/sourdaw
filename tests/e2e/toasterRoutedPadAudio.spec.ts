@@ -319,7 +319,7 @@ async function playAndStop(page: Page) {
 
 async function saveAndReload(page: Page, projectId: string) {
     await chooseProjectDirectory(page);
-    await page.getByRole('button', { name: 'Project menu', exact: true }).click();
+    await page.getByTestId('project-name').click();
     await page.getByRole('menuitem', { name: /^Save/ }).click();
     await expect(page.locator('[title="Unsaved changes"]')).toHaveCount(0);
     const headers = await page.evaluate(async (id) => {
@@ -349,7 +349,8 @@ async function openToaster(page: Page, route: { parentId: string; deviceId: stri
     }
     const row = page.getByRole('grid', { name: /Track list/i }).locator(`[data-track-id="${route.parentId}"]`);
     await expect(row).toBeVisible();
-    await row.click();
+    // A drum folder's row: a click near its left edge lands on the fold arrow, so press its name.
+    await row.locator('[data-track-menu-anchor] > span').first().click();
     const inspector = page.getByRole('button', { name: 'Toggle inspector' });
     if ((await inspector.getAttribute('aria-pressed')) !== 'true') {
         await inspector.click();
@@ -402,6 +403,7 @@ for (const { toasterIndex, kit, padIndex } of [
             await page.getByRole('button', { name: 'Close Toaster', exact: true }).click();
             await open_browser_instrument({ page, instrument: 'Toaster' });
         }
+        await page.getByRole('button', { name: 'Kits', exact: true }).click();
         const kitPreset = page.getByRole('button', { name: `Load kit ${kit}`, exact: true });
         await kitPreset.click();
         await expect(kitPreset).toHaveAttribute('aria-pressed', 'true');

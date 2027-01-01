@@ -11,13 +11,24 @@ export type ArrangementBatchFeatureAppAction =
           type: 'createCompGroup';
           /** `groupId` is application-owned and materialized before `describe`, so the
            *  inverse names the created group rather than guessing the newest one. */
-          payload: { name: string; trackIds: string[]; groupId?: string };
+          payload: {
+              name: string;
+              trackIds: string[];
+              groupId?: string;
+              expectedActiveGroupId?: string | null;
+          };
       }
-    | { type: 'createAdjustmentLayer'; payload: { name: string; effectType: string; layerId?: string } }
-    | { type: 'removeAdjustmentLayer'; payload: { layerId: string } }
-    | { type: 'toggleAdjustmentLayer'; payload: { layerId: string } }
-    | { type: 'setLayerParameter'; payload: { layerId: string; paramName: string; value: number } }
-    | { type: 'setLayerMix'; payload: { layerId: string; mix: number } }
+    | {
+          type: 'createAdjustmentLayer';
+          payload: { name: string; effectType: string; layerId?: string; expectedLayersFingerprint?: string };
+      }
+    | { type: 'removeAdjustmentLayer'; payload: { layerId: string; expectedLayersFingerprint?: string } }
+    | { type: 'toggleAdjustmentLayer'; payload: { layerId: string; expectedLayersFingerprint?: string } }
+    | {
+          type: 'setLayerParameter';
+          payload: { layerId: string; paramName: string; value: number; expectedLayersFingerprint?: string };
+      }
+    | { type: 'setLayerMix'; payload: { layerId: string; mix: number; expectedLayersFingerprint?: string } }
     | {
           type: 'addAdjustmentRegion';
           payload: {
@@ -51,10 +62,27 @@ export type ArrangementBatchFeatureAppAction =
               expectedTracks?: Array<{ trackId: string; trackName: string; frozen: boolean }>;
           };
       }
-    | { type: 'moveAdjustmentRegion'; payload: { regionId: string; startBeat: number; endBeat: number } }
-    | { type: 'setLayerFades'; payload: { regionId: string; fadeInBeats: number; fadeOutBeats: number } }
-    | { type: 'setLayerAffectedTracks'; payload: { layerId: string; trackIds: string[] } }
-    | { type: 'setLayerInsertionIndex'; payload: { layerId: string; insertionIndex: number } }
+    | {
+          type: 'moveAdjustmentRegion';
+          payload: { regionId: string; startBeat: number; endBeat: number; expectedLayersFingerprint?: string };
+      }
+    | {
+          type: 'setLayerFades';
+          payload: {
+              regionId: string;
+              fadeInBeats: number;
+              fadeOutBeats: number;
+              expectedLayersFingerprint?: string;
+          };
+      }
+    | {
+          type: 'setLayerAffectedTracks';
+          payload: { layerId: string; trackIds: string[]; expectedLayersFingerprint?: string };
+      }
+    | {
+          type: 'setLayerInsertionIndex';
+          payload: { layerId: string; insertionIndex: number; expectedLayersFingerprint?: string };
+      }
     | {
           type: 'restoreAdjustmentLayerMutation';
           payload: {

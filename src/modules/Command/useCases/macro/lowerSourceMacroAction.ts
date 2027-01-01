@@ -84,16 +84,32 @@ function cloneTrimClipStartForReplay(action: ActionOf<'trimClipStart'>): AppActi
 function cloneTrimClipEndForReplay(action: ActionOf<'trimClipEnd'>): AppAction {
     const replay = structuredClone(action);
     delete replay.payload.expectedEndBeat;
+    delete replay.payload.loopChange;
     return replay;
 }
 
 function cloneSlipClipContentForReplay(action: ActionOf<'slipClipContent'>): AppAction {
     const replay = structuredClone(action);
     delete replay.payload.expectedOffset;
+    delete replay.payload.expectedLoopOriginBeat;
     return replay;
 }
 
 function cloneRenameClipForReplay(action: ActionOf<'renameClip'>): AppAction {
+    const replay = structuredClone(action);
+    delete replay.payload.expectedName;
+    return replay;
+}
+
+function cloneTrackAlternativeGuardlessForReplay(
+    action: ActionOf<'createTrackAlternative' | 'switchTrackAlternative' | 'deleteTrackAlternative'>
+): AppAction {
+    const replay = structuredClone(action);
+    delete replay.payload.expectedActiveAlternativeId;
+    return replay;
+}
+
+function cloneRenameTrackAlternativeForReplay(action: ActionOf<'renameTrackAlternative'>): AppAction {
     const replay = structuredClone(action);
     delete replay.payload.expectedName;
     return replay;
@@ -112,10 +128,10 @@ const lowerByActionType: {
     discardDuplicatedClip: cloneForReplay,
     removeAllTracks: cloneForReplay,
     renameTrack: cloneForReplay,
-    createTrackAlternative: cloneForReplay,
-    switchTrackAlternative: cloneForReplay,
-    renameTrackAlternative: cloneForReplay,
-    deleteTrackAlternative: cloneForReplay,
+    createTrackAlternative: cloneTrackAlternativeGuardlessForReplay,
+    switchTrackAlternative: cloneTrackAlternativeGuardlessForReplay,
+    renameTrackAlternative: cloneRenameTrackAlternativeForReplay,
+    deleteTrackAlternative: cloneTrackAlternativeGuardlessForReplay,
     selectTrack: cloneForReplay,
     muteTrack: cloneForReplay,
     soloTrack: cloneForReplay,
@@ -248,6 +264,7 @@ const lowerByActionType: {
     removeShortMidiOverlaps: cloneForReplay,
     createDrumPreviewBranches: cloneForReplay,
     deleteDrumPreviewBranches: cloneForReplay,
+    pruneUnreachableYeastRacks: cloneForReplay,
     copyMidiArticulations: cloneForReplay,
     restoreMidiClipNotes: cloneForReplay,
     quantizeNoteLengths: cloneForReplay,
@@ -268,6 +285,7 @@ const lowerByActionType: {
     importMidiFile: cloneForReplay,
     normalizeClip: cloneForReplay,
     relinkClipAudioSources: cloneForReplay,
+    setClipDenoiseAudio: cloneForReplay,
     reverseClip: cloneForReplay,
     restoreReversedClip: cloneForReplay,
     glueClips: cloneForReplay,
@@ -323,6 +341,7 @@ const lowerByActionType: {
     thinAutomation: cloneForReplay,
     quantizeAutomation: cloneForReplay,
     restoreAutomationLanePoints: cloneForReplay,
+    recordHostedParameterTouch: cloneForReplay,
     restoreAutomationPointPresence: cloneForReplay,
     loadPreset: cloneForReplay,
     restorePresetDeviceChain: cloneForReplay,
@@ -336,6 +355,8 @@ const lowerByActionType: {
     restoreClipLoopLength: cloneForReplay,
     createGrooveTemplate: cloneForReplay,
     renameGrooveTemplate: cloneForReplay,
+    editMixerSnapshot: cloneForReplay,
+    applyMixerSnapshot: cloneForReplay,
     restoreGrooveTemplateName: cloneForReplay,
     deleteGrooveTemplate: cloneForReplay,
     restoreDeletedGrooveTemplate: cloneForReplay,
@@ -391,12 +412,9 @@ const lowerByActionType: {
     createProjectFromTemplate: cloneForReplay,
     setProductionBrief: cloneForReplay,
     repairProjectData: cloneForReplay,
-    createVcaGroup: cloneForReplay,
-    assignToVca: cloneForReplay,
-    removeFromVca: cloneForReplay,
-    setVcaGain: cloneForReplay,
-    restoreLegacyVcaState: cloneForReplay,
+    setProjectTuning: cloneForReplay,
     setMidiOutput: cloneForReplay,
+    setTrackVca: cloneForReplay,
     clearMidiOutput: cloneForReplay,
     restoreMidiOutput: cloneForReplay,
     addNotes: cloneForReplay,
@@ -451,6 +469,7 @@ const lowerByActionType: {
     searchSamples: cloneForReplay,
     createCompGroup: cloneForReplay,
     togglePunchRecording: cloneForReplay,
+    editLoopStationSlot: cloneForReplay,
     toggleLoopRecord: cloneForReplay,
     triggerScene: cloneForReplay,
     nextSetlistItem: cloneForReplay,
@@ -501,6 +520,10 @@ const lowerByActionType: {
     discardRecording: cloneForReplay,
     restoreRecording: cloneForReplay,
     appendOverdubControllers: cloneForReplay,
+    addMidiFx: cloneForReplay,
+    removeMidiFx: cloneForReplay,
+    bypassMidiFx: cloneForReplay,
+    updateMidiFxParam: cloneForReplay,
     removeOverdubControllers: cloneForReplay,
 };
 

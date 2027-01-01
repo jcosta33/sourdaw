@@ -40,6 +40,18 @@ function makeClip(id: string): Clip {
     };
 }
 
+/**
+ * jsdom performs no default action for a key, so this presses the focused button as a browser
+ * would: Enter on keydown and Space on keyup, unless something prevented the key.
+ */
+const press = (button: HTMLElement, pressed: 'Enter' | ' '): void => {
+    const keyDownAllowed = fireEvent.keyDown(button, { key: pressed });
+    const keyUpAllowed = fireEvent.keyUp(button, { key: pressed });
+    if (keyDownAllowed && (pressed === 'Enter' || keyUpAllowed)) {
+        fireEvent.click(button, { detail: 0 });
+    }
+};
+
 describe('TrackAlternativesSection', () => {
     const mockTrack: Track = {
         id: 'track-1',
@@ -94,10 +106,84 @@ describe('TrackAlternativesSection', () => {
         expect(screen.getByText('Alternative 2')).toBeInTheDocument();
     });
 
+    it('marks only the active alternative as current and dims the others', () => {
+        renderWithTooltip(<TrackAlternativesSection track={mockTrack} />);
+        const activeCard = screen.getByText('Alternative 1').closest('[aria-current]');
+        expect(activeCard).toHaveAttribute('aria-current', 'true');
+        expect(activeCard).toHaveClass('text-choice');
+        const idleCard = screen.getByText('Alternative 2').closest('.text-choice-idle');
+        expect(idleCard).not.toBeNull();
+        expect(idleCard).not.toHaveAttribute('aria-current');
+    });
+
     it('should have interactive elements', () => {
         renderWithTooltip(<TrackAlternativesSection track={mockTrack} />);
         const buttons = screen.queryAllByRole('button');
         expect(buttons.length).toBeGreaterThan(0);
+    });
+
+    it('makes each alternative a focusable switch control that announces the current one', () => {
+        renderWithTooltip(<TrackAlternativesSection track={mockTrack} />);
+
+        const alt1 = screen.getByRole('button', { name: 'Switch to Alternative 1' });
+        const alt2 = screen.getByRole('button', { name: 'Switch to Alternative 2' });
+
+        alt1.focus();
+        expect(alt1).toHaveFocus();
+        alt2.focus();
+        expect(alt2).toHaveFocus();
+
+        expect(alt1).toHaveAttribute('aria-current', 'true');
+        expect(alt2).not.toHaveAttribute('aria-current');
+    });
+
+    it('switches to the focused alternative when Enter is pressed', () => {
+        renderWithTooltip(<TrackAlternativesSection track={mockTrack} />);
+
+        const alt2 = screen.getByRole('button', { name: 'Switch to Alternative 2' });
+        alt2.focus();
+        press(alt2, 'Enter');
+
+        expect(executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
+            type: 'switchTrackAlternative',
+            payload: { trackId: 'track-1', alternativeId: 'alt-2' },
+        });
+    });
+
+    it('switches to the focused alternative when Space is pressed', () => {
+        renderWithTooltip(<TrackAlternativesSection track={mockTrack} />);
+
+        const alt2 = screen.getByRole('button', { name: 'Switch to Alternative 2' });
+        alt2.focus();
+        press(alt2, ' ');
+
+        expect(executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
+            type: 'switchTrackAlternative',
+            payload: { trackId: 'track-1', alternativeId: 'alt-2' },
+        });
+    });
+
+    it.each([
+        ['Enter', 'Enter'],
+        ['Space', ' '],
+    ] as const)('deletes the alternative with its own %s-activated button without switching', (_, key) => {
+        renderWithTooltip(<TrackAlternativesSection track={mockTrack} />);
+
+        const switchButton = screen.getByRole('button', { name: 'Switch to Alternative 2' });
+        const deleteButton = screen.getByRole('button', { name: 'Delete Alternative 2' });
+
+        expect(switchButton.contains(deleteButton)).toBe(false);
+        expect(deleteButton.parentElement?.closest('button')).toBeNull();
+        expect(document.querySelectorAll('button button')).toHaveLength(0);
+
+        deleteButton.focus();
+        expect(deleteButton).toHaveFocus();
+        press(deleteButton, key);
+
+        expect(executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
+            type: 'deleteTrackAlternative',
+            payload: { trackId: 'track-1', alternativeId: 'alt-2' },
+        });
     });
 
     it('creates a new alternative through the user dispatch wrapper', () => {

@@ -49,7 +49,7 @@ const getTaskIcon = (type: AiTaskResultView['type']): ReactElement => {
 };
 
 export const AiTaskResultCard = ({ task, onRemove, committedClipActions }: AiTaskResultCardProps): ReactElement => (
-    <div className="group rounded-md border border-border/40 bg-surface-raised p-2 text-xs transition-colors hover:border-[var(--color-accent-lavender)]/40">
+    <div className="group rounded-md border border-border/40 bg-surface-raised p-2 text-xs transition-colors hover:bg-accent">
         <DawUtilityListRow
             className="px-0 py-0"
             startSlot={getTaskIcon(task.type)}
@@ -58,7 +58,7 @@ export const AiTaskResultCard = ({ task, onRemove, committedClipActions }: AiTas
                 <Button
                     variant="ghost"
                     size="icon-xs"
-                    className="h-5 w-5 opacity-0 transition-opacity group-hover:opacity-100 hover:bg-destructive/20 hover:text-destructive"
+                    className="h-5 w-5 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 hover:bg-destructive/20 hover:text-destructive"
                     onClick={() => onRemove(task.id)}
                     aria-label="Remove task result"
                 >
@@ -87,9 +87,9 @@ export const AiTaskResultCard = ({ task, onRemove, committedClipActions }: AiTas
                     {committedClipActions ? (
                         <Row gap={1}>
                             <Button
-                                variant="secondary"
+                                variant="default"
                                 size="icon-xs"
-                                className="h-5 w-5 bg-surface-base"
+                                className="h-5 w-5 bg-surface-base hover:bg-surface-base"
                                 title={committedClipActions.isPreviewing ? 'Stop preview' : 'Preview'}
                                 aria-label={
                                     committedClipActions.isPreviewing ? 'Stop clip preview' : 'Preview task result'
@@ -106,9 +106,9 @@ export const AiTaskResultCard = ({ task, onRemove, committedClipActions }: AiTas
                                 this re-focuses the existing material instead of promising
                                 a second apply step the flow does not have. */}
                             <Button
-                                variant="secondary"
+                                variant="default"
                                 size="icon-xs"
-                                className="h-5 w-5 bg-surface-base"
+                                className="h-5 w-5 bg-surface-base hover:bg-surface-base"
                                 title="Select clip"
                                 aria-label="Select generated clip"
                                 onClick={committedClipActions.select}

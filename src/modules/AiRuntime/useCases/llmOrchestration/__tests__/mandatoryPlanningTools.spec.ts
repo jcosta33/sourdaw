@@ -4,11 +4,6 @@ import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { getPlatformPlugins } from '#/modules/Arrangement/useCases';
 
 import {
-    CREATIVE_INTERPRETATION_TOOL_NAME,
-    createCreativeInterpretationToolSchema,
-    type CreativeInterpretationCatalog,
-} from '../../../models/CreativeInterpretation';
-import {
     LOCAL_CONTEXT_WINDOW_EXCEEDED_FAILURE_CODE,
     LOCAL_PLANNER_REQUIRED_FAILURE_CODE,
     LOCAL_PLANNING_REPLY_RESERVE_TOKENS,
@@ -16,10 +11,8 @@ import {
 } from '../../../models/LocalPlanningBudget';
 import { DEFAULT_WEBLLM_MODEL_ID } from '../../../models/ModelInfo';
 import { type ModelProviderResult } from '../../../models/ModelProviderProtocol';
-import { type PlanningContextBinding } from '../../../models/PlanningContextBinding';
 import { type ProjectContext } from '../../../models/ProjectContext';
 import { THREAD_CONTEXT_MAX_BYTES, type ThreadContext } from '../../../models/ThreadContext';
-import { type ToolCallResult } from '../../../models/ToolCallResult';
 import { type ToolSchema } from '../../../models/ToolDefinitions';
 import {
     type LocalWorkflowGrounding,
@@ -47,7 +40,6 @@ import { estimateConservativePromptTokens } from '../../../transformers/estimate
 import { describeLocalContextWindowShortfall } from '../../../transformers/localContextWindowRefusal';
 import { createPlanningProject } from '../../__tests__/planningProjectFixture';
 import { createFullThreadContext, threadRequest } from '../../__tests__/threadContextFixture';
-import { admitPlanningInterpretation } from '../../admitPlanningInterpretation';
 import {
     AGENT_CATALOG_DISCOVERY_TOOL_NAME,
     AGENT_COMMAND_INDEX_SEARCH_TOOL_NAME,
@@ -64,13 +56,9 @@ import {
 } from '../../agentToolCatalog';
 import { runApplicationOwnedToolLoop } from '../../applicationOwnedToolLoop';
 import { buildAgentContext } from '../../buildAgentContext';
-import { createPlanningInterpretationToolSchema } from '../../createPlanningInterpretationToolSchema';
 import { getPlanningProviderToolSchemas } from '../../getPlanningProviderToolSchemas';
 import { getProjectContext } from '../../getProjectContext';
 import { parseAnalysisMeasureArguments } from '../../parseAnalysisMeasureArguments';
-import { prepareAnswerInterpretationCatalog } from '../../prepareAnswerInterpretationCatalog';
-import { prepareCreativeInterpretationCatalog } from '../../prepareCreativeInterpretationCatalog';
-import { prepareMetricIntentCatalog } from '../../prepareMetricIntentCatalog';
 import { projectPlanningProviderToolSchemas } from '../../projectPlanningProviderToolSchemas';
 import { generateToolPlanningOutcome, WEBLLM_TOOL_BUDGET } from '../inference';
 
@@ -130,40 +118,9 @@ vi.mock('../../../repositories/cloudLlm/cloudInference/requestOpenAiProvider', (
 const MAX_RECEIPT_BYTES_PER_CALL = 16_384;
 const NO_REVISION_REJECTION = 'Provider requested an unavailable application tool.';
 
-const RETENTION_PROMPT = 'Describe project';
-const creativeCatalog = prepareCreativeInterpretationCatalog({
-    prompt: RETENTION_PROMPT,
-    context: getProjectContext(),
-    projectRevision: 'revision-1',
-});
-
-/** The list production sends to every backend: the planning schemas plus the creative interpretation tool. */
-function productionToolSchemas(
-    catalog: CreativeInterpretationCatalog = creativeCatalog,
-    context: ProjectContext = getProjectContext(),
-    binding?: PlanningContextBinding,
-    prompt = RETENTION_PROMPT,
-    offersBrief = false
-): ToolSchema[] {
-    const answer = prepareAnswerInterpretationCatalog({ prompt, context, projectRevision: catalog.revision });
-    const actualBinding =
-        binding ??
-        buildAgentContext({ fixedPolicy: 'policy', prompt, context, projectRevision: catalog.revision })
-            .planningBinding;
-    return projectPlanningProviderToolSchemas(
-        [
-            ...getPlanningProviderToolSchemas(undefined, { offersBrief }),
-            createPlanningInterpretationToolSchema({
-                creative: catalog,
-                answer,
-                metric: prepareMetricIntentCatalog({ prompt, answer }),
-                binding: actualBinding,
-            }),
-        ],
-        'planning',
-        undefined,
-        'pending'
-    );
+/** The list production sends to every backend. */
+function productionToolSchemas(offersBrief = false): ToolSchema[] {
+    return projectPlanningProviderToolSchemas(getPlanningProviderToolSchemas(undefined, { offersBrief }));
 }
 
 // Both backends advertise this shape: the hosted `ToolSchema` and WebLLM's `ChatCompletionTool`.
@@ -416,7 +373,6 @@ describe('mandatory planning tools', () => {
     describe('WebLLM', () => {
         async function advertisedToWebLlm(
             prompt: string,
-            catalog: CreativeInterpretationCatalog = creativeCatalog,
             localWorkflowGrounding?: LocalWorkflowGrounding
         ): Promise<string[]> {
             mocks.backendChain.value = ['webllm'];
@@ -424,12 +380,7 @@ describe('mandatory planning tools', () => {
             await generateToolPlanningOutcome(
                 'system',
                 prompt,
-                productionToolSchemas(
-                    catalog,
-                    getProjectContext(),
-                    undefined,
-                    catalog === creativeCatalog ? RETENTION_PROMPT : prompt
-                ),
+                productionToolSchemas(),
                 undefined,
                 prompt,
                 undefined,
@@ -455,10 +406,8 @@ describe('mandatory planning tools', () => {
             expect(advertised.length).toBeLessThanOrEqual(WEBLLM_TOOL_BUDGET);
         });
 
-        // The budget is the ceiling a workflow-shaped request reaches: a kept workflow capability
-        // offers every workflow action tool beside the mandatory set.
         it('sizes the budget at the mandatory set plus exactly one prompt-selected slot', async () => {
-            const advertised = await advertisedToWebLlm('add an eq device to the vocals', creativeCatalog, {
+            const advertised = await advertisedToWebLlm('add an eq device to the vocals', {
                 keptCapabilityIds: ['drum-routing'],
             });
             const mandatory = new Set<string>([
@@ -466,33 +415,22 @@ describe('mandatory planning tools', () => {
                 ...MANDATORY_PLANNING_TOOL_NAMES,
                 AGENT_COMMAND_INDEX_SEARCH_TOOL_NAME,
                 AGENT_CATALOG_DISCOVERY_TOOL_NAME,
-                CREATIVE_INTERPRETATION_TOOL_NAME,
                 ...WORKFLOW_ACTION_TOOL_NAMES,
             ]);
 
-            // This request is not offered the brief; the budget is sized for the largest mandatory set,
-            // which also holds the brief compiler.
             expect(WEBLLM_TOOL_BUDGET).toBe(new Set([...mandatory, BRIEF_COMPILE_TOOL_NAME]).size + 1);
             expect(advertised.filter((name) => !mandatory.has(name))).toHaveLength(1);
             expect(advertised).toHaveLength(mandatory.size + 1);
         });
 
-        // Red when the brief compiler is dropped from the local tool list of a request that offered it, takes
-        // the one prompt-selected slot, or is advertised to a request that did not offer it.
         it('adds the brief compiler to the mandatory set only when offered, leaving the one free slot', async () => {
             const prompt = 'add an eq device to the vocals';
-            const catalog = prepareCreativeInterpretationCatalog({
-                prompt,
-                context: getProjectContext(),
-                projectRevision: 'revision-1',
-                offersBrief: true,
-            });
             mocks.backendChain.value = ['webllm'];
             mocks.generateWebLlmToolCalls.mockResolvedValue({ status: 'complete', toolCalls: [] });
             await generateToolPlanningOutcome(
                 'system',
                 prompt,
-                productionToolSchemas(catalog, getProjectContext(), undefined, prompt, true),
+                productionToolSchemas(true),
                 undefined,
                 prompt,
                 undefined,
@@ -508,7 +446,6 @@ describe('mandatory planning tools', () => {
                 ...MANDATORY_PLANNING_TOOL_NAMES,
                 AGENT_COMMAND_INDEX_SEARCH_TOOL_NAME,
                 AGENT_CATALOG_DISCOVERY_TOOL_NAME,
-                CREATIVE_INTERPRETATION_TOOL_NAME,
                 BRIEF_COMPILE_TOOL_NAME,
             ]);
 
@@ -517,15 +454,10 @@ describe('mandatory planning tools', () => {
             expect(advertised).toHaveLength(mandatory.size + 1);
             expect(advertised.length).toBeLessThanOrEqual(WEBLLM_TOOL_BUDGET);
 
-            const notOfferedCatalog = prepareCreativeInterpretationCatalog({
-                prompt,
-                context: getProjectContext(),
-                projectRevision: 'revision-1',
-            });
             await generateToolPlanningOutcome(
                 'system',
                 prompt,
-                productionToolSchemas(notOfferedCatalog, getProjectContext(), undefined, prompt),
+                productionToolSchemas(false),
                 undefined,
                 prompt,
                 undefined,
@@ -539,22 +471,14 @@ describe('mandatory planning tools', () => {
             expect(notOffered).not.toContain(BRIEF_COMPILE_TOOL_NAME);
         });
 
-        // Red when an offered brief compiler is cut, or a mandatory tool is cut for it, beside every workflow
-        // action tool, or the budget admits a tool outside the mandatory set there.
         it('keeps every mandatory tool and the brief compiler within the budget beside every workflow action tool', async () => {
             const prompt = 'add an eq device to the vocals';
-            const catalog = prepareCreativeInterpretationCatalog({
-                prompt,
-                context: getProjectContext(),
-                projectRevision: 'revision-1',
-                offersBrief: true,
-            });
             mocks.backendChain.value = ['webllm'];
             mocks.generateWebLlmToolCalls.mockResolvedValue({ status: 'complete', toolCalls: [] });
             await generateToolPlanningOutcome(
                 'system',
                 prompt,
-                productionToolSchemas(catalog, getProjectContext(), undefined, prompt, true),
+                productionToolSchemas(true),
                 undefined,
                 prompt,
                 undefined,
@@ -571,7 +495,6 @@ describe('mandatory planning tools', () => {
                 ...MANDATORY_PLANNING_TOOL_NAMES,
                 AGENT_COMMAND_INDEX_SEARCH_TOOL_NAME,
                 AGENT_CATALOG_DISCOVERY_TOOL_NAME,
-                CREATIVE_INTERPRETATION_TOOL_NAME,
                 BRIEF_COMPILE_TOOL_NAME,
                 ...WORKFLOW_ACTION_TOOL_NAMES,
             ]);
@@ -582,22 +505,14 @@ describe('mandatory planning tools', () => {
             expect(advertised).toHaveLength(WEBLLM_TOOL_BUDGET);
         });
 
-        // Red when the offered brief compiler, beside every workflow action tool, leaves no free slot, so a
-        // discovered analysis.detectTransients is dropped after discovery and a call to it is refused.
         it('keeps a discovered transient read beside the brief compiler and every workflow action tool', async () => {
             const prompt = 'tighten the drums for this whole project';
-            const catalog = prepareCreativeInterpretationCatalog({
-                prompt,
-                context: getProjectContext(),
-                projectRevision: 'revision-1',
-                offersBrief: true,
-            });
             mocks.backendChain.value = ['webllm'];
             mocks.generateWebLlmToolCalls.mockResolvedValue({ status: 'complete', toolCalls: [] });
             await generateToolPlanningOutcome(
                 'system',
                 prompt,
-                productionToolSchemas(catalog, getProjectContext(), undefined, prompt, true),
+                productionToolSchemas(true),
                 undefined,
                 prompt,
                 undefined,
@@ -733,18 +648,8 @@ describe('mandatory planning tools', () => {
                 transientOnsetsDiscovered?: true,
                 { offersBrief = false, request = REQUEST }: { offersBrief?: boolean; request?: string } = {}
             ) {
-                const catalog = prepareCreativeInterpretationCatalog({
-                    prompt: request,
-                    context,
-                    projectRevision: 'revision-1',
-                    offersBrief,
-                });
-                const phase = transientOnsetsDiscovered ? 'answer' : 'planning';
-                const names = [
-                    ...getPlanningProviderToolSchemas(undefined, { offersBrief }),
-                    createCreativeInterpretationToolSchema(catalog),
-                ];
-                const systemPrompt = buildPlanningSystemPrompt(undefined, phase);
+                const tools = productionToolSchemas(offersBrief);
+                const systemPrompt = buildPlanningSystemPrompt();
                 const built = buildAgentContext({
                     fixedPolicy: systemPrompt,
                     prompt: request,
@@ -752,18 +657,12 @@ describe('mandatory planning tools', () => {
                     projectRevision: 'revision-1',
                     receipts:
                         receiptSummary === undefined ? [] : [{ id: 'application-tool-loop', summary: receiptSummary }],
-                    capabilitySchemas: projectPlanningProviderToolSchemas(names, phase).map((tool) => ({
+                    capabilitySchemas: tools.map((tool) => ({
                         name: tool.function.name,
                         schemaVersion: 1,
                     })),
                     thread,
                 });
-                let tools: readonly ToolSchema[];
-                if (phase === 'answer') {
-                    tools = projectPlanningProviderToolSchemas(getPlanningProviderToolSchemas(), 'answer');
-                } else {
-                    tools = productionToolSchemas(catalog, context, built.planningBinding, request, offersBrief);
-                }
                 const { generateWebLlmToolCalls } = await vi.importActual<
                     typeof import('../../../repositories/webLlm/toolCalling')
                 >('../../../repositories/webLlm/toolCalling');
@@ -1048,10 +947,8 @@ describe('mandatory planning tools', () => {
                     throw new TypeError('The discovered receipt request must reach the local engine.');
                 }
                 const selected = namesOf((mocks.generateWebLlmToolCalls.mock.calls[0]?.[2] ?? []) as ToolSchema[]);
-                expect(selected).toHaveLength(8);
+                expect(selected).toHaveLength(MANDATORY_PLANNING_TOOL_NAMES.length + 4);
                 expect(selected).toContain('analysis.detectTransients');
-                expect(selected).not.toContain(CREATIVE_INTERPRETATION_TOOL_NAME);
-                expect(selected).not.toContain(COMMAND_BATCH_PROPOSAL_TOOL_NAME);
                 expect(userText).toBe(built.localMessage);
                 expect(userText).toContain('transient-onset-read');
                 const evidenceSection = JSON.parse(
@@ -1278,15 +1175,8 @@ describe('mandatory planning tools', () => {
         });
 
         describe('system prompt', () => {
-            // The creative interpretation tool is built from the catalogue the request and the project
-            // produce, as parsePromptToActions builds it, so its size is the production size.
             async function serializeWebLlmPrompt(prompt: string): Promise<{ advertised: ToolSchema[]; text: string }> {
-                const catalog = prepareCreativeInterpretationCatalog({
-                    prompt,
-                    context: getProjectContext(),
-                    projectRevision: 'revision-1',
-                });
-                const advertisedNames = await advertisedToWebLlm(prompt, catalog);
+                const advertisedNames = await advertisedToWebLlm(prompt);
                 const advertised = (mocks.generateWebLlmToolCalls.mock.calls[0]?.[2] ?? []) as ToolSchema[];
                 expect(advertised).toHaveLength(advertisedNames.length);
                 const { generateWebLlmToolCalls } = await vi.importActual<
@@ -1358,257 +1248,6 @@ describe('mandatory planning tools', () => {
                 }
                 expect(text).toContain('Return this call alone in its turn.');
             });
-
-            it.each(['webllm', 'cloud'] as const)(
-                'sends the full schemas to the %s provider request that validates the reply after actual raw intake',
-                async (backend) => {
-                    const context = getProjectContext();
-                    const prompt = 'Apply the exact literal controls';
-                    const revision = 'phase-wire-revision';
-                    const creative = prepareCreativeInterpretationCatalog({
-                        prompt,
-                        context,
-                        projectRevision: revision,
-                    });
-                    const answer = prepareAnswerInterpretationCatalog({ prompt, context, projectRevision: revision });
-                    const metric = prepareMetricIntentCatalog({ prompt, answer });
-                    const built = buildAgentContext({
-                        fixedPolicy: 'policy',
-                        prompt,
-                        context,
-                        projectRevision: revision,
-                    });
-                    const joint = createPlanningInterpretationToolSchema({
-                        creative,
-                        answer,
-                        metric,
-                        binding: built.planningBinding,
-                    });
-                    const canonical = [...getPlanningProviderToolSchemas(), joint];
-                    const intake = {
-                        id: 'phase-intake',
-                        name: CREATIVE_INTERPRETATION_TOOL_NAME,
-                        arguments: {
-                            catalogId: creative.catalogId,
-                            modeId: 'literal',
-                            targetCandidateIds: [],
-                            editDimensionCandidateIds: [],
-                            constraintCandidateIds: [],
-                            creationSlotIds: [],
-                            uncertainty: 'none',
-                            answer: null,
-                            metricIntent: { kind: 'literal', objectives: [], uncertainty: 'none' },
-                        },
-                    };
-                    const advertised: Array<readonly AdvertisedTool[]> = [];
-                    const firstAssistantItems = [{ type: 'function_call', call_id: intake.id }];
-                    let replies = 0;
-                    mocks.backendChain.value = [backend];
-                    mocks.usesStrictCloudToolSchemas.mockReturnValue(backend === 'cloud');
-                    if (backend === 'webllm') {
-                        const actual = await vi.importActual<typeof import('../../../repositories/webLlm/toolCalling')>(
-                            '../../../repositories/webLlm/toolCalling'
-                        );
-                        mocks.generateWebLlmToolCalls.mockImplementation(
-                            (...args: Parameters<typeof actual.generateWebLlmToolCalls>) => {
-                                advertised.push(args[2]);
-                                return actual.generateWebLlmToolCalls(...args);
-                            }
-                        );
-                        mocks.generateWebLlmCompletion.mockImplementation(async () => {
-                            replies += 1;
-                            if (replies === 2) {
-                                return JSON.stringify([
-                                    {
-                                        id: 'phase-discovery',
-                                        name: AGENT_CATALOG_DISCOVERY_TOOL_NAME,
-                                        arguments: { category: 'command', names: ['setTrackGain'] },
-                                    },
-                                ]);
-                            }
-                            if (replies === 1) {
-                                return JSON.stringify([intake]);
-                            }
-                            return JSON.stringify([
-                                {
-                                    id: 'phase-proposal',
-                                    name: COMMAND_BATCH_PROPOSAL_TOOL_NAME,
-                                    arguments: {
-                                        commands: [
-                                            {
-                                                name: 'setTrackGain',
-                                                arguments: { trackId: 'track-phase', gain: 0.7 },
-                                            },
-                                        ],
-                                    },
-                                },
-                            ]);
-                        });
-                    } else {
-                        mocks.generateCloudToolCalls.mockImplementation(
-                            async (_system: string, _user: string, tools: readonly ToolSchema[]) => {
-                                advertised.push(tools);
-                                replies += 1;
-                                if (replies === 2) {
-                                    return {
-                                        providerRequestId: null,
-                                        strictToolSchemas: true,
-                                        usage: null,
-                                        assistantItems: [{ type: 'function_call', call_id: 'phase-discovery' }],
-                                        calls: [
-                                            {
-                                                id: 'phase-discovery',
-                                                name: AGENT_CATALOG_DISCOVERY_TOOL_NAME,
-                                                arguments: { category: 'command', names: ['setTrackGain'] },
-                                            },
-                                        ],
-                                    };
-                                }
-                                const proposal = {
-                                    id: 'phase-proposal',
-                                    name: COMMAND_BATCH_PROPOSAL_TOOL_NAME,
-                                    arguments: {
-                                        commands: [
-                                            {
-                                                name: 'setTrackGain',
-                                                argumentsJson: '{"trackId":"track-phase","gain":0.7}',
-                                            },
-                                        ],
-                                        list: null,
-                                        plan: null,
-                                        compiledCallIds: null,
-                                    },
-                                };
-                                let assistantItems = [{ type: 'function_call', call_id: 'phase-proposal' }];
-                                let calls: ToolCallResult[] = [proposal];
-                                if (replies === 1) {
-                                    assistantItems = firstAssistantItems;
-                                    calls = [intake];
-                                }
-                                return {
-                                    providerRequestId: null,
-                                    strictToolSchemas: true,
-                                    usage: null,
-                                    assistantItems,
-                                    calls,
-                                };
-                            }
-                        );
-                    }
-                    const result = await runApplicationOwnedToolLoop({
-                        loopId: `phase-${backend}`,
-                        requireWholeRequestIntake: true,
-                        terminalToolNames: new Set([COMMAND_BATCH_PROPOSAL_TOOL_NAME]),
-                        interpretation: {
-                            toolName: intake.name,
-                            admit: (call, identity) => {
-                                const admitted = admitPlanningInterpretation({
-                                    creative,
-                                    answer,
-                                    metric,
-                                    call,
-                                    projectRevision: revision,
-                                    turn: identity.turn,
-                                });
-                                if (admitted.status !== 'admitted' || admitted.kind !== 'literal') {
-                                    throw new Error('Expected actual positive literal intake.');
-                                }
-                                return {
-                                    status: 'admitted',
-                                    providerProjection: { kind: 'metric-intent', catalogId: metric.catalogId },
-                                    receipt: {
-                                        data: {
-                                            kind: 'metric-intent',
-                                            catalogId: metric.catalogId,
-                                            intentKind: admitted.metricAuthority.kind,
-                                            goals: admitted.metricAuthority.goals,
-                                        },
-                                        summary:
-                                            'Whole-request literal intent admitted without creative mutation authority.',
-                                    },
-                                };
-                            },
-                        },
-                        requestTurn: async (input) => {
-                            expect(input.wholeRequestIntake).toBe(input.turn === 1 ? 'pending' : 'admitted');
-                            if (backend === 'cloud' && input.turn === 2) {
-                                expect(input.history[0]?.assistantItems).toBe(firstAssistantItems);
-                            }
-                            const schemas = projectPlanningProviderToolSchemas(
-                                canonical,
-                                'planning',
-                                undefined,
-                                input.wholeRequestIntake
-                            );
-                            return generateToolPlanningOutcome(
-                                buildPlanningSystemPrompt(),
-                                built.message,
-                                schemas,
-                                undefined,
-                                prompt,
-                                undefined,
-                                undefined,
-                                undefined,
-                                AUTO_TOOL_CHOICE,
-                                {
-                                    firstUserMessage: built.message,
-                                    history: input.history,
-                                    budgetNote: input.budgetNote,
-                                },
-                                built.localMessage
-                            );
-                        },
-                    });
-                    expect(result, JSON.stringify(result)).toMatchObject({
-                        status: 'complete',
-                        turns: 3,
-                        interpretation: 'admitted',
-                        toolCalls: [
-                            {
-                                name: COMMAND_BATCH_PROPOSAL_TOOL_NAME,
-                                arguments: {
-                                    commands: [
-                                        { name: 'setTrackGain', arguments: { trackId: 'track-phase', gain: 0.7 } },
-                                    ],
-                                },
-                            },
-                        ],
-                        receipts: [
-                            { callId: intake.id, status: 'success' },
-                            { callId: 'phase-discovery', status: 'success' },
-                        ],
-                    });
-                    expect(advertised).toHaveLength(3);
-                    expectAllMandatory(namesOf(advertised[0]!));
-                    expectAllMandatory(namesOf(advertised[1]!));
-                    const pendingProposal = advertised[0]!.find(
-                        (tool) => tool.function.name === COMMAND_BATCH_PROPOSAL_TOOL_NAME
-                    );
-                    expect(pendingProposal?.function.parameters).toMatchObject({
-                        properties: {},
-                        required: [],
-                        additionalProperties: false,
-                    });
-                    const proposal = advertised[1]!.find(
-                        (tool) => tool.function.name === COMMAND_BATCH_PROPOSAL_TOOL_NAME
-                    );
-                    expect(proposal?.function.parameters).toHaveProperty([
-                        'properties',
-                        'list',
-                        'properties',
-                        'items',
-                        'maxItems',
-                    ]);
-                    const consumedJoint = advertised[1]!.find(
-                        (tool) => tool.function.name === CREATIVE_INTERPRETATION_TOOL_NAME
-                    );
-                    expect(consumedJoint?.function.parameters).toMatchObject({
-                        properties: {},
-                        required: [],
-                        additionalProperties: false,
-                    });
-                }
-            );
         });
     });
 

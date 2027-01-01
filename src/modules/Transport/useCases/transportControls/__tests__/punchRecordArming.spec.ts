@@ -4,25 +4,17 @@ import { defaultTransportState, type TransportState } from '../../../models/Tran
 import { recordingLifecycle } from '../recordingLifecycle';
 import { toggleRecording } from '../toggleRecording';
 
+import type { EnsureTrackStripsResult } from '../../ensureTrackStrips';
+
 /**
  * Pressing Record with punch enabled must arm the punch, not open a recording.
  *
- * `toggleRecording` took the punch branch straight into
- * `beginRecordingAndMaybePlayback`, commenting that "the punch-in/out points are
- * enforced by the scheduler". They are not, on this path: the scheduler's
- * punch-in branch is gated on `!current.isRecording`, so a recording opened by
- * the button leaves `schedulerSession.punchRecordingActive` false forever — and
- * the punch-*out* branch is gated on that flag. The result is a capture that
- * starts at the playhead instead of `punchInBeat` and runs past `punchOutBeat`
- * until the user stops it by hand: both ends of the punch region ignored, which
- * is the opposite of the comment's promise. Only the Play-triggered path worked.
- *
- * The corrected contract matches every shipping DAW's auto-punch: Record rolls
- * the transport and the region defines the record window. What this spec pins is
+ * The contract matches every shipping DAW's auto-punch: Record rolls the
+ * transport and the region defines the record window. What this spec pins is
  * the state `toggleRecording` leaves behind, read off the transport state rather
  * than off a call: `isRecording === false` is exactly the scheduler's punch-in
- * precondition, and `startPlayheadScheduler.spec.ts` already proves the machine
- * punches in at `punchInBeat` and out at `punchOutBeat` from that state.
+ * precondition, and the scheduler punches in at `punchInBeat` and out at
+ * `punchOutBeat` from that state.
  *
  * The negatives matter as much as the positive: a fix that simply refused to
  * record whenever punch was enabled would pass the first case and silently kill
@@ -46,7 +38,10 @@ const mocks = vi.hoisted(() => {
         scheduleClick: vi.fn<(...args: unknown[]) => void>(),
         resumeEngine: vi.fn<() => Promise<void>>(),
         notifyUser: vi.fn<(...args: unknown[]) => void>(),
-        ensureTrackStrips: vi.fn<() => void>(),
+        ensureTrackStrips: vi.fn<() => EnsureTrackStripsResult>(() => ({
+            status: 'ready',
+            externalPluginActivations: [],
+        })),
         getAudioContext: vi.fn<() => { currentTime: number; baseLatency: number; outputLatency: number }>(),
         getTrackStoreState: vi.fn<() => TestTrackState | null>(() => ({ tracks: [] })),
         updateClip: vi.fn<(clipId: string, updater: (clip: TestRecordingClip) => TestRecordingClip) => void>(),
@@ -94,12 +89,14 @@ vi.mock('#/modules/Arrangement/useCases', () => ({
     admitRecordingCaptureClock: vi.fn(),
     observeRecordingPassEntry: vi.fn(),
     discardRecording: vi.fn(),
+    placeRecordingClipStart: vi.fn((_clipId: string, openingBeat: number) => openingBeat),
     getTrackStoreState: mocks.getTrackStoreState,
     updateClip: mocks.updateClip,
     startRecording: mocks.startRecording,
     commitRecording: mocks.commitRecording,
 }));
 vi.mock('#/modules/AudioEngine/useCases', () => ({
+    getCachedAudioBuffer: vi.fn(() => null),
     AudioEngineToken: { beginAudioPreviewIntent: () => ({ release: vi.fn() }) },
     readAudioEngine: () => ({ beginAudioPreviewIntent: () => ({ release: vi.fn() }) }),
     createNativeRecordingCaptureClock: () => ({ last: null, read: () => ({ carrier: 'browser' as const }) }),
@@ -190,13 +187,12 @@ describe('pressing Record with punch enabled', () => {
         toggleRecording();
         await vi.waitFor(() => expect(mocks.transport.value?.isPlaying).toBe(true));
 
-        // The capture the old path opened here would be anchored at beat 0 —
-        // `startRecording` reads the playhead for the new clip's startBeat.
+        // Opening a recording here would anchor the new clip's startBeat at the
+        // playhead.
         expect(mocks.startRecording).not.toHaveBeenCalled();
         expect(mocks.startAudioRecording).not.toHaveBeenCalled();
         expect(mocks.transport.value?.isRecording).toBe(false);
-        // ...and `isRecording === false` is the scheduler's punch-in gate, so
-        // the region — not the button — now decides both ends of the capture.
+        // The region — not the button — decides both ends of the capture.
         expect(mocks.transport.value?.isPlaying).toBe(true);
         expect(mocks.transport.value?.playheadPosition).toBe(0);
     });
@@ -211,8 +207,6 @@ describe('pressing Record with punch enabled', () => {
         expect(mocks.transport.value?.isRecording).toBe(false);
         expect(mocks.transport.value?.isPlaying).toBe(true);
     });
-
-    // --- negatives: punch arming must not become "never record" ---
 
     it('records immediately when the punch region is degenerate and the scheduler can never punch', async () => {
         // The scheduler's punch-in branch requires punchInBeat < punchOutBeat.

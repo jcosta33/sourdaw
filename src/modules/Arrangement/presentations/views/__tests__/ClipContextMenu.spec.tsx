@@ -1,6 +1,9 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { type ReactElement } from 'react';
+
+import { act, render as renderInDom, screen, fireEvent, waitFor, type RenderOptions } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+import { TooltipProvider } from '#/components/ui/tooltip';
 import { handleAiDenoiseClip } from '#/modules/AiGeneration/useCases';
 import { runAiActionWithToast } from '#/modules/AiRuntime/useCases';
 import { detectTempo } from '#/modules/AudioAnalysis/useCases';
@@ -18,6 +21,13 @@ import { ClipContextMenu } from '../ClipContextMenu';
 
 type TrackStoreSubscribe = (typeof import('../../../stores/trackStore'))['trackStore']['subscribe'];
 type TrackStoreSubscribeReact = (typeof import('../../../stores/trackStore'))['trackStore']['subscribeReact'];
+
+// The global setup stub drops tooltip content. This file asserts the real Radix tooltip, so every
+// render sits under a provider with no open delay.
+vi.unmock('#/components/ui/tooltip');
+
+const render = (ui: ReactElement, options?: RenderOptions) =>
+    renderInDom(<TooltipProvider delayDuration={0}>{ui}</TooltipProvider>, options);
 
 // useStore reads via getSnapshot(); clipSelectionStore must reflect clipSelectionStore.set() in tests.
 vi.mock('#/infra/store/useStore', () => ({
@@ -200,20 +210,49 @@ vi.mock('#/components/daw/DawContextMenuSurface', () => ({
 }));
 
 vi.mock('#/components/daw/DawMenuParts', () => ({
-    DawMenuButton: ({ children, onClick, disabled, shortcut, id, 'aria-describedby': ariaDescribedBy }: any) => (
+    // Forwards the ref, the description and the handlers a tooltip trigger attaches, so the
+    // trigger still reaches the button; the caller's role is left to the explicit props above.
+    DawMenuButton: ({
+        ref,
+        children,
+        onClick,
+        disabled,
+        shortcut,
+        id,
+        'aria-describedby': ariaDescribedBy,
+        'data-slot': dataSlot,
+        'data-state': dataState,
+        onFocus,
+        onBlur,
+        onPointerDown,
+        onPointerMove,
+        onPointerLeave,
+    }: any) => (
         <button
+            ref={ref}
             onClick={onClick}
             disabled={disabled}
             id={id}
             aria-describedby={ariaDescribedBy}
             data-shortcut={shortcut}
+            data-slot={dataSlot}
+            data-state={dataState}
+            onFocus={onFocus}
+            onBlur={onBlur}
+            onPointerDown={onPointerDown}
+            onPointerMove={onPointerMove}
+            onPointerLeave={onPointerLeave}
         >
             {children}
         </button>
     ),
     DawMenuSectionLabel: ({ children }: any) => <div>{children}</div>,
     DawMenuSeparator: () => <hr />,
-    DawMenuMutedRow: ({ children, id }: any) => <div id={id}>{children}</div>,
+    DawMenuMutedRow: ({ children, id, tone, className }: any) => (
+        <div id={id} data-tone={tone} className={className}>
+            {children}
+        </div>
+    ),
     DawMenuDisabledRow: ({ children }: any) => <div>{children}</div>,
 }));
 
@@ -228,14 +267,6 @@ vi.mock('#/components/daw/DawMenuInlineEditor', () => ({
     ),
 }));
 
-vi.mock('#/components/daw/DawSwatchButton', () => ({
-    DawSwatchButton: ({ color, onClick, 'aria-label': ariaLabel }: any) => (
-        <button onClick={onClick} aria-label={ariaLabel} data-color={color}>
-            swatch
-        </button>
-    ),
-}));
-
 describe('ClipContextMenu', () => {
     const mockOnClose = vi.fn();
 
@@ -244,28 +275,24 @@ describe('ClipContextMenu', () => {
         clipSelectionStore.set({ ...defaultClipSelectionState, selectedClipIds: [] });
     });
 
-    it('uses the same track store through the defining module and public barrel', async () => {
-        const [{ trackStore: definingTrackStore }, { trackStore: barrelTrackStore }] = await Promise.all([
-            import('../../../stores/trackStore'),
-            import('#/modules/Arrangement/stores'),
-        ]);
-        const previous = definingTrackStore.value;
+    it('keeps the track store fixture reactive across set, value, and getSnapshot', async () => {
+        const { trackStore } = await import('../../../stores/trackStore');
+        const previous = trackStore.value;
         if (!previous) {
             throw new Error('Expected the track fixture to contain a value');
         }
         const selected = { ...previous, selectedTrackId: 't1' };
 
         try {
-            expect(barrelTrackStore).toBe(definingTrackStore);
-            definingTrackStore.set(selected);
-            expect(barrelTrackStore.value).toBe(selected);
-            expect(barrelTrackStore.getSnapshot()).toBe(selected);
+            trackStore.set(selected);
+            expect(trackStore.value).toBe(selected);
+            expect(trackStore.getSnapshot()).toBe(selected);
 
-            barrelTrackStore.set(previous);
-            expect(definingTrackStore.value).toBe(previous);
-            expect(definingTrackStore.getSnapshot()).toBe(previous);
+            trackStore.set(previous);
+            expect(trackStore.value).toBe(previous);
+            expect(trackStore.getSnapshot()).toBe(previous);
         } finally {
-            definingTrackStore.set(previous);
+            trackStore.set(previous);
         }
     });
 
@@ -361,17 +388,63 @@ describe('ClipContextMenu', () => {
         expect(screen.getByText(/Split/i)).toBeInTheDocument();
     });
 
-    it('describes the MIDI export item with its song-position and pitch-bend disclosure', () => {
+    it.each(['clip1', 'midi1'])('draws the AI heading of %s in the strong menu-row tone', (clipId) => {
+        render(<ClipContextMenu x={0} y={0} clipId={clipId} splitBeat={4} onClose={mockOnClose} />);
+
+        const heading = screen.getByText('AI');
+        expect(heading).toHaveAttribute('data-tone', 'strong');
+        expect(heading).not.toHaveAttribute('class');
+        expect(heading.firstElementChild).toBeEmptyDOMElement();
+    });
+
+    it('describes the MIDI export item with its song-position and pitch-bend disclosure', async () => {
         const disclosure =
             'Exported MIDI uses song positions from beat 0, so a later clip keeps the silence before it. Pitch bends are omitted.';
 
         render(<ClipContextMenu x={0} y={0} clipId="midi1" splitBeat={4} onClose={mockOnClose} />);
 
         const exportItem = screen.getByRole('button', { name: 'Export as MIDI…' });
-        const disclosureRow = screen.getByText(disclosure);
+        expect(exportItem).toHaveAccessibleName('Export as MIDI…');
         expect(exportItem).toHaveAccessibleDescription(disclosure);
-        expect(disclosureRow).toBeVisible();
-        expect(exportItem.previousElementSibling).toBe(disclosureRow);
+        expect(exportItem).not.toHaveTextContent(disclosure);
+        for (const copy of screen.queryAllByText(disclosure)) {
+            expect(copy).not.toBeVisible();
+        }
+        const describedBy = (exportItem.getAttribute('aria-describedby') ?? '').split(' ').filter(Boolean);
+        expect(describedBy).toHaveLength(1);
+
+        fireEvent.pointerMove(exportItem, { pointerType: 'mouse' });
+        await waitFor(() => {
+            expect(document.querySelector('[data-slot="tooltip-content"]')).toHaveTextContent(disclosure);
+        });
+    });
+
+    it('gives the MIDI export item exactly one description while its tooltip is open', async () => {
+        render(<ClipContextMenu x={0} y={0} clipId="midi1" splitBeat={4} onClose={mockOnClose} />);
+
+        const exportItem = screen.getByRole('button', { name: 'Export as MIDI…' });
+        act(() => exportItem.focus());
+        await waitFor(() => {
+            expect(document.querySelector('[data-slot="tooltip-content"]')).toBeInTheDocument();
+        });
+
+        const describedBy = (exportItem.getAttribute('aria-describedby') ?? '').split(' ').filter(Boolean);
+        expect(describedBy).toHaveLength(1);
+        expect(document.getElementById(describedBy[0] ?? '')).toHaveTextContent(
+            'Exported MIDI uses song positions from beat 0, so a later clip keeps the silence before it. Pitch bends are omitted.'
+        );
+    });
+
+    it('shows the MIDI export disclosure as the tooltip on keyboard focus', async () => {
+        const disclosure =
+            'Exported MIDI uses song positions from beat 0, so a later clip keeps the silence before it. Pitch bends are omitted.';
+
+        render(<ClipContextMenu x={0} y={0} clipId="midi1" splitBeat={4} onClose={mockOnClose} />);
+
+        act(() => screen.getByRole('button', { name: 'Export as MIDI…' }).focus());
+        await waitFor(() => {
+            expect(document.querySelector('[data-slot="tooltip-content"]')).toHaveTextContent(disclosure);
+        });
     });
 
     it('exports the menu clip as MIDI and closes the menu', () => {
@@ -400,14 +473,12 @@ describe('ClipContextMenu', () => {
         expect(screen.getByText('3 clips selected')).toBeInTheDocument();
     });
 
-    it('dispatches denoise keyed on the clip audioBufferId', () => {
-        // handleAiDenoiseClip treats its argument as a cache bufferId (writes
-        // `${id}-denoised`); the Inspector A/B reads `${clip.audioBufferId}-denoised`.
+    it('dispatches denoise keyed on the clip id', () => {
         render(<ClipContextMenu x={100} y={100} clipId="clip2" splitBeat={4} onClose={mockOnClose} />);
 
         fireEvent.click(screen.getByRole('button', { name: 'Denoise' }));
 
-        expect(handleAiDenoiseClip).toHaveBeenCalledWith('buffer-2', 0.7);
+        expect(handleAiDenoiseClip).toHaveBeenCalledWith('clip2', 0.7);
     });
 
     it('routes Normalize through the undoable command path, not the bare use case', () => {
@@ -538,7 +609,7 @@ describe('ClipContextMenu', () => {
     it('routes Continue MIDI through the toast wrapper, not the user dispatch wrapper', () => {
         render(<ClipContextMenu x={0} y={0} clipId="midi1" splitBeat={4} onClose={mockOnClose} />);
 
-        fireEvent.click(screen.getByRole('button', { name: 'Continue MIDI…' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Continue MIDI' }));
 
         const action = { type: 'completeMidi', payload: { clipId: 'midi1', bars: 4 } };
         expect(executeAppAction).toHaveBeenCalledWith(action);
@@ -681,7 +752,7 @@ describe('ClipContextMenu', () => {
 
     it('renames the clip on submit when the new name is non-empty', () => {
         render(<ClipContextMenu x={0} y={0} clipId="clip1" splitBeat={4} onClose={mockOnClose} />);
-        fireEvent.click(screen.getByRole('button', { name: 'Rename Clip' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Rename Clip…' }));
         const changeInput = screen.getByTestId('inline-editor').querySelector('input') as HTMLInputElement;
         fireEvent.change(changeInput, { target: { value: '  Renamed  ' } });
         fireEvent.click(screen.getByText('Submit'));
@@ -693,7 +764,7 @@ describe('ClipContextMenu', () => {
 
     it('does not rename when the submitted name is blank', () => {
         render(<ClipContextMenu x={0} y={0} clipId="clip1" splitBeat={4} onClose={mockOnClose} />);
-        fireEvent.click(screen.getByRole('button', { name: 'Rename Clip' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Rename Clip…' }));
         const changeInput = screen.getByTestId('inline-editor').querySelector('input') as HTMLInputElement;
         fireEvent.change(changeInput, { target: { value: '   ' } });
         fireEvent.click(screen.getByText('Submit'));
@@ -703,7 +774,7 @@ describe('ClipContextMenu', () => {
 
     it('cancels rename without renaming', () => {
         render(<ClipContextMenu x={0} y={0} clipId="clip1" splitBeat={4} onClose={mockOnClose} />);
-        fireEvent.click(screen.getByRole('button', { name: 'Rename Clip' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Rename Clip…' }));
         fireEvent.click(screen.getByText('Cancel'));
         expect(executeUserAppAction).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'renameClip' }));
     });
@@ -862,7 +933,7 @@ describe('ClipContextMenu', () => {
         // A clipId that matches no clip leaves `clip` undefined, so the
         // `clip?.name ?? ''` fallback seeds an empty rename input.
         render(<ClipContextMenu x={0} y={0} clipId="missing" splitBeat={4} onClose={mockOnClose} />);
-        fireEvent.click(screen.getByRole('button', { name: 'Rename Clip' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Rename Clip…' }));
         const input = screen.getByTestId('inline-editor').querySelector('input') as HTMLInputElement;
         expect(input.value).toBe('');
     });
@@ -981,6 +1052,22 @@ describe('ClipContextMenu', () => {
         expect(mockOnClose).toHaveBeenCalled();
     });
 
+    it('leaves 6px under the colour swatches for their focus line and hover ring', () => {
+        render(<ClipContextMenu x={0} y={0} clipId="clip1" splitBeat={4} onClose={mockOnClose} />);
+
+        const swatchRow = screen.getByRole('button', { name: 'Default color' }).parentElement;
+
+        expect(swatchRow?.parentElement).toHaveClass('pl-[26px]', 'pr-2', 'pt-1', 'pb-1.5');
+    });
+
+    it('fills the Default color chip from the secondary text colour', () => {
+        render(<ClipContextMenu x={0} y={0} clipId="clip1" splitBeat={4} onClose={mockOnClose} />);
+
+        const chip = screen.getByRole('button', { name: 'Default color' });
+
+        expect(chip.style.getPropertyValue('--signal')).toBe('var(--color-text-secondary)');
+    });
+
     it('dispatches setClipColor through executeUserAppAction and closes menu', () => {
         render(<ClipContextMenu x={0} y={0} clipId="clip1" splitBeat={4} onClose={mockOnClose} />);
 
@@ -988,9 +1075,65 @@ describe('ClipContextMenu', () => {
 
         expect(executeUserAppAction).toHaveBeenCalledWith({
             type: 'setClipColor',
-            payload: { clipId: 'clip1', color: expect.any(String) },
+            payload: { clipId: 'clip1', color: '' },
         });
         expect(mockOnClose).toHaveBeenCalled();
+    });
+
+    it('names each clip color chip apart, Default first', () => {
+        render(<ClipContextMenu x={0} y={0} clipId="clip1" splitBeat={4} onClose={mockOnClose} />);
+
+        const chips = screen.getAllByRole('button', { name: /^(Default color|Set color )/ });
+
+        expect(chips.map((chip) => chip.getAttribute('aria-label'))).toEqual([
+            'Default color',
+            'Set color steel blue',
+            'Set color muted coral',
+            'Set color sage green',
+            'Set color dusty amber',
+            'Set color muted plum',
+            'Set color dusty rose',
+            'Set color slate teal',
+            'Set color warm terracotta',
+        ]);
+    });
+
+    it.each([
+        { name: 'steel blue', color: 'oklch(0.40 0.08 250)' },
+        { name: 'sage green', color: 'oklch(0.40 0.08 150)' },
+        { name: 'warm terracotta', color: 'oklch(0.39 0.08 45)' },
+    ])('writes $color when the $name chip is picked', ({ name, color }) => {
+        render(<ClipContextMenu x={0} y={0} clipId="clip1" splitBeat={4} onClose={mockOnClose} />);
+
+        fireEvent.click(screen.getByRole('button', { name: `Set color ${name}` }));
+
+        expect(executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
+            type: 'setClipColor',
+            payload: { clipId: 'clip1', color },
+        });
+    });
+
+    it.each([
+        ['', 'Default color'],
+        ['oklch(0.40 0.08 150)', 'Set color sage green'],
+    ])('presses only the chip of a clip coloured %j', async (color, label) => {
+        const { trackStore } = await import('../../../stores/trackStore');
+        const previous = trackStore.value!;
+        trackStore.set({
+            ...previous,
+            tracks: previous.tracks.map((track) => ({
+                ...track,
+                clips: track.clips.map((clip) => ({ ...clip, color })),
+            })),
+        });
+
+        try {
+            render(<ClipContextMenu x={0} y={0} clipId="clip1" splitBeat={4} onClose={mockOnClose} />);
+
+            expect(screen.getByRole('button', { pressed: true })).toHaveAccessibleName(label);
+        } finally {
+            trackStore.set(previous);
+        }
     });
 
     it('dispatches stripSilence through executeUserAppAction and closes menu', () => {

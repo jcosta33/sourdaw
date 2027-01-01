@@ -2,6 +2,7 @@ import { type ReactElement, type Ref } from 'react';
 
 import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
+import { READABLE_WHEN_UNAVAILABLE_CLASS_NAME } from '#/utils/Styles/readableText';
 
 type AgentComparisonSide = 'A' | 'B';
 
@@ -112,7 +113,7 @@ export const AgentComparisonSection = ({
             aria-label="Agent comparison"
             className="rounded border border-border/60 p-2 text-xs"
         >
-            <h4 className="text-xs font-semibold text-foreground">A/B comparison</h4>
+            <h4 className="text-xs font-semibold text-text-name">A/B comparison</h4>
             <p className="text-foreground">{prompt}</p>
             <Row gap={2} align="center">
                 <Button
@@ -124,11 +125,16 @@ export const AgentComparisonSection = ({
                     aria-label="Switch comparison side"
                     data-side={active.side}
                     disabled={active.transitioning}
-                    className="motion-reduce:transition-none"
+                    className="daw-quiet-chosen motion-reduce:transition-none"
                     onClick={onToggleSide}
                 >
                     {active.side === 'A' ? 'A · before' : 'B · after'}
-                    {active.transitioning ? <span aria-hidden> Switching…</span> : null}
+                    {active.transitioning ? (
+                        <span aria-hidden className={READABLE_WHEN_UNAVAILABLE_CLASS_NAME}>
+                            {' '}
+                            Switching…
+                        </span>
+                    ) : null}
                 </Button>
             </Row>
             <p className="text-foreground">{`A: ${formatLoudness(active.loudness.a)}`}</p>
@@ -139,7 +145,7 @@ export const AgentComparisonSection = ({
                 <Button
                     type="button"
                     size="xs"
-                    variant="secondary"
+                    variant="default"
                     aria-label="End comparison"
                     className="motion-reduce:transition-none"
                     onClick={onEnd}

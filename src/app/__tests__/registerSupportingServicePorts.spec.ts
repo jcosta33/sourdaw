@@ -30,6 +30,7 @@ vi.mock('#/modules/ElasticAudio/useCases', async (importOriginal) => {
 async function loadFreshModules() {
     vi.resetModules();
     const [
+        aiRuntimePorts,
         arrangement,
         browserAi,
         collaboration,
@@ -44,10 +45,15 @@ async function loadFreshModules() {
         midiStores,
         onboarding,
         project,
+        projectPorts,
         sampleLibrary,
         sampleLibraryStores,
         app,
+        sessionLauncherStores,
+        transport,
+        transportPorts,
     ] = await Promise.all([
+        import('#/modules/AiRuntime/ports'),
         import('#/modules/Arrangement/useCases'),
         import('#/modules/BrowserAi/useCases'),
         import('#/modules/Collaboration/useCases'),
@@ -62,11 +68,19 @@ async function loadFreshModules() {
         import('#/modules/MIDI/stores'),
         import('#/modules/Onboarding/useCases'),
         import('#/modules/Project/useCases'),
+        import('#/modules/Project/ports'),
         import('#/modules/SampleLibrary/useCases'),
         import('#/modules/SampleLibrary/stores'),
         import('../registerSupportingServicePorts'),
+        import('#/modules/SessionLauncher/stores'),
+        import('#/modules/Transport/useCases'),
+        import('#/modules/Transport/ports'),
     ]);
     return {
+        aiRuntimePorts,
+        sessionLauncherStores,
+        transport,
+        transportPorts,
         arrangement,
         browserAi,
         collaboration,
@@ -81,6 +95,7 @@ async function loadFreshModules() {
         midiStores,
         onboarding,
         project,
+        projectPorts,
         sampleLibrary,
         sampleLibraryStores,
         app,
@@ -115,7 +130,23 @@ describe('registerSupportingServicePorts before registration', () => {
             ['noteEditCaller', () => browserAi.midiNoteEditSource.read('noteEditCaller')],
             ['tourCaller', () => commandInterface.onboardingTourLauncher.read('tourCaller')],
             ['discoveryCaller', () => project.sampleDiscoverySource.read('discoveryCaller')],
+            ['captureCaller', () => modules.transportPorts.loopStationCapturePort.read('captureCaller')],
+            ['loopSlotsCaller', () => modules.projectPorts.committedLoopSlotsPort.read('loopSlotsCaller')],
+            ['labelsCaller', () => modules.aiRuntimePorts.commandPaletteLabelsPort.read('labelsCaller')],
         ];
+
+        expect(() => modules.projectPorts.yeastScalarReadPort.read('device')).toThrow(
+            'registerSupportingServicePorts()'
+        );
+        expect(() => modules.projectPorts.yeastGroundingPort.read('device')).toThrow(
+            'registerSupportingServicePorts()'
+        );
+        expect(() => modules.projectPorts.yeastGroundingPort.parsePattern([])).toThrow(
+            'registerSupportingServicePorts()'
+        );
+        expect(() => modules.projectPorts.yeastGroundingPort.validateScalar('chord', 'strum_ms', 0)).toThrow(
+            'registerSupportingServicePorts()'
+        );
 
         for (const [caller, read] of reads) {
             expect(read).toThrow(
@@ -132,11 +163,20 @@ describe('registerSupportingServicePorts after registration', () => {
         modules.app.registerSupportingServicePorts();
     });
 
+    it('registers the Yeast scalar reader', () => {
+        expect(modules.projectPorts.yeastScalarReadPort.read('missing')).toBeNull();
+        expect(modules.projectPorts.yeastGroundingPort.read('missing')).toBeNull();
+        expect(modules.projectPorts.yeastGroundingPort.parsePattern([])).toBeNull();
+        expect(modules.projectPorts.yeastGroundingPort.validateScalar('chord', 'strum_ms', 0)).toBe(true);
+        expect(modules.projectPorts.yeastGroundingPort.validateScalar('chord', 'strum_ms', 101)).toBe(false);
+    });
+
     it('registers Arrangement operations and the active root witness for Knead', () => {
         const { knead, arrangement, crdtDocument } = modules;
         const operations = knead.kneadClipOperations.read('spec');
         expect(operations.updateAudio).toBe(arrangement.updateKneadClipAudio);
         expect(operations.updateState).toBe(arrangement.updateKneadClipState);
+        expect(operations.findWriteRefusal).toBe(arrangement.findClipWriteRefusal);
         expect(operations.captureRootIdentity).toBe(crdtDocument.captureProjectRootIdentity);
         modules.app.registerSupportingServicePorts();
         expect(knead.kneadClipOperations.read('spec')).toBe(operations);
@@ -216,6 +256,77 @@ describe('registerSupportingServicePorts after registration', () => {
 
         expect(heardWhileSubscribed.at(-1)).toBe(edited);
         expect(heard).toEqual(heardWhileSubscribed);
+    });
+
+    it('lets Transport see a recording in the real Loop Station before a seek', () => {
+        const { sessionLauncherStores, transport } = modules;
+        const station = sessionLauncherStores.loopStationStore.value;
+        if (!station) {
+            throw new Error('the Loop Station store starts with its initial state');
+        }
+
+        expect(transport.seekWouldInterruptCapture()).toBe(false);
+        sessionLauncherStores.loopStationStore.set({
+            ...station,
+            slots: [
+                {
+                    id: 'loop-1',
+                    trackId: 't1',
+                    row: 0,
+                    column: 0,
+                    state: 'recording',
+                    lengthBeats: 0,
+                    layers: [],
+                    loopCount: 0,
+                    volume: 1,
+                    quantize: true,
+                    fadeBeats: 0,
+                },
+            ],
+        });
+
+        expect(transport.seekWouldInterruptCapture()).toBe(true);
+    });
+
+    it("reads and hears SessionLauncher's own committed loop slots for Project", () => {
+        const { sessionLauncherStores, projectPorts } = modules;
+        const slots = projectPorts.committedLoopSlotsPort.read('spec');
+        const committed = {
+            slots: [
+                {
+                    id: 'loop-1',
+                    trackId: 't1',
+                    row: 0,
+                    column: 0,
+                    lengthBeats: 4,
+                    audioBufferId: 'loop-buffer',
+                    layers: [],
+                    volume: 1,
+                    quantize: true,
+                    fadeBeats: 0,
+                },
+            ],
+        };
+        const listener = vi.fn();
+
+        const unsubscribe = slots.subscribe(listener);
+        sessionLauncherStores.committedLoopStationStore.set(committed);
+
+        expect(slots.readSlots()).toEqual(committed.slots);
+        expect(listener).toHaveBeenCalled();
+
+        unsubscribe();
+        listener.mockClear();
+        sessionLauncherStores.committedLoopStationStore.set({ slots: [] });
+
+        expect(slots.readSlots()).toEqual([]);
+        expect(listener).not.toHaveBeenCalled();
+    });
+
+    it("names the palette controls to AiRuntime with CommandInterface's own labels", () => {
+        const { aiRuntimePorts, commandInterface } = modules;
+
+        expect(aiRuntimePorts.commandPaletteLabelsPort.read('spec')).toBe(commandInterface.COMMAND_PALETTE_LABELS);
     });
 
     it("starts Onboarding's own tour from the palette", () => {

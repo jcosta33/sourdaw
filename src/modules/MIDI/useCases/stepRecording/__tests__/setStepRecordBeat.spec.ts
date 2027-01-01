@@ -28,11 +28,11 @@ describe('setStepRecordBeat', () => {
     });
 
     it('should set the current beat from an updater function', () => {
-        stepRecordStore.set(makeStepRecordState({ active: true, currentBeat: 1.25, stepSize: 0.5 }));
+        stepRecordStore.set(makeStepRecordState({ active: true, currentBeat: 1.25, velocity: 64 }));
 
         setStepRecordBeat((currentBeat) => currentBeat + 0.5);
 
         expect(stepRecordStore.value?.currentBeat).toBe(1.75);
-        expect(stepRecordStore.value?.stepSize).toBe(0.5);
+        expect(stepRecordStore.value?.velocity).toBe(64);
     });
 });

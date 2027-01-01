@@ -6,10 +6,11 @@
  */
 import { type ReactElement, useRef, useEffect } from 'react';
 
-import { DawPluginSectionHeader } from '#/components/daw/DawPluginSectionHeader';
 import { DawPluginToggle } from '#/components/daw/DawPluginToggle';
 import { RotaryKnob } from '#/components/daw/RotaryKnob';
 import { Row, Stack } from '#/components/layout';
+import { useFontRevision } from '#/components/useFontRevision';
+import { canvasFont } from '#/utils/UI/canvasFont';
 
 import { type LegatoConfig } from '../../models/LevainPatch';
 
@@ -21,6 +22,7 @@ type LegatoTuningProps = {
 // ── Legato visualization ────────────────────────────────────────────
 const LegatoDiagram = ({ slowMs, fastMs }: { slowMs: number; fastMs: number }): ReactElement => {
     const canvasRef = useRef<HTMLCanvasElement>(null);
+    const fontRevision = useFontRevision();
 
     useEffect(() => {
         const canvas = canvasRef.current;
@@ -66,7 +68,7 @@ const LegatoDiagram = ({ slowMs, fastMs }: { slowMs: number; fastMs: number }): 
         ctx.setLineDash([]);
 
         // Labels
-        ctx.font = '9px sans-serif';
+        ctx.font = canvasFont({ family: 'sans', sizePx: 9 });
         ctx.textAlign = 'center';
 
         ctx.fillStyle = 'rgba(245,158,11,0.7)';
@@ -95,7 +97,7 @@ const LegatoDiagram = ({ slowMs, fastMs }: { slowMs: number; fastMs: number }): 
         ctx.moveTo(slowStart + (w - slowStart) * 0.15, h * 0.65);
         ctx.quadraticCurveTo(slowStart + (w - slowStart) * 0.5, h * 0.25, slowStart + (w - slowStart) * 0.85, h * 0.65);
         ctx.stroke();
-    }, [slowMs, fastMs]);
+    }, [slowMs, fastMs, fontRevision]);
 
     return (
         <canvas
@@ -107,6 +109,29 @@ const LegatoDiagram = ({ slowMs, fastMs }: { slowMs: number; fastMs: number }): 
     );
 };
 
+const LegatoSwitches = ({ config, onChange }: LegatoTuningProps): ReactElement => (
+    <Row gap={1} wrap>
+        <DawPluginToggle
+            pressed={config.enabled}
+            tone="mint"
+            size="xs"
+            className="whitespace-nowrap"
+            onClick={() => onChange({ enabled: !config.enabled })}
+        >
+            Legato {config.enabled ? 'On' : 'Off'}
+        </DawPluginToggle>
+        <DawPluginToggle
+            pressed={config.adaptiveSpeed}
+            tone="amber"
+            size="xs"
+            className="whitespace-nowrap"
+            onClick={() => onChange({ adaptiveSpeed: !config.adaptiveSpeed })}
+        >
+            Adaptive {config.adaptiveSpeed ? 'On' : 'Off'}
+        </DawPluginToggle>
+    </Row>
+);
+
 export const LegatoTuning = ({ config, onChange }: LegatoTuningProps): ReactElement => {
     const update = (partial: Partial<LegatoConfig>): void => {
         onChange(partial);
@@ -114,23 +139,7 @@ export const LegatoTuning = ({ config, onChange }: LegatoTuningProps): ReactElem
 
     return (
         <Stack gap={3} className="max-w-[340px]">
-            {/* Header */}
-            <DawPluginSectionHeader
-                title="Legato"
-                titleClassName="text-muted-foreground"
-                className="gap-3"
-                actions={
-                    <DawPluginToggle
-                        pressed={config.adaptiveSpeed}
-                        tone="amber"
-                        size="xs"
-                        caps={false}
-                        onClick={() => update({ adaptiveSpeed: !config.adaptiveSpeed })}
-                    >
-                        Adaptive {config.adaptiveSpeed ? 'On' : 'Off'}
-                    </DawPluginToggle>
-                }
-            />
+            <LegatoSwitches config={config} onChange={onChange} />
 
             {/* Hero: legato timing diagram */}
             <LegatoDiagram slowMs={config.slowThresholdMs} fastMs={config.fastThresholdMs} />
@@ -149,8 +158,10 @@ export const LegatoTuning = ({ config, onChange }: LegatoTuningProps): ReactElem
                         size="lg"
                         tone="amber"
                     />
-                    <span className="text-nano text-muted-foreground/60 uppercase tracking-wider">Slow</span>
-                    <span className="text-[6px] text-muted-foreground/40 tabular-nums">{config.slowThresholdMs}ms</span>
+                    <span className="text-nano text-muted-foreground/60">Slow</span>
+                    <span className="text-caption text-muted-foreground/40 tabular-nums">
+                        {config.slowThresholdMs}ms
+                    </span>
                 </Stack>
 
                 <Stack align="center">
@@ -165,8 +176,10 @@ export const LegatoTuning = ({ config, onChange }: LegatoTuningProps): ReactElem
                         size="lg"
                         tone="amber"
                     />
-                    <span className="text-nano text-muted-foreground/60 uppercase tracking-wider">Fast</span>
-                    <span className="text-[6px] text-muted-foreground/40 tabular-nums">{config.fastThresholdMs}ms</span>
+                    <span className="text-nano text-muted-foreground/60">Fast</span>
+                    <span className="text-caption text-muted-foreground/40 tabular-nums">
+                        {config.fastThresholdMs}ms
+                    </span>
                 </Stack>
 
                 <Stack align="center" className="border-l border-border/15 pl-3">
@@ -181,8 +194,8 @@ export const LegatoTuning = ({ config, onChange }: LegatoTuningProps): ReactElem
                         size="md"
                         tone="amber"
                     />
-                    <span className="text-nano text-muted-foreground/60 uppercase tracking-wider">Porto Vel</span>
-                    <span className="text-[6px] text-muted-foreground/40 tabular-nums">
+                    <span className="text-nano text-muted-foreground/60">Porto Vel</span>
+                    <span className="text-caption text-muted-foreground/40 tabular-nums">
                         {config.portamentoVelocityThreshold}
                     </span>
                 </Stack>

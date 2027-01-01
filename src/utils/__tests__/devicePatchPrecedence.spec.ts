@@ -42,6 +42,21 @@ describe('orderDeviceParametersForReplay', () => {
         ]);
     });
 
+    it('orders gluten vcaType before the Color it sets, even when the record lists Color first', () => {
+        const result = orderDeviceParametersForReplay('gluten', {
+            vcaCharacter: 0.02,
+            amount: 50,
+            vcaType: 2,
+            threshold: -18,
+        });
+        expect(result).toEqual([
+            ['amount', 50],
+            ['vcaType', 2],
+            ['vcaCharacter', 0.02],
+            ['threshold', -18],
+        ]);
+    });
+
     it('orders grinder parameters with neuralEnabled first', () => {
         const result = orderDeviceParametersForReplay('grinder', {
             drive: 0.8,
@@ -52,6 +67,41 @@ describe('orderDeviceParametersForReplay', () => {
             ['drive', 0.8],
         ]);
     });
+
+    it('drops trailing neuralModelSlot and keeps neuralCustom* with neuralEnabled first when grinder neuralModelMode is imported', () => {
+        const result = orderDeviceParametersForReplay('grinder', {
+            neuralCustomInputDrive: 1.9,
+            neuralModelMode: 1,
+            neuralEnabled: 1,
+            neuralCustomTier: 2,
+            neuralModelSlot: 2,
+        });
+        expect(result).toEqual([
+            ['neuralEnabled', 1],
+            ['neuralCustomInputDrive', 1.9],
+            ['neuralModelMode', 1],
+            ['neuralCustomTier', 2],
+        ]);
+    });
+
+    it.each([0, 0.5])(
+        'drops trailing stale neuralCustom* keys and keeps neuralModelSlot when grinder neuralModelMode is %s',
+        (neuralModelMode) => {
+            const result = orderDeviceParametersForReplay('grinder', {
+                neuralModelMode,
+                neuralModelSlot: 1,
+                neuralEnabled: 1,
+                neuralCustomTier: 1,
+                neuralCustomInputDrive: 2.4,
+                neuralCustomConvWeight0_0: 0.25,
+            });
+            expect(result).toEqual([
+                ['neuralEnabled', 1],
+                ['neuralModelMode', neuralModelMode],
+                ['neuralModelSlot', 1],
+            ]);
+        }
+    );
 
     it('orders fermenter parameters with activeLayer first', () => {
         const result = orderDeviceParametersForReplay('fermenter', {

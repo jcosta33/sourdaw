@@ -2,6 +2,7 @@ import { createStore } from '#/infra/store/createStore';
 
 import { type UndoEntry } from '../models/UndoEntry';
 
+import { advanceUndoEditEpoch, advanceUndoHistoryEpoch } from './undoHistoryEpoch';
 import { captureSessionMirror, type SessionActionContract, writeSessionMirror } from './undoSessionMirror';
 
 export type UndoStoreState = {
@@ -51,6 +52,7 @@ export function hydrateUndoStoreFromSession(
         }
         pendingSessionRestore = captured;
         owner = undefined;
+        advanceUndoHistoryEpoch();
         undoStore.set({ past: [], future: [] });
         return;
     }
@@ -61,6 +63,7 @@ export function hydrateUndoStoreFromSession(
     // owner, so the reconciliation below always clears rather than matching
     // on a partial identity.
     owner = projectId !== undefined && witness !== undefined ? { projectId, captureWitness: () => witness } : undefined;
+    advanceUndoHistoryEpoch();
     undoStore.set({ past, future });
 }
 
@@ -91,6 +94,7 @@ export function reconcileUndoStoreForProject(projectId: string | undefined, capt
             return;
         }
         const stillMatches = !matches || captureWitness() === pending.witness;
+        advanceUndoHistoryEpoch();
         undoStore.set(stillMatches ? { past: restored.past, future: restored.future } : { past: [], future: [] });
         return;
     }
@@ -101,6 +105,7 @@ export function reconcileUndoStoreForProject(projectId: string | undefined, capt
         captureWitness() === owner.captureWitness();
     owner = projectId === undefined ? undefined : { projectId, captureWitness };
     if (!matchesOwner) {
+        advanceUndoHistoryEpoch();
         undoStore.set({ past: [], future: [] });
     }
 }
@@ -117,11 +122,10 @@ export function clearUndoStoreOwner(): void {
     owner = undefined;
 }
 
-// Coalesce persistence writes: prior to this, every pushUndo triggered
-// an immediate full JSON.stringify(trimmed) + sessionStorage write
-// (§85.2). Rapid undo pushes (AI action batches, drag gestures) produced
-// hundreds of writes per second. Defer the write to a microtask flush so
-// successive pushes in the same turn produce exactly one serialize.
+// Coalesce persistence writes: rapid undo pushes (AI action batches, drag
+// gestures) would otherwise each trigger a full JSON.stringify and
+// sessionStorage write. Defer the write to a microtask flush so successive
+// pushes in the same turn produce exactly one serialize.
 //
 // This flush's captured witness can be stale: it runs before the animation
 // frame that lands the action-history entry's own deferred CRDT write, so
@@ -166,9 +170,9 @@ function writeCurrentSessionMirror(nextOwner: UndoStoreOwner | undefined): void 
  * Re-mirrors the live stacks against the document witness `owner.captureWitness()`
  * reports at this exact moment. CRDT persistence calls this once it has force-flushed its own
  * deferred writes and before it serializes bytes for IndexedDB, so the witness this
- * writes matches what actually becomes durable — see the microtask-flush comment
- * above for why that flush alone cannot make this guarantee. A no-op when the live
- * stacks carry no project/document owner.
+ * writes matches what actually becomes durable; the microtask flush alone cannot
+ * make that guarantee. A no-op when the live stacks carry no project/document
+ * owner.
  */
 export function stampSessionUndoWitness(): void {
     if (!owner) {
@@ -180,7 +184,7 @@ export function stampSessionUndoWitness(): void {
 /**
  * Raw setter. Pushes an entry onto the past stack and clears future.
  * Callers that also need branching-undo-tree mirroring should use
- * `commitUndoEntry` from `#/modules/Command/useCases` instead.
+ * `commitUndoEntry` from the use-case surface instead.
  */
 export function pushUndo(entry: UndoEntry): void {
     pushUndoEntries([entry]);
@@ -193,7 +197,11 @@ export function pushUndo(entry: UndoEntry): void {
  */
 export function discardRedoFuture(): void {
     const state = undoStore.value;
-    if (!state || state.future.length === 0) {
+    if (!state) {
+        return;
+    }
+    advanceUndoEditEpoch();
+    if (state.future.length === 0) {
         return;
     }
     undoStore.set({ past: state.past, future: [] });
@@ -207,6 +215,9 @@ export function pushUndoEntries(entries: readonly UndoEntry[]): void {
     const state = undoStore.value;
     if (!state) {
         return;
+    }
+    if (entries.length > 0) {
+        advanceUndoEditEpoch();
     }
     undoStore.set({
         past: [...state.past, ...entries],

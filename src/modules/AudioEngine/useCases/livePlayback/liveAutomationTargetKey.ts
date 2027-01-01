@@ -7,5 +7,8 @@ export function liveAutomationTargetKey(target: AudioGraphParameterTarget): stri
     if (target.kind === 'track-send-level') {
         return JSON.stringify([target.kind, target.trackId, target.busId]);
     }
+    if (target.kind === 'vca-fader') {
+        return JSON.stringify([target.kind, target.vcaId]);
+    }
     return JSON.stringify([target.kind, target.trackId]);
 }

@@ -1,7 +1,8 @@
 //! The editor class's `clap.gui`: an embedded editor with no pixels, which
-//! records every call the host makes into it and, when commanded, does what a
-//! plugin's own editor does unprompted — reports itself closed, changes its
-//! resize constraints, asks for its window to be hidden or shown.
+//! records the host's create, show, hide and destroy calls and, when
+//! commanded, does what a plugin's own editor does unprompted — reports
+//! itself closed, changes its resize constraints, asks for its window to be
+//! hidden or shown.
 //!
 //! Commands arrive as writes to the `Command` parameter, delivered in a
 //! process call, so a host test drives them through the ordinary block path.
@@ -37,6 +38,9 @@ pub enum GuiCommand {
     /// Flip whether `get_resize_hints` refuses both axes, then call
     /// `resize_hints_changed`. `can_resize` keeps its answer.
     ToggleAxesRefused,
+    /// Flip whether `get_resize_hints` asks to preserve a 16:9 aspect ratio,
+    /// then call `resize_hints_changed`.
+    ToggleAspectRatio,
     /// Call `request_hide` and record the answer.
     RequestHide,
     /// Call `request_show` and record the answer.
@@ -50,6 +54,7 @@ impl GuiCommand {
             Self::CloseDestroyed => 1.0,
             Self::ToggleResizable => 2.0,
             Self::ToggleAxesRefused => 5.0,
+            Self::ToggleAspectRatio => 6.0,
             Self::RequestHide => 3.0,
             Self::RequestShow => 4.0,
         }
@@ -60,6 +65,7 @@ impl GuiCommand {
             1 => Some(Self::CloseDestroyed),
             2 => Some(Self::ToggleResizable),
             5 => Some(Self::ToggleAxesRefused),
+            6 => Some(Self::ToggleAspectRatio),
             3 => Some(Self::RequestHide),
             4 => Some(Self::RequestShow),
             _ => None,
@@ -73,8 +79,8 @@ impl GuiCommand {
 struct HostHandle(*const clap_host);
 
 // SAFETY: the pointer is the `clap_host` the host passed `create_plugin`, valid
-// for the instance's whole life; it is only dereferenced to make the callbacks
-// gui.h marks `[thread-safe]`.
+// for the instance's whole life; across threads it is only dereferenced to
+// make the callbacks the CLAP GUI extension marks `[thread-safe]`.
 unsafe impl Send for HostHandle {}
 
 impl HostHandle {
@@ -83,14 +89,15 @@ impl HostHandle {
     }
 }
 
-/// The editor class's per-instance editor state. Every field is atomic: the
-/// host calls `clap.gui` on its main thread while commands run on the audio
-/// thread.
+/// The editor class's per-instance editor state. Shared mutable state is
+/// atomic: the host calls `clap.gui` on its main thread while commands run on
+/// the audio thread.
 pub(crate) struct GuiFixture {
     host: HostHandle,
     host_gui: AtomicPtr<clap_host_gui>,
     can_resize: AtomicBool,
     axes_refused: AtomicBool,
+    preserve_aspect_ratio: AtomicBool,
     calls: [AtomicU8; GUI_CALLS_KEPT],
     call_count: AtomicUsize,
     show_answer: AtomicU8,
@@ -107,6 +114,7 @@ impl GuiFixture {
             host_gui: AtomicPtr::new(std::ptr::null_mut()),
             can_resize: AtomicBool::new(false),
             axes_refused: AtomicBool::new(false),
+            preserve_aspect_ratio: AtomicBool::new(false),
             calls: std::array::from_fn(|_| AtomicU8::new(0)),
             call_count: AtomicUsize::new(0),
             show_answer: AtomicU8::new(state::encode_answer(None)),
@@ -139,8 +147,8 @@ impl GuiFixture {
         RunLoopRecord::default()
     }
 
-    /// Ask the host for its `clap.gui`. From `plugin.init`, where gui.h
-    /// expects a plugin to query host extensions.
+    /// Ask the host for its `clap.gui`. From `plugin.init`, where the CLAP
+    /// lifecycle expects a plugin to query host extensions.
     fn bind_host_gui(&self) {
         let host = self.host.get();
         if host.is_null() {
@@ -188,7 +196,6 @@ impl GuiFixture {
         );
     }
 
-    /// Carry out one `Command` write.
     pub(crate) fn run_command(&self, value: f64) {
         let Some(command) = GuiCommand::from_value(value) else {
             return;
@@ -205,6 +212,11 @@ impl GuiFixture {
             }
             GuiCommand::ToggleAxesRefused => {
                 self.axes_refused.fetch_xor(true, Ordering::Relaxed);
+                Self::announce_resize_hints_changed(gui, host);
+            }
+            GuiCommand::ToggleAspectRatio => {
+                self.preserve_aspect_ratio
+                    .fetch_xor(true, Ordering::Relaxed);
                 Self::announce_resize_hints_changed(gui, host);
             }
             GuiCommand::RequestHide => {
@@ -252,8 +264,6 @@ impl GuiFixture {
         });
     }
 }
-
-// ── clap.gui ────────────────────────────────────────────────────────────
 
 pub(crate) static GUI: clap_plugin_gui = clap_plugin_gui {
     is_api_supported: Some(gui_is_api_supported),
@@ -358,16 +368,26 @@ unsafe extern "C" fn gui_get_resize_hints(
         return false;
     }
     // SAFETY: the host passes the plugin it created.
-    let axes_free =
-        unsafe { gui_of(plugin) }.is_none_or(|gui| !gui.axes_refused.load(Ordering::Relaxed));
+    let (axes_free, preserve_aspect_ratio) =
+        unsafe { gui_of(plugin) }.map_or((true, false), |gui| {
+            (
+                !gui.axes_refused.load(Ordering::Relaxed),
+                gui.preserve_aspect_ratio.load(Ordering::Relaxed),
+            )
+        });
+    let (aspect_ratio_width, aspect_ratio_height) = if preserve_aspect_ratio {
+        (16, 9)
+    } else {
+        (0, 0)
+    };
     // SAFETY: `hints` is a valid out parameter.
     unsafe {
         *hints = clap_gui_resize_hints {
             can_resize_horizontally: axes_free,
             can_resize_vertically: axes_free,
-            preserve_aspect_ratio: false,
-            aspect_ratio_width: 0,
-            aspect_ratio_height: 0,
+            preserve_aspect_ratio,
+            aspect_ratio_width,
+            aspect_ratio_height,
         }
     };
     true

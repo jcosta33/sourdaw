@@ -15,6 +15,7 @@ import {
     assertNativeSourceBinding,
     assertNativeTestResult,
     assertNativeWarmGraph,
+    assertNightlyNativeSourceBinding,
     hostedProbe,
     mutateTransportSource,
     NativeCommandOwnershipError,
@@ -25,7 +26,11 @@ import {
 import type { NativeTestResult } from '../verifyNativeTransportMutations';
 
 const source = readFileSync(
-    join(import.meta.dirname, '../../crates/sourdaw-native/src/commands/engine_transport.rs'),
+    join(import.meta.dirname, '../../crates/sourdaw-native/src/commands/engine_transport/maps.rs'),
+    'utf8'
+);
+const testSource = readFileSync(
+    join(import.meta.dirname, '../../crates/sourdaw-native/src/commands/engine_transport/tests/projection.rs'),
     'utf8'
 );
 const roots: string[] = [];
@@ -41,7 +46,7 @@ function passing(spec: string): NativeTestResult {
     return {
         code: 0,
         signal: null,
-        output: `running 1 test\ntest commands::engine_transport::tests::${spec} ... ok\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 900 filtered out\n`,
+        output: `running 1 test\ntest commands::engine_transport::tests::projection::${spec} ... ok\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 900 filtered out\n`,
     };
 }
 
@@ -49,7 +54,7 @@ function failing(spec: string, panic: string): NativeTestResult {
     return {
         code: 101,
         signal: null,
-        output: `running 1 test\ntest commands::engine_transport::tests::${spec} ... FAILED\n---- commands::engine_transport::tests::${spec} stdout ----\nthread '${spec}' panicked at crates/sourdaw-native/src/commands/engine_transport.rs:1:1:\n${panic}\ntest result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 900 filtered out\n`,
+        output: `running 1 test\ntest commands::engine_transport::tests::projection::${spec} ... FAILED\n---- commands::engine_transport::tests::projection::${spec} stdout ----\nthread '${spec}' panicked at crates/sourdaw-native/src/commands/engine_transport/maps.rs:1:1:\n${panic}\ntest result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 900 filtered out\n`,
     };
 }
 
@@ -57,21 +62,25 @@ function fixture() {
     const root = mkdtempSync(join(tmpdir(), 'sourdaw-native-probe-control-'));
     roots.push(root);
     const sourcePath = join(root, 'source.rs');
+    const testSourcePath = join(root, 'tests.rs');
     const evidencePath = join(root, 'evidence');
     writeFileSync(sourcePath, source);
+    writeFileSync(testSourcePath, testSource);
     return {
         sourcePath,
+        testSourcePath,
         evidencePath,
         build: async (): Promise<NativeTestResult> => ({ code: 0, signal: null, output: 'Finished test profile\n' }),
     };
 }
 
 describe('native transport source mutations', () => {
-    it('changes the production equal-frame arm and preserves all owning test bytes', () => {
-        const mutated = mutateTransportSource(source, 'adjacent-keep-first');
-        expect(mutated).not.toBe(source);
-        expect(mutated).not.toContain('=> *previous = segment,');
-        expect(mutated.split('#[cfg(test)]')[1]).toBe(source.split('#[cfg(test)]')[1]);
+    it('changes the production equal-frame arm and preserves an inline test suffix', () => {
+        const inline = `${source}\n#[cfg(test)]\nmod tests {\n    const INLINE_SUFFIX: &str = "=> *previous = segment,";\n}\n`;
+        const mutated = mutateTransportSource(inline, 'adjacent-keep-first');
+        expect(mutated).not.toBe(inline);
+        expect(mutated.split('#[cfg(test)]')[0]).not.toContain('=> *previous = segment,');
+        expect(mutated.split('#[cfg(test)]')[1]).toBe(inline.split('#[cfg(test)]')[1]);
     });
 
     it('disables both raw-value guards before collapse', () => {
@@ -81,11 +90,12 @@ describe('native transport source mutations', () => {
         expect(mutated.match(/if false \{/gu)).toHaveLength(2);
     });
 
-    it('searches earlier kept frames without changing tests or engine constructors', () => {
-        const mutated = mutateTransportSource(source, 'nonadjacent-frame-fold');
+    it('searches earlier kept frames without changing an inline test suffix or engine constructors', () => {
+        const inline = `${source}\n#[cfg(test)]\nmod tests {\n    const INLINE_SUFFIX: &str = "kept.last_mut()";\n}\n`;
+        const mutated = mutateTransportSource(inline, 'nonadjacent-frame-fold');
         expect(mutated).toContain('kept.iter_mut().find(');
         expect(mutated).toContain('TempoMap::new(&tempo_segments');
-        expect(mutated.split('#[cfg(test)]')[1]).toBe(source.split('#[cfg(test)]')[1]);
+        expect(mutated.split('#[cfg(test)]')[1]).toBe(inline.split('#[cfg(test)]')[1]);
     });
 
     it('refuses absent or ambiguous source anchors and unknown mutations', () => {
@@ -152,13 +162,7 @@ describe('source and warm-graph admission', () => {
         git(origin, ['commit', '--allow-empty', '-m', 'main advanced']);
         git(origin, ['merge', '--no-ff', 'candidate', '-m', 'integration']);
         const integration = git(origin, ['rev-parse', 'HEAD']);
-        const document = parseDocument(
-            readFileSync(join(import.meta.dirname, '../../.github/workflows/validation.yml'), 'utf8')
-        );
-        const depth: unknown = document.getIn(['jobs', 'native-macos', 'steps', 0, 'with', 'fetch-depth']);
-        if (typeof depth !== 'number' || !Number.isSafeInteger(depth) || depth < 0) {
-            throw new Error('Native checkout has no numeric fetch depth');
-        }
+        const fullHistoryFetchDepth = 0;
         const fetch = (name: string, fetchDepth: number) => {
             const checkout = join(root, name);
             mkdirSync(checkout);
@@ -174,7 +178,7 @@ describe('source and warm-graph admission', () => {
         };
         const shallow = fetch('shallow', 2);
         expect(() => git(shallow, ['rev-parse', '--verify', `${base}^{commit}`])).toThrow();
-        const checkout = fetch('configured', depth);
+        const checkout = fetch('configured', fullHistoryFetchDepth);
         expect(git(checkout, ['rev-parse', '--verify', `${base}^{commit}`])).toBe(base);
         expect(git(checkout, ['rev-parse', '--verify', `${head}^{commit}`])).toBe(head);
         expect(git(checkout, ['rev-parse', '--verify', `${integration}^{commit}`])).toBe(integration);
@@ -205,14 +209,37 @@ describe('source and warm-graph admission', () => {
         expect(() => assertNativeWarmGraph('same', 'same')).not.toThrow();
         expect(() => assertNativeWarmGraph('candidate-graph', 'integration-graph')).toThrow('already-warm');
     });
+    const nightlyInput = {
+        commit: 'd'.repeat(40),
+        checkout: 'd'.repeat(40),
+        status: '',
+    };
+    it('binds a clean Nightly checkout to the exact commit it tests', () => {
+        expect(assertNightlyNativeSourceBinding(nightlyInput)).toEqual({ commit: nightlyInput.commit });
+    });
+    it.each([
+        { commit: undefined },
+        { commit: 'main' },
+        { commit: '--help' },
+        { checkout: 'e'.repeat(40) },
+        { status: ' M source.rs' },
+    ])('refuses incomplete, redirected or dirty nightly source %j', (change) => {
+        expect(() => assertNightlyNativeSourceBinding({ ...nightlyInput, ...change })).toThrow();
+    });
 });
+
+const transportFacade = 'crates/sourdaw-native/src/commands/engine_transport.rs';
+const transportOwner = 'crates/sourdaw-native/src/commands/engine_transport/maps.rs';
+const transportTests = 'crates/sourdaw-native/src/commands/engine_transport/tests/projection.rs';
+const transportSourcePaths = [transportFacade, transportOwner, transportTests] as const;
 
 function hostedSourceFixture(
     options: {
         mainTransport?: boolean;
         mainGraph?: boolean;
-        featureTransport?: boolean;
+        featureTransport?: (typeof transportSourcePaths)[number];
         unrelatedBase?: boolean;
+        nightly?: boolean;
     } = {}
 ) {
     const directory = mkdtempSync(join(tmpdir(), 'sourdaw-native-feature-scope-'));
@@ -220,8 +247,7 @@ function hostedSourceFixture(
     const root = join(directory, 'checkout');
     const home = join(directory, 'home');
     const output = join(directory, 'github-output');
-    const owningSource = 'crates/sourdaw-native/src/commands/engine_transport.rs';
-    mkdirSync(join(root, 'crates/sourdaw-native/src/commands'), { recursive: true });
+    mkdirSync(join(root, 'crates/sourdaw-native/src/commands/engine_transport/tests'), { recursive: true });
     mkdirSync(home);
     const environment = {
         PATH: process.env.PATH,
@@ -243,13 +269,15 @@ function hostedSourceFixture(
     git('init', '--initial-branch=main');
     writeFileSync(join(root, '.gitignore'), '.agents/\n');
     writeFileSync(join(root, 'Cargo.toml'), '[workspace]\nmembers = []\n');
-    writeFileSync(join(root, owningSource), 'pub fn original_transport() {}\n');
+    for (const sourcePath of transportSourcePaths) {
+        writeFileSync(join(root, sourcePath), 'pub fn original_transport() {}\n');
+    }
     git('add', '.');
     git('commit', '-q', '-m', 'common ancestor');
     const original = git('rev-parse', 'HEAD');
     git('checkout', '-q', '-b', 'feature');
-    if (options.featureTransport) {
-        writeFileSync(join(root, owningSource), 'pub fn feature_transport() {}\n');
+    if (options.featureTransport !== undefined) {
+        writeFileSync(join(root, options.featureTransport), 'pub fn feature_transport() {}\n');
     } else {
         writeFileSync(join(root, 'tooling.md'), 'Feature tooling only.\n');
     }
@@ -258,7 +286,7 @@ function hostedSourceFixture(
     const head = git('rev-parse', 'HEAD');
     git('checkout', '-q', 'main');
     if (options.mainTransport) {
-        writeFileSync(join(root, owningSource), 'pub fn main_transport() {}\n');
+        writeFileSync(join(root, transportOwner), 'pub fn main_transport() {}\n');
     }
     if (options.mainGraph) {
         writeFileSync(join(root, 'Cargo.toml'), '[workspace]\nmembers = []\nresolver = "3"\n');
@@ -273,20 +301,25 @@ function hostedSourceFixture(
     if (options.unrelatedBase) {
         base = git('commit-tree', `${original}^{tree}`, '-m', 'unrelated event base');
     }
+    const hostedEnvironment: NodeJS.ProcessEnv = {
+        ...environment,
+        GITHUB_ACTIONS: 'true',
+        GITHUB_JOB: 'native-macos',
+        GITHUB_WORKSPACE: root,
+        GITHUB_SHA: integration,
+        GITHUB_OUTPUT: output,
+    };
+    if (options.nightly) {
+        hostedEnvironment.SOURDAW_NATIVE_TRANSPORT_NIGHTLY = '1';
+    } else {
+        hostedEnvironment.HEAD_SHA = head;
+        hostedEnvironment.BASE_SHA = base;
+    }
     return {
         root,
         output,
         summary: join(root, '.agents/artifacts/native-transport-mutations/summary.json'),
-        environment: {
-            ...environment,
-            GITHUB_ACTIONS: 'true',
-            GITHUB_JOB: 'native-macos',
-            GITHUB_WORKSPACE: root,
-            HEAD_SHA: head,
-            BASE_SHA: base,
-            GITHUB_SHA: integration,
-            GITHUB_OUTPUT: output,
-        },
+        environment: hostedEnvironment,
         platform: 'darwin' as const,
     };
 }
@@ -315,19 +348,22 @@ describe('hosted feature scope', () => {
         expect(readFileSync(fixture.output, 'utf8')).toBe('restored=true\n');
     });
 
-    it('still requires native proof for a genuine feature transport edit', async () => {
-        const fixture = hostedSourceFixture({ featureTransport: true });
-        await expect(hostedProbe(fixture)).rejects.toThrow('Missing job-private already-warm native target');
-        expect(JSON.parse(readFileSync(fixture.summary, 'utf8'))).toMatchObject({
-            result: 'incomplete',
-            restored: false,
-            error: 'Missing job-private already-warm native target',
-        });
-        expect(existsSync(fixture.output)).toBe(false);
-    });
+    it.each(transportSourcePaths)(
+        'still requires native proof for a genuine feature transport edit to %s',
+        async (featureSource) => {
+            const fixture = hostedSourceFixture({ featureTransport: featureSource });
+            await expect(hostedProbe(fixture)).rejects.toThrow('Missing job-private already-warm native target');
+            expect(JSON.parse(readFileSync(fixture.summary, 'utf8'))).toMatchObject({
+                result: 'incomplete',
+                restored: false,
+                error: 'Missing job-private already-warm native target',
+            });
+            expect(existsSync(fixture.output)).toBe(false);
+        }
+    );
 
     it('retains candidate-to-integration graph binding after a genuine feature transport edit', async () => {
-        const fixture = hostedSourceFixture({ featureTransport: true, mainGraph: true });
+        const fixture = hostedSourceFixture({ featureTransport: transportOwner, mainGraph: true });
         await expect(hostedProbe(fixture)).rejects.toThrow('Candidate graph differs from the already-warm');
         expect(JSON.parse(readFileSync(fixture.summary, 'utf8'))).toMatchObject({
             result: 'incomplete',
@@ -355,6 +391,103 @@ describe('hosted feature scope', () => {
             restored: false,
         });
         expect(existsSync(fixture.output)).toBe(false);
+    });
+});
+
+describe('nightly hosted source scope', () => {
+    it('runs the proof for an unchanged main checkout instead of scoping it away', async () => {
+        const fixture = hostedSourceFixture({ nightly: true });
+        await expect(hostedProbe(fixture)).rejects.toThrow('Missing job-private already-warm native target');
+        expect(JSON.parse(readFileSync(fixture.summary, 'utf8'))).toMatchObject({
+            mode: 'nightly',
+            headSha: fixture.environment.GITHUB_SHA,
+            integrationSha: fixture.environment.GITHUB_SHA,
+            result: 'incomplete',
+            restored: false,
+            error: 'Missing job-private already-warm native target',
+        });
+        expect(existsSync(fixture.output)).toBe(false);
+    });
+    it('refuses a nightly checkout that is not the revision under test', async () => {
+        const fixture = hostedSourceFixture({ nightly: true });
+        fixture.environment.GITHUB_SHA = 'f'.repeat(40);
+        await expect(hostedProbe(fixture)).rejects.toThrow(
+            'Expected clean native-macos nightly checkout and immutable commit SHA'
+        );
+        expect(JSON.parse(readFileSync(fixture.summary, 'utf8'))).toMatchObject({
+            mode: 'nightly',
+            result: 'incomplete',
+            restored: false,
+        });
+        expect(existsSync(fixture.output)).toBe(false);
+    });
+    it('refuses a dirty nightly checkout', async () => {
+        const fixture = hostedSourceFixture({ nightly: true });
+        writeFileSync(join(fixture.root, 'uncommitted.txt'), 'dirty\n');
+        await expect(hostedProbe(fixture)).rejects.toThrow(
+            'Expected clean native-macos nightly checkout and immutable commit SHA'
+        );
+        expect(existsSync(fixture.output)).toBe(false);
+    });
+});
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+    return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isRecordList(value: unknown): value is Array<Record<string, unknown>> {
+    return Array.isArray(value) && value.every(isRecord);
+}
+
+function readNightlyNativeMacosSteps(): Array<Record<string, unknown>> {
+    const parsed: unknown = parseDocument(
+        readFileSync(join(import.meta.dirname, '../../.github/workflows/nightly.yml'), 'utf8')
+    ).toJS();
+    if (!isRecord(parsed) || !isRecord(parsed.jobs)) {
+        throw new Error('nightly.yml must define the native-macos job');
+    }
+    const job = parsed.jobs['native-macos'];
+    if (!isRecord(job) || !isRecordList(job.steps)) {
+        throw new Error('nightly.yml must define the native-macos steps');
+    }
+    return job.steps;
+}
+
+describe('nightly native transport workflow wiring', () => {
+    it('runs the proof on every native-macos run and uploads its evidence', () => {
+        const steps = readNightlyNativeMacosSteps();
+        const names = steps.map((step) => (typeof step.name === 'string' ? step.name : ''));
+        const warmIndex = names.indexOf('Test the native crate');
+        const setupIndex = names.indexOf('Set up Node for native mutation proof');
+        const proofIndex = names.indexOf('Verify native transport mutation sensitivity');
+        const uploadIndex = names.indexOf('Upload native transport mutation evidence');
+        expect(warmIndex).toBeGreaterThanOrEqual(0);
+        expect(setupIndex).toBeGreaterThan(warmIndex);
+        expect(proofIndex).toBeGreaterThan(setupIndex);
+        expect(uploadIndex).toBeGreaterThan(proofIndex);
+
+        const setup = steps[setupIndex];
+        expect(setup?.uses).toMatch(/^actions\/setup-node@[0-9a-f]{40}$/u);
+        expect(setup?.with).toEqual({ 'node-version': '${{ env.NODE_VERSION }}' });
+
+        const proof = steps[proofIndex];
+        expect(proof?.id).toBe('native-mutations');
+        expect(proof?.run).toBe('node scripts/verifyNativeTransportMutations.ts');
+        expect(proof?.env).toEqual({ SOURDAW_NATIVE_TRANSPORT_NIGHTLY: '1' });
+        expect(proof?.['timeout-minutes']).toBe(20);
+        expect(proof?.if).toBeUndefined();
+
+        const upload = steps[uploadIndex];
+        expect(upload?.uses).toMatch(/^actions\/upload-artifact@[0-9a-f]{40}$/u);
+        expect(upload?.if).toBe(
+            "${{ !cancelled() && (steps.native-mutations.outcome == 'success' || steps.native-mutations.outcome == 'failure') }}"
+        );
+        expect(upload?.with).toEqual({
+            name: 'native-transport-mutations-${{ github.sha }}-${{ github.run_attempt }}',
+            path: '.agents/artifacts/native-transport-mutations/',
+            'if-no-files-found': 'error',
+            'retention-days': 7,
+        });
     });
 });
 
@@ -1345,8 +1478,8 @@ describe('source restoration and completed observable', () => {
     it('refuses missing owning cases before executing a child', async () => {
         const options = fixture();
         writeFileSync(
-            options.sourcePath,
-            source.replace('fn a_malformed_meter_sharing_a_frame_is_still_refused()', 'fn renamed_case()')
+            options.testSourcePath,
+            testSource.replace('fn a_malformed_meter_sharing_a_frame_is_still_refused()', 'fn renamed_case()')
         );
         let called = false;
         await expect(

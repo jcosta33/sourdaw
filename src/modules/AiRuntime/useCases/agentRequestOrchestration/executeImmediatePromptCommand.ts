@@ -32,6 +32,7 @@ type ExecuteImmediatePromptCommandInput = {
     projectRevision: string;
     executionMode: ExecuteInput['executionMode'];
     group: ReturnType<typeof generateGroupId>;
+    unplannedChordNotice?: string | null;
     agentApproval?: AgentApproval | null;
     commandBatch: CommandExecutionInput['commandBatch'];
     parsedCommandBatch: ParsedCommandBatch;
@@ -69,6 +70,14 @@ function tryRecordCommittedAgentRunWork(input: {
     }
 }
 
+/** A reply's content while it is still the plain apply report, which a change line can stand in for. */
+function readPlainApplyReport(content: string, appliedReport: string): string | undefined {
+    if (content === appliedReport) {
+        return content;
+    }
+    return undefined;
+}
+
 function tryRecordTerminalFailure(input: Parameters<typeof agentRunLifecycle.recordError>[0]): void {
     try {
         agentRunLifecycle.recordError(input);
@@ -83,6 +92,13 @@ function appendSettlementWarningToError(reason: string, warning: string | null):
 
 function appendSettlementWarning(content: string, warning: string | null): string {
     return warning ? `${content}\n\n_${warning}_` : content;
+}
+
+function appendChordNotice(content: string, notice: string | null | undefined, actionCount: number): string {
+    if (notice && actionCount > 0) {
+        return `${content}\n\n${notice}`;
+    }
+    return content;
 }
 
 export async function executeImmediatePromptCommand(
@@ -149,6 +165,7 @@ export async function executeImmediatePromptCommand(
             executionMode,
             signal: abortController.signal,
             commandBatch: boundCommandBatch,
+            unplannedChordNotice: input.unplannedChordNotice,
             getApprovalBindingRejection: () => approvalBindingRejectionRef.current,
         });
         if (execution.status === 'invalidated' || execution.status === 'cancelled') {
@@ -244,15 +261,18 @@ export async function executeImmediatePromptCommand(
             .map((entry) => `- **${entry.actionType.replaceAll('_', ' ')}**: ${entry.label}`)
             .join('\n');
         const warningSummary = receiptWarnings.join(' ');
-        const content = warningSummary
+        const appliedReport = `Executed:\n\n${actionSummary}`;
+        let content = warningSummary
             ? `Applied:\n\n${actionSummary}\n\n${warningSummary} The project change committed. Do not retry automatically; inspect the current project state.`
-            : `Executed:\n\n${actionSummary}`;
+            : appliedReport;
+        content = appendChordNotice(content, input.unplannedChordNotice, execution.actions.length);
         // Only a batch that committed a project change names its batch on the message: a
         // runtime-only batch changed nothing the thread can report as its last commit.
         updateChatMessage(assistantMessageId, {
             isStreaming: false,
             error: warningSummary || undefined,
             content,
+            plainApplyReport: readPlainApplyReport(content, appliedReport),
             agentRunId: runId,
             agentBatchId: parsedCommandBatch.envelope.batchId,
         });
@@ -291,6 +311,7 @@ export async function executeImmediatePromptCommand(
         if (warningSummary) {
             content = `${content}\n\n${warningSummary} The runtime command executed. Do not retry automatically; inspect the current runtime state.`;
         }
+        content = appendChordNotice(content, input.unplannedChordNotice, execution.actions.length);
         updateChatMessage(assistantMessageId, {
             isStreaming: false,
             error: warningSummary || undefined,

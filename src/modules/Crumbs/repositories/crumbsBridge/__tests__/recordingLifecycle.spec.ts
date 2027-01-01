@@ -75,12 +75,45 @@ describe('recording wire contract', () => {
 
     it('returns only a validated accepted token and never fabricates browser acceptance', async () => {
         ipc.invoke.mockResolvedValueOnce({ take_id: '9007199254740993' });
-        await expect(armRecording('sampler', 0.1, 0, 60)).resolves.toEqual({ take_id: '9007199254740993' });
+        await expect(
+            armRecording({
+                instanceId: 'sampler',
+                threshold: 0.1,
+                targetPad: 0,
+                maxDurationSecs: 60,
+                expectedIncarnation: '9007199254740993',
+            })
+        ).resolves.toEqual({
+            take_id: '9007199254740993',
+        });
+        expect(ipc.invoke).toHaveBeenCalledWith('arm_recording', {
+            instanceId: 'sampler',
+            threshold: 0.1,
+            targetPad: 0,
+            maxDurationSecs: 60,
+            expectedIncarnation: '9007199254740993',
+        });
         ipc.invoke.mockResolvedValueOnce(undefined);
-        await expect(armRecording('sampler', 0.1, 0, 60)).rejects.toThrow('Invalid Crumbs accepted take id');
+        await expect(
+            armRecording({
+                instanceId: 'sampler',
+                threshold: 0.1,
+                targetPad: 0,
+                maxDurationSecs: 60,
+                expectedIncarnation: '9007199254740993',
+            })
+        ).rejects.toThrow('Invalid Crumbs accepted take id');
         ipc.desktop.mockReturnValue(false);
         ipc.invoke.mockClear();
-        await expect(armRecording('sampler', 0.1, 0, 60)).resolves.toBeNull();
+        await expect(
+            armRecording({
+                instanceId: 'sampler',
+                threshold: 0.1,
+                targetPad: 0,
+                maxDurationSecs: 60,
+                expectedIncarnation: '9007199254740993',
+            })
+        ).resolves.toBeNull();
         await expect(getCrumbsRecordingState('sampler')).resolves.toBeNull();
         await stopRecording('sampler', '7');
         await onCrumbsRecordingState(vi.fn());

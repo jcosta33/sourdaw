@@ -15,7 +15,12 @@ import { ChevronDown } from 'lucide-react';
 
 import { DawHeaderBand } from '#/components/daw/DawHeaderBand';
 import { Stack, Row } from '#/components/layout';
+import { cn } from '#/utils/Styles/cn';
 
+import {
+    CLOSED_CHEVRON_CLASS_NAME,
+    OPEN_CHEVRON_CLASS_NAME,
+} from '../../components/Inspector/disclosureChevronClassNames';
 import { SurfaceCard } from '../../components/Inspector/SurfaceCard';
 
 import { type DeviceLayoutProps } from './deviceLayoutRegistry';
@@ -160,19 +165,24 @@ const CollapsibleSection = ({
     const [open, setOpen] = useState(defaultOpen);
 
     return (
-        <Stack gap={2}>
-            <DawHeaderBand compact className="rounded-sm hover:bg-surface-raised/50">
+        <div>
+            {/* The hover fill reaches 4px past the chevron and the title, which stay on the panel's edge. */}
+            <DawHeaderBand compact placement="inPanel" className="-mx-1 rounded-sm px-1 hover:bg-surface-raised/50">
                 <Row
                     as="button"
                     type="button"
                     align="center"
                     gap={1}
-                    className="w-full"
+                    className="-ml-1 w-full pl-1"
                     onClick={() => setOpen(!open)}
                     aria-expanded={open}
                 >
                     <ChevronDown
-                        className={`size-3 text-muted-foreground transition-transform ${open ? '' : '-rotate-90'}`}
+                        className={cn(
+                            'size-3 text-muted-foreground transition-transform',
+                            open ? OPEN_CHEVRON_CLASS_NAME : CLOSED_CHEVRON_CLASS_NAME,
+                            !open && '-rotate-90'
+                        )}
                     />
                     <span className="text-label font-medium text-muted-foreground uppercase tracking-wider">
                         {title}
@@ -180,7 +190,7 @@ const CollapsibleSection = ({
                 </Row>
             </DawHeaderBand>
             {open ? children : null}
-        </Stack>
+        </div>
     );
 };
 
