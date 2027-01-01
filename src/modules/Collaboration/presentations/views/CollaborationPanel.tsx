@@ -19,6 +19,7 @@ import { createSession } from '../../useCases/collaboration/createSession';
 import { generateInvite } from '../../useCases/collaboration/generateInvite';
 import { joinSession } from '../../useCases/collaboration/joinSession';
 import { leaveSession } from '../../useCases/collaboration/leaveSession';
+import { removePeerFromSession } from '../../useCases/collaboration/removePeerFromSession';
 import { CollaborationBlock } from '../components/CollaborationBlock';
 import { CollaborationStatusRow } from '../components/CollaborationStatusRow';
 import { InviteCodeRow } from '../components/InviteCodeRow';
@@ -54,9 +55,16 @@ export const CollaborationPanel = (): ReactElement | null => {
     const [isCreating, setIsCreating] = useState(false);
     const [isJoining, setIsJoining] = useState(false);
     const [isLeaving, setIsLeaving] = useState(false);
+    const [peerPendingRemoval, setPeerPendingRemoval] = useState<{ id: string; name: string } | null>(null);
+    const [isRemovingPeer, setIsRemovingPeer] = useState(false);
     if (!panelOpen) {
         return null;
     }
+
+    const activePendingRemoval =
+        peerPendingRemoval && state.peers.some((peer) => peer.id === peerPendingRemoval.id)
+            ? peerPendingRemoval
+            : null;
 
     const handlePanelKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
         if (event.key === 'Escape') {
@@ -126,6 +134,21 @@ export const CollaborationPanel = (): ReactElement | null => {
             logger.warn('Failed to leave collaboration session:', error);
         } finally {
             setIsLeaving(false);
+        }
+    };
+
+    const handleConfirmRemovePeer = async () => {
+        if (!activePendingRemoval) {
+            return;
+        }
+        setIsRemovingPeer(true);
+        try {
+            await removePeerFromSession(activePendingRemoval.id);
+        } catch (error) {
+            logger.warn('Failed to remove peer from session:', error);
+        } finally {
+            setIsRemovingPeer(false);
+            setPeerPendingRemoval(null);
         }
     };
 
@@ -211,9 +234,43 @@ export const CollaborationPanel = (): ReactElement | null => {
                                             isConnected={peer.isConnected}
                                             isHost={peer.isHost}
                                             syncHealth={peer.syncHealth}
+                                            onRemove={
+                                                state.isHost && !peer.isHost
+                                                    ? () => setPeerPendingRemoval({ id: peer.id, name: peer.name })
+                                                    : undefined
+                                            }
                                         />
                                     ))}
                                 </Stack>
+                                {activePendingRemoval ? (
+                                    <Stack
+                                        gap={1}
+                                        className="mt-1.5 rounded-md border border-white/10 bg-black/30 p-2 text-[11px]"
+                                    >
+                                        <p className="text-foreground/90">
+                                            Remove {activePendingRemoval.name} from this session? Their past edits and
+                                            their local copy of the project will remain.
+                                        </p>
+                                        <Row gap={1} justify="end">
+                                            <Button
+                                                variant="ghost"
+                                                size="xs"
+                                                onClick={() => setPeerPendingRemoval(null)}
+                                                disabled={isRemovingPeer}
+                                            >
+                                                Cancel
+                                            </Button>
+                                            <Button
+                                                variant="destructive"
+                                                size="xs"
+                                                onClick={handleConfirmRemovePeer}
+                                                disabled={isRemovingPeer}
+                                            >
+                                                Remove
+                                            </Button>
+                                        </Row>
+                                    </Stack>
+                                ) : null}
                             </CollaborationBlock>
                         ) : null}
 
@@ -224,6 +281,9 @@ export const CollaborationPanel = (): ReactElement | null => {
                                 description="Generate an invite, share it, then accept the join answer."
                                 className="flex flex-col gap-1.5"
                             >
+                                <DawUtilityNotice className="px-2.5 py-2 text-[10px] text-foreground/80">
+                                    Whoever joins with an invite can change and delete anything in the project.
+                                </DawUtilityNotice>
                                 <Row align="stretch" gap={1}>
                                     <Button
                                         variant="default"

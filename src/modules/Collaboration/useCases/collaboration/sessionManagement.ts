@@ -7,6 +7,9 @@ import {
     getCrdtDoc,
     runCrdtPersistenceBarrier,
 } from '#/modules/CrdtDocument/useCases';
+import { notifyUser } from '#/utils/Notification/notifyUser';
+
+import { collaborationStore } from '../../stores/collaborationStore';
 
 import { joinAttemptAuthority } from './joinAttemptAuthority';
 import { sessionBranchSync } from './sessionBranchSync';
@@ -21,7 +24,7 @@ import {
 } from './sessionContracts';
 import { sessionIdentity } from './sessionIdentity';
 import { sessionInviteCodec } from './sessionInviteCodec';
-import { sessionPeerRoster } from './sessionPeerRoster';
+import { HOST_REMOVED_MESSAGE, sessionPeerRoster } from './sessionPeerRoster';
 import { sessionPresence } from './sessionPresence';
 import { sessionRuntimeComposition } from './sessionRuntimeComposition';
 
@@ -297,7 +300,37 @@ const sessionRuntimeLifecycle: SessionRuntimeLifecycle = {
     },
     cleanup: (owner) => cleanupSubsystems(owner),
     settleRetainedTeardown: () => settleRetainedSessionTeardown(),
+    onRemovedByHost: (owner) => endSessionAfterHostRemoval(owner),
 };
+
+async function endSessionAfterHostRemoval(targetOwner: InstalledSessionOwner): Promise<void> {
+    return runSessionLifecycle(async () => {
+        if (installedSessionOwner !== targetOwner) {
+            return;
+        }
+        joinAttemptAuthority.invalidate();
+        const requestWitness = joinAttemptAuthority.capture();
+        retireSessionOwner(targetOwner);
+        closeCapturedSessionTransport(targetOwner);
+        const removedCurrent = cleanupSubsystems(targetOwner, requestWitness, { closeTransport: false });
+        if (removedCurrent) {
+            collaborationStore.set({
+                isEnabled: false,
+                sessionId: null,
+                localPeerId: null,
+                localName: '',
+                localColor: '',
+                isHost: false,
+                peers: [],
+                connectionStatus: 'disconnected',
+                error: HOST_REMOVED_MESSAGE,
+                quarantinedPeerIds: [],
+            });
+            notifyUser(HOST_REMOVED_MESSAGE, 'info');
+        }
+        await settleRetainedSessionTeardown();
+    });
+}
 
 const sessionRuntimeContext = {
     state: sessionState,
@@ -315,7 +348,9 @@ export const sessionRuntimePrimitives = {
     startSubsystems: (owner: InstalledSessionOwner, assetOwnerId: string) =>
         sessionRuntimeComposition.startSessionSubsystems(sessionRuntimeContext, owner, assetOwnerId),
     handlePeerMessage: (owner: InstalledSessionOwner, input: { peerId: PeerId; message: PeerMessage }) =>
-        sessionPeerRoster.handlePeerMessage(owner, sessionState, input),
+        sessionPeerRoster.handlePeerMessage(owner, sessionState, input, sessionRuntimeLifecycle.onRemovedByHost),
+    removePeer: sessionPeerRoster.removePeer,
+    cancelPeerCleanupTimer: sessionPeerRoster.cancelPeerCleanupTimer,
     captureOwner: captureInstalledSessionOwner,
     isInstalled: isInstalledSessionOwner,
     canWrite: canSessionOwnerWrite,

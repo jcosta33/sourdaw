@@ -257,6 +257,10 @@ export async function acceptAnswer(answerString: string): Promise<void> {
 
         requireCurrentJoinVersion(answer);
 
+        if (owner?.revokedPeerIds?.has(answer.peerId) || owner?.revokedPendingInviteIds?.has(answer.pendingPeerId)) {
+            throw createCollaborationError('This peer was removed from the session and cannot rejoin with the old invite.');
+        }
+
         const state = collaborationStore.value;
         if (conflictsWithLocalPeer(answer, state)) {
             removedCurrentPeer = removePeerIfMapped(activePeerManager, activePendingId, activePendingPeer);
@@ -272,6 +276,7 @@ export async function acceptAnswer(answerString: string): Promise<void> {
             );
         }
         admittedAcceptance.confirmedPeerId = answer.peerId;
+        owner?.peerInviteIds?.set(answer.peerId, answer.pendingPeerId);
         if (!ownsActivePeer(activePeerManager, admittedAcceptance)) {
             throw createSupersededOperationError();
         }

@@ -163,6 +163,12 @@ export class AutomergeSync {
         this.sanitation.forgetPeer(peerId);
     }
 
+    /** Permanently stop syncing with a peer and discard its protocol state. */
+    refusePeer(peerId: PeerId): void {
+        this.sanitation.refusePeer(peerId);
+        this.removePeer(peerId);
+    }
+
     /** Handle an incoming CRDT sync message from a peer. */
     receiveSync({
         peerId,
