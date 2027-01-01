@@ -10,7 +10,7 @@ It stamps the author App identity without minting a token or running `gh`.
 
 Enable hooks with `git config core.hooksPath .githooks`. Use a conventional
 `type(scope)!: subject` of at most 100 characters without control characters or
-issue-closing keywords. Keep failed checkpoint receipts private.
+issue-closing keywords.
 
 For browser work derive a lane-unique `SOURDAW_E2E_PORT` from the slug. Verify the
 server belongs to this checkout through warmup and the UI scripts.
@@ -58,27 +58,11 @@ normal `lane:publish --lane <exact-fresh-path>`. Keep the original missing regis
 until the supported removal or stranding route applies. Published lanes use
 [present PR custody](lane-adoption.md), with its separate eligibility rules.
 
-## Checkpoint receipts
+## Checkpoint commands
 
 For owned staging and checkpoint commits, run `node scripts/gitCheckpoint.ts add -- <paths>` or
 `node scripts/gitCheckpoint.ts commit <git arguments>` from the lane. The command runs Git once
-with its ordinary environment and hooks, streams stderr, and prints a private receipt location and
-writer PID. The initial private receipt must be created before Git starts; failure to create it
-refuses the checkpoint. Once Git starts, a diagnostic storage failure does not change its result.
-Receipts contain selected source and index hashes, Git metadata, bounded stderr and a
-stall observation; retain them when a checkpoint fails. They may contain private paths and Git
-output. They default to the artifact workspace named in the root agent rules: discovery resolves the
-primary checkout as the parent of `git rev-parse --git-common-dir`, then compares the primary and home mount points
-from strictly parsed `df -P` output. Same-mount artifacts use the home directory; otherwise they use the primary
-checkout's mount. Unsupported or malformed discovery, including a primary checkout that is itself the mount point,
-refuses the checkpoint before receipt creation or the Git writer and requires an explicit `SOURDAW_CHECKPOINT_DIR`.
-That override bypasses discovery and chooses a private directory outside the worktree. The watchdog does not stop a
-stalled writer or prevent Trace2 backpressure. Writer sampling uses a
-best-effort PID and start identity check; the check is not atomic and the process can exit or its
-PID can be reused before sampling. Shared receivers are never sampled. A failed
-syscall pathname requires separately authorized observation arranged before the write; a receipt or
-later trace cannot recover it. Do not retry an unchanged failure or change a shared daemon to collect
-evidence.
+with the ordinary environment and hooks, inheriting its output and returning its exit status.
 
 ## Local cleanup after delivery
 

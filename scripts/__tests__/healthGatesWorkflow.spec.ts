@@ -566,6 +566,7 @@ function makeValidationResults(overrides: Record<string, { result: string; outpu
         decide: {
             result: 'success',
             outputs: {
+                checkpoint: 'false',
                 rust: 'false',
                 native_linux: 'false',
                 e2e: 'false',
@@ -576,6 +577,7 @@ function makeValidationResults(overrides: Record<string, { result: string; outpu
                 boundaries: 'true',
             },
         },
+        checkpoint: { result: 'skipped' },
         static: { result: 'success' },
         lint: { result: 'success' },
         boundaries: { result: 'success' },
@@ -1660,6 +1662,7 @@ print('fixture passed')
                         WEB: 'false',
                         WASM: 'true',
                         BOUNDARIES: 'false',
+                        CHECKPOINT: 'false',
                         UNCLASSIFIED: 'false',
                         GITHUB_OUTPUT: output,
                     },
@@ -1681,6 +1684,7 @@ print('fixture passed')
                         WEB: 'false',
                         WASM: 'true',
                         BOUNDARIES: 'false',
+                        CHECKPOINT: 'false',
                         UNCLASSIFIED: 'false',
                         GITHUB_OUTPUT: output,
                     },
@@ -1871,6 +1875,7 @@ print('fixture passed')
                             WEB: 'false',
                             WASM: 'false',
                             BOUNDARIES: 'false',
+                            CHECKPOINT: 'false',
                             UNCLASSIFIED: 'false',
                             GITHUB_OUTPUT: output,
                             ...extraEnv,
@@ -2064,6 +2069,7 @@ print('fixture passed')
                             WEB: 'false',
                             WASM: 'false',
                             BOUNDARIES: 'false',
+                            CHECKPOINT: 'false',
                             UNCLASSIFIED: 'false',
                             GITHUB_OUTPUT: output,
                             ...extraEnv,
@@ -2549,6 +2555,7 @@ print('fixture passed')
 
         const VALIDATION_RESULT_JOB_IDS = [
             'decide',
+            'checkpoint',
             'static',
             'lint',
             'boundaries',
@@ -2572,6 +2579,7 @@ print('fixture passed')
         };
 
         const allFalseFilters: Readonly<Record<string, string>> = {
+            CHECKPOINT: 'false',
             RUST: 'false',
             NATIVE_LINUX: 'false',
             E2E: 'false',
@@ -2583,6 +2591,7 @@ print('fixture passed')
 
         const allScopeOutputs: Readonly<Record<string, string>> = {
             heavy: 'false',
+            checkpoint: 'false',
             rust: 'false',
             native_linux: 'false',
             e2e: 'false',
@@ -2613,6 +2622,14 @@ print('fixture passed')
                 },
                 codeOnlyStaticSelected: false,
                 selectedJobs: ['static', 'lint', 'dependency-review', 'pr-secrets'],
+            },
+            {
+                label: 'checkpoint pull request',
+                profile: 'broad',
+                filters: { ...allFalseFilters, CHECKPOINT: 'true' },
+                expectedOutputs: { ...allScopeOutputs, checkpoint: 'true', code: 'true' },
+                codeOnlyStaticSelected: true,
+                selectedJobs: ['static', 'checkpoint', 'lint', 'dependency-review', 'pr-secrets'],
             },
             {
                 label: 'broad web pull request',
@@ -2655,6 +2672,7 @@ print('fixture passed')
                 filters: { ...allFalseFilters, UNCLASSIFIED: 'true' },
                 expectedOutputs: {
                     heavy: 'false',
+                    checkpoint: 'false',
                     rust: 'true',
                     native_linux: 'true',
                     e2e: 'true',
