@@ -70,6 +70,7 @@ pub(in crate::commands::graph) fn map_command(
             devices,
             honor_muted,
             contributes_audio,
+            bypass_pan_law,
         } => {
             let ctx = MappingContext {
                 registry,
@@ -88,6 +89,7 @@ pub(in crate::commands::graph) fn map_command(
                 devices,
                 honor_muted,
                 contributes_audio,
+                bypass_pan_law,
             )
         }
         GraphCommandPayload::CreateBusStrip {
@@ -408,6 +410,10 @@ pub(in crate::commands::graph) fn map_command(
         GraphCommandPayload::SetMasterGain { gain } => {
             transport::set_master_gain(sample_rate, ops, gain)
         }
+        GraphCommandPayload::SetPanLaw {
+            pan_law_db,
+            smoothed,
+        } => transport::set_pan_law(ops, pan_law_db, smoothed),
         GraphCommandPayload::SetTransportMaps { maps, .. } => {
             *transport_applied = Some(transport::set_transport_maps(sample_rate, ops, maps)?);
             Ok(())

@@ -105,6 +105,15 @@ impl AudioScheduler {
         None
     }
 
+    pub(in crate::scheduler) fn handle_set_track_pan_law_bypass(
+        &mut self,
+        id: usize,
+        bypassed: bool,
+    ) -> Option<RetiredGraphObjects> {
+        self.timeline.set_track_pan_law_bypass(id, bypassed);
+        None
+    }
+
     /// Close or open the pre-fader solo gate — the gate that silences the
     /// tracks the engineer is *not* soloing. Separate from the mute because it
     /// acts at a different point of the strip and for a different reason; see

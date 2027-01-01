@@ -7,6 +7,7 @@ use super::graph::{
     any_solo_active, strip_is_solo_gated, MixNode, RouteTarget, SendTap, TimelineGraph,
     MAX_TIMELINE_TRACKS,
 };
+use super::pan_law::{PanLaw, PanLawBlock};
 use super::strips::MonitorInput;
 use crate::plugin_slot::{ClapAuxOutputs, DetectorInput};
 use crate::scheduler::StripPeak;
@@ -118,6 +119,8 @@ impl TimelineGraph {
             clap_aux_returns,
             clap_aux_compensation,
             detector_scratch,
+            pan_law,
+            pan_law_delta_scratch,
             scratch_left,
             scratch_right,
             generator_left,
@@ -130,6 +133,16 @@ impl TimelineGraph {
             diagnostics,
             ..
         } = self;
+
+        let pan_law_block = if pan_law.settled() {
+            PanLawBlock::Constant(pan_law.value)
+        } else {
+            let deltas = &mut pan_law_delta_scratch[..frames];
+            for delta in deltas.iter_mut() {
+                *delta = pan_law.next();
+            }
+            PanLawBlock::Ramped(deltas)
+        };
 
         let detector_scratch = if detector_route.is_some() {
             &mut detector_scratch[..frames]
@@ -271,8 +284,14 @@ impl TimelineGraph {
                         let effective_muted =
                             track.muted || vca_state.is_some_and(|(_, vca_muted)| vca_muted);
                         track.mute_gate.run(effective_muted, left, right);
+                        let track_pan_law = if track.pan_law_bypassed {
+                            PanLawBlock::Constant(0.0)
+                        } else {
+                            pan_law_block
+                        };
                         apply_pan(
                             &mut track.pan,
+                            track_pan_law,
                             block_start,
                             frames,
                             left,
@@ -397,7 +416,15 @@ impl TimelineGraph {
                         let effective_muted =
                             bus.muted || vca_state.is_some_and(|(_, vca_muted)| vca_muted);
                         bus.mute_gate.run(effective_muted, left, right);
-                        apply_pan(&mut bus.pan, block_start, frames, left, right, diagnostics);
+                        apply_pan(
+                            &mut bus.pan,
+                            pan_law_block,
+                            block_start,
+                            frames,
+                            left,
+                            right,
+                            diagnostics,
+                        );
                     }
                     run_sends(
                         &mut sends,
@@ -477,6 +504,18 @@ impl TimelineGraph {
         self.master_fader.set_target(target, smoothing);
     }
 
+    /// Set the project-wide pan law, snapping immediately (`None`) or gliding
+    /// smoothly (`Some(time_constant_seconds)`).
+    pub(crate) fn set_pan_law(
+        &mut self,
+        pan_law: PanLaw,
+        smoothing_seconds: Option<f32>,
+        sample_rate: f32,
+    ) {
+        self.pan_law
+            .set_target(pan_law.center_delta_db(), smoothing_seconds, sample_rate);
+    }
+
     /// Apply the master stage, the last stage of the strip, after the master
     /// insert chain has run: the automation lane's gain, then the fader over
     /// it. The two are separate levels on one signal — the arrangement's master
@@ -537,4 +576,6 @@ impl TimelineGraph {
     }
 }
 
+#[cfg(test)]
+pub(in crate::timeline) use mix::stereo_pan_gains_with_law;
 pub(super) use mix::{pan_frame, stereo_pan_gains, sum_into};

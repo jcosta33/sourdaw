@@ -10,7 +10,7 @@ use crate::commands::graph::tests::support::{
 };
 use crate::host::plugin_window::NoWindowHost;
 use crate::state::{AppState, TimelineSample};
-use daw_engine::scheduler::GraphCommand;
+use daw_engine::scheduler::{GraphCommand, PanLaw};
 use daw_engine::timeline::AutomationTarget;
 use serde_json::json;
 use serde_json::Value;
@@ -498,4 +498,77 @@ fn set_transport_maps_is_refused_on_offline_paths() {
     ));
     let err = rendered.expect_err("offline render must refuse set-transport-maps");
     assert_eq!(err, TRANSPORT_MAPS_LIVE_ONLY);
+}
+
+#[test]
+fn set_pan_law_maps_supported_values_with_optional_smoothing_and_charges_no_queue() {
+    for (db, expected_law) in [
+        (0.0, PanLaw::ZeroDb),
+        (-3.0, PanLaw::Minus3Db),
+        (-4.5, PanLaw::Minus4Point5Db),
+        (-6.0, PanLaw::Minus6Db),
+    ] {
+        for (smoothed_field, expected_smoothing) in [
+            (None, None),
+            (Some(false), None),
+            (Some(true), Some(0.005)),
+        ] {
+            let mut command = json!({ "kind": "set-pan-law", "panLawDb": db });
+            if let Some(smoothed) = smoothed_field {
+                command["smoothed"] = json!(smoothed);
+            }
+            let mut registry = GraphRegistry::default();
+            let mapped = map_unbound_batch(&batch(json!([command])), &mut registry, &sample_pool(), 48_000.0)
+                .expect("supported pan law should map");
+            assert_eq!(mapped.ops.len(), 1);
+            assert!(
+                matches!(
+                    mapped.ops[0],
+                    GraphCommand::SetPanLaw { pan_law, smoothing }
+                        if pan_law == expected_law && smoothing == expected_smoothing
+                ),
+                "unexpected mapped op for db={db}, smoothed={smoothed_field:?}"
+            );
+            assert!(mapped.reports.is_empty());
+            assert!(registry.automation_pending().is_empty());
+        }
+    }
+}
+
+#[test]
+fn set_pan_law_refuses_unsupported_or_non_finite_values() {
+    for bad_db in [-2.0, -1.5, 3.0] {
+        let mut registry = GraphRegistry::default();
+        let err = map_unbound_batch(
+            &batch(json!([{ "kind": "set-pan-law", "panLawDb": bad_db }])),
+            &mut registry,
+            &sample_pool(),
+            48_000.0,
+        )
+        .expect_err("unsupported pan law must refuse");
+        assert!(
+            err.contains("set-pan-law:"),
+            "expected set-pan-law refusal for {bad_db}, got: {err}"
+        );
+    }
+
+    for non_finite in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        let payload = crate::commands::graph::wire::GraphBatchPayload {
+            schema_version: 1,
+            timeline_lease: None,
+            correlation: None,
+            replace_topology: false,
+            commands: vec![crate::commands::graph::wire::GraphCommandPayload::SetPanLaw {
+                pan_law_db: non_finite,
+                smoothed: true,
+            }],
+        };
+        let mut registry = GraphRegistry::default();
+        let err = map_unbound_batch(&payload, &mut registry, &sample_pool(), 48_000.0)
+            .expect_err("non-finite pan law must refuse");
+        assert!(
+            err.contains("set-pan-law:"),
+            "expected set-pan-law refusal for {non_finite}, got: {err}"
+        );
+    }
 }

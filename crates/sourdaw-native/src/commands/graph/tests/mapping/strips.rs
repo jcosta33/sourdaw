@@ -184,3 +184,46 @@ fn releasing_track_input_carrier_closes_default_capture() {
         json!({ "kind": "release-track-input-carrier", "trackId": "t1" }),
     );
 }
+
+#[test]
+fn create_track_strip_emits_pan_law_bypass_only_when_requested() {
+    let batch_with_bypass = batch(json!([
+        {
+            "kind": "create-track-strip",
+            "trackId": "frozen-1",
+            "name": "Frozen",
+            "state": strip_state(1.0),
+            "devices": [],
+            "honorMuted": true,
+            "contributesAudio": true,
+            "bypassPanLaw": true
+        },
+        {
+            "kind": "create-track-strip",
+            "trackId": "normal-2",
+            "name": "Normal",
+            "state": strip_state(1.0),
+            "devices": [],
+            "honorMuted": true,
+            "contributesAudio": true
+        }
+    ]));
+
+    let mapped = map_unbound_batch(
+        &batch_with_bypass,
+        &mut GraphRegistry::default(),
+        &sample_pool(),
+        48_000.0,
+    )
+    .expect("create-track-strip with bypassPanLaw must map");
+
+    // Node ids are allocated in creation order: frozen-1 is 1, normal-2 is 2.
+    assert!(mapped
+        .ops
+        .iter()
+        .any(|op| matches!(op, GraphCommand::SetTrackPanLawBypass(1, true))));
+    assert!(!mapped
+        .ops
+        .iter()
+        .any(|op| matches!(op, GraphCommand::SetTrackPanLawBypass(2, _))));
+}

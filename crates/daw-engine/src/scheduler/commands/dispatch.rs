@@ -88,6 +88,9 @@ impl AudioScheduler {
                 self.handle_release_track_input_carrier(id)
             }
             GraphCommand::SetTrackMute(id, muted) => self.handle_set_track_mute(id, muted),
+            GraphCommand::SetTrackPanLawBypass(id, bypassed) => {
+                self.handle_set_track_pan_law_bypass(id, bypassed)
+            }
             GraphCommand::SetTrackSoloGate(id, gated) => self.handle_set_track_solo_gate(id, gated),
             GraphCommand::SetTrackSolo(id, soloed) => self.handle_set_track_solo(id, soloed),
             GraphCommand::SetTrackSoloSafe(id, solo_safe) => {
@@ -174,6 +177,9 @@ impl AudioScheduler {
             }
             GraphCommand::SetMasterGain { value, smoothing } => {
                 self.handle_set_master_gain(value, smoothing)
+            }
+            GraphCommand::SetPanLaw { pan_law, smoothing } => {
+                self.handle_set_pan_law(pan_law, smoothing)
             }
             GraphCommand::HoldDeviceParam {
                 effect_id,

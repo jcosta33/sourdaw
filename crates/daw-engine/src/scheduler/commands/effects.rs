@@ -93,6 +93,7 @@ impl GraphCommand {
             | Self::SetTrackInputMonitoring(..)
             | Self::ReleaseTrackInputCarrier(..)
             | Self::SetTrackMute(..)
+            | Self::SetTrackPanLawBypass(..)
             | Self::SetTrackSoloGate(..)
             | Self::SetTrackSolo(..)
             | Self::SetTrackSoloSafe(..)
@@ -125,6 +126,7 @@ impl GraphCommand {
             | Self::SeekFrames(..)
             | Self::AutomateParam { .. }
             | Self::SetMasterGain { .. }
+            | Self::SetPanLaw { .. }
             | Self::AutomateDeviceParam { .. }
             | Self::HoldDeviceParam { .. }
             | Self::HostedParameterTouch { .. }
@@ -213,6 +215,7 @@ impl GraphCommand {
             | Self::SwapCommandChannel { .. }
             | Self::SetDetectorRoute(..)
             | Self::SetTrackMute(..)
+            | Self::SetTrackPanLawBypass(..)
             | Self::SetTrackSoloGate(..)
             | Self::SetTrackSolo(..)
             | Self::SetTrackSoloSafe(..)
@@ -234,6 +237,7 @@ impl GraphCommand {
             | Self::SeekFrames(..)
             | Self::AutomateParam { .. }
             | Self::SetMasterGain { .. }
+            | Self::SetPanLaw { .. }
             | Self::AutomateDeviceParam { .. }
             | Self::HoldDeviceParam { .. }
             | Self::HostedParameterTouch { .. }

@@ -99,6 +99,8 @@ pub enum GraphCommandPayload {
         devices: Vec<DevicePayload>,
         honor_muted: bool,
         contributes_audio: bool,
+        #[serde(default)]
+        bypass_pan_law: bool,
     },
     #[serde(rename_all = "camelCase")]
     CreateBusStrip {
@@ -559,6 +561,16 @@ pub enum GraphCommandPayload {
     /// at a frame.
     #[serde(rename_all = "camelCase")]
     SetMasterGain { gain: f64 },
+    /// Project-level pan law (`0`, `-3`, `-4.5`, or `-6` dB), applied across
+    /// tracks and buses. Session-level like `set-master-gain`; live switches
+    /// pass `smoothed: true` for a 5 ms exponential glide, while initial
+    /// topology builds and offline renders snap immediately (`smoothed: false`).
+    #[serde(rename_all = "camelCase")]
+    SetPanLaw {
+        pan_law_db: f64,
+        #[serde(default)]
+        smoothed: bool,
+    },
     /// Replace the engine's tempo map, meter map, and loop region inside the
     /// same fenced batch as clip and MIDI replacement (#7741). Live-only.
     #[serde(rename_all = "camelCase")]

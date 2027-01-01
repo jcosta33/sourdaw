@@ -8,6 +8,7 @@ use crate::timeline::ClipPlacement;
 use crate::timeline::ClipPlayback;
 use crate::timeline::DeviceParam;
 use crate::timeline::DeviceParamTarget;
+use crate::timeline::PanLaw;
 use crate::timeline::RouteTarget;
 use crate::timeline::SendTap;
 use crate::timeline::TimelineBus;
@@ -44,6 +45,24 @@ impl EngineHandle {
     /// mix depends on.
     pub fn set_track_mute(&mut self, id: usize, muted: bool) -> Result<(), CommandError> {
         self.push(GraphCommand::SetTrackMute(id, muted))
+    }
+
+    /// Bypass the project-wide pan law for a single track (stays at -3 dB).
+    pub fn set_track_pan_law_bypass(
+        &mut self,
+        id: usize,
+        bypassed: bool,
+    ) -> Result<(), CommandError> {
+        self.push(GraphCommand::SetTrackPanLawBypass(id, bypassed))
+    }
+
+    /// Set the project-wide pan law applied across tracks and buses.
+    pub fn set_pan_law(
+        &mut self,
+        pan_law: PanLaw,
+        smoothing: Option<f32>,
+    ) -> Result<(), CommandError> {
+        self.push(GraphCommand::SetPanLaw { pan_law, smoothing })
     }
 
     /// Close or open a track's pre-fader solo gate — the gate that silences

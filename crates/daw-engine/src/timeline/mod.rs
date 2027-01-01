@@ -19,6 +19,7 @@ mod clips;
 mod compensation;
 mod diagnostics;
 mod graph;
+mod pan_law;
 mod render;
 mod strips;
 
@@ -37,6 +38,7 @@ pub use graph::{
     ChainEntry, DetectorPort, DetectorRoute, DetectorSourceChannel, DeviceKind, RouteTarget,
     SendTap, TimelineGraph, MAX_TIMELINE_BUSES, MAX_TIMELINE_TRACKS, MAX_TIMELINE_VCAS,
 };
+pub use pan_law::PanLaw;
 pub use strips::{
     InitialStripGates, StripSend, TimelineBus, TimelineTrack, TimelineVca, MAX_BUS_DEVICES,
     MAX_TRACK_DEVICES, MAX_TRACK_SENDS,
@@ -45,6 +47,7 @@ pub use strips::{
 pub(crate) use compensation::CompensationDevices;
 pub(crate) use diagnostics::{timeline_rt_diagnostics_channel, TimelineRtDiagnosticsReader};
 pub(crate) use graph::RetiredTimelineObject;
+pub(crate) use pan_law::PanLawSmoother;
 pub(crate) use render::{DeviceChain, GeneratorMix};
 pub(crate) use strips::{GateRamp, MasterFader, MonitorInput};
 

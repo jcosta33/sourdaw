@@ -21,6 +21,7 @@ use crate::timeline::ChainEntry;
 use crate::timeline::ClipPlacement;
 use crate::timeline::ClipPlayback;
 use crate::timeline::DeviceKind;
+use crate::timeline::PanLaw;
 use crate::timeline::RetiredTimelineObject;
 use crate::timeline::RouteTarget;
 use crate::timeline::SendTap;
@@ -549,4 +550,90 @@ fn a_bus_send_applies_renders_and_retires_without_allocating() {
             .timeline_object,
         Some(RetiredTimelineObject::Delay { _delay: _ })
     ));
+}
+
+#[test]
+fn pan_law_smoothing_and_bypass_do_not_allocate_on_callback() {
+    let (mut command_tx, mut scheduler, _retired_rx) = create_scheduler();
+    command_tx
+        .push(GraphCommand::AddTrack(TimelineTrack::new(1)))
+        .unwrap();
+    command_tx
+        .push(GraphCommand::AddTrack(TimelineTrack::new(2)))
+        .unwrap();
+    command_tx
+        .push(GraphCommand::AddBus(TimelineBus::new(10)))
+        .unwrap();
+    command_tx
+        .push(GraphCommand::SetTrackOutput(1, RouteTarget::Bus(10)))
+        .unwrap();
+    command_tx
+        .push(GraphCommand::AddClip(
+            1,
+            TimelineClip::new(
+                1,
+                vec![0.5; 256].into(),
+                vec![0.0; 256].into(),
+                ClipPlacement {
+                    start_frame: 0,
+                    source_offset_frames: 0,
+                    length_frames: 256,
+                },
+                ClipPlayback::at_gain(1.0),
+            ),
+        ))
+        .unwrap();
+    command_tx
+        .push(GraphCommand::AddClip(
+            2,
+            TimelineClip::new(
+                2,
+                vec![0.0; 256].into(),
+                vec![0.5; 256].into(),
+                ClipPlacement {
+                    start_frame: 0,
+                    source_offset_frames: 0,
+                    length_frames: 256,
+                },
+                ClipPlayback::at_gain(1.0),
+            ),
+        ))
+        .unwrap();
+    command_tx
+        .push(GraphCommand::SetTransportPlayback {
+            is_playing: true,
+            song_pos_seconds: 0.0,
+        })
+        .unwrap();
+    scheduler.update_graph();
+
+    command_tx
+        .push(GraphCommand::SetPanLaw {
+            pan_law: PanLaw::Minus6Db,
+            smoothing: Some(0.005),
+        })
+        .unwrap();
+    command_tx
+        .push(GraphCommand::SetTrackPanLawBypass(2, true))
+        .unwrap();
+
+    let mut left = vec![0.0; 64];
+    let mut right = vec![0.0; 64];
+    assert_no_alloc(|| {
+        scheduler.update_graph();
+        scheduler.process_block(&mut left, &mut right, 64);
+    });
+
+    assert!(
+        left.iter().any(|&sample| sample != 0.0),
+        "left must render non-silent compensated audio"
+    );
+    assert!(
+        left[63] < left[0],
+        "left channel (track 1 -> bus 10) must glide down under -6 dB pan law"
+    );
+    assert!(
+        right.iter().all(|&sample| sample == 0.5),
+        "right channel (bypassed track 2) must stay at exact unity 0.5"
+    );
 }

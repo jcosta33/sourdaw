@@ -17,6 +17,7 @@ pub(in crate::commands::graph) fn create_track_strip(
     devices: &[DevicePayload],
     honor_muted: &bool,
     contributes_audio: &bool,
+    bypass_pan_law: &bool,
 ) -> Result<(), GraphRefusal> {
     let MappingContext {
         registry,
@@ -71,6 +72,9 @@ pub(in crate::commands::graph) fn create_track_strip(
             },
         ),
     ));
+    if *bypass_pan_law {
+        ops.push(GraphCommand::SetTrackPanLawBypass(native_id, true));
+    }
     if let Some(vca_native_id) = vca_native_id {
         ops.push(GraphCommand::SetTrackVca(native_id, Some(vca_native_id)));
     }

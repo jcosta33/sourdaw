@@ -517,3 +517,77 @@ fn an_initially_solo_gated_return_is_silent_from_engine_frame_zero() {
         );
     }
 }
+
+#[test]
+fn offline_render_applies_set_pan_law_and_track_bypass() {
+    const FRAMES: usize = 64;
+    const RATE: f32 = 48_000.0;
+
+    let mut samples = TimelineSamplePool::default();
+    samples.insert(
+        "left-only".to_string(),
+        TimelineSample {
+            left: vec![1.0; FRAMES].into(),
+            right: vec![0.0; FRAMES].into(),
+            sample_rate: RATE,
+        },
+    );
+    samples.insert(
+        "right-only".to_string(),
+        TimelineSample {
+            left: vec![0.0; FRAMES].into(),
+            right: vec![1.0; FRAMES].into(),
+            sample_rate: RATE,
+        },
+    );
+
+    let rendered = render_offline_batch(
+        &batch(json!([
+            { "kind": "set-pan-law", "panLawDb": -6.0 },
+            {
+                "kind": "create-track-strip", "trackId": "normal", "name": "Normal",
+                "state": strip_state(1.0), "devices": [], "honorMuted": true,
+                "contributesAudio": true
+            },
+            {
+                "kind": "create-track-strip", "trackId": "frozen", "name": "Frozen",
+                "state": strip_state(1.0), "devices": [], "honorMuted": true,
+                "contributesAudio": true, "bypassPanLaw": true
+            },
+            {
+                "kind": "schedule-clip",
+                "playback": {
+                    "trackId": "normal", "source": { "sourceId": "left-only" },
+                    "startTime": 0, "sourceOffsetSeconds": 0, "durationSeconds": 0.01,
+                    "playbackRate": 1, "gain": 1, "fade": { "microFadeSeconds": 0 }
+                }
+            },
+            {
+                "kind": "schedule-clip",
+                "playback": {
+                    "trackId": "frozen", "source": { "sourceId": "right-only" },
+                    "startTime": 0, "sourceOffsetSeconds": 0, "durationSeconds": 0.01,
+                    "playbackRate": 1, "gain": 1, "fade": { "microFadeSeconds": 0 }
+                }
+            }
+        ])),
+        &samples,
+        &mut LevainBankStore::default(),
+        FRAMES,
+        RATE,
+    )
+    .expect("offline render must admit set-pan-law and bypassPanLaw");
+
+    let expected_normal = 10.0f32.powf(-3.0 / 20.0);
+    for (frame_index, frame) in rendered.as_chunks::<2>().0.iter().enumerate() {
+        assert!(
+            (frame[0] - expected_normal).abs() < 1e-6,
+            "frame {frame_index}: normal track should be -3 dB compensated ({expected_normal}), got {}",
+            frame[0]
+        );
+        assert_eq!(
+            frame[1], 1.0,
+            "frame {frame_index}: bypassed track must stay at unity 1.0"
+        );
+    }
+}
