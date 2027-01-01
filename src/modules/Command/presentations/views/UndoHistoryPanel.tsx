@@ -16,6 +16,7 @@ import { cn } from '#/utils/Styles/cn';
 
 import { undoStepStore, type UndoStepStoreState } from '../../stores/undoStepStore';
 import { moveHistoryToStep } from '../../useCases/moveHistoryToStep';
+import { reportUndoRedoFailure } from '../../useCases/reportUndoRedoFailure';
 import { useUndoHistoryKeyboardFocus } from '../hooks/useUndoHistoryKeyboardFocus';
 
 const defaultState: UndoStepStoreState = { pastSteps: [], futureSteps: [] };
@@ -42,8 +43,10 @@ const UndoHistoryList = (): ReactElement => {
     const { panelRef, closeRef, handleFocus, handleBlur, handleKeyDown, handleClose } =
         useUndoHistoryKeyboardFocus(state);
 
-    const handleClick = (targetEntryId: string) => {
-        void moveHistoryToStep(targetEntryId);
+    const handleClick = (targetEntryId: string, kind: 'undo' | 'redo') => {
+        void moveHistoryToStep(targetEntryId).catch((error: unknown) => {
+            reportUndoRedoFailure(kind, error);
+        });
     };
 
     return (
@@ -93,7 +96,7 @@ const UndoHistoryList = (): ReactElement => {
                                 <DawUtilityListRow
                                     title={step.label}
                                     titleClassName="text-xs text-muted-foreground/50"
-                                    onPress={() => handleClick(step.targetEntryId)}
+                                    onPress={() => handleClick(step.targetEntryId, 'redo')}
                                 />
                             </div>
                         ))}
@@ -130,7 +133,7 @@ const UndoHistoryList = (): ReactElement => {
                                             </DawMicroBadge>
                                         ) : null
                                     }
-                                    onPress={() => handleClick(step.targetEntryId)}
+                                    onPress={() => handleClick(step.targetEntryId, 'undo')}
                                 />
                             </div>
                         ))}
