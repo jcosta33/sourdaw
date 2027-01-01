@@ -156,9 +156,16 @@ function registerLevainDevice(
     const bridgeOperations = requireOperations(state);
     state.activeDevices.set(deviceId, device);
     const observer = onProgress && port ? { port, report: onProgress } : undefined;
-    const contentSettlement = port
-        ? initializeRegisteredLevainPort(state, { deviceId, port, target, observer, bridgeOperations })
-        : Promise.resolve<LevainSampleLoadOutcome>('failed');
+    let contentSettlement: Promise<LevainSampleLoadOutcome> = Promise.resolve('failed');
+    if (port) {
+        contentSettlement = initializeRegisteredLevainPort(state, {
+            deviceId,
+            port,
+            target,
+            observer,
+            bridgeOperations,
+        });
+    }
     return contentSettlement.finally(() => {
         if (state.registrationProgress.get(deviceId) === observer) {
             state.registrationProgress.delete(deviceId);
