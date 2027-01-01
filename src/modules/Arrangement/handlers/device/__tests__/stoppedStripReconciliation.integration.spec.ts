@@ -132,6 +132,10 @@ function currentTrack(trackId = 'midi'): Track {
     return track;
 }
 
+function liveIds(trackId = 'midi'): string[] {
+    return readAudioEngine().getTrackStrip(trackId)?.deviceNodes.map((device) => device.deviceId) ?? [];
+}
+
 function seedGrandBouleTrack(warm: boolean): Track {
     const track = createTrack({ id: 'midi', name: 'MIDI', kind: 'midi', withoutDefaultDevice: true });
     const grandBoule: Device = {
@@ -145,10 +149,10 @@ function seedGrandBouleTrack(warm: boolean): Track {
     trackStore.set({ tracks: [track], selectedTrackId: track.id });
     flushAutomergeStorageWrites();
     if (warm) {
-        expect(projectTrackToLiveStrip({ trackId: track.id })).toMatchObject({
-            acceptance: 'accepted',
-            application: 'applied',
-        });
+        const projected = projectTrackToLiveStrip({ trackId: track.id });
+        if (projected?.acceptance !== 'accepted' || projected.application !== 'applied') {
+            throw new Error(`Expected warm strip initialization, got ${JSON.stringify(projected)}`);
+        }
     }
     const editedState = { version: 1, data: { temperament: 'werckmeister-iii' } };
     trackStore.set({
@@ -185,10 +189,10 @@ function seedFermenterTrack(warm: boolean): Track {
     trackStore.set({ tracks: [track], selectedTrackId: track.id });
     flushAutomergeStorageWrites();
     if (warm) {
-        expect(projectTrackToLiveStrip({ trackId: track.id })).toMatchObject({
-            acceptance: 'accepted',
-            application: 'applied',
-        });
+        const projected = projectTrackToLiveStrip({ trackId: track.id });
+        if (projected?.acceptance !== 'accepted' || projected.application !== 'applied') {
+            throw new Error(`Expected warm strip initialization, got ${JSON.stringify(projected)}`);
+        }
     }
     trackStore.set({
         tracks: [
@@ -359,10 +363,7 @@ describe('stopped rebuild on genuine live-strip mismatch', () => {
 
         await redo();
         expect(currentTrack().devices.map((device) => device.id)).toEqual(['fermenter', 'effect']);
-        expect(readAudioEngine().getTrackStrip(track.id)?.deviceNodes.map((device) => device.deviceId)).toEqual([
-            'fermenter',
-            'effect',
-        ]);
+        expect(liveIds(track.id)).toEqual(['fermenter', 'effect']);
     });
 
     it('rebuilds a diverged edited Grand Boule strip on builtin-chorus insert while stopped with clean Undo/Redo', async () => {
@@ -403,16 +404,11 @@ describe('stopped rebuild on genuine live-strip mismatch', () => {
 
         await undo();
         expect(currentTrack().devices.map((device) => device.id)).toEqual(['grand-boule']);
-        expect(readAudioEngine().getTrackStrip(track.id)?.deviceNodes.map((device) => device.deviceId)).toEqual([
-            'grand-boule',
-        ]);
+        expect(liveIds(track.id)).toEqual(['grand-boule']);
 
         await redo();
         expect(currentTrack().devices.map((device) => device.id)).toEqual(['grand-boule', 'effect']);
-        expect(readAudioEngine().getTrackStrip(track.id)?.deviceNodes.map((device) => device.deviceId)).toEqual([
-            'grand-boule',
-            'effect',
-        ]);
+        expect(liveIds(track.id)).toEqual(['grand-boule', 'effect']);
     });
 
     it('falls back to deactivation and rebuild when the live strip has unsorted parameterIds', async () => {

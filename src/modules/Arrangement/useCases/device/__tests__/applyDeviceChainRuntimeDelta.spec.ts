@@ -8,7 +8,7 @@ import { trackStore } from '../../../stores/trackStore';
 import { applyDeviceChainRuntimeDelta } from '../applyDeviceChainRuntimeDelta';
 import { hasLiveProjectHostTrack } from '../hasLiveProjectHostTrack';
 
-import type { applyRuntimeGraphDelta } from '#/modules/AudioEngine/useCases';
+import type { applyRuntimeGraphDelta, setTrackOutput } from '#/modules/AudioEngine/useCases';
 import type { Track } from '../../../stores/trackStore';
 import type { projectTrackToLiveStrip } from '../../projectTrackToLiveStrip';
 
@@ -38,9 +38,7 @@ const mocks = vi.hoisted(() => ({
     >(() => ({})),
     deactivateTrackStrip: vi.fn<(trackId: string) => void>(),
     ensureBusStrip: vi.fn<(busId: string) => void>(),
-    setTrackOutput: vi.fn<
-        (trackId: string, outputId: string, padBinding?: { toasterParentTrackId: string; padIndex: number }) => void
-    >(),
+    setTrackOutput: vi.fn<typeof setTrackOutput>(),
     projectTrackToLiveStrip: vi.fn<typeof projectTrackToLiveStrip>(),
     matchesRuntimeDeviceChainTopology: vi.fn(() => false),
     captureProjectRevision: vi.fn(() => 'project-1'),
@@ -919,10 +917,7 @@ describe('applyDeviceChainRuntimeDelta', () => {
                 },
                 after: expect.objectContaining({
                     id: after.id,
-                    devices: [
-                        expect.objectContaining({ id: 'device-1' }),
-                        expect.objectContaining({ id: 'chorus-1' }),
-                    ],
+                    devices: [expect.objectContaining({ id: 'device-1' }), expect.objectContaining({ id: 'chorus-1' })],
                 }),
             })
         );
@@ -963,7 +958,13 @@ describe('applyDeviceChainRuntimeDelta', () => {
             bypassed: false,
             parameterValues: { frequency: 1000 },
         };
-        const yeast = { id: 'yeast-1', name: 'Yeast', type: 'yeast', bypassed: false, parameterValues: { chance: 0.5 } };
+        const yeast = {
+            id: 'yeast-1',
+            name: 'Yeast',
+            type: 'yeast',
+            bypassed: false,
+            parameterValues: { chance: 0.5 },
+        };
         const before = { ...base, devices: [eq] };
         const after = { ...base, devices: [eq, yeast] };
         trackStore.set({ tracks: [after], selectedTrackId: after.id, ghostClips: [] });
@@ -1188,11 +1189,12 @@ describe('applyDeviceChainRuntimeDelta', () => {
             sends: [{ busId: busAfter.id, level: 0.5, preFader: false }],
         };
         trackStore.set({ tracks: [busAfter, child], selectedTrackId: busAfter.id, ghostClips: [] });
-        mocks.getTrackStrip.mockImplementation((trackId) =>
-            trackId === busAfter.id
-                ? { deviceNodes: [{ deviceId: 'eq-1', type: 'builtin-eq', parameterIds: ['z', 'a'] }] }
-                : {}
-        );
+        mocks.getTrackStrip.mockImplementation((trackId) => {
+            if (trackId === busAfter.id) {
+                return { deviceNodes: [{ deviceId: 'eq-1', type: 'builtin-eq', parameterIds: ['z', 'a'] }] };
+            }
+            return {};
+        });
         mocks.applyRuntimeGraphDelta.mockReturnValueOnce({
             acceptance: 'rejected',
             application: 'not-applied',
