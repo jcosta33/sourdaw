@@ -12,7 +12,7 @@ test('track templates restore the MIDI effects added in the inspector', async ({
     const source = rows.first();
     await source.click();
     await source.click({ button: 'right' });
-    await page.getByRole('menuitem', { name: 'Rename', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Rename…', exact: true }).click();
     const rename = page.getByRole('textbox', { name: 'Rename Track' });
     await rename.fill('MIDI FX Template');
     await rename.press('Enter');
