@@ -48,8 +48,9 @@ export const handleAddMapping = createHandler<'addMapping'>({
     },
     describe: (action, context) => {
         const { modulator, isNoop } = getMappingTarget(action.payload.modulatorId, action.payload.mapping, context);
+        const sourceName = modulator ? modulator.name.trim() || modulator.id : '';
         const label = modulator
-            ? `Map ${modulator.name.trim() || modulator.id} to ${describeMappingTarget(action.payload.mapping, context)}`
+            ? `Map ${sourceName} to ${describeMappingTarget(action.payload.mapping, context)}`
             : 'Add modulation mapping';
         if (isNoop) {
             return { label, inverseAction: null };

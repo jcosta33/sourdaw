@@ -3,6 +3,11 @@ import { type AppAction, type HandlerValidationContext } from '#/utils/handlerCo
 import { getPlannedTrackState } from '../handlers/getPlannedTrackState';
 import { type Track } from '../models/Track';
 
+const WHOLE_PROJECT_DISPLAY_ACTIONS: ReadonlySet<AppAction['type']> = new Set([
+    'removeAllTracks',
+    'consolidateAllTracks',
+]);
+
 function affectsAutoOrganizeDisplayTrack(
     payload: Extract<AppAction, { type: 'autoOrganizeProject' }>['payload'],
     trackId: string
@@ -27,26 +32,7 @@ function affectsAutoOrganizeDisplayTrack(
     );
 }
 
-function affectsDisplayTrack(action: AppAction, trackId: string): boolean {
-    if (action.type === 'removeAllTracks' || action.type === 'consolidateAllTracks') {
-        return true;
-    }
-    if (action.type === 'restoreTracks') {
-        return action.payload.restores.some(
-            (restore) =>
-                restore.trackId === trackId ||
-                restore.batchRestoreTracks?.some((sibling) => sibling.trackId === trackId) === true
-        );
-    }
-    if (action.type === 'autoOrganizeProject') {
-        return affectsAutoOrganizeDisplayTrack(action.payload, trackId);
-    }
-    if (action.type === 'restoreTrackClipStates') {
-        return action.payload.replacement.some((entry) => entry.trackId === trackId);
-    }
-    if (action.type === 'restoreTrackGroupMemberships') {
-        return action.payload.removeFolderId === trackId || action.payload.restoreFolder?.id === trackId;
-    }
+function matchesSingleTrackDisplayAction(action: AppAction, trackId: string): boolean {
     if (
         action.type === 'loadPreset' ||
         action.type === 'loadExternalPlugin' ||
@@ -55,6 +41,39 @@ function affectsDisplayTrack(action: AppAction, trackId: string): boolean {
         action.type === 'bounceInPlace'
     ) {
         return action.payload.trackId === trackId;
+    }
+    return false;
+}
+
+function affectsTrackCollectionRestore(action: AppAction, trackId: string): boolean {
+    if (action.type === 'restoreTracks') {
+        return action.payload.restores.some(
+            (restore) =>
+                restore.trackId === trackId ||
+                restore.batchRestoreTracks?.some((sibling) => sibling.trackId === trackId) === true
+        );
+    }
+    if (action.type === 'restoreTrackClipStates') {
+        return action.payload.replacement.some((entry) => entry.trackId === trackId);
+    }
+    if (action.type === 'restoreTrackGroupMemberships') {
+        return action.payload.removeFolderId === trackId || action.payload.restoreFolder?.id === trackId;
+    }
+    return false;
+}
+
+function affectsDisplayTrack(action: AppAction, trackId: string): boolean {
+    if (WHOLE_PROJECT_DISPLAY_ACTIONS.has(action.type)) {
+        return true;
+    }
+    if (action.type === 'autoOrganizeProject') {
+        return affectsAutoOrganizeDisplayTrack(action.payload, trackId);
+    }
+    if (matchesSingleTrackDisplayAction(action, trackId)) {
+        return true;
+    }
+    if (affectsTrackCollectionRestore(action, trackId)) {
+        return true;
     }
     if (action.type === 'discardCreatedTracks') {
         return action.payload.trackIds.includes(trackId);

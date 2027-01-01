@@ -74,7 +74,10 @@ afterEach(() => {
 
 describe('modulation mapping history labels', () => {
     it('uses the track state left by earlier batch actions', () => {
-        const rename: ActionOf<'renameTrack'> = { type: 'renameTrack', payload: { trackId: 'track-1', name: 'Sub bass' } };
+        const rename: ActionOf<'renameTrack'> = {
+            type: 'renameTrack',
+            payload: { trackId: 'track-1', name: 'Sub bass' },
+        };
         expect(labelAfter(rename)).toBe('Map Filter wobble to Sub bass · Warm filter · Cutoff');
         const remove: ActionOf<'removeTrack'> = { type: 'removeTrack', payload: { trackId: 'track-1' } };
         expect(labelAfter(remove)).toBe('Map Filter wobble to track-1 · device-1 · filter-cutoff (unresolved)');
@@ -149,7 +152,9 @@ describe('modulation mapping history labels', () => {
             type: 'restoreTracks',
             payload: { restores: [siblingRestore] },
         };
-        expect(labelAfter(viaBatchSibling)).toBe('Map Filter wobble to track-1 · device-1 · filter-cutoff (unresolved)');
+        expect(labelAfter(viaBatchSibling)).toBe(
+            'Map Filter wobble to track-1 · device-1 · filter-cutoff (unresolved)'
+        );
     });
 
     it('names the source and destination on add and remove while preserving the mapping in replay actions', () => {
@@ -193,12 +198,12 @@ describe('modulation mapping history labels', () => {
             targetParamId: mapping.targetParamId,
         };
         const removeAction = { type: 'removeMapping', payload: { modulatorId: 'mod-1', target } } as const;
+        const removeLabelAfter = (prior: AppAction): string =>
+            handleRemoveMapping.describe(removeAction, { actions: [prior, removeAction], actionIndex: 1 }).label;
         const rename = { type: 'renameTrack', payload: { trackId: 'track-1', name: 'Sub bass' } } as const;
-        expect(handleRemoveMapping.describe(removeAction, { actions: [rename, removeAction], actionIndex: 1 }).label).toBe(
-            'Remove Filter wobble mapping to Sub bass · Warm filter · Cutoff'
-        );
+        expect(removeLabelAfter(rename)).toBe('Remove Filter wobble mapping to Sub bass · Warm filter · Cutoff');
         const remove = { type: 'removeTrack', payload: { trackId: 'track-1' } } as const;
-        expect(handleRemoveMapping.describe(removeAction, { actions: [remove, removeAction], actionIndex: 1 }).label).toBe(
+        expect(removeLabelAfter(remove)).toBe(
             'Remove Filter wobble mapping to track-1 · device-1 · filter-cutoff (unresolved)'
         );
     });
