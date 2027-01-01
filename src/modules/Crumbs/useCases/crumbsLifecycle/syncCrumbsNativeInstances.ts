@@ -73,6 +73,18 @@ import { ensureSliceInstance, removeSliceInstance } from '../../stores/sliceStor
 import { syncCrumbsRecordingState } from '../recording/syncCrumbsRecordingState';
 
 import { ensureCrumbsInstanceFromProject } from './ensureCrumbsInstanceFromProject';
+import {
+    clearCrumbsParamSyncState,
+    createCrumbsParamSyncState,
+    deleteCrumbsParamSyncDevice,
+    hasUnsyncedCrumbsParameters,
+    pushCrumbsNativeParameters,
+    queueCrumbsParameterSync,
+    readCrumbsDevices,
+    subscribeCrumbsAttachmentParamResync,
+    type CrumbsParamSyncState,
+    type SyncedCrumbsParams,
+} from './syncCrumbsNativeParameters';
 
 import type { CrumbsMode } from '../../models/CrumbsTypes';
 
@@ -89,15 +101,7 @@ function isDuplicateInstanceRefusal(error: unknown): boolean {
 }
 
 function crumbsDeviceIds(state: TrackStoreState | null): ReadonlySet<string> {
-    const ids = new Set<string>();
-    for (const track of state?.tracks ?? []) {
-        for (const device of track.devices) {
-            if (device.type === CRUMBS_DEVICE_TYPE) {
-                ids.add(device.id);
-            }
-        }
-    }
-    return ids;
+    return new Set(readCrumbsDevices(state).keys());
 }
 
 async function restoreInstanceSample(deviceId: string): Promise<void> {
@@ -123,7 +127,8 @@ async function restoreInstanceSample(deviceId: string): Promise<void> {
 async function restoreInstancePlayback(
     deviceId: string,
     restoreSample: boolean,
-    isCurrent: () => boolean
+    isCurrent: () => boolean,
+    syncedParams: Map<string, SyncedCrumbsParams>
 ): Promise<void> {
     const modeWatch = watchPlaybackMode(deviceId);
     let appliedRevision = -1;
@@ -144,6 +149,9 @@ async function restoreInstancePlayback(
                 samplePending = false;
                 await restoreInstanceSample(deviceId);
             }
+        }
+        if (isCurrent()) {
+            await pushCrumbsNativeParameters(deviceId, syncedParams, isCurrent);
         }
         if (isCurrent()) {
             markCrumbsInstanceBound(deviceId);
@@ -226,10 +234,11 @@ type CrumbsInstanceOpening = {
     mayAdoptDuplicate: () => boolean;
     onCreated: () => void;
     onDispatch: () => void;
+    syncedParams: Map<string, SyncedCrumbsParams>;
 };
 
 async function openInstance(deviceId: string, opening: CrumbsInstanceOpening): Promise<void> {
-    const { isCurrent, mayAdoptDuplicate, onCreated, onDispatch } = opening;
+    const { isCurrent, mayAdoptDuplicate, onCreated, onDispatch, syncedParams } = opening;
     if (!isCurrent()) {
         return;
     }
@@ -265,7 +274,7 @@ async function openInstance(deviceId: string, opening: CrumbsInstanceOpening): P
             // it does not change what a write reaches.
             logger.debug(`[Crumbs] instance ${deviceId} is already bound to the engine`);
             // A surviving instance already owns its sample pool.
-            await restoreInstancePlayback(deviceId, false, isCurrent);
+            await restoreInstancePlayback(deviceId, false, isCurrent, syncedParams);
             if (!isCurrent()) {
                 return;
             }
@@ -295,10 +304,13 @@ async function openInstance(deviceId: string, opening: CrumbsInstanceOpening): P
         return;
     }
     if (nativeDefault.isUntouched()) {
-        markCrumbsInstanceBound(deviceId);
+        await pushCrumbsNativeParameters(deviceId, syncedParams, isCurrent);
+        if (isCurrent()) {
+            markCrumbsInstanceBound(deviceId);
+        }
         return;
     }
-    await restoreInstancePlayback(deviceId, true, isCurrent);
+    await restoreInstancePlayback(deviceId, true, isCurrent, syncedParams);
 }
 
 async function closeInstance(
@@ -443,6 +455,7 @@ type NativeCrumbsSyncState = {
     live: Map<string, NativeOpeningToken>;
     heldIds: Map<string, AttachmentHold>;
     closing: Map<string, ClosingCrumbsCarrier>;
+    paramSync: CrumbsParamSyncState;
     queue: (deviceId: string, work: () => Promise<void>) => void;
 };
 
@@ -506,6 +519,7 @@ function retireNativeCrumbsInstances(sync: NativeCrumbsSyncState): void {
         });
     }
     live.clear();
+    clearCrumbsParamSyncState(sync.paramSync);
     for (const [deviceId, carrier] of closing) {
         if (carrier.hold) {
             continue;
@@ -534,11 +548,31 @@ function queueClosingCrumbsInstance(sync: NativeCrumbsSyncState, deviceId: strin
     });
 }
 
-function hydrateNativeCrumbs(sync: NativeCrumbsSyncState, state: TrackStoreState | null): void {
-    const present = crumbsDeviceIds(state);
+function captureIsCurrentToken(sync: NativeCrumbsSyncState, deviceId: string): (() => boolean) | undefined {
+    const token = sync.live.get(deviceId);
+    if (!token) {
+        return undefined;
+    }
+    return () => sync.isActive() && sync.live.get(deviceId) === token;
+}
 
-    for (const deviceId of present) {
+function hydrateNativeCrumbs(sync: NativeCrumbsSyncState, state: TrackStoreState | null): void {
+    const present = readCrumbsDevices(state);
+
+    for (const [deviceId, parameterValues] of present) {
         if (sync.live.has(deviceId)) {
+            const lifecycle = readCrumbsNativeLifecycle(deviceId);
+            if (lifecycle === 'failed' || lifecycle === 'restore-failed') {
+                continue;
+            }
+            if (hasUnsyncedCrumbsParameters(deviceId, parameterValues, sync.paramSync.syncedParams.get(deviceId))) {
+                queueCrumbsParameterSync(
+                    sync.paramSync,
+                    deviceId,
+                    (id) => captureIsCurrentToken(sync, id),
+                    sync.queue
+                );
+            }
             continue;
         }
         const token = { dispatched: false, opening: beginNativeOpening(deviceId) };
@@ -553,6 +587,7 @@ function hydrateNativeCrumbs(sync: NativeCrumbsSyncState, state: TrackStoreState
                     onDispatch: () => {
                         token.dispatched = true;
                     },
+                    syncedParams: sync.paramSync.syncedParams,
                 });
             } finally {
                 finishNativeOpening(
@@ -572,6 +607,7 @@ function hydrateNativeCrumbs(sync: NativeCrumbsSyncState, state: TrackStoreState
         }
         const token = sync.live.get(deviceId);
         sync.live.delete(deviceId);
+        deleteCrumbsParamSyncDevice(sync.paramSync, deviceId);
         if (token) {
             finishNativeOpening(deviceId, token.opening, false);
             if (token.dispatched) {
@@ -634,6 +670,7 @@ export function syncCrumbsNativeInstances(): () => void {
         live,
         heldIds,
         closing,
+        paramSync: createCrumbsParamSyncState(),
         queue,
     };
 
@@ -647,10 +684,17 @@ export function syncCrumbsNativeInstances(): () => void {
             hydrateNativeCrumbs(sync, state);
         }
     });
+    const unsubscribeAttachment = subscribeCrumbsAttachmentParamResync(
+        sync.paramSync,
+        (deviceId) => sync.live.has(deviceId),
+        (deviceId) => captureIsCurrentToken(sync, deviceId),
+        queue
+    );
 
     return () => {
         active = false;
         unsubscribe();
+        unsubscribeAttachment();
         gate.dispose();
         disposeNativeCrumbsSync(sync);
     };

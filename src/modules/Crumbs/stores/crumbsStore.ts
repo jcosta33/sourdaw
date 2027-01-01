@@ -96,6 +96,10 @@ export function endCrumbsParamPreview(instanceId: string, paramId: CrumbsPersist
     }
 }
 
+export function isCrumbsParamPreviewing(instanceId: string, paramId: CrumbsPersistedParamId): boolean {
+    return activeParamPreviews.get(instanceId)?.has(paramId) ?? false;
+}
+
 export function ensureInstance(instanceId: string): void {
     crumbsStore.update((s) => {
         if (!s) {
@@ -320,8 +324,60 @@ export function setVoiceStack(instanceId: string, updates: Partial<VoiceStackPar
  * to that same range; a second, hand-copied bound is how `setMasterGain`'s 0..2
  * came to disagree with the descriptor's 0..1.
  */
-export function applyCrumbsParamValue(instanceId: string, paramId: CrumbsPersistedParamId, value: number): void {
+function applyCrumbsTargetValue(
+    state: CrumbsState,
+    paramId: CrumbsPersistedParamId,
+    value: number
+): CrumbsState {
     const target = CRUMBS_PARAM_TARGETS[paramId];
+    if (target.kind === 'envelope') {
+        return { ...state, envelope: { ...state.envelope, [target.key]: value } };
+    }
+    if (target.kind === 'voiceStack') {
+        return { ...state, voiceStack: { ...state.voiceStack, [target.key]: value } };
+    }
+    return { ...state, [target.key]: value };
+}
+
+function resolveCrumbsProjectParameter(
+    paramId: CrumbsPersistedParamId,
+    parameterValues?: Readonly<Record<string, unknown>>
+): number {
+    const raw = parameterValues?.[paramId];
+    if (typeof raw === 'number' && Number.isFinite(raw)) {
+        return paramId === 'stackCount' ? Math.trunc(raw) : raw;
+    }
+    const target = CRUMBS_PARAM_TARGETS[paramId];
+    if (target.kind === 'envelope') {
+        return defaultCrumbsState.envelope[target.key];
+    }
+    if (target.kind === 'voiceStack') {
+        return defaultCrumbsState.voiceStack[target.key];
+    }
+    return defaultCrumbsState[target.key];
+}
+
+export function resolveCrumbsProjectParameters(
+    parameterValues?: Readonly<Record<string, unknown>>
+): Record<CrumbsPersistedParamId, number> {
+    return {
+        masterGain: resolveCrumbsProjectParameter('masterGain', parameterValues),
+        attack: resolveCrumbsProjectParameter('attack', parameterValues),
+        hold: resolveCrumbsProjectParameter('hold', parameterValues),
+        decay: resolveCrumbsProjectParameter('decay', parameterValues),
+        sustain: resolveCrumbsProjectParameter('sustain', parameterValues),
+        release: resolveCrumbsProjectParameter('release', parameterValues),
+        filterCutoff: resolveCrumbsProjectParameter('filterCutoff', parameterValues),
+        filterResonance: resolveCrumbsProjectParameter('filterResonance', parameterValues),
+        tune: resolveCrumbsProjectParameter('tune', parameterValues),
+        pan: resolveCrumbsProjectParameter('pan', parameterValues),
+        stackCount: resolveCrumbsProjectParameter('stackCount', parameterValues),
+        detuneSpread: resolveCrumbsProjectParameter('detuneSpread', parameterValues),
+        stackSpread: resolveCrumbsProjectParameter('stackSpread', parameterValues),
+    };
+}
+
+export function applyCrumbsParamValue(instanceId: string, paramId: CrumbsPersistedParamId, value: number): void {
     crumbsStore.update((s) => {
         if (!s) {
             return s;
@@ -330,21 +386,9 @@ export function applyCrumbsParamValue(instanceId: string, paramId: CrumbsPersist
         if (!inst) {
             return s;
         }
-        if (target.kind === 'envelope') {
-            return {
-                ...s,
-                [instanceId]: { ...inst, envelope: { ...inst.envelope, [target.key]: value } },
-            };
-        }
-        if (target.kind === 'voiceStack') {
-            return {
-                ...s,
-                [instanceId]: { ...inst, voiceStack: { ...inst.voiceStack, [target.key]: value } },
-            };
-        }
         return {
             ...s,
-            [instanceId]: { ...inst, [target.key]: value },
+            [instanceId]: applyCrumbsTargetValue(inst, paramId, value),
         };
     });
 }
@@ -353,6 +397,7 @@ export function replaceCrumbsProjectParameters(
     instanceId: string,
     parameterValues: Readonly<Record<string, unknown>>
 ): void {
+    const resolved = resolveCrumbsProjectParameters(parameterValues);
     crumbsStore.update((instances) => {
         const current = instances?.[instanceId];
         if (!instances || !current) {
@@ -364,26 +409,7 @@ export function replaceCrumbsProjectParameters(
             if (activeParamPreviews.get(instanceId)?.has(paramId)) {
                 continue;
             }
-            const target = CRUMBS_PARAM_TARGETS[paramId];
-            const raw = parameterValues[paramId];
-            let value: number;
-            if (typeof raw === 'number' && Number.isFinite(raw)) {
-                value = paramId === 'stackCount' ? Math.trunc(raw) : raw;
-            } else if (target.kind === 'envelope') {
-                value = defaultCrumbsState.envelope[target.key];
-            } else if (target.kind === 'voiceStack') {
-                value = defaultCrumbsState.voiceStack[target.key];
-            } else {
-                value = defaultCrumbsState[target.key];
-            }
-
-            if (target.kind === 'envelope') {
-                next = { ...next, envelope: { ...next.envelope, [target.key]: value } };
-            } else if (target.kind === 'voiceStack') {
-                next = { ...next, voiceStack: { ...next.voiceStack, [target.key]: value } };
-            } else {
-                next = { ...next, [target.key]: value };
-            }
+            next = applyCrumbsTargetValue(next, paramId, resolved[paramId]);
         }
 
         return { ...instances, [instanceId]: next };
