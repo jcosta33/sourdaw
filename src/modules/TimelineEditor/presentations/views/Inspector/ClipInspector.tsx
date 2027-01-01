@@ -187,23 +187,17 @@ function computeAudioPreviewMetrics({
     };
 }
 
-function ClipAudioFieldsGrid({
+function ClipFadeFields({
     clip,
-    meter,
     duration,
-    trim,
     fade,
-    metrics,
 }: {
     clip: Clip;
-    meter: ReturnType<typeof useMeterInput>;
     duration: number;
-    trim: ReturnType<typeof useTrimGestures>;
     fade: ReturnType<typeof useFadeGestures>;
-    metrics: ReturnType<typeof computeAudioPreviewMetrics>;
 }): ReactElement {
     return (
-        <div className="grid grid-cols-2 gap-x-3 gap-y-2.5">
+        <>
             <ClipCompactField
                 label="Fade in"
                 ariaLabel="Fade in duration"
@@ -228,6 +222,28 @@ function ClipAudioFieldsGrid({
                 onPreviewCancel={fade.cancelFadePreviews}
                 onCommit={(value) => fade.commitFade(clip.fadeInBeats, value)}
             />
+        </>
+    );
+}
+
+function ClipAudioFieldsGrid({
+    clip,
+    meter,
+    duration,
+    trim,
+    fade,
+    metrics,
+}: {
+    clip: Clip;
+    meter: ReturnType<typeof useMeterInput>;
+    duration: number;
+    trim: ReturnType<typeof useTrimGestures>;
+    fade: ReturnType<typeof useFadeGestures>;
+    metrics: ReturnType<typeof computeAudioPreviewMetrics>;
+}): ReactElement {
+    return (
+        <div className="grid grid-cols-2 gap-x-3 gap-y-2.5">
+            <ClipFadeFields clip={clip} duration={duration} fade={fade} />
             <ClipCompactField
                 label="Trim start"
                 ariaLabel="Trim clip start"

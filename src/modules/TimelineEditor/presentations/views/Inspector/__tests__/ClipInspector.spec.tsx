@@ -769,10 +769,7 @@ describe('ClipInspector', () => {
 
     it('displays MIDI trim offsets as 0 beats at rest and translates typed trim offsets to clip beats', () => {
         render(
-            <ClipInspector
-                {...defaultProps}
-                clip={{ ...defaultProps.clip, type: 'midi', startBeat: 8, endBeat: 16 }}
-            />
+            <ClipInspector {...defaultProps} clip={{ ...defaultProps.clip, type: 'midi', startBeat: 8, endBeat: 16 }} />
         );
 
         const trimStart = screen.getByRole('slider', { name: 'Trim clip start' });

@@ -104,7 +104,7 @@ function parseAndClampWith({
     max: number;
     parseInput?: (text: string) => number | null;
 }): number | null {
-    let parsed: number | null = null;
+    let parsed: number | null;
     if (parseInput !== undefined) {
         parsed = parseInput(text);
     } else {
