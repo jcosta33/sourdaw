@@ -1927,15 +1927,20 @@ print('fixture passed')
                 'scripts/boundaries/dependency-cruiser.types.cjs',
                 'electron/channels.ts',
                 'public/wasm/daw-dsp/daw_dsp.js',
+                'public/wasm/daw-dsp/package.json',
                 'crates/daw-dsp/benches/wasm/server.mjs',
+                'crates/daw-dsp/benches/wasm/server.d.mts',
                 'crates/proof-chamber/tests/fixtures/infinite_space_patch.json',
+                '.agents/ui-scripts/utils.ts',
                 '.dependency-cruiser.cjs',
                 '.dependency-cruiser-known-violations-contract-reexports.json',
                 '.dependency-cruiser-warning-census.json',
                 'tsconfig.json',
                 'tsconfig.test.json',
                 'vite.config.ts',
+                'vite-env.d.ts',
                 'playwright.config.ts',
+                'eslint.config.mjs',
                 'package.json',
                 'pnpm-lock.yaml',
                 '.github/workflows/validation.yml',
@@ -1945,6 +1950,7 @@ print('fixture passed')
                 'docs/architecture.md',
                 'README.md',
                 'crates/daw-dsp/src/lib.rs',
+                'release/open-source-inventory.json',
             ] as const;
 
             const decideSteps = toArray(decide.steps, 'decide steps').map((step) => toObject(step, 'decide step'));
@@ -2080,7 +2086,11 @@ print('fixture passed')
                 expect(toolingSelectedRun.status, toolingSelectedRun.stderr).toBe(0);
                 expect(readFileSync(output, 'utf8')).toContain('boundaries=true\n');
 
-                const toolingUnselectedRun = runScope({ PROFILE: 'tooling', BOUNDARIES: 'false' });
+                const toolingUnselectedRun = runScope({
+                    PROFILE: 'tooling',
+                    BOUNDARIES: 'false',
+                    UNCLASSIFIED: 'true',
+                });
                 expect(toolingUnselectedRun.status, toolingUnselectedRun.stderr).toBe(0);
                 expect(readFileSync(output, 'utf8')).toContain('boundaries=false\n');
 
