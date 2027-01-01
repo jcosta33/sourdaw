@@ -397,7 +397,7 @@ describe('interrupted external plugin load and reopen recovery', () => {
                     return Promise.resolve({ unloadedInstanceIds, errors: [], reports: [] });
                 }
                 if (typeof instanceId !== 'string') {
-                    throw new TypeError(`Expected string instanceId for unload_plugin, got ${String(instanceId)}`);
+                    throw new TypeError(`Expected string instanceId for unload_plugin, got ${typeof instanceId}`);
                 }
                 runningInstances.delete(instanceId);
                 return Promise.resolve({ unloadedInstanceIds: [instanceId], errors: [], reports: [] });
