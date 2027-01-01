@@ -9,17 +9,19 @@ import { useGlobalKeyboardShortcuts } from '#/modules/CommandInterface/presentat
 import { defaultOnboardingState, onboardingStore } from '#/modules/Onboarding/stores';
 import { preferencesStore } from '#/modules/Preferences/stores';
 import { defaultPreferences } from '#/modules/Preferences/useCases';
-import { repairProjectData, unlockProjectScopedBrief } from '#/modules/Project/useCases';
+import { exportProjectFile, repairProjectData, unlockProjectScopedBrief } from '#/modules/Project/useCases';
 import { useArrangementMinimumHeight } from '#/modules/TimelineEditor/presentations/views';
 import { MIN_ARRANGE_COLUMN_WIDTH } from '#/utils/Layout/allocateMainFirstWidths';
 import { cn } from '#/utils/Styles/cn';
 import { SURFACE_FOCUS_CLASS_NAME } from '#/utils/UI/focusOutline';
 
 import { alphaNoticeStore } from '../../stores/alphaNoticeStore';
+import { AutoSaveFailureBanner } from '../components/AutoSaveFailureBanner';
 import { EngineFallbackNotice } from '../components/EngineFallbackNotice';
 import { ProjectMutationRefusedBanner } from '../components/ProjectMutationRefusedBanner';
 import { useActiveDevicePanel } from '../hooks/useActiveDevicePanel';
 import { useAppInitialization } from '../hooks/useAppInitialization';
+import { useAutoSaveHealth } from '../hooks/useAutoSaveHealth';
 import { useBottomDockResize } from '../hooks/useBottomDockResize';
 import { useEngineFallbackNotice } from '../hooks/useEngineFallbackNotice';
 import { useNativeApplicationMenu } from '../hooks/useNativeApplicationMenu';
@@ -62,6 +64,7 @@ const useShellState = (selectedClipId: string | null) => {
     const project = useProjectState();
     const projectLoadFailure = useProjectLoadFailure();
     const projectMutationRefusal = useProjectMutationRefusal();
+    const autoSaveHealth = useAutoSaveHealth();
     const engineFallback = useEngineFallbackNotice();
     const prefs = useStore(preferencesStore, defaultPreferences);
     const trackFacts = useShellTrackFacts(selectedClipId);
@@ -100,6 +103,7 @@ const useShellState = (selectedClipId: string | null) => {
         project,
         projectLoadFailure,
         projectMutationRefusal,
+        autoSaveHealth,
         engineFallback,
         prefs,
         aiPanelOpen,
@@ -207,6 +211,13 @@ const ShellPlates = ({
                     onRepair={repairProjectData}
                     onUnlock={unlockProjectScopedBrief}
                 />
+            ) : null}
+
+            {shell.project.initialized &&
+            !shell.project.loading &&
+            shell.projectLoadFailure === null &&
+            shell.autoSaveHealth.status === 'failing' ? (
+                <AutoSaveFailureBanner health={shell.autoSaveHealth} onExportProjectFile={exportProjectFile} />
             ) : null}
 
             {/* Whole-engine failure, not a per-device problem: mounted once at
