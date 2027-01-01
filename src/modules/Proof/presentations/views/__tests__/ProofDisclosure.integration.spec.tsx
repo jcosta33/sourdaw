@@ -1365,6 +1365,7 @@ describe('Proof cumulative disclosure in project truth', () => {
             expect(captureUndoHistory().past).toMatchObject([
                 { action: { type: 'setDeviceParameter', payload: { paramId: 'lim_ceiling', value: first } } },
                 { action: { type: 'setDeviceParameter', payload: { paramId: 'lim_ceiling', value: -12 } } },
+                { action: { type: 'setDeviceParameter', payload: { paramId: 'eq_bypass', value: 1 } } },
             ]);
         } finally {
             held.resolve();
