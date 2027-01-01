@@ -250,8 +250,6 @@ function claimCarriersOf(
     });
 }
 
-type TopologyBatchOutcome = Awaited<ReturnType<typeof applyTopologyBatch>>;
-
 /**
  * Set the engine rolling, once its maps and loop region are installed.
  *
@@ -651,6 +649,58 @@ async function abandonStagedDetectorStart(
     return declineUnreconciledStart(backend, monitorTracks, reason);
 }
 
+type MonitorFenceResult =
+    | Readonly<{ outcome: 'declined'; reason: string }>
+    | Readonly<{
+          outcome: 'ready';
+          installed: InstalledProjection;
+          rebound: Extract<TopologyBatchOutcome, { outcome: 'applied' }>;
+          validateInputMonitor?: () => void;
+      }>;
+
+async function awaitNativeMonitorFenceOrFallback(input: {
+    prepared: PreparedSession;
+    installed: InstalledProjection;
+    rebound: Extract<TopologyBatchOutcome, { outcome: 'applied' }>;
+    sampleRate: number;
+}): Promise<MonitorFenceResult> {
+    const { prepared, installed, rebound, sampleRate } = input;
+    const monitorTracks = nativeInputMonitorTrackIds(rebound.commands);
+    if (monitorTracks.length === 0) {
+        return { outcome: 'ready', installed, rebound };
+    }
+    function ownsInput(): boolean {
+        return prepared.stillMonitorsDefaultInput(monitorTracks);
+    }
+    if (await waitForNativeMonitorFence(rebound.result, ownsInput, (position) => position.inputMonitorReady === true)) {
+        return {
+            outcome: 'ready',
+            installed,
+            rebound,
+            validateInputMonitor: () => {
+                if (!ownsInput()) {
+                    throw new Error('Default input monitoring changed before the native roll');
+                }
+            },
+        };
+    }
+    const programme = readSessionProgramme({
+        ...prepared.topology,
+        nativeMonitoredTrackIds: new Set(),
+        attachedInstanceIds: installed.attachedInstanceIds,
+        sampleRate,
+    });
+    const commands = prepared.projectTopology(installed.attachedInstanceIds, programme, false);
+    const fallback = await applyTopologyBatch({ backend: prepared.backend, commands });
+    if (fallback.outcome !== 'applied') {
+        await releaseStagedNativeInputs(prepared.backend, monitorTracks);
+        abandonSessionStart(prepared.backend);
+        notifyNativeDecline(fallback.reason);
+        return { outcome: 'declined', reason: fallback.reason };
+    }
+    return { outcome: 'ready', installed: { ...installed, programme }, rebound: fallback };
+}
+
 async function settleInputMonitorStart(input: {
     prepared: PreparedSession;
     installed: InstalledProjection;
@@ -660,42 +710,16 @@ async function settleInputMonitorStart(input: {
     savedDetector: ReturnType<typeof captureSavedClapDetectorStart>;
 }): Promise<NativeLiveGraphSessionResult> {
     const { prepared, session } = input;
-    let { rebound, installed } = input;
-    const monitorTracks = nativeInputMonitorTrackIds(rebound.commands);
-    let validateInputMonitor: (() => void) | undefined;
-    if (monitorTracks.length > 0) {
-        const ownsInput = () => prepared.stillMonitorsDefaultInput(monitorTracks);
-        if (
-            await waitForNativeMonitorFence(
-                rebound.result,
-                ownsInput,
-                (position) => position.inputMonitorReady === true
-            )
-        ) {
-            validateInputMonitor = () => {
-                if (!ownsInput()) {
-                    throw new Error('Default input monitoring changed before the native roll');
-                }
-            };
-        } else {
-            const programme = readSessionProgramme({
-                ...prepared.topology,
-                nativeMonitoredTrackIds: new Set(),
-                attachedInstanceIds: installed.attachedInstanceIds,
-                sampleRate: session.sampleRate,
-            });
-            const commands = prepared.projectTopology(installed.attachedInstanceIds, programme, false);
-            const fallback = await applyTopologyBatch({ backend: prepared.backend, commands });
-            if (fallback.outcome !== 'applied') {
-                await releaseStagedNativeInputs(prepared.backend, monitorTracks);
-                abandonSessionStart(prepared.backend);
-                notifyNativeDecline(fallback.reason);
-                return { outcome: 'declined', reason: fallback.reason };
-            }
-            installed = { ...installed, programme };
-            rebound = fallback;
-        }
+    const fenced = await awaitNativeMonitorFenceOrFallback({
+        prepared,
+        installed: input.installed,
+        rebound: input.rebound,
+        sampleRate: session.sampleRate,
+    });
+    if (fenced.outcome === 'declined') {
+        return fenced;
     }
+    const { rebound, installed, validateInputMonitor } = fenced;
     await admitNativeClapAuxReturn(prepared.backend, rebound.result);
     let detector: Awaited<ReturnType<typeof stageSavedClapDetector>> | null = null;
     if (input.savedDetector) {
