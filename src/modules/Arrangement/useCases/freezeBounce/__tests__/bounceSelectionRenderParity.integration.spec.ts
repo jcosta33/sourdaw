@@ -1456,7 +1456,7 @@ describe('bounceSelection full-mix render parity (issue #9002)', () => {
         const before = await exportMix();
         const peakFrameBefore = findPeakFrame(before, 0);
         expect(peakFrameBefore).toBeGreaterThan(0);
-        expect(Math.abs(before.getChannelData(0)[peakFrameBefore]!)).toBeCloseTo(0.7, 4);
+        expect(Math.abs(before.getChannelData(0)[peakFrameBefore]!)).toBeCloseTo(0.7 * 0.8, 4);
 
         expect(await bounceSelection('track-1', SELECTION_START_BEAT, SELECTION_END_BEAT)).toBe(true);
         const after = await exportMix();

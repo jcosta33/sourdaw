@@ -107,8 +107,8 @@ function makeTrack(overrides: Partial<Track> = {}): Track {
     };
 }
 
-function createTransport(renderGraphOffline: ReturnType<typeof vi.fn>): NativeGraphTransport {
-    let sectionBytes = new Uint8Array(0);
+function createTransport(renderGraphOffline: NativeGraphTransport['renderGraphOffline']): NativeGraphTransport {
+    let sectionBytes: Uint8Array = new Uint8Array(0);
     let sectionOffset = 0;
     const sectionFrames = 4_096;
     return withNativeTimelineMaterialTransport({
@@ -172,7 +172,7 @@ describe('renderNativeSubgraphOffline latency projection', () => {
         source.getChannelData(1)[0] = 0.75;
         audioBufferCache.set('clip-buf', source);
 
-        const renderGraphOffline = vi.fn((input: { frames: number }) => {
+        const renderGraphOffline = vi.fn<NativeGraphTransport['renderGraphOffline']>((input) => {
             const interleaved = new Float32Array(input.frames * 2);
             interleaved[0] = 0.75;
             interleaved[1] = 0.75;
