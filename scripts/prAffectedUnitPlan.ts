@@ -181,11 +181,10 @@ export async function buildAffectedUnitPlan(
         return make('full', classification.fullReasons);
     }
     if (classification.changedSpecs.length === 0 && classification.changedSources.length === 0) {
-        const reasons: AffectedUnitReason[] =
-            classification.outsideV1Reasons.length > 0
-                ? classification.outsideV1Reasons
-                : [{ code: 'no-selected-specs' }];
-        return make('not-applicable', reasons, [], 0);
+        if (classification.outsideV1Reasons.length > 0) {
+            return make('not-applicable', classification.outsideV1Reasons, [], 0);
+        }
+        return make('not-applicable', [{ code: 'no-selected-specs' }], [], 0);
     }
 
     const queryPaths = [...new Set([...classification.changedSources, ...classification.changedSpecs])].sort(
