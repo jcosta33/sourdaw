@@ -1,6 +1,7 @@
 import { type ReactElement } from 'react';
 
 import { type GestureAuthority } from '#/components/daw/RotaryKnob';
+import { Stack } from '#/components/layout';
 
 import { type ProofPatch } from '../../models/ProofPatch';
 import { ProofDynSection } from '../components/ProofDynSection';
@@ -27,35 +28,69 @@ type ProofSectionContentProps = {
     onChainReorder: (order: ProofPatch['chainOrder']) => void;
 };
 
-export const ProofSectionContent = ({
-    section,
+const ProofChainSection = ({
     patch,
     deviceId,
     gestureOwner,
     gestureAuthority,
     onPatchChange,
     onChainReorder,
-    onLookaheadCancel,
-}: ProofSectionContentProps): ReactElement => (
-    <section aria-label={`${section} controls`} className="proof-window min-w-0 p-3">
-        {section === 'Macros' && (
-            <ProofMacros
+}: Omit<ProofSectionContentProps, 'section' | 'onLookaheadCancel'>): ReactElement => (
+    <Stack gap={3}>
+        <ProofMacros
+            patch={patch}
+            deviceId={deviceId}
+            gestureOwner={gestureOwner}
+            gestureAuthority={gestureAuthority}
+            onPatchChange={onPatchChange}
+        />
+        <ProofSignalChain
+            patch={patch}
+            deviceId={deviceId}
+            gestureOwner={gestureOwner}
+            gestureAuthority={gestureAuthority}
+            onPatchChange={onPatchChange}
+            onChainReorder={onChainReorder}
+        />
+    </Stack>
+);
+
+function renderSectionBody(props: ProofSectionContentProps): ReactElement {
+    const {
+        section,
+        patch,
+        deviceId,
+        gestureOwner,
+        gestureAuthority,
+        onPatchChange,
+        onChainReorder,
+        onLookaheadCancel,
+    } = props;
+
+    if (section === 'Chain') {
+        return (
+            <ProofChainSection
                 patch={patch}
                 deviceId={deviceId}
                 gestureOwner={gestureOwner}
                 gestureAuthority={gestureAuthority}
                 onPatchChange={onPatchChange}
+                onChainReorder={onChainReorder}
             />
-        )}
-        {section === 'EQ' && (
+        );
+    }
+    if (section === 'EQ') {
+        return (
             <ProofEqSection
                 patch={patch}
                 gestureOwner={gestureOwner}
                 gestureAuthority={gestureAuthority}
                 onPatchChange={onPatchChange}
             />
-        )}
-        {section === 'Dynamics' && (
+        );
+    }
+    if (section === 'Dynamics') {
+        return (
             <ProofDynSectionWithMeters
                 patch={patch}
                 deviceId={deviceId}
@@ -63,8 +98,10 @@ export const ProofSectionContent = ({
                 gestureAuthority={gestureAuthority}
                 onPatchChange={onPatchChange}
             />
-        )}
-        {section === 'Imager' && (
+        );
+    }
+    if (section === 'Imager') {
+        return (
             <ProofImagerSectionWithMeters
                 patch={patch}
                 deviceId={deviceId}
@@ -72,16 +109,20 @@ export const ProofSectionContent = ({
                 gestureAuthority={gestureAuthority}
                 onPatchChange={onPatchChange}
             />
-        )}
-        {section === 'Exciter' && (
+        );
+    }
+    if (section === 'Exciter') {
+        return (
             <ProofExciterSection
                 patch={patch}
                 gestureOwner={gestureOwner}
                 gestureAuthority={gestureAuthority}
                 onPatchChange={onPatchChange}
             />
-        )}
-        {section === 'Limiter' && (
+        );
+    }
+    if (section === 'Limiter') {
+        return (
             <ProofLimiterSectionWithMeters
                 onLookaheadCancel={onLookaheadCancel}
                 patch={patch}
@@ -90,18 +131,14 @@ export const ProofSectionContent = ({
                 gestureAuthority={gestureAuthority}
                 onPatchChange={onPatchChange}
             />
-        )}
-        {section === 'Signal Chain' && (
-            <ProofSignalChain
-                patch={patch}
-                deviceId={deviceId}
-                gestureOwner={gestureOwner}
-                gestureAuthority={gestureAuthority}
-                onPatchChange={onPatchChange}
-                onChainReorder={onChainReorder}
-            />
-        )}
-        {section === 'Metering' && <ProofMetering patch={patch} deviceId={deviceId} />}
+        );
+    }
+    return <ProofMetering patch={patch} deviceId={deviceId} />;
+}
+
+export const ProofSectionContent = (props: ProofSectionContentProps): ReactElement => (
+    <section aria-label={`${props.section} controls`} className="proof-window min-w-0 p-3">
+        {renderSectionBody(props)}
     </section>
 );
 

@@ -157,6 +157,8 @@ function scheduleAutomationLanes(context: ScheduleAutomationLanesInput): void {
         projectBeatToSeconds: input.projectBeatToSeconds,
         trackGainNode: input.trackGainNode,
         trackPanNode: input.trackPanNode,
+        trackPanLawGain: input.trackPanLawGain,
+        panLawDb: input.panLawDb,
         sendAutomationParams: input.sendAutomationParams,
         compensationDelaySec,
         vcaMultiplier,

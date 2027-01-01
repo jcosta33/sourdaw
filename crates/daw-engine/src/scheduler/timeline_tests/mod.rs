@@ -17,6 +17,7 @@ mod midi_clears;
 mod midi_live;
 mod midi_releases;
 mod midi_scheduled;
+mod pan_law;
 mod prepared_loop;
 mod routing;
 mod support;

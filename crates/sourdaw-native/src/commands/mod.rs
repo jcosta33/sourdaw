@@ -14,7 +14,6 @@ pub(crate) mod graph_refusals;
 mod hosted_parameter_touch;
 pub(crate) mod instance_id;
 pub mod levain;
-pub mod link;
 pub mod midi;
 pub mod midi_watcher;
 pub mod native_project_take;

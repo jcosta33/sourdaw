@@ -13,6 +13,9 @@ export { getFactoryDrumKitByIndex } from './audioEngineQueries/getFactoryDrumKit
 
 export { startAudioRecording } from './audioRecorder/startAudioRecording';
 export { startLoopStationCapture } from './audioRecorder/startLoopStationCapture';
+export { listRecoverableRecordings } from './audioRecorder/listRecoverableRecordings';
+export { readRecoveredRecordingPcm } from './audioRecorder/readRecoveredRecordingPcm';
+export { discardRecoverableRecording } from './audioRecorder/discardRecoverableRecording';
 export { startInputMonitoring } from './audioRecorder/startInputMonitoring';
 export { stopAudioRecording } from './audioRecorder/stopAudioRecording';
 export { stopInputMonitoring } from './audioRecorder/stopInputMonitoring';
@@ -158,6 +161,8 @@ export { getMasterStereoAnalysers } from './engineAccess/getMasterStereoAnalyser
 export { getMasterStereoPeak } from './engineAccess/getMasterStereoPeak';
 export { getMasterPeakLevel } from './engineAccess/getMasterPeakLevel';
 export { setMasterGainValue } from './engineAccess/setMasterGainValue';
+export { getPanLawValue } from './engineAccess/getPanLawValue';
+export { setPanLawValue } from './engineAccess/setPanLawValue';
 export { setMasterComparisonTrimDb } from './engineAccess/setMasterComparisonTrimDb';
 export { setControlRoomMonitoring } from './engineAccess/setControlRoomMonitoring';
 export { getAudioSampleRate } from './engineAccess/getAudioSampleRate';

@@ -117,7 +117,13 @@ function createOwnerEntryReplayContract(
 }
 
 function createReversibleReplayContract(
-    actionType: 'relinkClipAudioSources' | 'setClapAuxReturn' | 'setClipDenoiseAudio' | 'setProjectTuning'
+    actionType:
+        | 'relinkClipAudioSources'
+        | 'setClapAuxReturn'
+        | 'setClipDenoiseAudio'
+        | 'setClipFollowAction'
+        | 'setProjectPanLaw'
+        | 'setProjectTuning'
 ): SessionActionContract {
     return {
         actionType,
@@ -276,6 +282,17 @@ function createCapturedDeviceReplayContracts(): readonly SessionActionContract[]
     ];
 }
 
+function createReversibleReplayContracts(): readonly SessionActionContract[] {
+    return [
+        createReversibleReplayContract('relinkClipAudioSources'),
+        createReversibleReplayContract('setClapAuxReturn'),
+        createReversibleReplayContract('setClipDenoiseAudio'),
+        createReversibleReplayContract('setClipFollowAction'),
+        createReversibleReplayContract('setProjectPanLaw'),
+        createReversibleReplayContract('setProjectTuning'),
+    ];
+}
+
 /**
  * Not an agent command, but recorded loop takes and pad edits undo across a reload. The handler checks
  * the saved loop again when it replays.
@@ -312,10 +329,7 @@ export function getInternalUndoSessionReplayContracts(): readonly SessionActionC
         createInternalReplayContract('discardRecording'),
         createInternalReplayContract('restoreRecording'),
         createOwnerEntryReplayContract('editTempoMap'),
-        createReversibleReplayContract('relinkClipAudioSources'),
-        createReversibleReplayContract('setClapAuxReturn'),
-        createReversibleReplayContract('setClipDenoiseAudio'),
-        createReversibleReplayContract('setProjectTuning'),
+        ...createReversibleReplayContracts(),
         ...createVerticalZoomReplayContracts(),
         // Not agent commands, but a person's velocity transforms undo across a reload;
         // each handler's entry validator binds the result it wrote to the source it read.

@@ -297,6 +297,9 @@ vi.mock('../../helpers/resetModuleStoresToDefault', () => ({
 vi.mock('../../helpers/verifyAudioBufferReferences', () => ({
     verifyAudioBufferReferences: vi.fn(),
 }));
+vi.mock('../../fileIO/exportProjectFile', () => ({
+    exportProjectFile: vi.fn(() => Promise.resolve('written')),
+}));
 vi.mock('#/infra/logger/appLogger', () => ({
     logger: { warn: vi.fn(), error: vi.fn(), info: vi.fn() },
 }));
@@ -309,6 +312,7 @@ function makeProjectState(): ProjectStoreState {
         keyRoot: 0,
         scaleName: 'major',
         tuning: { name: '12-TET', frequencies: [] },
+        panLawDb: -3,
         dirty: true,
         loading: false,
         initialized: true,

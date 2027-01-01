@@ -2,6 +2,20 @@ import { logger } from '../logger/appLogger';
 
 let layoutMap: ReadonlyMap<string, string> | null = null;
 let pendingRequest: Promise<void> | null = null;
+let hasWarnedUnavailable = false;
+const listeners = new Set<() => void>();
+
+function areLayoutMapsEqual(left: ReadonlyMap<string, string> | null, right: ReadonlyMap<string, string>): boolean {
+    if (left === null || left.size !== right.size) {
+        return false;
+    }
+    for (const [code, value] of right) {
+        if (left.get(code) !== value) {
+            return false;
+        }
+    }
+    return true;
+}
 
 /**
  * Starts reading the active keyboard layout through the Keyboard Map API, so
@@ -18,10 +32,19 @@ export function loadKeyboardLayoutMap(): Promise<void> {
     pendingRequest = keyboard
         .getLayoutMap()
         .then((map) => {
-            layoutMap = map;
+            hasWarnedUnavailable = false;
+            if (!areLayoutMapsEqual(layoutMap, map)) {
+                layoutMap = map;
+                for (const listener of listeners) {
+                    listener();
+                }
+            }
         })
         .catch((error: unknown) => {
-            logger.warn('Keyboard layout map unavailable; shortcuts fall back to US physical keys', error);
+            if (!hasWarnedUnavailable) {
+                hasWarnedUnavailable = true;
+                logger.warn('Keyboard layout map unavailable; shortcuts fall back to US physical keys', error);
+            }
         })
         .finally(() => {
             pendingRequest = null;
@@ -32,4 +55,12 @@ export function loadKeyboardLayoutMap(): Promise<void> {
 /** The last loaded layout map, or null before it loads or where the API is unavailable. */
 export function currentKeyboardLayoutMap(): ReadonlyMap<string, string> | null {
     return layoutMap;
+}
+
+/** Subscribes to layout map updates after a successful load changes entries. */
+export function subscribeKeyboardLayoutMap(listener: () => void): () => void {
+    listeners.add(listener);
+    return () => {
+        listeners.delete(listener);
+    };
 }

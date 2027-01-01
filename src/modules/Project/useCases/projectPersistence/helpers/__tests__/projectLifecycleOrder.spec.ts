@@ -55,6 +55,7 @@ vi.mock('#/modules/AudioRendering/useCases', async (importOriginal) => ({
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/AudioEngine/useCases')>()),
     setMasterGainValue: vi.fn(record('AudioEngine.setMasterGainValue')),
+    setPanLawValue: vi.fn(record('AudioEngine.setPanLawValue')),
 }));
 
 vi.mock('#/modules/Automation/useCases', async (importOriginal) => ({
@@ -140,6 +141,7 @@ const FULL_RESET_ORDER = [
     'AudioRendering.clearAgentMeasurementArtifacts',
     'Transport.transportStore',
     'AudioEngine.setMasterGainValue',
+    'AudioEngine.setPanLawValue',
     'Automation.automationStore',
     'MIDI.resetMidiStoreForProject',
     'MIDI.hydrateGrooveTemplates',
@@ -167,6 +169,7 @@ const FULL_RESET_ORDER = [
 /** The hydrate sequence the pre-registry `hydrateModuleStoresFromProjectData` produced. */
 const HYDRATE_ORDER = [
     'Transport.restoreTransportSnapshot',
+    'AudioEngine.setPanLawValue',
     'Arrangement.restoreAdjustmentLayerSnapshot',
     'MIDI.replaceChordTrackState',
     'MIDI.hydrateGrooveTemplates',

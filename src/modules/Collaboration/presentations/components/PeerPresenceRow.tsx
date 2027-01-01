@@ -1,7 +1,10 @@
 import { type ReactElement } from 'react';
 
+import { X } from 'lucide-react';
+
 import { DawMicroBadge } from '#/components/daw/DawMicroBadge';
 import { Row } from '#/components/layout';
+import { Button } from '#/components/ui/button';
 import { cn } from '#/utils/Styles/cn';
 
 type PeerPresenceRowProps = {
@@ -10,6 +13,7 @@ type PeerPresenceRowProps = {
     isConnected: boolean;
     isHost: boolean;
     syncHealth: 'converging' | 'diverged';
+    onRemove?: () => void;
 };
 
 function getPeerStatusLabel(isConnected: boolean, syncHealth: PeerPresenceRowProps['syncHealth']): string {
@@ -28,6 +32,7 @@ export const PeerPresenceRow = ({
     isConnected,
     isHost,
     syncHealth,
+    onRemove,
 }: PeerPresenceRowProps): ReactElement => (
     <Row
         gap={2}
@@ -45,6 +50,17 @@ export const PeerPresenceRow = ({
             <DawMicroBadge className="ml-auto px-1" tone="muted">
                 host
             </DawMicroBadge>
+        ) : null}
+        {!isHost && onRemove ? (
+            <Button
+                variant="ghost"
+                size="icon-xs"
+                onClick={onRemove}
+                className="ml-auto shrink-0"
+                aria-label={`Remove ${name}`}
+            >
+                <X className="size-3" />
+            </Button>
         ) : null}
     </Row>
 );

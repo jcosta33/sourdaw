@@ -1,3 +1,4 @@
+import { type PanLawDb } from '#/utils/audioLevelLaw';
 import { runAllEffects } from '#/utils/runEffects';
 
 import { channelPeak } from './analyserFallbackMeter';
@@ -41,6 +42,7 @@ export type TrackNodeDeps = {
     onDeviceLoaded?: (trackId: string, device: BuiltinDeviceNode) => void;
     onDeviceRemoved?: (trackId: string, device: BuiltinDeviceNode) => void;
     onAsyncRuntimeGraphMutation?: (mutation: AsyncRuntimeGraphMutation) => void;
+    initialPanLawDb?: PanLawDb;
 };
 
 function bindOnDeviceLoaded(callback: TrackNodeDeps['onDeviceLoaded']): TrackDeviceLoadsHost['onDeviceLoaded'] {
@@ -147,6 +149,10 @@ export class TrackNode {
 
     public setPan(pan: number): void {
         this._stripOwner.setPan(pan);
+    }
+
+    public setPanLaw(panLawDb: PanLawDb): void {
+        this._stripOwner.setPanLaw(panLawDb);
     }
 
     public scheduleGainAutomation(gain: number, time: number): void {
@@ -435,6 +441,7 @@ export class TrackNode {
             getBusGainNode: (id) => this.deps.getBusGainNode(id),
             reconnectRoutingForTrack: bindReconnectRoutingForTrack(this.deps.reconnectRoutingForTrack),
             routeOutput: () => this._routing.routeOutput(),
+            initialPanLawDb: this.deps.initialPanLawDb,
         };
     }
 

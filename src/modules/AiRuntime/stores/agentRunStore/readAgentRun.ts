@@ -2,9 +2,11 @@ import { AGENT_CONTEXT_SCHEMA_VERSION } from '../../models/AgentContext';
 import { AGENT_EXECUTION_MODES } from '../../models/AgentExecutionMode';
 import { AGENT_RUN_ACTIVE_PHASES, AGENT_RUN_PHASES, AGENT_RUN_SCHEMA_VERSION } from '../../models/AgentRun';
 
+import { readBudgetAttempts } from './readAgentRunBudgetAttempts';
 import { readAgentContextEvidence } from './readAgentRunContext';
 import { readAgentRunDecision, readAgentRunPlan } from './readAgentRunPlan';
 import { readArtifact, readBatch, readError, readPendingEffectContinuation, readReceipt } from './readAgentRunRecords';
+import { readAgentRunResume } from './readAgentRunResume';
 import {
     readCommittedWork,
     readPreparedStemImportRecoveries,
@@ -28,180 +30,8 @@ import {
 } from './readPrimitives';
 import { readProviderUsage } from './readProviderUsage';
 
-import type { AgentRun, AgentRunBudgetAttempt } from '../../models/AgentRun';
+import type { AgentRun } from '../../models/AgentRun';
 import type { UnknownRecord } from './readPrimitives';
-
-function readFiniteNumber(value: unknown): number | null {
-    if (typeof value !== 'number' || !Number.isFinite(value)) {
-        return null;
-    }
-    return value;
-}
-
-function readBudgetAttempt(value: unknown): AgentRunBudgetAttempt | null {
-    if (!isRecord(value)) {
-        return null;
-    }
-    const attemptId = readString(value.attemptId);
-    const category = readString(value.category);
-    const reserved = readFiniteNumber(value.reserved);
-    const actual = readFiniteNumber(value.actual);
-    const provenance = (['provider-reported', 'versioned-estimate', 'unavailable'] as const).find(
-        (candidate) => candidate === value.provenance
-    );
-    let estimateMethod: AgentRunBudgetAttempt['estimateMethod'] | null = undefined;
-    if (value.estimateMethod !== undefined) {
-        estimateMethod =
-            value.estimateMethod === 'compiled-provider-request-utf8-byte-token-ceiling-v1'
-                ? 'compiled-provider-request-utf8-byte-token-ceiling-v1'
-                : null;
-    }
-    if (attemptId === null) {
-        return null;
-    }
-    if (category === null) {
-        return null;
-    }
-    if (reserved === null) {
-        return null;
-    }
-    if (actual === null) {
-        return null;
-    }
-    if (provenance === undefined) {
-        return null;
-    }
-    if (estimateMethod === null) {
-        return null;
-    }
-    if (typeof value.final !== 'boolean') {
-        return null;
-    }
-    const estimateMethodFields: Pick<AgentRunBudgetAttempt, 'estimateMethod'> = {};
-    if (estimateMethod !== undefined) {
-        estimateMethodFields.estimateMethod = estimateMethod;
-    }
-    const attempt: AgentRunBudgetAttempt = {
-        attemptId,
-        category,
-        reserved,
-        actual,
-        provenance,
-        ...estimateMethodFields,
-        final: value.final,
-    };
-    return attempt;
-}
-
-function readBudgetAttempts(value: unknown): AgentRunBudgetAttempt[] | null {
-    if (value === undefined) {
-        return [];
-    }
-    return readCollection(value, readBudgetAttempt);
-}
-
-type AgentRunResumeFields = {
-    sourceRunId: string | null;
-    decisionId: string | null;
-    selectedAlternativeId: string | null;
-    proposalIdentity: string | null;
-    capabilitySchemaIdentity: string | null;
-    revision: string | null;
-    selectedAlternative: unknown;
-    scope: unknown;
-    grants: unknown;
-    budgets: unknown;
-};
-
-type AgentRunResumeValidFields = {
-    sourceRunId: string;
-    decisionId: string;
-    selectedAlternativeId: string;
-    proposalIdentity: string;
-    capabilitySchemaIdentity: string;
-    revision: string;
-    selectedAlternative: UnknownRecord;
-    scope: UnknownRecord;
-    grants: UnknownRecord;
-    budgets: UnknownRecord;
-};
-
-function areAgentRunResumeFieldsValid(
-    fields: AgentRunResumeFields
-): fields is AgentRunResumeFields & AgentRunResumeValidFields {
-    const invalid = [
-        fields.sourceRunId === null,
-        fields.decisionId === null,
-        fields.selectedAlternativeId === null,
-        fields.proposalIdentity === null,
-        fields.capabilitySchemaIdentity === null,
-        fields.revision === null,
-        !isRecord(fields.selectedAlternative),
-        !isRecord(fields.scope),
-        !isRecord(fields.grants),
-        !isRecord(fields.budgets),
-    ];
-    return !invalid.some(Boolean);
-}
-
-function readAgentRunResume(value: unknown): AgentRun['resume'] {
-    if (value === undefined || value === null) {
-        return null;
-    }
-    if (!isRecord(value)) {
-        return null;
-    }
-    const fields: AgentRunResumeFields = {
-        sourceRunId: readString(value.sourceRunId),
-        decisionId: readString(value.decisionId),
-        selectedAlternativeId: readString(value.selectedAlternativeId),
-        proposalIdentity: readString(value.proposalIdentity),
-        capabilitySchemaIdentity: readString(value.capabilitySchemaIdentity),
-        revision: readString(value.revision),
-        selectedAlternative: value.selectedAlternative,
-        scope: value.scope,
-        grants: value.grants,
-        budgets: value.budgets,
-    };
-    if (!areAgentRunResumeFieldsValid(fields)) {
-        return null;
-    }
-    const parsedDecision = readAgentRunDecision({
-        decisionId: fields.decisionId,
-        capabilitySchemaIdentity: fields.capabilitySchemaIdentity,
-        proposalIdentity: fields.proposalIdentity,
-        budgets: fields.budgets,
-        revision: fields.revision,
-        scope: fields.scope,
-        grants: fields.grants,
-        alternatives: [fields.selectedAlternative],
-        reason: 'resume',
-        selectedAlternativeId: fields.selectedAlternativeId,
-        resumeAttemptId: null,
-    });
-    if (parsedDecision === null || parsedDecision === undefined) {
-        return null;
-    }
-    const alternative = parsedDecision.alternatives[0];
-    if (alternative === undefined) {
-        return null;
-    }
-    if (alternative.id !== fields.selectedAlternativeId) {
-        return null;
-    }
-    return {
-        sourceRunId: fields.sourceRunId,
-        decisionId: fields.decisionId,
-        selectedAlternativeId: fields.selectedAlternativeId,
-        selectedAlternative: alternative,
-        proposalIdentity: fields.proposalIdentity,
-        capabilitySchemaIdentity: fields.capabilitySchemaIdentity,
-        revision: fields.revision,
-        scope: parsedDecision.scope,
-        grants: parsedDecision.grants,
-        budgets: parsedDecision.budgets,
-    };
-}
 
 function readAgentRunModelRoute(value: unknown): AgentRun['modelRoute'] | null {
     if (value === undefined) {

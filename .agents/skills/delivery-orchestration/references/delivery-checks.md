@@ -47,10 +47,10 @@ skips `Gate` can pass a red head (a `pull_request_review` trigger did, in produc
   The assertion requires successful scope and validation; cancelled or unexpectedly skipped checks fail. Do not add a
   trigger to that workflow, and do not rename `gate`. A later event in the same concurrency group
   cancels the in-progress run, and that cancelled `Gate` fails; a new push is that event.
-- The validation workflow runs scope-selected types, lint, the Rust workspace, the Linux
-  native crate job (`Native crate (Linux)`), collaboration server, WASM artifact freshness, PR diff
-  secret scanning and dependency review for every non-draft pull request. Production build,
-  dependency boundaries, macOS/Windows native jobs (including macOS addon parity), and release
+- The validation workflow runs scope-selected types, lint, size and lint quality baseline-shrink
+  checks, module dependency boundaries, the Rust workspace, the Linux native crate job
+  (`Native crate (Linux)`), collaboration server, WASM artifact freshness, PR diff secret scanning
+  and dependency review for every non-draft pull request. Production build, macOS/Windows native jobs (including macOS addon parity), and release
   inventory remain in Nightly. It also runs the bounded `Affected unit tests` job:
   an affected selection executes the sealed changed product unit specs and its failure fails
   `Gate`; `not-applicable` and `full` run no unit tests, and `full` explicitly states that

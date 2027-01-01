@@ -167,6 +167,7 @@ export type {
     AudioGraphSetTransportCommand,
     AudioGraphSetMonitorShadowCommand,
     AudioGraphSetMasterGainCommand,
+    AudioGraphSetPanLawCommand,
     AudioGraphSetTransportMapsCommand,
 } from './AudioGraph/AudioGraphSessionCommands';
 

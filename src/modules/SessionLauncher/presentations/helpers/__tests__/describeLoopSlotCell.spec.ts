@@ -34,7 +34,7 @@ const STATE_CASES: Record<LoopSlotState, StateCase> = {
             word: 'Empty',
             tint: 'none',
             disc: { action: 'play', disabled: true, ring: 'none', sound: 'none', turns: false },
-            recordKey: { word: 'Record', disabled: false, needsArm: false },
+            recordKey: { word: 'Record', disabled: false, disabledReason: null },
             canUndo: false,
             hasMore: false,
             menuOffersStop: false,
@@ -48,7 +48,7 @@ const STATE_CASES: Record<LoopSlotState, StateCase> = {
             word: 'Waiting',
             tint: 'none',
             disc: { action: 'stop', disabled: false, ring: 'dashed', sound: 'none', turns: false },
-            recordKey: { word: 'Finish', disabled: false, needsArm: false },
+            recordKey: { word: 'Finish', disabled: false, disabledReason: null },
             canUndo: false,
             hasMore: true,
             menuOffersStop: false,
@@ -62,7 +62,7 @@ const STATE_CASES: Record<LoopSlotState, StateCase> = {
             word: 'Record queued',
             tint: 'none',
             disc: { action: 'stop', disabled: false, ring: 'dashed', sound: 'none', turns: false },
-            recordKey: { word: 'Record', disabled: true, needsArm: false },
+            recordKey: { word: 'Record', disabled: true, disabledReason: null },
             canUndo: false,
             hasMore: true,
             menuOffersStop: false,
@@ -76,7 +76,7 @@ const STATE_CASES: Record<LoopSlotState, StateCase> = {
             word: 'Recording',
             tint: 'record',
             disc: { action: 'stop', disabled: false, ring: 'solid', sound: 'none', turns: false },
-            recordKey: { word: 'Finish', disabled: false, needsArm: false },
+            recordKey: { word: 'Finish', disabled: false, disabledReason: null },
             canUndo: false,
             hasMore: true,
             menuOffersStop: false,
@@ -90,7 +90,7 @@ const STATE_CASES: Record<LoopSlotState, StateCase> = {
             word: 'Finish queued',
             tint: 'record',
             disc: { action: 'stop', disabled: false, ring: 'solid', sound: 'none', turns: false },
-            recordKey: { word: 'Finish', disabled: true, needsArm: false },
+            recordKey: { word: 'Finish', disabled: true, disabledReason: null },
             canUndo: false,
             hasMore: true,
             menuOffersStop: false,
@@ -104,7 +104,7 @@ const STATE_CASES: Record<LoopSlotState, StateCase> = {
             word: 'Finishing',
             tint: 'record',
             disc: { action: 'stop', disabled: false, ring: 'solid', sound: 'none', turns: false },
-            recordKey: { word: 'Finish', disabled: true, needsArm: false },
+            recordKey: { word: 'Finish', disabled: true, disabledReason: null },
             canUndo: false,
             hasMore: true,
             menuOffersStop: false,
@@ -118,7 +118,7 @@ const STATE_CASES: Record<LoopSlotState, StateCase> = {
             word: 'Ready',
             tint: 'none',
             disc: { action: 'play', disabled: false, ring: 'none', sound: 'stopped', turns: false },
-            recordKey: { word: 'Overdub', disabled: true, needsArm: false },
+            recordKey: { word: 'Overdub', disabled: true, disabledReason: null },
             canUndo: true,
             hasMore: true,
             menuOffersStop: true,
@@ -132,7 +132,7 @@ const STATE_CASES: Record<LoopSlotState, StateCase> = {
             word: 'Dubbing',
             tint: 'record',
             disc: { action: 'stop', disabled: false, ring: 'thin', sound: 'playing', turns: false },
-            recordKey: { word: 'Finish', disabled: false, needsArm: false },
+            recordKey: { word: 'Finish', disabled: false, disabledReason: null },
             canUndo: false,
             hasMore: true,
             menuOffersStop: false,
@@ -146,7 +146,7 @@ const STATE_CASES: Record<LoopSlotState, StateCase> = {
             word: 'Playing',
             tint: 'playing',
             disc: { action: 'stop', disabled: false, ring: 'none', sound: 'playing', turns: true },
-            recordKey: { word: 'Overdub', disabled: false, needsArm: false },
+            recordKey: { word: 'Overdub', disabled: false, disabledReason: null },
             canUndo: true,
             hasMore: true,
             menuOffersStop: false,
@@ -160,7 +160,7 @@ const STATE_CASES: Record<LoopSlotState, StateCase> = {
             word: 'Stopped',
             tint: 'none',
             disc: { action: 'play', disabled: false, ring: 'none', sound: 'stopped', turns: false },
-            recordKey: { word: 'Overdub', disabled: false, needsArm: false },
+            recordKey: { word: 'Overdub', disabled: false, disabledReason: null },
             canUndo: true,
             hasMore: true,
             menuOffersStop: false,
@@ -172,41 +172,59 @@ const STATE_CASES: Record<LoopSlotState, StateCase> = {
 
 describe('describeLoopSlotCell', () => {
     it.each(Object.entries(STATE_CASES))('shows the %s state', (_state, { slot, shows }) => {
-        expect(describeLoopSlotCell(slot, true)).toEqual(shows);
+        expect(describeLoopSlotCell(slot, 'ready')).toEqual(shows);
     });
 
     it('asks for an armed track before a first capture', () => {
-        expect(describeLoopSlotCell(slotIn('empty'), false).recordKey).toEqual({
+        expect(describeLoopSlotCell(slotIn('empty'), 'unarmed').recordKey).toEqual({
             word: 'Record',
             disabled: true,
-            needsArm: true,
+            disabledReason: 'Arm the track to record',
+        });
+    });
+
+    it('explains that loops record from audio tracks on an empty non-audio slot', () => {
+        expect(describeLoopSlotCell(slotIn('empty'), 'notAudio').recordKey).toEqual({
+            word: 'Record',
+            disabled: true,
+            disabledReason: 'Loops record from audio tracks',
         });
     });
 
     it.each(['waiting', 'recording'] as const)('finishes a %s take on an unarmed track', (state) => {
-        expect(describeLoopSlotCell(slotIn(state), false).recordKey).toEqual({
+        expect(describeLoopSlotCell(slotIn(state), 'unarmed').recordKey).toEqual({
             word: 'Finish',
             disabled: false,
-            needsArm: false,
+            disabledReason: null,
         });
     });
 
     it('leaves the Overdub key of a recorded loop pressable on an unarmed track', () => {
-        expect(describeLoopSlotCell(slotIn('stopped', recorded), false).recordKey).toEqual({
+        expect(describeLoopSlotCell(slotIn('stopped', recorded), 'unarmed').recordKey).toEqual({
             word: 'Overdub',
             disabled: false,
-            needsArm: false,
+            disabledReason: null,
         });
     });
 
     it.each(['queuedRecord', 'ready'] as const)('does not blame arming for a %s key', (state) => {
-        expect(describeLoopSlotCell(slotIn(state), false).recordKey.needsArm).toBe(false);
+        expect(describeLoopSlotCell(slotIn(state), 'unarmed').recordKey.disabledReason).toBeNull();
+    });
+
+    it.each([
+        { name: 'recorded (stopped)', slot: slotIn('stopped', recorded) },
+        { name: 'waiting', slot: slotIn('waiting') },
+        { name: 'recording', slot: slotIn('recording') },
+        { name: 'queuedRecord', slot: slotIn('queuedRecord') },
+        { name: 'ready', slot: slotIn('ready', recorded) },
+    ])('sets no disabled reason for a $name slot on a non-audio track', ({ slot }) => {
+        expect(describeLoopSlotCell(slot, 'notAudio').recordKey.disabledReason).toBeNull();
     });
 
     it('counts layers', () => {
         const slot = slotIn('stopped', { lengthBeats: 4, layers: [layer, layer, layer] });
 
-        expect(describeLoopSlotCell(slot, true).thirdLine).toBe('3 layers');
+        expect(describeLoopSlotCell(slot, 'ready').thirdLine).toBe('3 layers');
     });
 
     it.each([
@@ -219,6 +237,6 @@ describe('describeLoopSlotCell', () => {
         const top: LoopLayer = mixed ? { ...layer, mixedOverdub: true } : layer;
         const slot = slotIn('stopped', { lengthBeats: 4, layers: [top], overdubHistory: history });
 
-        expect(describeLoopSlotCell(slot, true).canUndo).toBe(canUndo);
+        expect(describeLoopSlotCell(slot, 'ready').canUndo).toBe(canUndo);
     });
 });

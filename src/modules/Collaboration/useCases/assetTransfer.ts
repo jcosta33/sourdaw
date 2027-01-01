@@ -252,4 +252,38 @@ export class AssetTransfer {
     cancelAssetRequest(hash: string): Promise<void> {
         return this.failures.cancelAssetRequest(hash);
     }
+
+    /** Cancel all outbound serves, inbound transfers, and retained partials for a removed peer. */
+    cancelPeerTransfers(peerId: PeerId): void {
+        if (this.state.disposed) {
+            return;
+        }
+        const serving = this.state.servingHashesByPeer.get(peerId);
+        if (serving) {
+            serving.clear();
+            this.state.servingHashesByPeer.delete(peerId);
+        }
+
+        const inboundHashes = new Set<string>();
+        for (const [hash, transfer] of this.state.incomingTransfers) {
+            if (transfer.peerId === peerId) {
+                inboundHashes.add(hash);
+            }
+        }
+        for (const [hash, attempt] of this.state.receiveAttempts) {
+            if (attempt.partial?.peerId === peerId) {
+                inboundHashes.add(hash);
+            }
+        }
+        for (const hash of inboundHashes) {
+            this.failures.abortTransfer(hash, 'the sending peer was removed', false, 'cancelled');
+        }
+
+        for (const [hash, retained] of this.state.retainedTransfers) {
+            if (retained.transfer.peerId === peerId) {
+                clearTimeout(retained.timer);
+                this.state.retainedTransfers.delete(hash);
+            }
+        }
+    }
 }

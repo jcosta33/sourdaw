@@ -92,7 +92,7 @@ describe('stopSlot', () => {
         expect(loopStationStore.set).not.toHaveBeenCalled();
     });
 
-    it('discards an unfinished first recording, returning the slot to empty (F5)', () => {
+    it('discards an unfinished first recording to empty (F5) and drops stale overdubFeedback', () => {
         // Stopping mid-first-recording has captured nothing: toggleRecord only
         // commits a layer when the recording pass ends. Marking the slot
         // 'stopped' left an amber, LED-lit cell holding `layers: []` — a cell
@@ -109,6 +109,8 @@ describe('stopSlot', () => {
                     column: 0,
                     state: 'recording',
                     lengthBeats: 4,
+                    recordedBeatsPerBar: 3,
+                    overdubFeedback: 45,
                     layers: [],
                     loopCount: 0,
                     volume: 1,
@@ -124,6 +126,8 @@ describe('stopSlot', () => {
         expect(next.slots[0]!.state).toBe('empty');
         expect(next.slots[0]!.layers).toEqual([]);
         expect(next.slots[0]!.lengthBeats).toBe(0);
+        expect('overdubFeedback' in next.slots[0]!).toBe(false);
+        expect('recordedBeatsPerBar' in next.slots[0]!).toBe(false);
     });
 
     it('keeps committed layers and stops normally when an overdub is interrupted', () => {
@@ -138,6 +142,7 @@ describe('stopSlot', () => {
                     column: 0,
                     state: 'overdubbing',
                     lengthBeats: 4,
+                    recordedBeatsPerBar: 3,
                     layers: [layer],
                     loopCount: 0,
                     volume: 1,
@@ -153,6 +158,7 @@ describe('stopSlot', () => {
         expect(next.slots[0]!.state).toBe('stopped');
         expect(next.slots[0]!.layers).toEqual([layer]);
         expect(next.slots[0]!.lengthBeats).toBe(4);
+        expect(next.slots[0]!.recordedBeatsPerBar).toBe(3);
     });
 
     it('leaves other slots untouched', () => {

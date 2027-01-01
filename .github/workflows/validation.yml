@@ -40,6 +40,9 @@ on:
       wasm:
         description: Whether the head touches WASM generation inputs.
         value: ${{ jobs.decide.outputs.wasm }}
+      boundaries:
+        description: Whether the head touches module-boundary inputs.
+        value: ${{ jobs.decide.outputs.boundaries }}
 
 permissions:
   contents: read
@@ -62,6 +65,7 @@ jobs:
       code: ${{ steps.scope.outputs.code }}
       tooling: ${{ steps.scope.outputs.tooling }}
       wasm: ${{ steps.scope.outputs.wasm }}
+      boundaries: ${{ steps.scope.outputs.boundaries }}
     steps:
       # Both callers run only on pull_request. With the default token and inline filters,
       # paths-filter lists files through the API; no repository checkout is needed.
@@ -177,6 +181,42 @@ jobs:
               - scripts/workletPolyfills.ts
               - scripts/workspaceManifestFingerprint.ts
               - src/modules/AudioEngine/wasm/**
+            boundaries:
+              - 'src/**'
+              - 'tests/**'
+              - 'scripts/**'
+              - 'electron/**'
+              - 'public/**/*.js'
+              - 'public/**/*.mjs'
+              - 'public/**/*.cjs'
+              - 'public/**/*.jsx'
+              - 'public/**/*.ts'
+              - 'public/**/*.mts'
+              - 'public/**/*.cts'
+              - 'public/**/*.tsx'
+              - 'public/wasm/*/package.json'
+              - 'crates/**/*.js'
+              - 'crates/**/*.mjs'
+              - 'crates/**/*.cjs'
+              - 'crates/**/*.jsx'
+              - 'crates/**/*.ts'
+              - 'crates/**/*.mts'
+              - 'crates/**/*.cts'
+              - 'crates/**/*.tsx'
+              - 'crates/**/*.json'
+              - '.agents/ui-scripts/**'
+              - '.dependency-cruiser.cjs'
+              - '.dependency-cruiser-known-violations-contract-reexports.json'
+              - '.dependency-cruiser-warning-census.json'
+              - 'tsconfig*.json'
+              - 'vite.config.ts'
+              - 'vite-env.d.ts'
+              - 'playwright.config.ts'
+              - 'eslint.config.mjs'
+              - 'package.json'
+              - 'pnpm-lock.yaml'
+              - '.github/workflows/validation.yml'
+              - '.github/workflows/health-gates.yml'
             # Everything the scopes above do not claim, minus the two places
             # that hold nothing but prose. Repository metadata is machine-read,
             # not documentation: issue templates, the pull-request template and
@@ -336,6 +376,42 @@ jobs:
               - scripts/workletPolyfills.ts
               - scripts/workspaceManifestFingerprint.ts
               - src/modules/AudioEngine/wasm/**
+            boundaries:
+              - 'src/**'
+              - 'tests/**'
+              - 'scripts/**'
+              - 'electron/**'
+              - 'public/**/*.js'
+              - 'public/**/*.mjs'
+              - 'public/**/*.cjs'
+              - 'public/**/*.jsx'
+              - 'public/**/*.ts'
+              - 'public/**/*.mts'
+              - 'public/**/*.cts'
+              - 'public/**/*.tsx'
+              - 'public/wasm/*/package.json'
+              - 'crates/**/*.js'
+              - 'crates/**/*.mjs'
+              - 'crates/**/*.cjs'
+              - 'crates/**/*.jsx'
+              - 'crates/**/*.ts'
+              - 'crates/**/*.mts'
+              - 'crates/**/*.cts'
+              - 'crates/**/*.tsx'
+              - 'crates/**/*.json'
+              - '.agents/ui-scripts/**'
+              - '.dependency-cruiser.cjs'
+              - '.dependency-cruiser-known-violations-contract-reexports.json'
+              - '.dependency-cruiser-warning-census.json'
+              - 'tsconfig*.json'
+              - 'vite.config.ts'
+              - 'vite-env.d.ts'
+              - 'playwright.config.ts'
+              - 'eslint.config.mjs'
+              - 'package.json'
+              - 'pnpm-lock.yaml'
+              - '.github/workflows/validation.yml'
+              - '.github/workflows/health-gates.yml'
             # Everything the scopes above do not claim, minus the two places
             # that hold nothing but prose. Repository metadata is machine-read,
             # not documentation: issue templates, the pull-request template and
@@ -385,12 +461,13 @@ jobs:
           E2E: ${{ steps.filter-retry.outputs.e2e || steps.filter.outputs.e2e }}
           WEB: ${{ steps.filter-retry.outputs.web || steps.filter.outputs.web }}
           WASM: ${{ steps.filter-retry.outputs.wasm || steps.filter.outputs.wasm }}
+          BOUNDARIES: ${{ steps.filter-retry.outputs.boundaries || steps.filter.outputs.boundaries }}
           UNCLASSIFIED: ${{ steps.filter-retry.outputs.unclassified || steps.filter.outputs.unclassified }}
         run: |
           set -euo pipefail
           # An empty verdict means both filter attempts failed or never ran;
           # letting it read as `false` would skip every lane under a green job.
-          for verdict in "$RUST" "$NATIVE_LINUX" "$E2E" "$WEB" "$WASM" "$UNCLASSIFIED"; do
+          for verdict in "$RUST" "$NATIVE_LINUX" "$E2E" "$WEB" "$WASM" "$BOUNDARIES" "$UNCLASSIFIED"; do
             if [ "$verdict" != "true" ] && [ "$verdict" != "false" ]; then
               printf 'No scope verdict: both "Filter changed paths" and "Retry changed-paths filter after a transient API failure" failed or produced no output.\n' >&2
               exit 1
@@ -407,23 +484,34 @@ jobs:
           e2e=$E2E
           web=$WEB
           wasm=$WASM
+          boundaries=$BOUNDARIES
           if [ "$UNCLASSIFIED" = "true" ]; then
             rust=true
             native_linux=true
             e2e=true
             web=true
             wasm=true
+            boundaries=true
           fi
           tooling=false
           if [ "$EVENT" = "pull_request" ]; then
             case "$PROFILE" in
-              docs|tooling)
+              docs)
                 rust=false
                 native_linux=false
                 e2e=false
                 web=false
                 wasm=false
-                if [ "$PROFILE" = "tooling" ]; then tooling=true; fi
+                boundaries=false
+                ;;
+              tooling)
+                rust=false
+                native_linux=false
+                e2e=false
+                web=false
+                wasm=false
+                boundaries=$BOUNDARIES
+                tooling=true
                 ;;
             esac
           fi
@@ -434,7 +522,7 @@ jobs:
           # even when no path filter claims the change (a non-Markdown file under
           # docs/, say); lint must never skip it.
           code=false
-          if [ "$rust" = "true" ] || [ "$native_linux" = "true" ] || [ "$e2e" = "true" ] || [ "$web" = "true" ] || [ "$wasm" = "true" ]; then
+          if [ "$rust" = "true" ] || [ "$native_linux" = "true" ] || [ "$e2e" = "true" ] || [ "$web" = "true" ] || [ "$wasm" = "true" ] || [ "$boundaries" = "true" ]; then
             code=true
           fi
           if [ "$tooling" = "true" ]; then code=true; fi
@@ -448,6 +536,7 @@ jobs:
             printf 'code=%s\n' "$code"
             printf 'tooling=%s\n' "$tooling"
             printf 'wasm=%s\n' "$wasm"
+            printf 'boundaries=%s\n' "$boundaries"
           } >> "$GITHUB_OUTPUT"
 
   # The fast lane is two concurrent jobs rather than one serial one: fanning
@@ -535,6 +624,23 @@ jobs:
 
       - name: Health gate infrastructure
         run: pnpm test:health-gates
+
+      - name: Size baseline only shrinks
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          checkout=$(git rev-parse --verify HEAD^{commit})
+          if [ "$checkout" != "$HEAD_SHA" ]; then
+            base=$(git rev-parse --verify HEAD^1^{commit})
+          else
+            if ! git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null; then
+              git -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=60 fetch --no-tags --no-recurse-submodules origin "$BASE_SHA"
+            fi
+            base=$(git merge-base "$BASE_SHA" "$HEAD_SHA")
+          fi
+          SOURDAW_SIZE_BASELINE_BASE="$base" node scripts/checkSizeBaselineShrinks.ts
 
       # The runner's post-job orphan-process cleanup has stalled this job after
       # every step passed (#7656). Listing what is still alive names the
@@ -795,6 +901,37 @@ jobs:
           SOURDAW_LINT_THREADS: '0'
           PR_LINT_PLAN: ${{ inputs.lint }}
         run: node scripts/prLintScope.ts
+
+  boundaries:
+    name: Module boundaries
+    needs: decide
+    if: needs.decide.outputs.boundaries == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up pnpm
+        uses: ./.github/actions/setup-pnpm
+        with:
+          package_json_file: package.json
+
+      - name: Set up Node
+        timeout-minutes: 3
+        continue-on-error: true
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Validate the dependency graph
+        run: pnpm deps:validate
 
   # Required affected-unit execution: this job validates the sealed affected-unit plan and runs
   # only the selected v1 unit specs for outcome=affected or partial; a failure fails the Gate.
@@ -1453,6 +1590,7 @@ jobs:
       - decide
       - static
       - lint
+      - boundaries
       - affected-unit
       - rust
       - native-linux
@@ -1474,10 +1612,11 @@ jobs:
               if $flag == "true" then "success"
               elif $flag == "false" then "skipped"
               else error("missing scope verdict") end;
-            (keys | sort) == (["decide", "static", "lint", "affected-unit", "rust", "native-linux", "wasm-freshness", "dependency-review", "pr-secrets"] | sort) and
+            (keys | sort) == (["decide", "static", "lint", "boundaries", "affected-unit", "rust", "native-linux", "wasm-freshness", "dependency-review", "pr-secrets"] | sort) and
             .decide.result == "success" and .static.result == "success" and
-            (.decide.outputs | [.rust, .native_linux, .e2e, .web, .code, .tooling, .wasm] | all(. == "true" or . == "false")) and
+            (.decide.outputs | [.rust, .native_linux, .e2e, .web, .code, .tooling, .wasm, .boundaries] | all(. == "true" or . == "false")) and
             .lint.result == selected(.decide.outputs.code) and
+            .boundaries.result == selected(.decide.outputs.boundaries) and
             .["affected-unit"].result == selected(.decide.outputs.web) and
             (if .decide.outputs.web == "true"
              then

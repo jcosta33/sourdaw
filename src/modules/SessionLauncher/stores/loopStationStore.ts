@@ -1,5 +1,7 @@
 import { createStore } from '#/infra/store/createStore';
 
+export const DEFAULT_OVERDUB_FEEDBACK = 100;
+
 export type LoopSlotState =
     | 'empty'
     | 'waiting'
@@ -32,9 +34,13 @@ export type LoopSlot = {
     state: LoopSlotState;
     /** Loop duration in beats (set after first recording) */
     lengthBeats: number;
+    /** Quarter-note beats per bar at recording time; null when mixed meters crossed the pass, omitted for legacy loops. */
+    recordedBeatsPerBar?: number | null;
     /** Resident cache identity for the committed loop. */
     audioBufferId?: string;
     overdubHistory?: 'undo' | 'redo' | 'pending';
+    /** Runtime overdub feedback percentage (0-100); defaults to 100 when unset. */
+    overdubFeedback?: number;
     layers: LoopLayer[];
     loopCount: number;
     volume: number;

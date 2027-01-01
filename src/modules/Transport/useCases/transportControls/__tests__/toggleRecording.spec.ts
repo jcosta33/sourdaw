@@ -1,7 +1,9 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { logger } from '#/infra/logger/appLogger';
+import { prepareRecoveredRecording } from '#/modules/Arrangement/useCases';
 import { readNativeClapAuxReturnRecordingRefusal } from '#/modules/AudioEngine/stores';
+import { ensureCachedAudioBuffersDurable } from '#/modules/AudioEngine/useCases';
 
 import { secondsBetweenBeats, type TempoChange } from '../../../models/TempoMap';
 import { type TimeSignatureChange } from '../../../models/TimeSignatureMap';
@@ -11,6 +13,7 @@ import { updateTransportState } from '../../../repositories/transport/updateTran
 import { playheadClockRef } from '../../../stores/playheadClockRef';
 import { playheadPositionRef } from '../../../stores/playheadPositionRef';
 import { recordingStartStore } from '../../../stores/recordingStartStore';
+import { recoveredRecordingsScanState } from '../../../stores/recoveredRecordingsStore';
 import { executePlayheadSeek } from '../executePlayheadSeek';
 import { recordingLifecycle } from '../recordingLifecycle';
 import { resolveRollStartBeat } from '../resolveRollStartBeat';
@@ -49,8 +52,21 @@ type TestTrackState = {
 
 const armedAudioTrack = (): TestTrack[] => [{ id: 'track-audio', kind: 'audio', armed: true }];
 
+type TestRecordingPartialReason =
+    'storage-write-failed' | 'ring-overrun' | 'worker-crash' | 'worker-error' | 'flush-timeout';
+
 type TestRecordingResult =
     | { kind: 'completed'; buffer: TestRecordingBuffer; sampleZeroContextFrame: number; sampleRate: number }
+    | {
+          kind: 'partial';
+          buffer: TestRecordingBuffer;
+          sampleZeroContextFrame: number | null;
+          sampleRate: number;
+          frameCount: number;
+          reason: TestRecordingPartialReason;
+          detail?: string;
+          finalizeTempFile: (outcome: 'committed' | 'preserve-for-recovery') => Promise<void>;
+      }
     | { kind: 'failed'; reason: string };
 
 type StartAudioRecording = (trackId: string, callback: (result: TestRecordingResult) => void) => Promise<boolean>;
@@ -1838,6 +1854,180 @@ describe('toggleRecording', () => {
 
             expect(recordingLifecycle.hasPendingRecordingStart()).toBe(false);
             expect(mocks.scheduleClick).not.toHaveBeenCalled();
+        });
+    });
+
+    describe('partial recording preservation', () => {
+        afterEach(() => {
+            recoveredRecordingsScanState.requestSilentScan = null;
+        });
+
+        it.each([
+            ['storage-write-failed', /storage ran out of space/i],
+            ['ring-overrun', /computer fell behind/i],
+            ['worker-crash', /recording worker stopped unexpectedly/i],
+        ] as const)(
+            'commits partial audio on %s, verifies durability before retiring temp file, and names stop time and reason',
+            async (reason, reasonPattern) => {
+                vi.mocked(getTransportState).mockReturnValue({
+                    ...defaultTransportState,
+                    isPlaying: true,
+                    isRecording: false,
+                    countInEnabled: false,
+                    punchInEnabled: false,
+                    tempo: 120,
+                    timeSignatureNumerator: 4,
+                    timeSignatureDenominator: 4,
+                });
+                mocks.getTrackStoreState.mockReturnValue({ tracks: armedAudioTrack() });
+                mocks.startRecording.mockReturnValue([
+                    { id: 'clip-partial', trackId: 'track-audio', startBeat: 4, endBeat: 4 },
+                ]);
+                const releaseReceipt = vi.fn();
+                const events: string[] = [];
+                vi.mocked(ensureCachedAudioBuffersDurable).mockImplementation(async () => {
+                    events.push('durable-checked');
+                    return { status: 'durable', isCurrent: () => true, release: releaseReceipt };
+                });
+                const finalizeTempFile = vi.fn(async (outcome: 'committed' | 'preserve-for-recovery') => {
+                    events.push(`finalize:${outcome}`);
+                });
+
+                publishPlaybackClock(4);
+                toggleRecording();
+                await vi.waitFor(() => expect(mocks.startRecording).toHaveBeenCalledOnce());
+                const recordingCallback = mocks.startAudioRecording.mock.calls[0]?.[1];
+                if (!recordingCallback) {
+                    throw new Error('Expected recording callback');
+                }
+
+                recordingCallback({
+                    kind: 'partial',
+                    buffer: { duration: 1.5 },
+                    sampleZeroContextFrame: 0,
+                    sampleRate: 48000,
+                    frameCount: 72000,
+                    reason,
+                    finalizeTempFile,
+                });
+
+                await vi.waitFor(() => expect(finalizeTempFile).toHaveBeenCalledExactlyOnceWith('committed'));
+                expect(events).toEqual(['durable-checked', 'finalize:committed']);
+                expect(releaseReceipt).toHaveBeenCalledOnce();
+                expect(mocks.commitRecording).toHaveBeenCalledOnce();
+                const committedClip = mocks.commitRecording.mock.calls[0]?.[0];
+                expect(committedClip).toMatchObject({ id: 'clip-partial', startBeat: 4, endBeat: 7 });
+                expect(mocks.notifyUser).toHaveBeenCalledWith(expect.stringMatching(reasonPattern), 'warning');
+                expect(mocks.notifyUser).toHaveBeenCalledWith(expect.stringContaining('2.4.1'), 'warning');
+                expect(mocks.notifyUser).toHaveBeenCalledWith(
+                    expect.stringContaining('The audio recorded up to that point was kept.'),
+                    'warning'
+                );
+            }
+        );
+
+        it('preserves the OPFS temp file and refreshes recovery state when project durability fails', async () => {
+            vi.mocked(getTransportState).mockReturnValue({
+                ...defaultTransportState,
+                isPlaying: true,
+                isRecording: false,
+                countInEnabled: false,
+                punchInEnabled: false,
+                tempo: 120,
+            });
+            mocks.getTrackStoreState.mockReturnValue({ tracks: armedAudioTrack() });
+            mocks.startRecording.mockReturnValue([
+                { id: 'clip-full-disk', trackId: 'track-audio', startBeat: 0, endBeat: 0 },
+            ]);
+            vi.mocked(ensureCachedAudioBuffersDurable).mockResolvedValueOnce({
+                status: 'failed',
+                failedIds: ['rec-x'],
+            });
+            const requestSilentScan = vi.fn().mockResolvedValue([]);
+            recoveredRecordingsScanState.requestSilentScan = requestSilentScan;
+            const finalizeTempFile = vi.fn().mockResolvedValue(undefined);
+
+            toggleRecording();
+            await vi.waitFor(() => expect(mocks.startRecording).toHaveBeenCalledOnce());
+            const recordingCallback = mocks.startAudioRecording.mock.calls[0]?.[1];
+            if (!recordingCallback) {
+                throw new Error('Expected recording callback');
+            }
+
+            recordingCallback({
+                kind: 'partial',
+                buffer: { duration: 1 },
+                sampleZeroContextFrame: 0,
+                sampleRate: 48000,
+                frameCount: 48000,
+                reason: 'storage-write-failed',
+                finalizeTempFile,
+            });
+
+            await vi.waitFor(() => expect(finalizeTempFile).toHaveBeenCalledExactlyOnceWith('preserve-for-recovery'));
+            expect(mocks.commitRecording).toHaveBeenCalledOnce();
+            expect(mocks.discardRecording).not.toHaveBeenCalled();
+            expect(requestSilentScan).toHaveBeenCalledOnce();
+            expect(mocks.notifyUser).toHaveBeenCalledWith(
+                expect.stringContaining('temporary recording was kept for recovery'),
+                'error'
+            );
+        });
+
+        it('places partial audio with unknown clock position as a muted recovery clip and finalizes temp file', async () => {
+            vi.mocked(getTransportState).mockReturnValue({
+                ...defaultTransportState,
+                isPlaying: true,
+                isRecording: false,
+                countInEnabled: false,
+                punchInEnabled: false,
+                tempo: 120,
+            });
+            mocks.getTrackStoreState.mockReturnValue({ tracks: armedAudioTrack() });
+            mocks.startRecording.mockReturnValue([
+                { id: 'clip-muted-partial', trackId: 'track-audio', startBeat: 8, endBeat: 8 },
+            ]);
+            vi.mocked(prepareRecoveredRecording).mockImplementationOnce((clip, endBeat) => ({
+                ...clip,
+                name: 'Recovered recording — align before playback',
+                startBeat: 0,
+                endBeat,
+                muted: true,
+            }));
+            vi.mocked(ensureCachedAudioBuffersDurable).mockResolvedValueOnce({
+                status: 'durable',
+                isCurrent: () => true,
+                release: vi.fn(),
+            });
+            const finalizeTempFile = vi.fn().mockResolvedValue(undefined);
+
+            toggleRecording();
+            await vi.waitFor(() => expect(mocks.startRecording).toHaveBeenCalledOnce());
+            const recordingCallback = mocks.startAudioRecording.mock.calls[0]?.[1];
+            if (!recordingCallback) {
+                throw new Error('Expected recording callback');
+            }
+
+            recordingCallback({
+                kind: 'partial',
+                buffer: { duration: 2 },
+                sampleZeroContextFrame: null,
+                sampleRate: 48000,
+                frameCount: 96000,
+                reason: 'worker-crash',
+                finalizeTempFile,
+            });
+
+            await vi.waitFor(() => expect(finalizeTempFile).toHaveBeenCalledExactlyOnceWith('committed'));
+            expect(mocks.commitRecording).toHaveBeenCalledWith(
+                expect.objectContaining({ id: 'clip-muted-partial', muted: true, startBeat: 0, endBeat: 4 }),
+                undefined,
+                expect.any(Object)
+            );
+            expect(mocks.notifyUser).toHaveBeenCalledWith(
+                expect.stringContaining('placed as a muted recording'),
+                'warning'
+            );
         });
     });
 });

@@ -12,6 +12,11 @@ export type KeyDescriptor = {
      * `KeyboardEvent.key` (Option+D reports `∂`).
      */
     key: string;
+    /**
+     * Physical `KeyboardEvent.code`, used for layout-independent Loop Station
+     * top-row digit pads (`Digit1`..`Digit8`).
+     */
+    code?: string;
     mod: boolean;
     shift: boolean;
     alt: boolean;

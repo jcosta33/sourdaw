@@ -1,5 +1,12 @@
 import { type AdjustmentLayer } from '#/modules/Arrangement/stores';
-import { PAN_SCALE_MAX, clampFaderGain, toStereoPan } from '#/utils/audioLevelLaw';
+import {
+    DEFAULT_PAN_LAW_DB,
+    PAN_SCALE_MAX,
+    clampFaderGain,
+    panLawCompensationGain,
+    toStereoPan,
+    type PanLawDb,
+} from '#/utils/audioLevelLaw';
 
 import { createExportError } from '../../errors/ExportError';
 
@@ -26,6 +33,8 @@ export function scheduleOfflineAdjustmentCurves(input: {
     composition: OfflineTrackAdjustmentComposition;
     trackGainNode: { gain: AudioParam };
     trackPanNode: { pan: AudioParam };
+    trackPanLawGain?: { gain: AudioParam };
+    panLawDb?: PanLawDb;
     baseGain: number;
     basePan: number;
     vcaMultiplier: number;
@@ -38,7 +47,7 @@ export function scheduleOfflineAdjustmentCurves(input: {
     if (input.composition.constant) {
         return;
     }
-    const { trackGainNode, trackPanNode } = input;
+    const { trackGainNode, trackPanNode, trackPanLawGain, panLawDb } = input;
     if (!input.projectSecondsToBeat) {
         throw createExportError('Offline seconds-to-beat projection is not configured');
     }
@@ -56,16 +65,25 @@ export function scheduleOfflineAdjustmentCurves(input: {
     };
     const composedGain = (beat: number): number =>
         clampFaderGain(input.baseGain * input.vcaMultiplier * compositionAtBeat(beat).gainMultiplier);
+    const appliesPanLaw = trackPanLawGain !== undefined && panLawDb !== undefined && panLawDb !== DEFAULT_PAN_LAW_DB;
     // The layer curves ride the same compensated clock the gain and pan lanes
     // ride (M-038), with the same region-start seed re-anchored at 0.
     const writeTime = (timeSeconds: number): number => timeSeconds + input.compensationDelaySec;
     if (input.compensationDelaySec > 0) {
+        const initialPan = toStereoPan(composedPanStored(input.regionStartBeat));
         trackGainNode.gain.setValueAtTime(composedGain(input.regionStartBeat), 0);
-        trackPanNode.pan.setValueAtTime(toStereoPan(composedPanStored(input.regionStartBeat)), 0);
+        trackPanNode.pan.setValueAtTime(initialPan, 0);
+        if (appliesPanLaw) {
+            trackPanLawGain.gain.setValueAtTime(panLawCompensationGain(initialPan, panLawDb), 0);
+        }
     }
     for (let timeSeconds = 0; timeSeconds < input.durationSeconds; timeSeconds += input.tickSeconds) {
         const beat = input.projectSecondsToBeat(timeSeconds);
+        const pan = toStereoPan(composedPanStored(beat));
         trackGainNode.gain.setValueAtTime(composedGain(beat), writeTime(timeSeconds));
-        trackPanNode.pan.setValueAtTime(toStereoPan(composedPanStored(beat)), writeTime(timeSeconds));
+        trackPanNode.pan.setValueAtTime(pan, writeTime(timeSeconds));
+        if (appliesPanLaw) {
+            trackPanLawGain.gain.setValueAtTime(panLawCompensationGain(pan, panLawDb), writeTime(timeSeconds));
+        }
     }
 }

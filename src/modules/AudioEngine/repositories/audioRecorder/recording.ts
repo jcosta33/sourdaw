@@ -20,15 +20,22 @@ import { RECORDING_RING_CONTROL_INTS } from '#/infra/audioWorklet/recordingRingL
 import { inject } from '#/infra/di/inject';
 import { logger } from '#/infra/logger/appLogger';
 
+import {
+    recordingMetaFileName,
+    recordingPcmFileName,
+    type RecordingStartRecoveryMetadata,
+} from '../../models/RecordingRecovery';
 import { isRecordingSampleCount, readRecordingPublication } from '../../models/RecordingRingProtocol';
 import { MAX_MONO_FLOAT32_RIFF_SAMPLES } from '../../models/RecordingWavLimits';
 import { AudioEngineToken } from '../../stores/audioEngineToken';
 import { audioRecordingStore } from '../../stores/audioRecordingStore';
 
+import { acquireRecordingTakeLock } from './acquireRecordingTakeLock';
 import { acquireSharedMediaStream } from './acquireSharedMediaStream';
-import { cleanupNodesForRecordingSession } from './cleanupNodesForRecordingSession';
 import { cleanupRecordingNode } from './cleanupRecordingNode';
 import { clearRecordingStopFlushTimer } from './clearRecordingStopFlushTimer';
+import { handleRecordingProducerStoppedMessage } from './handleRecordingProducerStoppedMessage';
+import { readAndDeliverPartialFromWorker } from './readAndDeliverPartialFromWorker';
 import { readRecordingPcm } from './readRecordingPcm';
 import {
     activeSessions,
@@ -38,10 +45,12 @@ import {
     type RecordingSession,
     type RecordingTerminalCallback,
 } from './recordingSession';
+import { recoverPartialRecordingFromDisk } from './recoverPartialRecordingFromDisk';
 import { releaseSharedMediaStream } from './releaseSharedMediaStream';
 import { settleRecordingSession } from './settleRecordingSession';
 import { sweepAbandonedRecordingTempFilesOnce } from './sweepAbandonedRecordingTempFiles';
 import { waitForRecordingSessions } from './waitForRecordingSessions';
+import { writeRecordingTakeMetadata } from './writeRecordingTakeMetadata';
 
 export { audioRecordingStore };
 export type { AudioRecordingState } from '../../stores/audioRecordingStore';
@@ -50,7 +59,10 @@ type CaptureClockObserver = ((
     readStart: () =>
         | { status: 'pending' | 'retry' | 'unavailable' }
         | { status: 'captured'; contextSeconds: number; capturedThroughContextSeconds: number }
-) => void) & { readonly hasBrowserStopClock?: () => boolean };
+) => void) & {
+    readonly hasBrowserStopClock?: () => boolean;
+    readonly recoveryMetadata?: RecordingStartRecoveryMetadata;
+};
 
 type StartAudioRecording = (
     trackId: string,
@@ -76,6 +88,9 @@ export const startAudioRecording: StartAudioRecording = inject({ audioEngine: Au
             let recordingNode: AudioWorkletNode | null = null;
             let recordingWorker: Worker | null = null;
             let registeredSession: RecordingSession | null = null;
+            let releaseTakeLock: (() => Promise<void>) | null = null;
+            let takeId: string | null = null;
+            let metadataWritten = false;
             try {
                 const currentSession = activeSessions.get(trackId);
                 if (currentSession?.status === 'stopping') {
@@ -130,17 +145,56 @@ export const startAudioRecording: StartAudioRecording = inject({ audioEngine: Au
                 );
                 sourceNode.connect(recordingNode);
 
+                // The main thread mints the take id and temp file name: settlement
+                // must be able to remove the entry on every path, including a
+                // worker crash that arrives before the worker has said anything.
+                takeId = crypto.randomUUID();
+                const tempFile = recordingPcmFileName(takeId);
+                releaseTakeLock = await acquireRecordingTakeLock(takeId);
+                if (startGeneration !== recordingLifecycleState.startGeneration || activeSessions.has(trackId)) {
+                    await releaseTakeLock();
+                    releaseTakeLock = null;
+                    recordingNode.disconnect();
+                    sourceNode.disconnect();
+                    releaseSharedMediaStream(mediaStream);
+                    mediaStream = null;
+                    return false;
+                }
+                const recoveryMetadata = onCaptureClock?.recoveryMetadata;
+                if (recoveryMetadata) {
+                    await writeRecordingTakeMetadata({
+                        version: 1,
+                        takeId,
+                        tempFile,
+                        projectId: recoveryMetadata.projectId,
+                        trackId,
+                        trackName: recoveryMetadata.trackName,
+                        startBeat: recoveryMetadata.startBeat,
+                        sampleRate: ctx.sampleRate,
+                        channelCount: 1,
+                        latencySeconds: recoveryMetadata.latencySeconds,
+                        startedAtMs: recoveryMetadata.startedAtMs ?? Date.now(),
+                        source: 'arrangement',
+                    });
+                    metadataWritten = true;
+                    if (startGeneration !== recordingLifecycleState.startGeneration || activeSessions.has(trackId)) {
+                        await cleanupAbortedRecoveryMetadata(takeId, releaseTakeLock);
+                        metadataWritten = false;
+                        releaseTakeLock = null;
+                        recordingNode.disconnect();
+                        sourceNode.disconnect();
+                        releaseSharedMediaStream(mediaStream);
+                        mediaStream = null;
+                        return false;
+                    }
+                }
+
                 // ── OPFS Worker ──────────────────────────────────────────────────────
                 recordingWorker = new Worker(new URL('../../workers/recordingWorker.ts', import.meta.url), {
                     type: 'module',
                 });
                 const readyRecordingNode = recordingNode;
                 const readyRecordingWorker = recordingWorker;
-
-                // The main thread mints the temp file's name: settlement must be
-                // able to remove the entry on every path, including a worker
-                // crash that arrives before the worker has said anything.
-                const tempFile = `rec-tmp-${crypto.randomUUID()}.pcm`;
 
                 const session: RecordingSession = {
                     trackId,
@@ -154,6 +208,7 @@ export const startAudioRecording: StartAudioRecording = inject({ audioEngine: Au
                     stopFlushTimer: null,
                     producerStopFrameCount: null,
                     tempFile,
+                    releaseTakeLock,
                 };
                 if (hasBrowserStopClock) {
                     session.manualStop = { context: ctx, hasBrowserClock: hasBrowserStopClock };
@@ -184,13 +239,7 @@ export const startAudioRecording: StartAudioRecording = inject({ audioEngine: Au
                 });
 
                 readyRecordingNode.port.onmessage = ({ data }: MessageEvent): void => {
-                    const msg = data as {
-                        type?: string;
-                        publishedSampleCount?: number;
-                        prefixEndFrame?: unknown;
-                        prefixFrameCount?: unknown;
-                        sampleZeroContextFrame?: unknown;
-                    };
+                    const msg = data as Parameters<typeof handleRecordingProducerStoppedMessage>[0]['msg'];
                     if (
                         msg.type !== 'stopped' ||
                         activeSessions.get(trackId) !== session ||
@@ -199,27 +248,7 @@ export const startAudioRecording: StartAudioRecording = inject({ audioEngine: Au
                     ) {
                         return;
                     }
-                    const { publishedSampleCount } = msg;
-                    if (typeof publishedSampleCount !== 'number' || !isRecordingSampleCount(publishedSampleCount)) {
-                        settleRecordingSession(session, { kind: 'failed', reason: 'invalid-capture-metadata' });
-                        return;
-                    }
-                    const manualStop = session.manualStop;
-                    const publication = readRecordingPublication(control);
-                    if (manualStop?.requestedFrame !== undefined) {
-                        if (!recordStopPrefix(manualStop, msg, publication, publishedSampleCount)) {
-                            settleRecordingSession(session, { kind: 'failed', reason: 'invalid-capture-metadata' });
-                            return;
-                        }
-                    }
-                    session.producerStopFrameCount = publishedSampleCount;
-                    if (publication.status === 'stable' && publication.correctedQuanta > 0) {
-                        logger.info(
-                            `Recording on track ${trackId} dated ${publication.correctedQuanta} render quanta past a stale worklet currentFrame`
-                        );
-                    }
-                    readyRecordingWorker.postMessage({ type: 'stop', expectedFinalSampleCount: publishedSampleCount });
-                    cleanupNodesForRecordingSession(session);
+                    handleRecordingProducerStoppedMessage({ session, msg, control, readyRecordingWorker });
                 };
 
                 // Wire up the PCM-complete handler before sending 'start'.
@@ -227,6 +256,7 @@ export const startAudioRecording: StartAudioRecording = inject({ audioEngine: Au
                     const msg = data as
                         | { type: 'ready' }
                         | ({ type: 'finalized' } & FinalizedRecordingReceipt)
+                        | ({ type: 'partial' } & Parameters<typeof readAndDeliverPartialFromWorker>[1]['rawReceipt'])
                         | { type: 'error'; message: string };
 
                     if (msg.type === 'ready') {
@@ -240,6 +270,8 @@ export const startAudioRecording: StartAudioRecording = inject({ audioEngine: Au
                         audioRecordingStore.set({ ...audioRecordingStore.value!, isRecording: true });
                     } else if (msg.type === 'finalized') {
                         void readAndDeliver(session, msg, ctx);
+                    } else if (msg.type === 'partial') {
+                        void readAndDeliverPartialFromWorker(session, { rawReceipt: msg, control }, ctx);
                     } else {
                         logger.error(new Error(`Recording worker error on track ${trackId}: ${msg.message}`));
                         // Settlement owns the temp file's removal — the session
@@ -251,7 +283,11 @@ export const startAudioRecording: StartAudioRecording = inject({ audioEngine: Au
 
                 recordingWorker.onerror = (event): void => {
                     logger.error(new Error(`Recording worker crashed on track ${trackId}`, { cause: event }));
-                    settleRecordingSession(session, { kind: 'failed', reason: 'worker-crash' });
+                    recoverPartialRecordingFromDisk(session, control, ctx, 'worker-crash');
+                };
+
+                session.onFlushTimeout = () => {
+                    recoverPartialRecordingFromDisk(session, control, ctx, 'flush-timeout');
                 };
 
                 recordingWorker.postMessage({ type: 'init', sab, sampleRate: ctx.sampleRate, tempFile });
@@ -270,6 +306,9 @@ export const startAudioRecording: StartAudioRecording = inject({ audioEngine: Au
                     sourceNode?.disconnect();
                     releaseSharedMediaStream(mediaStream);
                 }
+                if (!sessionWasRegistered) {
+                    await cleanupFailedStart({ takeId, metadataWritten, releaseTakeLock });
+                }
                 // Every genuine start failure rejects, even one a stop raced:
                 // the start generation also moves on a punch-out, a seek or a
                 // repair, so it cannot say the musician stopped. The caller
@@ -281,29 +320,51 @@ export const startAudioRecording: StartAudioRecording = inject({ audioEngine: Au
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
-function recordStopPrefix(
-    manualStop: NonNullable<RecordingSession['manualStop']>,
-    msg: { prefixEndFrame?: unknown; prefixFrameCount?: unknown; sampleZeroContextFrame?: unknown },
-    publication: ReturnType<typeof readRecordingPublication>,
-    publishedSampleCount: number
-): boolean {
-    const { prefixEndFrame, prefixFrameCount, sampleZeroContextFrame } = msg;
-    const requestedFrame = manualStop.requestedFrame;
-    if (
-        requestedFrame === undefined ||
-        publication.status !== 'stable' ||
-        publication.sampleCount !== publishedSampleCount ||
-        prefixEndFrame !== requestedFrame ||
-        typeof prefixFrameCount !== 'number' ||
-        !isRecordingSampleCount(prefixFrameCount) ||
-        prefixFrameCount > publishedSampleCount ||
-        sampleZeroContextFrame !== publication.sampleZeroContextFrame ||
-        prefixFrameCount > Math.max(0, requestedFrame - (publication.sampleZeroContextFrame ?? requestedFrame))
-    ) {
-        return false;
+function isNotFoundError(error: unknown): boolean {
+    if (error instanceof Error) {
+        return error.name === 'NotFoundError';
     }
-    manualStop.prefix = { frameCount: prefixFrameCount, sampleZeroContextFrame: publication.sampleZeroContextFrame };
-    return true;
+    if (typeof error === 'object' && error !== null) {
+        return Reflect.get(error, 'name') === 'NotFoundError';
+    }
+    return false;
+}
+
+async function cleanupFailedStart(input: {
+    takeId: string | null;
+    metadataWritten: boolean;
+    releaseTakeLock: (() => Promise<void>) | null;
+}): Promise<void> {
+    const { takeId, metadataWritten, releaseTakeLock } = input;
+    if (!releaseTakeLock) {
+        return;
+    }
+    if (metadataWritten && takeId !== null) {
+        await cleanupAbortedRecoveryMetadata(takeId, releaseTakeLock);
+        return;
+    }
+    await releaseTakeLock().catch((releaseError: unknown) => {
+        logger.debug('Failed to release recording take lock after start failure', releaseError);
+    });
+}
+
+async function cleanupAbortedRecoveryMetadata(takeId: string, releaseTakeLock: () => Promise<void>): Promise<void> {
+    const storage: Partial<StorageManager> | undefined =
+        typeof navigator === 'undefined' ? undefined : navigator.storage;
+    try {
+        if (storage && typeof storage.getDirectory === 'function') {
+            const root = await storage.getDirectory();
+            await root.removeEntry(recordingMetaFileName(takeId));
+        }
+    } catch (error: unknown) {
+        if (!isNotFoundError(error)) {
+            logger.debug(`Aborted recording metadata for ${takeId} could not be removed`, error);
+        }
+    } finally {
+        await releaseTakeLock().catch((releaseError: unknown) => {
+            logger.debug('Failed to release recording take lock after aborted start', releaseError);
+        });
+    }
 }
 
 type FinalizedRecordingReceipt = {

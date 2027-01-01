@@ -1,30 +1,75 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import { Container } from '#/infra/di/Container';
 import { injectDependencies } from '#/infra/di/testing/injectDependencies';
 import { spy } from '#/infra/di/testing/spy';
-import { type Track, trackStore } from '#/modules/Arrangement/stores';
-import { createTrack, persistBridgedDeviceParameter } from '#/modules/Arrangement/useCases';
+import {
+    configureAutomergeStoragePort,
+    flushAutomergeStorageWrites,
+} from '#/infra/store/storage/createAutomergeStorage';
+import { defaultTrackState, sanitizeTrackSnapshot, type Track, trackStore } from '#/modules/Arrangement/stores';
+import { createTrack, getArrangementHandlers } from '#/modules/Arrangement/useCases';
+import {
+    configureAudioDeviceRuntimeSink,
+    initEngineDeviceCollaborators,
+    readAudioEngine,
+} from '#/modules/AudioEngine/useCases';
+import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
+import {
+    clearUndoHistory,
+    executeAppAction,
+    resetActionReplayAuthority,
+    setActionHistoryMetadataPort,
+} from '#/modules/Command/useCases';
+import {
+    createCrdtDoc,
+    getCrdtDoc,
+    registerCrdtStorageRuntime,
+    removeCrdtDoc,
+    resetCrdtProjectAuthority,
+} from '#/modules/CrdtDocument/useCases';
+import { runProjectLoadTransaction, setProjectIdentityTransitionDependencies } from '#/modules/Project/useCases';
 
 import { grinderNeuralProfileParams } from '../../../models/GrinderNeuralProfileParams';
 import { DEFAULT_PATCH } from '../../../models/GrinderPatch';
 import { parseGrinderNamFile } from '../../../services/parseGrinderNamFile';
 import { grinderNeuralLibraryStore } from '../../../stores/grinderNeuralLibraryStore';
 import { getGrinderState, grinderStore } from '../../../stores/grinderStore';
+import { grinderNeuralHydration } from '../../../useCases/grinderNeuralHydrationState';
+import { beginMicDrag } from '../../../useCases/grinderParamBridge/beginMicDrag';
 import { grinderParamBridgeDependencies } from '../../../useCases/grinderParamBridge/grinderParamBridgeDependencies';
-import { loadGrinderPatchWithAudio } from '../../../useCases/grinderParamBridge/loadGrinderPatchWithAudio';
-import { recallGrinderSnapshotWithAudio } from '../../../useCases/grinderParamBridge/recallGrinderSnapshotWithAudio';
-import { setGrinderParamWithAudio } from '../../../useCases/grinderParamBridge/setGrinderParamWithAudio';
+import { paramBatcher } from '../../../useCases/grinderParamBridge/helpers';
 import { GRINDER_PRESETS } from '../../../useCases/grinderPresets';
 import { restoreGrinderNeuralLibrary } from '../../../useCases/restoreGrinderNeuralLibrary';
 import { GrinderPanel } from '../GrinderPanel';
 
-const batch = vi.hoisted(() => vi.fn(async () => ({ status: 'no-op', actions: [] })));
-vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
-    ...(await importOriginal<typeof import('#/modules/Command/useCases')>()),
-    executeAppActionBatch: batch,
+const batch = vi.hoisted(() =>
+    vi.fn((..._args: unknown[]) => Promise.resolve({ status: 'no-op' as const, actions: [] as [] }))
+);
+const batchOverride = vi.hoisted(() => ({
+    fn: null as null | typeof batch,
 }));
+vi.mock('#/modules/Command/useCases', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('#/modules/Command/useCases')>();
+    return {
+        ...actual,
+        executeAppActionBatch: (...args: Parameters<typeof actual.executeAppActionBatch>) => {
+            if (batchOverride.fn) {
+                return batchOverride.fn(...args);
+            }
+            return actual.executeAppActionBatch(...args);
+        },
+    };
+});
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+    registerDeviceEnginePorts();
+});
 
 vi.mock('../../../useCases/importGrinderNeuralModels', () => ({
     importGrinderNeuralModels: vi.fn(async () => []),
@@ -46,6 +91,79 @@ describe('GrinderPanel', () => {
 
     function setProjectTracks(tracks: Track[]): void {
         trackStore.set({ tracks, selectedTrackId: tracks[0]?.id ?? null, ghostClips: [] });
+    }
+
+    async function mountCommandRuntime(
+        tracks: Track[],
+        registerCleanup: (fn: () => void) => void,
+        selectedTrackId = tracks[0]?.id ?? null
+    ) {
+        function cleanupRuntime() {
+            paramBatcher.cancelAll();
+            cleanup();
+            clearUndoHistory();
+            resetActionReplayAuthority();
+            readAudioEngine().setUseCaseDeviceCollaborators(null);
+            vi.restoreAllMocks();
+            clearHandlerRegistry();
+            trackStore.set({ ...defaultTrackState, tracks: [] });
+            flushAutomergeStorageWrites();
+            removeCrdtDoc('root');
+            configureAutomergeStoragePort(null);
+            grinderNeuralHydration.resetForProject();
+            grinderStore.set({});
+        }
+        registerCleanup(cleanupRuntime);
+        configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
+        configureAutomergeStoragePort(null);
+        resetCrdtProjectAuthority('GrinderPanel integration');
+        grinderNeuralHydration.resetForProject();
+        removeCrdtDoc('root');
+        createCrdtDoc('root');
+        registerCrdtStorageRuntime();
+        clearHandlerRegistry();
+        registerHandlerMap(getArrangementHandlers());
+        trackStore.set({ ...defaultTrackState, selectedTrackId, tracks: sanitizeTrackSnapshot({ tracks }).tracks });
+        flushAutomergeStorageWrites();
+
+        clearUndoHistory();
+        resetActionReplayAuthority();
+        setActionHistoryMetadataPort({
+            record: () => [],
+            markReverted: () => ({ status: 'unavailable' }),
+            clear: () => undefined,
+        });
+        setProjectIdentityTransitionDependencies({ leaveCollaborationSession: () => Promise.resolve() });
+        const transition = runProjectLoadTransaction();
+        expect(await transition.prepare()).toBe(true);
+        expect(transition.activate()).toBe(true);
+
+        const audioWrites: Array<[string, string, string, number]> = [];
+        const wire = vi.spyOn(readAudioEngine(), 'setUseCaseDeviceCollaborators');
+        initEngineDeviceCollaborators();
+        const collaborators = wire.mock.calls[0]?.[0];
+        if (!collaborators) {
+            throw new Error('Missing AudioEngine parameter receipt wiring');
+        }
+        vi.spyOn(readAudioEngine(), 'updateDeviceParam').mockImplementation((trackId, deviceId, paramId, value) => {
+            const complete = collaborators.captureParameterWriteReceipt(trackId, deviceId, paramId).begin();
+            audioWrites.push([trackId, deviceId, paramId, value]);
+            complete();
+        });
+        return {
+            audioWrites,
+            rawParameterValues(trackId: string, deviceId: string): Record<string, number> {
+                flushAutomergeStorageWrites();
+                const doc = getCrdtDoc<{ tracks: { tracks: Track[] } }>('root');
+                const device = doc?.tracks.tracks
+                    .find((track) => track.id === trackId)
+                    ?.devices.find((candidate) => candidate.id === deviceId);
+                if (!device) {
+                    throw new Error(`Missing Grinder ${deviceId} on ${trackId}`);
+                }
+                return device.parameterValues;
+            },
+        };
     }
 
     beforeEach(() => {
@@ -134,68 +252,66 @@ describe('GrinderPanel', () => {
     it('routes Lab gate controls to the mounted Grinder even when another track is selected', async ({
         onTestFinished,
     }) => {
-        onTestFinished(() => Container.clear());
-        const outputs = spy<typeof grinderParamBridgeDependencies>();
-        injectDependencies(setGrinderParamWithAudio, {
-            ...grinderParamBridgeDependencies,
-            updateDeviceParam: outputs.updateDeviceParam,
-            persistDeviceParam: outputs.persistDeviceParam,
-        });
         const otherDeviceId = 'other-grinder';
         const otherPatch = { ...DEFAULT_PATCH, gateThreshold: -36, gateAttack: 8.1, gateRelease: 244 };
         grinderStore.set({
             [device_id]: { patch: { ...DEFAULT_PATCH, uiSection: 'lab' }, basePatch: DEFAULT_PATCH },
             [otherDeviceId]: { patch: otherPatch, basePatch: DEFAULT_PATCH },
         });
-        setProjectTracks([
-            grinderTrack(
-                { gateEnabled: 0, gateThreshold: -36, gateAttack: 8.1, gateRelease: 244 },
-                'track-2',
-                otherDeviceId
-            ),
-            grinderTrack({ gateEnabled: 1, gateThreshold: -53, gateAttack: 4.2, gateRelease: 175 }),
-        ]);
+        const runtime = await mountCommandRuntime(
+            [
+                grinderTrack(
+                    { gateEnabled: 0, gateThreshold: -36, gateAttack: 8.1, gateRelease: 244 },
+                    'track-2',
+                    otherDeviceId
+                ),
+                grinderTrack({ gateEnabled: 1, gateThreshold: -53, gateAttack: 4.2, gateRelease: 175 }),
+            ],
+            onTestFinished
+        );
 
         render(<GrinderPanel deviceId={device_id} />);
         const panel = within(screen.getByRole('region', { name: 'Grinder controls' }));
 
         fireEvent.click(panel.getByRole('button', { name: 'Gate On', pressed: true }));
-        const gateOff = panel.getByRole('button', { name: 'Gate Off', pressed: false });
         await waitFor(() =>
-            expect(outputs.updateDeviceParam).toHaveBeenNthCalledWith(1, 'track-1', device_id, 'gateEnabled', 0)
+            expect(panel.getByRole('button', { name: 'Gate Off', pressed: false })).toBeInTheDocument()
         );
+        expect(runtime.audioWrites).toEqual([['track-1', device_id, 'gateEnabled', 0]]);
 
-        fireEvent.click(gateOff);
-        expect(panel.getByRole('button', { name: 'Gate On', pressed: true })).toBeInTheDocument();
-        await waitFor(() =>
-            expect(outputs.updateDeviceParam).toHaveBeenNthCalledWith(2, 'track-1', device_id, 'gateEnabled', 1)
-        );
+        fireEvent.click(panel.getByRole('button', { name: 'Gate Off', pressed: false }));
+        await waitFor(() => expect(panel.getByRole('button', { name: 'Gate On', pressed: true })).toBeInTheDocument());
+        expect(runtime.audioWrites).toEqual([
+            ['track-1', device_id, 'gateEnabled', 0],
+            ['track-1', device_id, 'gateEnabled', 1],
+        ]);
 
         const controls = [
             ['Gate', 'ArrowUp', 'gateThreshold', -53, -52],
             ['G Atk', 'ArrowDown', 'gateAttack', 4.2, 4.1],
             ['G Rel', 'ArrowUp', 'gateRelease', 175, 176],
         ] as const;
-        for (const [name, key, , previous, next] of controls) {
+        for (const [name, key, parameter, previous, next] of controls) {
             const knob = panel.getByRole('slider', { name });
             expect(knob).toHaveAttribute('aria-valuenow', String(previous));
             fireEvent.keyDown(knob, { key });
+            fireEvent.keyUp(knob, { key });
             expect(knob).toHaveAttribute('aria-valuenow', String(next));
+            await waitFor(() => expect(runtime.rawParameterValues('track-1', device_id)[parameter]).toBe(next));
         }
 
         const writes = [
             ['gateEnabled', 0],
             ['gateEnabled', 1],
-            ...controls.map(([, , parameter, , next]) => [parameter, next]),
+            ...controls.flatMap(([, , parameter, , next]) => [
+                [parameter, next],
+                [parameter, next],
+            ]),
         ];
-        await waitFor(() => {
-            expect(outputs.updateDeviceParam.mock.calls).toEqual(
-                writes.map(([parameter, value]) => ['track-1', device_id, parameter, value])
-            );
-            expect(outputs.persistDeviceParam.mock.calls).toEqual(
-                writes.map(([parameter, value]) => [device_id, parameter, value])
-            );
-        });
+        expect(runtime.audioWrites).toEqual(
+            writes.map(([parameter, value]) => ['track-1', device_id, parameter, value])
+        );
+        expect(runtime.rawParameterValues('track-1', device_id)).toMatchObject(Object.fromEntries(writes));
         expect(getGrinderState(otherDeviceId).patch).toEqual(otherPatch);
     });
 
@@ -438,39 +554,26 @@ describe('GrinderPanel', () => {
     describe('cabinet edits', () => {
         const otherDeviceId = 'other-grinder';
         const otherPatch = { ...DEFAULT_PATCH, mic1: { ...DEFAULT_PATCH.mic1, positionX: 0.91 } };
-        const outputs = spy<typeof grinderParamBridgeDependencies>();
+        const cabTracks = () => [
+            grinderTrack({
+                mic1PositionX: 0.24,
+                mic1PositionY: 0.38,
+                mic1Distance: 0.46,
+                mic2Enabled: 1,
+                mic2PositionX: 0.62,
+                mic2PositionY: 0.73,
+                mic2Distance: 0.87,
+            }),
+            grinderTrack({ mic1PositionX: 0.91 }, 'track-2', otherDeviceId),
+        ];
 
-        beforeEach(() => {
-            outputs.updateDeviceParam.mockClear();
-            injectDependencies(loadGrinderPatchWithAudio, {
-                ...grinderParamBridgeDependencies,
-                updateDeviceParam: outputs.updateDeviceParam,
-                updateDevicePatch: outputs.updateDevicePatch,
-                persistDeviceParam: outputs.persistDeviceParam,
-            });
-            setProjectTracks([
-                grinderTrack({
-                    mic1PositionX: 0.24,
-                    mic1PositionY: 0.38,
-                    mic1Distance: 0.46,
-                    mic2Enabled: 1,
-                    mic2PositionX: 0.62,
-                    mic2PositionY: 0.73,
-                    mic2Distance: 0.87,
-                }),
-                grinderTrack({ mic1PositionX: 0.91 }, 'track-2', otherDeviceId),
-            ]);
+        it('applies cabinet voice, mode and routing choices to the selected Grinder', async ({ onTestFinished }) => {
             grinderStore.set({
                 [device_id]: { patch: { ...DEFAULT_PATCH, uiSection: 'cab' }, basePatch: DEFAULT_PATCH },
                 [otherDeviceId]: { patch: otherPatch, basePatch: DEFAULT_PATCH },
             });
-        });
+            const runtime = await mountCommandRuntime(cabTracks(), onTestFinished);
 
-        afterEach(() => {
-            Container.clear();
-        });
-
-        it('applies cabinet voice, mode and routing choices to the selected Grinder', () => {
             render(<GrinderPanel deviceId={device_id} />);
             const panel = within(screen.getByRole('region', { name: 'Grinder controls' }));
 
@@ -483,14 +586,15 @@ describe('GrinderPanel', () => {
             for (const [previous, next, parameter, value] of choices) {
                 const oldChoice = panel.getByRole('button', { name: previous, pressed: true });
                 const newChoice = panel.getByRole('button', { name: next, pressed: false });
-                outputs.updateDeviceParam.mockClear();
+                runtime.audioWrites.length = 0;
                 fireEvent.click(newChoice);
 
-                expect(newChoice).toHaveAttribute('aria-pressed', 'true');
+                await waitFor(() => expect(newChoice).toHaveAttribute('aria-pressed', 'true'));
                 expect(oldChoice).toHaveAttribute('aria-pressed', 'false');
-                expect(outputs.updateDeviceParam.mock.calls.filter(([, , key]) => key === parameter)).toEqual([
+                expect(runtime.audioWrites.filter(([, , key]) => key === parameter)).toEqual([
                     ['track-1', device_id, parameter, value],
                 ]);
+                expect(runtime.rawParameterValues('track-1', device_id)[parameter]).toBe(value);
             }
 
             expect(getGrinderState(device_id).patch).toMatchObject({
@@ -501,129 +605,160 @@ describe('GrinderPanel', () => {
             expect(getGrinderState(otherDeviceId).patch).toEqual(otherPatch);
         });
 
-        it('omits a disabled second microphone and keeps the first available', () => {
-            setProjectTracks([grinderTrack({ mic2Enabled: 0 })]);
-            const { field } = fieldFixture();
-            expect(within(field).queryByText('2')).not.toBeInTheDocument();
-            expect(within(field).getByText('1')).toBeVisible();
-        });
+        describe('speaker field and microphone knobs', () => {
+            const outputs = spy<typeof grinderParamBridgeDependencies>();
 
-        function fieldFixture() {
-            batch.mockClear();
-            render(<GrinderPanel deviceId={device_id} />);
-            const field = screen.getByLabelText('Speaker field preview');
-            vi.spyOn(field, 'getBoundingClientRect').mockReturnValue(new DOMRect(10, 20, 100, 200));
-            const capture = vi.fn();
-            Object.defineProperty(field, 'setPointerCapture', { value: capture });
-            return { field, capture };
-        }
+            beforeEach(() => {
+                outputs.updateDeviceParam.mockClear();
+                injectDependencies(beginMicDrag, {
+                    ...grinderParamBridgeDependencies,
+                    updateDeviceParam: outputs.updateDeviceParam,
+                    updateDevicePatch: outputs.updateDevicePatch,
+                    persistDeviceParam: outputs.persistDeviceParam,
+                });
+                setProjectTracks(cabTracks());
+                grinderStore.set({
+                    [device_id]: { patch: { ...DEFAULT_PATCH, uiSection: 'cab' }, basePatch: DEFAULT_PATCH },
+                    [otherDeviceId]: { patch: otherPatch, basePatch: DEFAULT_PATCH },
+                });
+            });
 
-        it.each([1, 2])('moves only mic %i and groups the two axes for undo', (mic) => {
-            const { field, capture } = fieldFixture();
-            const handle = within(field).getByText(String(mic));
-            fireEvent.pointerDown(handle, { pointerId: 7, button: 0 });
-            expect(capture).toHaveBeenCalledWith(7);
-            fireEvent.pointerMove(field, { pointerId: 8, clientX: 15, clientY: 20 });
-            expect(outputs.updateDeviceParam).not.toHaveBeenCalled();
-            fireEvent.pointerMove(field, { pointerId: 7, clientX: 80, clientY: 100 });
-            expect(handle.parentElement).toHaveStyle({ left: '70%', top: '40%' });
-            const x = `mic${mic}PositionX`;
-            const y = `mic${mic}PositionY`;
-            expect(outputs.updateDeviceParam.mock.calls).toEqual([
-                ['track-1', device_id, x, 0.7],
-                ['track-1', device_id, y, 0.4],
-            ]);
-            expect(batch).not.toHaveBeenCalled();
-            fireEvent.pointerUp(field, { pointerId: 7, clientX: 140, clientY: 10 });
-            expect(batch).toHaveBeenCalledExactlyOnceWith(
-                [
-                    {
-                        type: 'setDeviceParameter',
-                        payload: expect.objectContaining({
-                            deviceId: device_id,
-                            paramId: x,
-                            value: 1,
-                            expectedDeviceIds: [device_id],
-                            expectedTrackFrozen: false,
-                        }),
-                    },
-                    {
-                        type: 'setDeviceParameter',
-                        payload: expect.objectContaining({ deviceId: device_id, paramId: y, value: 0 }),
-                    },
-                ],
-                expect.objectContaining({ groupId: expect.any(String), source: 'manual' })
-            );
-            fireEvent.pointerMove(field, { pointerId: 7, clientX: 50, clientY: 30 });
-            expect(outputs.updateDeviceParam.mock.calls.slice(2)).toEqual([
-                ['track-1', device_id, x, 1],
-                ['track-1', device_id, y, 0],
-            ]);
-            expect(getGrinderState(otherDeviceId).patch).toEqual(otherPatch);
-        });
+            afterEach(() => {
+                batchOverride.fn = null;
+                Container.clear();
+            });
 
-        it('leaves a frozen track untouched before pointer capture', () => {
-            const track = grinderTrack({ mic2Enabled: 1 });
-            track.frozen = true;
-            setProjectTracks([track]);
-            const { field, capture } = fieldFixture();
-            fireEvent.pointerDown(within(field).getByText('2'), { pointerId: 7, button: 0 });
-            fireEvent.pointerMove(field, { pointerId: 7, clientX: 80, clientY: 100 });
-            fireEvent.pointerUp(field, { pointerId: 7, clientX: 80, clientY: 100 });
-            expect(capture).not.toHaveBeenCalled();
-            expect(outputs.updateDeviceParam).not.toHaveBeenCalled();
-            expect(batch).not.toHaveBeenCalled();
-        });
+            it('omits a disabled second microphone and keeps the first available', () => {
+                setProjectTracks([grinderTrack({ mic2Enabled: 0 })]);
+                const { field } = fieldFixture();
+                expect(within(field).queryByText('2')).not.toBeInTheDocument();
+                expect(within(field).getByText('1')).toBeVisible();
+            });
 
-        it('restores the preview if the field collapses before release', () => {
-            const { field, capture } = fieldFixture();
-            const handle = within(field).getByText('2');
-            fireEvent.pointerDown(handle, { pointerId: 7, button: 0 });
-            expect(capture).toHaveBeenCalledWith(7);
-            fireEvent.pointerMove(field, { pointerId: 7, clientX: 80, clientY: 100 });
-            expect(handle.parentElement).toHaveStyle({ left: '70%', top: '40%' });
-            vi.mocked(field.getBoundingClientRect).mockReturnValue(new DOMRect());
-            fireEvent.pointerUp(field, { pointerId: 7, clientX: 80, clientY: 100 });
-            expect(batch).not.toHaveBeenCalled();
-            expect(outputs.updateDeviceParam.mock.calls.slice(-2)).toEqual([
-                ['track-1', device_id, 'mic2PositionX', 0.62],
-                ['track-1', device_id, 'mic2PositionY', 0.73],
-            ]);
-            expect(handle.parentElement).toHaveStyle({ left: '62%', top: '73%' });
-        });
-
-        it.each(['freeze', 'chain'])('stops writing after a track %s change', (change) => {
-            const { field } = fieldFixture();
-            fireEvent.pointerDown(within(field).getByText('2'), { pointerId: 7, button: 0 });
-            const track = grinderTrack({ mic2Enabled: 1, mic2PositionX: 0.62, mic2PositionY: 0.73 });
-            if (change === 'freeze') {
-                track.frozen = true;
-            } else {
-                track.devices.push({ id: 'next', name: 'EQ', type: 'eq', bypassed: false, parameterValues: {} });
+            function fieldFixture() {
+                batchOverride.fn = batch;
+                batch.mockClear();
+                render(<GrinderPanel deviceId={device_id} />);
+                const field = screen.getByLabelText('Speaker field preview');
+                vi.spyOn(field, 'getBoundingClientRect').mockReturnValue(new DOMRect(10, 20, 100, 200));
+                const capture = vi.fn();
+                Object.defineProperty(field, 'setPointerCapture', { value: capture });
+                return { field, capture };
             }
-            act(() => setProjectTracks([track]));
-            fireEvent.pointerMove(field, { pointerId: 7, clientX: 80, clientY: 100 });
-            fireEvent.pointerUp(field, { pointerId: 7, clientX: 80, clientY: 100 });
-            expect(outputs.updateDeviceParam).not.toHaveBeenCalled();
-            expect(batch).not.toHaveBeenCalled();
+
+            it.each([1, 2])('moves only mic %i and groups the two axes for undo', (mic) => {
+                const { field, capture } = fieldFixture();
+                const handle = within(field).getByText(String(mic));
+                fireEvent.pointerDown(handle, { pointerId: 7, button: 0 });
+                expect(capture).toHaveBeenCalledWith(7);
+                fireEvent.pointerMove(field, { pointerId: 8, clientX: 15, clientY: 20 });
+                expect(outputs.updateDeviceParam).not.toHaveBeenCalled();
+                fireEvent.pointerMove(field, { pointerId: 7, clientX: 80, clientY: 100 });
+                expect(handle.parentElement).toHaveStyle({ left: '70%', top: '40%' });
+                const x = `mic${mic}PositionX`;
+                const y = `mic${mic}PositionY`;
+                expect(outputs.updateDeviceParam.mock.calls).toEqual([
+                    ['track-1', device_id, x, 0.7],
+                    ['track-1', device_id, y, 0.4],
+                ]);
+                expect(batch).not.toHaveBeenCalled();
+                fireEvent.pointerUp(field, { pointerId: 7, clientX: 140, clientY: 10 });
+                expect(batch).toHaveBeenCalledExactlyOnceWith(
+                    [
+                        {
+                            type: 'setDeviceParameter',
+                            payload: expect.objectContaining({
+                                deviceId: device_id,
+                                paramId: x,
+                                value: 1,
+                                expectedDeviceIds: [device_id],
+                                expectedTrackFrozen: false,
+                            }),
+                        },
+                        {
+                            type: 'setDeviceParameter',
+                            payload: expect.objectContaining({ deviceId: device_id, paramId: y, value: 0 }),
+                        },
+                    ],
+                    expect.objectContaining({ groupId: expect.any(String), source: 'manual' })
+                );
+                fireEvent.pointerMove(field, { pointerId: 7, clientX: 50, clientY: 30 });
+                expect(outputs.updateDeviceParam.mock.calls.slice(2)).toEqual([
+                    ['track-1', device_id, x, 1],
+                    ['track-1', device_id, y, 0],
+                ]);
+                expect(getGrinderState(otherDeviceId).patch).toEqual(otherPatch);
+            });
+
+            it('leaves a frozen track untouched before pointer capture', () => {
+                const track = grinderTrack({ mic2Enabled: 1 });
+                track.frozen = true;
+                setProjectTracks([track]);
+                const { field, capture } = fieldFixture();
+                fireEvent.pointerDown(within(field).getByText('2'), { pointerId: 7, button: 0 });
+                fireEvent.pointerMove(field, { pointerId: 7, clientX: 80, clientY: 100 });
+                fireEvent.pointerUp(field, { pointerId: 7, clientX: 80, clientY: 100 });
+                expect(capture).not.toHaveBeenCalled();
+                expect(outputs.updateDeviceParam).not.toHaveBeenCalled();
+                expect(batch).not.toHaveBeenCalled();
+            });
+
+            it('restores the preview if the field collapses before release', () => {
+                const { field, capture } = fieldFixture();
+                const handle = within(field).getByText('2');
+                fireEvent.pointerDown(handle, { pointerId: 7, button: 0 });
+                expect(capture).toHaveBeenCalledWith(7);
+                fireEvent.pointerMove(field, { pointerId: 7, clientX: 80, clientY: 100 });
+                expect(handle.parentElement).toHaveStyle({ left: '70%', top: '40%' });
+                vi.mocked(field.getBoundingClientRect).mockReturnValue(new DOMRect());
+                fireEvent.pointerUp(field, { pointerId: 7, clientX: 80, clientY: 100 });
+                expect(batch).not.toHaveBeenCalled();
+                expect(outputs.updateDeviceParam.mock.calls.slice(-2)).toEqual([
+                    ['track-1', device_id, 'mic2PositionX', 0.62],
+                    ['track-1', device_id, 'mic2PositionY', 0.73],
+                ]);
+                expect(handle.parentElement).toHaveStyle({ left: '62%', top: '73%' });
+            });
+
+            it.each(['freeze', 'chain'])('stops writing after a track %s change', (change) => {
+                const { field } = fieldFixture();
+                fireEvent.pointerDown(within(field).getByText('2'), { pointerId: 7, button: 0 });
+                const track = grinderTrack({ mic2Enabled: 1, mic2PositionX: 0.62, mic2PositionY: 0.73 });
+                if (change === 'freeze') {
+                    track.frozen = true;
+                } else {
+                    track.devices.push({ id: 'next', name: 'EQ', type: 'eq', bypassed: false, parameterValues: {} });
+                }
+                act(() => setProjectTracks([track]));
+                fireEvent.pointerMove(field, { pointerId: 7, clientX: 80, clientY: 100 });
+                fireEvent.pointerUp(field, { pointerId: 7, clientX: 80, clientY: 100 });
+                expect(outputs.updateDeviceParam).not.toHaveBeenCalled();
+                expect(batch).not.toHaveBeenCalled();
+            });
+
+            it('restores the selected microphone on cancellation without a commit', () => {
+                const { field } = fieldFixture();
+                const handle = within(field).getByText('2');
+                fireEvent.pointerDown(handle, { pointerId: 7, button: 0 });
+                fireEvent.pointerMove(field, { pointerId: 7, clientX: 80, clientY: 100 });
+                fireEvent.pointerCancel(field, { pointerId: 7 });
+                fireEvent.pointerUp(field, { pointerId: 7, clientX: 60, clientY: 80 });
+                expect(batch).not.toHaveBeenCalled();
+                expect(outputs.updateDeviceParam.mock.calls.slice(-2)).toEqual([
+                    ['track-1', device_id, 'mic2PositionX', 0.62],
+                    ['track-1', device_id, 'mic2PositionY', 0.73],
+                ]);
+                expect(handle.parentElement).toHaveStyle({ left: '62%', top: '73%' });
+            });
         });
 
-        it('restores the selected microphone on cancellation without a commit', () => {
-            const { field } = fieldFixture();
-            const handle = within(field).getByText('2');
-            fireEvent.pointerDown(handle, { pointerId: 7, button: 0 });
-            fireEvent.pointerMove(field, { pointerId: 7, clientX: 80, clientY: 100 });
-            fireEvent.pointerCancel(field, { pointerId: 7 });
-            fireEvent.pointerUp(field, { pointerId: 7, clientX: 60, clientY: 80 });
-            expect(batch).not.toHaveBeenCalled();
-            expect(outputs.updateDeviceParam.mock.calls.slice(-2)).toEqual([
-                ['track-1', device_id, 'mic2PositionX', 0.62],
-                ['track-1', device_id, 'mic2PositionY', 0.73],
-            ]);
-            expect(handle.parentElement).toHaveStyle({ left: '62%', top: '73%' });
-        });
+        it('routes each microphone knob to its own position or distance parameter', async ({ onTestFinished }) => {
+            grinderStore.set({
+                [device_id]: { patch: { ...DEFAULT_PATCH, uiSection: 'cab' }, basePatch: DEFAULT_PATCH },
+                [otherDeviceId]: { patch: otherPatch, basePatch: DEFAULT_PATCH },
+            });
+            const runtime = await mountCommandRuntime(cabTracks(), onTestFinished);
 
-        it('routes each microphone knob to its own position or distance parameter', async () => {
             render(<GrinderPanel deviceId={device_id} />);
             const panel = within(screen.getByRole('region', { name: 'Grinder controls' }));
             const controls = [
@@ -635,16 +770,19 @@ describe('GrinderPanel', () => {
                 ['Mic 2 distance', 'ArrowLeft', 'mic2Distance', 0.86],
             ] as const;
 
-            for (const [name, key, , value] of controls) {
+            for (const [name, key, parameter, value] of controls) {
                 const knob = panel.getByRole('slider', { name });
                 fireEvent.keyDown(knob, { key });
+                fireEvent.keyUp(knob, { key });
                 expect(knob).toHaveAttribute('aria-valuenow', String(value));
+                await waitFor(() => expect(runtime.rawParameterValues('track-1', device_id)[parameter]).toBe(value));
             }
 
-            await waitFor(() =>
-                expect(outputs.updateDeviceParam.mock.calls).toEqual(
-                    controls.map(([, , parameter, value]) => ['track-1', device_id, parameter, value])
-                )
+            expect(runtime.audioWrites).toEqual(
+                controls.flatMap(([, , parameter, value]) => [
+                    ['track-1', device_id, parameter, value],
+                    ['track-1', device_id, parameter, value],
+                ])
             );
             expect(getGrinderState(otherDeviceId).patch).toEqual(otherPatch);
         });
@@ -705,17 +843,8 @@ describe('GrinderPanel', () => {
     it('reflects Live Rig recall after real project parameter persistence and hydration', async ({
         onTestFinished,
     }) => {
-        onTestFinished(() => Container.clear());
-        const sinks = spy<typeof grinderParamBridgeDependencies>();
-        const dependencies = {
-            ...grinderParamBridgeDependencies,
-            updateDeviceParam: sinks.updateDeviceParam,
-            updateDevicePatch: sinks.updateDevicePatch,
-            persistDeviceParam: persistBridgedDeviceParameter,
-        };
-        injectDependencies(loadGrinderPatchWithAudio, dependencies);
-        injectDependencies(recallGrinderSnapshotWithAudio, dependencies);
-        setProjectTracks([grinderTrack({})]);
+        const runtime = await mountCommandRuntime([grinderTrack({})], onTestFinished);
+
         render(<GrinderPanel deviceId={device_id} />);
         fireEvent.change(screen.getByLabelText('Search Grinder presets'), { target: { value: 'Live Rig' } });
         fireEvent.click(screen.getByRole('button', { name: /Live Rig.*Performance/i }));
@@ -723,16 +852,17 @@ describe('GrinderPanel', () => {
         function evidence() {
             const state = getGrinderState(device_id);
             return {
-                stored: trackStore.value?.tracks[0]?.devices[0]?.parameterValues,
+                stored: runtime.rawParameterValues('track-1', device_id),
                 patch: { gain: state.patch.gain, pre: state.patch.prePedals, post: state.patch.postPedals },
                 base: { gain: state.basePatch.gain, pre: state.basePatch.prePedals, post: state.basePatch.postPedals },
             };
         }
         const before = evidence();
-        expect(before.stored).toMatchObject({ gain: 6, preOverdriveEnabled: 0, postOverdriveEnabled: 0 });
+        expect(before.stored).toMatchObject({ gain: 6, gateEnabled: 1, gateThreshold: -50, preCompressorEnabled: 1 });
+        expect(before.stored).not.toHaveProperty('preOverdriveEnabled');
+        expect(before.stored).not.toHaveProperty('postOverdriveEnabled');
         expect(before.base.pre.map((pedal) => pedal.id)).toEqual(['comp1', 'od1']);
         expect(before.base.post).toEqual([]);
-        expect(before.patch.post.some((pedal) => pedal.id === 'od1')).toBe(true);
         const section = screen.getByText('Snapshots').parentElement;
         if (!section) {
             throw new Error('Missing snapshot controls');
@@ -744,38 +874,36 @@ describe('GrinderPanel', () => {
         fireEvent.click(drive);
         await waitFor(() => expect(drive).toHaveAttribute('aria-pressed', 'true'));
         const after = evidence();
-        expect(after.stored).toMatchObject({ gain: 7, preOverdriveEnabled: 1, postOverdriveEnabled: 0 });
+        expect(after.stored).toMatchObject({ gain: 7, preOverdriveEnabled: 1 });
         expect(after.patch.pre.find((pedal) => pedal.id === 'od1')?.enabled).toBe(true);
-        expect(after.patch.post.find((pedal) => pedal.id === 'od1')?.enabled).toBe(false);
         expect(after.base).toEqual(before.base);
         fireEvent.click(clean);
         await waitFor(() => expect(clean).toHaveAttribute('aria-pressed', 'true'));
-        expect(evidence().stored).toMatchObject({ gain: 3, preOverdriveEnabled: 0, postOverdriveEnabled: 0 });
-        act(() => persistBridgedDeviceParameter(device_id, 'postOverdriveEnabled', 1));
+        expect(evidence().stored).toMatchObject({ gain: 3, preOverdriveEnabled: 0 });
+        await executeAppAction({
+            type: 'setDeviceParameter',
+            payload: { deviceId: device_id, paramId: 'postOverdriveEnabled', value: 1 },
+        });
         await waitFor(() =>
             expect(getGrinderState(device_id).patch.postPedals.find((pedal) => pedal.id === 'od1')?.enabled).toBe(true)
         );
         expect(clean).toHaveAttribute('aria-pressed', 'true');
-        act(() => persistBridgedDeviceParameter(device_id, 'preOverdriveEnabled', 1));
+        await executeAppAction({
+            type: 'setDeviceParameter',
+            payload: { deviceId: device_id, paramId: 'preOverdriveEnabled', value: 1 },
+        });
         await waitFor(() => expect(clean).toHaveAttribute('aria-pressed', 'false'));
         expect(drive).toHaveAttribute('aria-pressed', 'false');
     });
 
     it('shows a snapshot selected only while Live Rig controls match it', async ({ onTestFinished }) => {
-        onTestFinished(() => Container.clear());
         const liveRig = GRINDER_PRESETS.find((preset) => preset.id === 'gr-live-rig');
         if (!liveRig) {
             throw new Error('Missing Live Rig preset');
         }
-        const outputs = spy<typeof grinderParamBridgeDependencies>();
-        injectDependencies(recallGrinderSnapshotWithAudio, {
-            ...grinderParamBridgeDependencies,
-            updateDeviceParam: outputs.updateDeviceParam,
-            updateDevicePatch: outputs.updateDevicePatch,
-            persistDeviceParam: outputs.persistDeviceParam,
-        });
         grinderStore.set({ [device_id]: { patch: liveRig.patch, basePatch: liveRig.patch } });
-        setProjectTracks([grinderTrack({ gain: 6, preOverdriveOrder: 1 })]);
+        await mountCommandRuntime([grinderTrack({ gain: 6, preOverdriveOrder: 1 })], onTestFinished);
+
         render(<GrinderPanel deviceId={device_id} />);
         const snapshotSection = screen.getByText('Snapshots').parentElement;
         if (!snapshotSection) {
@@ -786,13 +914,13 @@ describe('GrinderPanel', () => {
         expect(clean).toHaveAttribute('aria-pressed', 'false');
         expect(drive).toHaveAttribute('aria-pressed', 'false');
         fireEvent.click(drive);
+        await waitFor(() => expect(drive).toHaveAttribute('aria-pressed', 'true'));
         expect(getGrinderState(device_id).patch.gain).toBe(7);
         expect(getGrinderState(device_id).patch.prePedals.find((pedal) => pedal.id === 'od1')?.enabled).toBe(true);
-        expect(drive).toHaveAttribute('aria-pressed', 'true');
         fireEvent.click(clean);
+        await waitFor(() => expect(clean).toHaveAttribute('aria-pressed', 'true'));
         expect(getGrinderState(device_id).patch.gain).toBe(3);
         expect(getGrinderState(device_id).patch.prePedals.find((pedal) => pedal.id === 'od1')?.enabled).toBe(false);
-        expect(clean).toHaveAttribute('aria-pressed', 'true');
         act(() => setProjectTracks([grinderTrack({ gain: 7, preOverdriveOrder: 1, preOverdriveEnabled: 1 })]));
         await waitFor(() => expect(getGrinderState(device_id).patch.gain).toBe(7));
         expect(drive).toHaveAttribute('aria-pressed', 'true');

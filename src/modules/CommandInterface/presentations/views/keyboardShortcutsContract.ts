@@ -233,6 +233,7 @@ function dispatchShortcut(
 
     const shouldPreventDefault = handleKeydown({
         key: resolveShortcutKey(event, currentKeyboardLayoutMap()),
+        code: event.code,
         mod: event.metaKey || event.ctrlKey,
         shift: event.shiftKey,
         alt: event.altKey,
@@ -368,6 +369,7 @@ function windowBlurHandler(state: PointerFocusState): void {
 }
 
 function windowFocusHandler(state: PointerFocusState): void {
+    void loadKeyboardLayoutMap();
     state.windowBlurred = false;
     state.pendingWindowBlur = null;
     const snapshot = state.suspendedWindowFocus;

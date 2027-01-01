@@ -124,6 +124,8 @@ const STATE_LOOKS: Record<LoopSlotState, LoopSlotStateLook> = {
 /** Where a cell puts focus when something holding it leaves the cell. */
 export type CellFocusTarget = 'more' | 'cell';
 
+export type CaptureAvailability = 'ready' | 'unarmed' | 'notAudio';
+
 export type LoopSlotCellDescription = {
     word: string;
     tint: LoopSlotStateLook['tint'];
@@ -135,7 +137,7 @@ export type LoopSlotCellDescription = {
         /** A hand goes round with the loop. */
         turns: boolean;
     };
-    recordKey: { word: 'Finish' | 'Record' | 'Overdub'; disabled: boolean; needsArm: boolean };
+    recordKey: { word: 'Finish' | 'Record' | 'Overdub'; disabled: boolean; disabledReason: string | null };
     canUndo: boolean;
     hasMore: boolean;
     /** The disc plays this slot, yet it can still be stopped, so the More menu offers that. */
@@ -167,13 +169,23 @@ function describeThirdLine(state: LoopSlotState, layerCount: number): string {
     return state === 'recording' ? 'First pass' : '';
 }
 
+const RECORD_DISABLED_REASONS: Record<CaptureAvailability, string | null> = {
+    ready: null,
+    unarmed: 'Arm the track to record',
+    notAudio: 'Loops record from audio tracks',
+};
+
 /** What a slot's cell shows: its words, its keys and which of them can be used. */
-export function describeLoopSlotCell(slot: LoopSlot, canStartCapture: boolean): LoopSlotCellDescription {
+export function describeLoopSlotCell(
+    slot: LoopSlot,
+    captureAvailability: CaptureAvailability = 'ready'
+): LoopSlotCellDescription {
     const look = STATE_LOOKS[slot.state];
     const layerCount = slot.layers.length;
     const discDisabled = !look.stops && layerCount === 0;
     // Only a first capture is blocked here. An overdub key stays pressable, and the press says why it cannot start.
-    const needsArm = !look.finishes && !look.recordKeyDisabled && !canStartCapture && layerCount === 0;
+    const canOfferFirstCapture = !look.finishes && !look.recordKeyDisabled && layerCount === 0;
+    const disabledReason = canOfferFirstCapture ? RECORD_DISABLED_REASONS[captureAvailability] : null;
     const isFirstPassPosition = look.secondLine === 'position' && layerCount === 0;
 
     return {
@@ -188,8 +200,8 @@ export function describeLoopSlotCell(slot: LoopSlot, canStartCapture: boolean): 
         },
         recordKey: {
             word: recordKeyWord(look, layerCount),
-            disabled: look.recordKeyDisabled || needsArm,
-            needsArm,
+            disabled: look.recordKeyDisabled || disabledReason !== null,
+            disabledReason,
         },
         canUndo: !isUndoDisabled(slot),
         hasMore: slot.state !== 'empty',

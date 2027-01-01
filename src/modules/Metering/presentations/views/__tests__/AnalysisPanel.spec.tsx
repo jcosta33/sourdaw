@@ -1,46 +1,51 @@
-import { render, screen } from '@testing-library/react';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { type ReactNode } from 'react';
+
+import { render, screen, within } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AnalysisPanel } from '../AnalysisPanel';
 
-// Mock UI components
 vi.mock('#/components/daw/DawPanelSurface', () => ({
-    DawPanelSurface: ({ children }: { children: React.ReactNode }) => (
-        <div data-testid="daw-panel-surface">{children}</div>
-    ),
+    DawPanelSurface: ({ children }: { children: ReactNode }) => <div data-testid="daw-panel-surface">{children}</div>,
 }));
 
 vi.mock('#/components/daw/DawAnalysisCard', () => ({
+    DawAnalysisRecess: ({ className, children }: { className?: string; children: ReactNode }) => (
+        <div data-slot="analysis-recess" className={className}>
+            {children}
+        </div>
+    ),
     DawAnalysisCard: ({
         title,
-        detail,
+        recessed = true,
+        className,
         children,
-        size,
-        fixedDisplay,
     }: {
         title: string;
-        detail?: string;
-        children: React.ReactNode;
-        size: string;
-        fixedDisplay?: boolean;
+        recessed?: boolean;
+        className?: string;
+        children: ReactNode;
     }) => (
         <div
             data-testid={`analysis-card-${title.toLowerCase().replaceAll(/\s+/g, '-')}`}
-            data-size={size}
-            data-fixed-display={fixedDisplay ? 'true' : undefined}
+            data-slot="analysis-card"
+            data-recessed={String(recessed)}
+            className={className}
         >
             <h3>{title}</h3>
-            {detail ? <p>{detail}</p> : null}
             {children}
         </div>
     ),
 }));
 
 vi.mock('#/components/ui/scroll-area', () => ({
-    ScrollArea: ({ children }: { children: React.ReactNode }) => <div data-testid="scroll-area">{children}</div>,
+    ScrollArea: ({ className, children }: { className?: string; children: ReactNode }) => (
+        <div data-testid="scroll-area" className={className}>
+            {children}
+        </div>
+    ),
 }));
 
-// Mock metering components
 vi.mock('../LUFSMeter', () => ({
     LUFSMeter: ({ width, height, readout }: { width: number; height: number; readout?: string }) => (
         <div data-testid="lufs-meter" data-readout={readout} style={{ width, height }}>
@@ -99,100 +104,104 @@ describe('AnalysisPanel', () => {
         expect(screen.getByTestId('daw-panel-surface')).toBeInTheDocument();
     });
 
-    it('should render scroll area', () => {
+    it('should render scroll area filling the dock height', () => {
         render(<AnalysisPanel />);
-        expect(screen.getByTestId('scroll-area')).toBeInTheDocument();
+        expect(screen.getByTestId('scroll-area')).toHaveClass(
+            'min-h-0',
+            'flex-1',
+            '[&_[data-slot=scroll-area-viewport]>div]:h-full'
+        );
     });
 
-    it('should render Spectrum Analyzer card', () => {
+    it('renders the five analysis columns in order with two stacked recesses in Stereo', () => {
         render(<AnalysisPanel />);
-        expect(screen.getByTestId('analysis-card-spectrum-analyzer')).toBeInTheDocument();
-        expect(screen.getByText('Spectrum Analyzer')).toBeInTheDocument();
+        const headings = screen.getAllByRole('heading').map((heading) => heading.textContent);
+        expect(headings).toEqual(['Spectrum', 'Oscilloscope', 'Spectrogram', 'Stereo', 'LUFS']);
+
+        expect(screen.getByTestId('analysis-card-spectrum')).toHaveAttribute('data-recessed', 'true');
+        expect(screen.getByTestId('analysis-card-oscilloscope')).toHaveAttribute('data-recessed', 'true');
+        expect(screen.getByTestId('analysis-card-spectrogram')).toHaveAttribute('data-recessed', 'true');
+        expect(screen.getByTestId('analysis-card-lufs')).toHaveAttribute('data-recessed', 'true');
+
+        const stereoCard = screen.getByTestId('analysis-card-stereo');
+        expect(stereoCard).toHaveAttribute('data-recessed', 'false');
+        const recesses = stereoCard.querySelectorAll('[data-slot="analysis-recess"]');
+        expect(recesses).toHaveLength(2);
+        expect(recesses[0]).toHaveClass('flex-1');
+        expect(recesses[1]).toHaveClass('h-7', 'shrink-0');
     });
 
-    it('should render Oscilloscope card', () => {
+    it('does not render old titles, subtitles, or removed cards', () => {
         render(<AnalysisPanel />);
-        expect(screen.getByTestId('analysis-card-oscilloscope')).toBeInTheDocument();
-        expect(screen.getByText('Oscilloscope')).toBeInTheDocument();
-    });
-
-    it('should render Spectrogram card', () => {
-        render(<AnalysisPanel />);
-        expect(screen.getByTestId('analysis-card-spectrogram')).toBeInTheDocument();
-        expect(screen.getByText('Spectrogram')).toBeInTheDocument();
-    });
-
-    it('does not render the synthetic Wavetable 3D card', () => {
-        render(<AnalysisPanel />);
-        expect(screen.queryByTestId('analysis-card-wavetable-3d')).not.toBeInTheDocument();
-        expect(screen.queryByText('Wavetable 3D')).not.toBeInTheDocument();
-    });
-
-    it('should render Goniometer card', () => {
-        render(<AnalysisPanel />);
-        expect(screen.getByTestId('analysis-card-goniometer')).toBeInTheDocument();
-        expect(screen.getByText('Goniometer')).toBeInTheDocument();
-    });
-
-    it('does not render the disconnected Spatial Panner card', () => {
-        render(<AnalysisPanel />);
-        expect(screen.queryByTestId('analysis-card-spatial-panner')).not.toBeInTheDocument();
-        expect(screen.queryByText('Spatial Panner')).not.toBeInTheDocument();
-    });
-
-    it('should render LUFS card', () => {
-        render(<AnalysisPanel />);
-        expect(screen.getByTestId('analysis-card-lufs')).toBeInTheDocument();
-        expect(screen.getByText('LUFS')).toBeInTheDocument();
-    });
-
-    it('should render Phase Correlation card', () => {
-        render(<AnalysisPanel />);
-        expect(screen.getByTestId('analysis-card-phase-correlation')).toBeInTheDocument();
-        expect(screen.getByText('Phase Correlation')).toBeInTheDocument();
-    });
-
-    it.each([
-        ['spectrum-analyzer', 'wide'],
-        ['oscilloscope', 'wide'],
-        ['spectrogram', 'wide'],
-        ['goniometer', 'square'],
-        ['lufs', 'wide'],
-        ['phase-correlation', 'full'],
-    ])('gives the %s card the %s size in one shared flow row', (testId, size) => {
-        render(<AnalysisPanel />);
-        const card = screen.getByTestId(`analysis-card-${testId}`);
-        expect(card).toHaveAttribute('data-size', size);
-        expect(card.parentElement).toHaveClass('flex', 'flex-wrap', 'items-start', 'gap-2', 'p-2');
-    });
-
-    it.each([['lufs']])('keeps the %s card at a fixed display width', (testId) => {
-        render(<AnalysisPanel />);
-        expect(screen.getByTestId(`analysis-card-${testId}`)).toHaveAttribute('data-fixed-display', 'true');
-    });
-
-    it.each([['spectrum-analyzer'], ['oscilloscope'], ['spectrogram'], ['goniometer'], ['phase-correlation']])(
-        'leaves the %s card free to stretch with its row',
-        (testId) => {
-            render(<AnalysisPanel />);
-            expect(screen.getByTestId(`analysis-card-${testId}`)).not.toHaveAttribute('data-fixed-display');
+        for (const removedText of [
+            'Spectrum Analyzer',
+            'Goniometer',
+            'Phase Correlation',
+            'Wavetable 3D',
+            'Spatial Panner',
+            'Level by frequency',
+            'Current waveform',
+            'Frequency over time',
+            'Stereo image',
+            'Momentary, short-term, and integrated loudness.',
+            'Mono compatibility',
+        ]) {
+            expect(screen.queryByRole('heading', { name: removedText })).not.toBeInTheDocument();
+            expect(screen.queryByText(removedText)).not.toBeInTheDocument();
         }
-    );
-
-    it.each([
-        ['Spectrum Analyzer', 'Level by frequency'],
-        ['Oscilloscope', 'Current waveform'],
-        ['Spectrogram', 'Frequency over time'],
-        ['Goniometer', 'Stereo image'],
-        ['Phase Correlation', 'Mono compatibility'],
-        ['LUFS', 'Momentary, short-term, and integrated loudness.'],
-    ])('captions the %s card: "%s"', (title, caption) => {
-        render(<AnalysisPanel />);
-        const card = screen.getByRole('heading', { name: title }).parentElement;
-        expect(card).toHaveTextContent(caption);
     });
 
-    it('sizes measured metering children from the measured body box', () => {
+    it('uses a container-query grid that wraps below 900px and fills one row from 900px with faint dividers', () => {
+        render(<AnalysisPanel />);
+        const spectrumCard = screen.getByTestId('analysis-card-spectrum');
+        const grid = spectrumCard.parentElement;
+        const container = grid?.parentElement;
+
+        expect(container).toHaveClass('@container/analysis', 'h-full', 'w-full');
+        expect(grid).toHaveClass(
+            'grid',
+            'min-h-full',
+            'w-full',
+            'grid-cols-6',
+            'auto-rows-[minmax(168px,1fr)]',
+            '@[900px]/analysis:h-full',
+            '@[900px]/analysis:min-h-[160px]',
+            '@[900px]/analysis:grid-cols-[minmax(0,1.25fr)_minmax(0,1.05fr)_minmax(0,1.05fr)_minmax(148px,0.85fr)_minmax(172px,0.95fr)]',
+            '@[900px]/analysis:grid-rows-1'
+        );
+
+        expect(spectrumCard).toHaveClass('col-span-2', '@[900px]/analysis:col-span-1');
+        expect(screen.getByTestId('analysis-card-oscilloscope')).toHaveClass(
+            'col-span-2',
+            'border-l',
+            'border-border-soft',
+            '@[900px]/analysis:col-span-1'
+        );
+        expect(screen.getByTestId('analysis-card-spectrogram')).toHaveClass(
+            'col-span-2',
+            'border-l',
+            'border-border-soft',
+            '@[900px]/analysis:col-span-1'
+        );
+        expect(screen.getByTestId('analysis-card-stereo')).toHaveClass(
+            'col-span-3',
+            'border-t',
+            'border-border-soft',
+            '@[900px]/analysis:col-span-1',
+            '@[900px]/analysis:border-t-0',
+            '@[900px]/analysis:border-l'
+        );
+        expect(screen.getByTestId('analysis-card-lufs')).toHaveClass(
+            'col-span-3',
+            'border-t',
+            'border-l',
+            'border-border-soft',
+            '@[900px]/analysis:col-span-1',
+            '@[900px]/analysis:border-t-0'
+        );
+    });
+
+    it('sizes all six measured metering children from their ResizeObserver boxes', () => {
         const OriginalResizeObserver = globalThis.ResizeObserver;
         class MeasuringResizeObserver {
             private readonly callback: ResizeObserverCallback;
@@ -216,7 +225,19 @@ describe('AnalysisPanel', () => {
         globalThis.ResizeObserver = MeasuringResizeObserver;
         try {
             render(<AnalysisPanel />);
-            expect(screen.getByTestId('phase-correlation')).toHaveStyle({ width: '100px', height: '80px' });
+            const stereoCard = screen.getByTestId('analysis-card-stereo');
+            const recesses = stereoCard.querySelectorAll<HTMLElement>('[data-slot="analysis-recess"]');
+            expect(recesses).toHaveLength(2);
+            const goniometer = within(stereoCard).getByTestId('goniometer');
+            const phaseCorrelation = within(stereoCard).getByTestId('phase-correlation');
+            expect(recesses.item(0)).toContainElement(goniometer);
+            expect(recesses.item(1)).toContainElement(phaseCorrelation);
+
+            expect(screen.getByTestId('spectrum-analyzer')).toHaveStyle({ width: '100px', height: '80px' });
+            expect(screen.getByTestId('oscilloscope')).toHaveStyle({ width: '100px', height: '80px' });
+            expect(screen.getByTestId('spectrogram')).toHaveStyle({ width: '100px', height: '80px' });
+            expect(goniometer).toHaveStyle({ width: '80px', height: '80px' });
+            expect(phaseCorrelation).toHaveStyle({ width: '100px', height: '80px' });
             expect(screen.getByTestId('lufs-meter')).toHaveStyle({ width: '60px', height: '80px' });
             expect(screen.getByTestId('lufs-meter')).toHaveAttribute('data-readout', 'beside');
         } finally {

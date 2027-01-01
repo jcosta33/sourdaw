@@ -753,11 +753,29 @@ describe('handleKeydown', () => {
         }
 
         // The descriptor the keyboard adapter builds for a real keydown.
-        function pressed(init: { key: string; code: string; shift?: boolean; alt?: boolean }): KeyDescriptor {
+        function pressed(
+            init: {
+                key: string;
+                code: string;
+                mod?: boolean;
+                shift?: boolean;
+                alt?: boolean;
+                keyTarget?: KeyDescriptor['keyTarget'];
+            },
+            layoutMap: ReadonlyMap<string, string> | null = null
+        ): KeyDescriptor {
+            const mod = init.mod ?? false;
             const shift = init.shift ?? false;
             const alt = init.alt ?? false;
-            const key = resolveShortcutKey({ key: init.key, code: init.code, shiftKey: shift, altKey: alt }, null);
-            return descriptor({ key, shift, alt });
+            const key = resolveShortcutKey({ key: init.key, code: init.code, shiftKey: shift, altKey: alt }, layoutMap);
+            return descriptor({
+                key,
+                code: init.code,
+                mod,
+                shift,
+                alt,
+                keyTarget: init.keyTarget ?? 'workspace',
+            });
         }
 
         beforeEach(useShippedDefinitions);
@@ -824,6 +842,118 @@ describe('handleKeydown', () => {
             handleKeydown(pressed({ key: '!', code: 'Digit1', shift: true }));
 
             expect(setEditingTool).not.toHaveBeenCalled();
+        });
+
+        describe('non-US top-row digit pads', () => {
+            const azertyLayoutMap = new Map([
+                ['Digit1', '&'],
+                ['Digit6', '-'],
+                ['KeyQ', 'a'],
+            ]);
+
+            it('plays pad r0c0 from unshifted AZERTY Digit1 (&) when armed', () => {
+                loopStationStoreMock.value.armed = true;
+
+                const prevent = handleKeydown(pressed({ key: '&', code: 'Digit1' }, azertyLayoutMap));
+
+                expect(prevent).toBe(true);
+                expect(triggerPad).toHaveBeenCalledWith({ row: 0, column: 0, record: false });
+            });
+
+            it('plays pad r0c5 from unshifted AZERTY Digit6 (-) when armed instead of zooming out', () => {
+                loopStationStoreMock.value.armed = true;
+
+                const prevent = handleKeydown(pressed({ key: '-', code: 'Digit6' }, azertyLayoutMap));
+
+                expect(prevent).toBe(true);
+                expect(triggerPad).toHaveBeenCalledWith({ row: 0, column: 5, record: false });
+                expect(zoomTimelineBy).not.toHaveBeenCalled();
+            });
+
+            it('does not trigger pad r0c0 from unshifted AZERTY Digit1 (&) when unarmed', () => {
+                loopStationStoreMock.value.armed = false;
+
+                const prevent = handleKeydown(pressed({ key: '&', code: 'Digit1' }, azertyLayoutMap));
+
+                expect(prevent).toBe(false);
+                expect(triggerPad).not.toHaveBeenCalled();
+            });
+
+            it('records pad r0c0 from AZERTY Shift+Digit1 both when armed and when unarmed', () => {
+                loopStationStoreMock.value.armed = true;
+                const armedPrevent = handleKeydown(pressed({ key: '1', code: 'Digit1', shift: true }, azertyLayoutMap));
+
+                expect(armedPrevent).toBe(true);
+                expect(triggerPad).toHaveBeenCalledWith({ row: 0, column: 0, record: true });
+
+                vi.mocked(triggerPad).mockClear();
+                loopStationStoreMock.value.armed = false;
+                const unarmedPrevent = handleKeydown(
+                    pressed({ key: '1', code: 'Digit1', shift: true }, azertyLayoutMap)
+                );
+
+                expect(unarmedPrevent).toBe(true);
+                expect(triggerPad).toHaveBeenCalledWith({ row: 0, column: 0, record: true });
+            });
+
+            it('runs a custom-bound shift+& global shortcut instead of recording pad r0c0 when unarmed', () => {
+                loopStationStoreMock.value.armed = false;
+                shortcutStoreMock.value.customMappings = { 'transport.toggleLoop': ['shift+&'] };
+
+                const prevent = handleKeydown(pressed({ key: '1', code: 'Digit1', shift: true }, azertyLayoutMap));
+
+                expect(prevent).toBe(true);
+                expect(executeUserAppAction).toHaveBeenCalledWith({ type: 'toggleLoop' });
+                expect(triggerPad).not.toHaveBeenCalled();
+            });
+
+            it('does not trigger a rebound or cleared row-0 play pad from AZERTY Digit1', () => {
+                loopStationStoreMock.value.armed = true;
+                shortcutStoreMock.value.customMappings = { 'loopStation.pad.r0c0.play': ['p'] };
+
+                expect(handleKeydown(pressed({ key: '&', code: 'Digit1' }, azertyLayoutMap))).toBe(false);
+                expect(triggerPad).not.toHaveBeenCalled();
+
+                shortcutStoreMock.value.customMappings = { 'loopStation.pad.r0c0.play': [] };
+
+                expect(handleKeydown(pressed({ key: '&', code: 'Digit1' }, azertyLayoutMap))).toBe(false);
+                expect(triggerPad).not.toHaveBeenCalled();
+            });
+
+            it('triggers a row-0 play pad from AZERTY Digit1 when explicitly rebound to 1', () => {
+                loopStationStoreMock.value.armed = true;
+                shortcutStoreMock.value.customMappings = { 'loopStation.pad.r0c0.play': ['1'] };
+
+                const prevent = handleKeydown(pressed({ key: '&', code: 'Digit1' }, azertyLayoutMap));
+
+                expect(prevent).toBe(true);
+                expect(triggerPad).toHaveBeenCalledWith({ row: 0, column: 0, record: false });
+            });
+
+            it('does not trigger row-0 pads for modified Digit1, Digit9/Digit0, or textEntry targets', () => {
+                loopStationStoreMock.value.armed = true;
+
+                expect(handleKeydown(pressed({ key: '&', code: 'Digit1', mod: true }, azertyLayoutMap))).toBe(false);
+                expect(handleKeydown(pressed({ key: '&', code: 'Digit1', alt: true }, azertyLayoutMap))).toBe(false);
+                expect(handleKeydown(pressed({ key: 'ç', code: 'Digit9' }, azertyLayoutMap))).toBe(false);
+                expect(handleKeydown(pressed({ key: 'à', code: 'Digit0' }, azertyLayoutMap))).toBe(false);
+                expect(
+                    handleKeydown(pressed({ key: '&', code: 'Digit1', keyTarget: 'textEntry' }, azertyLayoutMap))
+                ).toBe(false);
+                expect(triggerPad).not.toHaveBeenCalled();
+            });
+
+            it('keeps Numpad1 playing and Shift+Numpad1 recording pad r0c0', () => {
+                loopStationStoreMock.value.armed = true;
+
+                expect(handleKeydown(pressed({ key: '1', code: 'Numpad1' }))).toBe(true);
+                expect(triggerPad).toHaveBeenCalledWith({ row: 0, column: 0, record: false });
+
+                vi.mocked(triggerPad).mockClear();
+
+                expect(handleKeydown(pressed({ key: '1', code: 'Numpad1', shift: true }))).toBe(true);
+                expect(triggerPad).toHaveBeenCalledWith({ row: 0, column: 0, record: true });
+            });
         });
     });
 

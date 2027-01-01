@@ -10,6 +10,7 @@ import { handleMuteClip } from '../handleMuteClip';
 import { handleRenameClip } from '../handleRenameClip';
 import { handleSetClipColor } from '../handleSetClipColor';
 import { handleSetClipFade } from '../handleSetClipFade';
+import { handleSetClipFollowAction } from '../handleSetClipFollowAction';
 import { handleSetClipGain } from '../handleSetClipGain';
 import { handleSetClipLoop } from '../handleSetClipLoop';
 import { handleSetClipLoopLength } from '../handleSetClipLoopLength';
@@ -53,6 +54,14 @@ const metadataActions = [
             handleSetClipColor.execute({
                 type: 'setClipColor',
                 payload: { clipId: 'clip-1', color: '#ff0000' },
+            }),
+    },
+    {
+        name: 'setClipFollowAction',
+        execute: () =>
+            handleSetClipFollowAction.execute({
+                type: 'setClipFollowAction',
+                payload: { clipId: 'clip-1', followAction: 'stop' },
             }),
     },
     {

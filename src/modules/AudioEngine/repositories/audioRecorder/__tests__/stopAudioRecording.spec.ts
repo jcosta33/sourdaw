@@ -3,9 +3,15 @@ import { describe, it, expect, vi, beforeEach, afterEach, type Mock } from 'vite
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { RECORDING_RING_CONTROL_INTS } from '#/infra/audioWorklet/recordingRingLayout';
 import { logger } from '#/infra/logger/appLogger';
+import { createControlledLockManager } from '#/infra/testing/createControlledLockManager';
 
 import { type AudioEngine } from '../../../models/AudioEngineState';
-import { storeRecordingSampleCount, storeRecordingSampleZeroContextFrame } from '../../../models/RecordingRingProtocol';
+import { parseRecordingTempId, recordingLockName, recordingMetaFileName } from '../../../models/RecordingRecovery';
+import {
+    publishInvalidRecordingInput,
+    storeRecordingSampleCount,
+    storeRecordingSampleZeroContextFrame,
+} from '../../../models/RecordingRingProtocol';
 import { WAV_HEADER_BYTES } from '../../../models/RecordingWavLimits';
 import { audioRecordingStore } from '../../../stores/audioRecordingStore';
 import { cleanupNodesForRecordingSession } from '../cleanupNodesForRecordingSession';
@@ -169,6 +175,14 @@ function mock_recording_storage(pcm = Float32Array.of(0.25, -0.5)) {
 
 function finalized(frameCount: number, sampleZeroContextFrame: number | null = 23) {
     return { type: 'finalized', channelCount: 1, frameCount, sampleZeroContextFrame, sampleRate: 48000 };
+}
+
+function paired_meta_file(tempFile: string): string {
+    const takeId = parseRecordingTempId(tempFile);
+    if (takeId === null) {
+        throw new Error(`Expected rec-tmp-*.pcm temp file, got ${tempFile}`);
+    }
+    return recordingMetaFileName(takeId);
 }
 
 describe('stopAudioRecording', () => {
@@ -373,7 +387,10 @@ describe('stopAudioRecording', () => {
         expect(new Uint8Array(result.buffer.getChannelData(0).buffer)).toEqual(new Uint8Array(pcm.buffer));
         expect(activeSessions.get('track-flush')).toBeUndefined();
         expect(worker.terminate).toHaveBeenCalledOnce();
-        await vi.waitFor(() => expect(removeEntry.mock.calls).toEqual([[session_temp_file(worker)]]));
+        const flushTempFile = session_temp_file(worker);
+        await vi.waitFor(() =>
+            expect(removeEntry.mock.calls).toEqual([[flushTempFile], [paired_meta_file(flushTempFile)]])
+        );
     });
 
     it('ignores finalized receipts before both Stop and the producer acknowledgment', async () => {
@@ -616,7 +633,10 @@ describe('stopAudioRecording', () => {
             expect(worker.terminate).toHaveBeenCalledOnce();
             expect(activeSessions.get('track-read-failed')).toBeUndefined();
             expect(audioRecordingStore.value?.isRecording).toBe(false);
-            await vi.waitFor(() => expect(removeEntry.mock.calls).toEqual([[session_temp_file(worker)]]));
+            const failedTempFile = session_temp_file(worker);
+            await vi.waitFor(() =>
+                expect(removeEntry.mock.calls).toEqual([[failedTempFile], [paired_meta_file(failedTempFile)]])
+            );
         }
     );
 
@@ -696,7 +716,7 @@ describe('stopAudioRecording', () => {
         expect(session_temp_file(successor.worker)).not.toBe(tempFile);
         original.worker.emit(finalized(pcm.length));
         firstRead.resolve(pcm.slice(0, FRAMES_PER_READ).buffer);
-        await vi.waitFor(() => expect(removeEntry.mock.calls).toEqual([[tempFile]]));
+        await vi.waitFor(() => expect(removeEntry.mock.calls).toEqual([[tempFile], [paired_meta_file(tempFile)]]));
 
         expect(getFileHandle.mock.calls).toEqual([[tempFile]]);
         expect(read.mock.calls.filter(([start]) => start >= WAV_HEADER_BYTES)).toHaveLength(1);
@@ -770,5 +790,169 @@ describe('stopAudioRecording', () => {
 
         expect(firstTrackStop).toHaveBeenCalledTimes(1);
         expect(secondTrackStop).toHaveBeenCalledTimes(1);
+    });
+
+    it.each(['storage-write-failed', 'ring-overrun'] as const)(
+        'delivers partial PCM on %s and retains OPFS files until finalizeTempFile decides',
+        async (reason) => {
+            const originalLocks = Object.getOwnPropertyDescriptor(navigator, 'locks');
+            const lockManager = createControlledLockManager();
+            Object.defineProperty(navigator, 'locks', { configurable: true, value: lockManager.locks });
+            try {
+                const pcm = Float32Array.of(0.125, -0.25, 0.5, -0.75);
+                const { removeEntry } = mock_recording_storage(pcm);
+                const onTerminal = vi.fn();
+                const { worker } = await startAndArm('track-partial-worker', onTerminal);
+                const tempFile = session_temp_file(worker);
+                const metaFile = paired_meta_file(tempFile);
+                const takeId = parseRecordingTempId(tempFile)!;
+
+                worker.emit({
+                    type: 'partial',
+                    frameCount: pcm.length,
+                    channelCount: 1,
+                    sampleZeroContextFrame: 40,
+                    sampleRate: 48000,
+                    reason,
+                    message: 'stopped early',
+                    headerPatched: true,
+                });
+
+                await vi.waitFor(() => expect(onTerminal).toHaveBeenCalledOnce());
+                const result = onTerminal.mock.calls[0]?.[0] as RecordingResult;
+                if (result.kind !== 'partial') {
+                    throw new Error(`Expected partial result, got ${result.kind}`);
+                }
+                expect(result.reason).toBe(reason);
+                expect(result.frameCount).toBe(4);
+                expect(result.sampleZeroContextFrame).toBe(40);
+                expect(Array.from(result.buffer.getChannelData(0))).toEqual(Array.from(pcm));
+                expect(removeEntry).not.toHaveBeenCalled();
+
+                // Lock stays held until finalizeTempFile settles.
+                expect(
+                    await lockManager.locks.request(recordingLockName(takeId), { ifAvailable: true }, (l) => Boolean(l))
+                ).toBe(false);
+
+                await result.finalizeTempFile('committed');
+                expect(removeEntry.mock.calls).toEqual([[tempFile], [metaFile]]);
+                expect(
+                    await lockManager.locks.request(recordingLockName(takeId), { ifAvailable: true }, (l) => Boolean(l))
+                ).toBe(true);
+            } finally {
+                if (originalLocks) {
+                    Object.defineProperty(navigator, 'locks', originalLocks);
+                } else {
+                    Reflect.deleteProperty(navigator, 'locks');
+                }
+            }
+        }
+    );
+
+    it('preserves OPFS files while releasing the Web Lock when finalizeTempFile receives preserve-for-recovery', async () => {
+        const originalLocks = Object.getOwnPropertyDescriptor(navigator, 'locks');
+        const lockManager = createControlledLockManager();
+        Object.defineProperty(navigator, 'locks', { configurable: true, value: lockManager.locks });
+        try {
+            const pcm = Float32Array.of(0.25, -0.5, 0.75);
+            const { removeEntry } = mock_recording_storage(pcm);
+            const onTerminal = vi.fn();
+            const { worker } = await startAndArm('track-partial-preserve', onTerminal);
+            const tempFile = session_temp_file(worker);
+            const takeId = parseRecordingTempId(tempFile)!;
+
+            worker.emit({
+                type: 'partial',
+                frameCount: pcm.length,
+                channelCount: 1,
+                sampleZeroContextFrame: 100,
+                sampleRate: 48000,
+                reason: 'storage-write-failed',
+                message: 'disk full',
+                headerPatched: false,
+            });
+
+            await vi.waitFor(() => expect(onTerminal).toHaveBeenCalledOnce());
+            const result = onTerminal.mock.calls[0]?.[0] as RecordingResult;
+            if (result.kind !== 'partial') {
+                throw new Error(`Expected partial result, got ${result.kind}`);
+            }
+
+            await result.finalizeTempFile('preserve-for-recovery');
+            expect(removeEntry).not.toHaveBeenCalled();
+            expect(
+                await lockManager.locks.request(recordingLockName(takeId), { ifAvailable: true }, (l) => Boolean(l))
+            ).toBe(true);
+        } finally {
+            if (originalLocks) {
+                Object.defineProperty(navigator, 'locks', originalLocks);
+            } else {
+                Reflect.deleteProperty(navigator, 'locks');
+            }
+        }
+    });
+
+    it('recovers flushed OPFS frames on worker crash and flush timeout', async () => {
+        const pcm = Float32Array.of(0.25, -0.5, 0.125);
+        mock_recording_storage(pcm);
+
+        const crashTerminal = vi.fn();
+        const crashed = await startAndArm('track-crash-flushed', crashTerminal);
+        const crashInit = crashed.worklet.port.postMessage.mock.calls[0]?.[0] as { sab: SharedArrayBuffer };
+        const crashControl = new Int32Array(crashInit.sab, 0, RECORDING_RING_CONTROL_INTS);
+        storeRecordingSampleZeroContextFrame(crashControl, 55);
+        storeRecordingSampleCount(crashControl, 3);
+        crashed.worker.onerror?.({});
+
+        await vi.waitFor(() => expect(crashTerminal).toHaveBeenCalledOnce());
+        expect(crashTerminal.mock.calls[0]?.[0]).toMatchObject({
+            kind: 'partial',
+            reason: 'worker-crash',
+            sampleZeroContextFrame: 55,
+            frameCount: 3,
+        });
+
+        const timeoutTerminal = vi.fn();
+        const timedOut = await startAndArm('track-timeout-flushed', timeoutTerminal);
+        const timeoutInit = timedOut.worklet.port.postMessage.mock.calls[0]?.[0] as { sab: SharedArrayBuffer };
+        const timeoutControl = new Int32Array(timeoutInit.sab, 0, RECORDING_RING_CONTROL_INTS);
+        storeRecordingSampleZeroContextFrame(timeoutControl, 77);
+        storeRecordingSampleCount(timeoutControl, 3);
+        const stopping = stopAudioRecording();
+        await vi.advanceTimersByTimeAsync(5_000);
+        await stopping;
+
+        expect(timeoutTerminal).toHaveBeenCalledOnce();
+        expect(timeoutTerminal.mock.calls[0]?.[0]).toMatchObject({
+            kind: 'partial',
+            reason: 'flush-timeout',
+            sampleZeroContextFrame: 77,
+            frameCount: 3,
+        });
+    });
+
+    it('settles failed instead of partial when control ring reports protocol-error on crash or timeout', async () => {
+        const pcm = Float32Array.of(0.25, -0.5, 0.125);
+        mock_recording_storage(pcm);
+
+        const crashTerminal = vi.fn();
+        const crashed = await startAndArm('track-protocol-error-crash', crashTerminal);
+        const crashInit = crashed.worklet.port.postMessage.mock.calls[0]?.[0] as { sab: SharedArrayBuffer };
+        const crashControl = new Int32Array(crashInit.sab, 0, RECORDING_RING_CONTROL_INTS);
+        publishInvalidRecordingInput(crashControl);
+        crashed.worker.onerror?.({});
+
+        expect(crashTerminal).toHaveBeenCalledExactlyOnceWith({ kind: 'failed', reason: 'worker-crash' });
+
+        const timeoutTerminal = vi.fn();
+        const timedOut = await startAndArm('track-protocol-error-timeout', timeoutTerminal);
+        const timeoutInit = timedOut.worklet.port.postMessage.mock.calls[0]?.[0] as { sab: SharedArrayBuffer };
+        const timeoutControl = new Int32Array(timeoutInit.sab, 0, RECORDING_RING_CONTROL_INTS);
+        publishInvalidRecordingInput(timeoutControl);
+        const stopping = stopAudioRecording();
+        await vi.advanceTimersByTimeAsync(5_000);
+        await stopping;
+
+        expect(timeoutTerminal).toHaveBeenCalledExactlyOnceWith({ kind: 'failed', reason: 'flush-timeout' });
     });
 });

@@ -32,7 +32,6 @@ use std::sync::Arc;
 
 use crate::commands::collab::CollabState;
 use crate::commands::crumbs::CrumbsState;
-use crate::commands::link::LinkState;
 use crate::commands::midi::{MidiState, PushState};
 use crate::commands::provider_gateway::ProviderGatewayState;
 use crate::commands::speech::DictationState;
@@ -51,7 +50,6 @@ use crate::state::AppState;
 pub struct NativeSingletons {
     pub app_state: AppState,
     pub collab: CollabState,
-    pub link: LinkState,
     pub midi: MidiState,
     pub push: PushState,
     pub dictation: DictationState,
@@ -67,7 +65,6 @@ impl NativeSingletons {
         Ok(Self {
             app_state: AppState::with_persisted_plugin_registry()?,
             collab: CollabState::default(),
-            link: LinkState::default(),
             midi: MidiState::default(),
             push: PushState::default(),
             dictation: DictationState::default(),

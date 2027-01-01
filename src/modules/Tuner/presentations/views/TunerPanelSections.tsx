@@ -4,6 +4,7 @@ import { DawTabStrip, type DawTabStripItem } from '#/components/daw/DawTabStrip'
 import { DevicePanelHeaderSlots } from '#/components/daw/DevicePanelHeader';
 import { RotaryKnob } from '#/components/daw/RotaryKnob';
 import { Button } from '#/components/ui/button';
+import { isDesktopRuntime } from '#/utils/desktopRuntime';
 
 import { DEFAULT_A4_REFERENCE_HZ, MAX_A4_REFERENCE_HZ, MIN_A4_REFERENCE_HZ } from '../../models/A4Reference';
 import { type DisplayMode } from '../../models/TunerState';
@@ -191,15 +192,28 @@ export const TunerStage = ({ panel }: TunerPanelSectionProps): ReactElement => {
         );
     } else if (state.mode === 'strobe') {
         displayComponent = (
-            <div className="flex h-full w-full items-center justify-center px-4">
-                <StrobeDisplay cents={state.cents} active={reliable} />
-            </div>
+            <StrobeDisplay
+                cents={state.cents}
+                active={reliable}
+                confidence={alpha}
+                noteName={state.noteName}
+                octave={state.octave}
+                frequency={state.frequency}
+                confidenceText={pitch.confidenceText}
+            />
         );
     } else {
         displayComponent = (
-            <div className="flex h-full w-full items-center justify-center px-4">
-                <PolyDisplay strings={state.polyStrings} />
-            </div>
+            <PolyDisplay
+                strings={state.polyStrings}
+                cents={state.cents}
+                active={reliable}
+                noteName={state.noteName}
+                octave={state.octave}
+                frequency={state.frequency}
+                confidenceText={pitch.confidenceText}
+                isDesktop={isDesktopRuntime()}
+            />
         );
     }
 

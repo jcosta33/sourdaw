@@ -27,13 +27,16 @@ test.describe('Proof preset selection — applies the mastering patch', () => {
     });
 
     test('selecting a preset updates the selected preset and its ceiling', async ({ page }) => {
-        const preset = page.getByRole('combobox', { name: 'Preset', exact: true });
+        const preset = page.getByRole('group', { name: 'Preset', exact: true });
+        const presetsMenuButton = page.getByRole('button', { name: 'Presets', exact: true });
         const ceiling = page.getByRole('slider', { name: 'Master limiter ceiling', exact: true });
-        await preset.selectOption({ label: 'Club / DJ' });
-        await expect(preset).toHaveValue('club');
+        await presetsMenuButton.click();
+        const menu = page.getByRole('dialog', { name: 'Proof presets', exact: true });
+        await menu.getByRole('button', { name: 'Club / DJ', exact: true }).click();
+        await expect(preset).toHaveText('Club / DJ');
         await expect(ceiling).toHaveAttribute('aria-valuenow', '-0.5');
-        await preset.selectOption({ label: 'Streaming Master' });
-        await expect(preset).toHaveValue('streaming');
+        await menu.getByRole('button', { name: 'Streaming Master', exact: true }).click();
+        await expect(preset).toHaveText('Streaming Master');
         await expect(ceiling).toHaveAttribute('aria-valuenow', '-1');
     });
 });

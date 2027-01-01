@@ -31,12 +31,11 @@ const FAUST_RENAME_VERSION_BUMPS: Readonly<Record<string, string>> = {
     'faust-de-esser': 'descriptor-v1:f41b85ce',
 };
 
-// Grinder command replay depends on Channel and Engine Mode automation admission,
-// the defaults used to undo a first edit of either microphone position, and #10051's
-// implicit pedal-chain order defaults (writing an absent order key can now undo
-// back to absence).
+// Grinder command replay depends on Channel and Engine Mode automation admission
+// and the undeclared defaults used to undo a first edit of microphone positions,
+// pedal chain order, switches, choices, and pedal parameters back to absence.
 const GRINDER_CONTRACT_VERSION_BUMP: Readonly<Record<string, string>> = {
-    grinder: 'descriptor-v1:d80d2669',
+    grinder: 'descriptor-v1:2b4469f7',
 };
 
 // Spring guidance and retiring inert breakdown depth both change Bacteria’s
@@ -45,8 +44,9 @@ const INTENTIONAL_DESCRIPTOR_VERSION_BUMPS: Readonly<Record<string, string>> = {
     ...SYNTH_FAMILY_GUIDANCE_VERSION_BUMPS,
     ...FAUST_RENAME_VERSION_BUMPS,
     ...GRINDER_CONTRACT_VERSION_BUMP,
-    // Proof Lookahead is unavailable for latency-changing automation.
-    proof: 'descriptor-v1:e1e0d77a',
+    // Proof Lookahead is unavailable for latency-changing automation, and its
+    // non-declared patch controls declare absent-field defaults for undo.
+    proof: 'descriptor-v1:5c26cdb4',
     // Gluten Lookahead is unavailable for latency-changing automation.
     gluten: 'descriptor-v1:03cf88ff',
     // Bacteria records its immutable Linear crossover revision at creation, and

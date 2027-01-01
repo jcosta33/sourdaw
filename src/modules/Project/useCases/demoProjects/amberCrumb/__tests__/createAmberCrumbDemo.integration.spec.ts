@@ -142,7 +142,15 @@ type DurableTransportState = Omit<
 >;
 type DurableProjectState = Pick<
     ProjectStoreState,
-    'projectId' | 'name' | 'createdAt' | 'updatedAt' | 'keyRoot' | 'scaleName' | 'tuning' | 'productionBrief'
+    | 'projectId'
+    | 'name'
+    | 'createdAt'
+    | 'updatedAt'
+    | 'keyRoot'
+    | 'scaleName'
+    | 'tuning'
+    | 'panLawDb'
+    | 'productionBrief'
 >;
 type RawCrdtEntity<Value> = { deleted: boolean; value: Value };
 type RawGrooveTemplateState = {
@@ -226,9 +234,19 @@ function durableTransportState(state: TransportState | null | undefined): Durabl
 }
 
 function durableProjectState(state: ProjectStoreState | null | undefined): DurableProjectState {
-    const { projectId, name, createdAt, updatedAt, keyRoot, scaleName, tuning, productionBrief } =
+    const { projectId, name, createdAt, updatedAt, keyRoot, scaleName, tuning, panLawDb, productionBrief } =
         state ?? defaultProjectStoreState;
-    return structuredClone({ projectId, name, createdAt, updatedAt, keyRoot, scaleName, tuning, productionBrief });
+    return structuredClone({
+        projectId,
+        name,
+        createdAt,
+        updatedAt,
+        keyRoot,
+        scaleName,
+        tuning,
+        panLawDb,
+        productionBrief,
+    });
 }
 
 function activeCrdtValues<Value>(entities: Record<string, RawCrdtEntity<Value>>): Value[] {

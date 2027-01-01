@@ -63,9 +63,17 @@ function makeAnswer(overrides: Record<string, unknown> = {}): Record<string, unk
     };
 }
 
+function makeOwner() {
+    return {
+        revokedPeerIds: new Set<string>(),
+        revokedPendingInviteIds: new Set<string>(),
+        peerInviteIds: new Map<string, string>(),
+    };
+}
+
 describe('acceptAnswer', () => {
-    const ownerA = {};
-    const ownerB = {};
+    const ownerA = makeOwner();
+    const ownerB = makeOwner();
     let peers: Map<string, AnswerPeer>;
     let createOffer: ReturnType<typeof vi.fn<() => Promise<string>>>;
     let createPeer: ReturnType<typeof vi.fn<AnswerPeerManager['createPeer']>>;
@@ -90,6 +98,8 @@ describe('acceptAnswer', () => {
 
     beforeEach(() => {
         vi.clearAllMocks();
+        ownerA.peerInviteIds.clear();
+        ownerB.peerInviteIds.clear();
         collaborationStore.set({ ...baseState, peers: [] });
         acceptAnswerOnPeer = vi.fn<AnswerPeer['acceptAnswer']>().mockResolvedValue(undefined);
         peers = new Map();

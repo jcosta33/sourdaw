@@ -142,14 +142,6 @@ export const EXPOSED_COMMANDS = [
  * LAN discovery is not renderer-driven, and the raw audio-file and whisper-model
  * paths are reachable only through the narrower commands that wrap them.
  *
- * The Link transport commands (`enable_link`, `disable_link`,
- * `set_link_tempo`, `get_link_status`, `link_start_playing`,
- * `link_stop_playing`) are denied because Link is a declared-unsupported
- * capability surface: the native Link commands answer `supported: false` with a
- * "not implemented in this build" message, and no native Link library is
- * linked. Exposing them would widen the renderer's reach onto stubs, so they
- * stay denied until Link is implemented and a caller exists.
- *
  * The offline graph commands (`map_graph_batch`, `register_timeline_sample`,
  * `render_graph_offline`) are exposed: desktop offline export selects the
  * native engine, which reaches them through the native graph channel.
@@ -234,21 +226,15 @@ export const DENIED_COMMANDS = [
     'collab_stop_advertising',
     'collab_stop_browsing',
     'detect_sample_pitch',
-    'disable_link',
-    'enable_link',
     'get_asr_status',
-    'get_link_status',
     'grant_path',
     'grant_plugin_folder',
     'hide_all_plugin_guis',
     'is_plugin_gui_supported',
-    'link_start_playing',
-    'link_stop_playing',
     'load_whisper_model',
     'read_audio_file',
     'send_plugin_midi',
     'set_hosted_plugin_document',
-    'set_link_tempo',
     'show_all_plugin_guis',
     'start_dictation',
     'stop_dictation',

@@ -482,6 +482,133 @@ describe('affected unit plan classification', () => {
         expect(content.selectedCount).toBe(0);
     });
 
+    it('classifies an excluded spec separately from fullReasons alongside runnable v1 specs', () => {
+        const classification = classifyAffectedUnitChanges([change(EXCLUDED_SPEC), change(SPEC_A)], []);
+        expect(classification.fullReasons).toEqual([]);
+        expect(classification.excludedSpecReasons).toEqual([{ code: 'existing-runner-excluded', path: EXCLUDED_SPEC }]);
+        expect(classification.changedSpecs).toEqual([SPEC_A]);
+        expect(classification.changedSources).toEqual([]);
+    });
+
+    it('keeps modified and added v1 specs in a partial plan for a #11264-shaped mixed change set', async () => {
+        const proofDescriptor = 'src/modules/Arrangement/models/PluginDescriptors/ProofDescriptor.ts';
+        const modifiedProofSpec = 'src/modules/Proof/models/__tests__/proofModel.spec.ts';
+        const addedProofSpec = 'src/modules/Proof/useCases/__tests__/applyProof.spec.ts';
+        const proofDocs = 'src/modules/Proof/AGENTS.md';
+        const lintBaseline = 'oxlint-quality-baseline.json';
+        const proofSpecs = [modifiedProofSpec, addedProofSpec].sort();
+        const { content, calls } = await planFor(
+            [
+                change(EXCLUDED_SPEC),
+                change(lintBaseline),
+                change(proofDocs),
+                change(proofDescriptor),
+                change(modifiedProofSpec),
+                change(addedProofSpec, 'A'),
+            ],
+            {
+                unitSpecs: [...proofSpecs, SPEC_OTHER],
+                selectedByPath: { [proofDescriptor]: [modifiedProofSpec] },
+                combined: [modifiedProofSpec],
+                diffSummary: [`create mode 100644 ${addedProofSpec}`],
+            }
+        );
+
+        expect(content.outcome).toBe('partial');
+        expect(content.selectedSpecs).toEqual(proofSpecs);
+        expect(content.selectedSpecs).not.toContain(EXCLUDED_SPEC);
+        expect(content.selectedCount).toBe(content.affectedCount);
+        expect(content.selectedCount).toBe(2);
+        expect(calls.affected).toEqual([[proofDescriptor, proofDocs, modifiedProofSpec, addedProofSpec].sort()]);
+        expect(calls.affected[0]).not.toContain(EXCLUDED_SPEC);
+        expect(content.reasons).toContainEqual({ code: 'existing-runner-excluded', path: EXCLUDED_SPEC });
+        expect(content.reasons).toContainEqual({ code: 'changed-spec-selected', path: modifiedProofSpec });
+        expect(content.reasons).toContainEqual({ code: 'changed-spec-selected', path: addedProofSpec });
+        expect(content.reasons).toContainEqual({ code: 'graph-affected', path: proofDescriptor });
+        expect(content.reasons).toContainEqual({ code: 'outside-v1-scope', path: lintBaseline });
+        expect(content.reasons).toContainEqual({ code: 'no-covering-spec', path: proofDocs });
+
+        const sealed = sealAffectedUnitPlan(content);
+        const summary = renderAffectedUnitStepSummary(sealed);
+        const annotations = renderAffectedUnitAnnotations(sealed);
+        expect(summary).toContain('PARTIAL');
+        expect(summary).toContain('existing-runner-excluded');
+        expect(annotations[0]).toContain('PARTIAL');
+        expect(annotations[0]).toContain('existing-runner-excluded');
+    });
+
+    it('keeps a covered v1 source in a partial plan and filters out an excluded spec from combined', async () => {
+        const { content, calls } = await planFor([change(EXCLUDED_SPEC), change(SOURCE)], {
+            unitSpecs: [SPEC_A],
+            selectedByPath: { [SOURCE]: [SPEC_A] },
+            combined: [EXCLUDED_SPEC, SPEC_A],
+        });
+        expect(content.outcome).toBe('partial');
+        expect(content.selectedSpecs).toEqual([SPEC_A]);
+        expect(content.selectedSpecs).not.toContain(EXCLUDED_SPEC);
+        expect(content.reasons).toContainEqual({ code: 'existing-runner-excluded', path: EXCLUDED_SPEC });
+        expect(content.reasons).toContainEqual({ code: 'graph-affected', path: SOURCE });
+        expect(calls.affected).toEqual([[SOURCE]]);
+    });
+
+    it('falls back to full when an excluded spec is paired only with an uncovered v1 source', async () => {
+        const uncovered = 'src/modules/Sample/models/uncovered-with-excluded.ts';
+        const { content, calls } = await planFor([change(EXCLUDED_SPEC), change(uncovered)], {
+            unitSpecs: [SPEC_A],
+            combined: [],
+        });
+        expect(content.outcome).toBe('full');
+        expect(content.selectedSpecs).toEqual([]);
+        expect(content.affectedCount).toBeNull();
+        expect(content.reasons).toContainEqual({ code: 'existing-runner-excluded', path: EXCLUDED_SPEC });
+        expect(content.reasons).toContainEqual({ code: 'no-covering-spec', path: uncovered });
+        expect(calls.affected).toEqual([[uncovered]]);
+    });
+
+    it('falls back to full when an excluded spec is paired only with an outside-v1 input', async () => {
+        const { content, calls } = await planFor([change(EXCLUDED_SPEC), change('README.md')], {
+            unitSpecs: [SPEC_A],
+        });
+        expect(content.outcome).toBe('full');
+        expect(content.selectedSpecs).toEqual([]);
+        expect(content.affectedCount).toBeNull();
+        expect(content.reasons).toEqual([{ code: 'existing-runner-excluded', path: EXCLUDED_SPEC }]);
+        expect(calls.affected).toEqual([]);
+    });
+
+    it.each([
+        ['pnpm-lock.yaml', 'global-config-input'],
+        ['src/setupTests.ts', 'test-runner-input'],
+        ['scripts/prAffectedUnitRules.ts', 'selector-self-change'],
+    ])(
+        'falls back to full when an excluded spec is paired with full-forcing input %s and a v1 spec',
+        async (path, code) => {
+            const { content, calls } = await planFor([change(EXCLUDED_SPEC), change(path), change(SPEC_A)], {
+                unitSpecs: [SPEC_A],
+            });
+            expect(content.outcome).toBe('full');
+            expect(content.selectedSpecs).toEqual([]);
+            expect(content.affectedCount).toBeNull();
+            expect(content.reasons).toContainEqual({ code, path });
+            expect(content.reasons).toContainEqual({ code: 'existing-runner-excluded', path: EXCLUDED_SPEC });
+            expect(calls.affected).toEqual([]);
+        }
+    );
+
+    it('falls back to full when an excluded spec has unsupported git status alongside a v1 spec', async () => {
+        const { content, calls } = await planFor([change(EXCLUDED_SPEC, 'T'), change(SPEC_A)], {
+            unitSpecs: [SPEC_A],
+        });
+        expect(content.outcome).toBe('full');
+        expect(content.selectedSpecs).toEqual([]);
+        expect(content.reasons).toContainEqual({
+            code: 'change-status-not-modified',
+            path: EXCLUDED_SPEC,
+            detail: 'T',
+        });
+        expect(calls.affected).toEqual([]);
+    });
+
     it('selects sorted covering specs for an M-status src source change', async () => {
         const { content, calls } = await planFor([change(SOURCE)], {
             unitSpecs: [SPEC_B, SPEC_A, SPEC_OTHER],
@@ -2000,6 +2127,30 @@ describe('affected unit plan content', () => {
         expect(error.affectedCount).toBeNull();
         expect(makePlanContent('error', [], [], IDENTITY, 3, ENGINES, 2).affectedCount).toBe(2);
     });
+
+    it('seals a partial plan with existing-runner-excluded and selected v1 spec with a matching digest', () => {
+        const content = makePlanContent(
+            'partial',
+            [
+                { code: 'changed-spec-selected', path: SPEC_A },
+                { code: 'existing-runner-excluded', path: EXCLUDED_SPEC },
+            ],
+            [SPEC_A],
+            IDENTITY,
+            2,
+            ENGINES,
+            1
+        );
+        const sealed = sealAffectedUnitPlan(content);
+        expect(sealed.outcome).toBe('partial');
+        expect(sealed.selectedCount).toBe(1);
+        expect(sealed.affectedCount).toBe(1);
+        expect(sealed.digest).toBe(manifestDigest(content));
+        expect(sealed.reasons).toEqual([
+            { code: 'existing-runner-excluded', path: EXCLUDED_SPEC },
+            { code: 'changed-spec-selected', path: SPEC_A },
+        ]);
+    });
 });
 
 describe('validation scope manifest validation and error outcomes', () => {
@@ -2120,6 +2271,29 @@ describe('validation scope manifest validation and error outcomes', () => {
         expect(run.manifest.selectedSpecs).toEqual([]);
         expect(run.manifest.reasons).not.toContainEqual(expect.objectContaining({ code: 'graph-open-failed' }));
         expect(run.manifest.reasons).not.toContainEqual(expect.objectContaining({ code: 'graph-selection-failed' }));
+    });
+
+    it('short-circuits a guaranteed-full plan with an excluded spec without opening Vitest', async () => {
+        const { root, head } = temporaryGitRoot();
+        writeScopeManifest(
+            root,
+            validScopeManifest({
+                checkout: head,
+                changes: [change(EXCLUDED_SPEC), change('scripts/prAffectedUnitRules.ts')],
+            })
+        );
+
+        const run = await planAffectedUnits(root, { BASE_SHA: BASE, HEAD_SHA: HEAD, GITHUB_SHA: head });
+
+        expect(run.exitCode).toBe(0);
+        expect(run.manifest.outcome).toBe('full');
+        expect(run.manifest.totalUnitSpecs).toBeNull();
+        expect(run.manifest.affectedCount).toBeNull();
+        expect(run.manifest.selectedSpecs).toEqual([]);
+        expect(run.manifest.reasons).toEqual([
+            { code: 'selector-self-change', path: 'scripts/prAffectedUnitRules.ts' },
+            { code: 'existing-runner-excluded', path: EXCLUDED_SPEC },
+        ]);
     });
 
     it('routes a resolved outside-v1 Vite config dependency to full through the planner entry point', async () => {

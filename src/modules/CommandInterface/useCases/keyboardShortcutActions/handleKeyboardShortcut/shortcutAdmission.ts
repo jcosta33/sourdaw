@@ -109,13 +109,45 @@ function admitsDefinition(
     return true;
 }
 
+const TOP_ROW_PAD_DIGITS: ReadonlyMap<string, string> = new Map([
+    ['Digit1', '1'],
+    ['Digit2', '2'],
+    ['Digit3', '3'],
+    ['Digit4', '4'],
+    ['Digit5', '5'],
+    ['Digit6', '6'],
+    ['Digit7', '7'],
+    ['Digit8', '8'],
+]);
+
+function topRowDigitForCode(code: string | undefined): string | null {
+    return code === undefined ? null : (TOP_ROW_PAD_DIGITS.get(code) ?? null);
+}
+
+function matchesTopRowDigitPad(
+    desc: KeyDescriptor,
+    definition: ShortcutDefinition,
+    customMappings: Record<string, string[]>
+): boolean {
+    if (!isLoopStationPadDefinitionId(definition.id)) {
+        return false;
+    }
+    const digit = topRowDigitForCode(desc.code);
+    if (digit === null) {
+        return false;
+    }
+    const effectiveKeys = customMappings[definition.id] ?? definition.defaultKeys;
+    const candidate = { ...desc, key: digit };
+    return matches(candidate, definition.defaultKeys) && matches(candidate, effectiveKeys);
+}
+
 function definitionMatches(
     desc: KeyDescriptor,
     definition: ShortcutDefinition,
     customMappings: Record<string, string[]>
 ): boolean {
     const keys = customMappings[definition.id] ?? definition.defaultKeys;
-    return matches(desc, keys);
+    return matches(desc, keys) || matchesTopRowDigitPad(desc, definition, customMappings);
 }
 
 export function resolveShortcut(

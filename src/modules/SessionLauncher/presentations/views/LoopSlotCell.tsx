@@ -1,4 +1,4 @@
-import { type ReactElement, type RefObject, useLayoutEffect, useRef, useState } from 'react';
+import { type ReactElement, type RefObject, useLayoutEffect, useRef } from 'react';
 
 import { Plus } from 'lucide-react';
 
@@ -7,12 +7,14 @@ import { logger } from '#/infra/logger/appLogger';
 import { executeUserAppAction } from '#/modules/Command/useCases';
 import { cn } from '#/utils/Styles/cn';
 
-import { type LoopSlot } from '../../stores/loopStationStore';
+import { DEFAULT_OVERDUB_FEEDBACK, type LoopSlot } from '../../stores/loopStationStore';
 import { clearSlot } from '../../useCases/loopStation/clearSlot';
 import { createSlot } from '../../useCases/loopStation/createSlot';
+import { setSlotOverdubFeedback } from '../../useCases/loopStation/setSlotOverdubFeedback';
 import { stopSlot } from '../../useCases/loopStation/stopSlot';
 import { triggerSlot } from '../../useCases/loopStation/triggerSlot';
 import {
+    type CaptureAvailability,
     type CellFocusTarget,
     describeLoopSlotCell,
     type LoopSlotCellDescription,
@@ -37,7 +39,7 @@ type LoopSlotCellProps = LoopSlotTiming & {
     trackId: string;
     trackName: string;
     takesNewSlot: boolean;
-    canStartCapture: boolean;
+    captureAvailability: CaptureAvailability;
     row: number;
     slot: LoopSlot | undefined;
     /** The computer key that plays this pad while the keys are armed, or null where none does. */
@@ -60,7 +62,8 @@ function LoopSlotSecondLine({
         return null;
     }
     if (description.secondLine === 'length') {
-        const length = formatLoopLength(slot.lengthBeats, beatsPerBar);
+        const loopBeatsPerBar = slot.recordedBeatsPerBar === undefined ? beatsPerBar : slot.recordedBeatsPerBar;
+        const length = formatLoopLength(slot.lengthBeats, loopBeatsPerBar);
         return length === '' ? null : <div className="whitespace-nowrap">{length}</div>;
     }
     return (
@@ -217,7 +220,11 @@ function NewSlotKey({ isOffered, label, onPress }: NewSlotKeyProps): ReactElemen
             size="bare"
             className="absolute inset-0 gap-[7px] text-dense text-choice-idle hover:text-text-primary focus-visible:ring-inset"
             aria-label={label}
-            onClick={onPress}
+            onClick={(event) => {
+                if (event.detail <= 1) {
+                    onPress();
+                }
+            }}
         >
             <Plus aria-hidden="true" className="size-3" />
             New slot
@@ -230,7 +237,7 @@ export const LoopSlotCell = ({
     trackId,
     trackName,
     takesNewSlot,
-    canStartCapture,
+    captureAvailability,
     row,
     slot,
     padKey,
@@ -238,13 +245,12 @@ export const LoopSlotCell = ({
     beatsPerBar,
     discretePlayheadPosition,
 }: LoopSlotCellProps): ReactElement => {
-    const [draft, setDraft] = useState<{ slotId: string; feedback: number }>();
     const cellRef = useRef<HTMLDivElement>(null);
     const moreRef = useRef<HTMLButtonElement>(null);
     const focusTargetRef = useRef<CellFocusTarget | null>(null);
     const slotNumber = row + 1;
-    const description = slot ? describeLoopSlotCell(slot, canStartCapture) : null;
-    const feedback = slot && draft?.slotId === slot.id ? draft.feedback : 100;
+    const description = slot ? describeLoopSlotCell(slot, captureAvailability) : null;
+    const feedback = slot?.overdubFeedback ?? DEFAULT_OVERDUB_FEEDBACK;
 
     useLayoutEffect(() => {
         const focusTarget = focusTargetRef.current;
@@ -298,7 +304,7 @@ export const LoopSlotCell = ({
                     feedback={feedback}
                     moreRef={moreRef}
                     focusTargetRef={focusTargetRef}
-                    onFeedbackChange={(value) => setDraft({ slotId: slot.id, feedback: value })}
+                    onFeedbackChange={(value) => setSlotOverdubFeedback(slot.id, value)}
                     onClear={() => clearHere(slot.id)}
                 />
             ) : (

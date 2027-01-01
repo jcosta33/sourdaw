@@ -1,29 +1,55 @@
-import { resolveEligibleDeviceWriteTarget } from '#/modules/Arrangement/stores';
-import { persistDevicePatch } from '#/modules/Arrangement/useCases';
+import { resolveEligibleDeviceWriteTarget, trackStore } from '#/modules/Arrangement/stores';
 
-import { type ProofPatch, type ProofPatchEdit } from '../../models/ProofPatch';
+import { DEFAULT_PATCH, PROOF_PATCH_RANGES, type ProofPatch, type ProofPatchEdit } from '../../models/ProofPatch';
 import { ditherModeToInt } from '../../services/ditherModeToInt';
+import { getProofPatchParameterValues } from '../../services/getProofPatchParameterValues';
 import { isValidDynCrossoverFreqs } from '../../services/isValidDynCrossoverFreqs';
+import { isValidProofChainOrder } from '../../services/isValidProofChainOrder';
 import { isValidProofPatch } from '../../services/isValidProofPatch';
-import { getProofState, updateProofPatch } from '../../stores/proofStore';
+import { getProofState } from '../../stores/proofStore';
 
-import { bridges, sendProofParam } from './helpers';
+import { bridges } from './helpers';
+import { proofParamCommit, type ProofParamWrite } from './proofParamCommit';
 import { rehydrateRestoredPatch } from './rehydrateRestoredPatch';
-import { sendProofChainOrder } from './sendProofChainOrder';
-import { syncDynBands } from './syncDynBands';
-import { syncEqBands } from './syncEqBands';
-import { syncExciter } from './syncExciter';
-import { syncImager } from './syncImager';
 
 type OtherProofPatchEdit = Exclude<ProofPatchEdit, { key: 'limCeiling' }>;
-type SetProofParamWithPatchInput = OtherProofPatchEdit & { deviceId: string };
+type SectionProofPatchEdit = Extract<
+    OtherProofPatchEdit,
+    { key: 'eqBands' | 'dynCrossoverFreqs' | 'dynBands' | 'imgBandWidth' | 'excBands' | 'chainOrder' }
+>;
+type SetProofParamWithPatchInput = OtherProofPatchEdit & {
+    deviceId: string;
+    onCommitted?: () => void;
+};
 
 type GetMappedScalarParamOutput = {
     name: string;
     value: number;
 } | null;
 
-type ProofEngineParam = NonNullable<GetMappedScalarParamOutput>;
+const DEFAULT_PARAMETER_VALUES = getProofPatchParameterValues(DEFAULT_PATCH);
+
+const PROOF_EDIT_LABELS: Record<OtherProofPatchEdit['key'], string> = {
+    inputGain: 'Set Proof input gain',
+    outputGain: 'Set Proof output gain',
+    eqBypassed: 'Toggle Proof EQ bypass',
+    dynBypassed: 'Toggle Proof dynamics bypass',
+    imgBypassed: 'Toggle Proof imager bypass',
+    imgAutoMonoBass: 'Toggle Proof auto mono bass',
+    imgMonoBassFreq: 'Set Proof mono bass frequency',
+    excBypassed: 'Toggle Proof exciter bypass',
+    limBypassed: 'Toggle Proof limiter bypass',
+    limRelease: 'Set Proof limiter release',
+    limLookahead: 'Set Proof limiter lookahead',
+    ditherMode: 'Set Proof dither mode',
+    ditherBits: 'Set Proof dither bit depth',
+    eqBands: 'Edit Proof EQ',
+    dynCrossoverFreqs: 'Edit Proof dynamics crossovers',
+    dynBands: 'Edit Proof dynamics',
+    imgBandWidth: 'Edit Proof imager width',
+    excBands: 'Edit Proof exciter',
+    chainOrder: 'Reorder Proof signal chain',
+};
 
 function setObjectField<ObjectType extends object, Key extends keyof ObjectType>(
     object: ObjectType,
@@ -51,57 +77,85 @@ function mergeChangedBands<Item extends object, Change extends { bandIndex: numb
     return { value, changedParams };
 }
 
-function getPersistedPatchParams(input: OtherProofPatchEdit): ProofEngineParam[] {
+function mergeChangedTriple(
+    current: readonly [number, number, number],
+    requested: readonly [number, number, number],
+    changes: readonly number[]
+): { value: [number, number, number]; changedIndices: number[] } {
+    const value: [number, number, number] = [current[0], current[1], current[2]];
+    const changedIndices = changes.flatMap((index) => {
+        if ((index !== 0 && index !== 1 && index !== 2) || Object.is(value[index], requested[index])) {
+            return [];
+        }
+        value[index] = requested[index];
+        return [index];
+    });
+    return { value, changedIndices };
+}
+
+function mergeChangedQuad(
+    current: readonly [number, number, number, number],
+    requested: readonly [number, number, number, number],
+    changes: readonly number[]
+): { value: [number, number, number, number]; changedIndices: number[] } {
+    const value: [number, number, number, number] = [current[0], current[1], current[2], current[3]];
+    const changedIndices = changes.flatMap((index) => {
+        if ((index !== 0 && index !== 1 && index !== 2 && index !== 3) || Object.is(value[index], requested[index])) {
+            return [];
+        }
+        value[index] = requested[index];
+        return [index];
+    });
+    return { value, changedIndices };
+}
+
+function isSectionProofPatchEdit(input: OtherProofPatchEdit): input is SectionProofPatchEdit {
+    return (
+        input.key === 'eqBands' ||
+        input.key === 'dynCrossoverFreqs' ||
+        input.key === 'dynBands' ||
+        input.key === 'imgBandWidth' ||
+        input.key === 'excBands' ||
+        input.key === 'chainOrder'
+    );
+}
+
+function getSectionParams(input: SectionProofPatchEdit): ProofParamWrite[] {
     switch (input.key) {
         case 'eqBands':
             return input.value.flatMap((band, index) => [
-                { name: `eq_band${index}_freq`, value: band.freq },
-                { name: `eq_band${index}_gain`, value: band.gain },
-                { name: `eq_band${index}_q`, value: band.q },
-                { name: `eq_band${index}_type`, value: band.type },
-                { name: `eq_band${index}_channel`, value: band.channel },
-                { name: `eq_band${index}_enabled`, value: band.enabled ? 1 : 0 },
+                { paramId: `eq_band${index}_freq`, value: band.freq },
+                { paramId: `eq_band${index}_gain`, value: band.gain },
+                { paramId: `eq_band${index}_q`, value: band.q },
+                { paramId: `eq_band${index}_type`, value: band.type },
+                { paramId: `eq_band${index}_channel`, value: band.channel },
+                { paramId: `eq_band${index}_enabled`, value: toEngineValue(band.enabled) },
             ]);
         case 'dynCrossoverFreqs':
-            return input.value.map((value, index) => ({ name: `dyn_xover${index}`, value }));
+            return input.value.map((value, index) => ({ paramId: `dyn_xover${index}`, value }));
         case 'dynBands':
             return input.value.flatMap((band, index) => [
-                { name: `dyn_band${index}_threshold`, value: band.threshold },
-                { name: `dyn_band${index}_ratio`, value: band.ratio },
-                { name: `dyn_band${index}_attack`, value: band.attack },
-                { name: `dyn_band${index}_release`, value: band.release },
-                { name: `dyn_band${index}_knee`, value: band.knee },
-                { name: `dyn_band${index}_makeup`, value: band.makeup },
-                { name: `dyn_band${index}_auto_makeup`, value: band.autoMakeup ? 1 : 0 },
-                { name: `dyn_band${index}_bypass`, value: band.bypassed ? 1 : 0 },
+                { paramId: `dyn_band${index}_threshold`, value: band.threshold },
+                { paramId: `dyn_band${index}_ratio`, value: band.ratio },
+                { paramId: `dyn_band${index}_attack`, value: band.attack },
+                { paramId: `dyn_band${index}_release`, value: band.release },
+                { paramId: `dyn_band${index}_knee`, value: band.knee },
+                { paramId: `dyn_band${index}_makeup`, value: band.makeup },
+                { paramId: `dyn_band${index}_auto_makeup`, value: toEngineValue(band.autoMakeup) },
+                { paramId: `dyn_band${index}_bypass`, value: toEngineValue(band.bypassed) },
             ]);
         case 'imgBandWidth':
-            return input.value.map((value, index) => ({ name: `img_width${index}`, value }));
+            return input.value.map((value, index) => ({ paramId: `img_width${index}`, value }));
         case 'excBands':
             return input.value.flatMap((band, index) => [
-                { name: `exc_band${index}_type`, value: band.type },
-                { name: `exc_band${index}_drive`, value: band.drive },
-                { name: `exc_band${index}_blend`, value: band.blend },
-                { name: `exc_band${index}_enabled`, value: band.enabled ? 1 : 0 },
+                { paramId: `exc_band${index}_type`, value: band.type },
+                { paramId: `exc_band${index}_drive`, value: band.drive },
+                { paramId: `exc_band${index}_blend`, value: band.blend },
+                { paramId: `exc_band${index}_enabled`, value: toEngineValue(band.enabled) },
             ]);
         case 'chainOrder':
-            return input.value.map((value, index) => ({ name: `chain_order_${index}`, value }));
-        case 'inputGain':
-        case 'outputGain':
-        case 'eqBypassed':
-        case 'dynBypassed':
-        case 'imgBypassed':
-        case 'imgAutoMonoBass':
-        case 'imgMonoBassFreq':
-        case 'excBypassed':
-        case 'limBypassed':
-        case 'limRelease':
-        case 'limLookahead':
-        case 'ditherMode':
-        case 'ditherBits':
-            return [];
+            return input.value.map((value, index) => ({ paramId: `chain_order_${index}`, value }));
     }
-
     return [];
 }
 
@@ -109,7 +163,6 @@ function toEngineValue(value: number | boolean): number {
     if (typeof value === 'boolean') {
         return value ? 1 : 0;
     }
-
     return value;
 }
 
@@ -119,158 +172,109 @@ function getDynBandFieldName(
     if (field === 'autoMakeup') {
         return 'auto_makeup';
     }
-    if (field === 'bypassed') {
-        return 'bypass';
-    }
-    return field;
+    return field === 'bypassed' ? 'bypass' : field;
 }
 
-function getChangedPatchParams(input: ProofPatchEdit): ProofEngineParam[] | null {
-    if (!('changedParams' in input) || input.changedParams === undefined) {
-        return null;
-    }
+function getChangedBandWrites<Band extends object>(
+    prefix: string,
+    bands: readonly Band[],
+    changes: readonly { bandIndex: number; field: keyof Band }[],
+    formatField: (field: keyof Band) => string
+): ProofParamWrite[] {
+    return changes.flatMap(({ bandIndex, field }) => {
+        const band = bands[bandIndex];
+        if (!band) {
+            return [];
+        }
+        const raw = band[field];
+        if (typeof raw !== 'number' && typeof raw !== 'boolean') {
+            return [];
+        }
+        return [{ paramId: `${prefix}${bandIndex}_${formatField(field)}`, value: toEngineValue(raw) }];
+    });
+}
 
-    switch (input.key) {
-        case 'eqBands':
-            return input.changedParams.flatMap(({ bandIndex, field }) => {
-                const band = input.value[bandIndex];
-                if (!band) {
-                    return [];
-                }
-                const value = band[field];
-                return [{ name: `eq_band${bandIndex}_${field}`, value: toEngineValue(value) }];
-            });
-        case 'dynCrossoverFreqs':
-            return input.changedParams.flatMap(({ crossoverIndex }) => {
-                const value = input.value[crossoverIndex];
-                return value === undefined ? [] : [{ name: `dyn_xover${crossoverIndex}`, value }];
-            });
-        case 'dynBands':
-            return input.changedParams.flatMap(({ bandIndex, field }) => {
-                const band = input.value[bandIndex];
-                if (!band) {
-                    return [];
-                }
-                const value = band[field];
-                return [
-                    {
-                        name: `dyn_band${bandIndex}_${getDynBandFieldName(field)}`,
-                        value: toEngineValue(value),
-                    },
-                ];
-            });
-        case 'imgBandWidth':
-            return input.changedParams.flatMap(({ bandIndex }) => {
-                const value = input.value[bandIndex];
-                return value === undefined ? [] : [{ name: `img_width${bandIndex}`, value }];
-            });
-        case 'excBands':
-            return input.changedParams.flatMap(({ bandIndex, field }) => {
-                const band = input.value[bandIndex];
-                if (!band) {
-                    return [];
-                }
-                const value = band[field];
-                return [
-                    {
-                        name: `exc_band${bandIndex}_${field}`,
-                        value: toEngineValue(value),
-                    },
-                ];
-            });
-    }
-
-    return null;
+function getChangedIndexedWrites(
+    prefix: string,
+    values: readonly number[],
+    indices: readonly number[]
+): ProofParamWrite[] {
+    return indices.flatMap((index) => {
+        const value = values[index];
+        return value === undefined ? [] : [{ paramId: `${prefix}${index}`, value }];
+    });
 }
 
 type NormalizedChangedAggregateEdit = {
     patch: Partial<ProofPatch>;
-    persistedParams: ProofEngineParam[];
-    changedParams: ProofEngineParam[];
+    writes: ProofParamWrite[];
     isTransient: boolean;
     valid: boolean;
 };
 
-function createNormalizedChangedAggregateEdit(
-    input: OtherProofPatchEdit,
-    patch: Partial<ProofPatch>,
-    valid = true
-): NormalizedChangedAggregateEdit {
-    return {
-        patch,
-        persistedParams: getPersistedPatchParams(input),
-        changedParams: getChangedPatchParams(input) ?? [],
-        isTransient: input.isTransient === true,
-        valid,
-    };
-}
-
 function normalizeChangedAggregateEdit(
-    input: ProofPatchEdit,
+    input: OtherProofPatchEdit,
     patch: ProofPatch
 ): NormalizedChangedAggregateEdit | null {
     if (!('changedParams' in input) || input.changedParams === undefined) {
         return null;
     }
-
+    const isTransient = input.isTransient === true;
     switch (input.key) {
         case 'eqBands': {
             const { value, changedParams } = mergeChangedBands(patch.eqBands, input.value, input.changedParams);
-            const normalizedInput = { ...input, value, changedParams };
-            return createNormalizedChangedAggregateEdit(normalizedInput, { eqBands: value });
+            return {
+                patch: { eqBands: value },
+                writes: getChangedBandWrites('eq_band', value, changedParams, String),
+                isTransient,
+                valid: true,
+            };
         }
         case 'dynCrossoverFreqs': {
-            const value: ProofPatch['dynCrossoverFreqs'] = [...patch.dynCrossoverFreqs];
-            const changedParams = input.changedParams.flatMap((change) => {
-                const currentValue = value[change.crossoverIndex];
-                const requestedValue = input.value[change.crossoverIndex];
-                if (
-                    currentValue === undefined ||
-                    requestedValue === undefined ||
-                    Object.is(currentValue, requestedValue)
-                ) {
-                    return [];
-                }
-                value[change.crossoverIndex] = requestedValue;
-                return [change];
-            });
-            const normalizedInput = { ...input, value, changedParams };
-            return createNormalizedChangedAggregateEdit(
-                normalizedInput,
-                { dynCrossoverFreqs: value },
-                isValidDynCrossoverFreqs(value)
+            const { value, changedIndices } = mergeChangedTriple(
+                patch.dynCrossoverFreqs,
+                input.value,
+                input.changedParams.map(({ crossoverIndex }) => crossoverIndex)
             );
+            return {
+                patch: { dynCrossoverFreqs: value },
+                writes: getChangedIndexedWrites('dyn_xover', value, changedIndices),
+                isTransient,
+                valid: isValidDynCrossoverFreqs(value),
+            };
         }
         case 'dynBands': {
             const { value, changedParams } = mergeChangedBands(patch.dynBands, input.value, input.changedParams);
-            const normalizedInput = { ...input, value, changedParams };
-            return createNormalizedChangedAggregateEdit(normalizedInput, { dynBands: value });
+            return {
+                patch: { dynBands: value },
+                writes: getChangedBandWrites('dyn_band', value, changedParams, getDynBandFieldName),
+                isTransient,
+                valid: true,
+            };
         }
         case 'imgBandWidth': {
-            const value: ProofPatch['imgBandWidth'] = [...patch.imgBandWidth];
-            const changedParams = input.changedParams.flatMap((change) => {
-                const currentValue = value[change.bandIndex];
-                const requestedValue = input.value[change.bandIndex];
-                if (
-                    currentValue === undefined ||
-                    requestedValue === undefined ||
-                    Object.is(currentValue, requestedValue)
-                ) {
-                    return [];
-                }
-                value[change.bandIndex] = requestedValue;
-                return [change];
-            });
-            const normalizedInput = { ...input, value, changedParams };
-            return createNormalizedChangedAggregateEdit(normalizedInput, { imgBandWidth: value });
+            const { value, changedIndices } = mergeChangedQuad(
+                patch.imgBandWidth,
+                input.value,
+                input.changedParams.map(({ bandIndex }) => bandIndex)
+            );
+            return {
+                patch: { imgBandWidth: value },
+                writes: getChangedIndexedWrites('img_width', value, changedIndices),
+                isTransient,
+                valid: true,
+            };
         }
         case 'excBands': {
             const { value, changedParams } = mergeChangedBands(patch.excBands, input.value, input.changedParams);
-            const normalizedInput = { ...input, value, changedParams };
-            return createNormalizedChangedAggregateEdit(normalizedInput, { excBands: value });
+            return {
+                patch: { excBands: value },
+                writes: getChangedBandWrites('exc_band', value, changedParams, String),
+                isTransient,
+                valid: true,
+            };
         }
     }
-
     return null;
 }
 
@@ -313,82 +317,143 @@ function getMappedScalarParam(input: OtherProofPatchEdit): GetMappedScalarParamO
     return null;
 }
 
-/** Set a patch parameter and send to audio engine. */
+function readCommittedParameterValues(deviceId: string, trackId: string): Readonly<Record<string, number>> {
+    const track = trackStore.value?.tracks.find((candidate) => candidate.id === trackId);
+    const device = track?.devices.find((candidate) => candidate.id === deviceId);
+    return device?.parameterValues ?? {};
+}
+
+function validateDynCrossoversFromValues(values: Readonly<Record<string, number>>): boolean {
+    const [min, max] = PROOF_PATCH_RANGES.dynCrossoverFreq;
+    const f0 = values.dyn_xover0 ?? DEFAULT_PATCH.dynCrossoverFreqs[0];
+    const f1 = values.dyn_xover1 ?? DEFAULT_PATCH.dynCrossoverFreqs[1];
+    const f2 = values.dyn_xover2 ?? DEFAULT_PATCH.dynCrossoverFreqs[2];
+    return (
+        Number.isFinite(f0) &&
+        Number.isFinite(f1) &&
+        Number.isFinite(f2) &&
+        f0 >= min &&
+        f2 <= max &&
+        isValidDynCrossoverFreqs([f0, f1, f2])
+    );
+}
+
+function validateChainOrderFromValues(values: Readonly<Record<string, number>>): boolean {
+    return isValidProofChainOrder([
+        values.chain_order_0 ?? DEFAULT_PATCH.chainOrder[0],
+        values.chain_order_1 ?? DEFAULT_PATCH.chainOrder[1],
+        values.chain_order_2 ?? DEFAULT_PATCH.chainOrder[2],
+        values.chain_order_3 ?? DEFAULT_PATCH.chainOrder[3],
+        values.chain_order_4 ?? DEFAULT_PATCH.chainOrder[4],
+    ]);
+}
+
+function diffSectionWrites(
+    deviceId: string,
+    writes: readonly ProofParamWrite[],
+    committedValues: Readonly<Record<string, number>>
+): ProofParamWrite[] {
+    return writes.filter(({ paramId, value }) => {
+        let baseline = DEFAULT_PARAMETER_VALUES[paramId];
+        if (Object.hasOwn(committedValues, paramId)) {
+            baseline = committedValues[paramId];
+        }
+        return !Object.is(baseline, value) || proofParamCommit.heldRuntimeOwner(deviceId, paramId) !== undefined;
+    });
+}
+
+function dispatchNormalizedAggregateEdit(
+    input: SetProofParamWithPatchInput,
+    currentPatch: ProofPatch,
+    normalized: NormalizedChangedAggregateEdit
+): void {
+    const nextPatch: ProofPatch = { ...currentPatch, ...normalized.patch };
+    if (!normalized.valid || !isValidProofPatch(nextPatch)) {
+        return;
+    }
+    if (normalized.isTransient) {
+        proofParamCommit.preview({
+            deviceId: input.deviceId,
+            groupKey: input.key,
+            writes: normalized.writes,
+            patchDelta: normalized.patch,
+        });
+        return;
+    }
+    void proofParamCommit.commit({
+        deviceId: input.deviceId,
+        groupKey: input.key,
+        writes: normalized.writes,
+        label: PROOF_EDIT_LABELS[input.key],
+        validateBeforeCommit: input.key === 'dynCrossoverFreqs' ? validateDynCrossoversFromValues : undefined,
+        onCommitted: input.onCommitted,
+    });
+}
+
+function dispatchFullSectionOrScalarEdit(
+    input: SetProofParamWithPatchInput,
+    trackId: string,
+    currentPatch: ProofPatch
+): void {
+    const { deviceId, key, value } = input;
+    if (!isValidProofPatch({ ...currentPatch, [key]: value })) {
+        return;
+    }
+    if (input.key === 'chainOrder') {
+        void proofParamCommit.commit({
+            deviceId,
+            groupKey: 'chainOrder',
+            writes: getSectionParams(input),
+            label: PROOF_EDIT_LABELS.chainOrder,
+            validateBeforeCommit: validateChainOrderFromValues,
+            chainOrder: input.value,
+            forceWriteAllKeys: true,
+            onCommitted: input.onCommitted,
+        });
+        return;
+    }
+    const mappedParam = getMappedScalarParam(input);
+    let fullWrites: ProofParamWrite[];
+    if (mappedParam) {
+        fullWrites = [{ paramId: mappedParam.name, value: mappedParam.value }];
+    } else if (isSectionProofPatchEdit(input)) {
+        fullWrites = getSectionParams(input);
+    } else {
+        fullWrites = [];
+    }
+
+    if (input.isTransient) {
+        let previewWrites = fullWrites;
+        if (!mappedParam) {
+            previewWrites = diffSectionWrites(deviceId, fullWrites, readCommittedParameterValues(deviceId, trackId));
+        }
+        proofParamCommit.preview({ deviceId, groupKey: key, writes: previewWrites, patchDelta: { [key]: value } });
+        return;
+    }
+    void proofParamCommit.commit({
+        deviceId,
+        groupKey: key,
+        writes: fullWrites,
+        label: PROOF_EDIT_LABELS[key],
+        validateBeforeCommit: key === 'dynCrossoverFreqs' ? validateDynCrossoversFromValues : undefined,
+        onCommitted: input.onCommitted,
+    });
+}
+
+/** Set a patch parameter through preview or undoable command commit. */
 export function setProofParamWithPatch(input: SetProofParamWithPatchInput): void {
-    const { deviceId } = input;
-    const target = resolveEligibleDeviceWriteTarget(deviceId);
+    const target = resolveEligibleDeviceWriteTarget(input.deviceId);
     if (target.status !== 'eligible') {
         return;
     }
-
-    // Before bridge registration, hydrate the store from the persisted row so
-    // this edit applies over restored values; the engine hears only the edit,
-    // because a natively carried body already holds the persisted record and
-    // the web twin takes its full sync at registration.
-    if (!bridges.has(deviceId)) {
-        rehydrateRestoredPatch(deviceId);
+    if (!bridges.has(input.deviceId)) {
+        rehydrateRestoredPatch(input.deviceId);
     }
-
-    const currentPatch = getProofState(deviceId).patch;
+    const currentPatch = getProofState(input.deviceId).patch;
     const normalizedAggregate = normalizeChangedAggregateEdit(input, currentPatch);
     if (normalizedAggregate) {
-        const nextPatch: ProofPatch = { ...currentPatch, ...normalizedAggregate.patch };
-        if (!normalizedAggregate.valid || !isValidProofPatch(nextPatch)) {
-            return;
-        }
-
-        updateProofPatch({
-            deviceId,
-            patch: normalizedAggregate.patch,
-            preservePresetId: normalizedAggregate.isTransient,
-        });
-        if (!normalizedAggregate.isTransient && normalizedAggregate.persistedParams.length > 0) {
-            persistDevicePatch(
-                deviceId,
-                Object.fromEntries(normalizedAggregate.persistedParams.map((param) => [param.name, param.value]))
-            );
-        }
-
-        for (const param of normalizedAggregate.changedParams) {
-            sendProofParam(deviceId, param.name, param.value);
-        }
+        dispatchNormalizedAggregateEdit(input, currentPatch, normalizedAggregate);
         return;
     }
-
-    const { key, value } = input;
-    const nextPatch: ProofPatch = { ...currentPatch, [key]: value };
-    if (!isValidProofPatch(nextPatch)) {
-        return;
-    }
-    const valueChanged = !Object.is(currentPatch[key], value);
-    updateProofPatch({
-        deviceId,
-        patch: { [key]: value },
-        preservePresetId: input.isTransient === true,
-    });
-
-    const mapped_param = getMappedScalarParam(input);
-    const persisted_params = mapped_param ? [mapped_param] : getPersistedPatchParams(input);
-    if (!input.isTransient && persisted_params.length > 0) {
-        persistDevicePatch(deviceId, Object.fromEntries(persisted_params.map((param) => [param.name, param.value])));
-    }
-
-    if (mapped_param) {
-        if (valueChanged) {
-            sendProofParam(deviceId, mapped_param.name, mapped_param.value);
-        }
-        return;
-    }
-
-    if (input.key === 'eqBands') {
-        syncEqBands(deviceId);
-    } else if (input.key === 'dynBands' || input.key === 'dynCrossoverFreqs') {
-        syncDynBands(deviceId);
-    } else if (input.key === 'imgBandWidth') {
-        syncImager(deviceId);
-    } else if (input.key === 'excBands') {
-        syncExciter(deviceId);
-    } else if (input.key === 'chainOrder') {
-        sendProofChainOrder(deviceId, input.value);
-    }
+    dispatchFullSectionOrScalarEdit(input, target.trackId, currentPatch);
 }

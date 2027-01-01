@@ -33,3 +33,5 @@
 @import './main/scrollbars.css';
 
 @import './main/virtual-keyboard.css';
+
+@import './main/undo-history.css';

@@ -9,11 +9,14 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '#/components/ui/tooltip
 import { setVirtualKeyboardOctave } from '../../../useCases/togglePanel/panelToggles/setVirtualKeyboardOctave';
 import { setVirtualKeyboardVelocity } from '../../../useCases/togglePanel/panelToggles/setVirtualKeyboardVelocity';
 
+import { computerKeyLabel, OCTAVE_DOWN_CODE, OCTAVE_UP_CODE } from './keyboardKeys';
+
 type VirtualKeyboardToolbarProps = {
     onClose?: () => void;
     liveNoteStatus: string | null;
     octave: number;
     velocity: number;
+    layoutMap: ReadonlyMap<string, string> | null;
 };
 
 // The status stays mounted while empty, or a screen reader would miss the failure that fills it.
@@ -51,43 +54,56 @@ const CloseControl = ({ onClose }: { onClose: () => void }): ReactElement => (
     </Tooltip>
 );
 
-const OctaveControls = ({ octave }: { octave: number }): ReactElement => (
-    <div className="virtual-keyboard-octave grid grid-cols-[32px_1fr_32px] items-center text-center">
-        <Tooltip>
-            <TooltipTrigger asChild>
-                <Button
-                    size="bar"
-                    onClick={() => setVirtualKeyboardOctave(octave - 1)}
-                    aria-label="Octave down"
-                    aria-keyshortcuts="Z"
-                    disabled={octave <= 0}
-                    className="gap-0.5 px-0"
-                >
-                    <ChevronLeft className="size-2.5" />Z
-                </Button>
-            </TooltipTrigger>
-            <TooltipContent>Octave down (Z)</TooltipContent>
-        </Tooltip>
-        <span className="text-dense leading-4 text-text-tertiary">
-            Octave<span className="ml-[5px] tabular-nums text-text-primary">{octave}</span>
-        </span>
-        <Tooltip>
-            <TooltipTrigger asChild>
-                <Button
-                    size="bar"
-                    onClick={() => setVirtualKeyboardOctave(octave + 1)}
-                    aria-label="Octave up"
-                    aria-keyshortcuts="X"
-                    disabled={octave >= 8}
-                    className="gap-0.5 px-0"
-                >
-                    X<ChevronRight className="size-2.5" />
-                </Button>
-            </TooltipTrigger>
-            <TooltipContent>Octave up (X)</TooltipContent>
-        </Tooltip>
-    </div>
-);
+const OctaveControls = ({
+    octave,
+    layoutMap,
+}: {
+    octave: number;
+    layoutMap: ReadonlyMap<string, string> | null;
+}): ReactElement => {
+    const downKey = computerKeyLabel(OCTAVE_DOWN_CODE, layoutMap);
+    const upKey = computerKeyLabel(OCTAVE_UP_CODE, layoutMap);
+
+    return (
+        <div className="virtual-keyboard-octave grid grid-cols-[32px_1fr_32px] items-center text-center">
+            <Tooltip>
+                <TooltipTrigger asChild>
+                    <Button
+                        size="bar"
+                        onClick={() => setVirtualKeyboardOctave(octave - 1)}
+                        aria-label="Octave down"
+                        aria-keyshortcuts={downKey}
+                        disabled={octave <= 0}
+                        className="gap-0.5 px-0"
+                    >
+                        <ChevronLeft className="size-2.5" />
+                        {downKey}
+                    </Button>
+                </TooltipTrigger>
+                <TooltipContent>Octave down ({downKey})</TooltipContent>
+            </Tooltip>
+            <span className="text-dense leading-4 text-text-tertiary">
+                Octave<span className="ml-[5px] tabular-nums text-text-primary">{octave}</span>
+            </span>
+            <Tooltip>
+                <TooltipTrigger asChild>
+                    <Button
+                        size="bar"
+                        onClick={() => setVirtualKeyboardOctave(octave + 1)}
+                        aria-label="Octave up"
+                        aria-keyshortcuts={upKey}
+                        disabled={octave >= 8}
+                        className="gap-0.5 px-0"
+                    >
+                        {upKey}
+                        <ChevronRight className="size-2.5" />
+                    </Button>
+                </TooltipTrigger>
+                <TooltipContent>Octave up ({upKey})</TooltipContent>
+            </Tooltip>
+        </div>
+    );
+};
 
 const VelocityControl = ({ velocity }: { velocity: number }): ReactElement => (
     <div className="virtual-keyboard-velocity text-dense leading-4">
@@ -118,11 +134,12 @@ export const VirtualKeyboardToolbar = ({
     liveNoteStatus,
     octave,
     velocity,
+    layoutMap,
 }: VirtualKeyboardToolbarProps): ReactElement => (
     <div className="virtual-keyboard-controls w-32 shrink-0">
         <KeyboardTitle liveNoteStatus={liveNoteStatus} />
         {onClose ? <CloseControl onClose={onClose} /> : null}
-        <OctaveControls octave={octave} />
+        <OctaveControls octave={octave} layoutMap={layoutMap} />
         <VelocityControl velocity={velocity} />
     </div>
 );

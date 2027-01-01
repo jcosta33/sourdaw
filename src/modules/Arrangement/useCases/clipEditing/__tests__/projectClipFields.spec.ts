@@ -26,6 +26,21 @@ describe('projectClipFields', () => {
         expect(bystander).toMatchObject({ muted: false, locked: false, color: '#ff0000' });
     });
 
+    it('projects setClipFollowAction and deletes the own followAction key when cleared with null', () => {
+        const target = ClipDummy.create({ id: 'c1' });
+        const bystander = ClipDummy.create({ id: 'c2', followAction: 'play_next' });
+        const projected = trackWith(target, bystander);
+
+        projectClipFields({ type: 'setClipFollowAction', payload: { clipId: 'c1', followAction: 'stop' } }, projected);
+        expect(target.followAction).toBe('stop');
+        expect(bystander.followAction).toBe('play_next');
+
+        projectClipFields({ type: 'setClipFollowAction', payload: { clipId: 'c1', followAction: null } }, projected);
+        expect(target.followAction).toBeUndefined();
+        expect(Object.hasOwn(target, 'followAction')).toBe(false);
+        expect(bystander.followAction).toBe('play_next');
+    });
+
     it('leaves the track alone when mute, lock, colour or fade name a clip it does not hold', () => {
         const clip = ClipDummy.create({ id: 'c1' });
         const projected = trackWith(clip);
@@ -117,11 +132,16 @@ describe('projectClipFields', () => {
         projectClipFields({ type: 'trimClipStart', payload: { clipId: 'recorded', newStartBeat: 4 } }, projected, {
             replaysRecordedHistory: true,
         });
-        expect(recorded).toMatchObject({ startBeat: 4, loopEnabled: true });
-        expect(Object.hasOwn(recorded, 'loopOriginBeat')).toBe(false);
+        const recordedClip = projected.clips.find((clip) => clip.id === 'recorded');
+        if (!recordedClip) {
+            throw new Error('Expected projected recorded clip');
+        }
+        expect(recordedClip).toMatchObject({ startBeat: 4, loopEnabled: true });
+        expect(Object.hasOwn(recordedClip, 'loopOriginBeat')).toBe(false);
 
         projectClipFields({ type: 'trimClipStart', payload: { clipId: 'fresh', newStartBeat: 4 } }, projected);
-        expect(fresh.loopOriginBeat).toBe(6);
+        const freshClip = projected.clips.find((clip) => clip.id === 'fresh');
+        expect(freshClip).toMatchObject({ startBeat: 4, loopOriginBeat: 6 });
     });
 
     it('projects a nudge with its anchors and drops an anchor the plan no longer carries', () => {

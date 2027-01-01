@@ -391,10 +391,10 @@ describe('LUFSMeter — readout inside the screen', () => {
 
     it('beside keeps the Integrated label and value together, right of the bars', () => {
         render(<LUFSMeter readout="beside" />);
-        const readout = screen.getByText('Integrated').closest('.w-44');
+        const readout = screen.getByText('Integrated').closest('.max-w-44');
         expect(readout).not.toBeNull();
         expect(readout).toContainElement(screen.getByText('-∞ LUFS'));
-        expect(readout).not.toHaveClass('flex-1');
+        expect(readout).toHaveClass('min-w-0', 'flex-1');
     });
 });
 
