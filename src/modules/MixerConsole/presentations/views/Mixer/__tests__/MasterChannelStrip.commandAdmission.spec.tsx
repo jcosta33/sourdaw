@@ -1,8 +1,7 @@
-import { act, fireEvent, render as renderComponent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
-import { TooltipProvider } from '#/components/ui/tooltip';
 import { injectDependencies } from '#/infra/di/testing/injectDependencies';
 import { logger } from '#/infra/logger/appLogger';
 import {
@@ -35,10 +34,6 @@ import { dbToGain, formatGainDb } from '#/utils/audioLevelLaw';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { MasterChannelStrip } from '../MasterChannelStrip';
-
-function render(ui: React.ReactElement) {
-    return renderComponent(ui, { wrapper: TooltipProvider });
-}
 
 beforeEach(() => {
     fillCommandRegisteredPorts();
