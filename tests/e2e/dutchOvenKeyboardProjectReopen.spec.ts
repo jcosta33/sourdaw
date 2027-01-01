@@ -158,8 +158,10 @@ test('Dutch Oven keyboard decay EQ edits survive a project reopen', async ({ pag
     await freeze.focus();
     await page.keyboard.press('Space');
     await expect(freeze).toHaveAttribute('aria-pressed', 'true');
+    // A held tail has no decay to shape, so the six sliders give way to one refused stand-in.
     const band = panel.getByRole('slider', { name: 'Decay EQ Mid' });
-    await expect(band).toBeDisabled();
+    await expect(band).toHaveCount(0);
+    await expect(panel.getByRole('button', { name: 'Decay EQ', exact: true })).toBeDisabled();
 
     const fdn = panel.getByRole('group', { name: 'Reverb algorithm' }).getByRole('button', { name: 'FDN 8' });
     await fdn.focus();

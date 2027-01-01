@@ -156,7 +156,8 @@ const grinderPanelSource = [
     .join('\n');
 const proofChamberSource = [
     'src/modules/ProofChamber/presentations/views/ProofChamberPanel.tsx',
-    'src/modules/ProofChamber/presentations/components/ReverbSpectrogram.tsx',
+    'src/modules/ProofChamber/presentations/components/DecayEqPoint.tsx',
+    'src/modules/ProofChamber/presentations/components/DecayScreenPicture.tsx',
     'src/modules/ProofChamber/presentations/components/SignalFlowDiagram.tsx',
     'src/modules/ProofChamber/presentations/views/ProofChamberControls.tsx',
     'src/modules/ProofChamber/presentations/views/ProofChamberPanelSections.tsx',
@@ -1166,7 +1167,7 @@ describe('semantic light theme', () => {
             source: proofChamberSource,
             utility: 'proof-chamber-window',
             accents: ['--color-accent-amber', '--color-accent-cyan', '--color-accent-peach', '--color-accent-lavender'],
-            preservedDisplay: "ctx.fillStyle = 'rgb(3,3,5)';",
+            preservedDisplay: '[--color-screen:var(--color-card-floor)]',
             headingTone: 'text-text-name',
         },
         {
