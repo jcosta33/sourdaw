@@ -284,7 +284,7 @@ type PointerFocusState = {
     pendingTrigger: HTMLButtonElement | null;
     popup: PointerPopup | null;
     restoredPointerOwner: HTMLButtonElement | null;
-    closingTransientSurface: Element | null;
+    activeTransientSurface: Element | null;
     pointerOwnedDialog: boolean;
     tabbingInPopup: boolean;
     windowBlurred: boolean;
@@ -315,7 +315,6 @@ function forgetDialogOwnerOnceGone(state: PointerFocusState): void {
 }
 
 function pointerdownHandler(state: PointerFocusState, event: PointerEvent): void {
-    state.closingTransientSurface = null;
     forgetDialogOwnerOnceGone(state);
     state.pointerPressedButton = closestButton(event.target);
     state.pendingTrigger = state.pointerPressedButton;
@@ -346,7 +345,6 @@ function restoreWindowFocusSnapshot(state: PointerFocusState, snapshot: WindowFo
 }
 
 function windowBlurHandler(state: PointerFocusState): void {
-    state.closingTransientSurface = null;
     state.windowBlurred = true;
     state.pointerPressedButton = null;
     state.restoredByWindowFocus = null;
@@ -405,43 +403,37 @@ function suspendBlurredTarget(state: PointerFocusState, target: Element): void {
     }
 }
 
-function findClosingTransientSurface(event: FocusEvent): Element | null {
-    if (!(event.target instanceof Element)) {
-        return null;
+function preservePendingPress(state: PointerFocusState, pressedButton: HTMLButtonElement): void {
+    state.pointerPressedButton = pressedButton;
+    if (state.pendingTrigger !== pressedButton) {
+        state.pendingTrigger = null;
     }
-    const surface = event.target.closest(TRANSIENT_SURFACE_SELECTOR);
-    if (surface === null) {
-        return null;
-    }
-    if (event.relatedTarget === null) {
-        return event.target.ownerDocument.activeElement === event.target ? null : surface;
-    }
-    return event.relatedTarget instanceof Node && surface.contains(event.relatedTarget) ? null : surface;
 }
 
 function shouldPreservePressAfterTransientSurface(
-    closingSurface: Element | null,
+    previousSurface: Element | null,
     event: FocusEvent,
     pressedButton: HTMLButtonElement | null
 ): pressedButton is HTMLButtonElement {
     if (
-        closingSurface === null ||
+        previousSurface === null ||
         pressedButton === null ||
         !pressedButton.isConnected ||
         pressedButton === event.target ||
-        closingSurface.contains(pressedButton)
+        previousSurface.contains(pressedButton)
     ) {
         return false;
     }
     if (event.relatedTarget === null) {
-        return true;
+        return !previousSurface.isConnected;
     }
-    return event.relatedTarget instanceof Node && closingSurface.contains(event.relatedTarget);
+    return event.relatedTarget instanceof Node && previousSurface.contains(event.relatedTarget);
 }
 
 function focusinHandler(state: PointerFocusState, event: FocusEvent): void {
-    const closingSurface = state.closingTransientSurface;
-    state.closingTransientSurface = null;
+    const previousSurface = state.activeTransientSurface;
+    const target = event.target;
+    state.activeTransientSurface = target instanceof Element ? target.closest(TRANSIENT_SURFACE_SELECTOR) : null;
     if (consumeWindowRefocus(state, event)) {
         return;
     }
@@ -449,7 +441,6 @@ function focusinHandler(state: PointerFocusState, event: FocusEvent): void {
     state.suspendedWindowFocus = null;
     state.restoredByWindowFocus = null;
 
-    const target = event.target;
     const pressedButton = state.pointerPressedButton;
     state.pointerFocusedButton = target instanceof Element && target === pressedButton ? target : null;
     state.pointerPressedButton = null;
@@ -476,14 +467,15 @@ function focusinHandler(state: PointerFocusState, event: FocusEvent): void {
     }
     // A popup entry can hand focus to the trigger before the trigger stops reading as open.
     if (state.popup && isPopupOrTrigger(state.popup, target)) {
-        state.pendingTrigger = null;
-        return;
-    }
-    if (shouldPreservePressAfterTransientSurface(closingSurface, event, pressedButton)) {
-        state.pointerPressedButton = pressedButton;
-        if (state.pendingTrigger !== pressedButton) {
+        if (shouldPreservePressAfterTransientSurface(previousSurface, event, pressedButton)) {
+            preservePendingPress(state, pressedButton);
+        } else {
             state.pendingTrigger = null;
         }
+        return;
+    }
+    if (shouldPreservePressAfterTransientSurface(previousSurface, event, pressedButton)) {
+        preservePendingPress(state, pressedButton);
         state.popup = null;
         state.restoredPointerOwner = null;
         return;
@@ -529,7 +521,6 @@ function focusoutHandler(state: PointerFocusState, event: FocusEvent): void {
         state.suspendedWindowFocus = null;
         state.restoredByWindowFocus = null;
     }
-    state.closingTransientSurface = findClosingTransientSurface(event);
     if (target === state.pointerFocusedButton) {
         state.pointerFocusedButton = null;
     }
@@ -539,7 +530,6 @@ function focusoutHandler(state: PointerFocusState, event: FocusEvent): void {
 }
 
 function handler(state: PointerFocusState, event: KeyboardEvent): void {
-    state.closingTransientSurface = null;
     state.pointerPressedButton = null;
     state.pendingWindowBlur = null;
     state.restoredByWindowFocus = null;
@@ -584,6 +574,7 @@ function claimMenuKeyTrigger(state: PointerFocusState, event: KeyboardEvent): vo
 }
 
 function keydownCaptureHandler(state: PointerFocusState, event: KeyboardEvent): void {
+    state.pointerPressedButton = null;
     forgetDialogOwnerOnceGone(state);
     state.tabbingInPopup =
         event.key === 'Tab' && state.popup !== null && isWithinControlledPopup(state.popup.id, event.target);
@@ -602,7 +593,7 @@ export const useGlobalKeyboardShortcuts = (): void => {
             pendingTrigger: null,
             popup: null,
             restoredPointerOwner: null,
-            closingTransientSurface: null,
+            activeTransientSurface: null,
             pointerOwnedDialog: false,
             tabbingInPopup: false,
             windowBlurred: false,

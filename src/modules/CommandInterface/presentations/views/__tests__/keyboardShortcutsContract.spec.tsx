@@ -1049,7 +1049,6 @@ describe('useGlobalKeyboardShortcuts — canvas editors claim their own keys (#2
 
                 second.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
                 if (timing === 'after menu unmount') {
-                    menuItem.blur();
                     menu.remove();
                     opener.focus();
                 } else {
@@ -1063,6 +1062,110 @@ describe('useGlobalKeyboardShortcuts — canvas editors claim their own keys (#2
                 expect(event.defaultPrevented).toBe(true);
             }
         );
+
+        it.each(['direct', 'reopened'] as const)(
+            'routes Space to shortcuts when a controlled popup returns focus while still expanded (%s)',
+            (mode) => {
+                openSessionWithCommandHandlers();
+                mocks.handleKeydown.mockReturnValue(true);
+                render(<Host />);
+                const opener = mount(document.createElement('button'));
+                const second = mount(document.createElement('button'));
+                focusByPointer(opener);
+                const popup = mount(document.createElement('div'));
+                popup.id = 'controlled-menu-popup';
+                popup.setAttribute('role', 'menu');
+                const entry = popup.appendChild(document.createElement('button'));
+                opener.setAttribute('aria-expanded', 'true');
+                opener.setAttribute('aria-controls', popup.id);
+                entry.focus();
+
+                second.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
+                opener.focus();
+                opener.removeAttribute('aria-expanded');
+                popup.remove();
+                second.focus();
+                if (mode === 'reopened') {
+                    openPopup(second)();
+                }
+                const event = dispatchKey(second, { key: ' ' });
+
+                expect(mocks.handleKeydown).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ key: ' ' }));
+                expect(event.defaultPrevented).toBe(true);
+            }
+        );
+
+        it('clears pointerPressedButton on a stopped-propagation keydown after returning focus from a menu', () => {
+            openSessionWithCommandHandlers();
+            mocks.handleKeydown.mockReturnValue(true);
+            render(<Host />);
+            const opener = mount(document.createElement('button'));
+            const second = mount(document.createElement('button'));
+            const menu = mount(document.createElement('div'));
+            menu.setAttribute('role', 'menu');
+            const menuItem = menu.appendChild(document.createElement('button'));
+            menuItem.setAttribute('role', 'menuitem');
+            menuItem.focus();
+            opener.addEventListener('keydown', (event) => {
+                if (event.key === 'Delete') {
+                    event.stopPropagation();
+                }
+            });
+
+            second.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
+            menu.remove();
+            opener.focus();
+            dispatchKey(opener, { key: 'Delete' });
+            second.focus();
+            mocks.handleKeydown.mockClear();
+            const event = dispatchKey(second, { key: ' ' });
+
+            expect(mocks.handleKeydown).not.toHaveBeenCalled();
+            expect(event.defaultPrevented).toBe(false);
+        });
+
+        it('leaves Space to an unfocused menuitem pressed inside a still-connected menu', () => {
+            openSessionWithCommandHandlers();
+            mocks.handleKeydown.mockReturnValue(true);
+            render(<Host />);
+            const opener = mount(document.createElement('button'));
+            const menu = mount(document.createElement('div'));
+            menu.setAttribute('role', 'menu');
+            const menuItem1 = menu.appendChild(document.createElement('button'));
+            menuItem1.setAttribute('role', 'menuitem');
+            const menuItem2 = menu.appendChild(document.createElement('button'));
+            menuItem2.setAttribute('role', 'menuitem');
+            menuItem1.focus();
+
+            menuItem2.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
+            opener.focus();
+            menuItem2.focus();
+            const event = dispatchKey(menuItem2, { key: ' ' });
+
+            expect(mocks.handleKeydown).not.toHaveBeenCalled();
+            expect(event.defaultPrevented).toBe(false);
+        });
+
+        it('does not preserve pointerPressedButton on synthetic focusin with null relatedTarget while menu stays connected', () => {
+            openSessionWithCommandHandlers();
+            mocks.handleKeydown.mockReturnValue(true);
+            render(<Host />);
+            const opener = mount(document.createElement('button'));
+            const second = mount(document.createElement('button'));
+            const menu = mount(document.createElement('div'));
+            menu.setAttribute('role', 'menu');
+            const menuItem = menu.appendChild(document.createElement('button'));
+            menuItem.setAttribute('role', 'menuitem');
+            menuItem.focus();
+
+            second.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
+            opener.dispatchEvent(new FocusEvent('focusin', { bubbles: true, relatedTarget: null }));
+            second.focus();
+            const event = dispatchKey(second, { key: ' ' });
+
+            expect(mocks.handleKeydown).not.toHaveBeenCalled();
+            expect(event.defaultPrevented).toBe(false);
+        });
 
         it('routes Space to shortcuts after a right-click closes an untracked menu and opens the second popup', () => {
             openSessionWithCommandHandlers();
