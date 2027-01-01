@@ -308,16 +308,11 @@ describe('GeneralSection', () => {
         expect(update).toHaveBeenCalledWith({ soloMode: 'pfl' });
     });
 
-    it('renders the current voice command key and calls update after a captured keypress', () => {
-        const update = vi.fn();
-        render(<GeneralSection prefs={{ ...defaultPreferences, voiceCommandKey: 'v' }} update={update} />);
+    it('does not render a voice command key setting', () => {
+        render(<GeneralSection prefs={defaultPreferences} update={vi.fn()} />);
 
-        expect(screen.getByText('V')).toBeInTheDocument();
-
-        fireEvent.click(screen.getByText('V'));
-        fireEvent.keyDown(window, { key: 'k' });
-
-        expect(update).toHaveBeenCalledWith({ voiceCommandKey: 'k' });
+        expect(screen.queryByText('Voice Command Key')).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: /Voice command key/i })).not.toBeInTheDocument();
     });
 
     it.each([

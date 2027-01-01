@@ -17,6 +17,7 @@ import { MetaText } from '../../components/Inspector/MetaText';
 import { useMeterInput } from '../../hooks/useMeterInput';
 
 import { claimRemoveKey } from './claimRemoveKey';
+import { InspectorFoldRow } from './InspectorFoldRow';
 
 type TrackClipsSectionProps = {
     track: Track;
@@ -27,7 +28,11 @@ export const TrackClipsSection = ({ track, onSelectClip }: TrackClipsSectionProp
     const meter = useMeterInput();
 
     return (
-        <div>
+        <InspectorFoldRow
+            name="Clips"
+            value={String(track.clips.length)}
+            needsAttention={track.clips.some((clip) => clip.isGhost)}
+        >
             <DawHeaderBand compact placement="inPanel" title={`Clips (${track.clips.length})`} />
             {track.clips.length > 0 ? (
                 <div className="grid grid-cols-1 @md:grid-cols-2 gap-2">
@@ -114,6 +119,6 @@ export const TrackClipsSection = ({ track, onSelectClip }: TrackClipsSectionProp
                     />
                 </div>
             )}
-        </div>
+        </InspectorFoldRow>
     );
 };

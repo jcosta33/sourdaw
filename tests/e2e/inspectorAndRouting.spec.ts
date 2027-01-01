@@ -1,5 +1,6 @@
 import { expect, test } from './e2eTest';
 import { hover_track_row, launch_from_template, launch_new_project, setupWorkspace } from './e2eUtils';
+import { open_inspector_row } from './helpers/inspectorRows';
 import {
     expectPianoRollOption,
     expectPianoRollScaleKey,
@@ -29,6 +30,8 @@ test.describe('Inspector — Automation lane add/remove', () => {
 
     test('Adding a Gain automation lane creates a removable lane row', async ({ page }) => {
         const inspector = page.getByRole('complementary', { name: 'Inspector panel' });
+
+        await open_inspector_row(page, 'Automation');
 
         // Before: empty state, no Remove-lane buttons.
         await expect(inspector.getByText('No automation lanes yet')).toBeVisible();
@@ -64,6 +67,8 @@ test.describe('Inspector — Track alternatives', () => {
 
     test('Creating an alternative adds a row and reveals delete buttons', async ({ page }) => {
         const inspector = page.getByRole('complementary', { name: 'Inspector panel' });
+
+        await open_inspector_row(page, 'Alternatives');
 
         // A fresh track starts with exactly one alternative → no delete buttons.
         expect(await inspector.getByRole('button', { name: /^Delete / }).count()).toBe(0);

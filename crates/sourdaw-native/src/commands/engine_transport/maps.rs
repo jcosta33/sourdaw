@@ -3,10 +3,10 @@
 
 use std::fmt;
 
-use daw_engine::scheduler::GraphCommand;
+use daw_engine::scheduler::{GraphCommand, LoopInstallMode};
 use daw_engine::transport_map::{
-    LoopRegion, TempoMap, TempoSegment, TimeSignatureMap, TimeSignatureSegment, TransportMapError,
-    TransportMaps,
+    AuthoredLoopBounds, LoopRegion, TempoMap, TempoSegment, TimeSignatureMap, TimeSignatureSegment,
+    TransportMapError, TransportMaps,
 };
 
 use crate::commands::graph::{finite, seconds_to_frames};
@@ -98,7 +98,7 @@ pub(super) fn time_signature_segments(
     Ok(last_per_frame(segments, |segment| segment.start_frame))
 }
 
-fn loop_region(
+pub(crate) fn loop_region(
     payload: Option<LoopRegionPayload>,
     sample_rate: f32,
 ) -> Result<LoopRegion, ValueRefusal> {
@@ -118,6 +118,7 @@ pub(crate) enum TransportMapsRefusal {
     Value(ValueRefusal),
     UnusableTempo(TransportMapError),
     UnusableTimeSignature(TransportMapError),
+    InvalidAuthoredLoop,
 }
 
 impl fmt::Display for TransportMapsRefusal {
@@ -128,6 +129,7 @@ impl fmt::Display for TransportMapsRefusal {
             Self::UnusableTimeSignature(error) => {
                 write!(f, "time signature map is unusable: {error}")
             }
+            Self::InvalidAuthoredLoop => write!(f, "authored loop bounds are invalid"),
         }
     }
 }
@@ -158,29 +160,47 @@ pub(crate) fn transport_maps_commands(
     )?)
     .map_err(TransportMapsRefusal::UnusableTimeSignature)?;
     let region = loop_region(payload.loop_region, sample_rate)?;
+    let authored = match payload.loop_region.and_then(|loop_| loop_.authored_bounds) {
+        Some(bounds) => Some(
+            AuthoredLoopBounds::new(bounds.start_beat, bounds.end_beat)
+                .ok_or(TransportMapsRefusal::InvalidAuthoredLoop)?,
+        ),
+        None => None,
+    };
 
+    let maps = Box::new(TransportMaps {
+        tempo,
+        time_signature,
+        sample_rate: rate,
+    });
+    let authored_loop_frames_match =
+        authored.map(|bounds| maps.supports_loop_projection(region, bounds));
     let applied = TransportMapsApplied {
         sample_rate: rate,
-        tempo_segments: tempo.segment_count() as u32,
-        time_signature_segments: time_signature.segment_count() as u32,
+        tempo_segments: maps.tempo.segment_count() as u32,
+        time_signature_segments: maps.time_signature.segment_count() as u32,
         loop_enabled: region.active_end().is_some(),
+        authored_loop_frames_match,
         // Stamped by whoever publishes the fence: a mapping that is never sent
         // has no fence number, and inventing one here would name a batch the
         // engine will never drain.
         admitted_batch: 0,
     };
 
-    Ok((
+    let commands = if authored.is_some() {
+        vec![GraphCommand::InstallTransportMaps {
+            maps,
+            region,
+            authored_loop: authored,
+            mode: LoopInstallMode::KeepFrame,
+        }]
+    } else {
         vec![
-            GraphCommand::SetTransportMaps(Box::new(TransportMaps {
-                tempo,
-                time_signature,
-                sample_rate: rate,
-            })),
+            GraphCommand::SetTransportMaps(maps),
             GraphCommand::SetLoopRegion(region),
-        ],
-        applied,
-    ))
+        ]
+    };
+    Ok((commands, applied))
 }
 
 /// Install the arrangement's tempo map, meter map and loop region.

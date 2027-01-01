@@ -38,6 +38,7 @@ fn installed_maps(
     let (mut ops, _) =
         transport_maps_commands(payload, sample_rate).map_err(|refusal| refusal.to_string())?;
     match ops.remove(0) {
+        GraphCommand::InstallTransportMaps { maps, .. } => Ok(maps),
         GraphCommand::SetTransportMaps(maps) => Ok(maps),
         _ => panic!("the first command should be the maps"),
     }

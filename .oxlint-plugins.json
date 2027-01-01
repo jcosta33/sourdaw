@@ -607,7 +607,6 @@
                 "src/modules/MixerConsole/presentations/views/Mixer/MixHealthDialog.tsx",
                 "src/modules/Onboarding/presentations/views/OnboardingTour.tsx",
                 "src/modules/PluginHost/stores/pluginScanStore.ts",
-                "src/modules/PluginHost/useCases/faustEngine/builtinDSP.ts",
                 "src/modules/PluginHost/useCases/faustEngine/createFaustNode.ts",
                 "src/modules/PluginHost/useCases/faustEngine/registerSupersawUnison.ts",
                 "src/modules/PluginHost/useCases/getAgentDeviceFactoryManifest.ts",

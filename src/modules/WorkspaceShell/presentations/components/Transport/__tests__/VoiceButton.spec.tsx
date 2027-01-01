@@ -50,7 +50,7 @@ describe('VoiceButton', () => {
     it('should render the idle state when voice input is available', () => {
         renderVoiceButton({ isAvailable: true });
 
-        const button = screen.getByRole('button', { name: 'Voice command (hold V)' });
+        const button = screen.getByRole('button', { name: 'Voice command' });
         expect(button).toHaveAttribute('aria-pressed', 'false');
     });
 
@@ -58,7 +58,7 @@ describe('VoiceButton', () => {
         {
             isListening: false,
             isTranscribing: false,
-            tooltip: 'Voice command (hold V)',
+            tooltip: 'Voice command',
         },
         {
             isListening: true,

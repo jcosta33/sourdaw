@@ -1,6 +1,7 @@
-import { render, screen, fireEvent } from '@testing-library/react';
+import { screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+import { renderWithOpenRows as render } from '../../../../__tests__/foldRows';
 import { TakesSection } from '../TakesSection';
 
 // Mock external dependencies
@@ -53,8 +54,13 @@ vi.mock('#/components/daw/DawMicroBadge', () => ({
 }));
 
 vi.mock('#/components/ui/button', () => ({
-    Button: ({ children, onClick, variant }: { children: React.ReactNode; onClick?: () => void; variant?: string }) => (
-        <button data-testid="button" data-variant={variant} onClick={onClick}>
+    Button: ({
+        children,
+        variant,
+        size: _size,
+        ...props
+    }: React.ComponentProps<'button'> & { variant?: string; size?: string }) => (
+        <button data-testid="button" data-variant={variant} {...props}>
             {children}
         </button>
     ),

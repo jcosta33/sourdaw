@@ -6,7 +6,7 @@ import { DevicePresetMenu } from '#/components/daw/DevicePresetMenu';
 import { DevicePresetSlot } from '#/components/daw/DevicePresetSlot';
 import { neighbourByName } from '#/utils/neighbourByName';
 
-import { matchProofChamberSpace } from '../../models/matchProofChamberSpace';
+import { matchProofChamberSpace } from '../../models/ProofChamberSpace';
 
 import { CHAMBER_VIEWS, SPACES } from './proofChamberPanelModel';
 import { type ProofChamberPanelModel } from './useProofChamberPanel';

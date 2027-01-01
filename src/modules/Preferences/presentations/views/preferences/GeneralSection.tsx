@@ -18,7 +18,7 @@ import {
     type SoloModePreference,
 } from '../../../models/Preferences';
 import { PreferencesPage } from '../PreferencesPage';
-import { SettingGroup, SettingRow, ToggleRow, VoiceKeyEditor } from '../preferencesShared';
+import { SettingGroup, SettingRow, ToggleRow } from '../preferencesShared';
 
 type SectionProps = {
     prefs: Preferences;
@@ -338,10 +338,6 @@ export const GeneralSection = ({ prefs, update }: SectionProps): ReactElement =>
                             />
                         </div>
                     </SettingRow>
-                    <VoiceKeyEditor
-                        currentKey={prefs.voiceCommandKey}
-                        onChange={(voiceCommandKey) => update({ voiceCommandKey })}
-                    />
                 </SettingGroup>
             </div>
         </PreferencesPage>

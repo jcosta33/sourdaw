@@ -2,6 +2,7 @@ import { type Locator, type Page } from '@playwright/test';
 
 import { expect, test } from './e2eTest';
 import { launch_new_project, setupWorkspace } from './e2eUtils';
+import { open_inspector_row } from './helpers/inspectorRows';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 
@@ -77,12 +78,13 @@ test.describe('Clip delete', () => {
             name: 'Select or drag New midi clip as groove source',
             exact: true,
         });
+        await open_inspector_row(page, 'Clips');
         await expect(clipInInspector).toBeVisible();
 
         await canvas.click({ position: { x: 300, y: 30 } });
         await page.keyboard.press('Backspace');
         await expect(clipInInspector).toHaveCount(0);
-        await expect(inspector.getByText(/Clips \(0\)/)).toBeVisible();
+        await expect(inspector.getByRole('button', { name: 'Clips 0', exact: true })).toBeVisible();
     });
 
     for (const key of ['Delete', 'Backspace']) {

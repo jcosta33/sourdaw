@@ -2,6 +2,8 @@
 
 use crate::timeline::ClapAuxReturnReadiness;
 use crate::timeline::MAX_TIMELINE_TRACKS;
+use crate::transport_map::AuthoredLoopBounds;
+use crate::transport_map::LoopRegion;
 use triple_buffer::Input;
 use triple_buffer::Output;
 
@@ -86,6 +88,8 @@ pub struct TransportPositionSnapshot {
     /// The absolute frame the last rendered span ended on, after any loop
     /// wrap that span closed.
     pub playhead_frame: u64,
+    pub loop_region: LoopRegion,
+    pub authored_loop: Option<AuthoredLoopBounds>,
     /// Loop seams closed since the engine started, monotonic.
     pub loop_wraps: u64,
     /// Fenced batches applied whole, in order — the same count

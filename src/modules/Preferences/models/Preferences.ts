@@ -175,7 +175,6 @@ export type Preferences = {
     gridSubdivision: GridSnapOption;
     showMinimap: boolean;
     timelineMinimapHeight: number;
-    voiceCommandKey: string;
     theme: 'dark' | 'light' | 'system';
     uiScale: number;
     elasticTransientSensitivity: number;
@@ -213,7 +212,6 @@ export const defaultPreferences: Preferences = {
     gridSubdivision: '1/4',
     showMinimap: true,
     timelineMinimapHeight: TIMELINE_MINIMAP_DEFAULT_HEIGHT,
-    voiceCommandKey: 'v',
     theme: 'system',
     uiScale: DEFAULT_UI_SCALE,
     elasticTransientSensitivity: DEFAULT_ELASTIC_TRANSIENT_SENSITIVITY,
