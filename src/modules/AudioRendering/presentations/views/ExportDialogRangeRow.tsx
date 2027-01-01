@@ -1,4 +1,4 @@
-import { type ReactElement, useId } from 'react';
+import { type ReactElement, useId, useState } from 'react';
 
 import { RadioGroup } from 'radix-ui';
 
@@ -13,7 +13,7 @@ import { READABLE_WHEN_UNAVAILABLE_CLASS_NAME } from '#/utils/Styles/readableTex
 
 import { MAX_MANUAL_TAIL_SECONDS } from '../../models/ExportSettings';
 
-import { type ExportRange, resolveAutoTailSeconds } from './exportDialogDraft';
+import { clampManualTailSeconds, type ExportRange, resolveAutoTailSeconds } from './exportDialogDraft';
 import { ExportFieldUnit } from './ExportDialogSettingRow';
 import {
     formatRangeLength,
@@ -118,6 +118,56 @@ const RenderRangeChoice = ({
     );
 };
 
+const TailField = ({
+    draft,
+    exporting,
+    detectedTail,
+    describedBy,
+}: {
+    draft: ExportDialogDraftModel;
+    exporting: boolean;
+    detectedTail: DetectedTail | null;
+    describedBy: string;
+}): ReactElement => {
+    // What the field holds while it is edited: an emptied field is not a tail of zero.
+    const [typed, setTyped] = useState<string | null>(null);
+
+    let shownTail: number | string = typed ?? draft.tailSeconds;
+    if (detectedTail) {
+        shownTail = resolveAutoTailSeconds(detectedTail).toFixed(2);
+    }
+
+    const editTail = (text: string): void => {
+        const parsed = Number(text);
+        if (text === '' || !Number.isFinite(parsed)) {
+            setTyped(text);
+            return;
+        }
+        const next = clampManualTailSeconds(parsed);
+        draft.setTailSeconds(next);
+        // A value outside the bounds is shown as the one it became.
+        setTyped(next === parsed ? text : null);
+    };
+
+    return (
+        <ExportFieldUnit unit="s" className="w-[78px]">
+            <DawCompactInput
+                type="number"
+                min={0}
+                max={MAX_MANUAL_TAIL_SECONDS}
+                step={0.1}
+                value={shownTail}
+                disabled={exporting || draft.autoTail}
+                onChange={(e) => editTail(e.target.value)}
+                onBlur={() => setTyped(null)}
+                aria-label="Tail seconds"
+                aria-describedby={describedBy}
+                className="pr-5"
+            />
+        </ExportFieldUnit>
+    );
+};
+
 const TailControls = ({
     draft,
     exporting,
@@ -135,11 +185,6 @@ const TailControls = ({
     const detail = tailNotice && !tailNotice.clamped ? tailNotice.text : null;
     const optionNameClassName = exporting ? 'text-label-unavailable' : undefined;
 
-    let shownTail: number | string = draft.tailSeconds;
-    if (detectedTail) {
-        shownTail = resolveAutoTailSeconds(detectedTail).toFixed(2);
-    }
-
     return (
         <Row gap={1.5}>
             {/* The key stands outside this row, so that the row's hover text does not cover its own. */}
@@ -148,25 +193,7 @@ const TailControls = ({
                     {TAIL_HELP}
                 </span>
                 <span className="text-dense text-text-secondary">Tail</span>
-                <ExportFieldUnit unit="s" className="w-[78px]">
-                    <DawCompactInput
-                        type="number"
-                        min={0}
-                        max={MAX_MANUAL_TAIL_SECONDS}
-                        step={0.1}
-                        value={shownTail}
-                        disabled={exporting || draft.autoTail}
-                        onChange={(e) => {
-                            const next = Number(e.target.value);
-                            if (Number.isFinite(next)) {
-                                draft.setTailSeconds(Math.max(0, Math.min(MAX_MANUAL_TAIL_SECONDS, next)));
-                            }
-                        }}
-                        aria-label="Tail seconds"
-                        aria-describedby={describedBy}
-                        className="pr-5"
-                    />
-                </ExportFieldUnit>
+                <TailField draft={draft} exporting={exporting} detectedTail={detectedTail} describedBy={describedBy} />
                 <Row as="label" gap={1.5} className="text-compact text-muted-foreground">
                     <DawCompactCheckbox
                         type="checkbox"

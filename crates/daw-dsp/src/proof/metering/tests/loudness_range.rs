@@ -205,6 +205,24 @@ mod loudness_range_past_capacity_tests {
         (10.0 * (above_rel[p95_idx] / above_rel[p10_idx]).log10()) as f32
     }
 
+    #[test]
+    fn reset_discards_occupied_quantiles_before_a_new_wider_programme() {
+        let mut meter = LoudnessRange::new(48_000.0);
+        meter.reset();
+        let old = vec![energy(-18.0); MAX_LOUDNESS_BLOCKS + 1];
+        meter.record_blocks_for_test(&old);
+        meter.reset();
+        meter.reset();
+
+        let new: Vec<f64> = (0..40_000)
+            .map(|index| energy(if index < 6_000 { -30.0 } else { -12.0 }))
+            .collect();
+        meter.record_blocks_for_test(&new);
+
+        assert!((meter.get_lra() - reference_lra(&new)).abs() <= 0.02);
+        assert!((meter.get_lra() - 18.0).abs() <= 0.02);
+    }
+
     /// A quiet intro against a louder body — the commonest programme shape
     /// there is. `quiet_fraction` of the blocks sit at −38 LUFS, the rest at
     /// −18. Both clear the relative gate, so the whole sequence is in play.

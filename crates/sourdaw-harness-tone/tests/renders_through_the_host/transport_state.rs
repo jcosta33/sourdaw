@@ -51,12 +51,17 @@ fn timeline(wrapper: &mut ClapWrapper, is_playing: bool) {
 }
 
 #[test]
-fn the_scanner_lists_the_original_then_opt_in_state_effect() {
+fn the_scanner_preserves_original_and_state_order_before_platform_opt_ins() {
     let plugin = InstalledPlugin::create("ordered-state-descriptors");
     let rows = extract_clap_metadata(&plugin.bundle_path).unwrap();
-    assert_eq!(rows.len(), 2);
-    assert_eq!(rows[0].id, PLUGIN_ID);
-    assert_eq!(rows[1].id, STATE_PLUGIN_ID);
+    let mut expected = vec![PLUGIN_ID, STATE_PLUGIN_ID];
+    if cfg!(target_os = "linux") {
+        expected.push("com.sourdaw.harness-tone-gesture");
+    }
+    assert_eq!(
+        rows.iter().map(|row| row.id.as_str()).collect::<Vec<_>>(),
+        expected
+    );
     for row in rows {
         assert_eq!(category_from_clap_features(&row.features), "effect");
     }

@@ -28,7 +28,7 @@ The native audio, DSP and plugin-hosting bodies, plus the Node addon that expose
 
 ## Real-time invariants (hard)
 
-- The audio path is the render callback in `crates/daw-engine/src/audio_thread.rs`, whichever
+- The audio path is the render callback in `crates/daw-engine/src/audio_thread/`, whichever
   platform stream the device seam (`crate::device`) drives it from: **no heap allocation, no locks,
   no IPC**, scratch buffers preallocated (`host/native_bridge.rs`).
 - No host seam may be called from the audio callback. Every one allocates, serializes, or reaches

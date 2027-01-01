@@ -85,6 +85,7 @@ export { getAutomationLaneCeiling } from './automation/getAutomationLaneCeiling'
 export { getScaledGainAutomationPreview } from './automation/getScaledGainAutomationPreview';
 export { isLinearGainAutomationLane } from './automation/isLinearGainAutomationLane';
 export { isRecordingAutomation } from './automationRecording/isRecordingAutomation';
+export { isRecordingIntoPlayingLane } from './automationRecording/isRecordingIntoPlayingLane';
 
 export { createOfflineAutomationEvaluator } from './automation/createOfflineAutomationEvaluator';
 

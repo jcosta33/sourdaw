@@ -36,6 +36,12 @@ describe('ProjectLoadFailureOverlay', () => {
         expect(screen.getByRole('alertdialog')).toContainElement(screen.getByTestId('title-strip'));
     });
 
+    it('offers Reload at the size of a full-screen failure key', () => {
+        renderOverlay();
+
+        expect(screen.getByRole('button', { name: 'Reload' })).toHaveAttribute('data-size', 'lg');
+    });
+
     it('takes Tab and Shift+Tab round the window buttons and Reload', () => {
         renderOverlay();
         const dialog = screen.getByRole('alertdialog');

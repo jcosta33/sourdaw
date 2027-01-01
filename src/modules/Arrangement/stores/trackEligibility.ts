@@ -67,6 +67,7 @@ const TRACK_ELIGIBILITY: Readonly<Record<TrackEligibilityKind, Readonly<TrackEli
     },
     bus: {
         ...ELIGIBLE_FOR_ALL_AUDIO_BEARING_WRITES,
+        acceptsFreeze: false,
         removesMidiFxProjectResidue: false,
         rendersTrackContent: false,
         createsLiveStrip: true,

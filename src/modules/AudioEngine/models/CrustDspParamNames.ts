@@ -53,6 +53,7 @@ export const CRUST_DSP_PARAM_NAMES: Readonly<Record<string, string>> = {
     outputBitDepth: 'output_bit_depth',
     bypass: 'bypass',
     resetTruePeak: 'reset_true_peak',
+    resetLoudness: 'reset_loudness',
 };
 
 type MapCrustParamToDspParamInput = {

@@ -523,7 +523,7 @@ function PlainTitleRow({
     onDismiss: () => void;
 }): ReactElement {
     return (
-        <Row shrink={false} className="relative z-10 gap-1 border-b border-border/30 bg-surface-app pl-2 pr-1">
+        <Row shrink={false} className="relative z-10 gap-1 border-b border-border/30 bg-window-title-row pl-2 pr-1">
             <button
                 type="button"
                 aria-label={`Move ${label} panel`}

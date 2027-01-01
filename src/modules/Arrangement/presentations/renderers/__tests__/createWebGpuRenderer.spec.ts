@@ -740,7 +740,7 @@ describe('createWebGpuRenderer clip name labels', () => {
                 },
             ],
         };
-        document.documentElement.style.setProperty('--color-bg-well', '#dfd9d0');
+        document.documentElement.style.setProperty('--color-timeline-lane', '#dfd9d0');
         resetResolvedTokenCache();
         renderer.render(model);
 

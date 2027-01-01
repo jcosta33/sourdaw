@@ -2,7 +2,7 @@
 type: spec
 id: SPEC-adjustment-layer
 title: Adjustment layers — non-destructive timeline effects
-status: draft
+status: in-progress
 owner: The Sourdaw team
 sources:
   - .agents/specs/adjustment-layer/

@@ -1,3 +1,4 @@
+use super::super::errors::PluginGuiError;
 use super::super::*;
 use super::support::*;
 use crate::host::dormant_attach_wake::AttachHold;
