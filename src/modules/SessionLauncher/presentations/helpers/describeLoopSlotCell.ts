@@ -169,16 +169,11 @@ function describeThirdLine(state: LoopSlotState, layerCount: number): string {
     return state === 'recording' ? 'First pass' : '';
 }
 
-function resolveRecordDisabledReason(captureAvailability: CaptureAvailability): string | null {
-    switch (captureAvailability) {
-        case 'ready':
-            return null;
-        case 'unarmed':
-            return 'Arm the track to record';
-        case 'notAudio':
-            return 'Loops record from audio tracks';
-    }
-}
+const RECORD_DISABLED_REASONS: Record<CaptureAvailability, string | null> = {
+    ready: null,
+    unarmed: 'Arm the track to record',
+    notAudio: 'Loops record from audio tracks',
+};
 
 /** What a slot's cell shows: its words, its keys and which of them can be used. */
 export function describeLoopSlotCell(
@@ -190,8 +185,7 @@ export function describeLoopSlotCell(
     const discDisabled = !look.stops && layerCount === 0;
     // Only a first capture is blocked here. An overdub key stays pressable, and the press says why it cannot start.
     const canOfferFirstCapture = !look.finishes && !look.recordKeyDisabled && layerCount === 0;
-    const reason = resolveRecordDisabledReason(captureAvailability);
-    const disabledReason = canOfferFirstCapture ? reason : null;
+    const disabledReason = canOfferFirstCapture ? RECORD_DISABLED_REASONS[captureAvailability] : null;
     const isFirstPassPosition = look.secondLine === 'position' && layerCount === 0;
 
     return {
