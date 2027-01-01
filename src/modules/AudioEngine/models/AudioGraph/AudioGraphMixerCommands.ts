@@ -28,6 +28,12 @@ export type AudioGraphCreateTrackStripCommand = Readonly<{
      * worth refusing the whole render over.
      */
     contributesAudio: boolean;
+    /**
+     * Bypass the project-wide pan law on this strip (stays at −3 dB), used when
+     * freezing a track with `keepLive` so pan law compensation is not baked
+     * into the frozen buffer and applied a second time on live replay.
+     */
+    bypassPanLaw?: boolean;
 }>;
 
 /**

@@ -428,6 +428,7 @@ function serializeProjectData(
             keyRoot: project.keyRoot,
             scaleName: project.scaleName,
             tuning: project.tuning,
+            panLawDb: project.panLawDb,
             productionBrief: structuredClone(project.productionBrief),
         },
         transport: {

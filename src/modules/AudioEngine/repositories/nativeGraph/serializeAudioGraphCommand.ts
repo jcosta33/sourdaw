@@ -173,6 +173,7 @@ export type NativeGraphWireCommand =
           devices: readonly NativeGraphWireDevice[];
           honorMuted: boolean;
           contributesAudio: boolean;
+          bypassPanLaw?: boolean;
       }>
     | Readonly<{
           kind: 'create-bus-strip';
@@ -655,6 +656,7 @@ const SESSION_COMMANDS: ReadonlySet<AudioGraphCommand['kind']> = new Set<AudioGr
     'set-transport-maps',
     'set-monitor-shadow',
     'set-master-gain',
+    'set-pan-law',
 ]);
 
 function isSessionCommand(command: AudioGraphCommand): command is AudioGraphSessionCommand {
@@ -663,6 +665,44 @@ function isSessionCommand(command: AudioGraphCommand): command is AudioGraphSess
 
 function isVcaCommand(command: AudioGraphCommand): command is AudioGraphVcaCommand {
     return VCA_COMMAND_SET.has(command.kind);
+}
+
+type StripOrDeviceCommand = Extract<
+    AudioGraphCommand,
+    { kind: 'create-track-strip' | 'create-bus-strip' | 'insert-device' | 'remove-device' }
+>;
+
+function serializeStripOrDeviceCommand(command: StripOrDeviceCommand): NativeGraphWireCommand {
+    switch (command.kind) {
+        case 'create-track-strip':
+        case 'create-bus-strip': {
+            const shared = {
+                name: command.name,
+                state: { ...command.state },
+                devices: command.devices.map(serializeDevice),
+                honorMuted: command.honorMuted,
+                contributesAudio: command.contributesAudio,
+            };
+            if (command.kind === 'create-bus-strip') {
+                return { kind: 'create-bus-strip', busId: command.busId, ...shared };
+            }
+            if (command.bypassPanLaw === true) {
+                return { kind: 'create-track-strip', trackId: command.trackId, ...shared, bypassPanLaw: true };
+            }
+            return { kind: 'create-track-strip', trackId: command.trackId, ...shared };
+        }
+        case 'insert-device':
+            return {
+                kind: 'insert-device',
+                trackId: command.trackId,
+                device: serializeDevice(command.device),
+                index: command.index,
+            };
+        case 'remove-device':
+            return { kind: 'remove-device', trackId: command.trackId, deviceId: command.deviceId };
+    }
+    const unhandled: never = command;
+    throw new Error(`unhandled command: ${JSON.stringify(unhandled)}`);
 }
 
 export function serializeAudioGraphCommand(command: AudioGraphCommand): NativeGraphWireCommand {
@@ -684,31 +724,5 @@ export function serializeAudioGraphCommand(command: AudioGraphCommand): NativeGr
     if (isRoutingCommand(command)) {
         return serializeRoutingCommand(command);
     }
-    switch (command.kind) {
-        case 'create-track-strip':
-        case 'create-bus-strip': {
-            const shared = {
-                name: command.name,
-                state: { ...command.state },
-                devices: command.devices.map(serializeDevice),
-                honorMuted: command.honorMuted,
-                contributesAudio: command.contributesAudio,
-            };
-            if (command.kind === 'create-bus-strip') {
-                return { kind: 'create-bus-strip', busId: command.busId, ...shared };
-            }
-            return { kind: 'create-track-strip', trackId: command.trackId, ...shared };
-        }
-        case 'insert-device':
-            return {
-                kind: 'insert-device',
-                trackId: command.trackId,
-                device: serializeDevice(command.device),
-                index: command.index,
-            };
-        case 'remove-device':
-            return { kind: 'remove-device', trackId: command.trackId, deviceId: command.deviceId };
-    }
-    const unhandled: never = command;
-    throw new Error(`unhandled command: ${JSON.stringify(unhandled)}`);
+    return serializeStripOrDeviceCommand(command);
 }

@@ -84,6 +84,7 @@ describe('palette Delete Track commits capture ownership through the registered 
             vcaGainNode: gain,
             postFaderGain: gain,
             panNode: Object.assign(audioEngine.context.createGain(), { pan: gain.gain }),
+            panLawGain: gain,
             meterNode: null,
             analyserNode: audioEngine.context.createAnalyser(),
             carrierGate: gain,

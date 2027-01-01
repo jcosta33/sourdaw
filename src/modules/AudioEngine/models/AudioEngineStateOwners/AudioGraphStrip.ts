@@ -16,6 +16,8 @@ export type TrackChannelStrip = {
      *  own mute targets this; solo-in-place targets `preFaderTap` instead. */
     postFaderGain: GainNode;
     panNode: StereoPannerNode;
+    /** Post-pan compensation gain stage implementing the project-wide pan law relative to −3 dB. */
+    panLawGain: GainNode;
     meterNode: AudioWorkletNode | null;
     analyserNode: AnalyserNode;
     /** Output gate on the strip's destination edge. Open (1) unless the native

@@ -3,6 +3,7 @@ import { type ReactElement, type ReactNode, useLayoutEffect, useRef } from 'reac
 import { Check, CircleX, Info, type LucideIcon, TriangleAlert, X } from 'lucide-react';
 
 import { Button } from '#/components/ui/button';
+import { type NotificationAction } from '#/utils/Notification/notificationEventBus';
 import { cn } from '#/utils/Styles/cn';
 
 import { type AppNotification, isActionOffered, runNotificationAction } from './notificationStore';
@@ -26,6 +27,33 @@ const LEVEL_ICON: Record<AppNotification['level'], { Icon: LucideIcon; className
     info: { Icon: Info, className: 'text-text-tertiary' },
 };
 
+type IndexedNoticeAction = {
+    action: NotificationAction;
+    actionIndex: number;
+    variant: 'default' | 'ghost';
+    key: string;
+};
+
+function collectNoticeActions(notice: AppNotification): IndexedNoticeAction[] {
+    const actions: IndexedNoticeAction[] = [];
+    if (notice.action) {
+        actions.push({ action: notice.action, actionIndex: 0, variant: 'default', key: 'primary' });
+    }
+    const secondary = notice.secondaryActions ?? [];
+    for (let offset = 0; offset < secondary.length; offset += 1) {
+        const action = secondary[offset];
+        if (action) {
+            actions.push({
+                action,
+                actionIndex: offset + 1,
+                variant: 'ghost',
+                key: `secondary-${offset}-${action.label}`,
+            });
+        }
+    }
+    return actions;
+}
+
 const NoticeActionKey = ({
     notice,
     onFocusChange,
@@ -33,27 +61,40 @@ const NoticeActionKey = ({
     notice: AppNotification;
     onFocusChange: (focused: boolean) => void;
 }): ReactElement | null => {
-    if (!notice.action) {
+    const actions = collectNoticeActions(notice);
+    if (actions.length === 0) {
         return null;
     }
     const running = notice.actionStatus === 'running';
 
     return (
-        <div className="mt-[9px]">
+        <div
+            className="mt-[9px] flex flex-wrap gap-1.5"
+            onFocus={() => onFocusChange(true)}
+            onBlur={(event) => {
+                if (!event.currentTarget.contains(event.relatedTarget)) {
+                    onFocusChange(false);
+                }
+            }}
+        >
             {/* Not `disabled` while it runs: that would take the focus off the key. */}
-            <Button
-                variant="default"
-                size="bar"
-                lamp={false}
-                aria-disabled={running || undefined}
-                onFocus={() => onFocusChange(true)}
-                onBlur={() => onFocusChange(false)}
-                onClick={() => {
-                    void runNotificationAction(notice.id);
-                }}
-            >
-                {running ? `${notice.action.label}…` : notice.action.label}
-            </Button>
+            {actions.map(({ action, actionIndex, variant, key }) => {
+                const isRunningThis = running && notice.runningActionIndex === actionIndex;
+                return (
+                    <Button
+                        key={key}
+                        variant={variant}
+                        size="bar"
+                        lamp={false}
+                        aria-disabled={running || undefined}
+                        onClick={() => {
+                            void runNotificationAction(notice.id, actionIndex);
+                        }}
+                    >
+                        {isRunningThis ? `${action.label}…` : action.label}
+                    </Button>
+                );
+            })}
         </div>
     );
 };

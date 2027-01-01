@@ -4,6 +4,7 @@ import {
     hasForeignPendingAutomergeStorageWrites,
     hasOwnedPendingAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
+import { DEFAULT_PAN_LAW_DB, isPanLawDb, type PanLawDb } from '#/utils/audioLevelLaw';
 import { SCALE_PATTERNS } from '#/utils/Music/MusicalScale';
 
 import { createDefaultProductionBrief, isProductionBrief, type ProductionBrief } from '../models/ProductionBrief';
@@ -33,6 +34,7 @@ export type ProjectStoreState = {
         name: string;
         frequencies: number[];
     };
+    panLawDb: PanLawDb;
     productionBrief: ProductionBrief;
     /** True once the user has explicitly started or loaded a project session.
      *  Ephemeral — not written to CRDT. Resets to false on every cold start.
@@ -57,6 +59,7 @@ export const defaultProjectStoreState: ProjectStoreState = {
         name: 'Equal Temperament',
         frequencies: Array.from({ length: TUNING_FREQUENCY_COUNT }, (_, index) => 440 * 2 ** ((index - 69) / 12)),
     },
+    panLawDb: DEFAULT_PAN_LAW_DB,
     productionBrief: createDefaultProductionBrief(DEFAULT_PROJECT_CREATED_AT),
     initialized: false,
 };
@@ -69,6 +72,7 @@ const DURABLE_PROJECT_META_KEYS = [
     'keyRoot',
     'scaleName',
     'tuning',
+    'panLawDb',
     'productionBrief',
 ] as const;
 const TRANSIENT_PROJECT_META_KEYS = [
@@ -241,6 +245,13 @@ function apply_tuning(source: object, next_state: ProjectStoreState): void {
     }
 }
 
+function apply_pan_law_db(source: object, next_state: ProjectStoreState): void {
+    const property = get_own_value({ value: source, key: 'panLawDb' });
+    if (property.found && isPanLawDb(property.value)) {
+        next_state.panLawDb = property.value === 0 ? 0 : property.value;
+    }
+}
+
 function apply_production_brief(source: object, next_state: ProjectStoreState): void {
     const property = get_own_value({ value: source, key: 'productionBrief' });
     if (property.found && isProductionBrief(property.value)) {
@@ -303,6 +314,7 @@ function normalize_project_store_state(
     apply_key_root(value, next_state);
     apply_scale_name(value, next_state);
     apply_tuning(value, next_state);
+    apply_pan_law_db(value, next_state);
     apply_production_brief(value, next_state);
     apply_project_id(value, next_state);
 
@@ -372,7 +384,8 @@ export const projectStore = createStore<ProjectStoreState>({
             !hasForeignPendingAutomergeStorageWrites(DOC_PREFIX_ROOT) &&
             !hasOwnedPendingAutomergeStorageWrites(DOC_PREFIX_ROOT),
         toCrdt: (state) => {
-            const { projectId, name, createdAt, updatedAt, keyRoot, scaleName, tuning, productionBrief } = state;
+            const { projectId, name, createdAt, updatedAt, keyRoot, scaleName, tuning, panLawDb, productionBrief } =
+                state;
             const durableState = {
                 name,
                 createdAt,
@@ -380,6 +393,7 @@ export const projectStore = createStore<ProjectStoreState>({
                 keyRoot,
                 scaleName,
                 tuning,
+                panLawDb,
                 productionBrief,
             };
             return isCanonicalProjectId(projectId) ? { projectId, ...durableState } : durableState;

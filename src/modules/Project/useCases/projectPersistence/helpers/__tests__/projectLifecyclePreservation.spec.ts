@@ -22,6 +22,7 @@ import { defaultToasterState, toasterStore } from '#/modules/Toaster/stores';
 import { tempoMapStore, timeSignatureMapStore, transportStore } from '#/modules/Transport/stores';
 import { defaultTransportState } from '#/modules/Transport/useCases';
 import { tunerStore } from '#/modules/Tuner/stores';
+import { DEFAULT_PAN_LAW_DB, normalizePanLawDb } from '#/utils/audioLevelLaw';
 
 import { arrangementStore, defaultArrangementStoreState } from '../../../../stores/arrangementStore';
 import { defaultMissingMediaStoreState, missingMediaStore } from '../../../../stores/missingMediaStore';
@@ -37,6 +38,7 @@ const owners = vi.hoisted(() => ({
     hydrateClipWarpStates: vi.fn(),
     cancelActiveAgentRuns: vi.fn(),
     setMasterGainValue: vi.fn(),
+    setPanLawValue: vi.fn(),
     hydrateModulationState: vi.fn(),
     hydrateCvGateState: vi.fn(),
     resetMidiStoreForProject: vi.fn(),
@@ -67,6 +69,7 @@ vi.mock('#/modules/AiRuntime/useCases', async (importOriginal) => ({
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/AudioEngine/useCases')>()),
     setMasterGainValue: owners.setMasterGainValue,
+    setPanLawValue: owners.setPanLawValue,
 }));
 
 vi.mock('#/modules/Automation/useCases', async (importOriginal) => ({
@@ -263,10 +266,12 @@ const RESET_EXPECTATIONS: Record<string, readonly Expectation[]> = {
     AudioEngine: [
         {
             dirty: () => undefined,
-            verify: () =>
+            verify: () => {
                 expect(owners.setMasterGainValue).toHaveBeenCalledExactlyOnceWith(
                     defaultTransportState.masterGain / 100
-                ),
+                );
+                expect(owners.setPanLawValue).toHaveBeenCalledExactlyOnceWith(DEFAULT_PAN_LAW_DB);
+            },
         },
     ],
     Automation: [
@@ -472,6 +477,7 @@ function createProjectData(): HydratableProjectData {
             keyRoot: 0,
             scaleName: 'Major',
             tuning: { name: 'Equal temperament', frequencies: [] },
+            panLawDb: -6,
         },
         arrangement: { tracks: [{ id: 'saved-audio-track', kind: 'audio', name: 'Saved track', clips: [] }] },
         loopStation: LOOP_STATION_SNAPSHOT,
@@ -517,6 +523,8 @@ const HYDRATE_EXPECTATIONS: Record<string, (data: HydratableProjectData) => void
         );
     },
     Transport: (data) => expect(owners.restoreTransportSnapshot).toHaveBeenCalledExactlyOnceWith(data.transport),
+    AudioEngine: (data) =>
+        expect(owners.setPanLawValue).toHaveBeenCalledExactlyOnceWith(normalizePanLawDb(data.meta.panLawDb)),
     Arrangement: (data) => {
         expect(owners.restoreAdjustmentLayerSnapshot).toHaveBeenCalledExactlyOnceWith(data.adjustmentLayers);
         expect(owners.hydrateClipGainEnvelopes).toHaveBeenCalledExactlyOnceWith(data.gainEnvelopes);

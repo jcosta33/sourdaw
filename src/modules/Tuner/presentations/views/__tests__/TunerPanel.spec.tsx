@@ -203,38 +203,32 @@ describe('TunerPanel', () => {
         fixtureState.polyStrings = [];
     });
 
-    it('reads its waiting-for-signal font from the app sans token on every frame', () => {
-        document.documentElement.style.setProperty('--font-sans', 'Made Up Sans');
-        resetResolvedTokenCache();
-        const frames: FrameRequestCallback[] = [];
-        const rafSpy = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
-            frames.push(callback);
-            return frames.length;
-        });
-        try {
-            fixtureState.mode = 'strobe';
-            fixtureState.active = false;
-            render(<TunerPanel deviceId={mockDeviceId} />);
-            const ctx = document.createElement('canvas').getContext('2d');
-            if (!ctx) {
-                throw new Error('expected the 2d canvas stub');
-            }
-            ctx.font = '';
+    it('renders the strobe half-circle dial with Waiting for pitch when inactive and full readout when active', () => {
+        fixtureState.mode = 'strobe';
+        fixtureState.active = false;
+        fixtureState.confidence = 0;
+        const view = render(<TunerPanel deviceId={mockDeviceId} />);
 
-            act(() => {
-                for (const callback of frames.splice(0)) {
-                    callback(0);
-                }
-            });
+        expect(screen.getByTestId('tuner-strobe-display')).toHaveAttribute('aria-label', 'Strobe tuner display');
+        expect(screen.getByText('Flat')).toBeInTheDocument();
+        expect(screen.getByText('Sharp')).toBeInTheDocument();
+        expect(screen.queryByText('1 s')).not.toBeInTheDocument();
+        expect(screen.getAllByText('Waiting for pitch')).toHaveLength(3);
+        expect(screen.getByText('Confidence 0%')).toBeInTheDocument();
+        expect(queryNoteReadout('A4')).not.toBeInTheDocument();
 
-            expect(ctx.font).toContain('Made Up Sans');
-        } finally {
-            fixtureState.mode = 'needle';
-            fixtureState.active = true;
-            rafSpy.mockRestore();
-            document.documentElement.style.removeProperty('--font-sans');
-            resetResolvedTokenCache();
-        }
+        fixtureState.active = true;
+        fixtureState.confidence = 0.95;
+        fixtureState.cents = -5.6;
+        fixtureState.frequency = 110.6;
+        view.rerender(<TunerPanel deviceId={mockDeviceId} />);
+
+        expect(screen.getByText('Tracking')).toBeInTheDocument();
+        expect(queryNoteReadout('A4')).toBeInTheDocument();
+        expect(screen.getByText('−5.6 ct')).toBeInTheDocument();
+        expect(screen.getByText('110.6 Hz', { exact: false, selector: 'text' })).toBeInTheDocument();
+        expect(screen.getByText('target 111.0 Hz')).toBeInTheDocument();
+        expect(screen.getByText('Confidence 95%')).toBeInTheDocument();
     });
 
     it('should render without crashing', () => {
@@ -804,7 +798,7 @@ describe('TunerPanel', () => {
         if (!context) {
             throw new Error('Canvas test context unavailable');
         }
-        const labels = vi.spyOn(context, 'fillText');
+        const fill = vi.spyOn(context, 'fill');
         const frames: FrameRequestCallback[] = [];
         const raf = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
             frames.push(callback);
@@ -818,15 +812,84 @@ describe('TunerPanel', () => {
             if (!draw) {
                 throw new Error('Strobe frame missing');
             }
+            fill.mockClear();
             draw(0);
-            expect(labels).not.toHaveBeenCalledWith('Waiting for signal...', expect.any(Number), expect.any(Number));
+            expect(fill).toHaveBeenCalled();
+            expect(queryNoteReadout('A4')).toBeInTheDocument();
+
+            fill.mockClear();
             fixtureState.confidence = Math.fround(0.3);
             view.rerender(<TunerPanel deviceId={mockDeviceId} />);
             draw(16);
-            expect(labels).toHaveBeenCalledWith('Waiting for signal...', expect.any(Number), expect.any(Number));
+            expect(fill).not.toHaveBeenCalled();
+            expect(screen.getAllByText('Waiting for pitch')).toHaveLength(2);
+            expect(queryNoteReadout('A4')).not.toBeInTheDocument();
         } finally {
-            labels.mockRestore();
+            fill.mockRestore();
             raf.mockRestore();
+        }
+    });
+
+    it('keeps strobe bars static under prefers-reduced-motion while preserving readout and lock color', () => {
+        document.documentElement.style.setProperty('--color-scoring-lock', '#83945c');
+        resetResolvedTokenCache();
+        const context = document.createElement('canvas').getContext('2d');
+        if (!context) {
+            throw new Error('Canvas test context unavailable');
+        }
+        const matchMediaSpy = vi.spyOn(window, 'matchMedia').mockImplementation((query) => ({
+            matches: query === '(prefers-reduced-motion: reduce)',
+            media: query,
+            onchange: null,
+            addListener: vi.fn(),
+            removeListener: vi.fn(),
+            addEventListener: vi.fn(),
+            removeEventListener: vi.fn(),
+            dispatchEvent: vi.fn(),
+        }));
+        const fillColors: Array<string | CanvasGradient | CanvasPattern> = [];
+        const arc = vi.spyOn(context, 'arc');
+        const fill = vi.spyOn(context, 'fill').mockImplementation(() => {
+            fillColors.push(context.fillStyle);
+        });
+        const frames: FrameRequestCallback[] = [];
+        const raf = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
+            frames.push(callback);
+            return frames.length;
+        });
+        try {
+            fixtureState.mode = 'strobe';
+            fixtureState.active = true;
+            fixtureState.cents = 0.5;
+            render(<TunerPanel deviceId={mockDeviceId} />);
+            const draw = frames.at(-1);
+            if (!draw) {
+                throw new Error('Strobe frame missing');
+            }
+
+            expect(queryNoteReadout('A4')).toBeInTheDocument();
+            expect(screen.getByText('+0.5 ct')).toBeInTheDocument();
+
+            arc.mockClear();
+            fillColors.length = 0;
+            draw(0);
+            const firstFrameArcs = arc.mock.calls.map((call) => call.slice());
+            expect(firstFrameArcs.length).toBeGreaterThan(0);
+            expect(fillColors.every((color) => color === '#83945c')).toBe(true);
+
+            arc.mockClear();
+            fillColors.length = 0;
+            draw(100);
+            const secondFrameArcs = arc.mock.calls.map((call) => call.slice());
+            expect(secondFrameArcs).toEqual(firstFrameArcs);
+            expect(fillColors.every((color) => color === '#83945c')).toBe(true);
+        } finally {
+            matchMediaSpy.mockRestore();
+            arc.mockRestore();
+            fill.mockRestore();
+            raf.mockRestore();
+            document.documentElement.style.removeProperty('--color-scoring-lock');
+            resetResolvedTokenCache();
         }
     });
 

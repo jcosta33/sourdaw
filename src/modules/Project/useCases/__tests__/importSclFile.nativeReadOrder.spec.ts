@@ -46,6 +46,7 @@ function createProjectState(): ProjectStoreState {
         scaleName: 'chromatic',
         initialized: true,
         tuning: { name: 'Existing tuning', frequencies: [440] },
+        panLawDb: -3,
         productionBrief: createDefaultProductionBrief(1),
     };
 }

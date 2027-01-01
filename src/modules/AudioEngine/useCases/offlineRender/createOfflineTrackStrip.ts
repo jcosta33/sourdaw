@@ -1,7 +1,15 @@
-import { clampFaderGain, configureDualMonoPannerInput, toStereoPan } from '#/utils/audioLevelLaw';
+import {
+    clampFaderGain,
+    configureDualMonoPannerInput,
+    DEFAULT_PAN_LAW_DB,
+    panLawCompensationGain,
+    toStereoPan,
+    type PanLawDb,
+} from '#/utils/audioLevelLaw';
 
 import { type Device } from '../../models/TrackViewTypes';
 import { buildDeviceChain, type BuildDeviceChainContext } from '../buildDeviceChain';
+import { panLawState } from '../engineAccess/panLawState';
 
 import { type OfflineTrackStrip } from './types';
 
@@ -56,6 +64,10 @@ type CreateOfflineTrackStripOptions = Pick<
      * Absent for renders that do not supply cancellation.
      */
     cancellationSignal?: AbortSignal;
+    /** Project pan law in dB (`0`, `-3`, `-4.5`, `-6`); defaults to `panLawState.panLawDb`. */
+    panLawDb?: PanLawDb;
+    /** Bypass pan-law compensation on this strip (stays at `-3` dB unity), e.g. for `keepLive` freeze prints. */
+    bypassPanLaw?: boolean;
 };
 
 export async function createOfflineTrackStrip(
@@ -65,6 +77,7 @@ export async function createOfflineTrackStrip(
 ): Promise<OfflineTrackStrip> {
     const honorMuted = options.honorMuted ?? true;
     const vcaMultiplier = options.vcaMultiplier ?? 1;
+    const effectivePanLawDb = options.bypassPanLaw ? DEFAULT_PAN_LAW_DB : (options.panLawDb ?? panLawState.panLawDb);
     const inputNode = offlineCtx.createGain();
     inputNode.gain.value = 1;
 
@@ -88,7 +101,11 @@ export async function createOfflineTrackStrip(
     configureDualMonoPannerInput(postFaderGain);
 
     const panNode = offlineCtx.createStereoPanner();
-    panNode.pan.value = toStereoPan(track.pan);
+    const normalizedPan = toStereoPan(track.pan);
+    panNode.pan.value = normalizedPan;
+
+    const panLawGain = offlineCtx.createGain();
+    panLawGain.gain.value = panLawCompensationGain(normalizedPan, effectivePanLawDb);
 
     const outputNode = offlineCtx.createGain();
     outputNode.gain.value = 1;
@@ -97,7 +114,8 @@ export async function createOfflineTrackStrip(
     faderNode.connect(vcaGainNode);
     vcaGainNode.connect(postFaderGain);
     postFaderGain.connect(panNode);
-    panNode.connect(outputNode);
+    panNode.connect(panLawGain);
+    panLawGain.connect(outputNode);
 
     const deviceEntries = await buildDeviceChain(offlineCtx, track.devices, inputNode, preFaderTap, {
         trackName: track.name,
@@ -118,6 +136,7 @@ export async function createOfflineTrackStrip(
         vcaGainNode,
         postFaderGain,
         panNode,
+        panLawGain,
         outputNode,
         deviceEntries,
     };

@@ -79,6 +79,7 @@ function createStrip(toaster: ToasterInstance): TrackChannelStrip {
         vcaGainNode: gain,
         postFaderGain: gain,
         panNode: pan,
+        panLawGain: gain,
         meterNode: null,
         analyserNode: analyser,
         carrierGate: gain,

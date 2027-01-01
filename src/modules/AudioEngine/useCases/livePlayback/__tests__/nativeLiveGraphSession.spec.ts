@@ -2622,6 +2622,7 @@ describe('startNativeLiveGraphSession', () => {
             { kind: 'set-monitor-shadow', shadowed: false },
             { kind: 'set-transport', playing: false, positionSeconds: 2.5 },
             { kind: 'set-master-gain', gain: 0.8 },
+            { kind: 'set-pan-law', panLawDb: -3, smoothed: false },
             expect.objectContaining({ kind: 'create-track-strip', trackId: 'audio-1' }),
             expect.objectContaining({ kind: 'create-bus-strip', busId: 'bus-1' }),
             expect.objectContaining({ kind: 'set-track-output', trackId: 'audio-1' }),

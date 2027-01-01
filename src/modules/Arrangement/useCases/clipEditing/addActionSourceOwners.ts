@@ -472,6 +472,7 @@ const addActionSourceOwnersByActionType: {
     createProjectFromTemplate: addNoOwners,
     setProductionBrief: addNoOwners,
     repairProjectData: addNoOwners,
+    setProjectPanLaw: addNoOwners,
     setProjectTuning: addNoOwners,
     setMidiOutput: addNoOwners,
     setTrackVca: addNoOwners,
