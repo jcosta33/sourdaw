@@ -101,14 +101,12 @@ describe('SignalFlowSection', () => {
     });
 
     describe('bus signal flow diagram', () => {
-        const bus = createTrack({
-            id: 'bus-1',
-            name: 'Concrete Hall',
-            kind: 'bus',
+        const bus = {
+            ...createTrack({ id: 'bus-1', name: 'Concrete Hall', kind: 'bus' }),
             color: '#c9a063',
             outputId: 'master',
-        });
-        const master = createTrack({ id: 'master-track', name: 'Master', kind: 'master', outputId: 'hw_out' });
+        };
+        const master = { ...createTrack({ id: 'master-track', name: 'Master', kind: 'master' }), outputId: 'hw_out' };
 
         it('shows "to Master" on the fold row when no tracks feed the bus', () => {
             trackStore.set({ tracks: [bus, master], selectedTrackId: bus.id, ghostClips: [] });
@@ -117,32 +115,26 @@ describe('SignalFlowSection', () => {
         });
 
         it('shows "1 track in" when one track feeds the bus', () => {
-            const clap = createTrack({
-                id: 'clap',
-                name: 'Clap',
-                kind: 'audio',
+            const clap = {
+                ...createTrack({ id: 'clap', name: 'Clap', kind: 'audio' }),
                 sends: [{ busId: 'bus-1', level: 0.5, preFader: false }],
-            });
+            };
             trackStore.set({ tracks: [clap, bus, master], selectedTrackId: bus.id, ghostClips: [] });
             render(<StatefulSignalFlow target={bus} />);
             expect(screen.getByRole('button', { name: 'Signal Flow 1 track in' })).toBeInTheDocument();
         });
 
         it('renders send tracks with dB levels, direct-output feeders, current bus, and clickable nodes', () => {
-            const clap = createTrack({
-                id: 'clap',
-                name: 'Clap',
-                kind: 'audio',
+            const clap = {
+                ...createTrack({ id: 'clap', name: 'Clap', kind: 'audio' }),
                 color: '#d97757',
                 sends: [{ busId: 'bus-1', level: 0.5, preFader: false }],
-            });
-            const bass = createTrack({
-                id: 'bass',
-                name: 'Rolling Bass',
-                kind: 'midi',
+            };
+            const bass = {
+                ...createTrack({ id: 'bass', name: 'Rolling Bass', kind: 'midi' }),
                 color: '#cc6699',
                 outputId: 'bus-1',
-            });
+            };
             trackStore.set({ tracks: [clap, bass, bus, master], selectedTrackId: bus.id, ghostClips: [] });
 
             render(<StatefulSignalFlow target={bus} initial />);
@@ -166,7 +158,7 @@ describe('SignalFlowSection', () => {
         });
 
         it('renders a non-button output label when the output target is hardware output', () => {
-            const hwBus = createTrack({ id: 'bus-hw', name: 'Cue Bus', kind: 'bus', outputId: 'hw_out' });
+            const hwBus = { ...createTrack({ id: 'bus-hw', name: 'Cue Bus', kind: 'bus' }), outputId: 'hw_out' };
             trackStore.set({ tracks: [hwBus], selectedTrackId: hwBus.id, ghostClips: [] });
 
             render(<StatefulSignalFlow target={hwBus} initial />);

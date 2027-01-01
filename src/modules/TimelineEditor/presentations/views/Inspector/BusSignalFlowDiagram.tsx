@@ -116,7 +116,7 @@ const FlowNode = ({ label, left, top, color, detail, isCurrent = false, onSelect
                 className="track-row-strip w-0.5 shrink-0 self-stretch"
                 style={stripColorStyle(color)}
             />
-            <span className="min-w-0 truncate">{label}</span>
+            <span className="min-w-0 truncate">{label}</span>{' '}
             {detail === undefined ? null : (
                 <span className="ml-auto shrink-0 text-[11px] leading-[14px] tabular-nums text-text-tertiary">
                     {detail}
