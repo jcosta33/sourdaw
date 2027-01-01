@@ -320,23 +320,23 @@ describe('replaceProjectData replay authority integration', () => {
 
             const importedClips = trackStore.value?.tracks.find((item) => item.id === trackId)?.clips;
             const importedNotes = midiStore.value?.notesByClipId;
-            const importedInstance = importedClips?.find((item) => item.id === instance.id);
+            const importedParent = importedClips?.find((item) => item.id === parent.id);
             const importedSibling = importedClips?.find((item) => item.id === sibling.id);
-            if (!importedClips || !importedNotes || !importedInstance || !importedSibling) {
+            if (!importedClips || !importedNotes || !importedParent || !importedSibling) {
                 throw new Error('Expected the imported clips and notes');
             }
-            expect(importedClips.map((item) => item.id)).toEqual(originals.map((item) => item.id));
-            expect(importedInstance).toMatchObject({
-                parentClipId: parent.id,
-                overrides: { notes: true, gain: false },
-            });
+            const expectedNotes = Object.fromEntries(
+                Object.entries(notesByClipId).map(([clipId, notes]) => [
+                    clipId,
+                    notes.map((note) => ({ ...note, probability: 100 })),
+                ])
+            );
+            expect(importedClips).toEqual(originals);
+            expect(Object.hasOwn(importedParent, 'parentClipId')).toBe(false);
+            expect(Object.hasOwn(importedParent, 'overrides')).toBe(false);
             expect(Object.hasOwn(importedSibling, 'parentClipId')).toBe(false);
             expect(Object.hasOwn(importedSibling, 'overrides')).toBe(false);
-            expect(originals.map((item) => importedNotes[item.id]?.map(({ id, pitch }) => ({ id, pitch })))).toEqual([
-                [{ id: 'legacy-note-0', pitch: 60 }],
-                [{ id: 'legacy-note-1', pitch: 61 }],
-                [{ id: 'legacy-note-2', pitch: 62 }],
-            ]);
+            expect(importedNotes).toEqual(expectedNotes);
             const originalClips = structuredClone(importedClips);
             const originalNotes = structuredClone(importedNotes);
             const originalNoteIds = Object.values(originalNotes)
