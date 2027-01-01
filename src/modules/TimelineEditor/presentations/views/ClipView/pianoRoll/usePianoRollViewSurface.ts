@@ -290,6 +290,7 @@ function buildInteractionArgs(input: SurfaceModelsInput, refs: PianoRollGestureR
         pointed: input.pointed,
         clipId: props.clipId,
         trackId: props.trackId,
+        originBeat: projection.originBeat,
         notes: projection.notes,
         openedClipNotes: projection.openedClipNotes,
         takeProjections: projection.takeProjections,
@@ -387,6 +388,7 @@ type OpeningStateInput = {
     setRowHeight: Dispatch<SetStateAction<number>>;
     zoomAnchorRef: RefObject<number | null>;
     beatWidth: number;
+    originBeat: number;
 };
 
 function usePianoRollOpeningState(input: OpeningStateInput) {
@@ -401,10 +403,19 @@ function usePianoRollOpeningState(input: OpeningStateInput) {
         setRowHeight,
         zoomAnchorRef,
         beatWidth,
+        originBeat,
     } = input;
     const visiblePitches = getVisiblePitches(scaleName, keyRoot, isFolded);
     const contentHeight = getPianoRollContentHeight(visiblePitches.length, rowHeight);
-    const openingScroll = usePianoRollOpeningScroll({ scrollRef, clipId, notes, visiblePitches, beatWidth, rowHeight });
+    const openingScroll = usePianoRollOpeningScroll({
+        scrollRef,
+        clipId,
+        notes,
+        visiblePitches,
+        beatWidth,
+        rowHeight,
+        originBeat,
+    });
     const changeRowHeight = (height: number): void => {
         openingScroll.settle();
         if (height === rowHeight) {
@@ -468,6 +479,7 @@ export function usePianoRollViewSurface(props: PianoRollProps): PianoRollViewSur
         setRowHeight: viewport.setRowHeight,
         zoomAnchorRef: viewport.zoomAnchorRef,
         beatWidth,
+        originBeat: projection.originBeat,
     });
     return {
         props,

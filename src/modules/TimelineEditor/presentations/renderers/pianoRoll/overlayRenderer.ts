@@ -1,5 +1,7 @@
 import { resolveToken } from '#/utils/UI/resolveToken';
 
+import { beatToPianoRollX } from '../../helpers/audibleNoteWindow';
+
 import { parseShare } from './notePalette';
 import { type PianoRollClipWindow, type ViewportRange } from './pianoRollGeometry';
 
@@ -13,6 +15,7 @@ export type DrawSilentRegionsInput = {
     beatWidth: number;
     view: ViewportRange;
     noteAreaHeight: number;
+    originBeat?: number;
 };
 
 /**
@@ -20,12 +23,12 @@ export type DrawSilentRegionsInput = {
  * edge of the audible window. Paint only: the canvas never takes pointer events.
  */
 export function drawSilentRegions(input: DrawSilentRegionsInput): void {
-    const { ctx, window, beatWidth, view, noteAreaHeight } = input;
+    const { ctx, window, beatWidth, view, noteAreaHeight, originBeat = 0 } = input;
     if (!window) {
         return;
     }
-    const startPx = window.startBeat * beatWidth;
-    const endPx = window.endBeat * beatWidth;
+    const startPx = beatToPianoRollX(window.startBeat, beatWidth, originBeat);
+    const endPx = beatToPianoRollX(window.endBeat, beatWidth, originBeat);
     ctx.save();
     ctx.globalAlpha = parseShare(resolveToken('--piano-roll-silent-share', '59%'), 0.59);
     ctx.fillStyle = resolveToken('--color-piano-roll-silent', '#000000');
@@ -57,11 +60,23 @@ export type DrawStepCursorInput = {
     view: ViewportRange;
     noteAreaHeight: number;
     rowHeight: number;
+    originBeat?: number;
 };
 
 export function drawStepCursor(input: DrawStepCursorInput): void {
-    const { ctx, pitchToRow, stepBeat, stepPitch, beatWidth, gridSnap, view, noteAreaHeight, rowHeight } = input;
-    const sx = stepBeat * beatWidth;
+    const {
+        ctx,
+        pitchToRow,
+        stepBeat,
+        stepPitch,
+        beatWidth,
+        gridSnap,
+        view,
+        noteAreaHeight,
+        rowHeight,
+        originBeat = 0,
+    } = input;
+    const sx = beatToPianoRollX(stepBeat, beatWidth, originBeat);
     const row = pitchToRow.get(stepPitch) ?? -1;
 
     ctx.save();
