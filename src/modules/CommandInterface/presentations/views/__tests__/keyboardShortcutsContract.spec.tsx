@@ -140,7 +140,7 @@ describe('useGlobalKeyboardShortcuts — canvas editors claim their own keys (#2
         element.focus();
     }
 
-    function mount(node: HTMLElement): HTMLElement {
+    function mount<T extends HTMLElement>(node: T): T {
         document.body.appendChild(node);
         cleanupNodes.push(node);
         return node;
