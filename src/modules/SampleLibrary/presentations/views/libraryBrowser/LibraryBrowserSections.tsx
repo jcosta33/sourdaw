@@ -44,7 +44,7 @@ export function LibraryScanProgress({ scanProgress }: { scanProgress: number }):
                     style={{ width: `${scanProgress * 100}%` }}
                 />
             </div>
-            <span className="text-[8px] text-muted-foreground/40" aria-live="polite">
+            <span className="text-[8px] text-muted-foreground/50" aria-live="polite">
                 Scanning...
             </span>
         </div>
@@ -118,7 +118,7 @@ export function SpatialMapSection({
                     size="bare"
                     type="button"
                     disabled
-                    className="text-[8px] text-muted-foreground/40 cursor-not-allowed"
+                    className="text-[8px] text-muted-foreground/50 cursor-not-allowed"
                     title={UMAP_UNAVAILABLE_LABEL}
                     aria-label={`Re-project UMAP unavailable: ${UMAP_UNAVAILABLE_LABEL}`}
                 >
@@ -221,7 +221,7 @@ export function LibraryStatusLine({
 }): ReactElement {
     return (
         <div className="px-1 py-0.5 shrink-0">
-            <span className="text-[8px] text-muted-foreground/40">
+            <span className="text-[8px] text-muted-foreground/50">
                 {formatLibraryStatus({ searchQuery, fileCount, subfolderCount })}
             </span>
         </div>

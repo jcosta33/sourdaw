@@ -509,7 +509,6 @@
                 "src/modules/BrowserAi/presentations/views/ModelManagerPanel.tsx",
                 "src/modules/BrowserAi/repositories/ddspGenerationStorageSupport.ts",
                 "src/modules/BrowserAi/repositories/modelDownloadManager.ts",
-                "src/modules/BrowserAi/services/phonemizer.ts",
                 "src/modules/BrowserAi/useCases/initBrowserAi.ts",
                 "src/modules/BrowserAi/useCases/renderDdspInstrument.ts",
                 "src/modules/BrowserAi/useCases/renderKokoroTts.ts",

@@ -1,11 +1,10 @@
 import {
+    type KeyboardEvent,
     type ReactElement,
     type PointerEvent,
     type Ref,
     useState,
     useRef,
-    useEffect,
-    useImperativeHandle,
     useLayoutEffect,
 } from 'react';
 
@@ -22,8 +21,22 @@ import { cn } from '#/utils/Styles/cn';
 import { withMinusSign } from '#/utils/withMinusSign';
 
 import { type DrivenValueHandle } from './drivenValueHandle';
+import {
+    clampAndSnapFaderValue,
+    computeFaderKeyValue,
+    DB_MARKS,
+    readTravelPx,
+    rootSizing,
+    snapToStep,
+} from './faderMath';
 import { type Tone, TONE_CLASS_NAMES } from './faderTones';
-import { type SliderKeyStepInput, useSliderKeyboardGesture } from './useSliderKeyboardGesture';
+import { useDragInterruption } from './useDragInterruption';
+import {
+    isWithinDrivenTakeoverDeadzone,
+    resolveDrivenInitialValue,
+    useDrivenValueVisual,
+} from './useDrivenValueVisual';
+import { useSliderKeyboardGesture } from './useSliderKeyboardGesture';
 
 type FaderProps = ClosedProps<{
     value: number;
@@ -71,93 +84,11 @@ type FaderProps = ClosedProps<{
     valueScale?: FaderValueScale;
     /** Override the unity mark; audio scales default to 1 for gain and 0 for decibels. */
     unityValue?: number;
-    /** Draws a line across the slot at the level shown through it, while the cap stays on `value`. */
+    /** Moves the cap to the level shown through it via transform while marking `value` on the slot. */
     drivenValueRef?: Ref<DrivenValueHandle>;
 }>;
 
-/** dB marks for the fader scale */
-const DB_MARKS = [6, 0, -6, -12, -24, -48] as const;
-
-/** Keyboard coarse step (PageUp/PageDown) as a multiple of the normal step. */
-const COARSE_STEP_MULTIPLIER = 10;
-
-type FaderKeyComputation = SliderKeyStepInput & {
-    min: number;
-    max: number;
-    step: number;
-    fineStep: number;
-    defaultValue: number;
-    bipolar: boolean;
-};
-
-type FaderClampInput = {
-    value: number;
-    min: number;
-    max: number;
-    defaultValue: number;
-    bipolar: boolean;
-};
-
-function clampAndSnapFaderValue({ value, min, max, defaultValue, bipolar }: FaderClampInput): number {
-    let clamped = Number.isNaN(value) ? min : Math.max(min, Math.min(max, value));
-    if (bipolar && Math.abs(clamped - defaultValue) < (max - min) * 0.05) {
-        clamped = defaultValue;
-    }
-    return clamped;
-}
-
-/**
- * Snap onto the step grid without the binary-float residue that bare
- * `Math.round(v / step) * step` leaves behind — at `step = 0.1` it turns 5.1
- * into 5.1000000000000005, which is invisible in the readout and permanent in
- * the project. Mirrors `ValueField`'s `snapToStep`.
- */
-function snapToStep(value: number, stepSize: number): number {
-    if (!(stepSize > 0)) {
-        return value;
-    }
-    return Number((Math.round(value / stepSize) * stepSize).toPrecision(12));
-}
-
-function computeFaderKeyValue({
-    key,
-    shiftKey,
-    liveValue,
-    min,
-    max,
-    step,
-    fineStep,
-    defaultValue,
-    bipolar,
-}: FaderKeyComputation): number {
-    if (key === 'Home') {
-        return clampAndSnapFaderValue({ value: min, min, max, defaultValue, bipolar });
-    }
-    if (key === 'End') {
-        return clampAndSnapFaderValue({ value: max, min, max, defaultValue, bipolar });
-    }
-    let currentStep = shiftKey ? fineStep : step;
-    if (key === 'PageUp' || key === 'PageDown') {
-        currentStep = step * COARSE_STEP_MULTIPLIER;
-    }
-    const direction = key === 'ArrowDown' || key === 'ArrowLeft' || key === 'PageDown' ? -1 : 1;
-    const snapped = snapToStep(liveValue + direction * currentStep, currentStep);
-    return clampAndSnapFaderValue({ value: snapped, min, max, defaultValue, bipolar });
-}
-
-/** The cap's travel in px, or `null` when there is none to divide by. A filled fader reads its track as it is now. */
-function readTravelPx(height: number | 'fill', track: HTMLDivElement | null): number | null {
-    const travel = height === 'fill' ? (track?.getBoundingClientRect().height ?? 0) : height;
-    return travel > 0 ? travel : null;
-}
-
-function rootSizing(height: number | 'fill'): { className?: string; style?: { height: number } } {
-    if (height === 'fill') {
-        // 70px with the two 14px margins.
-        return { className: 'min-h-[42px] flex-1 self-stretch' };
-    }
-    return { style: { height } };
-}
+const DRIVEN_CAP_TRANSFORM = '--fader-driven-transform';
 
 /**
  * Fader
@@ -188,7 +119,8 @@ export const Fader = ({
     const draggingRef = useRef(false);
     const rootRef = useRef<HTMLDivElement>(null);
     const trackRef = useRef<HTMLDivElement>(null);
-    const drivenLineRef = useRef<HTMLDivElement>(null);
+    const capRailRef = useRef<HTMLDivElement>(null);
+    const baseMarkRef = useRef<HTMLDivElement>(null);
     const startYRef = useRef(0);
     const lastYRef = useRef(0);
     const startTravelRef = useRef<number | null>(null);
@@ -210,23 +142,6 @@ export const Fader = ({
 
     const normalized = faderValueToPosition(value, min, max, valueScale);
 
-    useImperativeHandle(
-        drivenValueRef,
-        (): DrivenValueHandle => ({
-            show: (drivenValue) => {
-                const line = drivenLineRef.current;
-                if (!line) {
-                    return;
-                }
-                line.hidden = drivenValue === null;
-                if (drivenValue !== null) {
-                    line.style.bottom = `${faderValueToPosition(drivenValue, min, max, valueScale) * 100}%`;
-                }
-            },
-        }),
-        [min, max, valueScale]
-    );
-
     const clampAndSnap = (value1: number) => clampAndSnapFaderValue({ value: value1, min, max, defaultValue, bipolar });
 
     /**
@@ -246,6 +161,28 @@ export const Fader = ({
             computeFaderKeyValue({ ...input, min, max, step, fineStep, defaultValue, bipolar }),
     });
 
+    const drivenVisual = useDrivenValueVisual({
+        drivenValueRef,
+        draggingRef,
+        hasEmittedTransientRef,
+        isKeyboardActive: keyboardGesture.isActive,
+        applyDrivenValue: (drivenValue) => {
+            const drivenNormalized = faderValueToPosition(drivenValue, min, max, valueScale);
+            const deltaPct = Number(((normalized - drivenNormalized) * 100).toPrecision(12));
+            capRailRef.current?.style.setProperty(DRIVEN_CAP_TRANSFORM, `translate3d(0, ${deltaPct}%, 0)`);
+            if (baseMarkRef.current) {
+                baseMarkRef.current.hidden = false;
+            }
+        },
+        clearDrivenValue: () => {
+            capRailRef.current?.style.removeProperty(DRIVEN_CAP_TRANSFORM);
+            if (baseMarkRef.current) {
+                baseMarkRef.current.hidden = true;
+            }
+        },
+    });
+    const { drivenValueStateRef, hasKeyboardTakeoverRef, syncDrivenVisual, syncDrivenVisualRef } = drivenVisual;
+
     /**
      * audit M-082: the single exit from a drag. Previously only `pointerup` on
      * the element cleared `draggingRef`, so a `pointercancel` (touch gesture
@@ -259,9 +196,13 @@ export const Fader = ({
             return;
         }
         const pointerId = activePointerIdRef.current;
+        const hadTransient = hasEmittedTransientRef.current;
         draggingRef.current = false;
+        hasEmittedTransientRef.current = false;
+        hasKeyboardTakeoverRef.current = false;
         activePointerIdRef.current = null;
         setIsDragging(false);
+        syncDrivenVisual();
         // The commit that closes the gesture. It is emitted for every way a drag
         // can end — pointerup, cancel, lost capture, blur, tab switch — because a
         // caller that only persists on the commit would otherwise lose the whole
@@ -271,7 +212,7 @@ export const Fader = ({
         // the engine through transients and must still settle project truth, even
         // though `currentValueRef` lands back on the value the gesture began from. A
         // bare click on the cap emits no transient and therefore stays a no-op.
-        if (hasEmittedTransientRef.current) {
+        if (hadTransient) {
             onChange(currentValueRef.current, false);
         }
         if (pointerId === null || !rootRef.current) {
@@ -298,30 +239,10 @@ export const Fader = ({
     });
 
     // audit M-082: a drag interrupted by a window/tab switch never sees pointerup.
-    useEffect(() => {
-        const handleWindowBlur = (): void => {
-            finalizeDragRef.current();
-        };
-        const handleVisibilityChange = (): void => {
-            if (document.visibilityState === 'hidden') {
-                finalizeDragRef.current();
-            }
-        };
-
-        window.addEventListener('blur', handleWindowBlur);
-        document.addEventListener('visibilitychange', handleVisibilityChange);
-        return () => {
-            // A panel switch (e.g. a keyboard shortcut) can unmount the fader
-            // mid-drag without ever firing blur, visibilitychange, or
-            // pointerup. Finalizing here — before the listeners come off —
-            // settles the gesture the same way those paths do; it is a no-op
-            // when no drag is open, since `finalizeDrag` itself guards on
-            // `draggingRef.current`.
-            finalizeDragRef.current();
-            window.removeEventListener('blur', handleWindowBlur);
-            document.removeEventListener('visibilitychange', handleVisibilityChange);
-        };
-    }, []);
+    useDragInterruption({
+        onSettle: () => finalizeDragRef.current(),
+        onSyncVisual: () => syncDrivenVisualRef.current(),
+    });
 
     const handlePointerDown = (event: PointerEvent<HTMLDivElement>) => {
         if (event.button !== 0 || !trackRef.current) {
@@ -339,6 +260,7 @@ export const Fader = ({
         const didCommitKeyboard = keyboardGesture.finalize();
         if (event.altKey) {
             currentValueRef.current = defaultValue;
+            syncDrivenVisual();
             onChange(defaultValue, false);
             return;
         }
@@ -355,16 +277,27 @@ export const Fader = ({
         if (!isCapClick && rect.height > 0) {
             const percent = 1 - (event.clientY - rect.top) / rect.height;
             const newValue = clampAndSnap(faderPositionToValue(percent, min, max, valueScale));
-            onChange(newValue, true);
-            hasEmittedTransientRef.current = true;
             currentValueRef.current = newValue;
             startValueRef.current = newValue;
             startYRef.current = event.clientY;
+            hasEmittedTransientRef.current = true;
+            hasKeyboardTakeoverRef.current = false;
+            syncDrivenVisual();
+            onChange(newValue, true);
         } else {
-            const initialValue = didCommitKeyboard ? currentValueRef.current : value;
+            const initialValue = resolveDrivenInitialValue({
+                value,
+                currentValue: currentValueRef.current,
+                drivenValue: drivenValueStateRef.current,
+                didCommitKeyboard,
+            });
             currentValueRef.current = initialValue;
             startValueRef.current = initialValue;
             startYRef.current = event.clientY;
+            hasKeyboardTakeoverRef.current = didCommitKeyboard;
+            if (didCommitKeyboard) {
+                syncDrivenVisual();
+            }
         }
         lastYRef.current = event.clientY;
         startTravelRef.current = readTravelPx(height, trackRef.current);
@@ -401,10 +334,25 @@ export const Fader = ({
             const startPosition = faderValueToPosition(startValueRef.current, min, max, valueScale);
             newValue = faderPositionToValue(startPosition + travelDelta, min, max, valueScale);
         }
-        newValue = Math.round(newValue / currentStep) * currentStep;
+        if (
+            isWithinDrivenTakeoverDeadzone({
+                drivenValue: drivenValueStateRef.current,
+                hasEmittedTransient: hasEmittedTransientRef.current,
+                rawValue: newValue,
+                startValue: startValueRef.current,
+                step: currentStep,
+            })
+        ) {
+            return;
+        }
+        newValue = snapToStep(newValue, currentStep);
         const clamped = clampAndSnap(newValue);
+        if (Object.is(clamped, currentValueRef.current)) {
+            return;
+        }
         currentValueRef.current = clamped;
         hasEmittedTransientRef.current = true;
+        syncDrivenVisual();
         onChange(clamped, true);
     };
 
@@ -433,11 +381,23 @@ export const Fader = ({
     const handleForceFinalize = (): void => {
         finalizeDrag();
         keyboardGesture.finalize();
+        syncDrivenVisual();
+    };
+
+    const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
+        keyboardGesture.handleKeyDown(event);
+        syncDrivenVisual();
+    };
+
+    const handleKeyUp = (event: KeyboardEvent<HTMLDivElement>): void => {
+        keyboardGesture.handleKeyUp(event);
+        syncDrivenVisual();
     };
 
     const handleDoubleClick = () => {
         keyboardGesture.finalize();
         currentValueRef.current = defaultValue;
+        syncDrivenVisual();
         onChange(defaultValue, false);
     };
 
@@ -506,8 +466,8 @@ export const Fader = ({
             onPointerCancel={handlePointerInterrupt}
             onLostPointerCapture={handlePointerInterrupt}
             onBlur={handleForceFinalize}
-            onKeyDown={keyboardGesture.handleKeyDown}
-            onKeyUp={keyboardGesture.handleKeyUp}
+            onKeyDown={handleKeyDown}
+            onKeyUp={handleKeyUp}
             onDoubleClick={handleDoubleClick}
         >
             {/* dB numbers, ending 2px left of the long marks however wide the root is. */}
@@ -561,34 +521,41 @@ export const Fader = ({
             {/* Under the cap and wider than its face, so its ends still show where the two meet. */}
             {drivenValueRef ? (
                 <div
-                    ref={drivenLineRef}
+                    ref={baseMarkRef}
                     data-role="fader-driven"
                     aria-hidden="true"
                     hidden
                     className="pointer-events-none absolute left-1/2 h-px w-8 -translate-x-1/2 translate-y-1/2 bg-fader-driven forced-colors:bg-[CanvasText] forced-colors:forced-color-adjust-none"
+                    style={{ bottom: `${capBottomPct}%` }}
                 />
             ) : null}
 
             {/* Fader cap */}
             <div
-                data-role="fader-cap"
-                className={cn(
-                    'absolute w-8 h-10 left-1/2 -ml-4 z-10',
-                    'transition-all duration-instant',
-                    isDragging ? 'cursor-grabbing' : 'cursor-grab',
-                    'flex items-center justify-center'
-                )}
-                style={{ bottom: `calc(${capBottomPct}% - 20px)` }}
+                ref={capRailRef}
+                data-role="fader-cap-rail"
+                className="pointer-events-none absolute inset-0 z-10"
+                style={drivenValueRef ? { transform: `var(${DRIVEN_CAP_TRANSFORM}, none)` } : undefined}
             >
-                {/* The box above is the hit area; the cap is smaller, centred on the same value. */}
                 <div
+                    data-role="fader-cap"
                     className={cn(
-                        'daw-fader-cap relative h-7 w-[22px] rounded-micro group-focus-visible:outline-1 group-focus-visible:outline-offset-1 group-focus-visible:outline-ring',
-                        // Forced colours drop the gradients, so the line is drawn again as a fill, inside the border.
-                        'forced-colors:bg-[Canvas] forced-colors:after:absolute forced-colors:after:inset-x-0 forced-colors:after:top-[12.5px] forced-colors:after:h-px forced-colors:after:bg-[CanvasText]',
-                        TONE_CLASS_NAMES[tone]
+                        'pointer-events-auto absolute w-8 h-10 left-1/2 -ml-4',
+                        isDragging ? 'cursor-grabbing' : 'cursor-grab',
+                        'flex items-center justify-center'
                     )}
-                />
+                    style={{ bottom: `calc(${capBottomPct}% - 20px)` }}
+                >
+                    {/* The box above is the hit area; the cap is smaller, centred on the same value. */}
+                    <div
+                        className={cn(
+                            'daw-fader-cap relative h-7 w-[22px] rounded-micro group-focus-visible:outline-1 group-focus-visible:outline-offset-1 group-focus-visible:outline-ring',
+                            // Forced colours drop the gradients, so the line is drawn again as a fill, inside the border.
+                            'forced-colors:bg-[Canvas] forced-colors:after:absolute forced-colors:after:inset-x-0 forced-colors:after:top-[12.5px] forced-colors:after:h-px forced-colors:after:bg-[CanvasText]',
+                            TONE_CLASS_NAMES[tone]
+                        )}
+                    />
+                </div>
             </div>
         </div>
     );

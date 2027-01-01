@@ -2,6 +2,7 @@ import { logger } from '#/infra/logger/appLogger';
 import { getAudioContext, importCachedAudioBuffers } from '#/modules/AudioEngine/useCases';
 import { loadCrdtProject } from '#/modules/CrdtDocument/useCases';
 
+import { CURRENT_PROJECT_VERSION } from '../../../models/ProjectData';
 import { projectOriginalMediaPort } from '../../../ports/projectOriginalMediaPort';
 import { finishProjectLoading } from '../../finishProjectLoading';
 import { type PreparedProjectDirectoryRead } from '../projectDirectoryRead';
@@ -96,7 +97,7 @@ async function prepareDirectoryAudio(
     if (!canProceedBeforeSwitch()) {
         return null;
     }
-    if (directory.audioArrivesFromSession) {
+    if (directory.audioArrivesFromSession || directory.audioFromBrowserStorage) {
         return { audio: null };
     }
     const prepared = await importCachedAudioBuffers({
@@ -187,7 +188,10 @@ async function loadIncomingCrdtFallback({
     transaction: ProjectLoadTransaction;
 }): Promise<boolean> {
     try {
-        const loaded = await loadCrdtProject({ shouldCommit: canProceedBeforeSwitch });
+        const loaded = await loadCrdtProject({
+            shouldCommit: canProceedBeforeSwitch,
+            maxSupportedDocumentVersion: CURRENT_PROJECT_VERSION,
+        });
         if (!loaded) {
             restoreRetainedProjectOnAbort(transaction);
             if (!canProceedBeforeSwitch()) {

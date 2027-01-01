@@ -82,6 +82,8 @@ jobs:
               - 'rust-toolchain.toml'
               - 'scripts/health-gates-rust.sh'
               - 'scripts/ensurePinnedRustToolchain.sh'
+              - 'scripts/rustSizeCeilings.json'
+              - 'scripts/rustSizeCeilings.ts'
               - 'scripts/guestKernelArchives.py'
               - '.github/actions/guest-kernel-archives/action.yml'
               - '.github/workflows/guest-kernel-cache.yml'
@@ -219,6 +221,8 @@ jobs:
               - 'rust-toolchain.toml'
               - 'scripts/health-gates-rust.sh'
               - 'scripts/ensurePinnedRustToolchain.sh'
+              - 'scripts/rustSizeCeilings.json'
+              - 'scripts/rustSizeCeilings.ts'
               - 'scripts/guestKernelArchives.py'
               - '.github/actions/guest-kernel-archives/action.yml'
               - '.github/workflows/guest-kernel-cache.yml'
@@ -832,6 +836,9 @@ jobs:
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: ${{ env.NODE_VERSION }}
+
+      - name: Rust file size ceilings
+        run: node scripts/rustSizeCeilings.ts
 
       # daw-engine depends on cpal, whose Linux backend builds against ALSA.
       # apt-get update flakes on transient mirror outages (exit 100), reding

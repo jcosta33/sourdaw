@@ -2,8 +2,9 @@ import { boundAutomationLaneValue } from '#/utils/automationLaneBound';
 
 import { type AutomationLane, type AutomationPoint } from '../../models/Automation';
 import { automationStore } from '../../stores/automationStore';
-import { DEFAULT_BEAT_MERGE_EPSILON, batchAddAutomationPoints } from '../automation/batchAddAutomationPoints';
+import { DEFAULT_BEAT_MERGE_EPSILON } from '../automation/batchAddAutomationPoints';
 import { getAutomationLaneCeiling } from '../automation/getAutomationLaneCeiling';
+import { mergeAutomationPointBatch } from '../automation/mergeAutomationPointBatch';
 import { mergeAutomationPointBatchWithOrigins } from '../automation/mergeAutomationPointBatchWithOrigins';
 import { simplifyGesturePoints } from '../automation/simplifyGesturePoints';
 
@@ -19,6 +20,7 @@ import {
 } from './recordingSessionState';
 import { retireRecordingSession } from './retireRecordingSession';
 import { wouldDisturbSmoothNeighbour } from './touchReturnSmoothGuard';
+import { recordOrdinaryAutomationWrite } from './writePassCompBaselines';
 
 function segmentCeiling(lane: AutomationLane, firstValue: number, secondValue: number): number {
     return boundAutomationLaneValue({
@@ -439,12 +441,29 @@ function planReleasedGesture(laneId: string, session: RecordingSession): Release
 
 function replaceLanePoints(laneId: string, points: AutomationPoint[]): void {
     const state = automationStore.value;
-    if (!state) {
+    const before = state?.lanes.find((lane) => lane.id === laneId);
+    if (!state || !before) {
         return;
     }
     automationStore.set({
         lanes: state.lanes.map((lane) => (lane.id === laneId ? { ...lane, points } : lane)),
     });
+    recordOrdinaryAutomationWrite(before, points);
+}
+
+function mergeRecordedPoints(
+    laneId: string,
+    points: AutomationPoint[],
+    mergeEpsilon = DEFAULT_BEAT_MERGE_EPSILON
+): void {
+    const lane = automationStore.value?.lanes.find((candidate) => candidate.id === laneId);
+    if (!lane) {
+        return;
+    }
+    const merged = mergeAutomationPointBatch(lane.points, points, mergeEpsilon);
+    if (merged !== null) {
+        replaceLanePoints(laneId, merged);
+    }
 }
 
 /**
@@ -612,7 +631,7 @@ function addTouchReturnPoint(
         // Zero merge epsilon: the return point is the hard step back to the old
         // curve at the last captured beat. It must follow that recorded point in
         // the tied-point order, not replace it.
-        batchAddAutomationPoints(laneId, [returnPoint], 0);
+        mergeRecordedPoints(laneId, [returnPoint], 0);
     }
 }
 
@@ -629,7 +648,7 @@ function applyGestureFlush(
     if (session.touchGesture === true) {
         flushHeldGesture(laneId, session, thinned);
     } else {
-        batchAddAutomationPoints(laneId, thinned);
+        mergeRecordedPoints(laneId, thinned);
     }
     return undefined;
 }

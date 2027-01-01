@@ -10,6 +10,9 @@ import {
     type PortableProjectManifest,
     type PortableStoredFile,
 } from './PortableProjectBundle';
+import { createProjectVersionTooNewError } from './ProjectVersionError';
+
+const PORTABLE_FORMAT_VERSION_PATTERN = /^sourdaw-portable-v(\d+)$/;
 
 const SNAPSHOT_PATH_PATTERN = /^snapshot\.([a-f0-9]{64})\.json$/;
 const DOCUMENT_PATH_PATTERN = /^document\.([a-f0-9]{64})\.automerge$/;
@@ -199,10 +202,32 @@ function parseUnavailableOriginals(rawHashes: readonly unknown[], seenOriginalHa
     return unavailableOriginals;
 }
 
+function assertSupportedManifestVersion(raw: Record<string, unknown>): void {
+    if (typeof raw.format === 'string') {
+        const formatMatch = PORTABLE_FORMAT_VERSION_PATTERN.exec(raw.format);
+        if (formatMatch && Number(formatMatch[1]) > 1) {
+            throw createProjectVersionTooNewError(
+                `Portable project format ${raw.format} requires a newer version of Sourdaw`
+            );
+        }
+    }
+    if (
+        raw.format === PORTABLE_BUNDLE_FORMAT &&
+        typeof raw.version === 'number' &&
+        Number.isInteger(raw.version) &&
+        raw.version > PORTABLE_BUNDLE_VERSION
+    ) {
+        throw createProjectVersionTooNewError(
+            `Portable project manifest version ${raw.version} requires a newer version of Sourdaw`
+        );
+    }
+}
+
 function assertManifestEnvelope(raw: unknown): { envelope: Record<string, unknown>; projectId: string } {
     if (!isRecord(raw)) {
         throw new Error('Portable project manifest must be an object');
     }
+    assertSupportedManifestVersion(raw);
     if (raw.format !== PORTABLE_BUNDLE_FORMAT || raw.version !== PORTABLE_BUNDLE_VERSION) {
         throw new Error(`Unsupported portable project format: ${String(raw.format)} v${String(raw.version)}`);
     }

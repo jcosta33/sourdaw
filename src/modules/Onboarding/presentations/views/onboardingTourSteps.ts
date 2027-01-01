@@ -46,7 +46,7 @@ const getDockTabTargets = (tab: OnboardingAnchor, tabName: string, feature: stri
     { anchor: tab },
     {
         anchor: 'dock-tabs',
-        description: `Scroll these dock tabs with their arrows to reach ${tabName}, then press it. ${feature}`,
+        description: `Open the "more" list beside the dock tabs and choose ${tabName}. ${feature}`,
     },
     {
         anchor: 'mixer-button',

@@ -2,6 +2,7 @@ import { type AppAction, type HandlerSessionActionEntry } from '#/utils/handlerC
 import { isRecord } from '#/utils/structuralEquality';
 
 import { type AutomationPoint } from '../../models/Automation';
+import { isAutomationWritePassComp } from '../../services/isAutomationWritePassComp';
 import { is_exact_automation_point, is_sorted_by_beat } from '../../stores/automationStore';
 import { getAutomationStoreState } from '../../useCases/getAutomationStoreState';
 
@@ -117,34 +118,48 @@ function isSendRangeSnapshot(range: unknown, sectionId: unknown): boolean {
     );
 }
 
+function isExpectedTimeSignature(value: unknown): boolean {
+    if (!Array.isArray(value) || value.length !== 2) {
+        return false;
+    }
+    return value.every((part) => Number.isSafeInteger(part) && part > 0);
+}
+
+function isExpectedSendTrack(track: unknown): boolean {
+    return (
+        isRecord(track) &&
+        typeof track.trackName === 'string' &&
+        typeof track.frozen === 'boolean' &&
+        AUTOMATION_MODES.includes(track.automationMode) &&
+        isFiniteNumber(track.sendLevel) &&
+        typeof track.sendPreFader === 'boolean'
+    );
+}
+
+function hasSendRemovalTarget(payload: Record<string, unknown>): boolean {
+    return (
+        isNonEmptyString(payload.busId) &&
+        typeof payload.busName === 'string' &&
+        isFiniteNumber(payload.tailBars) &&
+        payload.tailBars > 0 &&
+        isFiniteNumber(payload.targetLevelDb)
+    );
+}
+
 export function isRemoveSendAutomationRangesPayload(payload: unknown): boolean {
     if (!isRecord(payload) || !Array.isArray(payload.sectionIds) || !Array.isArray(payload.ranges)) {
         return false;
     }
     const { sectionIds, ranges, expectedTimeSignature } = payload;
     return (
-        isNonEmptyString(payload.busId) &&
-        typeof payload.busName === 'string' &&
-        isFiniteNumber(payload.tailBars) &&
-        payload.tailBars > 0 &&
-        isFiniteNumber(payload.targetLevelDb) &&
-        Array.isArray(expectedTimeSignature) &&
-        expectedTimeSignature.length === 2 &&
-        expectedTimeSignature.every((part) => Number.isSafeInteger(part) && part > 0) &&
+        hasSendRemovalTarget(payload) &&
+        isExpectedTimeSignature(expectedTimeSignature) &&
         ranges.length > 0 &&
         ranges.length === sectionIds.length &&
         ranges.every((range, index) => isSendRangeSnapshot(range, sectionIds[index])) &&
         namesEachExpectedTrack(payload.trackIds, payload.expectedTracks, 'trackId') &&
         Array.isArray(payload.expectedTracks) &&
-        payload.expectedTracks.every(
-            (track) =>
-                isRecord(track) &&
-                typeof track.trackName === 'string' &&
-                typeof track.frozen === 'boolean' &&
-                AUTOMATION_MODES.includes(track.automationMode) &&
-                isFiniteNumber(track.sendLevel) &&
-                typeof track.sendPreFader === 'boolean'
-        )
+        payload.expectedTracks.every(isExpectedSendTrack)
     );
 }
 
@@ -156,12 +171,22 @@ export function isRemoveAutomationLanePayload(payload: unknown): boolean {
     );
 }
 
-export function isRestoreAutomationLanePointsPayload(payload: unknown): boolean {
+function isCompoundRestorePair(comp: unknown): boolean {
+    return (
+        isRecord(comp) &&
+        Object.keys(comp).length === 2 &&
+        (comp.expected === null || isAutomationWritePassComp(comp.expected, is_exact_automation_point)) &&
+        (comp.replacement === null || isAutomationWritePassComp(comp.replacement, is_exact_automation_point))
+    );
+}
+
+export function isRestoreAutomationLanePointsPayload(payload: unknown, allowComp = false): boolean {
     return (
         isRecord(payload) &&
         isNonEmptyString(payload.laneId) &&
         isRestorableAutomationPointSet(payload.points) &&
-        (!Object.hasOwn(payload, 'expectedPoints') || isRestorableAutomationPointSet(payload.expectedPoints))
+        (!Object.hasOwn(payload, 'expectedPoints') || isRestorableAutomationPointSet(payload.expectedPoints)) &&
+        (!Object.hasOwn(payload, 'comp') || (allowComp && isCompoundRestorePair(payload.comp)))
     );
 }
 

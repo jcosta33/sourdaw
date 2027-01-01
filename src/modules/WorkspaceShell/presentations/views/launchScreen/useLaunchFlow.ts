@@ -11,6 +11,7 @@ import {
 import { executeUserAppAction } from '#/modules/Command/useCases';
 import { getBranchesLostOnReplacement } from '#/modules/CrdtDocument/useCases';
 import { pickAndImportDawProject } from '#/modules/DawInterchange/useCases';
+import { projectLoadFailureStore } from '#/modules/Project/stores';
 import {
     confirmBranchLoss,
     createFromTemplate,
@@ -19,6 +20,7 @@ import {
     listStoredProjects,
     loadRecentProject,
     newProject,
+    offerBackupRecoveryForFailedOpen,
 } from '#/modules/Project/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
@@ -79,12 +81,17 @@ const leaveThen = (replace: () => void): void => {
 type LoadLaunchProjectInput = {
     key: string;
     name: string;
+    projectId?: string;
     isMounted: () => boolean;
     setRecentProjects: Dispatch<SetStateAction<RecentProject[]>>;
     setView: Dispatch<SetStateAction<LaunchView>>;
     onFailed: (key: string) => void;
     onSettled: () => void;
 };
+
+function hasProjectLoadFailure(): boolean {
+    return projectLoadFailureStore.value !== null;
+}
 
 /**
  * Gives the focus back after a failed open: to the row it was chosen from, or to New Project when there is no
@@ -107,6 +114,17 @@ const useFocusAfterFailedOpen = (): ((key: string) => void) => {
     return (key) => setFailed({ key });
 };
 
+const resetLaunchHome = ({
+    key,
+    setRecentProjects,
+    setView,
+    onFailed,
+}: Pick<LoadLaunchProjectInput, 'key' | 'setRecentProjects' | 'setView' | 'onFailed'>): void => {
+    refreshRecentProjects(setRecentProjects);
+    setView('home');
+    onFailed(key);
+};
+
 const returnAfterFailedOpen = ({
     key,
     name,
@@ -115,14 +133,47 @@ const returnAfterFailedOpen = ({
     onFailed,
 }: Pick<LoadLaunchProjectInput, 'key' | 'name' | 'setRecentProjects' | 'setView' | 'onFailed'>): void => {
     notifyUser(`Failed to open "${name}"`, 'error');
-    refreshRecentProjects(setRecentProjects);
-    setView('home');
-    onFailed(key);
+    resetLaunchHome({ key, setRecentProjects, setView, onFailed });
 };
+
+async function handleLaunchFailedOpen({
+    key,
+    name,
+    projectId,
+    isMounted,
+    setRecentProjects,
+    setView,
+    onFailed,
+}: Omit<LoadLaunchProjectInput, 'onSettled'>): Promise<void> {
+    if (hasProjectLoadFailure()) {
+        return;
+    }
+    if (projectId) {
+        const recovery = await offerBackupRecoveryForFailedOpen({
+            projectId,
+            projectName: name,
+            mode: 'recovery',
+            shouldContinue: isMounted,
+        });
+        if (!isMounted() || hasProjectLoadFailure()) {
+            return;
+        }
+        if (recovery === 'recovered') {
+            notifyUser(`Opened a backup copy of "${name}".`, 'info');
+            return;
+        }
+        if (recovery === 'cancelled') {
+            resetLaunchHome({ key, setRecentProjects, setView, onFailed });
+            return;
+        }
+    }
+    returnAfterFailedOpen({ key, name, setRecentProjects, setView, onFailed });
+}
 
 async function runLaunchProjectLoad({
     key,
     name,
+    projectId,
     isMounted,
     setRecentProjects,
     setView,
@@ -135,11 +186,19 @@ async function runLaunchProjectLoad({
         if (outcome === 'aborted' || !isMounted()) {
             return;
         }
+        if (outcome === 'newer-version') {
+            resetLaunchHome({ key, setRecentProjects, setView, onFailed });
+            return;
+        }
+        if (outcome === 'failed') {
+            await handleLaunchFailedOpen({ key, name, projectId, isMounted, setRecentProjects, setView, onFailed });
+            return;
+        }
         if (outcome !== 'committed') {
             returnAfterFailedOpen({ key, name, setRecentProjects, setView, onFailed });
         }
     } catch {
-        if (isMounted()) {
+        if (isMounted() && !hasProjectLoadFailure()) {
             returnAfterFailedOpen({ key, name, setRecentProjects, setView, onFailed });
         }
     } finally {
@@ -176,7 +235,7 @@ const useLaunchProjectActions = ({
         })();
     };
 
-    const openProjectByKey = (key: string, name: string): void => {
+    const openProjectByKey = (key: string, name: string, projectId?: string): void => {
         if (openingRef.current) {
             return;
         }
@@ -187,6 +246,7 @@ const useLaunchProjectActions = ({
         void runLaunchProjectLoad({
             key,
             name,
+            projectId,
             isMounted: () => mountedRef.current,
             setRecentProjects,
             setView,
@@ -217,11 +277,11 @@ const useLaunchProjectActions = ({
     };
 
     const handleRecentProjectSelect = (entry: RecentProject): void => {
-        leaveThen(() => openProjectByKey(entry.key, entry.name));
+        leaveThen(() => openProjectByKey(entry.key, entry.name, entry.projectId));
     };
 
     const handleStoredProjectSelect = (entry: ReadableStoredProject): void => {
-        leaveThen(() => openProjectByKey(entry.key, entry.name));
+        leaveThen(() => openProjectByKey(entry.key, entry.name, entry.projectId));
     };
 
     const handleTemplateSelect = (templateId: string): void => {

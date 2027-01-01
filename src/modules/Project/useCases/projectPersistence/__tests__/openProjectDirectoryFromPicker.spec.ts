@@ -23,7 +23,9 @@ vi.mock('../../../repositories/project/projectDirectoryBinding', () => ({
 vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: mocks.notifyUser }));
 vi.mock('../../../stores/projectStore', () => ({ projectStore: openProject }));
 vi.mock('../getProjectSnapshotKey', () => ({ getProjectSnapshotKey: () => 'recent-key' }));
-vi.mock('../helpers/runProjectLoadTransaction', () => ({ runProjectLoadTransaction: () => ({}) }));
+vi.mock('../helpers/runProjectLoadTransaction', () => ({
+    runProjectLoadTransaction: () => ({ abandon: vi.fn(), canActivate: () => true }),
+}));
 vi.mock('../loadProject', () => ({ loadProject: mocks.loadProject }));
 vi.mock('../pendingProjectReplacements', () => ({ pendingProjectReplacements: { capture: mocks.capture } }));
 vi.mock('../projectDirectoryRead', () => ({ prepareProjectDirectoryRead: mocks.prepareProjectDirectoryRead }));
@@ -34,6 +36,7 @@ vi.mock('../saveProject/saveProjectBeforeReplacement', () => ({
 import { branchStore } from '#/modules/CrdtDocument/stores';
 
 import { branchListFixture } from '../../../__tests__/branchListFixture';
+import { createProjectVersionTooNewError } from '../../../models/ProjectVersionError';
 import { projectLoadFailureStore } from '../../../stores/projectLoadFailureStore';
 import { openProjectDirectoryFromPicker } from '../openProjectDirectoryFromPicker';
 
@@ -200,11 +203,37 @@ describe('openProjectDirectoryFromPicker', () => {
         expect(mocks.notifyUser).not.toHaveBeenCalled();
     });
 
-    it('notifies the user when opening fails and projectLoadFailureStore was not published', async () => {
+    it('notifies when opening fails and projectLoadFailureStore was not published', async () => {
         mocks.loadProject.mockRejectedValueOnce(new Error('pre-switch read failed'));
 
         await expect(openProjectDirectoryFromPicker()).resolves.toBe(false);
 
+        expect(mocks.notifyUser).toHaveBeenCalledWith('Could not open the project folder.', 'error');
+    });
+
+    it('notifies with the newer-version message when the folder was made by a newer Sourdaw', async () => {
+        mocks.prepareProjectDirectoryRead.mockRejectedValueOnce(
+            createProjectVersionTooNewError('Project version 99 requires a newer version of Sourdaw')
+        );
+
+        await expect(openProjectDirectoryFromPicker()).resolves.toBe(false);
+
+        expect(mocks.loadProject).not.toHaveBeenCalled();
+        expect(mocks.notifyUser).toHaveBeenCalledWith(
+            'This project was made with a newer version of Sourdaw. Reload the page to update and open it.',
+            'error'
+        );
+        expect(mocks.notifyUser).not.toHaveBeenCalledWith('Could not open the project folder.', 'error');
+    });
+
+    it('still notifies "Could not open the project folder." for a damaged folder', async () => {
+        mocks.prepareProjectDirectoryRead.mockRejectedValueOnce(
+            new Error('No valid project manifest generation is available')
+        );
+
+        await expect(openProjectDirectoryFromPicker()).resolves.toBe(false);
+
+        expect(mocks.loadProject).not.toHaveBeenCalled();
         expect(mocks.notifyUser).toHaveBeenCalledWith('Could not open the project folder.', 'error');
     });
 });

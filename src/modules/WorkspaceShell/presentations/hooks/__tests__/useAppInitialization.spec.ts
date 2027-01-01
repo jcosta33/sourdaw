@@ -18,6 +18,9 @@ import { initWebMidi } from '#/modules/MIDI/useCases';
 import {
     createProjectBackup,
     finishProjectLoading,
+    getNewerProjectVersionMessage,
+    getRecentProjects,
+    isNewerProjectVersionError,
     loadProject,
     reportProjectLoadFailure,
     saveProject,
@@ -32,6 +35,10 @@ import { useAppInitialization } from '../useAppInitialization';
 
 const projectStoreMock = vi.hoisted(() => ({
     current: null as Record<string, unknown> | null,
+    set: vi.fn(),
+}));
+const projectLoadFailureMock = vi.hoisted(() => ({
+    current: null as { message: string; projectName: string; projectId?: string } | null,
     set: vi.fn(),
 }));
 const transportStateMock = vi.hoisted(() => ({
@@ -74,6 +81,12 @@ vi.mock('#/modules/Project/stores', () => ({
         },
         set: projectStoreMock.set,
     },
+    projectLoadFailureStore: {
+        get value() {
+            return projectLoadFailureMock.current;
+        },
+        set: projectLoadFailureMock.set,
+    },
 }));
 const identityTransitionReady = vi.hoisted(() => {
     let release: (() => void) | undefined;
@@ -101,6 +114,11 @@ const identityTransitionReady = vi.hoisted(() => {
 
 vi.mock('#/modules/Project/useCases', () => ({
     createProjectBackup: vi.fn().mockResolvedValue({ status: 'skipped', reason: 'unchanged' }),
+    getNewerProjectVersionMessage: vi.fn(
+        () => 'This project was made with a newer version of Sourdaw. Reload the page to update and open it.'
+    ),
+    getRecentProjects: vi.fn(() => []),
+    isNewerProjectVersionError: vi.fn(() => false),
     loadProject: vi.fn().mockResolvedValue(undefined),
     finishProjectLoading: vi.fn(),
     reportProjectLoadFailure: vi.fn(),
@@ -706,6 +724,7 @@ describe('useAppInitialization — autosave governed by preferences', () => {
 describe('useAppInitialization — Project loading boundary', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        projectLoadFailureMock.current = null;
         projectStoreMock.current = {
             name: 'Untitled Project',
             loading: true,
@@ -734,6 +753,20 @@ describe('useAppInitialization — Project loading boundary', () => {
         });
         expect(finishProjectLoading).not.toHaveBeenCalled();
         expect(projectStoreMock.set).not.toHaveBeenCalled();
+    });
+
+    it('clears loading and notifies without backup recovery when boot load rejects with a newer-version error', async () => {
+        const newerError = new Error('Project document version 99 requires a newer version of Sourdaw');
+        vi.mocked(loadProject).mockRejectedValueOnce(newerError);
+        vi.mocked(isNewerProjectVersionError).mockImplementationOnce((err: unknown) => err === newerError);
+
+        renderHook(() => useAppInitialization());
+
+        await waitFor(() => {
+            expect(finishProjectLoading).toHaveBeenCalledOnce();
+        });
+        expect(notifyUser).toHaveBeenCalledWith(getNewerProjectVersionMessage(), 'error');
+        expect(reportProjectLoadFailure).not.toHaveBeenCalled();
     });
 
     it('uses the same authoritative load path for valid persisted startup', async () => {
@@ -827,6 +860,49 @@ describe('useAppInitialization — Project loading boundary', () => {
         });
         expect(finishProjectLoading).not.toHaveBeenCalled();
         expect(loadProject).toHaveBeenCalledOnce();
+    });
+
+    it('passes recent projectId to reportProjectLoadFailure when boot fails before initialization', async () => {
+        projectStoreMock.current = {
+            name: 'Night Shift',
+            loading: true,
+            initialized: false,
+        };
+        vi.mocked(getRecentProjects).mockReturnValueOnce([
+            {
+                key: 'sourdaw:project:1700000000000',
+                name: 'Night Shift',
+                updatedAt: 1_700_000_000_000,
+                projectId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+            },
+        ]);
+        vi.mocked(loadProject).mockRejectedValueOnce(new Error('corrupt root'));
+
+        renderHook(() => useAppInitialization());
+
+        await waitFor(() => {
+            expect(reportProjectLoadFailure).toHaveBeenCalledWith({
+                message: 'App failed to load — please reload the page.',
+                projectName: 'Night Shift',
+                projectId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+            });
+        });
+    });
+
+    it('preserves an already-published post-switch failure instead of overwriting it', async () => {
+        projectLoadFailureMock.current = {
+            message: 'Post-switch failure',
+            projectName: 'Damaged Directory Song',
+            projectId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+        };
+        vi.mocked(loadProject).mockRejectedValueOnce(new Error('corrupt root'));
+
+        renderHook(() => useAppInitialization());
+
+        await waitFor(() => {
+            expect(logger.error).toHaveBeenCalled();
+        });
+        expect(reportProjectLoadFailure).not.toHaveBeenCalled();
     });
 });
 

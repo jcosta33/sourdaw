@@ -1,7 +1,7 @@
 import { type Page } from '@playwright/test';
 
 import { expect, test } from './e2eTest';
-import { launch_new_project, setupWorkspace } from './e2eUtils';
+import { launch_new_project, select_dock_tab, setupWorkspace } from './e2eUtils';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 
@@ -70,10 +70,10 @@ test.describe('Mix analysis and chat', () => {
         await dock.click();
         await expect(dock).toHaveAttribute('aria-pressed', 'true');
 
+        await select_dock_tab(page, 'Analysis');
         const tab = page
             .getByRole('tablist', { name: 'Bottom dock' })
             .getByRole('tab', { name: 'Analysis', exact: true });
-        await tab.click();
         await expect(tab).toHaveAttribute('aria-selected', 'true');
         await expect(page.getByText('Spectrum Analyzer', { exact: true })).toBeVisible();
     });
@@ -83,10 +83,7 @@ test.describe('Mix analysis and chat', () => {
         const chat = page.getByRole('button', { name: 'Toggle AI chat panel' });
 
         await dock.click();
-        await page
-            .getByRole('tablist', { name: 'Bottom dock' })
-            .getByRole('tab', { name: 'Analysis', exact: true })
-            .click();
+        await select_dock_tab(page, 'Analysis');
         await chat.click();
 
         await expect(dock).toHaveAttribute('aria-pressed', 'true');

@@ -1,5 +1,5 @@
 import { test, expect } from './e2eTest';
-import { choose_view_entry, launch_new_project, setupWorkspace } from './e2eUtils';
+import { choose_view_entry, launch_new_project, select_dock_tab, setupWorkspace } from './e2eUtils';
 
 test.describe('Workspace Panels', () => {
     test.beforeEach(async ({ page }) => {
@@ -82,9 +82,7 @@ test.describe('Workspace Panels', () => {
         await bottomDockButton.click();
 
         // Click the Loop Station tab
-        const loopStationTabButton = page.getByRole('tab', { name: 'Loop Station', exact: true });
-        await expect(loopStationTabButton).toBeVisible();
-        await loopStationTabButton.click();
+        await select_dock_tab(page, 'Loop Station');
 
         // Check for Loop Station unique UI
         const armButton = page.getByRole('button', { name: 'Arm keys', exact: true });

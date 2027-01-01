@@ -102,5 +102,6 @@ export const handleExportDawProject = createHandler<'exportDawProject'>({
         }
     },
     describe: () => ({ label: 'Export DAWproject' }),
+    historyNavigationWait: 'none',
     undoable: false,
 });

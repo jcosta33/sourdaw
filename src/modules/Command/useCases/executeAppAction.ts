@@ -26,7 +26,8 @@ import {
 } from '../errors/AppActionExecutionError';
 import { type VersionedCommandEnvelope } from '../models/VersionedCommandEnvelope';
 import { runActionHistoryStaging } from '../stores/actionReplayCapabilities';
-import { trackForwardAction } from '../stores/pendingForwardActions';
+import { getHandler } from '../stores/handlerRegistry';
+import { beginPendingForwardAction } from '../stores/pendingForwardActions';
 
 import { actionHistoryMetadataPort, type ActionHistoryMetadata } from './actionHistoryMetadataPort';
 import { admitAppAction } from './admitAppAction';
@@ -572,9 +573,24 @@ const executeAppActionImpl: ExecuteAppAction = inject({ logger })(
 const executeTrackedAppAction = withHistoryReplayNavigation(executeAppActionImpl);
 
 export function executeAppAction(action: AppAction, options?: ExecuteAppActionOptions): Promise<void> {
-    const promise = executeTrackedAppAction(action, options);
     if (options?.replaysRecordedAction === true || action.type === 'undo' || action.type === 'redo') {
-        return promise;
+        return executeTrackedAppAction(action, options);
     }
-    return trackForwardAction(promise);
+    const handler = getHandler(action);
+    if (!handler || handler.executionKind === 'runtime' || handler.historyNavigationWait === 'none') {
+        return executeTrackedAppAction(action, options);
+    }
+    const releaseForwardCommit = beginPendingForwardAction();
+    const onCommitted = options?.onCommitted;
+    const trackedOptions: ExecuteAppActionOptions = {
+        ...options,
+        onCommitted: () => {
+            try {
+                onCommitted?.();
+            } finally {
+                releaseForwardCommit();
+            }
+        },
+    };
+    return executeTrackedAppAction(action, trackedOptions).finally(releaseForwardCommit);
 }

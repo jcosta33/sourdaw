@@ -481,5 +481,6 @@ export const handleCompleteMidi = createHandler<'completeMidi'>({
         };
     },
     requiresAbortCompensation: false,
+    historyNavigationWait: 'none',
     undoable: true,
 });

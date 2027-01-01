@@ -29,5 +29,6 @@ export const handleConsolidateSelection = createHandler<'consolidateSelection'>(
         return { status: 'written', commitValidation, afterCommit: publish, afterAmbiguousCommit: publish };
     },
     describe: () => ({ label: 'Consolidate selection' }),
+    historyNavigationWait: 'none',
     undoable: false,
 });

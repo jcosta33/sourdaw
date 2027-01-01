@@ -24,5 +24,6 @@ export const handleAnalyzeMix = createHandler<'analyzeMix'>({
         }
     },
     describe: () => ({ label: 'Analyze mix' }),
+    historyNavigationWait: 'none',
     undoable: false,
 });
