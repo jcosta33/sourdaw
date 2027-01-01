@@ -1,9 +1,10 @@
 import { execFile } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
+import { createServer, type Server } from 'node:http';
 import { resolve } from 'node:path';
 import { promisify } from 'node:util';
 
-import { chromium, type Browser, type Page } from 'playwright';
+import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 
 import type { offlineDeterministicSum } from '#/utils/offlineDeterministicSum';
@@ -22,7 +23,9 @@ type SignalApi = {
 };
 
 let browser: Browser | undefined;
+let context: BrowserContext | undefined;
 let page: Page | undefined;
+let server: Server | undefined;
 let browserAbsent = '';
 
 async function bundleSignalApi(): Promise<string> {
@@ -84,26 +87,80 @@ beforeAll(async () => {
         return;
     }
 
-    const worklet = await readFile(resolve('public/audio/worklets/sidechain-compressor-processor.js'), 'utf8');
-    const context = await browser.newContext();
-    await context.route('**/*', async (route) => {
-        const url = route.request().url();
-        if (url === 'https://sidechain.test/') {
-            await route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>Sidechain signal</title>' });
-        } else if (url === 'https://sidechain.test/audio/worklets/sidechain-compressor-processor.js') {
-            await route.fulfill({ contentType: 'application/javascript', body: worklet });
-        } else {
-            await route.abort();
+    const worklet = await readFile(resolve('public/audio/worklets/sidechain-compressor-processor.js'));
+    const html = Buffer.from('<!doctype html><title>Sidechain signal</title>');
+    const activeServer = createServer((req, res) => {
+        if (req.method !== 'GET' && req.method !== 'HEAD') {
+            res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });
+            res.end('Not found');
+            return;
         }
+        if (req.url === '/') {
+            res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'content-length': html.byteLength });
+            res.end(req.method === 'HEAD' ? undefined : html);
+            return;
+        }
+        if (req.url === '/audio/worklets/sidechain-compressor-processor.js') {
+            res.writeHead(200, {
+                'content-type': 'application/javascript; charset=utf-8',
+                'content-length': worklet.byteLength,
+            });
+            res.end(req.method === 'HEAD' ? undefined : worklet);
+            return;
+        }
+        res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });
+        res.end('Not found');
     });
+    server = activeServer;
+    await new Promise<void>((resolve, reject) => {
+        activeServer.once('error', reject);
+        activeServer.listen(0, '127.0.0.1', () => {
+            activeServer.off('error', reject);
+            resolve();
+        });
+    });
+    const address = activeServer.address();
+    if (!address || typeof address === 'string') {
+        throw new Error('Sidechain signal server did not bind a loopback TCP port');
+    }
+    const origin = `http://127.0.0.1:${String(address.port)}`;
+
+    context = await browser.newContext();
     page = await context.newPage();
     page.setDefaultTimeout(10_000);
-    await page.goto('https://sidechain.test/', { timeout: 10_000 });
+    await page.goto(`${origin}/`, { timeout: 10_000 });
     await page.addScriptTag({ content: await bundleSignalApi() });
 }, 120_000);
 
 afterAll(async () => {
-    await browser?.close();
+    const activeContext = context;
+    const activeBrowser = browser;
+    const activeServer = server;
+    page = undefined;
+    context = undefined;
+    browser = undefined;
+    server = undefined;
+
+    try {
+        await activeContext?.close();
+    } finally {
+        try {
+            await activeBrowser?.close();
+        } finally {
+            if (activeServer?.listening) {
+                activeServer.closeAllConnections();
+                await new Promise<void>((resolve, reject) => {
+                    activeServer.close((error) => {
+                        if (error) {
+                            reject(error);
+                            return;
+                        }
+                        resolve();
+                    });
+                });
+            }
+        }
+    }
 });
 
 it('renders stock key ducking, recovery and isolation through live readiness and offline routing', async (test) => {
