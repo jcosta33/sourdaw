@@ -78,6 +78,10 @@ export { toggleOverdub } from './transportControls/toggleOverdub';
 export { togglePlayback } from './transportControls/togglePlayback';
 export { togglePunchEnabled } from './transportControls/togglePunchEnabled';
 export { toggleRecording } from './transportControls/toggleRecording';
+export { initRecoverableRecordingTracking } from './transportControls/initRecoverableRecordingTracking';
+export { scanRecoverableRecordings } from './transportControls/scanRecoverableRecordings';
+export { recoverCrashedRecording } from './transportControls/recoverCrashedRecording';
+export { discardRecoveredRecordingTake } from './transportControls/discardRecoveredRecordingTake';
 
 export { addTimeSignatureChange } from './timeSignatureChanges/addTimeSignatureChange';
 export { removeTimeSignatureChange } from './timeSignatureChanges/removeTimeSignatureChange';
@@ -95,6 +99,7 @@ export { resolveTempoMapAddOffer } from './transportQueries/resolveTempoMapAddOf
 export { resolveTempoFieldState } from './transportQueries/resolveTempoFieldState';
 export { resolveTimeSignatureFieldState } from './transportQueries/resolveTimeSignatureFieldState';
 export { getTimeSignatureAtBeat } from './transportQueries/getTimeSignatureAtBeat';
+export { getConstantMeterInRange } from './transportQueries/getConstantMeterInRange';
 export { getBarStartBeat } from './transportQueries/getBarStartBeat';
 export { getBarAtBeat } from './transportQueries/getBarAtBeat';
 export { getTimelineRulerGrid } from './transportQueries/getTimelineRulerGrid';

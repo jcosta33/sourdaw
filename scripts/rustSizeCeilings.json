@@ -26,6 +26,5 @@
     "crates/sourdaw-native/src/addon/mod.rs": 2099,
     "crates/sourdaw-native/src/addon/windows.rs": 667,
     "crates/sourdaw-native/src/commands/graph/live/apply.rs": 753,
-    "crates/sourdaw-native/src/host/native_bridge/lifecycle.rs": 1435,
     "crates/sourdaw-native/src/host/plugin_host_requests.rs": 987
 }

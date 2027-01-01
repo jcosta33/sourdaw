@@ -42,6 +42,7 @@ import { committedLoopStationStore } from '../../../stores/committedLoopStationS
 import { loopStationStore } from '../../../stores/loopStationStore';
 import { getSessionLauncherHandlers } from '../../getSessionLauncherHandlers';
 import { clearSlot } from '../clearSlot';
+import { describeCommittedLoopSlot } from '../describeCommittedLoopSlot';
 import { loopSlotAudio } from '../loopSlotAudio';
 import { projectCommittedLoopSlots } from '../projectCommittedLoopSlots';
 import { publishCommittedLoopTake } from '../publishCommittedLoopTake';
@@ -576,6 +577,55 @@ describe('Loop Station takes in app history', () => {
             await redo();
 
             expect(pad()).toMatchObject({ ...PAD, state: 'empty' });
+        });
+    });
+
+    describe('recordedBeatsPerBar persistence, history, and overdubs', () => {
+        it.each([3, null])(
+            'keeps recordedBeatsPerBar (%s) through CRDT save, undo/redo, reload, and overdub',
+            async (recordedBeatsPerBar) => {
+                await publishTake({ ...loopOf('take-1'), lengthBeats: 12, recordedBeatsPerBar });
+                expect(savedLoops()).toEqual([{ ...loopOf('take-1'), lengthBeats: 12, recordedBeatsPerBar }]);
+                expect(pad()?.recordedBeatsPerBar).toBe(recordedBeatsPerBar);
+
+                await undo();
+                expect(savedLoops()).toEqual([]);
+                expect('recordedBeatsPerBar' in pad()!).toBe(false);
+
+                await redo();
+                expect(savedLoops()).toEqual([{ ...loopOf('take-1'), lengthBeats: 12, recordedBeatsPerBar }]);
+                expect(pad()?.recordedBeatsPerBar).toBe(recordedBeatsPerBar);
+
+                const overdubCommitted = describeCommittedLoopSlot({
+                    ...pad()!,
+                    audioBufferId: 'mix',
+                    layers: loopOf('take-1', 'mix').layers,
+                });
+                expect(overdubCommitted?.recordedBeatsPerBar).toBe(recordedBeatsPerBar);
+                if (!overdubCommitted) {
+                    throw new Error('Expected committed overdub slot');
+                }
+                await publishTake(overdubCommitted);
+                expect(savedLoops()).toEqual([overdubCommitted]);
+
+                reloadPage();
+                expect(savedLoops()).toEqual([overdubCommitted]);
+                expect(pad()?.recordedBeatsPerBar).toBe(recordedBeatsPerBar);
+
+                await clearSlot(PAD.id);
+                expect('recordedBeatsPerBar' in pad()!).toBe(false);
+                await undo();
+                expect(pad()?.recordedBeatsPerBar).toBe(recordedBeatsPerBar);
+            }
+        );
+
+        it('keeps omitted recordedBeatsPerBar omitted on legacy loops', async () => {
+            await finishTake('take-1');
+
+            const [saved] = savedLoops();
+            expect(saved).toEqual(loopOf('take-1'));
+            expect('recordedBeatsPerBar' in saved!).toBe(false);
+            expect('recordedBeatsPerBar' in describeCommittedLoopSlot(pad()!)!).toBe(false);
         });
     });
 });

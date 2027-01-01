@@ -60,7 +60,7 @@ export type AudioGraphStripState = Readonly<{
     /**
      * Whether `soloGated` is the shared solo planner's resolved gate and must
      * be used as-is, including when it is open. Omitted when no resolved gate
-     * is supplied, in which case the native graph derives the gate from
+     * is supplied, in which case the graph backend derives the gate from
      * `soloed`, `soloSafe` and VCA state.
      */
     soloGateAuthoritative?: boolean;

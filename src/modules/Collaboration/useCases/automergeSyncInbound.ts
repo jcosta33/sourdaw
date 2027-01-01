@@ -381,6 +381,9 @@ export class AutomergeSyncInbound {
                 generation,
                 senderIsHost: acceptance.senderIsHost,
                 validateBeforePublication: () => {
+                    if (this.deps.sanitation.isChannelClosed(peerId, docId)) {
+                        return false;
+                    }
                     const currentHeads = getCrdtDoc(DOC_PREFIX_ROOT);
                     return Boolean(
                         currentHeads && automergeSyncRules.haveSameHeads(beforeHeads, getHeads(currentHeads))
@@ -424,6 +427,9 @@ export class AutomergeSyncInbound {
             generation,
             senderIsHost: acceptance.senderIsHost,
             validateBeforePublication: () => {
+                if (this.deps.sanitation.isChannelClosed(peerId, docId)) {
+                    return false;
+                }
                 const currentRoot = getCrdtDoc(DOC_PREFIX_ROOT);
                 return Boolean(currentRoot && automergeSyncRules.haveSameHeads(rootHeads, getHeads(currentRoot)));
             },

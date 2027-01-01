@@ -71,12 +71,46 @@ export function searchCommands<Entry extends SearchableCommandEntry>(registry: E
         return registry;
     }
 
-    const ranked = registry.flatMap((command, index) => {
+    const strong: Array<{ command: Entry; index: number; rank: number }> = [];
+    const weak: Array<{ command: Entry; index: number; rank: number }> = [];
+    for (const [index, command] of registry.entries()) {
         const rank = matchRank(normalizedQuery, command);
-        return rank === null ? [] : [{ command, index, rank }];
-    });
-    ranked.sort((left, right) => left.rank - right.rank || left.index - right.index);
-    return ranked.map((candidate) => candidate.command);
+        if (rank === null) {
+            continue;
+        }
+        if (rank <= 4) {
+            strong.push({ command, index, rank });
+        } else {
+            weak.push({ command, index, rank });
+        }
+    }
+
+    const matches = strong.length > 0 ? strong : weak;
+    matches.sort((left, right) => left.rank - right.rank || left.index - right.index);
+    return matches.map((candidate) => candidate.command);
+}
+
+/**
+ * Group ranked search results by category in order of each category's best
+ * match, preserving match order within each category.
+ */
+export function groupSearchResults<Entry extends SearchableCommandEntry>(
+    results: Entry[]
+): CommandDiscoveryGroup<Entry>[] {
+    const groupsByCategory = new Map<string, CommandDiscoveryGroup<Entry>>();
+    for (const command of results) {
+        const existing = groupsByCategory.get(command.category);
+        if (existing) {
+            existing.entries.push(command);
+        } else {
+            groupsByCategory.set(command.category, {
+                id: `category-${command.category}`,
+                label: command.category,
+                entries: [command],
+            });
+        }
+    }
+    return Array.from(groupsByCategory.values());
 }
 
 /** A broken context gate fails closed instead of dispatching an unknown action. */

@@ -9416,11 +9416,6 @@
             "count": 1
         }
     },
-    "src/modules/CommandInterface/presentations/views/CommandPalette.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
     "src/modules/CommandInterface/stores/__tests__/shortcutStoreDeep.spec.ts": {
         "sourdaw-craft/no-useless-clone-spread": {
             "count": 1
@@ -13877,7 +13872,7 @@
             "count": 2
         },
         "eslint/max-lines-per-function": {
-            "count": 2
+            "count": 1
         },
         "eslint/max-params": {
             "count": 1

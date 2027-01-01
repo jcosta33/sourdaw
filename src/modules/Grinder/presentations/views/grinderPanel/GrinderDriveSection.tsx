@@ -15,9 +15,11 @@ import {
     type GrinderPedalType,
     type GrinderSupportedChainPedalType,
 } from '../../../models/GrinderPatch';
+import { commitGrinderChoice } from '../../../useCases/grinderParamBridge/commitGrinderChoice';
+import { getAudioParamKeyForPedal } from '../../../useCases/grinderParamBridge/getAudioParamKeyForPedal';
 import { DEFAULT_GRINDER_PEDAL_PARAMS } from '../../../useCases/grinderParamBridge/helpers';
 import { moveGrinderPedalInChainWithAudio } from '../../../useCases/grinderParamBridge/moveGrinderPedalInChainWithAudio';
-import { setGrinderPedalParamWithAudio } from '../../../useCases/grinderParamBridge/setGrinderPedalParamWithAudio';
+import { useGrinderParameterControl } from '../useGrinderParameterControl';
 
 import { formatValue, STAGE_GRID_CLASSES } from './grinderPanelModel';
 import { StatusMeter } from './GrinderPanelPrimitives';
@@ -285,6 +287,13 @@ function DriveStage({ patch }: { patch: GrinderPatch }): ReactElement {
     );
 }
 
+function togglePedalEnabled(deviceId: string, pedalType: GrinderPedalType, enabled: boolean): void {
+    const paramId = getAudioParamKeyForPedal(false, pedalType, 'enabled');
+    if (paramId) {
+        void commitGrinderChoice(deviceId, paramId, enabled ? 0 : 1);
+    }
+}
+
 function DriveChainCard({
     deviceId,
     patch,
@@ -312,16 +321,7 @@ function DriveChainCard({
                     tone="amber"
                     size="sm"
                     className="max-w-full wrap-anywhere text-left"
-                    onClick={() =>
-                        setGrinderPedalParamWithAudio(
-                            deviceId,
-                            false,
-                            pedal_type,
-                            'enabled',
-                            pedal.enabled ? 0 : 1,
-                            control.defaults
-                        )
-                    }
+                    onClick={() => togglePedalEnabled(deviceId, pedal_type, pedal.enabled)}
                 >
                     {`${index + 1} ${control.label}`}
                 </DawPluginToggle>
@@ -404,6 +404,54 @@ function DriveChainOrder({ deviceId, patch }: { deviceId: string; patch: Grinder
     );
 }
 
+function DrivePedalKnob({
+    deviceId,
+    pedalType,
+    pedalLabel,
+    param,
+    value,
+}: {
+    deviceId: string;
+    pedalType: GrinderPedalType;
+    pedalLabel: string;
+    param: SupportedPedalControl['params'][number];
+    value: number;
+}): ReactElement | null {
+    const paramId = getAudioParamKeyForPedal(false, pedalType, param.key);
+    const { preview, control } = useGrinderParameterControl(deviceId, {
+        id: paramId ?? `pre${pedalType}${param.key}`,
+        defaultValue: param.defaultValue,
+        name: `${pedalLabel} ${param.label}`,
+    });
+    if (!paramId) {
+        return null;
+    }
+    const displayValue = preview ?? value;
+    return (
+        <Stack
+            align="center"
+            gap={1}
+            onPointerCancelCapture={control.cancel}
+            onLostPointerCaptureCapture={control.cancel}
+        >
+            <RotaryKnob
+                aria-label={`${pedalLabel} ${param.label}`}
+                value={displayValue}
+                onChange={control.change}
+                gestureAuthority={control.gestureAuthority}
+                onGestureCancel={control.cancel}
+                min={param.min}
+                max={param.max}
+                step={param.step}
+                defaultValue={param.defaultValue}
+                size="sm"
+            />
+            <span className="text-dense uppercase tracking-[0.22em] text-text-secondary">{param.label}</span>
+            <span className="font-mono text-dense text-text-primary">{formatValue(displayValue, param.unit)}</span>
+        </Stack>
+    );
+}
+
 function DrivePedalCard({
     deviceId,
     control,
@@ -423,49 +471,21 @@ function DrivePedalCard({
                     pressed={pedal.enabled}
                     tone="amber"
                     size="sm"
-                    onClick={() =>
-                        setGrinderPedalParamWithAudio(
-                            deviceId,
-                            false,
-                            control.type,
-                            'enabled',
-                            pedal.enabled ? 0 : 1,
-                            control.defaults
-                        )
-                    }
+                    onClick={() => togglePedalEnabled(deviceId, control.type, pedal.enabled)}
                 >
                     {pedal.enabled ? 'On' : 'Off'}
                 </DawPluginToggle>
             </Row>
             <Row align="stretch" wrap gap={2.5}>
                 {control.params.map((param) => (
-                    <Stack align="center" gap={1} key={`${control.type}-${param.key}`}>
-                        <RotaryKnob
-                            aria-label={`${control.label} ${param.label}`}
-                            value={pedal.params[param.key] ?? param.defaultValue}
-                            onChange={(next) =>
-                                setGrinderPedalParamWithAudio(
-                                    deviceId,
-                                    false,
-                                    control.type,
-                                    param.key,
-                                    next,
-                                    control.defaults
-                                )
-                            }
-                            min={param.min}
-                            max={param.max}
-                            step={param.step}
-                            defaultValue={param.defaultValue}
-                            size="sm"
-                        />
-                        <span className="text-dense uppercase tracking-[0.22em] text-text-secondary">
-                            {param.label}
-                        </span>
-                        <span className="font-mono text-dense text-text-primary">
-                            {formatValue(pedal.params[param.key] ?? param.defaultValue, param.unit)}
-                        </span>
-                    </Stack>
+                    <DrivePedalKnob
+                        key={`${deviceId}:${control.type}:${param.key}`}
+                        deviceId={deviceId}
+                        pedalType={control.type}
+                        pedalLabel={control.label}
+                        param={param}
+                        value={pedal.params[param.key] ?? param.defaultValue}
+                    />
                 ))}
             </Row>
         </Stack>

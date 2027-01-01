@@ -72,4 +72,27 @@ describe('LoopSlotMoreMenu', () => {
         expect(fireEvent.keyDown(redo, { key: 'Enter', repeat: true })).toBe(false);
         expect(fireEvent.keyDown(redo, { key: 'Enter' })).toBe(true);
     });
+
+    it.each(['Enter', ' '])('refuses the repeats of a held %j on the More button, and no other key’s', (key) => {
+        render(
+            <TooltipProvider>
+                <LoopSlotMoreMenu
+                    ref={null}
+                    slot={slot}
+                    slotNumber={1}
+                    trackName="Drums"
+                    offersStop={false}
+                    focusTargetRef={{ current: null }}
+                    feedback={100}
+                    onFeedbackChange={vi.fn()}
+                    onClear={vi.fn()}
+                />
+            </TooltipProvider>
+        );
+        const more = screen.getByRole('button', { name: /^More actions for slot 1 on Drums/ });
+
+        expect(fireEvent.keyDown(more, { key })).toBe(true);
+        expect(fireEvent.keyDown(more, { key, repeat: true })).toBe(false);
+        expect(fireEvent.keyDown(more, { key: 'Tab', repeat: true })).toBe(true);
+    });
 });

@@ -8,6 +8,7 @@ import {
     updateClip,
 } from '#/modules/Arrangement/useCases';
 import { cacheAudioBuffer, getCompensationDelay, startAudioRecording } from '#/modules/AudioEngine/useCases';
+import { getSettledProjectId } from '#/modules/Project/stores';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { beatAtSecondsFromAnchor, secondsBetweenBeats } from '../../models/TempoMap';
@@ -442,18 +443,34 @@ function handleAudioAdmissionFailed(punchSession: PunchSession, admission: Audio
     });
 }
 
+function normalizeRecoveryTrackName(trackName: string | null | undefined): string | null {
+    return trackName ?? null;
+}
+
 function admitAudioPunchTrack(phase: RecordingPhase, punchSession: PunchSession, track: AudioRecordingTrack): void {
     const { tick, emission } = phase;
     const admission = createAudioPunchAdmission(phase, punchSession, track);
     if (tick.initial && tick.browserCapture && admission.captureAnchor) {
         emission.initialRecordingAnchors.push(admission.captureAnchor);
     }
+    const captureClockObserver = Object.assign(
+        (readStart: Parameters<NonNullable<Parameters<typeof startAudioRecording>[3]>>[0]) =>
+            admission.captureClock.setReader(readStart),
+        {
+            recoveryMetadata: {
+                projectId: getSettledProjectId() ?? null,
+                trackName: normalizeRecoveryTrackName(track.name),
+                startBeat: admission.recClip?.startBeat ?? punchSession.punchAnchorBeat,
+                latencySeconds: admission.latencySeconds,
+            },
+        }
+    );
     const admissionPromise = Promise.resolve(
         startAudioRecording(
             admission.trackId,
             (result) => handleAudioCaptureTerminal(phase, punchSession, admission, result),
             admission.inputId,
-            admission.captureClock.setReader
+            captureClockObserver
         )
     )
         .then((started) => {
