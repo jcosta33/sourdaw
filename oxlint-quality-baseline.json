@@ -4419,7 +4419,7 @@
     },
     "src/modules/Arrangement/repositories/trackTemplate/loadTrackTemplates.ts": {
         "eslint/complexity": {
-            "count": 2
+            "count": 1
         },
         "sourdaw-craft/no-useless-clone-spread": {
             "count": 1
