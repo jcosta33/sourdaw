@@ -127,10 +127,10 @@ const ZonesLegend = (): ReactElement => (
     >
         <i aria-hidden="true" className="size-2 rounded-[1px] bg-(--color-device-scoring)" />
         <span>Tight zone</span>
-        <b className="text-text-primary">±2 ct</b>
+        <b className="font-medium text-text-primary">±2 ct</b>
         <i aria-hidden="true" className="size-2 rounded-[1px] bg-(--color-part-amber)" />
         <span>Usable zone</span>
-        <b className="text-text-primary">±10 ct</b>
+        <b className="font-medium text-text-primary">±10 ct</b>
     </div>
 );
 

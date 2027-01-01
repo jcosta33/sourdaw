@@ -1,4 +1,4 @@
-import type { TunerState } from '../../models/TunerState';
+import { type TunerState } from '../../models/TunerState';
 import { classifyNeedleZone, formatSignedCents, type NeedleZone } from '../components/needleHistoryModel';
 
 // Match the detector's f32 acceptance comparison.

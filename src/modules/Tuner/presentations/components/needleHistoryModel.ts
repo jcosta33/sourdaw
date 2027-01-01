@@ -71,11 +71,7 @@ export function polarToDialPoint(cents: number, radius: number): { x: number; y:
     };
 }
 
-export function historyRadiusAtTime(
-    sampleTimeMs: number,
-    nowMs: number,
-    outerRadius = NEEDLE_FIELD_RADIUS
-): number {
+export function historyRadiusAtTime(sampleTimeMs: number, nowMs: number, outerRadius = NEEDLE_FIELD_RADIUS): number {
     const age = Math.max(0, Math.min(HISTORY_SPAN_MS, nowMs - sampleTimeMs));
     const fraction = age / HISTORY_SPAN_MS;
     return outerRadius - (outerRadius - NEEDLE_HUB_RADIUS) * fraction;

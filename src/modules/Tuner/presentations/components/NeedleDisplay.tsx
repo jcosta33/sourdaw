@@ -158,6 +158,100 @@ function DialBackdropSvg(): ReactElement {
     );
 }
 
+function ActiveHubReadout({
+    cents,
+    noteName,
+    octave,
+    frequency,
+    confidenceText,
+}: Pick<NeedleDisplayProps, 'cents' | 'noteName' | 'octave' | 'frequency' | 'confidenceText'>): ReactElement {
+    const zoneColor = ZONE_FILL_VARS[classifyNeedleZone(cents)];
+    const targetHz = computeTargetHz(frequency, cents);
+
+    return (
+        <>
+            <text
+                x={NEEDLE_CX}
+                y={NEEDLE_CY - 88}
+                textAnchor="middle"
+                fill="var(--color-text-primary)"
+                fontSize={92}
+                fontWeight={300}
+                className="tabular-nums"
+            >
+                {noteName}
+                <tspan dx={3} fill="var(--color-text-secondary)" fontSize={30} fontWeight={300}>
+                    {octave}
+                </tspan>
+            </text>
+            <text
+                x={NEEDLE_CX}
+                y={NEEDLE_CY - 54}
+                textAnchor="middle"
+                fill={zoneColor}
+                fontSize={22}
+                fontWeight={300}
+                className="tabular-nums"
+            >
+                {`${formatSignedCents(cents)} ct`}
+            </text>
+            <text
+                x={NEEDLE_CX}
+                y={NEEDLE_CY - 32}
+                textAnchor="middle"
+                fill="var(--color-text-primary)"
+                fontSize={12}
+                fontWeight={500}
+                className="tabular-nums"
+            >
+                {`${frequency.toFixed(1)} Hz`}
+                <tspan dx={8} fill="var(--color-text-tertiary)">
+                    {`target ${targetHz.toFixed(1)} Hz`}
+                </tspan>
+            </text>
+            <text
+                x={NEEDLE_CX}
+                y={NEEDLE_CY - 12}
+                textAnchor="middle"
+                fill="var(--color-text-tertiary)"
+                fontSize={11}
+                fontWeight={500}
+                className="tabular-nums"
+            >
+                {`Confidence ${confidenceText}`}
+            </text>
+        </>
+    );
+}
+
+function WaitingHubReadout({ confidenceText }: { confidenceText: string }): ReactElement {
+    return (
+        <>
+            <text
+                x={NEEDLE_CX}
+                y={NEEDLE_CY - 74}
+                textAnchor="middle"
+                fill="var(--color-text-secondary)"
+                fontSize={18}
+                fontWeight={300}
+            >
+                Waiting for pitch
+            </text>
+            <text
+                x={NEEDLE_CX}
+                y={NEEDLE_CY - 12}
+                textAnchor="middle"
+                fill="var(--color-text-tertiary)"
+                fontSize={11}
+                fontWeight={500}
+                className="tabular-nums"
+            >
+                {`Confidence ${confidenceText}`}
+            </text>
+        </>
+    );
+}
+
 function HubReadoutSvg({
     cents,
     active,
@@ -166,104 +260,35 @@ function HubReadoutSvg({
     frequency,
     confidenceText,
 }: Omit<NeedleDisplayProps, 'confidence'>): ReactElement {
-    const zoneColor = ZONE_FILL_VARS[classifyNeedleZone(cents)];
-    const targetHz = active ? computeTargetHz(frequency, cents) : 0;
-
     return (
         <svg viewBox="0 0 1168 584" className="pointer-events-none absolute inset-0 h-full w-full" fill="none">
             <path d={HUB_FILL_PATH} fill="var(--color-screen)" />
             <path d={HUB_STROKE_PATH} stroke="var(--color-screen-grid-strong)" fill="none" />
             {active ? (
-                <>
-                    <text
-                        x={NEEDLE_CX}
-                        y={NEEDLE_CY - 88}
-                        textAnchor="middle"
-                        fill="var(--color-text-primary)"
-                        fontSize={92}
-                        fontWeight={300}
-                        className="tabular-nums"
-                    >
-                        {noteName}
-                        <tspan dx={3} fill="var(--color-text-secondary)" fontSize={30} fontWeight={300}>
-                            {octave}
-                        </tspan>
-                    </text>
-                    <text
-                        x={NEEDLE_CX}
-                        y={NEEDLE_CY - 54}
-                        textAnchor="middle"
-                        fill={zoneColor}
-                        fontSize={22}
-                        fontWeight={300}
-                        className="tabular-nums"
-                    >
-                        {`${formatSignedCents(cents)} ct`}
-                    </text>
-                    <text
-                        x={NEEDLE_CX}
-                        y={NEEDLE_CY - 32}
-                        textAnchor="middle"
-                        fill="var(--color-text-primary)"
-                        fontSize={12}
-                        fontWeight={500}
-                        className="tabular-nums"
-                    >
-                        {`${frequency.toFixed(1)} Hz`}
-                        <tspan dx={8} fill="var(--color-text-tertiary)">
-                            {`target ${targetHz.toFixed(1)} Hz`}
-                        </tspan>
-                    </text>
-                    <text
-                        x={NEEDLE_CX}
-                        y={NEEDLE_CY - 12}
-                        textAnchor="middle"
-                        fill="var(--color-text-tertiary)"
-                        fontSize={11}
-                        fontWeight={500}
-                        className="tabular-nums"
-                    >
-                        {`Confidence ${confidenceText}`}
-                    </text>
-                </>
+                <ActiveHubReadout
+                    cents={cents}
+                    noteName={noteName}
+                    octave={octave}
+                    frequency={frequency}
+                    confidenceText={confidenceText}
+                />
             ) : (
-                <>
-                    <text
-                        x={NEEDLE_CX}
-                        y={NEEDLE_CY - 74}
-                        textAnchor="middle"
-                        fill="var(--color-text-secondary)"
-                        fontSize={18}
-                        fontWeight={300}
-                    >
-                        Waiting for pitch
-                    </text>
-                    <text
-                        x={NEEDLE_CX}
-                        y={NEEDLE_CY - 12}
-                        textAnchor="middle"
-                        fill="var(--color-text-tertiary)"
-                        fontSize={11}
-                        fontWeight={500}
-                        className="tabular-nums"
-                    >
-                        {`Confidence ${confidenceText}`}
-                    </text>
-                </>
+                <WaitingHubReadout confidenceText={confidenceText} />
             )}
         </svg>
     );
 }
 
-export const NeedleDisplay = ({
-    cents,
-    active,
-    confidence,
-    noteName,
-    octave,
-    frequency,
-    confidenceText,
-}: NeedleDisplayProps): ReactElement => {
+function resizeNeedleCanvas(canvas: HTMLCanvasElement, ctx: CanvasRenderingContext2D): void {
+    const logicalWidth = canvas.clientWidth || DIAL_WIDTH;
+    const logicalHeight = canvas.clientHeight || logicalWidth / 2;
+    const dpr = window.devicePixelRatio || 1;
+    canvas.width = Math.round(logicalWidth * dpr);
+    canvas.height = Math.round(logicalHeight * dpr);
+    ctx.setTransform((dpr * logicalWidth) / DIAL_WIDTH, 0, 0, (dpr * logicalHeight) / DIAL_HEIGHT, 0, 0);
+}
+
+function useNeedleCanvas({ cents, active, confidence }: Pick<NeedleDisplayProps, 'cents' | 'active' | 'confidence'>) {
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const historyRef = useRef<NeedleHistoryEntry[]>([]);
     const lastTimeRef = useRef(0);
@@ -280,29 +305,21 @@ export const NeedleDisplay = ({
 
     useEffect(() => {
         const canvas = canvasRef.current;
-        if (!canvas) {
-            return undefined;
-        }
-        const ctx = canvas.getContext('2d');
-        if (!ctx) {
+        const ctx = canvas?.getContext('2d');
+        if (!canvas || !ctx) {
             return undefined;
         }
 
-        const resize = (): void => {
-            const logicalWidth = canvas.clientWidth || DIAL_WIDTH;
-            const logicalHeight = canvas.clientHeight || logicalWidth / 2;
-            const dpr = window.devicePixelRatio || 1;
-            canvas.width = Math.round(logicalWidth * dpr);
-            canvas.height = Math.round(logicalHeight * dpr);
-            ctx.setTransform((dpr * logicalWidth) / DIAL_WIDTH, 0, 0, (dpr * logicalHeight) / DIAL_HEIGHT, 0, 0);
-        };
-        resize();
-        const observer = new ResizeObserver(resize);
+        resizeNeedleCanvas(canvas, ctx);
+        const observer = new ResizeObserver(() => resizeNeedleCanvas(canvas, ctx));
         observer.observe(canvas);
 
         let rafId = 0;
         const draw = (timestamp: number): void => {
-            const nowMs = Number.isFinite(timestamp) ? timestamp : performance.now();
+            let nowMs = timestamp;
+            if (!Number.isFinite(nowMs)) {
+                nowMs = performance.now();
+            }
             lastTimeRef.current = nowMs;
             recordNeedleSample(historyRef.current, {
                 timeMs: nowMs,
@@ -327,8 +344,7 @@ export const NeedleDisplay = ({
     }, []);
 
     useEffect(() => {
-        const canvas = canvasRef.current;
-        const ctx = canvas?.getContext('2d');
+        const ctx = canvasRef.current?.getContext('2d');
         if (!ctx) {
             return;
         }
@@ -339,6 +355,20 @@ export const NeedleDisplay = ({
             active: activeRef.current,
         });
     }, [themeRevision]);
+
+    return canvasRef;
+}
+
+export const NeedleDisplay = ({
+    cents,
+    active,
+    confidence,
+    noteName,
+    octave,
+    frequency,
+    confidenceText,
+}: NeedleDisplayProps): ReactElement => {
+    const canvasRef = useNeedleCanvas({ cents, active, confidence });
 
     return (
         <div className="relative h-full w-full">
