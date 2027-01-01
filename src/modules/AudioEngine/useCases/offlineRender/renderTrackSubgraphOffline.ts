@@ -50,10 +50,15 @@ import { subgraphAudioTracks } from './subgraphAudioTracks';
 import { type OfflineScheduleTally, type OfflineTrackStrip, type PendingWorkletEvent } from './types';
 import { yieldToMain } from './yieldToMain';
 
-type CapturedAdjustmentLayers = Pick<NonNullable<ReturnType<typeof captureOfflineSubgraphInput>>, 'adjustmentLayers'>;
+type CapturedSubgraphInput = NonNullable<ReturnType<typeof captureOfflineSubgraphInput>>;
 
-function readAdjustmentLayers(captured: CapturedAdjustmentLayers | null) {
+function readAdjustmentLayers(captured: Pick<CapturedSubgraphInput, 'adjustmentLayers'> | null) {
     return captured?.adjustmentLayers ?? readOfflineAdjustmentLayerSnapshot();
+}
+
+function createKeepHostedInstrument(captured: Pick<CapturedSubgraphInput, 'loadedExternalInstanceIds'> | null) {
+    const runtime = readNativeOfflineHostedRuntime(captured?.loadedExternalInstanceIds);
+    return (device: Track['devices'][number]) => classifyNativeOfflineHostedDevice(device, runtime) === 'instrument';
 }
 
 type RenderTrackSubgraphOfflineInput = {
@@ -310,11 +315,7 @@ export async function renderTrackSubgraphOffline({
         },
     });
 
-    await prepareOfflineContext({
-        offlineCtx,
-        tracks: audioRenderTracks,
-        onWarning,
-    });
+    await prepareOfflineContext({ offlineCtx, tracks: audioRenderTracks, onWarning });
 
     // One snapshot of the adjustment-layer stack and per-track DSP buses over the render span.
     const adjustmentLayers = readAdjustmentLayers(captured);
@@ -333,7 +334,7 @@ export async function renderTrackSubgraphOffline({
             onWarning,
         });
 
-    const hostedRuntime = readNativeOfflineHostedRuntime(captured?.loadedExternalInstanceIds);
+    const keepHostedInstrument = createKeepHostedInstrument(captured);
     const trackStripsById = new Map<string, OfflineTrackStrip>();
     const deviceEntriesByTrack = new Map<string, DeviceNodeEntry[]>();
     // Everything from the first strip on is inside the teardown's scope. Every
@@ -352,7 +353,7 @@ export async function renderTrackSubgraphOffline({
                 includeInserts,
                 includeAutomation,
                 targetMixer,
-                keepDevice: (device) => classifyNativeOfflineHostedDevice(device, hostedRuntime) === 'instrument',
+                keepDevice: keepHostedInstrument,
             });
             // The adjustment-layer composition folds into the same seed the
             // VCA multiplier folds into — multiply, then let the strip clamp —
