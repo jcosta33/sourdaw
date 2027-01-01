@@ -1,5 +1,5 @@
 import { resolveEligibleClipWriteTarget, trackStore } from '#/modules/Arrangement/stores';
-import { describeTrackFlatten } from '#/modules/Arrangement/useCases';
+import { describeTrackFlatten, nextDefaultTrackName } from '#/modules/Arrangement/useCases';
 import { isAppActionCommittedError } from '#/modules/Command/useCases';
 import { arrangementStore } from '#/modules/Project/stores';
 import { captureProjectTransitionAuthority } from '#/modules/Project/useCases';
@@ -36,7 +36,9 @@ export const trackCommands: CallableCommandEntry[] = [
         description: 'Create a new bus track',
         category: 'Track',
         action: (onCommitted?: () => void) => {
-            void executeCommandAction(onCommitted, { type: 'createBus', payload: { name: 'Bus' } });
+            const tracks = trackStore.value?.tracks ?? [];
+            const name = nextDefaultTrackName('bus', tracks);
+            void executeCommandAction(onCommitted, { type: 'createBus', payload: { name } });
         },
     },
     {
