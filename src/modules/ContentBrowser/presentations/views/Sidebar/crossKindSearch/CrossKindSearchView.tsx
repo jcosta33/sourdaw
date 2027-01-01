@@ -79,10 +79,14 @@ function focusOpener(presetId: string, opener: PresetOpener): void {
     focusPresetRow(presetId);
 }
 
-function findUserPresetNeighbour(sections: readonly CrossKindSearchSection[], presetId: string): string | null {
+function findUserPresetNeighbour(
+    sections: readonly CrossKindSearchSection[],
+    expandedKinds: ReadonlySet<SearchKind>,
+    presetId: string
+): string | null {
     const userPresetIds: string[] = [];
-    for (const section of sections) {
-        for (const entry of section.items) {
+    for (const { visibleItems } of indexVisibleSections(sections, expandedKinds)) {
+        for (const entry of visibleItems) {
             if (entry.kind === 'instrument-preset' && !entry.preset.isFactory) {
                 userPresetIds.push(entry.preset.id);
             }
@@ -424,7 +428,7 @@ export function CrossKindSearchView(props: CrossKindSearchViewProps): ReactEleme
             return;
         }
         focusOpener(preset.id, opener);
-        instrumentActions.requestPresetDeletion(preset, findUserPresetNeighbour(sections, preset.id));
+        instrumentActions.requestPresetDeletion(preset, findUserPresetNeighbour(sections, expandedKinds, preset.id));
     };
     const rowContext = buildSearchRowContext({
         props,

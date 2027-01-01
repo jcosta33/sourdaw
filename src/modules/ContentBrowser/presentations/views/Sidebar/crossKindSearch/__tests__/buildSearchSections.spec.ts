@@ -161,6 +161,7 @@ describe('buildSearchSections', () => {
             'Gluten',
             'Utility EQ',
             'Utility Gain',
+            'Yeast',
         ]);
     });
 

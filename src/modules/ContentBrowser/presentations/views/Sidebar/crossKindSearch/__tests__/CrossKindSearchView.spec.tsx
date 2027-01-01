@@ -218,7 +218,7 @@ describe('CrossKindSearchView', () => {
         const { rerender } = renderSearchView({ sections: [samplesSection], onExpandKind });
 
         const samplesGroup = screen.getByRole('group', { name: 'Samples' });
-        expect(within(samplesGroup).queryByText('Warm Sample 7')).not.toBeInTheDocument();
+        expect(within(samplesGroup).queryByRole('button', { name: 'Warm Sample 7' })).not.toBeInTheDocument();
 
         const showAllButton = within(samplesGroup).getByRole('button', { name: 'Show all 9' });
         fireEvent.click(showAllButton);
@@ -239,7 +239,7 @@ describe('CrossKindSearchView', () => {
             />
         );
 
-        expect(screen.getByText('Warm Sample 9')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Warm Sample 9' })).toBeInTheDocument();
         expect(screen.queryByRole('button', { name: 'Show all 9' })).not.toBeInTheDocument();
     });
 
