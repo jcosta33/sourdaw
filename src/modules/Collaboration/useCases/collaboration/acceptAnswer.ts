@@ -297,8 +297,9 @@ function validateDecodedAnswer({
 }
 
 async function capturePreJoinSnapshot(): Promise<PreJoinBackupCaptureResult> {
+    const capturePromise = preJoinBackup.capturePreJoinBackup();
     try {
-        return await preJoinBackup.capturePreJoinBackup();
+        return await capturePromise;
     } catch (error) {
         return {
             status: 'unavailable',
@@ -312,9 +313,6 @@ function recordPeerPreJoinBackup(
     answer: Extract<SignalingMessage, { type: 'answer' }>,
     captureResult: PreJoinBackupCaptureResult
 ): void {
-    if (captureResult.status === 'unconfigured') {
-        return;
-    }
     if (captureResult.status === 'captured') {
         if (owner) {
             owner.peerPreJoinBackups.set(answer.peerId, {

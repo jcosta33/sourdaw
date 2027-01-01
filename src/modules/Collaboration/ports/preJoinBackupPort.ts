@@ -1,7 +1,6 @@
 export type PreJoinBackupCaptureResult =
     | { status: 'captured'; backupId: string; capturedAt: number }
-    | { status: 'unavailable'; reason: string }
-    | { status: 'unconfigured' };
+    | { status: 'unavailable'; reason: string };
 
 export type PreJoinBackupOpenResult =
     | { status: 'committed'; projectId: string; projectName: string; createdAt: number }
@@ -15,26 +14,27 @@ type PreJoinBackupPort = {
 
 let provider: PreJoinBackupPort | null = null;
 
-export function configurePreJoinBackupPort(nextProvider: PreJoinBackupPort | null): void {
+function requireProvider(caller: string): PreJoinBackupPort {
+    if (provider === null) {
+        throw new Error(
+            `${caller}: no pre-join backup provider is registered; call configureCollaborationPreJoinBackupPort() from registerCorePorts() in src/app/bootstrap.ts`
+        );
+    }
+    return provider;
+}
+
+export function configurePreJoinBackupPort(nextProvider: PreJoinBackupPort): void {
     provider = nextProvider;
 }
 
 export const preJoinBackup: PreJoinBackupPort = {
     capturePreJoinBackup() {
-        if (provider === null) {
-            return Promise.resolve({ status: 'unconfigured' });
-        }
-        return provider.capturePreJoinBackup();
+        return requireProvider('preJoinBackup.capturePreJoinBackup').capturePreJoinBackup();
     },
     openPreJoinBackupAsCopy(input) {
-        if (provider === null) {
-            throw new Error(
-                'preJoinBackup.openPreJoinBackupAsCopy: no provider is registered; call configurePreJoinBackupPort() from registerCorePorts() in src/app/bootstrap.ts'
-            );
-        }
-        return provider.openPreJoinBackupAsCopy(input);
+        return requireProvider('preJoinBackup.openPreJoinBackupAsCopy').openPreJoinBackupAsCopy(input);
     },
     releasePreJoinBackupPin(backupId) {
-        provider?.releasePreJoinBackupPin(backupId);
+        requireProvider('preJoinBackup.releasePreJoinBackupPin').releasePreJoinBackupPin(backupId);
     },
 };

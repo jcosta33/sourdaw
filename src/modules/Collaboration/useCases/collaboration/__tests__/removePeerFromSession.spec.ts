@@ -21,7 +21,9 @@ import { base64ToBytes, bytesToBase64 } from '#/utils/base64';
 
 import { JOIN_VERSION, type PeerId, type PeerMessage, type PresenceDelta } from '../../../models/CollaborationTypes';
 import { DOC_ID_ASSET } from '../../../models/SyncChannelConstants';
+import { configurePreJoinBackupPort } from '../../../ports/preJoinBackupPort';
 import { collaborationStore } from '../../../stores/collaborationStore';
+import { preJoinRecoveryStore } from '../../../stores/preJoinRecoveryStore';
 import { installFakeDurableAssetIndexedDb } from '../../__tests__/fakeDurableAssetIndexedDb';
 import { AssetReceivePath } from '../../assetTransfer/receivePath';
 import { acceptAnswer } from '../acceptAnswer';
@@ -290,6 +292,16 @@ describe('removePeerFromSession', () => {
         wire.barrierHold = null;
         wire.barrierEntered = null;
         wire.barrierRejectWith = null;
+        configurePreJoinBackupPort({
+            capturePreJoinBackup: () =>
+                Promise.resolve({
+                    status: 'captured',
+                    backupId: 'test-prejoin-backup',
+                    capturedAt: 1_700_000_000_000,
+                }),
+            openPreJoinBackupAsCopy: () => Promise.resolve({ status: 'cancelled' }),
+            releasePreJoinBackupPin: () => undefined,
+        });
         installRootDocument(buildBaseRoot());
     });
 
@@ -298,6 +310,7 @@ describe('removePeerFromSession', () => {
         wire.barrierHold = null;
         wire.barrierEntered = null;
         wire.barrierRejectWith = null;
+        preJoinRecoveryStore.set([]);
         await leaveSession({ announceKeptProject: false });
         removeCrdtDoc('root');
     });

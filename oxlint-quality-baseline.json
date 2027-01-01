@@ -8725,9 +8725,6 @@
         }
     },
     "src/modules/Collaboration/useCases/collaboration/acceptAnswer.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
         "sourdaw-craft/no-external-data-assertion": {
             "count": 1
         }

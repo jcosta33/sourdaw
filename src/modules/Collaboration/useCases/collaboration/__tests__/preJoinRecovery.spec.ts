@@ -277,7 +277,6 @@ describe('pre-join recovery', () => {
     });
 
     afterEach(async () => {
-        configurePreJoinBackupPort(null);
         preJoinRecoveryStore.set([]);
         await leaveSession({ announceKeptProject: false });
         removeCrdtDoc('root');
