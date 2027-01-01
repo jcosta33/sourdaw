@@ -1092,6 +1092,14 @@ describe('useGlobalKeyboardShortcuts — canvas editors claim their own keys (#2
 
                 expect(mocks.handleKeydown).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ key: ' ' }));
                 expect(event.defaultPrevented).toBe(true);
+
+                if (mode === 'direct') {
+                    mocks.handleKeydown.mockClear();
+                    opener.focus();
+                    const openerEvent = dispatchKey(opener, { key: ' ' });
+                    expect(mocks.handleKeydown).not.toHaveBeenCalled();
+                    expect(openerEvent.defaultPrevented).toBe(false);
+                }
             }
         );
 

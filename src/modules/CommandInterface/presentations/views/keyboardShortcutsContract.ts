@@ -438,6 +438,47 @@ function shouldPreservePressAfterTransientSurface(
     return event.relatedTarget instanceof Node && previousSurface.contains(event.relatedTarget);
 }
 
+function consumePendingTrigger(state: PointerFocusState, target: EventTarget | null): boolean {
+    if (!state.pendingTrigger || target !== state.pendingTrigger) {
+        return false;
+    }
+    if (state.popup && !isPopupOrTrigger(state.popup, target)) {
+        state.popup = null;
+    }
+    return true;
+}
+
+function settlePopupFocus(
+    state: PointerFocusState,
+    event: FocusEvent,
+    pressedButton: HTMLButtonElement | null,
+    previousSurface: Element | null
+): boolean {
+    if (!state.popup) {
+        return false;
+    }
+    const target = event.target;
+    if (target === state.popup.trigger && !isPopupOpen(state.popup.trigger)) {
+        const trigger = state.popup.trigger;
+        state.restoredPointerOwner = trigger;
+        state.popup = null;
+        // A press on another button may be what closed this popup, so that press still awaits its own focus.
+        state.pointerPressedButton = pressedButton;
+        suspendBlurredTarget(state, trigger);
+        return true;
+    }
+    // A popup entry can hand focus to the trigger before the trigger stops reading as open.
+    if (!isPopupOrTrigger(state.popup, target)) {
+        return false;
+    }
+    if (shouldPreservePressAfterTransientSurface(previousSurface, event, pressedButton)) {
+        preservePendingPress(state, pressedButton);
+        return true;
+    }
+    state.pendingTrigger = null;
+    return true;
+}
+
 function focusinHandler(state: PointerFocusState, event: FocusEvent): void {
     const previousSurface = state.activeTransientSurface;
     const target = event.target;
@@ -453,7 +494,7 @@ function focusinHandler(state: PointerFocusState, event: FocusEvent): void {
     state.pointerFocusedButton = target instanceof Element && target === pressedButton ? target : null;
     state.pointerPressedButton = null;
 
-    if (state.pendingTrigger && target === state.pendingTrigger) {
+    if (consumePendingTrigger(state, target)) {
         return;
     }
 
@@ -464,22 +505,7 @@ function focusinHandler(state: PointerFocusState, event: FocusEvent): void {
         state.restoredPointerOwner = null;
         return;
     }
-    if (state.popup && target === state.popup.trigger && !isPopupOpen(state.popup.trigger)) {
-        const trigger = state.popup.trigger;
-        state.restoredPointerOwner = trigger;
-        state.popup = null;
-        // A press on another button may be what closed this popup, so that press still awaits its own focus.
-        state.pointerPressedButton = pressedButton;
-        suspendBlurredTarget(state, trigger);
-        return;
-    }
-    // A popup entry can hand focus to the trigger before the trigger stops reading as open.
-    if (state.popup && isPopupOrTrigger(state.popup, target)) {
-        if (shouldPreservePressAfterTransientSurface(previousSurface, event, pressedButton)) {
-            preservePendingPress(state, pressedButton);
-        } else {
-            state.pendingTrigger = null;
-        }
+    if (settlePopupFocus(state, event, pressedButton, previousSurface)) {
         return;
     }
     if (shouldPreservePressAfterTransientSurface(previousSurface, event, pressedButton)) {
