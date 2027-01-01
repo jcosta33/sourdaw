@@ -297,5 +297,5 @@ export function createNativeSessionHold(options: NativeSessionHoldOptions) {
         await admitInitialWebAudio('hold-released');
     }
 
-    return { beforeRoll, settle };
+    return { beforeRoll, settle, stillOwnsRequest };
 }
