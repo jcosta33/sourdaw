@@ -383,11 +383,6 @@
       "count": 1
     }
   },
-  "src/modules/Project/presentations/views/TemplateChooser.tsx": {
-    "@eslint-react/no-array-index-key": {
-      "count": 1
-    }
-  },
   "src/modules/Project/repositories/project/removeProjectJson.ts": {
     "no-restricted-syntax": {
       "count": 1

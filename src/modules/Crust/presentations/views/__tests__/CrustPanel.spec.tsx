@@ -1,11 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
-vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
-    ...(await importOriginal<typeof import('#/modules/AudioEngine/useCases')>()),
-    getAudioSampleRate: () => 48_000,
-}));
-
 import { CRUST_OVERSAMPLE_FACTORS, DEFAULT_CRUST_PATCH } from '../../../models/CrustPatch';
 import { crustStore, crustMeterStore, type CrustInstanceState, updateCrustMeters } from '../../../stores/crustStore';
 import * as gestureUseCase from '../../../useCases/createCrustParameterGesture';
@@ -17,6 +12,12 @@ const useCaseMocks = vi.hoisted(() => ({
     setCrustParamWithAudio: vi.fn(),
     hydrateCrustPatchFromProject: vi.fn(),
     setCrustStreamingPreset: vi.fn(),
+    getAudioSampleRate: vi.fn(),
+}));
+
+vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/AudioEngine/useCases')>()),
+    getAudioSampleRate: useCaseMocks.getAudioSampleRate,
 }));
 
 vi.mock('../../../useCases/setCrustStreamingPreset', () => ({
@@ -97,6 +98,7 @@ describe('CrustPanel', () => {
         vi.clearAllMocks();
         crustStoreRef.current = crustStore;
         crustInstancesForTest = {};
+        useCaseMocks.getAudioSampleRate.mockReturnValue(48_000);
         crustStore.set({});
         crustMeterStore.set({});
     });
@@ -339,6 +341,31 @@ describe('CrustPanel', () => {
         expect(view.getByRole('button', { name: 'Loud' })).toHaveAttribute('aria-pressed', 'true');
         expect(view.getByRole('group', { name: 'Bands' })).toBeVisible();
         expect(screen.queryByRole('slider', { name: 'Push, input gain' })).toBeNull();
+        expect(useCaseMocks.setCrustParamWithAudio).not.toHaveBeenCalled();
+    });
+
+    it('draws the Routing splits at the session sample rate', () => {
+        // 45% of 8 kHz is where the engine holds the top split.
+        useCaseMocks.getAudioSampleRate.mockReturnValue(8_000);
+        crustInstancesForTest = { 'crust-1': instanceWith({ multiBand: '5band' }) };
+        render(<CrustPanel deviceId="crust-1" />);
+
+        fireEvent.click(screen.getByRole('tab', { name: 'Routing' }));
+
+        const name = '5 bands, split at 32 Hz, 80 Hz, 2 kHz and 3.6 kHz';
+        expect(screen.getByRole('img', { name })).toBeInTheDocument();
+    });
+
+    it('keeps the moved Routing hit for as long as the window is open, and writes nothing for it', () => {
+        render(<CrustPanel deviceId="crust-1" />);
+        fireEvent.click(screen.getByRole('tab', { name: 'Routing' }));
+        fireEvent.keyDown(screen.getByRole('slider', { name: 'Frequency of the hit' }), { key: 'PageUp' });
+
+        fireEvent.click(screen.getByRole('tab', { name: 'Limiter' }));
+        fireEvent.click(screen.getByRole('tab', { name: 'Routing' }));
+
+        const moved = screen.getByRole('slider', { name: 'Frequency of the hit' });
+        expect(moved).toHaveAttribute('aria-valuetext', '400 Hz');
         expect(useCaseMocks.setCrustParamWithAudio).not.toHaveBeenCalled();
     });
 

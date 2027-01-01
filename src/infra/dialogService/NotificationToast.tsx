@@ -1,10 +1,22 @@
-import { type FocusEvent, type MouseEvent, type PointerEvent, type ReactElement, useRef, useState } from 'react';
+import {
+    type FocusEvent,
+    type KeyboardEvent,
+    type MouseEvent,
+    type PointerEvent,
+    type ReactElement,
+    type RefObject,
+    useLayoutEffect,
+    useRef,
+    useState,
+} from 'react';
 
 import { cn } from '#/utils/Styles/cn';
+import { carryTab, publishNoticeCard } from '#/utils/UI/noticeCard';
 
 import { DIALOG_SERVICE_LAYER, NOTICE_LAYER } from './dialogServiceLayer';
 import { NoticeRow } from './NoticeRow';
-import { useModalDialogOpen } from './useModalDialogOpen';
+import { swallowKeyRepeats } from './swallowKeyRepeats';
+import { DIALOG_CONTENT_SELECTOR, useModalDialogOpen } from './useModalDialogOpen';
 import { useNoticeLift } from './useNoticeLift';
 import { useNotificationQueue } from './useNotificationQueue';
 
@@ -35,12 +47,49 @@ const keepPressFromDialog = (event: PointerEvent<HTMLElement>): void => {
 const describeWaiting = (waitingCount: number): string =>
     waitingCount === 1 ? '1 more notice waiting' : `${waitingCount} more notices waiting`;
 
-/** Puts the focus back where it came from, or on the workspace when that cannot take it. */
+const findTopDialog = (): HTMLElement | undefined =>
+    Array.from(document.querySelectorAll<HTMLElement>(DIALOG_CONTENT_SELECTOR)).at(-1);
+
+/** Puts the focus back where it came from, or on the dialog or the workspace when that cannot take it. */
 const returnFocus = (target: HTMLElement | null): void => {
     target?.focus();
     if (!target || document.activeElement !== target) {
-        document.querySelector<HTMLElement>('[data-focus-landmark]')?.focus();
+        (findTopDialog() ?? document.querySelector<HTMLElement>('[data-focus-landmark]'))?.focus();
     }
+};
+
+/** While a dialog is open, the card answers Escape and Tab itself. */
+const handleCardKey = (event: KeyboardEvent<HTMLElement>, dismiss: () => void): void => {
+    // Dismissing hands the focus back, where the rest of a held key would act on whatever takes it. Space
+    // presses a button only as it comes up, so it leaves nothing to repeat.
+    if (event.key === 'Enter') {
+        swallowKeyRepeats(event.key);
+    }
+
+    const dialog = findTopDialog();
+    if (!dialog) {
+        return;
+    }
+    // The card stands outside the dialog, so nothing else keeps its keys from the app behind.
+    event.stopPropagation();
+    if (event.key === 'Escape') {
+        event.preventDefault();
+        swallowKeyRepeats(event.key);
+        dismiss();
+        return;
+    }
+    carryTab(event.nativeEvent, event.currentTarget, dialog);
+};
+
+/** Lets an open dialog reach the card for as long as the card is mounted. */
+const usePublishNoticeCard = (cardRef: RefObject<HTMLElement | null>): void => {
+    useLayoutEffect(() => {
+        const card = cardRef.current;
+        if (!card) {
+            return undefined;
+        }
+        return publishNoticeCard(card);
+    }, [cardRef]);
 };
 
 const NoticeToast = ({
@@ -55,6 +104,7 @@ const NoticeToast = ({
     const returnFocusRef = useRef<HTMLElement | null>(null);
     const dialogOpen = useModalDialogOpen();
     const liftedStyle = useNoticeLift({ cardRef: toastRef, dialogOpen });
+    usePublishNoticeCard(toastRef);
 
     const enter = (event: FocusEvent<HTMLElement>): void => {
         const from = event.relatedTarget;
@@ -85,6 +135,8 @@ const NoticeToast = ({
             aria-label="Notice"
             data-testid="notification-toast"
             data-notice-toast=""
+            // Keeps the card exposed to a screen reader while a dialog hides the rest behind it.
+            data-radix-aria-hidden-exclude=""
             className={cn(
                 'daw-floating-surface pointer-events-auto fixed right-3 bottom-[38px] max-h-[calc(100dvh-50px)] w-80 max-w-[calc(100vw-24px)] overflow-y-auto rounded-[6px]',
                 'transition-opacity duration-120 motion-reduce:transition-none starting:opacity-0',
@@ -99,6 +151,7 @@ const NoticeToast = ({
             onPointerLeave={() => onPointerOverChange(false)}
             onFocus={enter}
             onBlur={leave}
+            onKeyDown={(event) => handleCardKey(event, dismiss)}
         >
             <NoticeRow
                 notice={notice}

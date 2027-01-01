@@ -12050,17 +12050,6 @@
             "count": 1
         }
     },
-    "src/modules/Project/presentations/views/TemplateChooser.tsx": {
-        "sourdaw-craft/no-conditional-empty-spread": {
-            "count": 1
-        },
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 1
-        },
-        "typescript/no-non-null-assertion": {
-            "count": 1
-        }
-    },
     "src/modules/Project/presentations/views/__tests__/ArrangementSelector.spec.tsx": {
         "vitest/no-conditional-expect": {
             "count": 2
@@ -14131,11 +14120,6 @@
         }
     },
     "src/modules/WorkspaceShell/presentations/components/__tests__/AlphaNoticeDialog.spec.tsx": {
-        "vitest/expect-expect": {
-            "count": 1
-        }
-    },
-    "src/modules/WorkspaceShell/presentations/components/__tests__/MobileGate.spec.tsx": {
         "vitest/expect-expect": {
             "count": 1
         }

@@ -10,6 +10,7 @@ import { type Clip } from '../../../models/Track';
 import { handleSplitClip } from '../handleSplitClip';
 
 const mocks = vi.hoisted(() => ({
+    preferences: { snapToZeroCrossing: true },
     getNextAppActionClipId: vi.fn(),
     prepareClipSplit: vi.fn(),
     splitClip: vi.fn(),
@@ -19,6 +20,8 @@ const mocks = vi.hoisted(() => ({
     resolveZeroCrossingPosition:
         vi.fn<typeof import('../../../useCases/timelineInteractions/snapToZeroCrossing').resolveZeroCrossingPosition>(),
 }));
+
+vi.mock('#/modules/Preferences/stores', () => ({ preferencesStore: { value: mocks.preferences } }));
 
 vi.mock('../../../useCases/clip/getNextAppActionClipId', () => ({
     getNextAppActionClipId: mocks.getNextAppActionClipId,
@@ -50,6 +53,7 @@ describe('handleSplitClip', () => {
 
     beforeEach(() => {
         vi.clearAllMocks();
+        mocks.preferences.snapToZeroCrossing = true;
         transportStore.set(defaultTransportState);
         timeSignatureMapStore.set({ changes: [] });
         mocks.getNextAppActionClipId.mockReturnValue('right-clip');
@@ -249,6 +253,23 @@ describe('handleSplitClip', () => {
             reKeyedTakeLanes,
             prepared: mocks.prepareClipSplit.mock.results[0]?.value,
         });
+    });
+
+    it('admits the requested position when zero-crossing snapping is disabled', () => {
+        mocks.preferences.snapToZeroCrossing = false;
+        const sourceClip = ClipDummy.create({ id: 'c1', trackId: 't1', startBeat: 0, endBeat: 8 });
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [TrackDummy.create({ id: 't1', clips: [sourceClip] })],
+            selectedTrackId: null,
+        });
+        mocks.prepareClipSplit.mockReturnValue(null);
+
+        handleSplitClip.describe({ type: 'splitClip', payload: { clipId: 'c1', beat: 4 } });
+
+        expect(mocks.resolveZeroCrossingPosition).not.toHaveBeenCalled();
+        expect(mocks.prepareClipSplit).toHaveBeenCalledWith(
+            expect.objectContaining({ admittedSplitPosition: { beat: 4 } })
+        );
     });
 
     it('is undoable and reports conflicts', () => {

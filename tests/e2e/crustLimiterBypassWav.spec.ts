@@ -191,8 +191,11 @@ async function prepareCrust(page: Page): Promise<string> {
     );
     const views = page.getByRole('tablist', { name: 'Crust sections', exact: true });
     await views.getByRole('tab', { name: 'Routing', exact: true }).click();
-    await controls.getByRole('combobox', { name: 'Dither mode', exact: true }).selectOption('off');
-    await expect(controls.getByRole('combobox', { name: 'Dither mode', exact: true })).toHaveValue('off');
+    const ditherOff = controls
+        .getByRole('group', { name: 'Dither mode', exact: true })
+        .getByRole('button', { name: 'Off', exact: true });
+    await ditherOff.click();
+    await expect(ditherOff).toHaveAttribute('aria-pressed', 'true');
     await expect
         .poll(async () => (await readFixture(page)).devices?.[0]?.parameters)
         .toMatchObject({
