@@ -189,90 +189,140 @@ describe('Grinder parameter, choice, preset, snapshot, and neural undo integrati
         });
     }
 
-    it('previews continuous drags transiently and commits one undoable step on release across tone, lab, cab, and drive', async () => {
+    async function drainAsyncTasks(): Promise<void> {
+        await act(async () => {
+            await new Promise((resolve) => setTimeout(resolve, 0));
+        });
+    }
+
+    async function assertContinuousKnobDrag(input: {
+        name: RegExp | string;
+        paramId: string;
+        pointerId: number;
+        startValue: number;
+        midY: number;
+        midValue: number;
+        endY: number;
+        endValue: number;
+        expectedStepCount: number;
+    }): Promise<void> {
+        const knob = screen.getByRole('slider', { name: input.name });
+        prepareKnobDrag(knob);
+        audioParamWrites = [];
+
+        fireEvent.pointerDown(knob, { button: 0, pointerId: input.pointerId, clientY: 100 });
+        fireEvent.pointerMove(knob, { pointerId: input.pointerId, clientY: input.midY });
+        expect(knob).toHaveAttribute('aria-valuenow', String(input.midValue));
+        expect(undoStepStore.value?.pastSteps).toHaveLength(input.expectedStepCount - 1);
+        expect(rawValues()).not.toHaveProperty(input.paramId);
+
+        fireEvent.pointerMove(knob, { pointerId: input.pointerId, clientY: input.endY });
+        expect(knob).toHaveAttribute('aria-valuenow', String(input.endValue));
+        expect(audioParamWrites).toEqual([
+            ['track', 'a', input.paramId, input.midValue],
+            ['track', 'a', input.paramId, input.endValue],
+        ]);
+
+        audioParamWrites = [];
+        fireEvent.pointerUp(knob, { pointerId: input.pointerId });
+        await waitFor(() => expect(undoStepStore.value?.pastSteps).toHaveLength(input.expectedStepCount));
+        expect(rawValues()).toMatchObject({ [input.paramId]: input.endValue });
+        expect(audioParamWrites).toEqual([['track', 'a', input.paramId, input.endValue]]);
+
+        audioParamWrites = [];
+        await act(undo);
+        expect(trackStore.value?.tracks[0]?.devices.map((d) => d.id)).toEqual(['a']);
+        expect(rawValues()).not.toHaveProperty(input.paramId);
+        expect(knob).toHaveAttribute('aria-valuenow', String(input.startValue));
+        expect(audioParamWrites).toEqual([['track', 'a', input.paramId, input.startValue]]);
+
+        audioParamWrites = [];
+        await act(redo);
+        expect(rawValues()).toMatchObject({ [input.paramId]: input.endValue });
+        expect(knob).toHaveAttribute('aria-valuenow', String(input.endValue));
+        expect(audioParamWrites).toEqual([['track', 'a', input.paramId, input.endValue]]);
+    }
+
+    it('previews continuous drags transiently and commits one undoable step on release across tone, gain, lab, cab, drive, and neural', async () => {
         await mountRig([{ id: 'a' }], 'amp');
         render(<GrinderPanel deviceId="a" />);
         const sections = screen.getByRole('group', { name: 'Grinder sections' });
 
-        // 1. Tone knob: bass (5 -> 7)
-        const bassKnob = screen.getByRole('slider', { name: 'Bass' });
-        prepareKnobDrag(bassKnob);
-        fireEvent.pointerDown(bassKnob, { button: 0, pointerId: 1, clientY: 100 });
-        fireEvent.pointerMove(bassKnob, { pointerId: 1, clientY: 85 });
-        expect(bassKnob).toHaveAttribute('aria-valuenow', '6');
-        expect(undoStepStore.value?.pastSteps).toHaveLength(0);
-        expect(rawValues()).not.toHaveProperty('bass');
-        expect(audioParamWrites).toEqual([['track', 'a', 'bass', 6]]);
+        await assertContinuousKnobDrag({
+            name: 'Bass',
+            paramId: 'bass',
+            pointerId: 1,
+            startValue: 5,
+            midY: 85,
+            midValue: 6,
+            endY: 70,
+            endValue: 7,
+            expectedStepCount: 1,
+        });
 
-        fireEvent.pointerMove(bassKnob, { pointerId: 1, clientY: 70 });
-        fireEvent.pointerUp(bassKnob, { pointerId: 1 });
-        await waitFor(() => expect(undoStepStore.value?.pastSteps).toHaveLength(1));
-        expect(rawValues()).toMatchObject({ bass: 7 });
-        expect(audioParamWrites.at(-1)).toEqual(['track', 'a', 'bass', 7]);
+        await assertContinuousKnobDrag({
+            name: /^Gain$/,
+            paramId: 'gain',
+            pointerId: 2,
+            startValue: 5,
+            midY: 85,
+            midValue: 6,
+            endY: 70,
+            endValue: 7,
+            expectedStepCount: 2,
+        });
 
-        await act(undo);
-        expect(trackStore.value?.tracks[0]?.devices.map((d) => d.id)).toEqual(['a']);
-        expect(rawValues()).not.toHaveProperty('bass');
-        expect(bassKnob).toHaveAttribute('aria-valuenow', '5');
-        expect(audioParamWrites.at(-1)).toEqual(['track', 'a', 'bass', 5]);
-
-        await act(redo);
-        expect(rawValues()).toMatchObject({ bass: 7 });
-        expect(bassKnob).toHaveAttribute('aria-valuenow', '7');
-
-        // 2. Lab knob: sagAmount (0.4 -> 0.6)
         fireEvent.click(within(sections).getByRole('button', { name: 'Power & Gate' }));
-        const sagKnob = screen.getByRole('slider', { name: 'Sag' });
-        prepareKnobDrag(sagKnob);
-        fireEvent.pointerDown(sagKnob, { button: 0, pointerId: 2, clientY: 100 });
-        fireEvent.pointerMove(sagKnob, { pointerId: 2, clientY: 70 });
-        expect(sagKnob).toHaveAttribute('aria-valuenow', '0.6');
-        expect(undoStepStore.value?.pastSteps).toHaveLength(1);
-        fireEvent.pointerUp(sagKnob, { pointerId: 2 });
-        await waitFor(() => expect(undoStepStore.value?.pastSteps).toHaveLength(2));
-        expect(rawValues()).toMatchObject({ sagAmount: 0.6 });
+        await assertContinuousKnobDrag({
+            name: 'Sag',
+            paramId: 'sagAmount',
+            pointerId: 3,
+            startValue: 0.4,
+            midY: 85,
+            midValue: 0.5,
+            endY: 70,
+            endValue: 0.6,
+            expectedStepCount: 3,
+        });
 
-        await act(undo);
-        expect(rawValues()).not.toHaveProperty('sagAmount');
-        expect(sagKnob).toHaveAttribute('aria-valuenow', '0.4');
-        await act(redo);
-        expect(rawValues()).toMatchObject({ sagAmount: 0.6 });
-
-        // 3. Cab mic knob: mic1Distance (0.2 -> 0.4)
         fireEvent.click(within(sections).getByRole('button', { name: 'Cabinet' }));
-        const micDistKnob = screen.getByRole('slider', { name: 'Mic 1 distance' });
-        prepareKnobDrag(micDistKnob);
-        fireEvent.pointerDown(micDistKnob, { button: 0, pointerId: 3, clientY: 100 });
-        fireEvent.pointerMove(micDistKnob, { pointerId: 3, clientY: 70 });
-        expect(micDistKnob).toHaveAttribute('aria-valuenow', '0.4');
-        expect(undoStepStore.value?.pastSteps).toHaveLength(2);
-        fireEvent.pointerUp(micDistKnob, { pointerId: 3 });
-        await waitFor(() => expect(undoStepStore.value?.pastSteps).toHaveLength(3));
-        expect(rawValues()).toMatchObject({ mic1Distance: 0.4 });
+        await assertContinuousKnobDrag({
+            name: 'Mic 1 distance',
+            paramId: 'mic1Distance',
+            pointerId: 4,
+            startValue: 0.2,
+            midY: 85,
+            midValue: 0.3,
+            endY: 70,
+            endValue: 0.4,
+            expectedStepCount: 4,
+        });
 
-        await act(undo);
-        expect(rawValues()).not.toHaveProperty('mic1Distance');
-        expect(micDistKnob).toHaveAttribute('aria-valuenow', '0.2');
-        await act(redo);
-        expect(rawValues()).toMatchObject({ mic1Distance: 0.4 });
-
-        // 4. Drive pedal knob: preOverdriveDrive (2.8 -> 4.8)
         fireEvent.click(within(sections).getByRole('button', { name: 'Pedals' }));
-        const odDriveKnob = screen.getByRole('slider', { name: 'Overdrive Drive' });
-        prepareKnobDrag(odDriveKnob);
-        fireEvent.pointerDown(odDriveKnob, { button: 0, pointerId: 4, clientY: 100 });
-        fireEvent.pointerMove(odDriveKnob, { pointerId: 4, clientY: 70 });
-        expect(odDriveKnob).toHaveAttribute('aria-valuenow', '4.8');
-        expect(undoStepStore.value?.pastSteps).toHaveLength(3);
-        fireEvent.pointerUp(odDriveKnob, { pointerId: 4 });
-        await waitFor(() => expect(undoStepStore.value?.pastSteps).toHaveLength(4));
-        expect(rawValues()).toMatchObject({ preOverdriveDrive: 4.8 });
+        await assertContinuousKnobDrag({
+            name: 'Overdrive Drive',
+            paramId: 'preOverdriveDrive',
+            pointerId: 5,
+            startValue: 2.8,
+            midY: 85,
+            midValue: 3.8,
+            endY: 70,
+            endValue: 4.8,
+            expectedStepCount: 5,
+        });
 
-        await act(undo);
-        expect(rawValues()).not.toHaveProperty('preOverdriveDrive');
-        expect(odDriveKnob).toHaveAttribute('aria-valuenow', '2.8');
-        await act(redo);
-        expect(rawValues()).toMatchObject({ preOverdriveDrive: 4.8 });
+        fireEvent.click(within(sections).getByRole('button', { name: 'Neural' }));
+        await assertContinuousKnobDrag({
+            name: 'Blend',
+            paramId: 'neuralMix',
+            pointerId: 6,
+            startValue: 1,
+            midY: 115,
+            midValue: 0.9,
+            endY: 130,
+            endValue: 0.8,
+            expectedStepCount: 6,
+        });
     });
 
     it('creates no undo step when dragging away and releasing back at the starting value', async () => {
@@ -286,61 +336,106 @@ describe('Grinder parameter, choice, preset, snapshot, and neural undo integrati
         expect(bassKnob).toHaveAttribute('aria-valuenow', '7');
         fireEvent.pointerMove(bassKnob, { pointerId: 1, clientY: 100 });
         expect(bassKnob).toHaveAttribute('aria-valuenow', '5');
-        await act(async () => {
-            fireEvent.pointerUp(bassKnob, { pointerId: 1 });
-        });
+        fireEvent.pointerUp(bassKnob, { pointerId: 1 });
+        await drainAsyncTasks();
 
         expect(undoStepStore.value?.pastSteps).toHaveLength(0);
         expect(captureUndoHistory().past).toHaveLength(0);
         expect(rawValues()).not.toHaveProperty('bass');
-        expect(audioParamWrites.at(-1)).toEqual(['track', 'a', 'bass', 5]);
+        expect(audioParamWrites).toEqual([
+            ['track', 'a', 'bass', 7],
+            ['track', 'a', 'bass', 5],
+        ]);
     });
 
-    it('commits discrete switches and choices as undoable steps and keeps Capture engineMode intact on Undo', async () => {
+    it('restores preview without creating an undo step on pointerCancel', async () => {
+        await mountRig([{ id: 'a' }], 'amp');
+        render(<GrinderPanel deviceId="a" />);
+        const bassKnob = screen.getByRole('slider', { name: 'Bass' });
+        prepareKnobDrag(bassKnob);
+
+        fireEvent.pointerDown(bassKnob, { button: 0, pointerId: 1, clientY: 100 });
+        fireEvent.pointerMove(bassKnob, { pointerId: 1, clientY: 70 });
+        expect(bassKnob).toHaveAttribute('aria-valuenow', '7');
+        expect(audioParamWrites).toEqual([['track', 'a', 'bass', 7]]);
+
+        fireEvent.pointerCancel(bassKnob, { pointerId: 1 });
+        await drainAsyncTasks();
+
+        expect(bassKnob).toHaveAttribute('aria-valuenow', '5');
+        expect(audioParamWrites).toEqual([
+            ['track', 'a', 'bass', 7],
+            ['track', 'a', 'bass', 5],
+        ]);
+        expect(undoStepStore.value?.pastSteps).toHaveLength(0);
+        expect(captureUndoHistory().past).toHaveLength(0);
+        expect(rawValues()).not.toHaveProperty('bass');
+    });
+
+    it('commits discrete switches and choices as undoable steps and preserves Capture engineMode across Undo and Redo', async () => {
         await mountRig([{ id: 'a' }], 'amp');
         render(<GrinderPanel deviceId="a" />);
         const sections = screen.getByRole('group', { name: 'Grinder sections' });
+        let stepCount = 0;
 
-        // Amp switches/choices
         fireEvent.click(screen.getByRole('button', { name: 'Bright' }));
-        await waitFor(() => expect(rawValues().bright).toBe(1));
-        fireEvent.click(screen.getByRole('button', { name: '6L6' }));
-        await waitFor(() => expect(rawValues().powerTubeType).toBe(0));
-        fireEvent.click(screen.getByRole('button', { name: /^Clean Twin/ }));
-        await waitFor(() => expect(rawValues().ampModel).toBe(0));
-        fireEvent.click(screen.getByRole('button', { name: 'Clean', pressed: false }));
-        await waitFor(() => expect(rawValues().channel).toBe(0));
+        await waitFor(() => expect(undoStepStore.value?.pastSteps).toHaveLength(++stepCount));
+        expect(rawValues().bright).toBe(1);
+        expect(screen.getByRole('button', { name: 'Bright' })).toHaveAttribute('aria-pressed', 'true');
 
-        // Cab switches/choices
+        fireEvent.click(screen.getByRole('button', { name: '6L6' }));
+        await waitFor(() => expect(undoStepStore.value?.pastSteps).toHaveLength(++stepCount));
+        expect(rawValues().powerTubeType).toBe(0);
+        expect(screen.getByRole('button', { name: '6L6' })).toHaveAttribute('aria-pressed', 'true');
+
+        fireEvent.click(screen.getByRole('button', { name: /^Clean Twin/ }));
+        await waitFor(() => expect(undoStepStore.value?.pastSteps).toHaveLength(++stepCount));
+        expect(rawValues().ampModel).toBe(0);
+
+        fireEvent.click(screen.getByRole('button', { name: 'Clean', pressed: false }));
+        await waitFor(() => expect(undoStepStore.value?.pastSteps).toHaveLength(++stepCount));
+        expect(rawValues().channel).toBe(0);
+
         fireEvent.click(within(sections).getByRole('button', { name: 'Cabinet' }));
         fireEvent.click(screen.getByRole('button', { name: 'Cab Enabled' }));
-        await waitFor(() => expect(rawValues().cabEnabled).toBe(0));
-        fireEvent.click(screen.getByRole('button', { name: '2x12 Open' }));
-        await waitFor(() => expect(rawValues().cabIrSlot).toBe(1));
-        fireEvent.click(screen.getByRole('button', { name: 'Parametric' }));
-        await waitFor(() => expect(rawValues().cabType).toBe(1));
-        fireEvent.click(screen.getByRole('button', { name: 'Parallel' }));
-        await waitFor(() => expect(rawValues().routingMode).toBe(1));
+        await waitFor(() => expect(undoStepStore.value?.pastSteps).toHaveLength(++stepCount));
+        expect(rawValues().cabEnabled).toBe(0);
 
-        // Lab gate toggle & Drive pedal toggle
+        fireEvent.click(screen.getByRole('button', { name: '2x12 Open' }));
+        await waitFor(() => expect(undoStepStore.value?.pastSteps).toHaveLength(++stepCount));
+        expect(rawValues().cabIrSlot).toBe(1);
+
+        fireEvent.click(screen.getByRole('button', { name: 'Parametric' }));
+        await waitFor(() => expect(undoStepStore.value?.pastSteps).toHaveLength(++stepCount));
+        expect(rawValues().cabType).toBe(1);
+
+        fireEvent.click(screen.getByRole('button', { name: 'Parallel' }));
+        await waitFor(() => expect(undoStepStore.value?.pastSteps).toHaveLength(++stepCount));
+        expect(rawValues().routingMode).toBe(1);
+
         fireEvent.click(within(sections).getByRole('button', { name: 'Power & Gate' }));
         fireEvent.click(screen.getByRole('button', { name: 'Gate Off' }));
-        await waitFor(() => expect(rawValues().gateEnabled).toBe(1));
+        await waitFor(() => expect(undoStepStore.value?.pastSteps).toHaveLength(++stepCount));
+        expect(rawValues().gateEnabled).toBe(1);
 
         fireEvent.click(within(sections).getByRole('button', { name: 'Pedals' }));
-        fireEvent.click(screen.getAllByRole('button', { name: 'Off' })[1]!);
-        await waitFor(() => expect(rawValues().preOverdriveEnabled).toBe(1));
+        const overdriveCard = screen.getByText('Overdrive').parentElement;
+        if (!overdriveCard) {
+            throw new Error('Missing Overdrive toggle row');
+        }
+        fireEvent.click(within(overdriveCard).getByRole('button'));
+        await waitFor(() => expect(undoStepStore.value?.pastSteps).toHaveLength(++stepCount));
+        expect(rawValues().preOverdriveEnabled).toBe(1);
 
-        // Neural engineMode: Circuit (0) -> Capture (1) -> Circuit (0) -> Undo must restore Capture (1), never Hybrid (2)
+        // Neural engineMode: Circuit (0) -> Capture (1) -> Circuit (0) -> Undo -> Redo -> Undo
         fireEvent.click(within(sections).getByRole('button', { name: 'Neural' }));
-        const beforeEngine = undoStepStore.value?.pastSteps.length ?? 0;
         fireEvent.click(screen.getByRole('button', { name: /^Capture / }));
-        await waitFor(() => expect(undoStepStore.value?.pastSteps).toHaveLength(beforeEngine + 1));
+        await waitFor(() => expect(undoStepStore.value?.pastSteps).toHaveLength(++stepCount));
         expect(rawValues().engineMode).toBe(1);
         expect(rawValues()).not.toHaveProperty('neuralEnabled');
 
         fireEvent.click(screen.getByRole('button', { name: /^Circuit / }));
-        await waitFor(() => expect(undoStepStore.value?.pastSteps).toHaveLength(beforeEngine + 2));
+        await waitFor(() => expect(undoStepStore.value?.pastSteps).toHaveLength(++stepCount));
         expect(rawValues().engineMode).toBe(0);
 
         audioParamWrites = [];
@@ -349,6 +444,78 @@ describe('Grinder parameter, choice, preset, snapshot, and neural undo integrati
         expect(rawValues()).not.toHaveProperty('neuralEnabled');
         expect(getGrinderState('a').patch.engineMode).toBe('capture');
         expect(audioParamWrites).toEqual([['track', 'a', 'engineMode', 1]]);
+
+        audioParamWrites = [];
+        await act(redo);
+        expect(rawValues().engineMode).toBe(0);
+        expect(rawValues()).not.toHaveProperty('neuralEnabled');
+        expect(getGrinderState('a').patch.engineMode).toBe('circuit');
+        expect(audioParamWrites).toEqual([['track', 'a', 'engineMode', 0]]);
+
+        audioParamWrites = [];
+        await act(undo);
+        expect(rawValues().engineMode).toBe(1);
+        expect(getGrinderState('a').patch.engineMode).toBe('capture');
+        expect(audioParamWrites).toEqual([['track', 'a', 'engineMode', 1]]);
+
+        // Undo Capture back to absent engineMode
+        audioParamWrites = [];
+        await act(undo);
+        expect(rawValues()).not.toHaveProperty('engineMode');
+        expect(getGrinderState('a').patch.engineMode).toBe('circuit');
+        expect(audioParamWrites).toEqual([['track', 'a', 'engineMode', 0]]);
+
+        // Undo preOverdriveEnabled & Redo back
+        fireEvent.click(within(sections).getByRole('button', { name: 'Pedals' }));
+        const odCardForUndo = screen.getByText('Overdrive').parentElement;
+        if (!odCardForUndo) {
+            throw new Error('Missing Overdrive toggle row');
+        }
+        audioParamWrites = [];
+        await act(undo);
+        expect(rawValues()).not.toHaveProperty('preOverdriveEnabled');
+        expect(within(odCardForUndo).getByRole('button')).toHaveAttribute('aria-pressed', 'false');
+        expect(audioParamWrites).toEqual([['track', 'a', 'preOverdriveEnabled', 0]]);
+        await act(redo);
+        expect(rawValues().preOverdriveEnabled).toBe(1);
+        expect(within(odCardForUndo).getByRole('button')).toHaveAttribute('aria-pressed', 'true');
+        await act(undo);
+
+        // Undo gateEnabled
+        fireEvent.click(within(sections).getByRole('button', { name: 'Power & Gate' }));
+        audioParamWrites = [];
+        await act(undo);
+        expect(rawValues()).not.toHaveProperty('gateEnabled');
+        expect(screen.getByRole('button', { name: 'Gate Off' })).toHaveAttribute('aria-pressed', 'false');
+        expect(audioParamWrites).toEqual([['track', 'a', 'gateEnabled', 0]]);
+
+        // Undo routingMode, cabType, cabIrSlot, cabEnabled
+        fireEvent.click(within(sections).getByRole('button', { name: 'Cabinet' }));
+        await act(undo);
+        expect(rawValues()).not.toHaveProperty('routingMode');
+        await act(undo);
+        expect(rawValues()).not.toHaveProperty('cabType');
+        await act(undo);
+        expect(rawValues()).not.toHaveProperty('cabIrSlot');
+        expect(screen.getByRole('button', { name: '4x12 Tight' })).toHaveAttribute('aria-pressed', 'true');
+        await act(undo);
+        expect(rawValues()).not.toHaveProperty('cabEnabled');
+        expect(screen.getByRole('button', { name: 'Cab Enabled' })).toHaveAttribute('aria-pressed', 'true');
+
+        // Undo channel, ampModel, powerTubeType, bright
+        fireEvent.click(within(sections).getByRole('button', { name: 'Amp' }));
+        await act(undo);
+        expect(rawValues()).not.toHaveProperty('channel');
+        await act(undo);
+        expect(rawValues()).not.toHaveProperty('ampModel');
+        await act(undo);
+        expect(rawValues()).not.toHaveProperty('powerTubeType');
+        expect(screen.getByRole('button', { name: 'EL34' })).toHaveAttribute('aria-pressed', 'true');
+        audioParamWrites = [];
+        await act(undo);
+        expect(rawValues()).not.toHaveProperty('bright');
+        expect(screen.getByRole('button', { name: 'Bright' })).toHaveAttribute('aria-pressed', 'false');
+        expect(audioParamWrites).toEqual([['track', 'a', 'bright', 0]]);
     });
 
     it('deletes previously undeclared keys from the raw CRDT doc on Undo and restores resting defaults', async () => {
@@ -401,49 +568,195 @@ describe('Grinder parameter, choice, preset, snapshot, and neural undo integrati
         await mountRig([{ id: 'a' }], 'browse');
         render(<GrinderPanel deviceId="a" />);
 
+        audioParamWrites = [];
         fireEvent.click(screen.getByRole('button', { name: /^Clean Twin/ }));
         await waitFor(() => expect(undoStepStore.value?.pastSteps).toHaveLength(1));
         expect(rawValues()).toMatchObject({ ampModel: 0, gain: 3, channel: 0, master: 6 });
         expect(getGrinderState('a').patch).toMatchObject({ name: 'Clean Twin', ampModel: 'clean-twin', gain: 3 });
+        expect(audioParamWrites).toEqual(
+            expect.arrayContaining([
+                ['track', 'a', 'ampModel', 0],
+                ['track', 'a', 'gain', 3],
+                ['track', 'a', 'channel', 0],
+                ['track', 'a', 'master', 6],
+            ])
+        );
 
+        audioParamWrites = [];
         await act(undo);
         expect(trackStore.value?.tracks[0]?.devices.map((d) => d.id)).toEqual(['a']);
         expect(rawValues()).not.toHaveProperty('ampModel');
         expect(rawValues()).not.toHaveProperty('gain');
         expect(getGrinderState('a').patch).toMatchObject({ ampModel: 'crunch-jcm', gain: 5 });
+        expect(audioParamWrites).toEqual(
+            expect.arrayContaining([
+                ['track', 'a', 'ampModel', 1],
+                ['track', 'a', 'gain', 5],
+                ['track', 'a', 'channel', 1],
+                ['track', 'a', 'master', 5],
+            ])
+        );
 
+        audioParamWrites = [];
         await act(redo);
         expect(rawValues()).toMatchObject({ ampModel: 0, gain: 3, channel: 0, master: 6 });
         expect(getGrinderState('a').patch).toMatchObject({ ampModel: 'clean-twin', gain: 3 });
+        expect(audioParamWrites).toEqual(
+            expect.arrayContaining([
+                ['track', 'a', 'ampModel', 0],
+                ['track', 'a', 'gain', 3],
+            ])
+        );
 
-        // Load Live Rig, recall Drive then Clean, Undo -> Drive, Redo -> Clean
+        // Load Live Rig, recall Drive, Undo Drive back to Live Rig base, Redo Drive, then Clean -> Undo -> Redo
         fireEvent.click(screen.getByRole('button', { name: /^Live Rig/ }));
         await waitFor(() => expect(undoStepStore.value?.pastSteps).toHaveLength(2));
         expect(getGrinderState('a').patch).toMatchObject({ name: 'Live Rig', gain: 6 });
 
         const snapshotsSection = screen.getByText('Snapshots').parentElement!;
+        audioParamWrites = [];
         fireEvent.click(within(snapshotsSection).getByRole('button', { name: /^Drive$/ }));
         await waitFor(() => expect(undoStepStore.value?.pastSteps).toHaveLength(3));
         expect(rawValues()).toMatchObject({ gain: 7, preOverdriveEnabled: 1 });
         expect(within(snapshotsSection).getByRole('button', { name: /^Drive$/ })).toHaveAttribute('aria-pressed', 'true');
+        expect(audioParamWrites).toEqual([
+            ['track', 'a', 'gain', 7],
+            ['track', 'a', 'preOverdriveEnabled', 1],
+        ]);
 
+        audioParamWrites = [];
+        await act(undo);
+        expect(rawValues()).toMatchObject({ gain: 6 });
+        expect(rawValues()).not.toHaveProperty('preOverdriveEnabled');
+        expect(getGrinderState('a').patch.gain).toBe(6);
+        expect(within(snapshotsSection).getByRole('button', { name: /^Drive$/ })).toHaveAttribute(
+            'aria-pressed',
+            'false'
+        );
+        expect(audioParamWrites).toEqual(
+            expect.arrayContaining([
+                ['track', 'a', 'gain', 6],
+                ['track', 'a', 'preOverdriveEnabled', 0],
+            ])
+        );
+
+        audioParamWrites = [];
+        await act(redo);
+        expect(rawValues()).toMatchObject({ gain: 7, preOverdriveEnabled: 1 });
+        expect(within(snapshotsSection).getByRole('button', { name: /^Drive$/ })).toHaveAttribute('aria-pressed', 'true');
+        expect(audioParamWrites).toEqual([
+            ['track', 'a', 'gain', 7],
+            ['track', 'a', 'preOverdriveEnabled', 1],
+        ]);
+
+        audioParamWrites = [];
         fireEvent.click(within(snapshotsSection).getByRole('button', { name: /^Clean$/ }));
         await waitFor(() => expect(undoStepStore.value?.pastSteps).toHaveLength(4));
         expect(rawValues()).toMatchObject({ gain: 3, preOverdriveEnabled: 0 });
         expect(within(snapshotsSection).getByRole('button', { name: /^Clean$/ })).toHaveAttribute('aria-pressed', 'true');
+        expect(audioParamWrites).toEqual([
+            ['track', 'a', 'gain', 3],
+            ['track', 'a', 'preOverdriveEnabled', 0],
+        ]);
 
+        audioParamWrites = [];
         await act(undo);
         expect(rawValues()).toMatchObject({ gain: 7, preOverdriveEnabled: 1 });
         expect(getGrinderState('a').patch.gain).toBe(7);
         expect(within(snapshotsSection).getByRole('button', { name: /^Drive$/ })).toHaveAttribute('aria-pressed', 'true');
+        expect(audioParamWrites).toEqual(
+            expect.arrayContaining([
+                ['track', 'a', 'gain', 7],
+                ['track', 'a', 'preOverdriveEnabled', 1],
+            ])
+        );
 
+        audioParamWrites = [];
         await act(redo);
         expect(rawValues()).toMatchObject({ gain: 3, preOverdriveEnabled: 0 });
         expect(getGrinderState('a').patch.gain).toBe(3);
         expect(within(snapshotsSection).getByRole('button', { name: /^Clean$/ })).toHaveAttribute('aria-pressed', 'true');
+        expect(audioParamWrites).toEqual([
+            ['track', 'a', 'gain', 3],
+            ['track', 'a', 'preOverdriveEnabled', 0],
+        ]);
     });
 
-    it('commits factory voice and imported NAM capture selections as undoable batches without sending JSON via numeric APIs', async () => {
+    it('commits built-in voice selections from absent slot 0 and across slots with Undo/Redo engine sync', async () => {
+        await mountRig([{ id: 'a' }], 'neural');
+        render(<GrinderPanel deviceId="a" />);
+
+        // First edit: Factory Amp A (slot 0) from absent {} -> Undo back to {} -> Redo
+        fireEvent.click(screen.getByRole('button', { name: /Factory Amp A/ }));
+        await waitFor(() => expect(undoStepStore.value?.pastSteps).toHaveLength(1));
+        expect(rawValues()).not.toHaveProperty('neuralModelMode');
+        expect(rawValues()).toMatchObject({ neuralModelSlot: 0 });
+        expect(getGrinderState('a').patch).toMatchObject({
+            neuralModelSource: 'builtin',
+            neuralModelId: 'factory-amp-a',
+        });
+        await waitFor(() =>
+            expect(audioPatchWrites).toContainEqual(['track', 'a', { neuralModelMode: 'builtin', neuralModelSlot: 0 }])
+        );
+
+        audioPatchWrites = [];
+        await act(undo);
+        expect(rawValues()).not.toHaveProperty('neuralModelSlot');
+        expect(rawValues()).toEqual({});
+        expect(getGrinderState('a').patch).toMatchObject({
+            neuralModelSource: 'builtin',
+            neuralModelId: DEFAULT_PATCH.neuralModelId,
+        });
+        await waitFor(() =>
+            expect(audioPatchWrites).toContainEqual(['track', 'a', { neuralModelMode: 'builtin', neuralModelSlot: 0 }])
+        );
+
+        audioPatchWrites = [];
+        await act(redo);
+        expect(rawValues()).toMatchObject({ neuralModelSlot: 0 });
+        expect(getGrinderState('a').patch.neuralModelId).toBe('factory-amp-a');
+        await waitFor(() =>
+            expect(audioPatchWrites).toContainEqual(['track', 'a', { neuralModelMode: 'builtin', neuralModelSlot: 0 }])
+        );
+
+        // Builtin-to-builtin: Factory Rig B (slot 1) -> Vintage Stack C (slot 2) -> Undo -> Redo
+        audioPatchWrites = [];
+        fireEvent.click(screen.getByRole('button', { name: /Factory Rig B/ }));
+        await waitFor(() => expect(undoStepStore.value?.pastSteps).toHaveLength(2));
+        expect(rawValues()).not.toHaveProperty('neuralModelMode');
+        expect(rawValues()).toMatchObject({ neuralModelSlot: 1, neuralPlacement: 1 });
+        expect(getGrinderState('a').patch).toMatchObject({
+            neuralModelSource: 'builtin',
+            neuralModelId: 'factory-rig-b',
+        });
+        await waitFor(() =>
+            expect(audioPatchWrites).toContainEqual(['track', 'a', { neuralModelMode: 'builtin', neuralModelSlot: 1 }])
+        );
+
+        audioPatchWrites = [];
+        fireEvent.click(screen.getByRole('button', { name: /Vintage Stack C/ }));
+        await waitFor(() => expect(undoStepStore.value?.pastSteps).toHaveLength(3));
+        expect(rawValues()).toMatchObject({ neuralModelSlot: 2, neuralPlacement: 0 });
+        await waitFor(() =>
+            expect(audioPatchWrites).toContainEqual(['track', 'a', { neuralModelMode: 'builtin', neuralModelSlot: 2 }])
+        );
+
+        audioPatchWrites = [];
+        await act(undo);
+        expect(rawValues()).toMatchObject({ neuralModelSlot: 1, neuralPlacement: 1 });
+        await waitFor(() =>
+            expect(audioPatchWrites).toContainEqual(['track', 'a', { neuralModelMode: 'builtin', neuralModelSlot: 1 }])
+        );
+
+        audioPatchWrites = [];
+        await act(redo);
+        expect(rawValues()).toMatchObject({ neuralModelSlot: 2, neuralPlacement: 0 });
+        await waitFor(() =>
+            expect(audioPatchWrites).toContainEqual(['track', 'a', { neuralModelMode: 'builtin', neuralModelSlot: 2 }])
+        );
+    });
+
+    it('commits imported NAM capture from absent {} cleanly and reverts between Factory Rig B and Lead Capture', async () => {
         const entry = parseGrinderNamFile({
             file_name: 'Lead Capture.nam',
             file_text: JSON.stringify(SAMPLE_NAM_DOCUMENT),
@@ -461,12 +774,62 @@ describe('Grinder parameter, choice, preset, snapshot, and neural undo integrati
         });
         render(<GrinderPanel deviceId="a" />);
 
+        // First import from absent {} -> Undo deletes all neuralCustom* keys -> Redo restores
+        fireEvent.click(screen.getByRole('button', { name: /Lead Capture/ }));
+        await waitFor(() => expect(undoStepStore.value?.pastSteps).toHaveLength(1));
+        expect(rawValues()).toMatchObject({
+            neuralModelMode: 1,
+            neuralCustomTier: 0,
+            neuralCustomModelDigest0: expect.any(Number),
+        });
+        expect(audioParamWrites.every(([, , , value]) => typeof value === 'number' && Number.isFinite(value))).toBe(true);
+        await waitFor(() =>
+            expect(audioPatchWrites.at(-1)?.[2]).toMatchObject({
+                neuralModelMode: 'imported',
+                modelJson: expect.any(String),
+            })
+        );
+
+        audioPatchWrites = [];
+        await act(undo);
+        expect(rawValues()).toEqual({});
+        expect(Object.keys(rawValues()).some((key) => key.startsWith('neuralCustom'))).toBe(false);
+        expect(getGrinderState('a').patch).toMatchObject({
+            neuralModelSource: 'builtin',
+            neuralModelId: DEFAULT_PATCH.neuralModelId,
+        });
+        await waitFor(() =>
+            expect(audioPatchWrites).toContainEqual(['track', 'a', { neuralModelMode: 'builtin', neuralModelSlot: 0 }])
+        );
+
+        audioPatchWrites = [];
+        await act(redo);
+        expect(rawValues()).toMatchObject({
+            neuralModelMode: 1,
+            neuralCustomTier: 0,
+            neuralCustomModelDigest0: expect.any(Number),
+        });
+        expect(getGrinderState('a').patch).toMatchObject({
+            neuralModelSource: 'imported',
+            neuralModelId: entry.id,
+        });
+        await waitFor(() =>
+            expect(audioPatchWrites.at(-1)?.[2]).toMatchObject({
+                neuralModelMode: 'imported',
+                modelJson: expect.any(String),
+            })
+        );
+
+        // Undo back to {}, select Factory Rig B, then select Lead Capture, Undo back to Factory Rig B, Redo
+        await act(undo);
         fireEvent.click(screen.getByRole('button', { name: /Factory Rig B/ }));
         await waitFor(() => expect(undoStepStore.value?.pastSteps).toHaveLength(1));
-        expect(rawValues()).toMatchObject({ neuralModelMode: 0, neuralModelSlot: 1, neuralPlacement: 1 });
-        await waitFor(() =>
-            expect(audioPatchWrites).toContainEqual(['track', 'a', { neuralModelMode: 'builtin', neuralModelSlot: 1 }])
-        );
+        expect(rawValues()).not.toHaveProperty('neuralModelMode');
+        expect(rawValues()).toMatchObject({ neuralModelSlot: 1, neuralPlacement: 1 });
+        expect(getGrinderState('a').patch).toMatchObject({
+            neuralModelSource: 'builtin',
+            neuralModelId: 'factory-rig-b',
+        });
 
         audioPatchWrites = [];
         audioParamWrites = [];
@@ -487,7 +850,12 @@ describe('Grinder parameter, choice, preset, snapshot, and neural undo integrati
 
         audioPatchWrites = [];
         await act(undo);
-        expect(rawValues()).toMatchObject({ neuralModelMode: 0, neuralModelSlot: 1 });
+        expect(rawValues()).not.toHaveProperty('neuralModelMode');
+        expect(rawValues()).toMatchObject({ neuralModelSlot: 1, neuralPlacement: 1 });
+        expect(getGrinderState('a').patch).toMatchObject({
+            neuralModelSource: 'builtin',
+            neuralModelId: 'factory-rig-b',
+        });
         await waitFor(() =>
             expect(audioPatchWrites).toContainEqual(['track', 'a', { neuralModelMode: 'builtin', neuralModelSlot: 1 }])
         );

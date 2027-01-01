@@ -68,12 +68,20 @@ function buildChoicePayload(origin: GrinderCommitOrigin, paramId: string, plan: 
     return payload;
 }
 
+function cancelQueuedChoiceKeys(deviceId: string, paramId: string): void {
+    paramBatcher.cancel(`${deviceId}:${paramId}`);
+    if (paramId === 'engineMode') {
+        paramBatcher.cancel(`${deviceId}:neuralEnabled`);
+    }
+}
+
 async function executeChoiceCommit(
     origin: GrinderCommitOrigin,
     matchesCurrent: () => unknown,
     paramId: string,
     plan: ChoicePlan
 ): Promise<void> {
+    cancelQueuedChoiceKeys(origin.deviceId, paramId);
     const runtime = captureDeviceParameterRuntimeWriteAuthority(origin.trackId, origin.deviceId, paramId);
     try {
         await executeUserAppAction(
@@ -109,10 +117,7 @@ export function commitGrinderChoice(deviceId: string, paramId: string, value: nu
         return Promise.resolve();
     }
 
-    paramBatcher.cancel(`${deviceId}:${paramId}`);
-    if (paramId === 'engineMode') {
-        paramBatcher.cancel(`${deviceId}:neuralEnabled`);
-    }
+    cancelQueuedChoiceKeys(deviceId, paramId);
 
     let initialPlan: ChoicePlan | null = null;
     if (!context.hasPending()) {

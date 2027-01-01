@@ -15,6 +15,7 @@ import {
     type GrinderImportedNeuralPatchResolution,
 } from '../models/GrinderNeuralModelContent';
 import { grinderNeuralProfileFromParamValues } from '../models/GrinderNeuralProfileParams';
+import { DEFAULT_PATCH } from '../models/GrinderPatch';
 import { grinderNeuralLibraryStore } from '../stores/grinderNeuralLibraryStore';
 import { getGrinderState, replaceGrinderProjectParameters } from '../stores/grinderStore';
 
@@ -131,8 +132,17 @@ function revertToBuiltinIfHydrated(live: LiveGrinderTarget, options: { force: bo
         }
         const slot = readBuiltinSlot(live.parameterValues);
         if (slot === null) {
-            if (grinderNeuralHydration.lastBuiltinSlot(live.deviceId) !== null) {
+            if (
+                grinderNeuralHydration.hasObservedBuiltinSlot(live.deviceId) &&
+                grinderNeuralHydration.lastBuiltinSlot(live.deviceId) !== null
+            ) {
                 grinderNeuralHydration.recordBuiltinSlot(live.deviceId, null);
+                replaceGrinderProjectParameters(live.deviceId, {
+                    ...live.parameterValues,
+                    [GRINDER_NEURAL_MODEL_MODE_KEY]: 0,
+                });
+                const defaultSlot = getNeuralModelSlot(DEFAULT_PATCH.neuralModelId) ?? 0;
+                pushNeuralPatch(live, { neuralModelMode: 'builtin', neuralModelSlot: defaultSlot }, false);
             }
             return;
         }

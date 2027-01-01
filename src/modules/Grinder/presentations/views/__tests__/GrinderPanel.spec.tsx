@@ -39,8 +39,10 @@ import { DEFAULT_PATCH } from '../../../models/GrinderPatch';
 import { parseGrinderNamFile } from '../../../services/parseGrinderNamFile';
 import { grinderNeuralLibraryStore } from '../../../stores/grinderNeuralLibraryStore';
 import { getGrinderState, grinderStore } from '../../../stores/grinderStore';
+import { grinderNeuralHydration } from '../../../useCases/grinderNeuralHydrationState';
 import { beginMicDrag } from '../../../useCases/grinderParamBridge/beginMicDrag';
 import { grinderParamBridgeDependencies } from '../../../useCases/grinderParamBridge/grinderParamBridgeDependencies';
+import { paramBatcher } from '../../../useCases/grinderParamBridge/helpers';
 import { GRINDER_PRESETS } from '../../../useCases/grinderPresets';
 import { restoreGrinderNeuralLibrary } from '../../../useCases/restoreGrinderNeuralLibrary';
 import { GrinderPanel } from '../GrinderPanel';
@@ -90,10 +92,31 @@ describe('GrinderPanel', () => {
         trackStore.set({ tracks, selectedTrackId: tracks[0]?.id ?? null, ghostClips: [] });
     }
 
-    async function mountCommandRuntime(tracks: Track[], selectedTrackId = tracks[0]?.id ?? null) {
+    async function mountCommandRuntime(
+        tracks: Track[],
+        registerCleanup: (fn: () => void) => void,
+        selectedTrackId = tracks[0]?.id ?? null
+    ) {
+        function cleanupRuntime() {
+            paramBatcher.cancelAll();
+            cleanup();
+            clearUndoHistory();
+            resetActionReplayAuthority();
+            readAudioEngine().setUseCaseDeviceCollaborators(null);
+            vi.restoreAllMocks();
+            clearHandlerRegistry();
+            trackStore.set({ ...defaultTrackState, tracks: [] });
+            flushAutomergeStorageWrites();
+            removeCrdtDoc('root');
+            configureAutomergeStoragePort(null);
+            grinderNeuralHydration.resetForProject();
+            grinderStore.set({});
+        }
+        registerCleanup(cleanupRuntime);
         configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
         configureAutomergeStoragePort(null);
         resetCrdtProjectAuthority('GrinderPanel integration');
+        grinderNeuralHydration.resetForProject();
         removeCrdtDoc('root');
         createCrdtDoc('root');
         registerCrdtStorageRuntime();
@@ -138,19 +161,6 @@ describe('GrinderPanel', () => {
                     throw new Error(`Missing Grinder ${deviceId} on ${trackId}`);
                 }
                 return device.parameterValues;
-            },
-            cleanupRuntime() {
-                cleanup();
-                clearUndoHistory();
-                resetActionReplayAuthority();
-                readAudioEngine().setUseCaseDeviceCollaborators(null);
-                vi.restoreAllMocks();
-                clearHandlerRegistry();
-                trackStore.set({ ...defaultTrackState, tracks: [] });
-                flushAutomergeStorageWrites();
-                removeCrdtDoc('root');
-                configureAutomergeStoragePort(null);
-                grinderStore.set({});
             },
         };
     }
@@ -247,15 +257,17 @@ describe('GrinderPanel', () => {
             [device_id]: { patch: { ...DEFAULT_PATCH, uiSection: 'lab' }, basePatch: DEFAULT_PATCH },
             [otherDeviceId]: { patch: otherPatch, basePatch: DEFAULT_PATCH },
         });
-        const runtime = await mountCommandRuntime([
-            grinderTrack(
-                { gateEnabled: 0, gateThreshold: -36, gateAttack: 8.1, gateRelease: 244 },
-                'track-2',
-                otherDeviceId
-            ),
-            grinderTrack({ gateEnabled: 1, gateThreshold: -53, gateAttack: 4.2, gateRelease: 175 }),
-        ]);
-        onTestFinished(() => runtime.cleanupRuntime());
+        const runtime = await mountCommandRuntime(
+            [
+                grinderTrack(
+                    { gateEnabled: 0, gateThreshold: -36, gateAttack: 8.1, gateRelease: 244 },
+                    'track-2',
+                    otherDeviceId
+                ),
+                grinderTrack({ gateEnabled: 1, gateThreshold: -53, gateAttack: 4.2, gateRelease: 175 }),
+            ],
+            onTestFinished
+        );
 
         render(<GrinderPanel deviceId={device_id} />);
         const panel = within(screen.getByRole('region', { name: 'Grinder controls' }));
@@ -557,8 +569,7 @@ describe('GrinderPanel', () => {
                 [device_id]: { patch: { ...DEFAULT_PATCH, uiSection: 'cab' }, basePatch: DEFAULT_PATCH },
                 [otherDeviceId]: { patch: otherPatch, basePatch: DEFAULT_PATCH },
             });
-            const runtime = await mountCommandRuntime(cabTracks());
-            onTestFinished(() => runtime.cleanupRuntime());
+            const runtime = await mountCommandRuntime(cabTracks(), onTestFinished);
 
             render(<GrinderPanel deviceId={device_id} />);
             const panel = within(screen.getByRole('region', { name: 'Grinder controls' }));
@@ -743,8 +754,7 @@ describe('GrinderPanel', () => {
                 [device_id]: { patch: { ...DEFAULT_PATCH, uiSection: 'cab' }, basePatch: DEFAULT_PATCH },
                 [otherDeviceId]: { patch: otherPatch, basePatch: DEFAULT_PATCH },
             });
-            const runtime = await mountCommandRuntime(cabTracks());
-            onTestFinished(() => runtime.cleanupRuntime());
+            const runtime = await mountCommandRuntime(cabTracks(), onTestFinished);
 
             render(<GrinderPanel deviceId={device_id} />);
             const panel = within(screen.getByRole('region', { name: 'Grinder controls' }));
@@ -826,8 +836,7 @@ describe('GrinderPanel', () => {
     it('reflects Live Rig recall after real project parameter persistence and hydration', async ({
         onTestFinished,
     }) => {
-        const runtime = await mountCommandRuntime([grinderTrack({})]);
-        onTestFinished(() => runtime.cleanupRuntime());
+        const runtime = await mountCommandRuntime([grinderTrack({})], onTestFinished);
 
         render(<GrinderPanel deviceId={device_id} />);
         fireEvent.change(screen.getByLabelText('Search Grinder presets'), { target: { value: 'Live Rig' } });
@@ -886,8 +895,7 @@ describe('GrinderPanel', () => {
             throw new Error('Missing Live Rig preset');
         }
         grinderStore.set({ [device_id]: { patch: liveRig.patch, basePatch: liveRig.patch } });
-        const runtime = await mountCommandRuntime([grinderTrack({ gain: 6, preOverdriveOrder: 1 })]);
-        onTestFinished(() => runtime.cleanupRuntime());
+        const runtime = await mountCommandRuntime([grinderTrack({ gain: 6, preOverdriveOrder: 1 })], onTestFinished);
 
         render(<GrinderPanel deviceId={device_id} />);
         const snapshotSection = screen.getByText('Snapshots').parentElement;

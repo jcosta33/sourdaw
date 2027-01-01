@@ -830,6 +830,7 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // models onto newly loaded Grinder nodes; neither writes project truth.
         'src/modules/Grinder/useCases/grinderSubscriber.ts': 2,
         'src/modules/Grinder/useCases/index.ts': 1,
+        'src/modules/Grinder/presentations/views/grinderPanel/useGrinderPanel.ts': 3,
         // The declaration and call compile a selection for the guarded Command write.
         'src/modules/Levain/useCases/commitLevainIdentity.ts': 2,
         'src/modules/Levain/useCases/levainParamBridge/helpers.ts': 1,

@@ -39,7 +39,7 @@ export function reconcileGrinderNeuralModelsFromProject(): void {
                 grinderNeuralHydration.observeBuiltinSlot(device.id, slot);
             } else if (slot === null) {
                 if (grinderNeuralHydration.lastBuiltinSlot(device.id) !== null) {
-                    grinderNeuralHydration.recordBuiltinSlot(device.id, null);
+                    grindersToHydrate.push(device.id);
                 }
             } else if (grinderNeuralHydration.lastBuiltinSlot(device.id) !== slot) {
                 grindersToHydrate.push(device.id);

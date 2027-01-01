@@ -131,11 +131,8 @@ function projectPedals(
     );
     return [...retained, ...projected];
 }
-function projectBuiltinNeuralModel(patch: GrinderPatch, slot: number, values: Readonly<Record<string, unknown>>): void {
+function projectBuiltinNeuralModel(patch: GrinderPatch, slot: number): void {
     const model = GRINDER_NEURAL_LIBRARY[slot];
-    if (!model && !Object.hasOwn(values, 'neuralModelMode')) {
-        return;
-    }
     patch.neuralModelId = model?.id ?? DEFAULT_PATCH.neuralModelId;
     patch.neuralModelName = model?.name ?? DEFAULT_PATCH.neuralModelName;
     patch.neuralModelFamily = model?.family ?? DEFAULT_PATCH.neuralModelFamily;
@@ -161,7 +158,7 @@ export function applyGrinderProjectParameters(
         postPedals: projectPedals(patch.postPedals, true, parameterValues),
     };
     if (!importedModel) {
-        projectBuiltinNeuralModel(next, neuralSlot, parameterValues);
+        projectBuiltinNeuralModel(next, neuralSlot);
     }
     for (const key of GRINDER_PROJECT_PARAM_KEYS) {
         const raw = parameterValues[key];

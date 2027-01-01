@@ -35,7 +35,7 @@ const FAUST_RENAME_VERSION_BUMPS: Readonly<Record<string, string>> = {
 // and the undeclared defaults used to undo a first edit of microphone positions,
 // pedal chain order, switches, choices, and pedal parameters back to absence.
 const GRINDER_CONTRACT_VERSION_BUMP: Readonly<Record<string, string>> = {
-    grinder: 'descriptor-v1:fdd8f6fc',
+    grinder: 'descriptor-v1:2b4469f7',
 };
 
 // Spring guidance and retiring inert breakdown depth both change Bacteria’s

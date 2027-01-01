@@ -165,7 +165,6 @@ async function executePatchBatch(input: {
             groupId: crypto.randomUUID(),
             groupLabel,
             shouldExecute: canCommit,
-            shouldCommit: canCommit,
             deviceParameterRuntimeAuthority: (action) => {
                 if (action.type !== 'setDeviceParameter') {
                     return undefined;
