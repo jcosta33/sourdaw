@@ -473,17 +473,6 @@
       "count": 2
     }
   },
-  "src/modules/WorkspaceShell/presentations/components/ShortcutCheatSheet.tsx": {
-    "@eslint-react/exhaustive-deps": {
-      "count": 1
-    },
-    "@eslint-react/no-array-index-key": {
-      "count": 1
-    },
-    "react-hooks/exhaustive-deps": {
-      "count": 1
-    }
-  },
   "src/modules/WorkspaceShell/presentations/components/agentWorkspace/AgentApprovalSection.tsx": {
     "@eslint-react/no-array-index-key": {
       "count": 3

@@ -164,17 +164,19 @@ describe('ShortcutCheatSheet — shortcut groups and dialog surface', () => {
     });
 
     it('stops Delete and Backspace inside the dialog from propagating to window', () => {
-        const windowListener = vi.fn();
-        window.addEventListener('keydown', windowListener);
         render(<ShortcutCheatSheet />);
         fireEvent.keyDown(window, { key: '?' });
 
         const dialog = screen.getByRole('dialog', { name: 'Keyboard shortcuts' });
-        fireEvent.keyDown(dialog, { key: 'Delete' });
-        fireEvent.keyDown(dialog, { key: 'Backspace' });
-
-        window.removeEventListener('keydown', windowListener);
-        expect(windowListener).not.toHaveBeenCalled();
+        const windowListener = vi.fn();
+        window.addEventListener('keydown', windowListener);
+        try {
+            fireEvent.keyDown(dialog, { key: 'Delete' });
+            fireEvent.keyDown(dialog, { key: 'Backspace' });
+            expect(windowListener).not.toHaveBeenCalled();
+        } finally {
+            window.removeEventListener('keydown', windowListener);
+        }
     });
 });
 
@@ -182,23 +184,33 @@ describe('ShortcutCheatSheet — focus management', () => {
     it('moves focus into the dialog on open and restores it on close', async () => {
         const opener = document.createElement('button');
         document.body.append(opener);
-        opener.focus();
-        expect(document.activeElement).toBe(opener);
-
-        render(<ShortcutCheatSheet />);
-        fireEvent.keyDown(window, { key: '?' });
-
-        const dialog = screen.getByRole('dialog', { name: 'Keyboard shortcuts' });
-        expect(document.activeElement).toBe(dialog);
-
-        fireEvent.keyDown(dialog, { key: 'Escape' });
-
-        await waitFor(() => {
+        try {
+            opener.focus();
             expect(document.activeElement).toBe(opener);
-        });
-        opener.remove();
+
+            render(<ShortcutCheatSheet />);
+            fireEvent.keyDown(window, { key: '?' });
+
+            const dialog = screen.getByRole('dialog', { name: 'Keyboard shortcuts' });
+            expect(document.activeElement).toBe(dialog);
+
+            fireEvent.keyDown(dialog, { key: 'Escape' });
+
+            await waitFor(() => {
+                expect(document.activeElement).toBe(opener);
+            });
+        } finally {
+            opener.remove();
+        }
     });
 });
+
+function splitKeyLabels(text: string): string[] {
+    if (text === '') {
+        return [];
+    }
+    return text.split(' / ');
+}
 
 describe('ShortcutCheatSheet — tool keys', () => {
     const TOOL_EXPECTED = [
@@ -221,8 +233,8 @@ describe('ShortcutCheatSheet — tool keys', () => {
             if (row === undefined) {
                 return [];
             }
-            const letters = row.letters === '' ? [] : row.letters.split(' / ');
-            const numbers = row.number === '' ? [] : row.number.split(' / ');
+            const letters = splitKeyLabels(row.letters);
+            const numbers = splitKeyLabels(row.number);
             return [...letters, ...numbers].sort();
         };
 
@@ -231,7 +243,7 @@ describe('ShortcutCheatSheet — tool keys', () => {
 
         expect(actual).toStrictEqual(expected);
 
-        const letterKeys = shown.flatMap((row) => (row.letters === '' ? [] : row.letters.split(' / ')));
+        const letterKeys = shown.flatMap((row) => splitKeyLabels(row.letters));
         expect(letterKeys).not.toContain('A');
     });
 

@@ -182,13 +182,7 @@ function ShortcutListRows({
     );
 }
 
-function ShortcutListSection({
-    section,
-    className,
-}: {
-    section: ShortcutSection;
-    className: string;
-}): ReactElement {
+function ShortcutListSection({ section, className }: { section: ShortcutSection; className: string }): ReactElement {
     return (
         <section className={className}>
             <h2 className="h-7 text-sm leading-5 text-text-primary">{section.title}</h2>
@@ -248,6 +242,29 @@ function LoopStationSection(): ReactElement {
             </div>
             <ShortcutListRows rows={LOOP_STATION_SECTION.rows} normalKeyTracking />
         </section>
+    );
+}
+
+function ShortcutSheetHeader(): ReactElement {
+    return (
+        <header className="flex h-[62px] shrink-0 items-center pt-[3px] pr-4 pl-6">
+            <DialogTitle asChild>
+                <h1 className="flex-1 text-xl leading-[26px] text-text-primary">Keyboard shortcuts</h1>
+            </DialogTitle>
+            <span className="mr-[14px] text-caption leading-[15px] text-text-tertiary">Press ? to open or close</span>
+            <DialogClose asChild>
+                <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    type="button"
+                    aria-label="Close"
+                    title="Close"
+                    className="text-text-tertiary"
+                >
+                    <X className="size-3.5" strokeWidth={1.37} aria-hidden="true" />
+                </Button>
+            </DialogClose>
+        </header>
     );
 }
 
@@ -327,7 +344,9 @@ export const ShortcutCheatSheet = ({
                 return;
             }
             event.preventDefault();
-            setOpenAndReport(!open);
+            const next = !open;
+            setOpen(next);
+            onOpenChange?.(next);
         };
         window.addEventListener('keydown', handler);
         return () => window.removeEventListener('keydown', handler);
@@ -357,27 +376,7 @@ export const ShortcutCheatSheet = ({
                     LIFTED_SURFACE_CLASS_NAME
                 )}
             >
-                <header className="flex h-[62px] shrink-0 items-center pt-[3px] pr-4 pl-6">
-                    <DialogTitle asChild>
-                        <h1 className="flex-1 text-xl leading-[26px] text-text-primary">Keyboard shortcuts</h1>
-                    </DialogTitle>
-                    <span className="mr-[14px] text-caption leading-[15px] text-text-tertiary">
-                        Press ? to open or close
-                    </span>
-                    <DialogClose asChild>
-                        <Button
-                            variant="ghost"
-                            size="icon-sm"
-                            type="button"
-                            aria-label="Close"
-                            title="Close"
-                            className="text-text-tertiary"
-                        >
-                            <X className="size-3.5" strokeWidth={1.37} aria-hidden="true" />
-                        </Button>
-                    </DialogClose>
-                </header>
-
+                <ShortcutSheetHeader />
                 <ShortcutGrid storeShortcuts={storeShortcuts} />
             </DialogContent>
         </Dialog>
