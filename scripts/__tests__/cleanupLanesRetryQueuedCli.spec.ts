@@ -16,7 +16,7 @@ import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import { type CleanupRecord } from '../cleanupLanes.ts';
-import { githubAuthorizationGitEnv } from '../githubAppIdentity.ts';
+import { AUTHOR_LOCK_REASON, githubAuthorizationGitEnv } from '../githubAppIdentity.ts';
 import { laneIdentity, parseWorktrees } from '../removeLane.ts';
 
 import { relativeImportClosure } from './fixtures/relativeImportClosure.ts';
@@ -43,9 +43,10 @@ function fixture() {
     const addLane = (name: string) => {
         const path = join(root, '.agents', 'worktrees', name);
         git(['worktree', 'add', '-b', `fix/${name}`, path]);
+        git(['worktree', 'lock', '--reason', AUTHOR_LOCK_REASON, path]);
         return path;
     };
-    const identity = (path: string) => {
+    const worktree = (path: string) => {
         const entries = parseWorktrees(
             execFileSync('git', ['-C', root, 'worktree', 'list', '--porcelain', '-z'], {
                 encoding: 'utf8',
@@ -56,8 +57,9 @@ function fixture() {
         if (lane === undefined) {
             throw new Error('fixture worktree missing');
         }
-        return laneIdentity(lane);
+        return lane;
     };
+    const identity = (path: string) => laneIdentity(worktree(path));
     const seed = (record: CleanupRecord) => {
         const directory = join(root, '.agents', 'lane-cleanup');
         mkdirSync(directory, { recursive: true });
@@ -79,6 +81,7 @@ function fixture() {
         root,
         git,
         addLane,
+        worktree,
         identity,
         seed,
         records,
@@ -129,12 +132,13 @@ describe('lane:cleanup --retry-queued', () => {
             expect(result.stdout).toContain('reconciled');
             expect(JSON.parse(readFileSync(recordPath, 'utf8'))).toMatchObject({ status: 'reconciled' });
             const status = f.run(['--status']);
+            expect(status.error).toBeUndefined();
             expect(status.status, status.stderr).toBe(0);
             expect(status.stdout).toContain('terminal reconciliation retained');
         } finally {
             f.dispose();
         }
-    }, 60_000);
+    }, 70_000);
 
     it.each(['live', 'reused'] as const)(
         'preserves the exact record bytes for a %s path',
@@ -152,6 +156,7 @@ describe('lane:cleanup --retry-queued', () => {
                     f.git(['worktree', 'unlock', queued]);
                     f.git(['worktree', 'remove', queued]);
                     f.git(['worktree', 'add', '-b', 'fix/reused', queued]);
+                    f.git(['worktree', 'lock', '--reason', AUTHOR_LOCK_REASON, queued]);
                 }
                 const before = readFileSync(recordPath);
                 const key = recordPath
@@ -169,6 +174,7 @@ describe('lane:cleanup --retry-queued', () => {
                 expect(result.stdout).toContain('protected');
                 expect(result.stdout).toContain('custody preserved');
                 expect(readFileSync(recordPath)).toEqual(before);
+                expect(f.worktree(queued)).toMatchObject({ locked: true, lockReason: AUTHOR_LOCK_REASON });
             } finally {
                 f.dispose();
             }
@@ -230,6 +236,7 @@ describe('lane:cleanup --retry-queued', () => {
             const record = queuedRecord(f.root, f.identity(replaced), 0);
             record.removal = { guardFailure: null };
             const recordPath = f.seed(record);
+            const persistedBefore = JSON.parse(readFileSync(recordPath, 'utf8')) as CleanupRecord;
             const before = f.records();
             writeFileSync(join(replaced, 'replacement'), 'new head');
             f.git(['-C', replaced, 'add', 'replacement']);
@@ -240,15 +247,19 @@ describe('lane:cleanup --retry-queued', () => {
             expect(result.error).toBeUndefined();
             expect(result.status, result.stderr).toBe(0);
             expect(result.stdout).toContain('queued worktree identity was replaced');
-            expect(JSON.parse(readFileSync(recordPath, 'utf8'))).toMatchObject({
-                identity: record.identity,
+            const updated = JSON.parse(readFileSync(recordPath, 'utf8')) as CleanupRecord;
+            expect(updated).toMatchObject({
+                identity: persistedBefore.identity,
                 status: 'protected',
                 reason: 'queued worktree identity was replaced; old bookkeeping authority retired',
             });
-            expect(JSON.parse(readFileSync(recordPath, 'utf8')).removal).toBeUndefined();
+            expect(updated.identity).toEqual(record.identity);
+            expect(updated.removal).toBeUndefined();
             expect(f.records()).toEqual(before);
             expect(existsSync(replaced)).toBe(true);
             expect(existsSync(unqueued)).toBe(true);
+            expect(f.worktree(replaced)).toMatchObject({ locked: true, lockReason: AUTHOR_LOCK_REASON });
+            expect(f.worktree(unqueued)).toMatchObject({ locked: true, lockReason: AUTHOR_LOCK_REASON });
         } finally {
             f.dispose();
         }
