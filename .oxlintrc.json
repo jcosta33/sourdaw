@@ -824,7 +824,6 @@
                 "src/modules/Project/useCases/projectPersistence/saveProject/__tests__/saveProject.audioDurability.integration.spec.ts",
                 "src/modules/Project/useCases/projectPersistence/saveProject/__tests__/saveProject.projectDirectory.integration.spec.ts",
                 "src/modules/Project/useCases/projectTemplates/templateDefinitions/createFromTemplate.ts",
-                "src/modules/Proof/presentations/components/__tests__/ProofEqCurve.spec.tsx",
                 "src/modules/Proof/presentations/views/ProofPanel.tsx",
                 "src/modules/Proof/presentations/views/__tests__/ProofDisclosure.integration.spec.tsx",
                 "src/modules/ProofChamber/presentations/components/__tests__/SignalFlowDiagram.spec.tsx",

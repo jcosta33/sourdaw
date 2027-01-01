@@ -117,13 +117,7 @@ function stripComments(source: string): string {
     return source.replaceAll(/\/\*[\S\s]*?\*\//g, ' ').replaceAll(/\/\/[^\n]*/g, ' ');
 }
 
-/**
- * The braced expression starting at `openIndex`.
- *
- * String-aware, because a `readout={`${x}%`}` or a label containing a brace
- * would otherwise close the expression early and truncate the attribute.
- */
-function readBraced(source: string, openIndex: number): string {
+function readDelimited(source: string, openIndex: number, openChar: string, closeChar: string): string {
     let depth = 0;
     let inString = false;
     let quote = '';
@@ -139,16 +133,26 @@ function readBraced(source: string, openIndex: number): string {
             }
             continue;
         }
+        if (char === '/' && source[index + 1] === '/') {
+            const newline = source.indexOf('\n', index + 2);
+            index = newline === -1 ? source.length : newline;
+            continue;
+        }
+        if (char === '/' && source[index + 1] === '*') {
+            const closeComment = source.indexOf('*/', index + 2);
+            index = closeComment === -1 ? source.length : closeComment + 1;
+            continue;
+        }
         if (char === '"' || char === "'" || char === '`') {
             inString = true;
             quote = char;
             continue;
         }
-        if (char === '{') {
+        if (char === openChar) {
             depth++;
             continue;
         }
-        if (char === '}') {
+        if (char === closeChar) {
             depth--;
             if (depth === 0) {
                 return source.slice(openIndex, index + 1);
@@ -156,6 +160,183 @@ function readBraced(source: string, openIndex: number): string {
         }
     }
     return source.slice(openIndex);
+}
+
+/**
+ * The braced expression starting at `openIndex`.
+ *
+ * String-aware, because a `readout={`${x}%`}` or a label containing a brace
+ * would otherwise close the expression early and truncate the attribute.
+ */
+function readBraced(source: string, openIndex: number): string {
+    return readDelimited(source, openIndex, '{', '}');
+}
+
+/** The bracketed expression starting at `openIndex`, string- and comment-aware. */
+function readBracketed(source: string, openIndex: number): string {
+    return readDelimited(source, openIndex, '[', ']');
+}
+
+function skipTrivia(source: string, start: number): number {
+    let index = start;
+    while (index < source.length) {
+        const char = source[index]!;
+        if (/\s/.test(char)) {
+            index++;
+            continue;
+        }
+        if (char === '/' && source[index + 1] === '/') {
+            const newline = source.indexOf('\n', index + 2);
+            index = newline === -1 ? source.length : newline + 1;
+            continue;
+        }
+        if (char === '/' && source[index + 1] === '*') {
+            const closeComment = source.indexOf('*/', index + 2);
+            index = closeComment === -1 ? source.length : closeComment + 2;
+            continue;
+        }
+        break;
+    }
+    return index;
+}
+
+function scanTopLevelEnd(source: string, start: number, stopChars: string): number {
+    let braceDepth = 0;
+    let bracketDepth = 0;
+    let parenDepth = 0;
+    let inString = false;
+    let quote = '';
+    for (let index = start; index < source.length; index++) {
+        const char = source[index]!;
+        if (inString) {
+            if (char === '\\') {
+                index++;
+                continue;
+            }
+            if (char === quote) {
+                inString = false;
+            }
+            continue;
+        }
+        if (char === '/' && source[index + 1] === '/') {
+            const newline = source.indexOf('\n', index + 2);
+            index = newline === -1 ? source.length : newline;
+            continue;
+        }
+        if (char === '/' && source[index + 1] === '*') {
+            const closeComment = source.indexOf('*/', index + 2);
+            index = closeComment === -1 ? source.length : closeComment + 1;
+            continue;
+        }
+        if (char === '"' || char === "'" || char === '`') {
+            inString = true;
+            quote = char;
+            continue;
+        }
+        if (char === '{') {
+            braceDepth++;
+            continue;
+        }
+        if (char === '[') {
+            bracketDepth++;
+            continue;
+        }
+        if (char === '(') {
+            parenDepth++;
+            continue;
+        }
+        const atTopLevel = braceDepth === 0 && bracketDepth === 0 && parenDepth === 0;
+        if (atTopLevel && stopChars.includes(char)) {
+            return index;
+        }
+        if (char === '}') {
+            braceDepth--;
+            continue;
+        }
+        if (char === ']') {
+            bracketDepth--;
+            continue;
+        }
+        if (char === ')') {
+            parenDepth--;
+        }
+    }
+    return source.length;
+}
+
+function readObjectMember(objectBody: string, member: string): string | null {
+    if (!objectBody.startsWith('{') || !objectBody.endsWith('}')) {
+        return null;
+    }
+    let index = 1;
+    const limit = objectBody.length - 1;
+    while (index < limit) {
+        index = skipTrivia(objectBody, index);
+        if (index >= limit) {
+            break;
+        }
+        if (objectBody[index] === ',') {
+            index++;
+            continue;
+        }
+        const keyMatch = /^[A-Za-z_$][\w$]*/.exec(objectBody.slice(index, limit));
+        if (keyMatch !== null) {
+            const key = keyMatch[0];
+            const afterKey = skipTrivia(objectBody, index + key.length);
+            if (objectBody[afterKey] === ':') {
+                const valueStart = skipTrivia(objectBody, afterKey + 1);
+                const valueEnd = scanTopLevelEnd(objectBody, valueStart, ',}');
+                if (key === member) {
+                    const rawValue = objectBody.slice(valueStart, valueEnd).trim();
+                    return rawValue.replace(/\s+as\s+const$/, '').trim();
+                }
+                index = valueEnd;
+                continue;
+            }
+        }
+        index = scanTopLevelEnd(objectBody, index, ',}');
+    }
+    return null;
+}
+
+function readTupleElement(arrayBody: string, targetIndex: number): string | null {
+    if (
+        !arrayBody.startsWith('[') ||
+        !arrayBody.endsWith(']') ||
+        targetIndex < 0 ||
+        !Number.isInteger(targetIndex)
+    ) {
+        return null;
+    }
+    let index = 1;
+    const limit = arrayBody.length - 1;
+    let elementIndex = 0;
+    while (index < limit) {
+        index = skipTrivia(arrayBody, index);
+        if (index >= limit) {
+            break;
+        }
+        if (arrayBody[index] === ',') {
+            elementIndex++;
+            index++;
+            continue;
+        }
+        const elementEnd = scanTopLevelEnd(arrayBody, index, ',]');
+        if (elementIndex === targetIndex) {
+            const rawElement = arrayBody
+                .slice(index, elementEnd)
+                .trim()
+                .replace(/\s+as\s+const$/, '')
+                .trim();
+            return rawElement === '' ? null : rawElement;
+        }
+        index = elementEnd;
+        if (arrayBody[index] === ',') {
+            elementIndex++;
+            index++;
+        }
+    }
+    return null;
 }
 
 /**
@@ -296,8 +477,11 @@ function readImportedReferences(importingFile: string): ImportedReferences {
         return [`${rooted}.ts`, `${rooted}.tsx`].find((candidate) => existsSync(candidate)) ?? null;
     };
 
-    /** One `export const`'s literal: a scalar's text, or an object literal's balanced body. */
-    const readExportedLiteral = (path: string, name: string): { scalar: string } | { objectBody: string } | null => {
+    /** One `export const`'s literal: a scalar's text, or a balanced object/array body. */
+    const readExportedLiteral = (
+        path: string,
+        name: string
+    ): { scalar: string } | { objectBody: string } | { arrayBody: string } | null => {
         const file = readFileSync(path, 'utf8');
         const anchor = new RegExp(String.raw`export const ${name}\s*=`).exec(file);
         if (anchor === null) {
@@ -307,13 +491,18 @@ function readImportedReferences(importingFile: string): ImportedReferences {
         if (rest.startsWith('{')) {
             return { objectBody: readBraced(rest, 0) };
         }
+        if (rest.startsWith('[')) {
+            return { arrayBody: readBracketed(rest, 0) };
+        }
         const end = rest.search(/[;\n]/);
         const scalar = (end === -1 ? rest : rest.slice(0, end)).trim();
         return scalar === '' ? null : { scalar };
     };
 
-    const literals = new Map<string, { scalar: string } | { objectBody: string } | null>();
-    const exportedLiteral = (name: string): { scalar: string } | { objectBody: string } | null => {
+    const literals = new Map<string, { scalar: string } | { objectBody: string } | { arrayBody: string } | null>();
+    const exportedLiteral = (
+        name: string
+    ): { scalar: string } | { objectBody: string } | { arrayBody: string } | null => {
         if (!literals.has(name)) {
             const path = importedFilePath(name);
             literals.set(name, path === null ? null : readExportedLiteral(path, name));
@@ -330,27 +519,52 @@ function readImportedReferences(importingFile: string): ImportedReferences {
     };
 
     const number = (expression: string): number | null => {
-        const bare = /^[A-Za-z_$][\w$]*$/.test(expression);
-        const member = /^([A-Za-z_$][\w$]*)\.([A-Za-z_$][\w$]*)$/.exec(expression);
-        if (!bare && member === null) {
+        const match = /^([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*)(?:\[(\d+)\])?$/.exec(expression);
+        if (match === null) {
             return null;
         }
-        const literal = exportedLiteral(bare ? expression : member![1]!);
+        const parts = match[1]!.split('.');
+        const tupleIndex = match[2] === undefined ? null : Number(match[2]);
+        const literal = exportedLiteral(parts[0]!);
         if (literal === null) {
             return null;
         }
-        if ('scalar' in literal) {
-            if (!new RegExp(`^${SEPARATED_NUMBER}$`).test(literal.scalar)) {
+        let current: string;
+        if (parts.length === 1 && tupleIndex === null) {
+            if (!('scalar' in literal)) {
                 return null;
             }
-            return Number(literal.scalar.replaceAll('_', ''));
+            current = literal.scalar;
+        } else {
+            if ('scalar' in literal) {
+                return null;
+            }
+            current = 'objectBody' in literal ? literal.objectBody : literal.arrayBody;
+            for (const member of parts.slice(1)) {
+                if (!current.startsWith('{') || !current.endsWith('}')) {
+                    return null;
+                }
+                const next = readObjectMember(current, member);
+                if (next === null) {
+                    return null;
+                }
+                current = next;
+            }
+            if (tupleIndex !== null) {
+                if (!current.startsWith('[') || !current.endsWith(']')) {
+                    return null;
+                }
+                const element = readTupleElement(current, tupleIndex);
+                if (element === null) {
+                    return null;
+                }
+                current = element;
+            }
         }
-        if (member === null) {
-            // A bare name bound to an object names no number on its own.
+        if (!new RegExp(`^${SEPARATED_NUMBER}$`).test(current)) {
             return null;
         }
-        const hit = new RegExp(String.raw`\b${member[2]}\s*:\s*(${SEPARATED_NUMBER})\b`).exec(literal.objectBody);
-        return hit === null ? null : Number(hit[1]!.replaceAll('_', ''));
+        return Number(current.replaceAll('_', ''));
     };
 
     const string = (name: string): string | null => {
@@ -496,40 +710,8 @@ function readBoundParamId(
     return null;
 }
 
-/** The parenthesised argument list starting at `openIndex`, brace- and string-aware. */
 function readParenthesised(source: string, openIndex: number): string {
-    let depth = 0;
-    let inString = false;
-    let quote = '';
-    for (let index = openIndex; index < source.length; index++) {
-        const char = source[index]!;
-        if (inString) {
-            if (char === '\\') {
-                index++;
-                continue;
-            }
-            if (char === quote) {
-                inString = false;
-            }
-            continue;
-        }
-        if (char === '"' || char === "'" || char === '`') {
-            inString = true;
-            quote = char;
-            continue;
-        }
-        if (char === '(') {
-            depth++;
-            continue;
-        }
-        if (char === ')') {
-            depth--;
-            if (depth === 0) {
-                return source.slice(openIndex, index + 1);
-            }
-        }
-    }
-    return source.slice(openIndex);
+    return readDelimited(source, openIndex, '(', ')');
 }
 
 // ── The population, and how each device binds a knob to a parameter ────────
@@ -2661,7 +2843,7 @@ describe('declared parameter range agrees with the knob that drives it', () => {
                 'tubeBias',
             ],
             grinder: ['distance', 'positionX', 'positionY'],
-            proof: ['dynBands', 'excBands', 'imgBandWidth', 'img_mono_bass_freq', 'lim_release'],
+            proof: ['dynBands', 'excBands', 'field', 'imgBandWidth', 'img_mono_bass_freq', 'lim_release'],
         });
     });
 
@@ -3008,7 +3190,7 @@ describe('declared parameter range agrees with the knob that drives it', () => {
             // controls carry no id this census could read.
             bacteria: 3,
             grinder: 0,
-            proof: 10,
+            proof: 8,
             // Yeast has two blind shapes (#4650): six inline knobs — five
             // arpeggiator knobs in YeastPanel plus the groove amount — and 42
             // table-driven per-processor knobs in ProcessorScalarControls, which

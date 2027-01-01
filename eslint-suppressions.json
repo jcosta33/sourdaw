@@ -349,11 +349,6 @@
       "count": 1
     }
   },
-  "src/modules/Proof/presentations/components/ProofEqCurve.tsx": {
-    "@eslint-react/no-array-index-key": {
-      "count": 1
-    }
-  },
   "src/modules/SampleLibrary/repositories/libraryPersistence/persistSamples.ts": {
     "no-restricted-syntax": {
       "count": 2
