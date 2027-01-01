@@ -12,6 +12,8 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { dbToGain, panLawCompensationGain } from '#/utils/audioLevelLaw';
+
 import { type AudioGraphCommand, type AudioGraphStripState } from '../../../models/AudioGraphBackend';
 import { buildDeviceChain } from '../../buildDeviceChain';
 
@@ -757,6 +759,66 @@ describe('web offline native NAM protocol refusal', () => {
         });
         expect(result).toMatchObject({ acceptance: 'rejected', application: 'not-applied' });
         expect(master.connect).not.toHaveBeenCalled();
+        backend.dispose();
+    });
+});
+
+describe('web offline backend pan law handling', () => {
+    it('applies set-pan-law to strips, honors bypassPanLaw, and updates panLawGain on track-pan writes', async () => {
+        const { backend } = backendUnderTest();
+
+        const result = await backend.apply({
+            schemaVersion: 1,
+            commands: [
+                { kind: 'set-pan-law', panLawDb: -6, smoothed: false },
+                {
+                    kind: 'create-track-strip',
+                    trackId: 't-normal',
+                    name: 'Normal',
+                    state: REST,
+                    devices: [],
+                    honorMuted: true,
+                    contributesAudio: true,
+                },
+                {
+                    kind: 'create-track-strip',
+                    trackId: 't-bypassed',
+                    name: 'Bypassed',
+                    state: REST,
+                    devices: [],
+                    honorMuted: true,
+                    contributesAudio: true,
+                    bypassPanLaw: true,
+                },
+                {
+                    kind: 'write-parameter',
+                    target: { kind: 'track-pan', trackId: 't-normal' },
+                    write: { shape: 'set', value: -0.5, time: 0.25 },
+                },
+                {
+                    kind: 'write-parameter',
+                    target: { kind: 'track-pan', trackId: 't-bypassed' },
+                    write: { shape: 'set', value: -0.5, time: 0.25 },
+                },
+            ],
+        });
+
+        expect(result).toMatchObject({ acceptance: 'accepted', application: 'applied' });
+        const normalStrip = backend.getTrackStrip('t-normal')!;
+        const bypassedStrip = backend.getTrackStrip('t-bypassed')!;
+
+        // Initial centered gain under -6 dB is -3 dB (~0.7071); bypassed stays at unity (1).
+        expect(normalStrip.panLawGain.gain.value).toBeCloseTo(dbToGain(-3), 12);
+        expect(bypassedStrip.panLawGain.gain.value).toBe(1);
+
+        // Moving t-normal pan to -0.5 writes the -6 dB pan law compensation at t=0.25.
+        expect(normalStrip.panLawGain.gain.setValueAtTime).toHaveBeenCalledWith(
+            panLawCompensationGain(-0.5, -6),
+            0.25
+        );
+        // Bypassed strip's panLawGain is not modulated by track-pan writes.
+        expect(bypassedStrip.panLawGain.gain.setValueAtTime).not.toHaveBeenCalled();
+
         backend.dispose();
     });
 });

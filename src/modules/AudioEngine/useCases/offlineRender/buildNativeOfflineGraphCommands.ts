@@ -6,6 +6,7 @@
 import { findActiveVcaTrack, type Track } from '#/modules/Arrangement/stores';
 
 import { type AudioGraphAddSendCommand, type AudioGraphCommand } from '../../models/AudioGraphBackend';
+import { panLawState } from '../engineAccess/panLawState';
 // Project truth spells a built-in's parameters as the ids a panel authors; the
 // native mapper resolves them against the engine's own vocabulary and refuses
 // the whole batch, by strip, over one it cannot name (#3893).
@@ -134,7 +135,12 @@ function buildNativeStripCommands({
         }
         return { kind: 'create-track-strip', trackId: track.id, ...shared };
     });
-    return [...vcaCommands, ...renderableCommands, ...disabledSinks.map(createDisabledSinkStripCommand)];
+    return [
+        ...vcaCommands,
+        ...renderableCommands,
+        ...disabledSinks.map(createDisabledSinkStripCommand),
+        { kind: 'set-pan-law', panLawDb: panLawState.panLawDb, smoothed: false },
+    ];
 }
 
 function buildNativeRoutingCommands({

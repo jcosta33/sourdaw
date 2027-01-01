@@ -404,6 +404,7 @@ export const plannedDeviceWriteStepByActionType: {
     createProjectFromTemplate: commandStep,
     setProductionBrief: commandStep,
     repairProjectData: commandStep,
+    setProjectPanLaw: commandStep,
     setProjectTuning: commandStep,
     setMidiOutput: commandStep,
     setTrackVca: commandStep,

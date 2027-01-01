@@ -258,6 +258,7 @@ function buildSubgraphGraphCommands(
         targetTrackId: input.targetTrackId,
         printTrackIds: input.printTrackIds,
         includeAutomation: input.includeAutomation,
+        targetMixer: input.targetMixer,
         includeTargetVca: input.includeTargetVca,
         contributingTrackIds: contributors.contributingTrackIds,
         honorMutedTrackIds: contributors.honorMutedTrackIds,

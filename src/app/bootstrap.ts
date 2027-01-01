@@ -47,7 +47,9 @@ import {
     updateDevicePatch,
     getAudioContext,
     getCompensationDelay,
+    getPanLawValue,
     recordNativeChainReleases,
+    setPanLawValue,
     startMainThreadLongTaskObservation,
     stopAllScheduled,
 } from '#/modules/AudioEngine/useCases';
@@ -114,7 +116,7 @@ import {
     setWebMidiRuntimeEventBus,
 } from '#/modules/MIDI/useCases';
 import { registerReleasedStripReportSink } from '#/modules/PluginHost/useCases';
-import { getSettledProjectId } from '#/modules/Project/stores';
+import { getSettledProjectId, projectStore } from '#/modules/Project/stores';
 import {
     agentCapabilityDiscoveryPort,
     getDurableProjectOwnerId,
@@ -148,6 +150,7 @@ import {
 import { setWorkspaceEventBus } from '#/modules/WorkspaceShell/useCases';
 import { setYeastEventBus } from '#/modules/Yeast/stores';
 import { configureYeastRuntime, processRealtimeMidiInput } from '#/modules/Yeast/useCases';
+import { DEFAULT_PAN_LAW_DB, isPanLawDb } from '#/utils/audioLevelLaw';
 import { logCapabilities } from '#/utils/capabilities';
 import { setNotificationEventBus } from '#/utils/Notification/notificationEventBus';
 
@@ -497,6 +500,13 @@ function startProjectObservers(): void {
     // Edits made inside a hosted plugin's own editor never pass through this app,
     // so no store changes and neither subscription above sees them.
     initPluginStateDirtyTracking();
+    projectStore.subscribe((state) => {
+        const nextPanLawDb =
+            state && isPanLawDb(state.panLawDb) ? (state.panLawDb === 0 ? 0 : state.panLawDb) : DEFAULT_PAN_LAW_DB;
+        if (nextPanLawDb !== getPanLawValue()) {
+            setPanLawValue(nextPanLawDb);
+        }
+    });
 }
 
 function startBrowserAiProbes(): void {

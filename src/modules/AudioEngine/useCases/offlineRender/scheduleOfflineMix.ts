@@ -1,5 +1,6 @@
 import { resampleAudioBuffer } from '../../repositories/audioDecoding/resampleAudioBuffer';
 import { type ScheduleCall } from '../../repositories/offlineScheduler/makeOfflineFrameScheduler';
+import { panLawState } from '../engineAccess/panLawState';
 
 import { type buildOfflineWebAudioGraph } from './buildOfflineWebAudioGraph';
 import { type captureOfflineRenderInput } from './captureOfflineRenderInput';
@@ -134,6 +135,8 @@ export async function scheduleOfflineMix(args: ScheduleInput): Promise<AudioBuff
             trackGainNode: strip.faderNode,
             trackPreFaderTap: strip.preFaderTap,
             trackPanNode: strip.panNode,
+            trackPanLawGain: strip.panLawGain,
+            panLawDb: panLawState.panLawDb,
             sendAutomationParams: sendAutomationParamsByTrack.get(track.id),
             destination: masterGain,
             durationSeconds,

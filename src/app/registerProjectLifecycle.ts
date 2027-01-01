@@ -6,7 +6,7 @@ import {
     resetArrangementStoresForProject,
     restoreAdjustmentLayerSnapshot,
 } from '#/modules/Arrangement/useCases';
-import { setMasterGainValue } from '#/modules/AudioEngine/useCases';
+import { setMasterGainValue, setPanLawValue } from '#/modules/AudioEngine/useCases';
 import { clearAgentMeasurementArtifacts, clearAgentSectionRenderArtifacts } from '#/modules/AudioRendering/useCases';
 import { hydrateModulationState, restoreAutomationSnapshot } from '#/modules/Automation/useCases';
 import { resetBacteriaForProject } from '#/modules/Bacteria/useCases';
@@ -38,6 +38,7 @@ import {
 } from '#/modules/Transport/useCases';
 import { resetTunerForProject } from '#/modules/Tuner/useCases';
 import { hydrateYeastState } from '#/modules/Yeast/useCases';
+import { DEFAULT_PAN_LAW_DB, isPanLawDb } from '#/utils/audioLevelLaw';
 
 type ProjectLifecycleParticipants = Parameters<typeof projectLifecycleRegistry.configure>[0];
 
@@ -189,9 +190,21 @@ function buildProductionParticipants(): ProjectLifecycleParticipants {
             hydrateFromProjectData: (data) => restoreTransportSnapshot(data.transport),
         },
         {
-            // Master gain has no Recording preference: it starts on the model default.
+            // Master gain and pan law have no Recording preference: both start on model defaults.
             module: 'AudioEngine',
-            resetForProject: () => setMasterGainValue(defaultTransportState.masterGain / 100),
+            resetForProject: () => {
+                setMasterGainValue(defaultTransportState.masterGain / 100);
+                setPanLawValue(DEFAULT_PAN_LAW_DB);
+            },
+            hydrateFromProjectData: (data) => {
+                setPanLawValue(
+                    isPanLawDb(data.meta.panLawDb)
+                        ? data.meta.panLawDb === 0
+                            ? 0
+                            : data.meta.panLawDb
+                        : DEFAULT_PAN_LAW_DB
+                );
+            },
         },
         {
             // Adjustment layers hydrate after the active arrangement, which the

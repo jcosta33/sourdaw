@@ -8,6 +8,7 @@ import { connectOfflineSidechainRoutes } from '../../repositories/offlineRouting
 import { getCompensationDelay } from '../latencyCompensation/compensation/getCompensationDelay';
 import { getSidechainKeyDelay } from '../latencyCompensation/compensation/getSidechainKeyDelay';
 import { type LatencyCompensationInput } from '../latencyCompensation/compensation/LatencyCompensationInput';
+import { panLawState } from '../engineAccess/panLawState';
 
 import { buildActiveVcaTrackCommands } from './buildActiveVcaTrackCommands';
 import { type captureOfflineRenderInput } from './captureOfflineRenderInput';
@@ -266,6 +267,8 @@ function scheduleMovingAdjustmentCurves({
             composition,
             trackGainNode: strip.faderNode,
             trackPanNode: strip.panNode,
+            trackPanLawGain: strip.panLawGain,
+            panLawDb: panLawState.panLawDb,
             baseGain: track.gain,
             basePan: track.pan,
             vcaMultiplier: 1,

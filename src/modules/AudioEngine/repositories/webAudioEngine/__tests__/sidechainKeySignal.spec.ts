@@ -127,6 +127,7 @@ it('renders stock key ducking, recovery and isolation through live readiness and
                 vcaGainNode: ctx.createGain(),
                 postFaderGain: ctx.createGain(),
                 panNode: ctx.createStereoPanner(),
+                panLawGain: ctx.createGain(),
                 meterNode: null,
                 analyserNode: ctx.createAnalyser(),
                 carrierGate: ctx.createGain(),

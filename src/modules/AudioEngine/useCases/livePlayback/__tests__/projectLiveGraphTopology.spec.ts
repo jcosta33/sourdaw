@@ -980,6 +980,7 @@ describe('projectLiveGraphTopology', () => {
             { kind: 'set-monitor-shadow', shadowed: true },
             { kind: 'set-transport', playing: false, positionSeconds: 3 },
             { kind: 'set-master-gain', gain: 0.8 },
+            { kind: 'set-pan-law', panLawDb: -3, smoothed: false },
         ]);
     });
 

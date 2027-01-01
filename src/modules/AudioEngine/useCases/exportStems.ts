@@ -15,6 +15,7 @@ import { makeOfflineFrameScheduler } from '../repositories/offlineScheduler/make
 import { type DeviceNodeEntry } from './buildDeviceChain';
 import { hasPadOutputHost } from './deviceCapabilities/hasPadOutputHost';
 import { hostsPadOutputs } from './deviceCapabilities/hostsPadOutputs';
+import { panLawState } from './engineAccess/panLawState';
 import { getSidechainKeyDelay } from './latencyCompensation/compensation/getSidechainKeyDelay';
 import { acquireRenderLock } from './offlineRender/acquireRenderLock';
 import { acquireRenderLockFromAgentRender } from './offlineRender/acquireRenderLockFromAgentRender';
@@ -352,6 +353,7 @@ export const exportStems: ExportStemsFn = async function exportStems(
                             cancellationSignal,
                             refuseFailedFaustDevices: true,
                             deviceLatencyMs: latency.deviceLatencyMs,
+                            panLawDb: panLawState.panLawDb,
                         });
                         trackStripsById.set(candidate.id, built);
                         deviceEntriesByTrack.set(candidate.id, built.deviceEntries);
@@ -413,6 +415,8 @@ export const exportStems: ExportStemsFn = async function exportStems(
                         trackPreFaderTap: groupedStrip.preFaderTap,
                         trackGainNode: groupedStrip.faderNode,
                         trackPanNode: groupedStrip.panNode,
+                        trackPanLawGain: groupedStrip.panLawGain,
+                        panLawDb: panLawState.panLawDb,
                         destination: offlineCtx.destination,
                         durationSeconds: stemDurationSeconds,
                         regionEndSeconds,
@@ -445,6 +449,8 @@ export const exportStems: ExportStemsFn = async function exportStems(
                         trackPreFaderTap: auxStrip.preFaderTap,
                         trackGainNode: auxStrip.faderNode,
                         trackPanNode: auxStrip.panNode,
+                        trackPanLawGain: auxStrip.panLawGain,
+                        panLawDb: panLawState.panLawDb,
                         sendAutomationParams: sendAutomationParamsByTrack.get(auxTrack.id),
                         destination: offlineCtx.destination,
                         durationSeconds: stemDurationSeconds,

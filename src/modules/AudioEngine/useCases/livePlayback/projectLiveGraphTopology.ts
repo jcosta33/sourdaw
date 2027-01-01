@@ -83,6 +83,7 @@ import {
     type AudioGraphDeviceChain,
     type AudioGraphStripState,
 } from '../../models/AudioGraphBackend';
+import { panLawState } from '../engineAccess/panLawState';
 import { buildActiveVcaTrackCommands } from '../offlineRender/buildActiveVcaTrackCommands';
 import { collectDisabledOutputSinks } from '../offlineRender/collectDisabledOutputSinks';
 import { createDisabledSinkStripCommand } from '../offlineRender/createDisabledSinkStripCommand';
@@ -427,6 +428,7 @@ export function projectLiveGraphTopology(input: LiveGraphTopologyInput): readonl
             positionSeconds: transport.positionSeconds,
         },
         { kind: 'set-master-gain', gain: masterGain },
+        { kind: 'set-pan-law', panLawDb: panLawState.panLawDb, smoothed: false },
         ...strips,
         ...routes,
         ...inputMonitors,

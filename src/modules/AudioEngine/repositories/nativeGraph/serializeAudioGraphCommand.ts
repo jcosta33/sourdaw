@@ -173,6 +173,7 @@ export type NativeGraphWireCommand =
           devices: readonly NativeGraphWireDevice[];
           honorMuted: boolean;
           contributesAudio: boolean;
+          bypassPanLaw?: boolean;
       }>
     | Readonly<{
           kind: 'create-bus-strip';
@@ -655,6 +656,7 @@ const SESSION_COMMANDS: ReadonlySet<AudioGraphCommand['kind']> = new Set<AudioGr
     'set-transport-maps',
     'set-monitor-shadow',
     'set-master-gain',
+    'set-pan-law',
 ]);
 
 function isSessionCommand(command: AudioGraphCommand): command is AudioGraphSessionCommand {
@@ -696,6 +698,9 @@ export function serializeAudioGraphCommand(command: AudioGraphCommand): NativeGr
             };
             if (command.kind === 'create-bus-strip') {
                 return { kind: 'create-bus-strip', busId: command.busId, ...shared };
+            }
+            if (command.bypassPanLaw === true) {
+                return { kind: 'create-track-strip', trackId: command.trackId, ...shared, bypassPanLaw: true };
             }
             return { kind: 'create-track-strip', trackId: command.trackId, ...shared };
         }

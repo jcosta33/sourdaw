@@ -1,4 +1,5 @@
 import { logger } from '#/infra/logger/appLogger';
+import { DEFAULT_PAN_LAW_DB, type PanLawDb } from '#/utils/audioLevelLaw';
 import { runAllEffects } from '#/utils/runEffects';
 
 import { BusNode } from '../../engine/BusNode';
@@ -43,6 +44,7 @@ export type TrackStrips = {
     setTrackGain(trackId: string, gain: number): void;
     setTrackVcaMultiplier(trackId: string, multiplier: number): void;
     setTrackPan(trackId: string, pan: number): void;
+    setPanLaw(panLawDb: PanLawDb): void;
     scheduleTrackGain(trackId: string, gain: number, time: number): void;
     scheduleTrackVcaMultiplier(trackId: string, multiplier: number, time: number): void;
     scheduleTrackPan(trackId: string, pan: number, time: number): void;
@@ -90,6 +92,8 @@ type StripState = TrackStripsPorts &
         pendingDevicePromises: Set<Promise<unknown>>;
         /** Tracks the native engine currently carries audibly; strips created later read it too. */
         nativeCarried: { trackIds: ReadonlySet<string> };
+        /** Project-wide pan law applied to every created and live strip. */
+        panLawDb: { value: PanLawDb };
     }>;
 
 function combineRollbackErrors(rollbackErrors: readonly unknown[]): unknown {
@@ -128,6 +132,7 @@ function createTrackNode(state: StripState, trackId: string): TrackNode {
             readinessDiagnostics: state.deviceReadinessDiagnostics,
             collaborators: state.deviceCollaborators,
             getAdjustmentBusForTrack: state.getAdjustmentBusForTrack,
+            initialPanLawDb: state.panLawDb.value,
         });
     }
     return new TrackNode(trackId, {
@@ -145,6 +150,7 @@ function createTrackNode(state: StripState, trackId: string): TrackNode {
         onDeviceLoaded: (id) => toasterPads.reconcileParent(id),
         onDeviceRemoved: (id, device) => toasterPads.handleDeviceRemoved(id, device),
         onAsyncRuntimeGraphMutation: (mutation) => runtimeGraph.recordMutation(mutation),
+        initialPanLawDb: state.panLawDb.value,
     });
 }
 
@@ -393,6 +399,7 @@ export function createTrackStrips(ports: TrackStripsPorts): TrackStrips {
         busNodes: new Map(),
         pendingDevicePromises: new Set(),
         nativeCarried: { trackIds: new Set() },
+        panLawDb: { value: DEFAULT_PAN_LAW_DB },
     };
     const { trackNodes, busNodes, runtimeGraph } = state;
 
@@ -428,6 +435,12 @@ export function createTrackStrips(ports: TrackStripsPorts): TrackStrips {
         setTrackGain: (trackId, gain) => trackNodes.get(trackId)?.setGain(gain),
         setTrackVcaMultiplier: (trackId, multiplier) => trackNodes.get(trackId)?.setVcaMultiplier(multiplier),
         setTrackPan: (trackId, pan) => trackNodes.get(trackId)?.setPan(pan),
+        setPanLaw: (panLawDb) => {
+            state.panLawDb.value = panLawDb;
+            for (const trackNode of trackNodes.values()) {
+                trackNode.setPanLaw(panLawDb);
+            }
+        },
         scheduleTrackGain: (trackId, gain, time) => trackNodes.get(trackId)?.scheduleGainAutomation(gain, time),
         scheduleTrackVcaMultiplier: (trackId, multiplier, time) =>
             trackNodes.get(trackId)?.scheduleVcaMultiplierAutomation(multiplier, time),

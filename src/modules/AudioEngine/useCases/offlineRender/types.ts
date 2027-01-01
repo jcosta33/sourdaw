@@ -176,6 +176,7 @@ export type OfflineTrackStrip = {
     vcaGainNode: GainNode;
     postFaderGain: GainNode;
     panNode: StereoPannerNode;
+    panLawGain: GainNode;
     outputNode: GainNode;
     deviceEntries: DeviceNodeEntry[];
 };

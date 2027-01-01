@@ -374,6 +374,9 @@ export function composeWebAudioEngine(
             lifecycle.master().setGain(value);
         },
         getMasterGain: () => (isFallback() ? 0 : lifecycle.master().getGain()),
+        setPanLaw: (panLawDb) => {
+            strips.setPanLaw(panLawDb);
+        },
         setControlRoomMonitoring: (monitoring) => {
             if (isFallback()) {
                 return;

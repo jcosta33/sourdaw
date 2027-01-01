@@ -1,9 +1,16 @@
-import { clampFaderGain, dbToGain } from '#/utils/audioLevelLaw';
+import {
+    clampFaderGain,
+    dbToGain,
+    DEFAULT_PAN_LAW_DB,
+    PAN_LAW_GLIDE_TIME_CONSTANT_SECONDS,
+    panLawCompensationGain,
+    type PanLawDb,
+} from '#/utils/audioLevelLaw';
 
 import { automationEventGroups, type AutomationEventGroup } from './automationEventGroups';
 import { type AutomationLaneSource } from './automationLaneSource';
 import { type AutomationTempoChange } from './automationSchedulingContract';
-import { compileAutomationEvents } from './compileAutomationEvents';
+import { compileAutomationEvents, type CompiledAutomationEvent } from './compileAutomationEvents';
 import { scheduleCompiledEventsOnParam } from './scheduleCompiledEventsOnParam';
 
 type ScheduleStripAutomationInput = {
@@ -12,6 +19,8 @@ type ScheduleStripAutomationInput = {
     trackId: string;
     trackGainNode: { gain: AudioParam };
     trackPanNode: { pan: AudioParam };
+    trackPanLawGain?: { gain: AudioParam };
+    panLawDb?: PanLawDb;
     sendAutomationParams: ReadonlyMap<string, AudioParam> | undefined;
     durationSeconds: number;
     changes: AutomationTempoChange[];
@@ -87,6 +96,44 @@ function scheduleGainLane(input: ScheduleStripAutomationInput): void {
     });
 }
 
+function schedulePanLawGainFromEvents(
+    param: AudioParam,
+    events: readonly CompiledAutomationEvent[],
+    panLawDb: PanLawDb,
+    compensationDelaySec: number
+): void {
+    if (events.length === 0) {
+        return;
+    }
+    const seed = events[0]!;
+    if (compensationDelaySec > 0 && seed.type === 'set' && seed.timeSeconds === 0) {
+        param.setValueAtTime(panLawCompensationGain(seed.value, panLawDb), 0);
+    }
+    let prevTime = seed.timeSeconds;
+    let prevPan = seed.value;
+    for (const event of events) {
+        const timeSeconds = event.timeSeconds + compensationDelaySec;
+        if (event.type === 'set') {
+            param.setValueAtTime(panLawCompensationGain(event.value, panLawDb), timeSeconds);
+        } else {
+            const segmentDuration = event.timeSeconds - prevTime;
+            if (segmentDuration > PAN_LAW_GLIDE_TIME_CONSTANT_SECONDS) {
+                const steps = Math.ceil(segmentDuration / PAN_LAW_GLIDE_TIME_CONSTANT_SECONDS);
+                for (let step = 1; step <= steps; step++) {
+                    const fraction = step / steps;
+                    const interpPan = prevPan + (event.value - prevPan) * fraction;
+                    const interpTime = prevTime + segmentDuration * fraction + compensationDelaySec;
+                    param.linearRampToValueAtTime(panLawCompensationGain(interpPan, panLawDb), interpTime);
+                }
+            } else {
+                param.linearRampToValueAtTime(panLawCompensationGain(event.value, panLawDb), timeSeconds);
+            }
+        }
+        prevTime = event.timeSeconds;
+        prevPan = event.value;
+    }
+}
+
 function schedulePanLane(input: ScheduleStripAutomationInput): void {
     const { source, trackId } = input;
     const { lane } = source;
@@ -115,8 +162,17 @@ function schedulePanLane(input: ScheduleStripAutomationInput): void {
             { ...source.laneOptions, ...source.boundOptions }
         ),
         windowEndSeconds: source.clipWindowEndSeconds,
-        apply: (mergedEvents) =>
-            scheduleCompiledEventsOnParam(input.trackPanNode.pan, mergedEvents, input.compensationDelaySec),
+        apply: (mergedEvents) => {
+            scheduleCompiledEventsOnParam(input.trackPanNode.pan, mergedEvents, input.compensationDelaySec);
+            if (input.trackPanLawGain && input.panLawDb !== undefined && input.panLawDb !== DEFAULT_PAN_LAW_DB) {
+                schedulePanLawGainFromEvents(
+                    input.trackPanLawGain.gain,
+                    mergedEvents,
+                    input.panLawDb,
+                    input.compensationDelaySec
+                );
+            }
+        },
     });
 }
 

@@ -5,16 +5,23 @@ vi.mock('#/infra/store/useStore', () => ({
     useStore: vi.fn(),
 }));
 
+vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Command/useCases')>()),
+    executeUserAppAction: vi.fn(() => Promise.resolve({ status: 'applied' })),
+}));
+
 vi.mock('#/modules/Project/useCases', () => ({
     importSclFile: vi.fn(),
 }));
 
 import { useStore } from '#/infra/store/useStore';
+import { executeUserAppAction } from '#/modules/Command/useCases';
 import { importSclFile } from '#/modules/Project/useCases';
 
 import { ProjectTab } from '../ProjectTab';
 
 const mockedUseStore = vi.mocked(useStore);
+const mockedExecuteUserAppAction = vi.mocked(executeUserAppAction);
 const mockedImportScl = vi.mocked(importSclFile);
 
 function setProject(project: Record<string, unknown> | null): void {
@@ -96,5 +103,62 @@ describe('ProjectTab — Import Scala button', () => {
         render(<ProjectTab />);
         fireEvent.click(screen.getByRole('button', { name: /import scala/i }));
         expect(mockedImportScl).toHaveBeenCalledTimes(1);
+    });
+});
+
+describe('ProjectTab — Mixing Pan Law', () => {
+    it('renders all four pan law options with active pressed state and one-sentence guidance', () => {
+        setProject({
+            name: 'X',
+            createdAt: 0,
+            keyRoot: 0,
+            scaleName: 'major',
+            tuning: { name: 'ET' },
+            panLawDb: -4.5,
+        });
+        render(<ProjectTab />);
+
+        expect(
+            screen.getByText(
+                'Sets how much quieter centered sounds are compared to hard-panned ones; keep -3 dB unless matching a session from another DAW.'
+            )
+        ).toBeInTheDocument();
+
+        const group = screen.getByRole('group', { name: 'Pan Law' });
+        expect(group).toBeInTheDocument();
+
+        const labels = ['0 dB', '-3 dB', '-4.5 dB', '-6 dB'] as const;
+        for (const label of labels) {
+            const button = screen.getByRole('button', { name: label });
+            expect(button).toHaveAttribute('aria-pressed', label === '-4.5 dB' ? 'true' : 'false');
+        }
+    });
+
+    it('defaults active pressed state to -3 dB when panLawDb is absent', () => {
+        setProject({ name: 'X', createdAt: 0, keyRoot: 0, scaleName: 'major', tuning: { name: 'ET' } });
+        render(<ProjectTab />);
+
+        expect(screen.getByRole('button', { name: '-3 dB' })).toHaveAttribute('aria-pressed', 'true');
+        expect(screen.getByRole('button', { name: '0 dB' })).toHaveAttribute('aria-pressed', 'false');
+    });
+
+    it('dispatches setProjectPanLaw via executeUserAppAction when an option is clicked', () => {
+        setProject({
+            name: 'X',
+            createdAt: 0,
+            keyRoot: 0,
+            scaleName: 'major',
+            tuning: { name: 'ET' },
+            panLawDb: -3,
+        });
+        render(<ProjectTab />);
+
+        fireEvent.click(screen.getByRole('button', { name: '-6 dB' }));
+
+        expect(mockedExecuteUserAppAction).toHaveBeenCalledTimes(1);
+        expect(mockedExecuteUserAppAction).toHaveBeenCalledWith({
+            type: 'setProjectPanLaw',
+            payload: { panLawDb: -6, expectedPanLawDb: -3 },
+        });
     });
 });

@@ -10,6 +10,7 @@ import {
     CLIP_GAIN_LAW,
     CLIP_MAX_GAIN,
     dbToGain,
+    DEFAULT_PAN_LAW_DB,
     describeLinearCeilingRefusal,
     faderPositionToValue,
     faderValueToPosition,
@@ -17,11 +18,16 @@ import {
     fromStereoPan,
     gainLaneLevelLaw,
     gainToDb,
+    isPanLawDb,
     type LevelArgument,
     type LevelLaw,
     levelToSendPosition,
     METER_FLOOR_DB,
+    PAN_LAW_GLIDE_TIME_CONSTANT_SECONDS,
+    PAN_LAW_OPTIONS,
     PAN_SCALE_MAX,
+    panLawCompensationGain,
+    panLawStereoGains,
     resolveLevelArgument,
     resolveLevelFields,
     SEND_LEVEL_LAW,
@@ -423,5 +429,92 @@ describe('relative level identity', () => {
         }
         expect(resolveLevelArgument({ linear: 0.3 }, 0.5, TRACK_FADER_LAW)).toEqual({ ok: true, linear: 0.3 });
         expect(resolveLevelArgument({ absoluteDb: 0 }, 0.3, TRACK_FADER_LAW)).toEqual({ ok: true, linear: 1 });
+    });
+});
+
+describe('project pan law math', () => {
+    it('exports the supported pan law options, default, and 5 ms glide time constant', () => {
+        expect(PAN_LAW_OPTIONS).toEqual([0, -3, -4.5, -6]);
+        expect(DEFAULT_PAN_LAW_DB).toBe(-3);
+        expect(PAN_LAW_GLIDE_TIME_CONSTANT_SECONDS).toBe(0.005);
+    });
+
+    it('validates pan law choices strictly while accepting signed zero', () => {
+        for (const valid of [0, -0, -3, -4.5, -6]) {
+            expect(isPanLawDb(valid)).toBe(true);
+        }
+        for (const invalid of [-1.5, -2, -12, 3, '0', '-3', null, undefined, Number.NaN, {}]) {
+            expect(isPanLawDb(invalid)).toBe(false);
+        }
+    });
+
+    it.each([
+        // lawDb, pan, expectedCompensationGain
+        [0, -1, 1],
+        [0, -0.5, dbToGain(3 * Math.SQRT1_2)],
+        [0, 0, dbToGain(3)],
+        [0, 0.5, dbToGain(3 * Math.SQRT1_2)],
+        [0, 1, 1],
+        [-3, -1, 1],
+        [-3, -0.5, 1],
+        [-3, 0, 1],
+        [-3, 0.5, 1],
+        [-3, 1, 1],
+        [-4.5, -1, 1],
+        [-4.5, -0.5, dbToGain(-1.5 * Math.SQRT1_2)],
+        [-4.5, 0, dbToGain(-1.5)],
+        [-4.5, 0.5, dbToGain(-1.5 * Math.SQRT1_2)],
+        [-4.5, 1, 1],
+        [-6, -1, 1],
+        [-6, -0.5, dbToGain(-3 * Math.SQRT1_2)],
+        [-6, 0, dbToGain(-3)],
+        [-6, 0.5, dbToGain(-3 * Math.SQRT1_2)],
+        [-6, 1, 1],
+    ] as const)(
+        'computes panLawCompensationGain(%s, %s) matching centerDeltaDb * cos(pan * pi/2)',
+        (lawDb, pan, expected) => {
+            expect(panLawCompensationGain(pan, lawDb)).toBeCloseTo(expected, 12);
+        }
+    );
+
+    it('matches W3C StereoPannerNode dual-mono and stereo gains scaled by panLawCompensationGain', () => {
+        const pans = [-1, -0.5, 0, 0.5, 1] as const;
+
+        for (const lawDb of PAN_LAW_OPTIONS) {
+            for (const pan of pans) {
+                const comp = panLawCompensationGain(pan, lawDb);
+                const [lToL, rToL, lToR, rToR] = panLawStereoGains(pan, lawDb);
+
+                // Dual-mono input (L = 1, R = 1) -> [lToL + rToL, lToR + rToR]
+                const dualMonoOutL = lToL + rToL;
+                const dualMonoOutR = lToR + rToR;
+                if (pan === 0) {
+                    expect(dualMonoOutL).toBeCloseTo(comp, 12);
+                    expect(dualMonoOutR).toBeCloseTo(comp, 12);
+                } else if (pan < 0) {
+                    const angle = (pan + 1) * (Math.PI / 2);
+                    expect(dualMonoOutL).toBeCloseTo((1 + Math.cos(angle)) * comp, 12);
+                    expect(dualMonoOutR).toBeCloseTo(Math.sin(angle) * comp, 12);
+                } else {
+                    const angle = pan * (Math.PI / 2);
+                    expect(dualMonoOutL).toBeCloseTo(Math.cos(angle) * comp, 12);
+                    expect(dualMonoOutR).toBeCloseTo((1 + Math.sin(angle)) * comp, 12);
+                }
+
+                // Asymmetric stereo input (L = 0.8, R = 0.2)
+                const stereoOutL = 0.8 * lToL + 0.2 * rToL;
+                const stereoOutR = 0.8 * lToR + 0.2 * rToR;
+                if (pan === -1) {
+                    expect(stereoOutL).toBeCloseTo(1.0, 12);
+                    expect(stereoOutR).toBeCloseTo(0.0, 12);
+                } else if (pan === 1) {
+                    expect(stereoOutL).toBeCloseTo(0.0, 12);
+                    expect(stereoOutR).toBeCloseTo(1.0, 12);
+                } else if (pan === 0) {
+                    expect(stereoOutL).toBeCloseTo(0.8 * comp, 12);
+                    expect(stereoOutR).toBeCloseTo(0.2 * comp, 12);
+                }
+            }
+        }
     });
 });

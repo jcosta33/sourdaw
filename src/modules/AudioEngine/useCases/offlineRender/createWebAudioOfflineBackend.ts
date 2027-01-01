@@ -27,7 +27,14 @@
  * not the seam's, and a native backend answers none of them.
  */
 
-import { clampFaderGain, toStereoPan } from '#/utils/audioLevelLaw';
+import {
+    clampFaderGain,
+    DEFAULT_PAN_LAW_DB,
+    PAN_LAW_GLIDE_TIME_CONSTANT_SECONDS,
+    panLawCompensationGain,
+    toStereoPan,
+    type PanLawDb,
+} from '#/utils/audioLevelLaw';
 import { offlineDeterministicSum } from '#/utils/offlineDeterministicSum';
 
 import {
@@ -45,6 +52,7 @@ import {
     type AudioGraphStripReport,
 } from '../../models/AudioGraphBackend';
 import { type DeviceNodeEntry, type BuildDeviceChainContext } from '../buildDeviceChain';
+import { panLawState } from '../engineAccess/panLawState';
 
 import { connectOfflineRouteWithDelay } from './connectOfflineRouteWithDelay';
 import { createOfflineBusStrip } from './createOfflineBusStrip';
@@ -157,6 +165,8 @@ export function createWebAudioOfflineBackend(deps: WebAudioOfflineBackendDeps): 
     const sendParamsByTrack = new Map<string, Map<string, AudioParam>>();
     const outputDelayNodesByTrack = new Map<string, DelayNode>();
     const vcaState = createWebAudioOfflineVcaState(trackStrips);
+    const bypassedPanLawTracks = new Set<string>();
+    let panLawDb: PanLawDb = panLawState.panLawDb;
     let runtimeRevision = 0;
     let disposed = false;
 
@@ -235,6 +245,47 @@ export function createWebAudioOfflineBackend(deps: WebAudioOfflineBackendDeps): 
         }
     }
 
+    function applyPanLawParameterWrite(
+        param: AudioParam,
+        write: AudioGraphParameterWrite,
+        startPan: number
+    ): void {
+        switch (write.shape) {
+            case 'step':
+                param.setValueAtTime(panLawCompensationGain(toStereoPan(write.value), panLawDb), write.time);
+                return;
+            case 'ramp-to': {
+                const endPan = toStereoPan(write.value);
+                param.cancelScheduledValues(write.startTime);
+                param.setValueAtTime(panLawCompensationGain(startPan, panLawDb), write.startTime);
+                const duration = write.landTime - write.startTime;
+                if (duration > PAN_LAW_GLIDE_TIME_CONSTANT_SECONDS) {
+                    const steps = Math.ceil(duration / PAN_LAW_GLIDE_TIME_CONSTANT_SECONDS);
+                    for (let step = 1; step <= steps; step++) {
+                        const fraction = step / steps;
+                        const interpPan = startPan + (endPan - startPan) * fraction;
+                        const interpTime = write.startTime + duration * fraction;
+                        param.linearRampToValueAtTime(panLawCompensationGain(interpPan, panLawDb), interpTime);
+                    }
+                } else {
+                    param.linearRampToValueAtTime(panLawCompensationGain(endPan, panLawDb), write.landTime);
+                }
+                return;
+            }
+            case 'smoothed':
+                param.setTargetAtTime(
+                    panLawCompensationGain(toStereoPan(write.value), panLawDb),
+                    write.time,
+                    write.timeConstantSeconds
+                );
+                return;
+            case 'hold':
+                param.cancelScheduledValues(write.time);
+                param.setValueAtTime(param.value, write.time);
+                return;
+        }
+    }
+
     function writeDeviceParameter(target: AudioGraphDeviceParameterTarget, write: AudioGraphStepWrite): void {
         // No shape guard: the contract pairs a device-parameter target with a
         // step write and nothing else, so the discard this used to perform is
@@ -278,6 +329,12 @@ export function createWebAudioOfflineBackend(deps: WebAudioOfflineBackendDeps): 
             case 'create-track-strip':
             case 'create-bus-strip': {
                 const id = command.kind === 'create-track-strip' ? command.trackId : command.busId;
+                const bypassPanLaw = command.kind === 'create-track-strip' && command.bypassPanLaw === true;
+                if (bypassPanLaw) {
+                    bypassedPanLawTracks.add(id);
+                } else {
+                    bypassedPanLawTracks.delete(id);
+                }
                 const { vcaMultiplier, effectiveMuted } = vcaState.resolveInitialStrip(command.state);
                 const strip = await createOfflineTrackStrip(
                     context,
@@ -299,6 +356,8 @@ export function createWebAudioOfflineBackend(deps: WebAudioOfflineBackendDeps): 
                         cancellationSignal: deps.cancellationSignal,
                         refuseFailedFaustDevices: deps.refuseFailedFaustDevices,
                         deviceLatencyMs: deps.deviceLatencyMs,
+                        panLawDb,
+                        bypassPanLaw,
                     }
                 );
                 if (command.state.soloGated) {
@@ -413,7 +472,30 @@ export function createWebAudioOfflineBackend(deps: WebAudioOfflineBackendDeps): 
                 if (!resolved) {
                     return null;
                 }
+                const startPan =
+                    command.target.kind === 'track-pan'
+                        ? (trackStrips.get(command.target.trackId)?.panNode.pan.value ?? 0)
+                        : 0;
                 applyParameterWrite(resolved.param, command.write, resolved.toNodeValue);
+                if (
+                    command.target.kind === 'track-pan' &&
+                    panLawDb !== DEFAULT_PAN_LAW_DB &&
+                    !bypassedPanLawTracks.has(command.target.trackId)
+                ) {
+                    const strip = trackStrips.get(command.target.trackId);
+                    if (strip) {
+                        applyPanLawParameterWrite(strip.panLawGain.gain, command.write, startPan);
+                    }
+                }
+                return null;
+            }
+            case 'set-pan-law': {
+                panLawDb = command.panLawDb;
+                for (const [trackId, strip] of trackStrips) {
+                    if (!bypassedPanLawTracks.has(trackId)) {
+                        strip.panLawGain.gain.value = panLawCompensationGain(strip.panNode.pan.value, panLawDb);
+                    }
+                }
                 return null;
             }
             case 'write-device-parameter':
