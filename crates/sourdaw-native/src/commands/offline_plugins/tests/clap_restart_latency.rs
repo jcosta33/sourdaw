@@ -124,8 +124,8 @@ fn clap_latency_restart_realigns_settled_native_callback_pcm() {
         Err(refusal) => {
             let reason = refusal.reason;
             let runtime = refusal.runtime;
-            drop(output);
             drop(engine);
+            drop(output);
             let release = call_on_ui_thread(ui.as_ref(), move || {
                 drop(state);
                 drop(runtime);
@@ -141,9 +141,9 @@ fn clap_latency_restart_realigns_settled_native_callback_pcm() {
     let assertions = catch_unwind(AssertUnwindSafe(|| {
         assert_restart_pcm(&state, ui.as_ref(), &mut output, latency_frames);
     }));
+    drop(state);
     drop(output);
     let release = call_on_ui_thread(ui.as_ref(), move || {
-        drop(state);
         drop(runtime);
     });
     if let Err(failure) = assertions {
