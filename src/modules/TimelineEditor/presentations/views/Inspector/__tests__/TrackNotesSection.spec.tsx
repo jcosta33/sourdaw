@@ -49,18 +49,6 @@ vi.mock('#/components/daw/DawCompactTextarea', () => ({
     ),
 }));
 
-vi.mock('../../../components/Inspector/InsetPanel', () => ({
-    InsetPanel: ({ children, className }: { children: React.ReactNode; className?: string }) => (
-        <div data-testid="inset-panel" className={className}>
-            {children}
-        </div>
-    ),
-}));
-
-vi.mock('../../../components/Inspector/MetaText', () => ({
-    MetaText: ({ children }: { children: React.ReactNode }) => <span data-testid="meta-text">{children}</span>,
-}));
-
 describe('TrackNotesSection', () => {
     const mockTrack: Track = {
         id: 'track-1',
@@ -103,7 +91,7 @@ describe('TrackNotesSection', () => {
 
     it('should render without crashing', () => {
         render(<TrackNotesSection track={mockTrack} />);
-        expect(screen.getByTestId('meta-text')).toHaveTextContent('Notes');
+        expect(screen.getByRole('button', { name: 'Notes' })).toBeInTheDocument();
     });
 
     it('should render textarea with track notes', () => {
@@ -146,10 +134,5 @@ describe('TrackNotesSection', () => {
         const textarea = screen.getByTestId('textarea');
         fireEvent.blur(textarea);
         expect(executeUserAppAction).not.toHaveBeenCalled();
-    });
-
-    it('should render inset panel', () => {
-        render(<TrackNotesSection track={mockTrack} />);
-        expect(screen.getByTestId('inset-panel')).toBeInTheDocument();
     });
 });
