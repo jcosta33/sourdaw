@@ -149,7 +149,7 @@ async function handleFakeDesktopInvoke(command: string, args: readonly unknown[]
         }
         const admittedBatch = ++desktop.batchSeq;
         desktop.afterApply?.(batch, admittedBatch);
-        const reply: Record<string, unknown> = {
+        const response: Record<string, unknown> = {
             acceptance: 'accepted',
             application: 'applied',
             runtimeRevision: 1,
@@ -157,9 +157,9 @@ async function handleFakeDesktopInvoke(command: string, args: readonly unknown[]
             admittedBatch,
         };
         if (maps) {
-            reply.loopEnabled = false;
+            response.loopEnabled = false;
         }
-        return reply;
+        return response;
     }
     return {};
 }
@@ -932,9 +932,9 @@ describe('desktop start first window synchronization (#9048)', () => {
         await stopPlayback();
         const parked = await audioEngine.stopNativeLiveGraphSession({ positionSeconds: 0 });
         expect(parked.outcome).toBe('stopped');
-        expect(
-            desktop.wireCommands.findLast(({ command }) => command.kind === 'set-transport')?.command.playing
-        ).toBe(false);
+        expect(desktop.wireCommands.findLast(({ command }) => command.kind === 'set-transport')?.command.playing).toBe(
+            false
+        );
 
         sources.length = 0;
         notes.length = 0;

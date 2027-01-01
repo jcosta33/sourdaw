@@ -35,9 +35,10 @@ export async function applyFirstSessionTopology(input: {
     if (!deferCountInCarrier) {
         claimInitialNativeCarriers(prepared);
     }
-    const commands: readonly AudioGraphCommand[] = deferCountInCarrier
-        ? [{ kind: 'set-transport-maps', maps: session.transportMaps }, ...firstCommands]
-        : firstCommands;
+    let commands: readonly AudioGraphCommand[] = firstCommands;
+    if (deferCountInCarrier) {
+        commands = [{ kind: 'set-transport-maps', maps: session.transportMaps }, ...firstCommands];
+    }
     let started = await applyTopologyBatch({ backend, commands });
     if (deferCountInCarrier && started.outcome === 'refused' && countIn && isCountInValid(priorBackend, countIn)) {
         started = await applyTopologyBatch({ backend, commands: firstCommands });

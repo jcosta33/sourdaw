@@ -238,9 +238,11 @@ async function resolveRollTransportMaps(
               applied: Pick<Extract<MapsResult, { outcome: 'applied' }>['applied'], 'loopEnabled' | 'admittedBatch'>;
           }>;
     try {
-        maps = input.installedCountInMaps
-            ? { outcome: 'applied', applied: input.installedCountInMaps }
-            : await setEngineTransportMaps(input.transportMaps);
+        if (input.installedCountInMaps) {
+            maps = { outcome: 'applied', applied: input.installedCountInMaps };
+        } else {
+            maps = await setEngineTransportMaps(input.transportMaps);
+        }
     } catch (error) {
         capture.mapsFailed('unknown');
         throw error;
