@@ -5,6 +5,7 @@ use crate::echo::{Echo, GainPoints, CHANNELS, ECHO_FRAMES, LATENCY_FRAMES};
 use crate::note_voice::NoteVoice;
 use std::ptr;
 use std::sync::atomic::Ordering;
+use vst3::ComRef;
 use vst3::Steinberg::Vst::{
     BusDirection, Event, Event_::EventTypes_, IAudioProcessorTrait, IEventListTrait,
     IParamValueQueueTrait, IParameterChangesTrait, ProcessData, ProcessSetup, SpeakerArr,
@@ -13,7 +14,6 @@ use vst3::Steinberg::Vst::{
 use vst3::Steinberg::{
     int32, kInvalidArgument, kNotImplemented, kResultFalse, kResultOk, tresult, uint32, TBool,
 };
-use vst3::ComRef;
 
 use super::component::{is_direction, Vst3Echo};
 

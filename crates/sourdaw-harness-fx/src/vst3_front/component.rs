@@ -5,17 +5,17 @@ use crate::echo::{Echo, ProcessCalls, CHANNELS, GAIN_DEFAULT};
 use crate::note_voice::NoteVoice;
 use std::ptr;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use vst3::Class;
 use vst3::Steinberg::Vst::{
     BusDirection, BusDirections_, BusInfo, BusInfo_::BusFlags_, BusTypes_, IAudioProcessor,
-    IComponent, IComponentHandler, IComponentTrait, IEditController, IEditControllerTrait,
-    IoMode, MediaType, MediaTypes_, ParamID, ParamValue, ParameterInfo,
-    ParameterInfo_::ParameterFlags_, RoutingInfo, String128, TChar,
+    IComponent, IComponentHandler, IComponentTrait, IEditController, IEditControllerTrait, IoMode,
+    MediaType, MediaTypes_, ParamID, ParamValue, ParameterInfo, ParameterInfo_::ParameterFlags_,
+    RoutingInfo, String128, TChar,
 };
 use vst3::Steinberg::{
     int32, kInvalidArgument, kNotImplemented, kResultFalse, kResultOk, tresult, uint32, FIDString,
     FUnknown, IBStream, IPlugView, IPluginBaseTrait, TBool, TUID,
 };
-use vst3::Class;
 
 use super::{read_chunk, write_chunk, write_tchar};
 
