@@ -21,7 +21,7 @@ offload path for high partial counts is deferred.
 ## Non-goals
 
 - GPU additive synthesis (`../fermenter-gpu-compute/spec.md`).
-- The shared parameter and block contract (`../fermenter/spec.md`).
+- The shared parameter and block contract.
 
 ## Requirements
 

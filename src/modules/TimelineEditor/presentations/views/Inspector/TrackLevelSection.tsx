@@ -1,26 +1,29 @@
 import { type ReactElement, useState } from 'react';
 
-import { DawHeaderBand } from '#/components/daw/DawHeaderBand';
-import { RotaryKnob } from '#/components/daw/RotaryKnob';
-import { Row, Stack } from '#/components/layout';
+import { DawValueReadout } from '#/components/daw/DawValueReadout';
 import { Slider } from '#/components/ui/slider';
 import { logger } from '#/infra/logger/appLogger';
 import { trackStore } from '#/modules/Arrangement/stores';
 import { setTrackGain, setTrackPan } from '#/modules/Arrangement/useCases';
-import { releaseTouchAutomation } from '#/modules/Automation/useCases';
+import { isRecordingIntoPlayingLane, releaseTouchAutomation } from '#/modules/Automation/useCases';
 import { executeAppAction } from '#/modules/Command/useCases';
-import { MidiLearnButton } from '#/modules/ControlSurface/presentations/views';
+import { MidiLearnContextMenu } from '#/modules/ControlSurface/presentations/views';
 import { PlayingMixerValue } from '#/modules/Transport/presentations/views';
-import { FADER_MAX_GAIN } from '#/utils/audioLevelLaw';
-import { cn } from '#/utils/Styles/cn';
+import { formatGainDb, PAN_SCALE_MAX } from '#/utils/audioLevelLaw';
 
 import { type Track } from '../../../models/TrackViewTypes';
-import { ControlHeader } from '../../components/Inspector/ControlHeader';
 import {
-    LEARN_KEY_LEADING_CLASS_NAME,
-    LEARN_KEY_TRAILING_CLASS_NAME,
-} from '../../components/Inspector/learnKeyClassNames';
-import { SurfaceCard } from '../../components/Inspector/SurfaceCard';
+    formatPan,
+    GAIN_POSITION_MAX,
+    gainToPosition,
+    gainToSliderPosition,
+    parseGainEntry,
+    parsePanEntry,
+    positionToGain,
+    UNITY_GAIN_POSITION,
+} from '../../helpers/trackLevelReadout';
+
+import { claimRemoveKey } from './claimRemoveKey';
 
 type TrackLevelSectionProps = {
     track: Track;
@@ -28,29 +31,48 @@ type TrackLevelSectionProps = {
 
 type LevelParameter = 'gain' | 'pan';
 
-const formatPan = (param: number): string => {
-    if (param === 0) {
-        return 'C';
-    }
-    if (param > 0) {
-        return `R${param}`;
-    }
-    return `L${Math.abs(param)}`;
-};
-
-const restoreEngineFromProjectTruth = (track: Track, parameterId: LevelParameter): void => {
-    const committed = trackStore.value?.tracks.find((candidate) => candidate.id === track.id);
+const writeEngine = (trackId: string, parameterId: LevelParameter, value: number): void => {
     if (parameterId === 'gain') {
-        setTrackGain(track.id, committed?.gain ?? track.gain, true);
+        setTrackGain(trackId, value, true);
         return;
     }
-    setTrackPan(track.id, committed?.pan ?? track.pan, true);
+    setTrackPan(trackId, value, true);
 };
 
 const releaseTouch = (track: Track, parameterId: LevelParameter): void => {
     if (track.automationMode === 'touch') {
         releaseTouchAutomation(track.id, parameterId);
     }
+};
+
+/** Ends a ride that will not be saved, without adding the saved value to the lane it was written into. */
+const restoreEngineFromProjectTruth = (track: Track, parameterId: LevelParameter): void => {
+    releaseTouch(track, parameterId);
+
+    // The lane will play the ridden value once the pass commits, so the engine keeps it.
+    if (isRecordingIntoPlayingLane(track.id, parameterId)) {
+        return;
+    }
+
+    const committed = trackStore.value?.tracks.find((candidate) => candidate.id === track.id);
+    const saved = committed?.[parameterId] ?? track[parameterId];
+    const notAGesture = { automationRecordingPolicy: 'suppressed' } as const;
+    if (parameterId === 'gain') {
+        setTrackGain(track.id, saved, true, notAGesture);
+        return;
+    }
+    setTrackPan(track.id, saved, true, notAGesture);
+};
+
+const levelAction = (
+    track: Track,
+    parameterId: LevelParameter,
+    value: number
+): Parameters<typeof executeAppAction>[0] => {
+    if (parameterId === 'gain') {
+        return { type: 'setTrackGain', payload: { trackId: track.id, gain: value, expectedGain: track.gain } };
+    }
+    return { type: 'setTrackPan', payload: { trackId: track.id, pan: value, expectedPan: track.pan } };
 };
 
 const commitLevelGesture = (
@@ -72,152 +94,232 @@ const commitLevelGesture = (
     })();
 };
 
-export const TrackLevelSection = ({ track }: TrackLevelSectionProps): ReactElement => {
-    const [localGain, setLocalGain] = useState<number | null>(null);
-    const [localPan, setLocalPan] = useState<number | null>(null);
+/** The value one level control shows, and the preview, write and abandonment of its gestures. */
+function useLevelGesture(track: Track, parameterId: LevelParameter) {
+    const [localValue, setLocalValue] = useState<number | null>(null);
 
-    const activeGain = localGain !== null ? localGain : track.gain;
-    const activePan = localPan !== null ? localPan : track.pan;
-    const panReadout = formatPan(activePan);
-    const panLearnRowClassName = cn('mt-0.5', LEARN_KEY_LEADING_CLASS_NAME);
+    const preview = (value: number): void => {
+        setLocalValue(value);
+        writeEngine(track.id, parameterId, value);
+    };
+    const abandon = (): void => {
+        setLocalValue(null);
+        restoreEngineFromProjectTruth(track, parameterId);
+    };
+    const commit = (value: number): void => {
+        // The saved value is never written back: the writer would clamp one above its range.
+        if (value === track[parameterId]) {
+            abandon();
+            return;
+        }
+        setLocalValue(value);
+        commitLevelGesture(levelAction(track, parameterId, value), track, parameterId, () => setLocalValue(null));
+    };
+
+    return {
+        value: localValue ?? track[parameterId],
+        preview,
+        commit,
+        abandon,
+        release: (): void => releaseTouch(track, parameterId),
+    };
+}
+
+/** The gain gesture, and how the fader travel its controls work in reads as a level. */
+function useGainTravel(track: Track) {
+    const gesture = useLevelGesture(track, 'gain');
+    const position = gainToPosition(gesture.value);
+    const savedPosition = gainToPosition(track.gain);
+
+    // A gesture that ends where the saved level sits means that level, even one above the travel.
+    const gainAt = (at: number): number => {
+        if (at === savedPosition) {
+            return track.gain;
+        }
+        return positionToGain(at);
+    };
+    const printPosition = (at: number) => {
+        let gain = positionToGain(at);
+        if (at === position) {
+            gain = gesture.value;
+        }
+        return { text: formatGainDb(gain), unit: 'dB' };
+    };
+
+    return { gesture, position, gainAt, printPosition };
+}
+
+type VcaLevelSliderProps = {
+    label: string;
+    describedBy: string;
+    gain: number;
+    gainAt: (position: number) => number;
+    onPreview: (gain: number) => void;
+    onCommit: (gain: number) => void;
+    onRelease: () => void;
+};
+
+const VcaLevelSlider = ({
+    label,
+    describedBy,
+    gain,
+    gainAt,
+    onPreview,
+    onCommit,
+    onRelease,
+}: VcaLevelSliderProps): ReactElement => (
+    // The slider's own typed entry reads its raw travel, so it stays shut; the readout takes typed decibels.
+    <div
+        role="presentation"
+        onPointerUp={onRelease}
+        onKeyDown={claimRemoveKey}
+        onKeyUp={onRelease}
+        onDoubleClickCapture={(event) => event.stopPropagation()}
+    >
+        <Slider
+            value={[gainToSliderPosition(gain)]}
+            defaultValue={[UNITY_GAIN_POSITION]}
+            max={GAIN_POSITION_MAX}
+            step={0.5}
+            onValueChange={([position]) => {
+                if (position !== undefined) {
+                    onPreview(gainAt(position));
+                }
+            }}
+            onValueCommit={([position]) => {
+                if (position !== undefined) {
+                    onCommit(gainAt(position));
+                }
+            }}
+            aria-label={label}
+            aria-describedby={describedBy}
+            aria-valuetext={`${formatGainDb(gain)} dB`}
+        />
+    </div>
+);
+
+const GainControl = ({ track }: TrackLevelSectionProps): ReactElement => {
+    const { gesture, position, gainAt, printPosition } = useGainTravel(track);
+    const isVca = track.kind === 'vca';
+    const caption = isVca ? 'Level' : 'Volume';
+    const accessibleName = `${track.name} ${caption.toLowerCase()}`;
 
     return (
-        <div>
-            <DawHeaderBand compact placement="inPanel" title="Level" />
-            <div className="grid grid-cols-1 @md:grid-cols-2 gap-2">
-                <SurfaceCard className="w-full p-3">
-                    <Stack gap={2} className="w-full">
-                        <ControlHeader
-                            className="w-full"
-                            label="Gain"
-                            labelClassName="font-medium text-foreground"
-                            value={
-                                <Row gap={1.5} className={LEARN_KEY_TRAILING_CLASS_NAME}>
-                                    <span className="text-[10px] font-mono text-muted-foreground">
-                                        {(activeGain * 100).toFixed(0)}%
-                                    </span>
-                                    <MidiLearnButton targetType="trackGain" trackId={track.id} />
-                                </Row>
-                            }
-                            valueClassName="font-normal"
-                        />
-                        <Row justify="center" className="w-full">
-                            {/*
-                             * Percent of unity, so the readout above and this
-                             * control share one scale. The travel is the fader
-                             * law's own ceiling rather than a flat 100: a track
-                             * pushed into the fader's `+6 dB` of headroom from
-                             * the mixer reads `150%` here, and a control that
-                             * stopped at 100 would write that make-up gain away
-                             * on first touch.
-                             *
-                             * Pointer/key release disarms Touch recording even
-                             * when the gesture ended on the start value and
-                             * never dispatched — same split as the mixer fader.
-                             */}
-                            <div
-                                role="presentation"
-                                className="w-full"
-                                data-testid="inspector-track-gain-release"
-                                onPointerUp={() => releaseTouch(track, 'gain')}
-                                onKeyUp={() => releaseTouch(track, 'gain')}
-                            >
-                                <Slider
-                                    value={[activeGain * 100]}
-                                    onValueChange={([value]) => {
-                                        if (value === undefined) {
-                                            return;
-                                        }
-                                        const gain = value / 100;
-                                        setLocalGain(gain);
-                                        setTrackGain(track.id, gain, true);
-                                    }}
-                                    onValueCommit={([value]) => {
-                                        if (value === undefined) {
-                                            return;
-                                        }
-                                        const gain = value / 100;
-                                        setLocalGain(gain);
-                                        commitLevelGesture(
-                                            {
-                                                type: 'setTrackGain',
-                                                payload: { trackId: track.id, gain, expectedGain: track.gain },
-                                            },
-                                            track,
-                                            'gain',
-                                            () => setLocalGain(null)
-                                        );
-                                    }}
-                                    max={FADER_MAX_GAIN * 100}
+        <div className="flex min-w-0 flex-1 flex-col gap-2">
+            <MidiLearnContextMenu
+                targetType="trackGain"
+                trackId={track.id}
+                label={accessibleName}
+                className="flex flex-col gap-2"
+            >
+                {({ describedBy, mappingStatus }) => (
+                    <>
+                        <div
+                            role="presentation"
+                            className="w-fit"
+                            data-testid="inspector-track-gain-release"
+                            onPointerUp={gesture.release}
+                            onKeyUp={gesture.release}
+                        >
+                            <div data-testid="inspector-track-gain">
+                                <DawValueReadout
+                                    label={caption}
+                                    ariaLabel={accessibleName}
+                                    aria-describedby={describedBy}
+                                    value={position}
+                                    min={0}
+                                    max={GAIN_POSITION_MAX}
                                     step={1}
-                                    aria-label={`${track.name} gain`}
-                                    data-testid="inspector-track-gain"
-                                    className="w-full"
+                                    format={printPosition}
+                                    parse={parseGainEntry}
+                                    onChange={(at) => gesture.commit(gainAt(at))}
+                                    onPreview={(at) => gesture.preview(gainAt(at))}
+                                    onPreviewCancel={gesture.abandon}
+                                    dragBasis={`${track.id}:${track.gain}`}
+                                    resetValue={UNITY_GAIN_POSITION}
                                 />
                             </div>
-                        </Row>
-                        <PlayingMixerValue
-                            trackId={track.id}
-                            automationMode={track.automationMode}
-                            parameter="gain"
-                            baseValue={`${(activeGain * 100).toFixed(0)}%`}
-                        />
-                    </Stack>
-                </SurfaceCard>
-                {track.kind === 'vca' ? null : (
-                    <SurfaceCard className="w-full p-3">
-                        <Row gap={3} className="w-full">
-                            <Stack justify="center" grow gap={1.5} className="min-w-0">
-                                <span className="text-[10px] font-medium text-foreground truncate w-full">Pan</span>
-                                <span className="text-[10px] font-mono text-muted-foreground">{panReadout}</span>
-                                <Row gap={1.5} className={panLearnRowClassName}>
-                                    <MidiLearnButton targetType="trackPan" trackId={track.id} />
-                                </Row>
-                                <PlayingMixerValue
-                                    trackId={track.id}
-                                    automationMode={track.automationMode}
-                                    parameter="pan"
-                                    baseValue={panReadout}
-                                />
-                            </Stack>
-                            <Row
-                                justify="center"
-                                shrink={false}
-                                data-testid="inspector-track-pan"
-                                onPointerUp={() => releaseTouch(track, 'pan')}
-                                onKeyUp={() => releaseTouch(track, 'pan')}
-                            >
-                                <RotaryKnob
-                                    value={activePan}
-                                    onChange={(value, isTransient) => {
-                                        if (isTransient) {
-                                            setLocalPan(value);
-                                            setTrackPan(track.id, value, true);
-                                            return;
-                                        }
-                                        setLocalPan(value);
-                                        commitLevelGesture(
-                                            {
-                                                type: 'setTrackPan',
-                                                payload: { trackId: track.id, pan: value, expectedPan: track.pan },
-                                            },
-                                            track,
-                                            'pan',
-                                            () => setLocalPan(null)
-                                        );
-                                    }}
-                                    min={-50}
-                                    max={50}
-                                    defaultValue={0}
-                                    size="md"
-                                    aria-label={`${track.name} pan`}
-                                    bipolar
-                                />
-                            </Row>
-                        </Row>
-                    </SurfaceCard>
+                        </div>
+                        {mappingStatus}
+                        {isVca ? (
+                            <VcaLevelSlider
+                                label={accessibleName}
+                                describedBy={describedBy}
+                                gain={gesture.value}
+                                gainAt={gainAt}
+                                onPreview={gesture.preview}
+                                onCommit={gesture.commit}
+                                onRelease={gesture.release}
+                            />
+                        ) : null}
+                    </>
                 )}
-            </div>
+            </MidiLearnContextMenu>
+            <PlayingMixerValue
+                trackId={track.id}
+                automationMode={track.automationMode}
+                parameter="gain"
+                baseValue={`${formatGainDb(gesture.value)} dB`}
+            />
         </div>
     );
 };
+
+const PanControl = ({ track }: TrackLevelSectionProps): ReactElement => {
+    const gesture = useLevelGesture(track, 'pan');
+    const accessibleName = `${track.name} pan`;
+
+    return (
+        <div className="flex min-w-0 flex-col items-end gap-2">
+            <MidiLearnContextMenu
+                targetType="trackPan"
+                trackId={track.id}
+                label={accessibleName}
+                className="flex flex-col items-end gap-2"
+            >
+                {({ describedBy, mappingStatus }) => (
+                    <>
+                        <div
+                            role="presentation"
+                            data-testid="inspector-track-pan"
+                            onPointerUp={gesture.release}
+                            onKeyUp={gesture.release}
+                        >
+                            <DawValueReadout
+                                label="Pan"
+                                ariaLabel={accessibleName}
+                                aria-describedby={describedBy}
+                                align="right"
+                                value={gesture.value}
+                                min={-PAN_SCALE_MAX}
+                                max={PAN_SCALE_MAX}
+                                step={1}
+                                format={(pan) => ({ text: formatPan(pan) })}
+                                parse={parsePanEntry}
+                                onChange={gesture.commit}
+                                onPreview={gesture.preview}
+                                onPreviewCancel={gesture.abandon}
+                                dragBasis={`${track.id}:${track.pan}`}
+                                resetValue={0}
+                            />
+                        </div>
+                        {mappingStatus}
+                    </>
+                )}
+            </MidiLearnContextMenu>
+            <PlayingMixerValue
+                trackId={track.id}
+                automationMode={track.automationMode}
+                parameter="pan"
+                baseValue={formatPan(gesture.value)}
+            />
+        </div>
+    );
+};
+
+export const TrackLevelSection = ({ track }: TrackLevelSectionProps): ReactElement => (
+    <div className="flex items-start gap-3">
+        <GainControl track={track} />
+        {track.kind === 'vca' ? null : <PanControl track={track} />}
+    </div>
+);

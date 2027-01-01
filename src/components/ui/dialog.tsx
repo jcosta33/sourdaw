@@ -4,6 +4,7 @@ import { XIcon } from 'lucide-react';
 import { Dialog as DialogPrimitive } from 'radix-ui';
 
 import { Button } from '#/components/ui/button';
+import { carryDialogTabToNotice, DialogNoticeBranch, isNoticeEvent } from '#/components/ui/dialogNotice';
 import { leaveEscapeToPendingEdit } from '#/components/ui/pending-edit-escape';
 import { cn } from '#/utils/Styles/cn';
 
@@ -155,6 +156,7 @@ export function DialogContent({
     size = 'default',
     frame = 'sheet',
     onCloseAutoFocus,
+    onKeyDown,
     onEscapeKeyDown,
     ...props
 }: ComponentProps<typeof DialogPrimitive.Content> & {
@@ -179,9 +181,21 @@ export function DialogContent({
                     DIALOG_FRAME_CLASS_NAMES[frame],
                     className
                 )}
-                onEscapeKeyDown={leaveEscapeToPendingEdit(onEscapeKeyDown)}
                 {...props}
+                onKeyDown={(event) => {
+                    onKeyDown?.(event);
+                    carryDialogTabToNotice(event);
+                }}
+                onEscapeKeyDown={(event) => {
+                    // On the notice, Escape is the notice's to answer.
+                    if (isNoticeEvent(event)) {
+                        event.preventDefault();
+                        return;
+                    }
+                    leaveEscapeToPendingEdit(onEscapeKeyDown)(event);
+                }}
             >
+                <DialogNoticeBranch />
                 {children}
                 {showCloseButton ? (
                     <DialogPrimitive.Close

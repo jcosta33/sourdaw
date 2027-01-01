@@ -1,9 +1,10 @@
 import { useState } from 'react';
 
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
+import { defaultTransportState, transportStore } from '#/modules/Transport/stores';
 
 import { ExportDialog } from '../ExportDialog';
 
@@ -97,6 +98,19 @@ describe('ExportDialog controls', () => {
         expect(loopRegion).toBeDisabled();
         expect(marquee).toBeVisible();
         expect(marquee).toBeDisabled();
+    });
+
+    it('goes back to the whole project once the chosen loop is gone', () => {
+        transportStore.set({ ...defaultTransportState, loopStart: 0, loopEnd: 8 });
+        render(<ExportDialog open onClose={() => {}} />);
+        const range = screen.getByRole('radiogroup', { name: 'Render range' });
+        fireEvent.click(within(range).getByRole('radio', { name: /^Loop region/ }));
+
+        act(() => {
+            transportStore.set(defaultTransportState);
+        });
+
+        expect(within(range).getByRole('radio', { name: 'Whole project' })).toBeChecked();
     });
 
     it('draws a disabled render range quiet at full strength and out of the pointer’s reach', () => {
@@ -272,6 +286,28 @@ describe('ExportDialog controls', () => {
 
         fireEvent.change(tail, { target: { value: '5' } });
         expect(tail).toHaveValue(5);
+    });
+
+    it('keeps the last tail while the field is emptied to type another, and takes a typed zero', () => {
+        render(<ExportDialog open onClose={() => {}} />);
+        const tail = screen.getByLabelText('Tail seconds');
+        const picture = screen.getByRole('img', { name: /^Song picture/ });
+        fireEvent.click(screen.getByLabelText('Auto-detect'));
+        fireEvent.change(tail, { target: { value: '5' } });
+
+        fireEvent.change(tail, { target: { value: '' } });
+
+        expect(tail).toHaveValue(null);
+        expect(picture).toHaveAccessibleName(/with a 5\.00 s tail\./);
+
+        fireEvent.blur(tail);
+
+        expect(tail).toHaveValue(5);
+
+        fireEvent.change(tail, { target: { value: '0' } });
+
+        expect(tail).toHaveValue(0);
+        expect(picture).toHaveAccessibleName(/with a 0\.00 s tail\./);
     });
 
     it('marks the messages above the foot as part of it, so that a notice card is lifted clear of them', () => {

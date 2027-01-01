@@ -99,19 +99,21 @@ describe('playing audio track mixer automation display', () => {
                 </div>
             </TooltipProvider>
         );
-        const surfaces = [within(view.getByTestId('mixer')), within(view.getByTestId('inspector'))];
+        const mixer = within(view.getByTestId('mixer'));
+        const inspector = within(view.getByTestId('inspector'));
+        const surfaces = [mixer, inspector];
 
         const expectBaseControls = (): void => {
-            for (const [index, surface] of surfaces.entries()) {
-                expect(surface.getByRole('slider', { name: 'Playing audio gain' })).toHaveAttribute(
-                    'aria-valuenow',
-                    index === 0 ? '0.8' : '80'
-                );
-                expect(surface.getByRole('slider', { name: 'Playing audio pan' })).toHaveAttribute(
-                    'aria-valuenow',
-                    '0'
-                );
-            }
+            expect(mixer.getByRole('slider', { name: 'Playing audio gain' })).toHaveAttribute('aria-valuenow', '0.8');
+            expect(mixer.getByRole('slider', { name: 'Playing audio pan' })).toHaveAttribute('aria-valuenow', '0');
+            expect(inspector.getByRole('spinbutton', { name: 'Playing audio volume' })).toHaveAttribute(
+                'aria-valuetext',
+                '-1.9 dB'
+            );
+            expect(inspector.getByRole('spinbutton', { name: 'Playing audio pan' })).toHaveAttribute(
+                'aria-valuenow',
+                '0'
+            );
         };
 
         const readPlaying = () =>

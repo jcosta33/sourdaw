@@ -152,7 +152,7 @@ const resolveMixdownContributingTrackIds = (tracks: readonly Track[], soloMode: 
     return new Set(contributing.map((track) => track.id));
 };
 
-const resolveProjectRangeTracks = (
+export const resolveProjectRangeTracks = (
     input: Pick<ExportRangeContext, 'honorMuted' | 'soloMode'> & { tracks: readonly Track[] }
 ): readonly Track[] => {
     if (!input.honorMuted) {

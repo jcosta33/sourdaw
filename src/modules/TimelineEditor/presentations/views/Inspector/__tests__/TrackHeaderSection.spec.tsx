@@ -160,7 +160,7 @@ describe('TrackHeaderSection', () => {
         expect(field).toHaveClass('-mx-1', 'px-1', 'text-base', 'leading-5', 'block', 'h-6', '-my-0.5', 'py-0');
     });
 
-    it.each(['audio', 'midi', 'bus'] as const)('puts Freeze on the Color line of a %s track', (kind) => {
+    it.each(['audio', 'midi'] as const)('puts Freeze on the Color line of a %s track', (kind) => {
         render(<TrackHeaderSection track={{ ...mockTrack, kind }} />);
         const colorLine = screen.getByText('Color').parentElement;
         const freeze = screen.getByRole('button', { name: 'Freeze' });
@@ -170,13 +170,23 @@ describe('TrackHeaderSection', () => {
         expect(freeze.compareDocumentPosition(firstSwatch)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     });
 
-    it.each(['folder', 'vca'] as const)('draws the Color line of a %s track with no button on it', (kind) => {
+    it.each(['folder', 'vca', 'bus'] as const)('draws the Color line of a %s track with no button on it', (kind) => {
         render(<TrackHeaderSection track={{ ...mockTrack, kind }} />);
         const colorLine = screen.getByText('Color').parentElement;
 
         expect(screen.queryByRole('button', { name: 'Freeze' })).not.toBeInTheDocument();
         expect(colorLine?.children).toHaveLength(1);
         expect(screen.getAllByLabelText(/Set color/i)).toHaveLength(3);
+    });
+
+    it.each(['frozen', 'stale'] as const)('unfreezes a legacy %s bus', (status) => {
+        const bus = { ...mockTrack, kind: 'bus' as const, frozen: true, freezeState: { status } };
+        render(<TrackHeaderSection track={bus} />);
+        fireEvent.click(screen.getByRole('button', { name: 'Unfreeze' }));
+        expect(executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
+            type: 'unfreezeTrack',
+            payload: { trackId: 'track-1' },
+        });
     });
 
     it('keeps the freeze progress and its cancel on the Color line while rendering', () => {

@@ -171,6 +171,7 @@ function dispatchShortcut(event: KeyboardEvent, pointerButton: Element | null): 
         alt: event.altKey,
         repeat: event.repeat,
         keyTarget,
+        blocksSelectionDeletion: target instanceof Element && target.closest('[data-block-selection-delete]') !== null,
     });
 
     if (shouldPreventDefault || (!isTextEntry && claimsButtonActivation(event, pointerButton))) {

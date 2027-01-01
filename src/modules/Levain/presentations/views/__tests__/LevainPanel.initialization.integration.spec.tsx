@@ -1170,7 +1170,7 @@ it.each(['basic', 'expert'])('opens each tab and the list without project writes
 
     for (const [tab, sections] of [
         ['Playing', ['Expression', 'Humanize']],
-        ['Stage', ['Articulations', 'Legato', 'Mics', 'Output']],
+        ['Stage', ['Articulation', 'Legato', 'Play', 'Shape', 'Mics', 'Output']],
     ] as const) {
         await act(async () => openTab(tab));
         for (const name of sections) {

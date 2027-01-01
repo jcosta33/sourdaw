@@ -2,7 +2,7 @@
 type: spec
 id: SPEC-midi-engine-primitives
 title: MIDI engine primitives — probability, MPE allocator, MIDI clock
-status: draft
+status: in-progress
 owner: The Sourdaw team
 sources:
   - intake/implementation-gaps.md

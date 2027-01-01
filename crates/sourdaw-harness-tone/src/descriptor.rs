@@ -70,3 +70,20 @@ pub(crate) static STATE_DESCRIPTOR: clap_plugin_descriptor = clap_plugin_descrip
     description: c"Self-sounding CLAP transport state witness.".as_ptr(),
     features: FEATURES.0.as_ptr(),
 };
+
+#[cfg(target_os = "linux")]
+pub(crate) static GESTURE_PLUGIN_ID: &[u8] = b"com.sourdaw.harness-tone-gesture\0";
+
+#[cfg(target_os = "linux")]
+pub(crate) static GESTURE_DESCRIPTOR: clap_plugin_descriptor = clap_plugin_descriptor {
+    clap_version: CLAP_VERSION,
+    id: GESTURE_PLUGIN_ID.as_ptr() as *const c_char,
+    name: c"Sourdaw Harness Tone Gesture".as_ptr(),
+    vendor: PLUGIN_VENDOR.as_ptr() as *const c_char,
+    url: ptr::null(),
+    manual_url: ptr::null(),
+    support_url: ptr::null(),
+    version: PLUGIN_VERSION.as_ptr() as *const c_char,
+    description: c"Opt-in native Level gesture witness.".as_ptr(),
+    features: FEATURES.0.as_ptr(),
+};

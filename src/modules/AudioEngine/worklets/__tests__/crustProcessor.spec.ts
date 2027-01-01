@@ -108,6 +108,7 @@ function initializeControl(proc: CrustProcessorLike): void {
                 'outputBitDepth',
                 'bypass',
                 'resetTruePeak',
+                'resetLoudness',
             ],
         },
         correlation: { workletGeneration: 1 },
@@ -206,6 +207,17 @@ describe('CrustProcessor latency report', () => {
 });
 
 describe('CrustProcessor control protocol', () => {
+    it('forwards a target-bound loudness reset through the runtime parameter bridge', async () => {
+        const proc = await loadProcessor();
+        send(proc, { type: 'init' });
+        initializeControl(proc);
+        paramCalls.length = 0;
+
+        send(proc, control('resetLoudness', 1, 1));
+
+        expect(paramCalls).toEqual([{ name: 'reset_loudness', value: 1 }]);
+    });
+
     it('rejects the legacy raw parameter message before it reaches WASM', async () => {
         const proc = await loadProcessor();
         send(proc, { type: 'init' });

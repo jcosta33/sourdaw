@@ -46,7 +46,9 @@ import { loopSlotAudio } from '../loopSlotAudio';
 import { projectCommittedLoopSlots } from '../projectCommittedLoopSlots';
 import { publishCommittedLoopTake } from '../publishCommittedLoopTake';
 import { resetLoopStationForProject } from '../resetLoopStationForProject';
+import { setFixedLoopLength } from '../setFixedLoopLength';
 import { toggleArm } from '../toggleArm';
+import { toggleSync } from '../toggleSync';
 import { updateLoopSlot } from '../updateLoopSlot';
 
 const notifications = vi.hoisted(() => ({ notifyUser: vi.fn() }));
@@ -258,6 +260,27 @@ describe('Loop Station takes in app history', () => {
         expect(pad()).toMatchObject({ state: 'stopped', audioBufferId: 'take-1' });
     });
 
+    it.each([
+        ['Arm keys', () => toggleArm()],
+        ['Sync', () => toggleSync()],
+        ['fixed length', () => setFixedLoopLength(4)],
+    ])('keeps an undone take in Redo after changing %s', async (_control, changeControl) => {
+        await finishTake('take-1');
+        await undo();
+        const history = undoHistoryStore.value;
+        expect(history?.future).toHaveLength(1);
+        expect(committed()).toEqual([]);
+        expect(pad()).toMatchObject({ state: 'empty' });
+
+        changeControl();
+
+        expect(undoHistoryStore.value).toEqual(history);
+        await redo();
+        expect(committed()).toEqual([loopOf('take-1')]);
+        expect(savedLoops()).toEqual([loopOf('take-1')]);
+        expect(pad()).toMatchObject({ state: 'stopped', audioBufferId: 'take-1' });
+    });
+
     it('takes back only the newer recording after Clear loop, then the cleared one', async () => {
         await finishTake('take-1');
         await clearSlot(PAD.id);
@@ -370,7 +393,8 @@ describe('Loop Station takes in app history', () => {
 
     it('keeps the slot’s Undo key working while Redo holds only a step without a take', async () => {
         await finishTake('take-1');
-        toggleArm();
+        const other = { ...PAD, id: 'slot-b', row: 1 };
+        await executeUserAppAction({ type: 'editLoopStationSlot', payload: { kind: 'create', pad: other } });
         await undo();
 
         await pressUndoKey();

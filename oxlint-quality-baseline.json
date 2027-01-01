@@ -3022,10 +3022,7 @@
     },
     "src/modules/AiRuntime/useCases/evaluateMetricGoalAdmission.ts": {
         "eslint/complexity": {
-            "count": 3
-        },
-        "eslint/max-params": {
-            "count": 3
+            "count": 2
         }
     },
     "src/modules/AiRuntime/useCases/evaluateRequestNumericLiterals.ts": {
@@ -3467,11 +3464,6 @@
         },
         "sourdaw-craft/no-silent-catch": {
             "count": 1
-        }
-    },
-    "src/modules/AiRuntime/useCases/validateActionPayload.ts": {
-        "eslint/complexity": {
-            "count": 3
         }
     },
     "src/modules/AiRuntime/useCases/validateAgentRiskApproval.ts": {
@@ -6309,12 +6301,6 @@
         }
     },
     "src/modules/AudioEngine/presentations/views/PluginBrowser.tsx": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
-            "count": 1
-        },
         "sourdaw-craft/no-conditional-empty-spread": {
             "count": 1
         }
@@ -7573,22 +7559,9 @@
             "count": 3
         }
     },
-    "src/modules/AudioEngine/worklets/fermenterProcessor.ts": {
-        "eslint/complexity": {
-            "count": 4
-        },
-        "typescript/no-non-null-assertion": {
-            "count": 4
-        }
-    },
     "src/modules/AudioEngine/worklets/glutenProcessor.ts": {
         "eslint/complexity": {
             "count": 3
-        }
-    },
-    "src/modules/AudioEngine/worklets/grandBouleEngineCore.ts": {
-        "eslint/complexity": {
-            "count": 1
         }
     },
     "src/modules/AudioEngine/worklets/grandBouleOfflineProcessor.ts": {
@@ -7601,14 +7574,6 @@
             "count": 1
         },
         "eslint/max-params": {
-            "count": 1
-        }
-    },
-    "src/modules/AudioEngine/worklets/grinderProcessor.ts": {
-        "eslint/complexity": {
-            "count": 6
-        },
-        "eslint/max-lines-per-function": {
             "count": 1
         }
     },
@@ -12050,17 +12015,6 @@
             "count": 1
         }
     },
-    "src/modules/Project/presentations/views/TemplateChooser.tsx": {
-        "sourdaw-craft/no-conditional-empty-spread": {
-            "count": 1
-        },
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 1
-        },
-        "typescript/no-non-null-assertion": {
-            "count": 1
-        }
-    },
     "src/modules/Project/presentations/views/__tests__/ArrangementSelector.spec.tsx": {
         "vitest/no-conditional-expect": {
             "count": 2
@@ -13182,11 +13136,6 @@
             "count": 1
         }
     },
-    "src/modules/TimelineEditor/presentations/views/Inspector/TrackLevelSection.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
     "src/modules/TimelineEditor/presentations/views/Inspector/TrackMidiFxSection.tsx": {
         "eslint/max-lines-per-function": {
             "count": 2
@@ -14126,11 +14075,6 @@
         }
     },
     "src/modules/WorkspaceShell/presentations/components/__tests__/AlphaNoticeDialog.spec.tsx": {
-        "vitest/expect-expect": {
-            "count": 1
-        }
-    },
-    "src/modules/WorkspaceShell/presentations/components/__tests__/MobileGate.spec.tsx": {
         "vitest/expect-expect": {
             "count": 1
         }

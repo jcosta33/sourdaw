@@ -2,8 +2,7 @@
 
 The claim-versus-state advisory checks an operator-facing message before dispatch: one TypeSafe
 System One Noul per claim, judged over the message's enumerated state table. It is advice for the
-orchestrator and never a gate, a required check or part of the retired `review:semantic` path. See
-[ADR 0079](../../../decisions/0079-claim-versus-state-advisory.md).
+orchestrator and never a gate, a required check or part of the retired `review:semantic` path.
 
 ## When to use it
 
@@ -49,8 +48,8 @@ Run from a checkout root through zsh:
 zsh -c 'pnpm claims:check path/to/claims.json'
 ```
 
-The operator's `TYPESAFE_API_KEY` is exported from `~/.zshenv`. zsh reads that file for every
-invocation, including non-interactive `zsh -c`, while a plain non-interactive bash does not read
+The operator's `TYPESAFE_API_KEY` is exported from `~/.zshenv`. zsh reads
+that file for every invocation, including non-interactive `zsh -c`, while a plain non-interactive bash does not read
 it, so a missing-key report from plain bash is reporting the shell, not the key. Never commit the
 key or print its value; the tool reads it from the environment and prints only the request body and
 readings.
@@ -64,7 +63,7 @@ pnpm claims:check --print-request path/to/claims.json
 
 The preview shows the same JSON object that the wire body carries in compact form; headers and the
 key are not printed. `pnpm claims:check --help` prints the usage line. The endpoint and model are
-pinned in `scripts/claimStateCheck.ts`; `TYPESAFE_BASE_URL`, `TYPESAFE_DEFAULT_MODEL` and
+pinned in the claim-state check's source; `TYPESAFE_BASE_URL`, `TYPESAFE_DEFAULT_MODEL` and
 `TYPESAFE_LOG_LEVEL` do not change them. A response naming a model other than the pinned model is
 an error.
 

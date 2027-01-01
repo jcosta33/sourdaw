@@ -1,5 +1,6 @@
 import { type ReactElement, type ReactNode, useId, useState, useSyncExternalStore } from 'react';
 
+import { DawInfoTip } from '#/components/daw/DawInfoTip';
 import { Tooltip, TooltipContent, TooltipTrigger } from '#/components/ui/tooltip';
 import { cn } from '#/utils/Styles/cn';
 import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
@@ -53,7 +54,7 @@ function HallBlock({ block, nameId, loadProgress, onChoose, onPoint }: BlockProp
         'fill-[color-mix(in_srgb,var(--part-color)_var(--levain-rest-mix),var(--color-screen))] forced-colors:fill-[CanvasText]';
     let nameClassName = 'fill-screen-label text-caption forced-colors:fill-[CanvasText]';
     if (block.chosen) {
-        seatClassName = 'fill-device-levain forced-colors:fill-[Highlight]';
+        seatClassName = 'fill-(--part-color) forced-colors:fill-[Highlight]';
         nameClassName = 'fill-text-primary text-caption forced-colors:fill-[CanvasText]';
     }
 
@@ -314,7 +315,9 @@ export function LevainHall({
                 </div>
             )}
             <div className="pointer-events-none absolute inset-x-3 top-2 flex justify-between gap-3 text-caption text-screen-label">
-                <span className="min-w-0 truncate">Each seat is one recording</span>
+                <span className="pointer-events-auto flex shrink-0 items-center">
+                    <DawInfoTip about="the seats">Each seat is one recording.</DawInfoTip>
+                </span>
                 <div className="pointer-events-auto shrink-0">{status}</div>
             </div>
             {loadFailure !== null && <HallError failure={loadFailure} picture={picture} />}
