@@ -1,6 +1,7 @@
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
+import { HOST_REMOVED_MESSAGE } from '../../../useCases/collaboration/sessionPeerRoster';
 import { type CollaborationState } from '../../../useCases/collaborationQueries';
 import { CollaborationPanel } from '../CollaborationPanel';
 
@@ -13,6 +14,7 @@ const mocks = vi.hoisted(() => ({
     acceptAnswer: vi.fn(),
     joinSession: vi.fn(),
     leaveSession: vi.fn(),
+    removePeerFromSession: vi.fn(),
     loggerWarn: vi.fn(),
     clipboardWriteText: vi.fn(),
     notifyUser: vi.fn(),
@@ -51,6 +53,9 @@ vi.mock('../../../useCases/collaboration/joinSession', () => ({
 vi.mock('../../../useCases/collaboration/leaveSession', () => ({
     leaveSession: mocks.leaveSession,
 }));
+vi.mock('../../../useCases/collaboration/removePeerFromSession', () => ({
+    removePeerFromSession: mocks.removePeerFromSession,
+}));
 
 vi.mock('../QrInvite', () => ({
     QrInvite: ({ inviteString }: { inviteString: string }) => <div data-testid="qr-invite">{inviteString}</div>,
@@ -81,6 +86,7 @@ describe('CollaborationPanel', () => {
         mocks.createSession.mockResolvedValue('session-id');
         mocks.joinSession.mockResolvedValue('answer');
         mocks.leaveSession.mockResolvedValue(undefined);
+        mocks.removePeerFromSession.mockResolvedValue(undefined);
         setState();
         Object.assign(navigator, { clipboard: { writeText: mocks.clipboardWriteText } });
     });
@@ -246,6 +252,179 @@ describe('CollaborationPanel', () => {
             setState({ isEnabled: true, peers: [] });
             render(<CollaborationPanel />);
             expect(screen.queryByText('Peers')).not.toBeInTheDocument();
+        });
+
+        it('shows the invite write-access disclosure to the host before generating an invite', () => {
+            setState({ isEnabled: true, isHost: true });
+            render(<CollaborationPanel />);
+
+            expect(
+                screen.getByText('Whoever joins with an invite can change and delete anything in the project.')
+            ).toBeInTheDocument();
+            expect(mocks.generateInvite).not.toHaveBeenCalled();
+        });
+
+        it('lets the host confirm and remove a non-host peer, and dismisses on Cancel', async () => {
+            setState({
+                isEnabled: true,
+                isHost: true,
+                peers: [
+                    {
+                        id: 'p1',
+                        name: 'Ada',
+                        color: '#ef4444',
+                        isConnected: true,
+                        isHost: false,
+                        lastSeen: 0,
+                        latencyMs: null,
+                        syncHealth: 'converging',
+                    },
+                ],
+            });
+            render(<CollaborationPanel />);
+
+            fireEvent.click(screen.getByRole('button', { name: 'Remove Ada' }));
+            expect(
+                screen.getByText(
+                    'Remove Ada from this session? Their past edits and their local copy of the project will remain.'
+                )
+            ).toBeInTheDocument();
+
+            fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+            expect(mocks.removePeerFromSession).not.toHaveBeenCalled();
+            expect(
+                screen.queryByText(
+                    'Remove Ada from this session? Their past edits and their local copy of the project will remain.'
+                )
+            ).not.toBeInTheDocument();
+
+            fireEvent.click(screen.getByRole('button', { name: 'Remove Ada' }));
+            fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
+
+            await waitFor(() => expect(mocks.removePeerFromSession).toHaveBeenCalledExactlyOnceWith('p1'));
+        });
+
+        it('does not show remove buttons for host peers or when the local user is not the host', () => {
+            setState({
+                isEnabled: true,
+                isHost: false,
+                peers: [
+                    {
+                        id: 'host-1',
+                        name: 'Host',
+                        color: '#3b82f6',
+                        isConnected: true,
+                        isHost: true,
+                        lastSeen: 0,
+                        latencyMs: null,
+                        syncHealth: 'converging',
+                    },
+                    {
+                        id: 'p2',
+                        name: 'Bea',
+                        color: '#22c55e',
+                        isConnected: true,
+                        isHost: false,
+                        lastSeen: 0,
+                        latencyMs: null,
+                        syncHealth: 'converging',
+                    },
+                ],
+            });
+            render(<CollaborationPanel />);
+
+            expect(screen.queryByRole('button', { name: /^Remove / })).not.toBeInTheDocument();
+        });
+
+        it('shows Remove only for non-host peers when the local user is the host', () => {
+            setState({
+                isEnabled: true,
+                isHost: true,
+                peers: [
+                    {
+                        id: 'host-1',
+                        name: 'Host',
+                        color: '#3b82f6',
+                        isConnected: true,
+                        isHost: true,
+                        lastSeen: 0,
+                        latencyMs: null,
+                        syncHealth: 'converging',
+                    },
+                    {
+                        id: 'p2',
+                        name: 'Bea',
+                        color: '#22c55e',
+                        isConnected: true,
+                        isHost: false,
+                        lastSeen: 0,
+                        latencyMs: null,
+                        syncHealth: 'converging',
+                    },
+                ],
+            });
+            render(<CollaborationPanel />);
+
+            expect(screen.getByRole('button', { name: 'Remove Bea' })).toBeInTheDocument();
+            expect(screen.queryByRole('button', { name: 'Remove Host' })).not.toBeInTheDocument();
+        });
+
+        it('clears the removal confirmation automatically when the peer disappears from peers', () => {
+            const bea = {
+                id: 'p2',
+                name: 'Bea',
+                color: '#22c55e',
+                isConnected: true,
+                isHost: false,
+                lastSeen: 0,
+                latencyMs: null,
+                syncHealth: 'converging' as const,
+            };
+            setState({
+                isEnabled: true,
+                isHost: true,
+                peers: [
+                    {
+                        id: 'p1',
+                        name: 'Ada',
+                        color: '#ef4444',
+                        isConnected: true,
+                        isHost: false,
+                        lastSeen: 0,
+                        latencyMs: null,
+                        syncHealth: 'converging',
+                    },
+                    bea,
+                ],
+            });
+            const { rerender } = render(<CollaborationPanel />);
+
+            fireEvent.click(screen.getByRole('button', { name: 'Remove Ada' }));
+            expect(
+                screen.getByText(
+                    'Remove Ada from this session? Their past edits and their local copy of the project will remain.'
+                )
+            ).toBeInTheDocument();
+
+            setState({ isEnabled: true, isHost: true, peers: [bea] });
+            rerender(<CollaborationPanel />);
+
+            expect(screen.getByText('Bea')).toBeInTheDocument();
+            expect(
+                screen.queryByText(
+                    'Remove Ada from this session? Their past edits and their local copy of the project will remain.'
+                )
+            ).not.toBeInTheDocument();
+        });
+
+        it('shows the host-removed notice when the session was ended by the host', () => {
+            setState({
+                isEnabled: false,
+                error: HOST_REMOVED_MESSAGE,
+            });
+            render(<CollaborationPanel />);
+
+            expect(screen.getByText(HOST_REMOVED_MESSAGE)).toBeInTheDocument();
         });
 
         it('generates an invite and shows the invite code row', async () => {

@@ -216,6 +216,83 @@ function rekeyPendingPeer(
     );
 }
 
+function requireNotRevoked(
+    owner: ReturnType<typeof runtime.captureOwner>,
+    answer: Extract<SignalingMessage, { type: 'answer' }>
+): void {
+    if (!owner) {
+        return;
+    }
+    if (owner.revokedPeerIds.has(answer.peerId) || owner.revokedPendingInviteIds.has(answer.pendingPeerId)) {
+        throw createCollaborationError('This peer was removed from the session and cannot rejoin with the old invite.');
+    }
+}
+
+function rekeyAdmittedPeer({
+    peerManager,
+    pendingId,
+    pendingPeer,
+    answer,
+    state,
+}: {
+    peerManager: PeerManager;
+    pendingId: string;
+    pendingPeer: NonNullable<PendingPeer>;
+    answer: Extract<SignalingMessage, { type: 'answer' }>;
+    state: typeof collaborationStore.value;
+}): { ok: true } | { ok: false; removedCurrentPeer: boolean } {
+    if (conflictsWithLocalPeer(answer, state) || !rekeyPendingPeer(peerManager, answer, state?.localPeerId)) {
+        return { ok: false, removedCurrentPeer: removePeerIfMapped(peerManager, pendingId, pendingPeer) };
+    }
+    return { ok: true };
+}
+
+function isAcceptanceSuperseded({
+    owner,
+    requestWitness,
+    peerManager,
+    removedCurrentPeer,
+    activeAcceptance,
+}: {
+    owner: ReturnType<typeof runtime.captureOwner>;
+    requestWitness: ReturnType<typeof joinAttemptAuthority.capture>;
+    peerManager: PeerManager | null;
+    removedCurrentPeer: boolean;
+    activeAcceptance: ActiveAcceptance | undefined;
+}): boolean {
+    if (!isCurrentSession(owner, requestWitness, peerManager)) {
+        return true;
+    }
+    return (
+        !removedCurrentPeer &&
+        activeAcceptance !== undefined &&
+        (!peerManager || !ownsActivePeer(peerManager, activeAcceptance))
+    );
+}
+
+function validateDecodedAnswer({
+    owner,
+    activePeerManager,
+    activePendingId,
+    admittedAcceptance,
+    answer,
+}: {
+    owner: ReturnType<typeof runtime.captureOwner>;
+    activePeerManager: PeerManager;
+    activePendingId: string;
+    admittedAcceptance: ActiveAcceptance;
+    answer: Extract<SignalingMessage, { type: 'answer' }>;
+}): void {
+    if (!matchesOriginalPendingPeer(answer, activePendingId)) {
+        throw createCollaborationError('No pending peer connection matches this answer — the invite may have expired');
+    }
+    if (!ownsActivePeer(activePeerManager, admittedAcceptance)) {
+        throw createSupersededOperationError();
+    }
+    requireCurrentJoinVersion(answer);
+    requireNotRevoked(owner, answer);
+}
+
 export async function acceptAnswer(answerString: string): Promise<void> {
     const owner = runtime.captureOwner();
     const requestWitness = joinAttemptAuthority.capture();
@@ -244,34 +321,23 @@ export async function acceptAnswer(answerString: string): Promise<void> {
         if (!isCurrentAcceptance()) {
             throw createSupersededOperationError();
         }
+        validateDecodedAnswer({ owner, activePeerManager, activePendingId, admittedAcceptance, answer });
 
-        if (!matchesOriginalPendingPeer(answer, activePendingId)) {
-            throw createCollaborationError(
-                'No pending peer connection matches this answer — the invite may have expired'
-            );
-        }
-
-        if (!ownsActivePeer(activePeerManager, admittedAcceptance)) {
-            throw createSupersededOperationError();
-        }
-
-        requireCurrentJoinVersion(answer);
-
-        const state = collaborationStore.value;
-        if (conflictsWithLocalPeer(answer, state)) {
-            removedCurrentPeer = removePeerIfMapped(activePeerManager, activePendingId, activePendingPeer);
-            throw createCollaborationError(
-                'Invalid answer — peer ID is already in use by another session peer or the host'
-            );
-        }
-
-        if (!rekeyPendingPeer(activePeerManager, answer, state?.localPeerId)) {
-            removedCurrentPeer = removePeerIfMapped(activePeerManager, activePendingId, activePendingPeer);
+        const rekeyResult = rekeyAdmittedPeer({
+            peerManager: activePeerManager,
+            pendingId: activePendingId,
+            pendingPeer: activePendingPeer,
+            answer,
+            state: collaborationStore.value,
+        });
+        if (!rekeyResult.ok) {
+            removedCurrentPeer = rekeyResult.removedCurrentPeer;
             throw createCollaborationError(
                 'Invalid answer — peer ID is already in use by another session peer or the host'
             );
         }
         admittedAcceptance.confirmedPeerId = answer.peerId;
+        owner?.peerInviteIds.set(answer.peerId, answer.pendingPeerId);
         if (!ownsActivePeer(activePeerManager, admittedAcceptance)) {
             throw createSupersededOperationError();
         }
@@ -287,12 +353,7 @@ export async function acceptAnswer(answerString: string): Promise<void> {
         appendAnsweredPeer(answer);
         acceptAttemptAuthority.settle(acceptAttempt);
     } catch (error) {
-        if (
-            !isCurrentSession(owner, requestWitness, peerManager) ||
-            (!removedCurrentPeer &&
-                activeAcceptance !== undefined &&
-                (!peerManager || !ownsActivePeer(peerManager, activeAcceptance)))
-        ) {
+        if (isAcceptanceSuperseded({ owner, requestWitness, peerManager, removedCurrentPeer, activeAcceptance })) {
             throw createSupersededOperationError();
         }
         if (acceptAttemptAuthority.isCurrent(acceptAttempt)) {
