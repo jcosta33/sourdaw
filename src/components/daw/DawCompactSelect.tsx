@@ -165,6 +165,7 @@ const SlotSelect = ({
 
     return (
         <span
+            role="presentation"
             className={cn(
                 LABELLED_RECESS_CLASS_NAME,
                 SLOT_BOX_CLASS_NAME,
@@ -202,6 +203,7 @@ const SlotSelect = ({
             </select>
             {inlineStatus !== undefined ? (
                 <span
+                    role="presentation"
                     className={cn(
                         'flex shrink-0 items-center pr-2 text-[11px] leading-[15px] select-none',
                         STATUS_TONE_CLASS_NAMES[inlineStatus.tone ?? 'neutral']

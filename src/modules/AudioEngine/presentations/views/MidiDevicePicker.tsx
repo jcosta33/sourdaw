@@ -144,7 +144,8 @@ export const MidiDevicePicker = (): ReactElement => {
         enumerationCompleted,
         hasInputs: state.inputs.length > 0,
     });
-    const isConnected = state.selectedInputId !== null && state.inputs.some((input) => input.id === state.selectedInputId);
+    const isConnected =
+        state.selectedInputId !== null && state.inputs.some((input) => input.id === state.selectedInputId);
 
     return (
         <DawSettingRow label="MIDI Input" caption={caption}>

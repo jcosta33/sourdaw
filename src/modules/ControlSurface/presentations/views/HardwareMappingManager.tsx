@@ -72,7 +72,13 @@ const HardwareMappingContent = ({ profile }: { profile: ControllerProfile | unde
         );
     }
     return (
-        <div className={MAPPING_LIST_CLASS_NAME} role="region" aria-label={`${profile.name} mappings`} tabIndex={0}>
+        <div
+            className={MAPPING_LIST_CLASS_NAME}
+            role="region"
+            aria-label={`${profile.name} mappings`}
+            // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- allow keyboard users to focus and scroll the overflow region
+            tabIndex={0}
+        >
             <table className="w-full border-collapse text-left">
                 <caption className="sr-only">{profile.name} mappings</caption>
                 <thead>
@@ -106,33 +112,33 @@ const HardwareMappingContent = ({ profile }: { profile: ControllerProfile | unde
 
 function useHardwareMappingTransfer(profile: ControllerProfile | undefined) {
     const profileId = profile?.id;
-    const selectedProfileId = useRef(profileId);
-    const importSequence = useRef(0);
-    const mounted = useRef(true);
+    const selectedProfileIdRef = useRef(profileId);
+    const importSequenceRef = useRef(0);
+    const mountedRef = useRef(true);
     const inputRef = useRef<HTMLInputElement>(null);
     const [pending, setPending] = useState(false);
     const [feedback, setFeedback] = useState<MappingFeedback | null>(null);
 
     useLayoutEffect(() => {
-        if (selectedProfileId.current !== profileId) {
-            selectedProfileId.current = profileId;
-            importSequence.current += 1;
+        if (selectedProfileIdRef.current !== profileId) {
+            selectedProfileIdRef.current = profileId;
+            importSequenceRef.current += 1;
             setPending(false);
             setFeedback(null);
         }
     }, [profileId]);
 
     useLayoutEffect(() => {
-        mounted.current = true;
+        mountedRef.current = true;
         return () => {
-            mounted.current = false;
-            importSequence.current += 1;
+            mountedRef.current = false;
+            importSequenceRef.current += 1;
         };
     }, []);
 
     const resetForProfile = (nextProfileId: string): void => {
-        importSequence.current += 1;
-        selectedProfileId.current = nextProfileId;
+        importSequenceRef.current += 1;
+        selectedProfileIdRef.current = nextProfileId;
         setPending(false);
         setFeedback(null);
     };
@@ -143,10 +149,10 @@ function useHardwareMappingTransfer(profile: ControllerProfile | undefined) {
         if (!file || !profile) {
             return;
         }
-        const sequence = ++importSequence.current;
+        const sequence = ++importSequenceRef.current;
         const targetId = profile.id;
         const isCurrent = (): boolean =>
-            mounted.current && sequence === importSequence.current && selectedProfileId.current === targetId;
+            mountedRef.current && sequence === importSequenceRef.current && selectedProfileIdRef.current === targetId;
         setPending(true);
         setFeedback(null);
         void importHardwareMappingsFile(targetId, file, isCurrent).then((result) => {
