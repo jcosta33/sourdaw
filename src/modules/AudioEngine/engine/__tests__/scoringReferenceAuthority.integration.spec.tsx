@@ -374,10 +374,6 @@ afterEach(async () => {
     scoringNode = undefined;
     runtime.audio.readAudioEngine().removeTrackStrip(TRACK_ID);
     runtime.command.clearUndoHistory();
-    const editAuthoritySpy = vi
-        .spyOn(runtime.projectStores.projectTransitionEpoch, 'captureEditAuthority')
-        .mockReturnValue({ isCurrent: () => true });
-    restoreEditAuthority = () => editAuthoritySpy.mockRestore();
     runtime.command.resetActionReplayAuthority();
     runtime.commandStores.clearHandlerRegistry();
     runtime.crdt.removeCrdtDoc('root');
