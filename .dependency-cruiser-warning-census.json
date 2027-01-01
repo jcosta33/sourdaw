@@ -204,17 +204,6 @@
   },
   {
     "type": "module",
-    "from": "src/modules/Setlist/events/setlistAppActions.ts",
-    "to": "src/modules/Setlist/events/setlistAppActions.ts",
-    "rule": {
-      "severity": "warn",
-      "name": "no-orphans"
-    },
-    "classification": "truly-absent",
-    "evidence": []
-  },
-  {
-    "type": "module",
     "from": "src/modules/WorkspaceShell/events/workspaceShellAppActions.ts",
     "to": "src/modules/WorkspaceShell/events/workspaceShellAppActions.ts",
     "rule": {
