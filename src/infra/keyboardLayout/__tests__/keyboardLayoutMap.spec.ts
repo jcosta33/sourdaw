@@ -108,9 +108,7 @@ describe('keyboardLayoutMap', () => {
         expect(listener).toHaveBeenCalledTimes(2);
     });
 
-    it(
-        'keeps the map unchanged, warns once across repeated failures, and warns again after a later success',
-        async () => {
+    it('keeps the map unchanged, warns once across repeated failures, and re-arms after success', async () => {
         const failure = new Error('permission denied');
         stubNavigatorKeyboard(() => Promise.reject(failure));
         const { currentKeyboardLayoutMap, loadKeyboardLayoutMap, subscribeKeyboardLayoutMap } = await loadModule();

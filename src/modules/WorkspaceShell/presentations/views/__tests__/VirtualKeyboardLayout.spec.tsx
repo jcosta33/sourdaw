@@ -298,29 +298,26 @@ describe('VirtualKeyboard active keyboard layout labels', () => {
         expect(postUnmountLoad).not.toHaveBeenCalled();
     });
 
-    it(
-        'falls back to US labels for blank or missing entries, trims whitespace, and preserves ß instead of expanding it',
-        async () => {
-            stubNavigatorKeyboard(() =>
-                Promise.resolve(
-                    new Map([
-                        ['KeyA', ''],
-                        ['KeyS', ' s '],
-                        ['KeyG', '   '],
-                        ['KeyF', 'ß'],
-                    ])
-                )
-            );
-            render(<VirtualKeyboard />);
+    it('falls back to US labels for blank or missing entries, trims whitespace, and preserves ß', async () => {
+        stubNavigatorKeyboard(() =>
+            Promise.resolve(
+                new Map([
+                    ['KeyA', ''],
+                    ['KeyS', ' s '],
+                    ['KeyG', '   '],
+                    ['KeyF', 'ß'],
+                ])
+            )
+        );
+        render(<VirtualKeyboard />);
 
-            await waitFor(() => {
-                expect(printedLetterForMidi(65)).toBe('ß');
-            });
+        await waitFor(() => {
+            expect(printedLetterForMidi(65)).toBe('ß');
+        });
 
-            expect(printedLetterForMidi(60)).toBe('A');
-            expect(printedLetterForMidi(62)).toBe('S');
-            expect(printedLetterForMidi(64)).toBe('D');
-            expect(printedLetterForMidi(67)).toBe('G');
-        }
-    );
+        expect(printedLetterForMidi(60)).toBe('A');
+        expect(printedLetterForMidi(62)).toBe('S');
+        expect(printedLetterForMidi(64)).toBe('D');
+        expect(printedLetterForMidi(67)).toBe('G');
+    });
 });
