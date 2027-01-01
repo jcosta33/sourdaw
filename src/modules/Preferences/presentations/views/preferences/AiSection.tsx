@@ -241,8 +241,12 @@ const HostedProviderSection = ({
             backendQuestion={session.backendQuestion}
             onProviderChange={session.switchProvider}
             onDraftChange={session.patchDraft}
-            onSave={() => void session.saveHostedProvider()}
-            onRemove={() => void session.removeHostedProvider()}
+            onSave={() => {
+                void session.saveHostedProvider();
+            }}
+            onRemove={() => {
+                void session.removeHostedProvider();
+            }}
             onKeepQuestion={session.keepQuestion}
             onAcceptQuestion={session.acceptQuestion}
         />
