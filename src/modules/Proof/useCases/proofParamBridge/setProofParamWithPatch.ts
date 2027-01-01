@@ -156,6 +156,7 @@ function getSectionParams(input: SectionProofPatchEdit): ProofParamWrite[] {
         case 'chainOrder':
             return input.value.map((value, index) => ({ paramId: `chain_order_${index}`, value }));
     }
+    return [];
 }
 
 function toEngineValue(value: number | boolean): number {

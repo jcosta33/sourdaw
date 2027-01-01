@@ -14,7 +14,11 @@ import { sendProofChainOrder } from './sendProofChainOrder';
 
 export type ProofParamWrite = { paramId: string; value: number };
 
-type SetDeviceParameterAction = Extract<Parameters<typeof executeUserAppAction>[0], { type: 'setDeviceParameter' }>;
+type RawParamAction = Extract<Parameters<typeof executeUserAppAction>[0], { type: 'setDeviceParameter' }>;
+type SetDeviceParameterAction = {
+    type: 'setDeviceParameter';
+    payload: RawParamAction['payload'] & { expectedValuePresent: boolean };
+};
 type ParamSettlement = { done: Promise<void>; ownerIsCurrent: () => boolean };
 type CommitPlan = { status: 'invalid' } | { status: 'noop' } | { status: 'ready'; actions: SetDeviceParameterAction[] };
 
@@ -306,7 +310,6 @@ async function dispatchCommitActions(input: {
         groupId,
         groupLabel: label,
         shouldExecute,
-        shouldCommit,
         deviceParameterRuntimeAuthority: (action) =>
             action.type === 'setDeviceParameter' ? runtimeAuthorityFor(action.payload.paramId) : undefined,
         onCommitted,
