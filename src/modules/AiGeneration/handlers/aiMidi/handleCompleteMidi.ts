@@ -251,7 +251,7 @@ export const handleCompleteMidi = createHandler<'completeMidi'>({
         const notes = await llmGenerateNotes(generateToolCalls, instruction, source.notes, alpha.payload.clipId, {
             allowNegativeStartBeat: direction === 'backward',
         });
-        if (!source.isCurrent()) {
+        if (!source.isCurrent({ matchMidiOffset: direction === 'forward' })) {
             return { status: 'conflict' };
         }
 

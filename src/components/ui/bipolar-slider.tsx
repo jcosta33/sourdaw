@@ -2,7 +2,7 @@ import { type ReactElement, type PointerEvent, useRef } from 'react';
 
 import { type ClosedProps } from '#/components/closedProps';
 import { Row } from '#/components/layout';
-import { Slider, type SliderEntryHandle } from '#/components/ui/slider';
+import { asksForMenu, Slider, type SliderEntryHandle } from '#/components/ui/slider';
 
 type BipolarSliderProps = ClosedProps<{
     value: number;
@@ -90,6 +90,9 @@ export const BipolarSlider = ({
         }
         event.preventDefault();
         event.stopPropagation();
+        if (asksForMenu(event)) {
+            return;
+        }
         // Text still typed would undo the reset when the box is left.
         entryRef.current?.end({ accept: false });
         onValueChange(defaultValue);

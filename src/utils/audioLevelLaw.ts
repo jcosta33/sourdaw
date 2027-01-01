@@ -549,20 +549,6 @@ export function resolveSendLevelFields(
     );
 }
 
-/**
- * Ceiling for a VCA group's own gain multiplier, before it folds into a
- * member track's fader. Deliberately **not** derived from {@link
- * FADER_HEADROOM_DB} — a VCA multiplier is not a fader position, and the
- * render fold already clamps the *composed* result of track gain × VCA
- * multiplier to {@link FADER_MAX_GAIN} regardless of how large the raw
- * multiplier is. This is the bound the engine's actual VCA write path enforces
- * on the multiplier itself — canonical VCA track gain writes clamp to this same
- * constant — so any AI-facing check of a raw VCA gain value matches it, rather
- * than being either looser than what a person can never reach or stricter than
- * what a person's own slider already allows.
- */
-export const VCA_MAX_GAIN = 2;
-export const VCA_LEVEL_LAW: LevelLaw = { floorDb: SEND_MIN_DB, ceilingDb: gainToDb(VCA_MAX_GAIN), unity: 1 };
 export const METRONOME_LEVEL_LAW: LevelLaw = { floorDb: SEND_MIN_DB, ceilingDb: 0, unity: 1 };
 
 /**

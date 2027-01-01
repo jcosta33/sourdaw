@@ -28,6 +28,7 @@ const memory: GrowableMemory = createGrowableMemory(HEAP_BYTES);
 
 const paramCalls: Array<{ name: string; value: number }> = [];
 const processCalls: number[] = [];
+let resetCalls = 0;
 const processInputs: Array<{ frames: number; leftFirst: number; rightFirst: number; rightLast: number }> = [];
 let isActive = false;
 let processShouldThrow = false;
@@ -39,6 +40,9 @@ let polyStringCents: number[] = [];
 let polyStringConfidences: number[] = [];
 
 class ScoringInstanceMock {
+    reset_analysis(): void {
+        resetCalls++;
+    }
     set_param(name: string, value: number): void {
         paramCalls.push({ name, value });
     }
@@ -131,6 +135,7 @@ function stereo(frames: number, fill: number): Float32Array[] {
 function resetRecording(): void {
     paramCalls.length = 0;
     processCalls.length = 0;
+    resetCalls = 0;
     processInputs.length = 0;
     isActive = false;
     processShouldThrow = false;
@@ -139,6 +144,35 @@ function resetRecording(): void {
     polyStringCents = [];
     polyStringConfidences = [];
 }
+
+describe('ScoringProcessor disconnected analysis', () => {
+    beforeEach(() => {
+        resetGrowableMemory(memory, HEAP_BYTES);
+        resetRecording();
+    });
+
+    it('resets once after analysed input disappears, including while bypassed', async () => {
+        const proc = await loadProcessor();
+        send(proc, { type: 'init' });
+        const output = stereo(FRAMES, 0);
+        proc.process([[]], [output]);
+        expect(resetCalls).toBe(0);
+        expect(processCalls).toHaveLength(0);
+        proc.process([stereo(FRAMES, 0.5)], [output]);
+        send(proc, { type: 'bypass', bypassed: true });
+        const silentOutput = stereo(FRAMES, 0);
+        proc.process([[]], [silentOutput]);
+        proc.process([[]], [silentOutput]);
+        expect(resetCalls).toBe(1);
+        expect(processCalls).toHaveLength(1);
+        expect(silentOutput.every((channel) => channel.every((sample) => sample === 0))).toBe(true);
+        send(proc, { type: 'bypass', bypassed: false });
+        proc.process([stereo(FRAMES, 0.5)], [output]);
+        proc.process([[]], [silentOutput]);
+        expect(resetCalls).toBe(2);
+        expect(processCalls).toHaveLength(2);
+    });
+});
 
 describe('ScoringProcessor message handling', () => {
     beforeEach(() => {

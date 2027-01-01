@@ -102,8 +102,7 @@ const surfaceTokens = [
     '--surface-dialog',
 ];
 const darkFills = ['patina', 'peach', 'lavender'];
-// Patina has no light case: the mockup draws #085457 on a #8f877d slot, which is 2.45:1.
-const lightFills = ['peach', 'lavender'];
+const lightFills = ['patina', 'peach', 'lavender'];
 
 const classTokens = (classList: string): string[] => classList.split(/\s+/).filter((name) => name !== '');
 
@@ -234,7 +233,7 @@ describe('slider rail contrast (WCAG 1.4.11)', () => {
         expect(paints).toEqual([`bg-${owner.fill}`]);
     });
 
-    // The one fill whose hue follows the theme: patina is too faint on the light slot.
+    // The one fill whose hue follows the theme.
     it.each([
         { theme: 'dark', hue: 'patina' },
         { theme: 'light', hue: 'lavender' },

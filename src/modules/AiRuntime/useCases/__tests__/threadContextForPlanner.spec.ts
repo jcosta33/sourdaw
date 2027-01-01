@@ -495,6 +495,7 @@ describe('thread context for the planner', () => {
                     stereo: 'Two',
                     wav: 'Wave',
                 },
+                clipGain: { section: 'Gain', control: 'Clip Gain' },
             });
             for (const prompt of [buildPlanningSystemPrompt(), readonlyPrompt]) {
                 expect(prompt).toContain('Earlier answers are historical');

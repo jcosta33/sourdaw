@@ -5,9 +5,9 @@ use crate::commands::graph::tests::device::{
 };
 use crate::commands::graph::tests::support::{
     attached, attached_as, batch, hosted_plugin_strip, inserted_effect_ids, map_bound_batch,
-    map_unbound_batch, only_control_op, only_note_op, registry_holding_a_bound_hosted_plugin,
-    registry_with_hosted_device, replacing_batch, sample_pool, send_midi_control_batch,
-    send_midi_note_batch, strip_state, track_strip, MIDI_DEVICE_EFFECT_ID,
+    map_unbound_batch, midi_batch, only_control_op, only_note_op,
+    registry_holding_a_bound_hosted_plugin, registry_with_hosted_device, replacing_batch,
+    sample_pool, send_midi_control_batch, strip_state, track_strip, MIDI_DEVICE_EFFECT_ID,
 };
 use crate::commands::graph::wire::*;
 use crate::state::TimelineSamplePool;
@@ -63,7 +63,16 @@ fn set_device_bypass_at_a_hosted_plugin_is_refused() {
 #[test]
 fn send_midi_note_at_a_hosted_instrument_emits_one_immediate_note_op() {
     let mut registry = registry_with_hosted_device("t1", "d1");
-    let batch = send_midi_note_batch("t1", "d1", 60, 100, 5, true);
+    let batch = midi_batch(json!([{
+        "kind": "send-midi-note",
+        "trackId": "t1",
+        "deviceId": "d1",
+        "note": 60,
+        "velocity": 100,
+        "channel": 5,
+        "isNoteOn": true,
+        "voiceId": 41,
+    }]));
 
     let mapped = map_unbound_batch(
         &batch,
@@ -79,6 +88,7 @@ fn send_midi_note_at_a_hosted_instrument_emits_one_immediate_note_op() {
     assert_eq!(event.velocity, 100);
     assert_eq!(event.channel, 5);
     assert!(event.is_note_on);
+    assert_eq!(event.voice_id, Some(41));
     assert_eq!(event.frame_offset, 0);
     assert_eq!(event.probability_cutoff, PROBABILITY_CUTOFF_RANGE);
     assert_eq!(event.project_probability_seed, 0);

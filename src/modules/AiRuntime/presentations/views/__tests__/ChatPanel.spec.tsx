@@ -190,7 +190,7 @@ vi.mock('../../components/ChatComposer', () => ({
         inputValue,
         llmAvailable,
         isCheckingLlmAvailability,
-        routeBadge,
+        modelSlot,
     }: {
         executionMode?: string;
         onSend: () => void;
@@ -201,14 +201,14 @@ vi.mock('../../components/ChatComposer', () => ({
         inputValue: string;
         llmAvailable: boolean;
         isCheckingLlmAvailability: boolean;
-        routeBadge?: ReactNode;
+        modelSlot?: ReactNode;
     }) => (
         <div
             data-testid="chat-composer"
             data-llm-available={String(llmAvailable)}
             data-checking-availability={String(isCheckingLlmAvailability)}
         >
-            {routeBadge}
+            {modelSlot}
             <label>
                 Agent execution mode
                 <select value={executionMode} onChange={(event) => onExecutionModeChange?.(event.target.value)}>
@@ -906,8 +906,8 @@ describe('ChatPanel', () => {
         });
     });
 
-    it('hands the shell-supplied route badge to the composer while AI is available', () => {
-        render(<ChatPanel routeBadge={<span role="status">Answering with Browser · Pro</span>} />);
+    it('hands the shell-supplied model slot to the composer', () => {
+        render(<ChatPanel modelSlot={<span role="status">Answering with Browser · Pro</span>} />);
 
         const composer = screen.getByTestId('chat-composer');
         expect(composer).toHaveAttribute('data-llm-available', 'true');

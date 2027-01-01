@@ -28,7 +28,14 @@ export type AutomationCoordFns = {
 export type KeyedPoint = { key: string; point: AutomationPoint; index: number };
 export type CurvePathSegment = { key: string; pathD: string };
 export type RowCurve = { segments: CurvePathSegment[]; outlineD: string; fillD: string };
-export type TensionHandle = { key: string; cx: number; cy: number; beat: number; tension: number };
+export type TensionHandle = {
+    key: string;
+    cx: number;
+    cy: number;
+    beat: number;
+    tension: number;
+    point: AutomationPoint;
+};
 export type RubberBand = { x1: number; y1: number; x2: number; y2: number };
 export type RubberBandRect = { x: number; y: number; width: number; height: number };
 export type TensionDrag = { beat: number; initialTension: number };
@@ -264,6 +271,7 @@ export const buildTensionHandles = ({ lane, keyedPoints, geometry }: RowCurveInp
             cy: Math.min(LANE_HEIGHT - LANE_PADDING, Math.max(LANE_PADDING, geometry.valueToY(value))),
             beat: point.beat,
             tension: point.tension,
+            point,
         });
     }
     return tensionHandles;

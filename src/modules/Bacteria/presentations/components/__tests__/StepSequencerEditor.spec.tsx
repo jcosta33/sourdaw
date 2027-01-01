@@ -57,23 +57,69 @@ describe('StepSequencerEditor', () => {
         expect(committed[3]).toBeCloseTo(0.9, 5);
     });
 
-    // Regression: re-syncs and re-sizes when numSteps changes (the count reads numSteps,
-    // internal buffer must follow it too).
-    it('renders an updated step count after numSteps changes', () => {
+    it('replaces the draft when the input changes along with the count', () => {
         const { rerender } = render(
-            <StepSequencerEditor steps={Array.from({ length: 8 }, () => 0.5)} numSteps={16} onStepsChange={vi.fn()} />
+            <StepSequencerEditor steps={Array.from({ length: 8 }, () => 0.5)} numSteps={8} onStepsChange={vi.fn()} />
         );
-        expect(screen.getByText('16 steps')).toBeInTheDocument();
+        const surface = mockScreen(400, 100);
 
         rerender(<StepSequencerEditor steps={[]} numSteps={1} onStepsChange={vi.fn()} />);
         expect(screen.getByText('1 step')).toBeInTheDocument();
+        expect(surface.querySelector('[data-slot="step-bar"]')).toHaveAttribute('height', '0');
+    });
+
+    it('keeps drawn steps through resizing and fills regrown slots with zero', () => {
+        const onStepsChange = vi.fn();
+        const { rerender } = render(<StepSequencerEditor steps={[]} numSteps={4} onStepsChange={onStepsChange} />);
+        const surface = mockScreen(400, 100);
+        const draw = (x: number, y: number): void => {
+            fireEvent.pointerDown(surface, { clientX: x, clientY: y, pointerId: 1 });
+            fireEvent.pointerUp(surface, { pointerId: 1 });
+        };
+        const barBounds = () =>
+            Array.from(surface.querySelectorAll('[data-slot="step-bar"]'), (bar) => [
+                bar.getAttribute('y'),
+                bar.getAttribute('height'),
+            ]);
+
+        draw(50, 25);
+        draw(150, 75);
+        draw(350, 0);
+        expect(onStepsChange).toHaveBeenLastCalledWith([0.5, -0.5, 0, 1]);
+
+        rerender(<StepSequencerEditor steps={[]} numSteps={2} onStepsChange={onStepsChange} />);
+        expect(barBounds()).toEqual([
+            ['25', '25'],
+            ['50', '25'],
+        ]);
+
+        rerender(<StepSequencerEditor steps={[]} numSteps={4} onStepsChange={onStepsChange} />);
+        expect(barBounds()).toEqual([
+            ['25', '25'],
+            ['50', '25'],
+            ['50', '0'],
+            ['50', '0'],
+        ]);
+
+        draw(250, 25);
+        expect(onStepsChange).toHaveBeenLastCalledWith([0.5, -0.5, 0.5, 0]);
+    });
+
+    it('zero-fills a newly visible slot even if the input has a value there', () => {
+        const steps = [0.5, -0.5, 0.75];
+        const onStepsChange = vi.fn();
+        const { rerender } = render(<StepSequencerEditor steps={steps} numSteps={2} onStepsChange={onStepsChange} />);
+        const surface = mockScreen(400, 100);
+
+        rerender(<StepSequencerEditor steps={steps} numSteps={3} onStepsChange={onStepsChange} />);
+        const bars = surface.querySelectorAll('[data-slot="step-bar"]');
+        expect(Array.from(bars, (bar) => bar.getAttribute('height'))).toEqual(['25', '25', '0']);
     });
 
     // Regression: an in-progress edit must survive a parent re-render that passes a
     // fresh-but-content-equal `steps` literal. The live mount passes `steps={[]}` —
     // a new array identity every render — so a re-sync keyed on array identity would
-    // re-fire on the re-render and clobber the half-drawn edit. Keying the re-sync on
-    // the content signature (numSteps + values) leaves the edit intact.
+    // re-fire on the re-render and clobber the half-drawn edit.
     it('does not clobber an in-progress edit when the parent re-renders with a new but content-equal steps array', () => {
         const onStepsChange = vi.fn();
         const { rerender } = render(<StepSequencerEditor steps={[]} numSteps={8} onStepsChange={onStepsChange} />);

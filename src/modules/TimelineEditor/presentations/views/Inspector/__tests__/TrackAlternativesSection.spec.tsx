@@ -1,9 +1,10 @@
-import { render, screen, fireEvent } from '@testing-library/react';
+import { screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { TooltipProvider } from '#/components/ui/tooltip';
 import { executeUserAppAction } from '#/modules/Command/useCases';
 
+import { renderWithOpenRows as render } from '../../../../__tests__/foldRows';
 import { TrackAlternativesSection } from '../TrackAlternativesSection';
 
 import type { Clip, Track } from '../../../../models/TrackViewTypes';

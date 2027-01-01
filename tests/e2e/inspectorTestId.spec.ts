@@ -2,6 +2,7 @@ import { type Page } from '@playwright/test';
 
 import { expect, test } from './e2eTest';
 import { launch_new_project, setupWorkspace } from './e2eUtils';
+import { open_inspector_row } from './helpers/inspectorRows';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 
@@ -32,6 +33,7 @@ test.describe('Inspector track notes and gain', () => {
     });
 
     test('track notes persist after blur', async ({ page }) => {
+        await open_inspector_row(page, 'Notes');
         const notes = page.getByRole('textbox', { name: /^Notes for MIDI/ });
         await expect(notes).toHaveValue('');
         await notes.fill('This is a test note');
@@ -43,14 +45,15 @@ test.describe('Inspector track notes and gain', () => {
         await expect(panel).toBeHidden();
         await toggle.click();
         await expect(panel).toBeVisible();
+        await open_inspector_row(page, 'Notes');
         await expect(page.getByRole('textbox', { name: /^Notes for MIDI/ })).toHaveValue('This is a test note');
     });
 
-    test('MIDI gain starts at 80 and steps up', async ({ page }) => {
-        const gain = page.getByRole('slider', { name: /^MIDI(?: \d+)? gain$/ });
-        await expect(gain).toHaveAttribute('aria-valuenow', '80');
+    test('MIDI gain starts at its default level and steps up', async ({ page }) => {
+        const gain = page.getByRole('spinbutton', { name: /^MIDI(?: \d+)? volume$/ });
+        await expect(gain).toHaveAttribute('aria-valuetext', '-1.9 dB');
         await gain.focus();
         await page.keyboard.press('ArrowRight');
-        await expect(gain).toHaveAttribute('aria-valuenow', '81');
+        await expect(gain).toHaveAttribute('aria-valuetext', '-1.8 dB');
     });
 });

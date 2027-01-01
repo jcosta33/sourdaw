@@ -4,7 +4,7 @@ import { ledgerMeasurementReadShellPort } from '../deliverLedgerMeasurementShell
 import { trustedDeliveryGitEnv } from '../deliveryGit.ts';
 import { readLiveDeliveryTarget, type DeliveryPair } from '../deliveryRemoteInspection.ts';
 import { readDeliveryReviewAuthorization } from '../deliveryReviewAuthorization.ts';
-import { GITHUB_HTTPS_REMOTE, parseJson } from '../githubAppIdentity.ts';
+import { GITHUB_HTTPS_REMOTE, parseJson, REQUIRED_BASE_BRANCH } from '../githubAppIdentity.ts';
 import { readGateProvenance } from '../healthGateProvenance.ts';
 import { type GitRunner, withIsolatedGitTransport } from '../isolatedGitTransport.ts';
 import { readLintLedgerCrossing } from '../lintLedgerCrossing.ts';
@@ -119,13 +119,19 @@ export function run(command: string, args: string[]): void {
     }
 }
 
-function fetchRemote(shell: ShellRunner, options: { gitToken?: string; helperDir?: string }): void {
+const MERGEABILITY_WAIT_MS = 3_000;
+
+function waitForMergeability(): void {
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT)), 0, 0, MERGEABILITY_WAIT_MS);
+}
+
+function fetchRemote(number: number, shell: ShellRunner, options: { gitToken?: string; helperDir?: string }): void {
     const fetchArgs = [
         'fetch',
-        '--prune',
         '--no-tags',
         options.gitToken === undefined ? 'origin' : GITHUB_HTTPS_REMOTE,
-        '+refs/heads/*:refs/remotes/origin/*',
+        `+refs/heads/${REQUIRED_BASE_BRANCH}:refs/remotes/origin/${REQUIRED_BASE_BRANCH}`,
+        `refs/pull/${number}/head`,
     ];
     if (options.gitToken !== undefined) {
         const helperDir = options.helperDir ?? fail('authenticated git fetch requires a credential helper directory');
@@ -240,6 +246,7 @@ function mergePullRequest(
     options: {
         mergeCapture?: ShellRunner['capture'];
         markRemoteMutationAttempt?: PullRequestRemoteMutationBoundary['markRemoteMutationAttempt'];
+        markRemoteMutationSettled?: PullRequestRemoteMutationBoundary['markRemoteMutationSettled'];
     },
     liveDeliveryTarget: (number: number) => DeliveryPair
 ): void {
@@ -249,8 +256,12 @@ function mergePullRequest(
     }
     const mergeCapture = options.mergeCapture ?? fail('author-authenticated merge runner is required');
     const actual = liveDeliveryTarget(number);
-    if (actual.head !== pair.head || actual.main !== pair.main) {
-        throw new DeliveryMergeRejectedError('live delivery pair changed before merge');
+    const pairChanged = 'live delivery pair changed before merge';
+    if (actual.head !== pair.head) {
+        throw new DeliveryMergeRejectedError(pairChanged);
+    }
+    if (actual.main !== pair.main) {
+        throw new DeliveryMergeRejectedError(pairChanged, 'main-moved');
     }
     options.markRemoteMutationAttempt?.();
     const mergeArgs = [
@@ -274,6 +285,9 @@ function mergePullRequest(
         response = mergeCapture('gh', mergeArgs);
     } catch (error) {
         const rejection = classifyGithubMergeRejection(number, error);
+        if (rejection?.certainty === 'main-moved') {
+            options.markRemoteMutationSettled?.();
+        }
         if (rejection !== undefined) {
             throw rejection;
         }
@@ -333,10 +347,11 @@ function addDeliveryReceipt(
     shell: ShellRunner,
     options: {
         markRemoteMutationAttempt?: PullRequestRemoteMutationBoundary['markRemoteMutationAttempt'];
+        markRemoteMutationSettled?: PullRequestRemoteMutationBoundary['markRemoteMutationSettled'];
     }
 ) {
     options.markRemoteMutationAttempt?.();
-    return toDeliveryReceiptComment(
+    const receipt = toDeliveryReceiptComment(
         parseJson<unknown>(
             shell.capture('gh', [
                 'api',
@@ -349,6 +364,8 @@ function addDeliveryReceipt(
             `delivery receipt for PR #${number}`
         )
     );
+    options.markRemoteMutationSettled?.();
+    return receipt;
 }
 
 export function shellPort(
@@ -360,6 +377,7 @@ export function shellPort(
         helperDir?: string;
         primaryRoot?: string;
         markRemoteMutationAttempt?: PullRequestRemoteMutationBoundary['markRemoteMutationAttempt'];
+        markRemoteMutationSettled?: PullRequestRemoteMutationBoundary['markRemoteMutationSettled'];
         reviewPolicy?: (head: string) => { general: boolean; base: string };
     } = {}
 ): DeliveryPort {
@@ -371,7 +389,8 @@ export function shellPort(
     const liveDeliveryTarget = (number: number) => readLiveDeliveryTarget(number, { owner, name }, shell);
 
     return {
-        fetch: () => fetchRemote(shell, options),
+        fetch: (number) => fetchRemote(number, shell, options),
+        waitForMergeability,
         liveDeliveryTarget,
         lintLedgerCrossing: (pair) =>
             readLintLedgerCrossing((args) => shell.capture('git', args, { trim: false }), pair.main, pair.head),

@@ -4,9 +4,11 @@ import { contrastRatio, readThemeToken, THEMES } from '../testing/themeTokens';
 
 const surfaces = [
     ...['deep', 'base', 'default', 'plate-top', 'raised', 'overlay', 'dialog'].map((name) => `--surface-${name}`),
-    // The grounds of the timeline's lanes, which its vertical scrollbar lies over.
     '--color-bg-well',
     '--color-bg-tray',
+    // The grounds of the timeline's lanes, which its vertical scrollbar lies over.
+    '--color-timeline-lane',
+    '--color-timeline-folder-row',
     '--color-timeline-folder-lane',
 ];
 

@@ -732,8 +732,8 @@ describe('AutomationLaneRow', () => {
     });
 
     it('shows the tension beside the ring while it is dragged', () => {
-        vi.mocked(onTensionMouseDown).mockImplementationOnce((beat, _event, _lane, setTensionDrag) => {
-            setTensionDrag({ beat, initialTension: 0.5 });
+        vi.mocked(onTensionMouseDown).mockImplementationOnce((point, _event, _lane, setTensionDrag) => {
+            setTensionDrag({ beat: point.beat, initialTension: 0.5 });
             return () => undefined;
         });
         const lane: AutomationLane = {
@@ -751,8 +751,8 @@ describe('AutomationLaneRow', () => {
     });
 
     it('shows a negative tension with its own sign', () => {
-        vi.mocked(onTensionMouseDown).mockImplementationOnce((beat, _event, _lane, setTensionDrag) => {
-            setTensionDrag({ beat, initialTension: -0.5 });
+        vi.mocked(onTensionMouseDown).mockImplementationOnce((point, _event, _lane, setTensionDrag) => {
+            setTensionDrag({ beat: point.beat, initialTension: -0.5 });
             return () => undefined;
         });
         const lane: AutomationLane = {

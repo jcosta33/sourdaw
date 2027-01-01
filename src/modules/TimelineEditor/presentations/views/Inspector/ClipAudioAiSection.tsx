@@ -290,7 +290,9 @@ export const ClipAudioAiSection = ({ clip, trackId }: ClipAudioAiSectionProps): 
                         <p className="text-[9px] text-muted-foreground font-mono leading-relaxed">{analysisResult}</p>
                     ) : null}
                     {pitchResult ? (
-                        <p className="text-[9px] text-[var(--color-state-success)]/80 font-mono">{pitchResult}</p>
+                        <p className="text-[9px] text-[var(--color-state-success)]/(--label-soft-share) font-mono">
+                            {pitchResult}
+                        </p>
                     ) : null}
                 </Stack>
             </Stack>

@@ -14,7 +14,7 @@ description: >-
 
 ## Purpose
 
-A green test is evidence only when it would have gone red had the subject broken. This skill covers what a test asserts, what it waits on, what it doubles, and how its run is read. File placement, import paths, and mock-seam mechanics belong to [testing-file-layout](../testing-file-layout/SKILL.md).
+A green test is evidence only when it would have gone red had the subject broken. This skill covers what a test asserts, what it waits on, what it doubles, and how its run is read. File placement, import paths, and mock-seam mechanics belong to the testing-file-layout skill.
 
 ## Core rules
 
@@ -47,7 +47,7 @@ A UI case never wraps its body in `if (await locator.isVisible().catch(() => fal
 
 Choose inputs that a plausible wrong implementation fails. Use unsorted distinct values for an order statistic, unequal frame counts for an accumulation, and competing rows for a carry or tolerance rule. Include the cases that must stay rejected when loosening a validator.
 
-For code-level tests, draw fixtures from the module's shared dummy factory in `src/modules/<Module>/__tests__/` where one exists, not from a shipped device, preset, project or other feature data unless that feature is the subject. Listening-test scenarios are exempt: they use their sole template fixture.
+For code-level tests, draw fixtures from the owning module's shared dummy factory in its module-root `__tests__` where one exists, not from a shipped device, preset, project or other feature data unless that feature is the subject. Listening-test scenarios are exempt: they use their sole template fixture.
 
 **Why:** sorted, equal or lone inputs let the wrong algorithm return the same answer; a product fixture drawn from a shipped feature couples the case to content the subject does not own.
 
@@ -61,7 +61,7 @@ Replace hardware, OS I/O, hosted services, the desktop bridge and an injectable'
 
 For a behavior change or bug fix, write or update the focused test before changing production code.
 State the intended failing assertion and the hosted job that is expected to execute it. PR CI's
-affected-unit job observes only specs selected by `scripts/prAffectedUnitContract.ts`; script specs
+affected-unit job observes only the specs its affected-unit selection contract picks; script specs
 outside that affected-unit population are generally covered by scheduled Nightly or another
 explicitly selected hosted job. Do not claim that PR CI observed a fail or pass unless the relevant
 hosted run actually selected and executed the spec. Cite the observed run, assertion result and any
@@ -77,15 +77,15 @@ For transport, scheduling and automation, assert frame or sample positions and p
 
 ### 9. Run through the CI wrapper
 
-Maintained E2E lives in `tests/e2e/`, asserts user-visible outcomes, and runs with one Playwright worker (`playwright.config.ts`). Execution:
+Maintained E2E lives in the end-to-end test folder, asserts user-visible outcomes, and runs with one Playwright worker (set in the Playwright config). Execution:
 
 PR CI runs unit probes through `pnpm test:run` and the bounded affected-unit job, and Nightly runs
 the complete unit suite and end-to-end shards. Every maintained configuration uses the wrapper,
 never bare Vitest run.
 
-**Why:** `scripts/runVitestZeroTestGuard.ts` fails a run that collected no case or executed no assertion; bare Vitest exits zero.
+**Why:** the Vitest zero-test guard fails a run that collected no case or executed no assertion; bare Vitest exits zero.
 
-**Enforced by:** `pnpm test:run` and `playwright.config.ts`.
+**Enforced by:** `pnpm test:run` and the Playwright config.
 
 ### 10. A check can pass without observing
 
@@ -97,7 +97,7 @@ the job log.
 
 **Why:** each of these reports green while observing nothing.
 
-**Enforced by:** `scripts/runVitestZeroTestGuard.ts` (Vitest only; does not catch zero-test `cargo test` filters, shell pipelines, or grepped linter output).
+**Enforced by:** the Vitest zero-test guard (Vitest only; does not catch zero-test `cargo test` filters, shell pipelines, or grepped linter output).
 
 ### 11. Prefix-dependent inverses need real grouped replay
 

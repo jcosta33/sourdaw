@@ -13,6 +13,8 @@ import { ChoiceCard } from '../../components/Inspector/ChoiceCard';
 import { MetaText } from '../../components/Inspector/MetaText';
 import { useMeterInput } from '../../hooks/useMeterInput';
 
+import { InspectorFoldRow } from './InspectorFoldRow';
+
 type TakesSectionProps = {
     trackId: string;
 };
@@ -57,7 +59,7 @@ export const TakesSection = ({ trackId }: TakesSectionProps): ReactElement | nul
     };
 
     return (
-        <div>
+        <InspectorFoldRow name="Takes" value={String(lane.takes.length)}>
             <DawHeaderBand
                 compact
                 placement="inPanel"
@@ -105,6 +107,6 @@ export const TakesSection = ({ trackId }: TakesSectionProps): ReactElement | nul
                     </ChoiceCard>
                 ))}
             </div>
-        </div>
+        </InspectorFoldRow>
     );
 };

@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { executeUserAppAction } from '#/modules/Command/useCases';
 
+import { modulationDisplayPort } from '../../../ports/modulationDisplay';
 import { modulationDragPreviewStore } from '../../../stores/modulationDragPreviewStore';
 import { mappingAmountDragState } from '../../../useCases/modulation/mappingAmountDragState';
 import { ModulationMatrix } from '../ModulationMatrix';
@@ -148,6 +149,20 @@ vi.mock('#/modules/Command/useCases', () => ({
 
 describe('ModulationMatrix', () => {
     beforeEach(() => {
+        modulationDisplayPort.configure({
+            getPlannedDisplayTrackState: () => {
+                throw new Error('Unexpected planned display read');
+            },
+            getParameterName: (_type, id) => {
+                if (id === 'cutoff') {
+                    return 'Cutoff';
+                }
+                if (id === 'resonance') {
+                    return 'Resonance';
+                }
+                return undefined;
+            },
+        });
         vi.clearAllMocks();
         mocks.modState = { modulators: [] };
         mocks.trackState = { tracks: [] };
@@ -188,9 +203,26 @@ describe('ModulationMatrix', () => {
                 mappings: [],
             },
         ];
-        render(<ModulationMatrix />);
+        const view = render(<ModulationMatrix />);
+        expect(screen.getByLabelText('Rename modulator LFO 1')).toBeInTheDocument();
+        expect(screen.getByLabelText('Rename modulator Env 1')).toBeInTheDocument();
+        const originalModState = mocks.modState;
+        mocks.modState = {
+            modulators: [
+                { ...originalModState.modulators[0]!, name: 'Renamed LFO' },
+                ...originalModState.modulators.slice(1),
+            ],
+        };
+        view.rerender(<ModulationMatrix />);
+        expect(screen.getByLabelText('Rename modulator Renamed LFO')).toBeInTheDocument();
+        expect(screen.queryByLabelText('Rename modulator LFO 1')).not.toBeInTheDocument();
+        mocks.modState = {
+            modulators: [{ ...originalModState.modulators[0]!, name: '   ' }, ...originalModState.modulators.slice(1)],
+        };
+        view.rerender(<ModulationMatrix />);
         expect(screen.getByLabelText('Rename modulator mod-1')).toBeInTheDocument();
-        expect(screen.getByLabelText('Rename modulator mod-2')).toBeInTheDocument();
+        mocks.modState = originalModState;
+        view.rerender(<ModulationMatrix />);
         expect(screen.getByRole('button', { name: 'Drag modulator LFO 1 to a parameter' })).toHaveAttribute(
             'draggable',
             'true'
@@ -405,7 +437,7 @@ describe('ModulationMatrix', () => {
         render(<ModulationMatrix />);
 
         // Rename edits the name field.
-        fireEvent.change(screen.getByLabelText('Rename modulator mod-1'), { target: { value: 'Wobble' } });
+        fireEvent.change(screen.getByLabelText('Rename modulator LFO 1'), { target: { value: 'Wobble' } });
         expect(executeUserAppAction).toHaveBeenCalledWith({
             type: 'updateModulator',
             payload: { modulatorId: 'mod-1', patch: { name: 'Wobble' } },
@@ -511,6 +543,9 @@ describe('ModulationMatrix', () => {
         mocks.trackState = { tracks: [makeTrack('track-1', 'Lead')] };
         render(<ModulationMatrix />);
 
+        expect(screen.getByText('Lead · Filter · Cutoff')).toBeInTheDocument();
+        expect(screen.getByText('Lead · Filter · Resonance')).toBeInTheDocument();
+
         const sliderCutoff = screen.getByLabelText(/Amount for .* Cutoff$/);
         const sliderResonance = screen.getByLabelText(/Amount for .* Resonance$/);
 
@@ -536,6 +571,8 @@ describe('ModulationMatrix', () => {
         mocks.modState = { modulators: [makeModulatorWithMapping(0.2)] };
         const view = render(<ModulationMatrix />);
 
+        expect(screen.getByText('track-1 · device-1 · cutoff (unresolved)')).toBeInTheDocument();
+
         const slider = screen.getByLabelText(/Amount for /);
         fireEvent.pointerDown(slider);
         fireEvent.change(slider, { target: { value: '0.7' } });
@@ -556,6 +593,9 @@ describe('ModulationMatrix', () => {
         mocks.modState = { modulators: [makeModulatorWithTwoMappings(0.2, 0.4)] };
         mocks.trackState = { tracks: [makeTrack('track-1', 'Lead')] };
         render(<ModulationMatrix />);
+
+        expect(screen.getByText('Lead · Filter · Cutoff')).toBeInTheDocument();
+        expect(screen.getByText('Lead · Filter · Resonance')).toBeInTheDocument();
 
         const sliderCutoff = screen.getByLabelText(/Amount for .* Cutoff$/);
         const sliderResonance = screen.getByLabelText(/Amount for .* Resonance$/);

@@ -226,7 +226,6 @@ export function resolveFinalSnapshotWithRestorablePreparedAuthority(
     let sawFinalSnapshot = false;
 
     try {
-        port.fetch();
         const initial = port.pullRequest(number);
         sawFinalSnapshot = true;
         if (shouldRestorePreArmedDeliveryReceiptAuthorityAfterFinalObservation(initial)) {
@@ -266,7 +265,6 @@ export function tryRestorePreArmedDeliveryReceiptAuthorityAfterMergeFailure(
 ): void {
     let latestObserved: PullRequestSnapshot | undefined;
     try {
-        port.fetch();
         const raw = port.pullRequest(number);
         latestObserved = raw;
         if (raw.state === PR_STATE.MERGED) {

@@ -7,7 +7,7 @@ GitHub reports it. The caller writes that total map as a `FindingLineage` JSON
 document and passes its path with `--lineage`; both the bare JSON object and the
 rendered marker form are accepted, `oldPr`/`replacementPr` must match the
 invocation, and a missing, unreadable, or malformed file refuses with the path.
-The document's shape is defined in `scripts/findingLineage.ts`; every object
+The document's shape is defined by the finding-lineage contract; every object
 takes exactly these keys:
 
 ```json
@@ -75,15 +75,14 @@ pull request based on `main`, once the replacement has merged, remove the old he
 `pnpm branch:prune --branch <head> --apply` from the protected primary checkout.
 The receipt `pr:supersede` posted is what lets that prune treat the branch as
 superseded, so no other route is needed; the full conditions are under
-`branch:prune` in `lane-publication.md`. With the old head branch gone from the
+[`branch:prune`](lane-publication.md#branchprune). With the old head branch gone from the
 remote, `issue:handback`'s remote-ref check sees only the replacement's head.
 A stacked child whose base is its parent's branch is not pruned this way.
 
 `pr:retire` closes an owner-released obsolete PR without asserting a merged replacement. The
-caller supplies a canonical `retirement-v1` JSON record, defined by `assertRetirementRecord` in
-`scripts/retirementRecord.ts`. The file must hold one line of canonical JSON — keys sorted at every
+caller supplies a canonical `retirement-v1` JSON record, defined by `assertRetirementRecord`. The file must hold one line of canonical JSON — keys sorted at every
 level, no whitespace outside strings — optionally prefixed with `sourdaw-retirement-v1 `
-(`parseMarkerPayload` in `scripts/canonicalRecord.ts`); any other layout refuses with
+(`parseMarkerPayload`); any other layout refuses with
 `retirement marker line is not the canonical key-sorted, whitespace-free JSON record`. The fields
 below are spread out for reading only. Every object takes exactly the keys shown; a missing or
 extra key refuses:

@@ -126,11 +126,11 @@ async function prepareCrust(page: Page): Promise<string> {
     const inspector = page.getByRole('complementary', { name: 'Inspector panel' });
     await page.getByRole('button', { name: 'Track options', exact: true }).click();
     await page.getByRole('menuitem', { name: 'Select Master Track', exact: true }).click();
-    const gain = inspector.getByTestId('inspector-track-gain').getByRole('slider');
-    await gain.dblclick();
-    await gain.getByRole('textbox').fill('100');
+    const gain = inspector.getByTestId('inspector-track-gain');
+    await gain.getByRole('spinbutton').dblclick();
+    await gain.getByRole('textbox').fill('0');
     await gain.getByRole('textbox').press('Enter');
-    await expect(gain).toHaveAttribute('aria-valuenow', '100');
+    await expect(gain.getByRole('spinbutton')).toHaveAttribute('aria-valuetext', '0.0 dB');
 
     const dock = page.getByTestId('toggle-bottom-dock');
     if ((await dock.getAttribute('aria-pressed')) !== 'true') {
@@ -155,10 +155,10 @@ async function prepareCrust(page: Page): Promise<string> {
         .filter({ has: page.getByText('Audio 1', { exact: true }) })
         .getByText('Audio 1', { exact: true })
         .click();
-    await gain.dblclick();
-    await gain.getByRole('textbox').fill('100');
+    await gain.getByRole('spinbutton').dblclick();
+    await gain.getByRole('textbox').fill('0');
     await gain.getByRole('textbox').press('Enter');
-    await expect(gain).toHaveAttribute('aria-valuenow', '100');
+    await expect(gain.getByRole('spinbutton')).toHaveAttribute('aria-valuetext', '0.0 dB');
     await inspector.getByTestId('add-device-button').click();
     await page.getByRole('menuitem', { name: 'Crust', exact: true }).click();
     await expect(inspector.getByRole('button', { name: 'Bypass Crust', exact: true })).toBeVisible();

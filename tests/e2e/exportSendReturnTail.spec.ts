@@ -111,11 +111,11 @@ async function prepareMixer(page: Page): Promise<{
 
     await page.getByRole('button', { name: 'Track options', exact: true }).click();
     await page.getByRole('menuitem', { name: 'Select Master Track', exact: true }).click();
-    const trim = page.getByTestId('inspector-track-gain').getByRole('slider');
-    await trim.dblclick();
-    await trim.getByRole('textbox').fill('100');
+    const trim = page.getByTestId('inspector-track-gain');
+    await trim.getByRole('spinbutton').dblclick();
+    await trim.getByRole('textbox').fill('0');
     await trim.getByRole('textbox').press('Enter');
-    await expect(trim).toHaveAttribute('aria-valuenow', '100');
+    await expect(trim.getByRole('spinbutton')).toHaveAttribute('aria-valuetext', '0.0 dB');
 
     await tracks.getByRole('row').first().click();
     const committedSend = inspector.getByRole('slider', { name: 'Send to Bus 1', exact: true });

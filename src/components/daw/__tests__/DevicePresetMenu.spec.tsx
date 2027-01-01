@@ -4,6 +4,7 @@ import { act, createEvent, fireEvent, render, screen, waitFor, within } from '@t
 import { describe, expect, it, vi } from 'vitest';
 
 import { TooltipProvider } from '#/components/ui/tooltip';
+import { isDeviceEditorControlTarget } from '#/utils/UI/isDeviceEditorControlTarget';
 
 import { DevicePresetMenu } from '../DevicePresetMenu';
 
@@ -293,5 +294,60 @@ describe('DevicePresetMenu', () => {
             'false',
         ]);
         expect(scroller.scrollTop).toBe(0);
+    });
+
+    it('marks the popover inside a device window without duplicating data-device-editor and admits only non-text controls', () => {
+        render(
+            <div role="dialog" data-device-editor="" aria-modal="false">
+                <DevicePresetMenu deviceName="Sample" groups={GROUPS} currentName="Tape" onChoose={() => {}} />
+            </div>,
+            { wrapper: Tooltips }
+        );
+        fireEvent.click(screen.getByRole('button', { name: 'Presets' }));
+
+        const list = screen.getByRole('dialog', { name: 'Sample presets' });
+        const searchbox = within(list).getByRole('searchbox', { name: 'Search Sample presets' });
+        const categoryKey = within(list).getByRole('button', { name: 'Harsh' });
+        const plainRow = row(list, 'Tube');
+        const describedRow = row(list, 'Story');
+
+        expect(list).toHaveAttribute('data-device-editor-popover', '');
+        expect(list).not.toHaveAttribute('data-device-editor');
+        expect(document.querySelectorAll('[data-device-editor]')).toHaveLength(1);
+        expect(isDeviceEditorControlTarget(plainRow)).toBe(true);
+        expect(isDeviceEditorControlTarget(describedRow)).toBe(true);
+        expect(isDeviceEditorControlTarget(categoryKey)).toBe(true);
+        expect(searchbox).toHaveValue('');
+        expect(isDeviceEditorControlTarget(searchbox)).toBe(false);
+    });
+
+    it('leaves the popover unmarked and rejects its rows when opened outside a device window', () => {
+        const list = renderOpenList();
+
+        expect(list).not.toHaveAttribute('data-device-editor-popover');
+        expect(isDeviceEditorControlTarget(row(list, 'Tube'))).toBe(false);
+    });
+
+    it('keeps the popover open and focus on the clicked row when currentName reverts', () => {
+        const { rerender } = render(
+            <DevicePresetMenu deviceName="Sample" groups={GROUPS} currentName="Tape" onChoose={() => {}} />,
+            { wrapper: Tooltips }
+        );
+        fireEvent.click(screen.getByRole('button', { name: 'Presets' }));
+        const list = screen.getByRole('dialog', { name: 'Sample presets' });
+        const foldRow = row(list, 'Fold');
+
+        act(() => foldRow.focus());
+        fireEvent.click(foldRow);
+        rerender(<DevicePresetMenu deviceName="Sample" groups={GROUPS} currentName="Fold" onChoose={() => {}} />);
+        expect(foldRow).toHaveAttribute('aria-pressed', 'true');
+        expect(foldRow).toHaveFocus();
+
+        rerender(<DevicePresetMenu deviceName="Sample" groups={GROUPS} currentName="Tape" onChoose={() => {}} />);
+
+        expect(screen.getByRole('dialog', { name: 'Sample presets' })).toBeVisible();
+        expect(foldRow).toHaveFocus();
+        expect(row(list, 'Tape')).toHaveAttribute('aria-pressed', 'true');
+        expect(foldRow).toHaveAttribute('aria-pressed', 'false');
     });
 });

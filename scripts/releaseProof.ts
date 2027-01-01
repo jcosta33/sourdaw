@@ -34,6 +34,7 @@ export {
 } from './release-proof/corresponding-source.ts';
 export { validateTrustedSystemInterpreter } from './release-proof/publication-safety.ts';
 export { assembleReleaseProof } from './release-proof/release-assembly.ts';
+export type { ReleaseProofDmgMount } from './releaseProofDesktopPair.ts';
 export { ELECTRON_FFMPEG_BUILD_INPUTS } from './releaseProofSource.ts';
 
 export async function runReleaseProofCli(

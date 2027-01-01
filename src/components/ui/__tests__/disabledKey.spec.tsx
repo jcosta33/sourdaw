@@ -442,14 +442,11 @@ function filledLabel(theme: Theme): string {
 
 /** Every ground of an unavailable label: the key grounds, the recess floor, the tray and the floating menu. */
 function labelGrounds(theme: Theme): string[] {
-    // The silver sheet is not a token yet, and only the light theme has one.
-    const silverSheet = theme === 'light' ? ['#e0ddd8'] : [];
     return [
         ...grounds(theme),
         readThemeToken(theme, '--color-recess-floor'),
         readThemeToken(theme, '--color-bg-tray'),
         ...surfaceBackdrops(theme, 'daw-floating-surface'),
-        ...silverSheet,
     ];
 }
 

@@ -29,9 +29,9 @@ vi.mock('#/modules/Arrangement/useCases', () => ({
 }));
 vi.mock('#/modules/Command/useCases', () => ({
     executeUserAppAction: vi.fn(),
+    executeUserRedo: vi.fn(),
+    executeUserUndo: vi.fn(),
     pushUndoEntry: vi.fn(),
-    redo: vi.fn(),
-    undo: vi.fn(),
 }));
 vi.mock('#/modules/SessionLauncher/stores', () => ({
     loopStationStore: { value: null },

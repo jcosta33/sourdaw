@@ -4,6 +4,8 @@ import { cn } from '#/utils/Styles/cn';
 import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
 import { UNAVAILABLE_SELECT_CLASS_NAME } from '#/utils/Styles/unavailableSelect';
 
+import { SLOT_BOX_CLASS_NAME, SLOT_LABEL_CLASS_NAME, SLOT_LEAD_CLASS_NAME } from './slotLook';
+
 type SelectSize = 'micro' | 'sm' | 'md' | 'panel' | 'sidebar' | 'slot';
 
 type SharedSelectProps = Omit<ComponentProps<'select'>, 'size'> & {
@@ -29,7 +31,7 @@ const SIZE_CLASS_NAMES: Record<SelectSize, string> = {
     md: 'h-7 rounded-sm px-[9px] text-xs',
     panel: 'h-7 rounded-sm px-[9px] text-xs leading-[1.3]',
     sidebar: 'h-[26px] rounded-sm pl-[9px] text-xs',
-    slot: 'h-[26px] rounded-sm pl-[9px] text-xs',
+    slot: cn(SLOT_BOX_CLASS_NAME, SLOT_LEAD_CLASS_NAME),
 };
 
 const TONE_CLASS_NAMES: Record<NonNullable<SharedSelectProps['tone']>, string> = {
@@ -98,13 +100,15 @@ const LabelledSelect = ({
     const isNamedByCaller = props['aria-label'] !== undefined || props['aria-labelledby'] !== undefined;
 
     return (
-        <span
-            className={cn(LABELLED_RECESS_CLASS_NAME, 'h-[26px] rounded-sm text-xs', TONE_CLASS_NAMES[tone], className)}
-        >
+        <span className={cn(LABELLED_RECESS_CLASS_NAME, SLOT_BOX_CLASS_NAME, TONE_CLASS_NAMES[tone], className)}>
             <span
                 id={labelId}
                 aria-hidden="true"
-                className="flex shrink-0 items-center pr-[6px] pl-[9px] text-text-secondary select-none group-has-[select:disabled]/recess:text-label-unavailable forced-colors:group-has-[select:disabled]/recess:text-[GrayText]"
+                className={cn(
+                    SLOT_LABEL_CLASS_NAME,
+                    SLOT_LEAD_CLASS_NAME,
+                    'group-has-[select:disabled]/recess:text-label-unavailable forced-colors:group-has-[select:disabled]/recess:text-[GrayText]'
+                )}
                 onMouseDown={openFromLabel}
             >
                 {label}

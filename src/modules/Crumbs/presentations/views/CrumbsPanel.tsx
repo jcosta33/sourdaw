@@ -23,7 +23,7 @@ import { CrumbsSampleStage } from './CrumbsSampleStage';
 export const CrumbsPanel = ({ deviceId }: { deviceId: string }): ReactElement => {
     // §209.1 — Typed defaults instead of non-null assertion on live values.
     const state = useStoreSelector(crumbsStore, (s) => s?.[deviceId] ?? defaultCrumbsState);
-    const { isDragOver, dropHandlers } = useCrumbsFileDrop(deviceId);
+    const { isDragOver, dropFeedback, dropHandlers } = useCrumbsFileDrop(deviceId);
     const tabsId = useId();
     const panelId = useId();
     useCrumbsPanelSetup(deviceId);
@@ -56,6 +56,13 @@ export const CrumbsPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
                 panelId={panelId}
                 onModeChange={(nextMode) => switchCrumbsMode(deviceId, nextMode)}
             />
+            {dropFeedback ? (
+                <p role="alert" className="shrink-0 px-3 py-1 text-xs text-state-danger">
+                    {dropFeedback === 'unsupported'
+                        ? 'File drops require the desktop app. Use the sample browser to load audio.'
+                        : 'Could not load the sample. Try another audio file.'}
+                </p>
+            ) : null}
             <Stack
                 as="section"
                 aria-label="Sampler controls and sample details"
