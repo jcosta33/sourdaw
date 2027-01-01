@@ -7,6 +7,8 @@ import { type Track } from '../../../models/TrackViewTypes';
 import { InsetPanel } from '../../components/Inspector/InsetPanel';
 import { MetaText } from '../../components/Inspector/MetaText';
 
+import { InspectorFoldRow } from './InspectorFoldRow';
+
 type TrackNotesSectionProps = {
     track: Track;
 };
@@ -33,32 +35,36 @@ export const TrackNotesSection = ({ track }: TrackNotesSectionProps): ReactEleme
     const notesValue = draft.value;
 
     return (
-        <InsetPanel
-            className="flex flex-col"
-            style={{
-                borderTop: '1px solid rgba(255,255,255,0.05)',
-                borderLeft: '1px solid rgba(255,255,255,0.04)',
-                borderBottom: '1px solid rgba(0,0,0,0.3)',
-                borderRight: '1px solid rgba(0,0,0,0.2)',
-            }}
-        >
-            <MetaText className="mb-1">Notes</MetaText>
-            <DawCompactTextarea
-                className="min-h-[60px] flex-1 resize-y"
-                placeholder="Add notes…"
-                value={notesValue}
-                onChange={(event) => setDraft({ trackId: track.id, lastSeen: track.notes, value: event.target.value })}
-                onBlur={() => {
-                    if (notesValue !== track.notes) {
-                        void executeUserAppAction({
-                            type: 'setTrackNotes',
-                            payload: { trackId: track.id, notes: notesValue },
-                        });
-                    }
+        <InspectorFoldRow name="Notes">
+            <InsetPanel
+                className="flex flex-col"
+                style={{
+                    borderTop: '1px solid rgba(255,255,255,0.05)',
+                    borderLeft: '1px solid rgba(255,255,255,0.04)',
+                    borderBottom: '1px solid rgba(0,0,0,0.3)',
+                    borderRight: '1px solid rgba(0,0,0,0.2)',
                 }}
-                aria-label={`Notes for ${track.name}`}
-                data-testid="inspector-track-notes"
-            />
-        </InsetPanel>
+            >
+                <MetaText className="mb-1">Notes</MetaText>
+                <DawCompactTextarea
+                    className="min-h-[60px] flex-1 resize-y"
+                    placeholder="Add notes…"
+                    value={notesValue}
+                    onChange={(event) =>
+                        setDraft({ trackId: track.id, lastSeen: track.notes, value: event.target.value })
+                    }
+                    onBlur={() => {
+                        if (notesValue !== track.notes) {
+                            void executeUserAppAction({
+                                type: 'setTrackNotes',
+                                payload: { trackId: track.id, notes: notesValue },
+                            });
+                        }
+                    }}
+                    aria-label={`Notes for ${track.name}`}
+                    data-testid="inspector-track-notes"
+                />
+            </InsetPanel>
+        </InspectorFoldRow>
     );
 };

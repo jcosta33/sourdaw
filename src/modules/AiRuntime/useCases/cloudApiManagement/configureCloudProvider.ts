@@ -119,6 +119,7 @@ export async function configureCloudProvider(configuration: HostedLlmConfigurati
         thinking: configuration.thinking,
     });
 
+    answeringStatus.disownHostedAttempts();
     const engineStatus = answeringStatus.readEngineStatus();
     if (engineStatus?.state === 'ready' && engineStatus.backend === 'cloud') {
         answeringStatus.publishEngineStatus({ state: 'idle' });

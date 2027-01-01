@@ -50,6 +50,18 @@ describe('Crust release curve', () => {
         expect(zero).toEqual(automatic);
     });
 
+    it('holds a manual release under 1 ms at 1 ms', () => {
+        const curve = crustReleaseCurve({
+            ...DEFAULT_CRUST_PATCH,
+            algorithm: 'punchy',
+            releaseAuto: false,
+            release: 0.5,
+        });
+
+        // Point 57 is sample 6840, the 121st of the release at 1 ms, or 48 samples: 1 - (1 - 10^(-6/20)) e^(-121/48).
+        expect(curve[57]).toBeCloseTo(-0.3556, 3);
+    });
+
     it('ramps a manual attack inside the look-ahead, ahead of the hit', () => {
         const curve = crustReleaseCurve({
             ...DEFAULT_CRUST_PATCH,

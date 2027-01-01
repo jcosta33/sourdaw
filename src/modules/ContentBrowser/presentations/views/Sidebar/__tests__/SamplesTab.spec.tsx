@@ -151,6 +151,13 @@ describe('SamplesTab', () => {
         expect(screen.getByRole('button', { name: 'Import' })).toBeTruthy();
     });
 
+    it('leaves out the sample count when the list is empty', () => {
+        renderSamplesTab({ samples: [] });
+
+        expect(screen.queryByText(/\bsamples?$/)).not.toBeInTheDocument();
+        expect(screen.queryByText('0 samples')).not.toBeInTheDocument();
+    });
+
     beforeEach(() => {
         vi.mocked(getCachedAudioBuffer).mockReset();
         vi.mocked(getCachedAudioBuffer).mockReturnValue(null);
@@ -296,6 +303,18 @@ describe('SamplesTab', () => {
 
         expect(screen.getByText('2 samples')).toBeInTheDocument();
         expect(screen.getByText('Drop audio files here, or use Import.')).toBeInTheDocument();
+    });
+
+    it('says once that there are no samples, with no box, icon or repeated instruction', () => {
+        renderSamplesTab({ samples: [] });
+
+        const sentence = screen.getByText('No samples yet');
+
+        expect(sentence.tagName).toBe('P');
+        expect(sentence.querySelector('svg')).toBeNull();
+        expect(sentence.parentElement?.querySelector('svg, .daw-empty-state-surface')).toBeNull();
+        expect(screen.getByText('Drop audio files here, or use Import.')).toBeInTheDocument();
+        expect(screen.queryByText(/drag audio files/i)).not.toBeInTheDocument();
     });
 
     it('hands a clicked sample to the shared browser placement', () => {

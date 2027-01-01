@@ -161,6 +161,10 @@ impl Mseg {
             self.current_seg = self.loop_start;
         }
 
+        if !self.gate && self.sustain_seg > 0 && self.current_seg == self.sustain_seg {
+            self.current_seg += 1;
+        }
+
         if self.current_seg >= self.num_segments {
             self.active = false;
             self.level = 0.0;
@@ -215,5 +219,89 @@ impl Mseg {
         self.current_seg = 0;
         self.phase = 0.0;
         self.level = 0.0;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Mseg;
+
+    fn contour() -> Mseg {
+        let mut envelope = Mseg::new(8.0);
+        envelope.set_segment(0, 1.0, 0.5, 0.0);
+        envelope.set_segment(1, 0.5, 0.5, 0.0);
+        envelope.set_segment(2, 0.875, 0.5, 0.0);
+        envelope.set_segment(3, 0.0, 0.5, 0.0);
+        envelope
+    }
+
+    #[test]
+    fn early_note_off_finishes_attack_and_decay_then_releases() {
+        for note_off_frame in [1, 5] {
+            let mut released = contour();
+            released.note_on();
+            let mut held = released.clone();
+
+            for _ in 0..note_off_frame {
+                assert_eq!(released.tick(), held.tick());
+            }
+            released.note_off();
+
+            for _ in note_off_frame..8 {
+                assert_eq!(released.tick(), held.tick());
+            }
+            let preceding_level = held.tick();
+            assert_eq!(released.tick(), preceding_level);
+            assert!(
+                released.tick() < preceding_level,
+                "release must descend after frame {note_off_frame}"
+            );
+            for _ in 0..2 {
+                released.tick();
+            }
+            assert!(!released.is_active());
+            assert!(held.is_active());
+        }
+    }
+
+    #[test]
+    fn held_contour_sustains_until_normal_note_off() {
+        let mut envelope = contour();
+        envelope.note_on();
+        for _ in 0..8 {
+            envelope.tick();
+        }
+        let sustain_level = envelope.tick();
+        assert_eq!(sustain_level, 0.5);
+        for _ in 0..8 {
+            assert_eq!(envelope.tick(), sustain_level);
+        }
+
+        envelope.note_off();
+        assert_eq!(envelope.tick(), sustain_level);
+        assert!(envelope.tick() < sustain_level);
+        for _ in 0..2 {
+            envelope.tick();
+        }
+        assert!(!envelope.is_active());
+    }
+
+    #[test]
+    fn no_sustain_marker_plays_segment_after_note_off() {
+        let mut envelope = contour();
+        envelope.set_sustain_seg(0);
+        envelope.note_on();
+        for _ in 0..4 {
+            envelope.tick();
+        }
+        envelope.note_off();
+        for _ in 0..4 {
+            envelope.tick();
+        }
+        assert_eq!(envelope.tick(), 0.5);
+        assert!(envelope.tick() > 0.5);
+        envelope.tick();
+        assert_eq!(envelope.tick(), 0.875);
+        assert!(envelope.is_active());
     }
 }

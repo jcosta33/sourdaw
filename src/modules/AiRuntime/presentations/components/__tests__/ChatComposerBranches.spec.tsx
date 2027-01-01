@@ -43,9 +43,38 @@ describe('ChatComposer — Mode slot while generating', () => {
             'forced-colors:disabled:text-[GrayText]'
         );
         expect(screen.getByText('Mode')).toHaveClass(
-            'group-has-[select:disabled]/mode:text-label-unavailable',
-            'forced-colors:group-has-[select:disabled]/mode:text-[GrayText]'
+            'group-has-[select:disabled]/recess:text-label-unavailable',
+            'forced-colors:group-has-[select:disabled]/recess:text-[GrayText]'
         );
+    });
+});
+
+describe('ChatComposer — control row', () => {
+    it('stands in one row of three cells from a 274px composer, and in two rows below it', () => {
+        render(<ChatComposer {...defaultProps()} />);
+        const row = screen.getByRole('button', { name: 'Think' }).parentElement;
+
+        expect(row).toHaveClass(
+            'grid-cols-[minmax(0,1fr)_66px]',
+            '@min-[274px]:grid-cols-[118px_minmax(0,1fr)_66px]',
+            'gap-1.5'
+        );
+        expect(screen.getByRole('combobox', { name: 'Agent execution mode' }).parentElement).toHaveClass(
+            'col-span-2',
+            '@min-[274px]:col-span-1'
+        );
+    });
+
+    it('hides the word Mode only for the longest mode and only in the three-cell row', () => {
+        const { rerender } = render(<ChatComposer {...defaultProps({ executionMode: 'apply' })} />);
+        const recess = (): HTMLElement | null =>
+            screen.getByRole('combobox', { name: 'Agent execution mode' }).parentElement;
+
+        expect(recess()).toHaveClass('@min-[274px]:[&>span]:sr-only', '@min-[274px]:pl-[9px]');
+
+        rerender(<ChatComposer {...defaultProps({ executionMode: 'preview' })} />);
+        expect(recess()).not.toHaveClass('@min-[274px]:[&>span]:sr-only');
+        expect(screen.getByText('Mode')).not.toHaveClass('sr-only');
     });
 });
 
@@ -87,25 +116,22 @@ describe('ChatComposer — placeholder text', () => {
 });
 
 describe('ChatComposer — Model slot', () => {
-    it('shows the supplied route badge when the AI is available', () => {
-        render(<ChatComposer {...defaultProps({ routeBadge: <span>Local route</span> })} />);
-        expect(screen.getByText('Local route')).toBeInTheDocument();
-        expect(screen.queryByText('Model')).not.toBeInTheDocument();
-    });
+    it.each([
+        { availability: 'available', llmAvailable: true, isCheckingLlmAvailability: false },
+        { availability: 'unavailable', llmAvailable: false, isCheckingLlmAvailability: false },
+        { availability: 'still being checked', llmAvailable: false, isCheckingLlmAvailability: true },
+    ])(
+        'shows the supplied model slot and no reading of its own while the AI is $availability',
+        ({ llmAvailable, isCheckingLlmAvailability }) => {
+            const overrides = { llmAvailable, isCheckingLlmAvailability, modelSlot: <span>Local route</span> };
+            render(<ChatComposer {...defaultProps(overrides)} />);
 
-    it('reads None in place of the route badge when the AI is unavailable', () => {
-        render(<ChatComposer {...defaultProps({ llmAvailable: false, routeBadge: <span>Local route</span> })} />);
-        expect(screen.getByText('Model')).toBeInTheDocument();
-        expect(screen.getByText('None')).toBeInTheDocument();
-        expect(screen.queryByText('Local route')).not.toBeInTheDocument();
-    });
-
-    it('reads Checking while availability is being detected', () => {
-        render(<ChatComposer {...defaultProps({ llmAvailable: false, isCheckingLlmAvailability: true })} />);
-        expect(screen.getByText('Model')).toBeInTheDocument();
-        expect(screen.getByText('Checking…')).toBeInTheDocument();
-        expect(screen.queryByText('None')).not.toBeInTheDocument();
-    });
+            expect(screen.getByText('Local route')).toBeInTheDocument();
+            expect(screen.queryByText('Model')).not.toBeInTheDocument();
+            expect(screen.queryByText('None')).not.toBeInTheDocument();
+            expect(screen.queryByText('Checking…')).not.toBeInTheDocument();
+        }
+    );
 });
 
 describe('ChatComposer — textarea disabled state', () => {

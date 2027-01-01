@@ -203,11 +203,6 @@
       "count": 1
     }
   },
-  "src/modules/Bacteria/presentations/components/StepSequencerEditor.tsx": {
-    "react-hooks/refs": {
-      "count": 2
-    }
-  },
   "src/modules/Bacteria/presentations/components/XYMorphPad.tsx": {
     "@eslint-react/naming-convention-ref-name": {
       "count": 1
@@ -383,22 +378,12 @@
       "count": 1
     }
   },
-  "src/modules/Project/presentations/views/TemplateChooser.tsx": {
-    "@eslint-react/no-array-index-key": {
-      "count": 1
-    }
-  },
   "src/modules/Project/repositories/project/removeProjectJson.ts": {
     "no-restricted-syntax": {
       "count": 1
     }
   },
   "src/modules/Proof/presentations/components/ProofEqCurve.tsx": {
-    "@eslint-react/no-array-index-key": {
-      "count": 1
-    }
-  },
-  "src/modules/ProofChamber/presentations/views/__tests__/proofChamberAlgorithmGating.spec.tsx": {
     "@eslint-react/no-array-index-key": {
       "count": 1
     }

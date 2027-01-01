@@ -35,7 +35,7 @@ export function RootError(): ReactElement {
                 note="An unexpected error occurred. Please reload the application."
                 titleStrip={<UnlitTitleStrip />}
                 actions={
-                    <Button variant="primary" type="button" onClick={() => window.location.reload()}>
+                    <Button variant="primary" size="lg" type="button" onClick={() => window.location.reload()}>
                         Reload App
                     </Button>
                 }

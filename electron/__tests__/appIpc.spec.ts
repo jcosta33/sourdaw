@@ -179,6 +179,7 @@ describe('native menu channels', () => {
             title: 'Song',
             dirty: true,
             durabilityPending: false,
+            recording: true,
             projectKey: 'project',
             revision: 'revision-1',
             recentProjects: [],
@@ -196,6 +197,7 @@ describe('native menu channels', () => {
                 title: 'Song',
                 dirty: true,
                 durabilityPending: false,
+                recording: true,
                 projectKey: 'project',
                 revision: 'revision-1',
                 recentProjects: [],
@@ -256,6 +258,17 @@ describe('native menu channels', () => {
                 recentProjects: [],
             })
         ).toThrow(/invalid/u);
+        expect(() =>
+            projectState?.(APP_FRAME, {
+                title: 'Song',
+                dirty: false,
+                durabilityPending: false,
+                recording: 'yes',
+                projectKey: 'project',
+                revision: 'revision-1',
+                recentProjects: [],
+            })
+        ).toThrow(/recording state is invalid/u);
     });
 
     it.each([

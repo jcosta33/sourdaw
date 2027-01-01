@@ -2,6 +2,10 @@ import { useEffect } from 'react';
 
 import { useStore } from '#/infra/store/useStore';
 import { trackStore } from '#/modules/Arrangement/stores';
+import {
+    BACTERIA_LINEAR_CROSSOVER_REVISION_KEY,
+    isCorrectedBacteriaLinearCrossoverRevision,
+} from '#/utils/bacteriaParameterReplay';
 
 import {
     type BacteriaConvolutionIr,
@@ -30,17 +34,11 @@ import { resetBacteriaDriveCurveWithAudio } from '../../useCases/bacteriaParamBr
 import { setBacteriaBandParamWithAudio } from '../../useCases/bacteriaParamBridge/setBacteriaBandParamWithAudio';
 import { setBacteriaParamWithAudio } from '../../useCases/bacteriaParamBridge/setBacteriaParamWithAudio';
 import { hydrateBacteriaPatchFromProject } from '../../useCases/hydrateBacteriaPatchFromProject';
-import {
-    type BacteriaBand,
-    getModuleMeta,
-    isBandBooleanKey,
-    type NumericBandKey,
-    type NumericGlobalKey,
-} from '../views/BacteriaPanelParts';
+import { getModuleMeta, type NumericGlobalKey } from '../views/BacteriaPanelParts';
 
 const defaultTrackState = { tracks: [], selectedTrackId: null, ghostClips: [] };
 
-function useBacteriaPanelState(deviceId: string): BacteriaState {
+function useBacteriaPanelState(deviceId: string) {
     const allInstances = useStore(bacteriaStore, {});
     const state: BacteriaState = allInstances[deviceId] ?? getBacteriaState(deviceId);
     // Re-project the store slice from the device's persisted parameterValues on
@@ -55,7 +53,11 @@ function useBacteriaPanelState(deviceId: string): BacteriaState {
         hydrateBacteriaPatchFromProject(deviceId);
     }, [deviceId, projectParameterValues, projectDeviceState]);
 
-    return state;
+    const correctedLinearCrossover = isCorrectedBacteriaLinearCrossoverRevision(
+        projectParameterValues?.[BACTERIA_LINEAR_CROSSOVER_REVISION_KEY]
+    );
+
+    return { state, correctedLinearCrossover };
 }
 
 function createBacteriaPanelParamActions(deviceId: string, state: BacteriaState) {
@@ -77,22 +79,6 @@ function createBacteriaPanelParamActions(deviceId: string, state: BacteriaState)
 
     const choose = (choice: BacteriaChoice): void => {
         void chooseBacteriaValueWithAudio(deviceId, choice);
-    };
-
-    /**
-     * Route a BandStrip param change to the typed band write. BandStrip's contract
-     * is `(key: string, value: number)` — it encodes the boolean solo/mute fields
-     * as 0/1 — so this boundary decodes those back to `boolean` and forwards the
-     * rest as numeric. Each branch hands a value whose type matches the field, so
-     * no unsound value cast is needed.
-     */
-    const setBandParamFromStrip = (bandIndex: number, key: string, value: number): void => {
-        const bandKey = key as keyof BacteriaBand;
-        if (isBandBooleanKey(bandKey)) {
-            setBacteriaBandParamWithAudio(deviceId, bandIndex, bandKey, value !== 0);
-            return;
-        }
-        setBacteriaBandParamWithAudio(deviceId, bandIndex, bandKey as NumericBandKey, value);
     };
 
     const chooseBody = (body: BacteriaConvolutionIr): void => {
@@ -119,7 +105,6 @@ function createBacteriaPanelParamActions(deviceId: string, state: BacteriaState)
         commitCrossoverFreq,
         cancelCrossoverFreq,
         choose,
-        setBandParamFromStrip,
         chooseBody,
         setBandRoutingMode,
     };
@@ -161,7 +146,7 @@ function createBacteriaPanelDeviceActions(deviceId: string) {
 }
 
 export function useBacteriaPanel(deviceId: string) {
-    const state = useBacteriaPanelState(deviceId);
+    const { state, correctedLinearCrossover } = useBacteriaPanelState(deviceId);
     const paramActions = createBacteriaPanelParamActions(deviceId, state);
     const deviceActions = createBacteriaPanelDeviceActions(deviceId);
     const moduleMeta = getModuleMeta(state.activeModule);
@@ -169,6 +154,7 @@ export function useBacteriaPanel(deviceId: string) {
     return {
         deviceId,
         state,
+        correctedLinearCrossover,
         moduleMeta,
         ...paramActions,
         ...deviceActions,

@@ -16,6 +16,9 @@ import { ChoiceCard } from '../../components/Inspector/ChoiceCard';
 import { MetaText } from '../../components/Inspector/MetaText';
 import { useMeterInput } from '../../hooks/useMeterInput';
 
+import { claimRemoveKey } from './claimRemoveKey';
+import { InspectorFoldRow } from './InspectorFoldRow';
+
 type TrackClipsSectionProps = {
     track: Track;
     onSelectClip: (id: string) => void;
@@ -25,7 +28,11 @@ export const TrackClipsSection = ({ track, onSelectClip }: TrackClipsSectionProp
     const meter = useMeterInput();
 
     return (
-        <div>
+        <InspectorFoldRow
+            name="Clips"
+            value={String(track.clips.length)}
+            needsAttention={track.clips.some((clip) => clip.isGhost)}
+        >
             <DawHeaderBand compact placement="inPanel" title={`Clips (${track.clips.length})`} />
             {track.clips.length > 0 ? (
                 <div className="grid grid-cols-1 @md:grid-cols-2 gap-2">
@@ -38,6 +45,8 @@ export const TrackClipsSection = ({ track, onSelectClip }: TrackClipsSectionProp
                             onClick={() => {
                                 onSelectClip(clip.id);
                             }}
+                            // Also covers the groove grip and the ghost keys inside the card.
+                            onKeyDown={claimRemoveKey}
                         >
                             <Row gap={1.5}>
                                 {clip.isGhost ? (
@@ -102,7 +111,7 @@ export const TrackClipsSection = ({ track, onSelectClip }: TrackClipsSectionProp
                     ))}
                 </div>
             ) : (
-                <div className="mx-1">
+                <div>
                     <DawEmptyState
                         compact
                         title="No clips on this track"
@@ -110,6 +119,6 @@ export const TrackClipsSection = ({ track, onSelectClip }: TrackClipsSectionProp
                     />
                 </div>
             )}
-        </div>
+        </InspectorFoldRow>
     );
 };

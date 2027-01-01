@@ -295,6 +295,33 @@ describe('TrackContextMenu', () => {
         expect(screen.getByText('Bounce…')).toBeInTheDocument();
     });
 
+    it('offers Bounce without Freeze on an unfrozen bus', () => {
+        const bus = TrackDummy.create({ id: 'bus1', kind: 'bus' });
+        renderWithTooltip(
+            <TrackContextMenu track={bus}>
+                <div data-testid="track">Bus</div>
+            </TrackContextMenu>
+        );
+        fireEvent.contextMenu(screen.getByTestId('track'));
+        expect(screen.queryByText('Freeze')).not.toBeInTheDocument();
+        expect(screen.getByText('Bounce…')).toBeInTheDocument();
+    });
+
+    it.each(['frozen', 'stale'] as const)('unfreezes a legacy %s bus from the menu', (status) => {
+        const bus = TrackDummy.create({ id: 'bus1', kind: 'bus', frozen: true, freezeState: { status } });
+        renderWithTooltip(
+            <TrackContextMenu track={bus}>
+                <div data-testid="track">Bus</div>
+            </TrackContextMenu>
+        );
+        fireEvent.contextMenu(screen.getByTestId('track'));
+        fireEvent.click(screen.getByText('Unfreeze'));
+        expect(executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
+            type: 'unfreezeTrack',
+            payload: { trackId: 'bus1' },
+        });
+    });
+
     it('omits audio-path actions and Solo Safe for VCA tracks', () => {
         const vcaTrack = TrackDummy.create({ id: 'vca-1', name: 'Drums VCA', kind: 'vca' });
         vi.mocked(useTracks).mockReturnValue({ tracks: [vcaTrack], selectedTrackId: vcaTrack.id });

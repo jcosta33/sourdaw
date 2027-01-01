@@ -34,6 +34,7 @@ import type {
     configureRuntimeGraphProjectRevisionValidator,
     configureRuntimeGraphTopologyValidator,
 } from '#/modules/AudioEngine/useCases';
+import type { modulationDisplayPort } from '#/modules/Automation/ports';
 import type { setModulationDependencies } from '#/modules/Automation/useCases';
 import type { configureDurableAssetCommitProof } from '#/modules/Collaboration/useCases';
 import type { resetActionReplayAuthority, syncActionReplayMetadata } from '#/modules/Command/useCases';
@@ -70,6 +71,7 @@ const callbackWiring = vi.hoisted(() => {
         disposeWebMidiRealtimeProcessor,
         disposeGlobalErrorHandlers,
         setWebMidiRealtimeProcessor: vi.fn(() => disposeWebMidiRealtimeProcessor),
+        initWebMidi: vi.fn<() => Promise<void>>(() => Promise.resolve()),
         destroyWebMidi: vi.fn<() => void>(),
         teardownYeastRuntime: vi.fn<() => void>(),
         configureYeastRuntime: vi.fn<(input: { panicOutputNotes: () => void }) => void>(),
@@ -87,9 +89,11 @@ const callbackWiring = vi.hoisted(() => {
         getAudioContext: vi.fn<() => { currentTime: number }>(),
         getDeviceParameterRange: vi.fn(),
         getPluginById: vi.fn(),
+        getPlannedDisplayTrackState: vi.fn(),
         keptLinkedDeviceParameterValues: vi.fn(),
         linkedDeviceParameterValues: vi.fn(),
         setModulationDependencies: vi.fn<(dependencies: ModulationDependencies) => void>(),
+        configureModulationDisplay: vi.fn<(dependencies: ModulationDisplayDependencies) => void>(),
         configureCompoundModulationRestore: vi.fn(),
         readOwnedAppliedAutomationValue: vi.fn(),
         updateDeviceParameters: vi.fn(),
@@ -130,6 +134,7 @@ const briefAdmissionWiring = vi.hoisted(() => ({
 
 type HandlerMapSentinel = { moduleId: string };
 type ModulationDependencies = Parameters<typeof setModulationDependencies>[0];
+type ModulationDisplayDependencies = Parameters<typeof modulationDisplayPort.configure>[0];
 type ArrangementEventBus = Parameters<typeof setArrangementEventBus>[0];
 type RuntimeGraphProjectRevisionValidator = NonNullable<
     Parameters<typeof configureRuntimeGraphProjectRevisionValidator>[0]
@@ -575,6 +580,7 @@ vi.mock('#/modules/Arrangement/useCases', () => ({
     getAutomationParameterUnavailableReason: getAutomationParameterUnavailableReasonMock,
     getDeviceParameterRange: callbackWiring.getDeviceParameterRange,
     getPluginById: callbackWiring.getPluginById,
+    getPlannedDisplayTrackState: callbackWiring.getPlannedDisplayTrackState,
     keptLinkedDeviceParameterValues: callbackWiring.keptLinkedDeviceParameterValues,
     linkedDeviceParameterValues: callbackWiring.linkedDeviceParameterValues,
     persistDevicePatch: noop,
@@ -745,6 +751,7 @@ vi.mock('#/modules/CrdtDocument/stores', () => ({
     actionHistoryStore: actionHistoryStoreMock,
     agentProjectRepairStateStore: { value: null, subscribe: vi.fn() },
     captureProjectRootIdentity: captureProjectRootIdentityMock,
+    crdtAutoSavePendingStore: { value: false, subscribe: vi.fn(() => noop) },
 }));
 
 vi.mock('#/modules/CrdtDocument/useCases', () => ({
@@ -904,6 +911,7 @@ vi.mock('#/modules/MIDI/useCases', () => ({
     setWebMidiRealtimeProcessor: callbackWiring.setWebMidiRealtimeProcessor,
     setWebMidiRuntimeEventBus: noop,
     getWebMidiInputHandlers: sentinelHandlers('WebMidiInput'),
+    initWebMidi: callbackWiring.initWebMidi,
     destroyWebMidi: callbackWiring.destroyWebMidi,
 }));
 
@@ -1050,11 +1058,13 @@ vi.mock('#/modules/Yeast/stores', () => ({
 }));
 
 vi.mock('#/modules/Yeast/useCases', () => ({
+    captureYeastTemplateState: noop,
     configureYeastRuntime: callbackWiring.configureYeastRuntime,
     copyYeastRack: callbackWiring.copyYeastRack,
     createOfflineYeastMidiProcessor: noop,
     getYeastCommandDeviceTypes: () => ({}),
     getYeastHandlers: sentinelHandlers('Yeast'),
+    prepareYeastTemplateRestore: noop,
     processRealtimeMidiInput: noop,
     teardownYeastRuntime: callbackWiring.teardownYeastRuntime,
 }));
@@ -1091,6 +1101,7 @@ vi.mock('../registerProjectLifecycle', () => ({
 
 vi.mock('#/modules/Automation/ports', () => ({
     compoundModulationRestorePort: { configure: callbackWiring.configureCompoundModulationRestore },
+    modulationDisplayPort: { configure: callbackWiring.configureModulationDisplay },
 }));
 
 vi.mock('../registerDeviceEnginePorts', () => ({
@@ -2124,26 +2135,44 @@ describe('bootstrap', () => {
     });
 
     describe('page lifecycle teardown', () => {
-        function getBeforeUnloadHandler(): () => void {
+        function getWindowListener(eventType: 'pagehide' | 'pageshow'): (event: Event) => void {
             const registrations: readonly (readonly unknown[])[] = callbackWiring.beforeUnloadSpy.mock.calls;
-            const listener = registrations.find(([type]) => type === 'beforeunload')?.[1];
+            const listener = registrations.find(([type]) => type === eventType)?.[1];
             if (typeof listener !== 'function') {
-                throw new TypeError('bootstrap never registered a beforeunload handler');
+                throw new TypeError(`bootstrap never registered a ${eventType} handler`);
             }
-            return () => {
-                listener.call(window, new Event('beforeunload'));
+            return (event: Event) => {
+                listener.call(window, event);
             };
         }
 
+        function dispatchPageHide(): void {
+            getWindowListener('pagehide')(new Event('pagehide'));
+        }
+
         beforeEach(() => {
+            getWindowListener('pageshow')(Object.assign(new Event('pageshow'), { persisted: true }));
             callbackWiring.destroyWebMidi.mockClear();
             callbackWiring.disposeWebMidiRealtimeProcessor.mockClear();
             callbackWiring.teardownYeastRuntime.mockClear();
             callbackWiring.cleanupUnusedFreezeFiles.mockClear();
+            callbackWiring.initWebMidi.mockClear();
         });
 
-        it('releases WebMIDI before the Yeast bridge it routes through is retired', () => {
-            getBeforeUnloadHandler()();
+        it('does not register a beforeunload listener when clean and does not tear down on beforeunload', () => {
+            const registrations: readonly (readonly unknown[])[] = callbackWiring.beforeUnloadSpy.mock.calls;
+            expect(registrations.some(([type]) => type === 'beforeunload')).toBe(false);
+
+            window.dispatchEvent(new Event('beforeunload'));
+
+            expect(callbackWiring.destroyWebMidi).not.toHaveBeenCalled();
+            expect(callbackWiring.disposeWebMidiRealtimeProcessor).not.toHaveBeenCalled();
+            expect(callbackWiring.teardownYeastRuntime).not.toHaveBeenCalled();
+            expect(callbackWiring.cleanupUnusedFreezeFiles).not.toHaveBeenCalled();
+        });
+
+        it('releases WebMIDI before the Yeast bridge it routes through is retired on pagehide', () => {
+            dispatchPageHide();
 
             expect(callbackWiring.destroyWebMidi).toHaveBeenCalledOnce();
             expect(callbackWiring.disposeWebMidiRealtimeProcessor).toHaveBeenCalledOnce();
@@ -2155,10 +2184,10 @@ describe('bootstrap', () => {
             expect(disposeOrder).toBeLessThan(teardownOrder ?? Number.NEGATIVE_INFINITY);
         });
 
-        it('attempts to collect unused freeze files and tolerates that attempt failing', () => {
+        it('attempts to collect unused freeze files on pagehide and tolerates that attempt failing', () => {
             callbackWiring.cleanupUnusedFreezeFiles.mockReturnValueOnce(Promise.reject(new Error('disk gone')));
 
-            expect(getBeforeUnloadHandler()).not.toThrow();
+            expect(dispatchPageHide).not.toThrow();
             expect(callbackWiring.cleanupUnusedFreezeFiles).toHaveBeenCalledOnce();
         });
     });
@@ -2185,6 +2214,14 @@ describe('bootstrap', () => {
             const call = callbackWiring.setModulationDependencies.mock.calls[0];
             if (!call) {
                 throw new Error('bootstrap never registered the modulation dependencies');
+            }
+            return call[0];
+        }
+
+        function getModulationDisplayDependencies(): ModulationDisplayDependencies {
+            const call = callbackWiring.configureModulationDisplay.mock.calls[0];
+            if (!call) {
+                throw new Error('bootstrap never registered the modulation display dependencies');
             }
             return call[0];
         }
@@ -2277,6 +2314,30 @@ describe('bootstrap', () => {
 
             expect(getModulationDependencies().getPluginParamRange('filter', 'missing')).toBeNull();
             expect(getModulationDependencies().getPluginParamRange('absent', 'cutoff')).toBeNull();
+        });
+
+        it('wires planned track state and plugin parameter names for modulation display labels', () => {
+            expect(getModulationDisplayDependencies().getPlannedDisplayTrackState).toBe(
+                callbackWiring.getPlannedDisplayTrackState
+            );
+            callbackWiring.getPluginById.mockReturnValue({
+                parameters: [
+                    { id: 'cutoff', name: 'Cutoff' },
+                    { id: 'drive', name: 'Drive' },
+                ],
+            });
+
+            expect(getModulationDisplayDependencies().getParameterName('filter', 'drive')).toBe('Drive');
+            expect(callbackWiring.getPluginById).toHaveBeenCalledExactlyOnceWith('filter');
+        });
+
+        it('returns undefined when modulation display asks for an unknown parameter or device type', () => {
+            callbackWiring.getPluginById.mockReturnValueOnce({
+                parameters: [{ id: 'cutoff', name: 'Cutoff' }],
+            });
+
+            expect(getModulationDisplayDependencies().getParameterName('filter', 'missing')).toBeUndefined();
+            expect(getModulationDisplayDependencies().getParameterName('absent', 'cutoff')).toBeUndefined();
         });
 
         it('lets MIDI learn read the transport play state and playhead', () => {

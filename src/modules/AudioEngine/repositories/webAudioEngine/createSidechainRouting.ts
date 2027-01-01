@@ -1,3 +1,5 @@
+import { resolveSidechainInput } from '../../models/SidechainInputByDeviceType';
+
 import type { TrackChannelStrip } from '../../models/AudioEngineState';
 
 /**
@@ -27,6 +29,7 @@ export type SidechainKeyDelayResolver = (route: SidechainRoute) => number;
 
 type SidechainConnection = SidechainRoute & {
     sourceNode: AudioNode;
+    targetNode: AudioNode;
     /** FX-5 — key alignment line sitting between the tap and the route gain. */
     keyDelayNode: DelayNode;
     /** Last value written to {@link keyDelayNode}, so a per-tick refresh that
@@ -35,22 +38,21 @@ type SidechainConnection = SidechainRoute & {
     gainNode: GainNode;
 };
 
+type SidechainEdges = {
+    sourceNode: AudioNode;
+    keyDelayNode?: DelayNode;
+    gainNode?: GainNode;
+};
+
 export type SidechainRouting = {
-    /**
-     * Sidechain routes requested while the engine could not wire them (fallback
-     * mode — no live AudioContext). Keyed by `${sourceTrackId}→${targetDeviceId}`
-     * so an unwire request can cancel a still-pending wire. These are replayed
-     * the next time wireRoute runs outside fallback mode, so a route requested
-     * before the engine was usable is not silently lost (the store keeps the
-     * route but the live graph would otherwise diverge with no recovery).
-     */
+    /** Routes waiting for a live source or a compatible target endpoint. */
     readonly pendingRoutes: Map<string, SidechainRoute>;
     connectionCount(): number;
     listConnections(): readonly SidechainRoute[];
     wireRoute(sourceTrackId: string, targetTrackId: string, targetDeviceId: string): void;
     unwireRoute(sourceTrackId: string, targetDeviceId: string): void;
     refreshAlignment(keyDelayFor: SidechainKeyDelayResolver): void;
-    /** Re-attaches every key the track feeds to the post-fader tap of its rebuilt strip. */
+    /** Reconciles incoming and outgoing keys after the strip's graph rebuild. */
     reconnectTrack(trackId: string, strip: TrackChannelStrip): void;
     /** Drops every queued route with the track, or one of its removed devices, at either end. */
     forgetPendingRoutesOf(trackId: string, removedDeviceIds: ReadonlySet<string>): void;
@@ -63,7 +65,7 @@ export type SidechainRouting = {
 };
 
 export type SidechainRoutingPorts = Readonly<{
-    readContext: () => AudioContext;
+    readContext: () => BaseAudioContext;
     isFallback: () => boolean;
     /** The live strip of a track, read per call. */
     readTrackStrip: (trackId: string) => TrackChannelStrip | undefined;
@@ -90,99 +92,123 @@ function glideKeyDelay(connection: SidechainConnection, resolved: number, now: n
     connection.appliedKeyDelaySec = nextSeconds;
 }
 
-function disconnectConnection(connection: SidechainConnection): void {
+function disconnectConnection(connection: SidechainEdges): void {
     try {
-        connection.sourceNode.disconnect(connection.keyDelayNode);
+        if (connection.keyDelayNode) {
+            connection.sourceNode.disconnect(connection.keyDelayNode);
+        }
     } catch {
         // The source edge was already detached by a wider graph teardown.
     }
     try {
-        connection.keyDelayNode.disconnect();
+        connection.keyDelayNode?.disconnect();
     } catch {
         // The alignment line was already detached by a wider graph teardown.
     }
     try {
-        connection.gainNode.disconnect();
+        connection.gainNode?.disconnect();
     } catch {
         // The target edge was already detached by a wider graph teardown.
     }
 }
 
 type ConnectionMap = Map<string, SidechainConnection>;
-type SidechainState = Readonly<{
+type SidechainState = {
     connections: ConnectionMap;
     pendingRoutes: Map<string, SidechainRoute>;
-    readContext: () => AudioContext;
+    readContext: SidechainRoutingPorts['readContext'];
     readTrackStrip: SidechainRoutingPorts['readTrackStrip'];
     isFallback: () => boolean;
-}>;
+    keyDelayFor?: SidechainKeyDelayResolver;
+};
 
-function applyRoute(
-    state: SidechainState,
-    sourceTrackId: string,
-    targetTrackId: string,
-    targetDeviceId: string
-): boolean {
-    const { connections, readContext, readTrackStrip } = state;
-    const sourceStrip = readTrackStrip(sourceTrackId);
-    const targetStrip = readTrackStrip(targetTrackId);
-    if (!sourceStrip || !targetStrip) {
+type RouteEndpoint =
+    { state: 'pending' } | { state: 'unsupported' } | { state: 'ready'; sourceNode: AudioNode; targetNode: AudioNode };
+
+function resolveRouteEndpoint(state: SidechainState, route: SidechainRoute): RouteEndpoint {
+    const sourceStrip = state.readTrackStrip(route.sourceTrackId);
+    const targetStrip = state.readTrackStrip(route.targetTrackId);
+    const deviceNode = targetStrip?.deviceNodes.find((device) => device.deviceId === route.targetDeviceId);
+    if (deviceNode && !resolveSidechainInput(deviceNode.type)) {
+        return { state: 'unsupported' };
+    }
+    if (!sourceStrip || !deviceNode || deviceNode.inputNode.numberOfInputs < 2) {
+        return { state: 'pending' };
+    }
+    return { state: 'ready', sourceNode: sourceStrip.analyserNode, targetNode: deviceNode.inputNode };
+}
+
+function applyRoute(state: SidechainState, route: SidechainRoute): boolean {
+    const { connections, pendingRoutes, readContext } = state;
+    const key = routeKey(route.sourceTrackId, route.targetDeviceId);
+    const previous = connections.get(key);
+    if (previous && previous.targetTrackId !== route.targetTrackId) {
+        pendingRoutes.delete(key);
+        return false;
+    }
+    const endpoint = resolveRouteEndpoint(state, route);
+    if (endpoint.state === 'ready' && previous?.targetNode === endpoint.targetNode) {
+        pendingRoutes.delete(key);
         return false;
     }
 
-    const deviceNode = targetStrip.deviceNodes.find((data) => data.deviceId === targetDeviceId);
-    if (!deviceNode || deviceNode.type !== 'builtin-sidechain-compressor') {
-        return false;
+    if (endpoint.state === 'unsupported') {
+        pendingRoutes.delete(key);
+        return removeConnection(connections, key);
     }
 
-    const key = routeKey(sourceTrackId, targetDeviceId);
-    if (connections.has(key)) {
-        return false;
+    const deferred = pendingRoutes.has(key) || previous !== undefined;
+    pendingRoutes.set(key, route);
+    const removed = removeConnection(connections, key);
+    if (endpoint.state === 'pending') {
+        return removed;
     }
 
-    const context = readContext();
-    const scGain = context.createGain();
-    scGain.gain.value = 1;
-    // FX-5 — the key is tapped post-fader, so it reaches the detector on the
-    // source track's clock, not the detector's. The alignment line goes
-    // between the tap and the route gain: after the metering/sends tap (which
-    // must keep reading the un-delayed signal) and before the detector input.
-    // It starts at zero and is filled in by refreshAlignment, which owns
-    // every write to it so there is exactly one place the value lands.
-    const keyDelayNode = context.createDelay(SIDECHAIN_KEY_MAX_DELAY_SECONDS);
-    keyDelayNode.delayTime.value = 0;
-    const sourceNode = sourceStrip.analyserNode;
-    sourceNode.connect(keyDelayNode);
-    keyDelayNode.connect(scGain);
-    scGain.connect(deviceNode.inputNode, 0, 1);
-    connections.set(key, {
-        sourceTrackId,
-        targetTrackId,
-        targetDeviceId,
-        sourceNode,
-        keyDelayNode,
-        appliedKeyDelaySec: 0,
-        gainNode: scGain,
-    });
+    const { sourceNode, targetNode } = endpoint;
+    const candidate: SidechainEdges = { sourceNode };
+    try {
+        // Deferred edges must be aligned before the first block can reach the detector.
+        const initialDelay = deferred && state.keyDelayFor ? state.keyDelayFor(route) : 0;
+        const context = readContext();
+        const scGain = context.createGain();
+        candidate.gainNode = scGain;
+        scGain.gain.value = 1;
+        const keyDelayNode = context.createDelay(SIDECHAIN_KEY_MAX_DELAY_SECONDS);
+        candidate.keyDelayNode = keyDelayNode;
+        keyDelayNode.delayTime.value = Math.min(Math.max(initialDelay, 0), SIDECHAIN_KEY_MAX_DELAY_SECONDS);
+
+        sourceNode.connect(keyDelayNode);
+        keyDelayNode.connect(scGain);
+        scGain.connect(targetNode, 0, 1);
+        connections.set(key, {
+            ...route,
+            sourceNode,
+            targetNode,
+            keyDelayNode,
+            appliedKeyDelaySec: keyDelayNode.delayTime.value,
+            gainNode: scGain,
+        });
+        pendingRoutes.delete(key);
+    } catch (error) {
+        disconnectConnection(candidate);
+        throw error;
+    }
     return true;
 }
 
-/**
- * Re-attempt every sidechain route queued during fallback mode. Routes that
- * still cannot be wired (e.g. the target strip/device is not present yet) are
- * dropped from the queue by applyRoute's own guards — they are no longer
- * recoverable through this path and the caller owns re-requesting.
- */
-function replayPendingRoutes(state: SidechainState): boolean {
+function replayPendingRoutes(state: SidechainState, trackId?: string): boolean {
     const { pendingRoutes } = state;
     if (pendingRoutes.size === 0) {
         return false;
     }
     const queued = Array.from(pendingRoutes.values());
-    pendingRoutes.clear();
     let changed = false;
     for (const route of queued) {
-        changed = applyRoute(state, route.sourceTrackId, route.targetTrackId, route.targetDeviceId) || changed;
+        if (trackId !== undefined && route.sourceTrackId !== trackId && route.targetTrackId !== trackId) {
+            continue;
+        }
+        const applied = applyRoute(state, route);
+        changed = applied || changed;
     }
     return changed;
 }
@@ -292,28 +318,19 @@ export function createSidechainRouting({
     function wireRoute(sourceTrackId: string, targetTrackId: string, targetDeviceId: string): void {
         const key = routeKey(sourceTrackId, targetDeviceId);
         if (isFallback()) {
-            // No live AudioContext to wire into. Queue the route instead of
-            // dropping it, so the next time wiring runs outside fallback mode the
-            // route is replayed rather than lost (the store keeps the route, so
-            // silently no-op'ing here would diverge the live graph with no
-            // recovery path).
             pendingRoutes.set(key, { sourceTrackId, targetTrackId, targetDeviceId });
             return;
         }
-        // Recovery: drain any routes queued while the engine was in fallback mode
-        // before honoring this request, so a route requested before the engine
-        // was usable is now wired up.
         mutateRuntimeGraph(() => {
             const replayed = replayPendingRoutes(state);
-            const applied = applyRoute(state, sourceTrackId, targetTrackId, targetDeviceId);
+            const applied = applyRoute(state, { sourceTrackId, targetTrackId, targetDeviceId });
             return replayed || applied;
         });
     }
 
     function unwireRoute(sourceTrackId: string, targetDeviceId: string): void {
         const key = routeKey(sourceTrackId, targetDeviceId);
-        // Cancel a still-pending (queued-in-fallback) wire so an unwire issued
-        // before recovery does not get replayed back into the live graph.
+        // Cancel intent before a later graph rebuild can revive the edge.
         pendingRoutes.delete(key);
         mutateRuntimeGraph(() => removeConnection(connections, key));
     }
@@ -330,10 +347,24 @@ export function createSidechainRouting({
         wireRoute,
         unwireRoute,
         refreshAlignment: (keyDelayFor) => {
+            state.keyDelayFor = keyDelayFor;
             refreshAlignment(state, keyDelayFor);
         },
         reconnectTrack: (trackId, strip) => {
+            if (isFallback()) {
+                return;
+            }
             reconnectConnectionsOfTrack(connections, trackId, strip);
+            for (const connection of Array.from(connections.values())) {
+                if (connection.targetTrackId === trackId) {
+                    applyRoute(state, {
+                        sourceTrackId: connection.sourceTrackId,
+                        targetTrackId: connection.targetTrackId,
+                        targetDeviceId: connection.targetDeviceId,
+                    });
+                }
+            }
+            replayPendingRoutes(state, trackId);
         },
         forgetPendingRoutesOf: (trackId, removedDeviceIds) => {
             forgetPendingRoutesOf(pendingRoutes, trackId, removedDeviceIds);
@@ -345,6 +376,7 @@ export function createSidechainRouting({
         clear: () => {
             connections.clear();
             pendingRoutes.clear();
+            state.keyDelayFor = undefined;
         },
     };
 }

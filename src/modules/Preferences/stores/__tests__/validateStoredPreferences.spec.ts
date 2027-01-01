@@ -289,16 +289,54 @@ describe('validateStoredPreferences — per-field schema guards', () => {
         expect(result.autoSaveIntervalMs).toBe(defaultPreferences.autoSaveIntervalMs);
     });
 
-    it('replaces a non-string voiceCommandKey with its default', () => {
-        const result = validateStoredPreferences({ ...defaultPreferences, voiceCommandKey: 42 });
+    it.each([
+        {
+            label: 'current schema, string',
+            blob: {
+                ...defaultPreferences,
+                preferencesSchemaVersion: PREFERENCES_SCHEMA_VERSION,
+                voiceCommandKey: 'm',
+                theme: 'light',
+            },
+        },
+        {
+            label: 'current schema, corrupt',
+            blob: {
+                ...defaultPreferences,
+                preferencesSchemaVersion: PREFERENCES_SCHEMA_VERSION,
+                voiceCommandKey: 42,
+                theme: 'light',
+            },
+        },
+        {
+            label: 'older schema, string',
+            blob: {
+                ...defaultPreferences,
+                preferencesSchemaVersion: 2,
+                voiceCommandKey: 'm',
+                theme: 'light',
+            },
+        },
+        {
+            label: 'older schema, corrupt',
+            blob: {
+                ...defaultPreferences,
+                preferencesSchemaVersion: 2,
+                voiceCommandKey: 42,
+                theme: 'light',
+            },
+        },
+        { label: 'version-less blob, string', blob: { voiceCommandKey: 'm', theme: 'light' } },
+        { label: 'version-less blob, corrupt', blob: { voiceCommandKey: 42, theme: 'light' } },
+    ])('drops legacy voiceCommandKey cleanly without warning ($label)', ({ blob }) => {
+        const warnSpy = vi.spyOn(logger, 'warn').mockImplementation(() => {});
+        warnSpy.mockClear();
 
-        expect(result.voiceCommandKey).toBe(defaultPreferences.voiceCommandKey);
-    });
+        const result = validateStoredPreferences(blob);
 
-    it('preserves a valid voiceCommandKey override', () => {
-        const result = validateStoredPreferences({ ...defaultPreferences, voiceCommandKey: 'm' });
-
-        expect(result.voiceCommandKey).toBe('m');
+        expect(result.theme).toBe('light');
+        expect(Object.hasOwn(result, 'voiceCommandKey')).toBe(false);
+        expect(warnSpy).not.toHaveBeenCalled();
     });
 });
 

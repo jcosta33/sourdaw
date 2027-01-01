@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { type Clip, trackStore } from '#/modules/Arrangement/stores';
-import { createTrack } from '#/modules/Arrangement/useCases';
+import { createTrack, getArrangementHandlers } from '#/modules/Arrangement/useCases';
 import { automationStore } from '#/modules/Automation/stores';
 import { createAutomationLane } from '#/modules/Automation/useCases';
 import { defaultTransportState, transportStore } from '#/modules/Transport/stores';
-import { CLIP_GAIN_LAW, SEND_MIN_DB } from '#/utils/audioLevelLaw';
+import { CLIP_GAIN_LAW, dbToGain, SEND_MIN_DB } from '#/utils/audioLevelLaw';
 
 import { buildAgentContext } from '../useCases/buildAgentContext';
 import { getProjectContext } from '../useCases/getProjectContext';
@@ -94,9 +94,28 @@ describe('project context level units', () => {
             sendFloorDb: SEND_MIN_DB,
             sendCeilingDb: 0,
             clipCeilingDb: CLIP_GAIN_LAW.ceilingDb,
-            vcaCeilingDb: 20 * Math.log10(2),
+            vcaCeilingDb: 6,
             metronomeCeilingDb: 0,
         });
+    });
+
+    it('accepts a setTrackGain write at the advertised vcaCeilingDb without clamping', () => {
+        const vca = createTrack({ id: 'vca-1', name: 'Drums VCA', kind: 'vca' });
+        trackStore.set({ tracks: [vca], selectedTrackId: vca.id, ghostClips: [] });
+
+        const vcaCeilingDb = getProjectContext().levelLaw?.vcaCeilingDb;
+        if (vcaCeilingDb === undefined) {
+            throw new Error('Expected levelLaw.vcaCeilingDb to be defined');
+        }
+        const expectedGain = dbToGain(vcaCeilingDb);
+
+        const result = getArrangementHandlers().setTrackGain.execute({
+            type: 'setTrackGain',
+            payload: { trackId: vca.id, gainDb: vcaCeilingDb, expectedGain: vca.gain },
+        });
+
+        expect(result).toEqual({ status: 'written' });
+        expect(trackStore.value?.tracks.find((track) => track.id === vca.id)?.gain).toBe(expectedGain);
     });
 
     // A pan position or a filter cutoff measures something decibels do not

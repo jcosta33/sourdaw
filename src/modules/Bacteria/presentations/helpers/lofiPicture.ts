@@ -16,10 +16,17 @@ export const drawLofi = ({ band, width, height }: PictureInput): PictureShape[] 
     // A run of held samples is one step. Unheld samples are joined, up to the one that closes the turn.
     const isHeld = hold > 1;
     const sampleCount = isHeld ? Math.ceil(TONE_SAMPLES / hold) : TONE_SAMPLES + 1;
-    // The engine's holds start at no fixed point of the tone, so each takes the value at its middle.
-    const readAt = isHeld ? hold / 2 : 0;
+    // The engine's holds start at no fixed point of the tone, so each takes the value at the middle of
+    // the part drawn, which the end of the turn can cut short.
+    const readAt = (index: number): number => {
+        const start = index * hold;
+        if (!isHeld) {
+            return start;
+        }
+        return (start + Math.min(TONE_SAMPLES, start + hold)) / 2;
+    };
     const values = Array.from({ length: sampleCount }, (_, index) => {
-        const sample = Math.sin((2 * Math.PI * (index * hold + readAt)) / TONE_SAMPLES);
+        const sample = Math.sin((2 * Math.PI * readAt(index)) / TONE_SAMPLES);
         if (!isOn) {
             return sample;
         }

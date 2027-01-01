@@ -87,6 +87,13 @@ or already-merged recovery and tracker completion. Validate and refuse existing
 owners without waiting or automatic takeover, regardless of liveness. Crashes
 leave the ref; only `deliver --recover-lock` clears it.
 
+A failing `deliver` releases its own lock only when no remote write is in doubt: none was attempted,
+or every attempted one was definitively refused or answered. Each attempt is counted on its own, so
+a later answer never clears an earlier write that went unanswered. Only a posted receipt, a returned
+ledger-measurement branch write or dispatch, and a merge refused because `main` moved count as
+answered. A lost or ambiguous answer keeps the lock, and so does any failure after a successful
+merge, a retarget or a tracker write.
+
 `pr:supersede` and `pr:retire` use this same per-PR owner for every live PR read, replay, comment,
 delete, close and compensation. A pre-close refusal releases only after verified
 rollback restores the original OPEN comment-ID set and removes every comment the
@@ -143,8 +150,7 @@ paths.
 ## Review-publication lock recovery
 
 `review:publish` and `review:accept` serialize each PR on the same per-PR mutation ref as
-`deliver`, `refs/sourdaw/delivery/pr-<n>` (`pullRequestMutationLockRef` in
-`scripts/pullRequestMutationLock.ts`). The owner it records names the operation holding the ref,
+`deliver`, `refs/sourdaw/delivery/pr-<n>` (`pullRequestMutationLockRef`). The owner it records names the operation holding the ref,
 so `deliver --recover-lock` refuses an owner a review publication left, with
 `delivery lock recovery requires a delivery lock owner`; recover that owner with
 `review:publish:recover`. A run that dies after the journal records `remote-mutation-attempted` but before

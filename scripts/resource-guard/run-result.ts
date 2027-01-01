@@ -1,3 +1,5 @@
+import { parseGuardMonitorStop, type GuardOriginalEvidence } from '../guardFailureReceipt.ts';
+
 import {
     errorMessage,
     retainedStorageDiagnostic,
@@ -5,8 +7,6 @@ import {
     type GuardStorage,
     type GuardStorageVerdict,
 } from './contracts.ts';
-
-import type { GuardOriginalEvidence } from '../guardFailureReceipt.ts';
 
 export class OutputTail {
     private value = Buffer.alloc(0);
@@ -105,6 +105,7 @@ function formatTerminationDiagnostic(result: GuardedCommandResult): string {
         childPid: t === undefined ? 'unavailable' : (t.childPid ?? 'unavailable'),
         childStartedAt: t === undefined ? 'unavailable' : (t.childStartedAt ?? 'unavailable'),
         processGroup: t === undefined ? { status: 'unavailable' } : t.processGroup,
+        monitorStop: result.reason === 'monitor' ? parseGuardMonitorStop(result.monitorStop) : undefined,
     })}`;
 }
 

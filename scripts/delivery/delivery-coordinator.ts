@@ -3,6 +3,7 @@ import {
     dispatchRequiredLedgerMeasurement,
     LedgerMeasurementDispatchRequired,
     sweepLedgerMeasurementRefsAfterDelivery,
+    type LedgerMeasurementCoordination,
 } from '../deliverLedgerMeasurement.ts';
 import { ledgerMeasurementRefShellPort } from '../deliverLedgerMeasurementShell.ts';
 import { refreshCommitGraph, trustedDeliveryGitEnv } from '../deliveryGit.ts';
@@ -12,6 +13,7 @@ import {
     classifyDeliveryTarget,
     retryDeliveryClassification,
     type DeliveryPair,
+    type DeliveryWriteMarkers,
 } from '../deliveryRemoteInspection.ts';
 import {
     AUTHOR_BOT_NODE_ID,
@@ -74,7 +76,7 @@ function defaultDeliveryCoordinatorDependencies(cwd: string): DeliveryCoordinato
                 env: session.env,
                 cwd: primaryRoot,
             }),
-        deliveryPort: (repository, authentication, primaryRoot, markRemoteMutationAttempt) => {
+        deliveryPort: (repository, authentication, primaryRoot, writes) => {
             const shell: ShellRunner = {
                 capture: (command, args, options) =>
                     spawnCapture(
@@ -94,7 +96,7 @@ function defaultDeliveryCoordinatorDependencies(cwd: string): DeliveryCoordinato
                 gitToken: authentication.minted.token,
                 helperDir: authentication.session.configDir,
                 primaryRoot,
-                markRemoteMutationAttempt,
+                ...writes,
             });
         },
         ledgerMeasurementRefPort: (repository, authentication, primaryRoot) => {
@@ -128,6 +130,35 @@ function markTrackerMutationAttempts(
     };
 }
 
+/** A write that throws stays counted: nothing here can tell a refusal from a lost answer. */
+function countLedgerMeasurementWrites(
+    dependencies: DeliveryCoordinatorDependencies,
+    writes: DeliveryWriteMarkers
+): LedgerMeasurementCoordination<DeliveryAuthentication> {
+    const refPort = dependencies.ledgerMeasurementRefPort;
+    if (refPort === undefined) {
+        return dependencies;
+    }
+    const counted = <Result>(write: () => Result): Result => {
+        writes.markRemoteMutationAttempt();
+        const result = write();
+        writes.markRemoteMutationSettled();
+        return result;
+    };
+    return {
+        ...dependencies,
+        ledgerMeasurementRefPort: (repository, authentication, primaryRoot) => {
+            const port = refPort(repository, authentication, primaryRoot);
+            return {
+                ...port,
+                createRef: (ref, sha) => counted(() => port.createRef(ref, sha)),
+                deleteRef: (ref) => counted(() => port.deleteRef(ref)),
+                dispatch: (branch, head) => counted(() => port.dispatch(branch, head)),
+            };
+        },
+    };
+}
+
 export async function coordinateDelivery(
     number: number,
     dependencies: DeliveryCoordinatorDependencies = defaultDeliveryCoordinatorDependencies(process.cwd()),
@@ -135,14 +166,14 @@ export async function coordinateDelivery(
 ): Promise<void> {
     const primaryRoot = dependencies.primaryRoot();
     const deliveredHead = await dependencies.serializeDelivery(primaryRoot, number, (boundary) => {
-        async function deliverAttempt(markAttempt: () => void, observedPair?: DeliveryPair): Promise<string> {
+        async function deliverAttempt(writes: DeliveryWriteMarkers, observedPair?: DeliveryPair): Promise<string> {
             let authorAuth = await dependencies.authenticateAuthor(primaryRoot, AUTHOR_MINT_PERMISSIONS);
             let trackerAuth: DeliveryAuthentication | undefined;
             try {
                 const repository = dependencies.repositoryName(authorAuth.session, primaryRoot);
                 assertRequiredRepository(repository);
-                const classificationPort = dependencies.deliveryPort(repository, authorAuth, primaryRoot, markAttempt);
-                classificationPort.fetch();
+                const classificationPort = dependencies.deliveryPort(repository, authorAuth, primaryRoot, writes);
+                classificationPort.fetch(number);
                 const mergeSnapshot = classificationPort.pullRequest(number);
                 const classification = classifyDeliveryTarget(primaryRoot, mergeSnapshot, observedPair);
                 if (classification.workflow) {
@@ -160,8 +191,9 @@ export async function coordinateDelivery(
                 trackerAuth = authenticatedTracker;
                 const trackerPort = markTrackerMutationAttempts(
                     dependencies.trackerPort(authenticatedTracker.session),
-                    markAttempt
+                    writes.markRemoteMutationAttempt
                 );
+                const ledger = countLedgerMeasurementWrites(dependencies, writes);
                 let verifiedHead: string;
                 try {
                     verifiedHead = dependencies.deliver(
@@ -170,7 +202,7 @@ export async function coordinateDelivery(
                             number,
                             primaryRoot,
                             classification,
-                            dependencies.deliveryPort(repository, authorAuth, primaryRoot, markAttempt)
+                            dependencies.deliveryPort(repository, authorAuth, primaryRoot, writes)
                         ),
                         {
                             complete: (issueNumber) =>
@@ -180,22 +212,16 @@ export async function coordinateDelivery(
                                     trackerPort
                                 ),
                         },
-                        boundary.markRemoteMutationKnownAbsent,
+                        writes.markRemoteMutationKnownAbsent,
                         manualTestReport
                     );
                 } catch (error) {
                     if (!(error instanceof LedgerMeasurementDispatchRequired)) {
                         throw error;
                     }
-                    return await dispatchRequiredLedgerMeasurement(error, repository, primaryRoot, dependencies);
+                    return await dispatchRequiredLedgerMeasurement(error, repository, primaryRoot, ledger);
                 }
-                sweepLedgerMeasurementRefsAfterDelivery(
-                    verifiedHead,
-                    repository,
-                    authorAuth,
-                    primaryRoot,
-                    dependencies
-                );
+                sweepLedgerMeasurementRefsAfterDelivery(verifiedHead, repository, authorAuth, primaryRoot, ledger);
                 return verifiedHead;
             } finally {
                 trackerAuth?.session.dispose();

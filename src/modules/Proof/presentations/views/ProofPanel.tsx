@@ -217,7 +217,7 @@ export const ProofPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
             className="proof-faceplate @container h-full min-h-0 overflow-y-auto rounded-[26px] p-3 [&>*]:shrink-0"
         >
             <Stack gap={3} className="min-w-0">
-                <div className="text-[8px] uppercase tracking-[0.26em] text-[var(--color-accent-mint)]/70">
+                <div className="text-[8px] uppercase tracking-[0.26em] text-[var(--color-accent-mint)]/(--label-soft-share)">
                     Mastering desk
                 </div>
                 <div className="flex min-w-0 flex-wrap items-end gap-2">

@@ -1703,11 +1703,11 @@ const LIGHT_TOKENS = {
     playhead: '#5a2c12',
     playheadGlow: 'rgba(226, 164, 90, 0.45)',
     textPrimary: '#292521',
-    textSecondary: '#4c4540',
-    textTertiary: '#5f5750',
-    selection: '#305f88',
-    ghost: '#53406b',
-    linked: '#0f343a',
+    textSecondary: '#423c37',
+    textTertiary: '#4d4640',
+    selection: '#1f4c86',
+    ghost: '#4d3c65',
+    linked: '#084f52',
     comp: '#1b6339',
 };
 const LIGHT_TOKEN_NAMES = Object.keys(LIGHT_TOKENS) as (keyof typeof LIGHT_TOKENS)[];

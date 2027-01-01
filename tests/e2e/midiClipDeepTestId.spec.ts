@@ -8,6 +8,7 @@ import {
     open_timeline_clips,
     setupWorkspace,
 } from './e2eUtils';
+import { open_inspector_row } from './helpers/inspectorRows';
 import {
     choosePianoRollChordType,
     choosePianoRollScaleRoot,
@@ -51,6 +52,7 @@ test('Pop Song contains a MIDI track and no seeded clips', async ({ page }) => {
     await bass.getByText('Bass', { exact: true }).click({ position: { x: 4, y: 6 } });
     await expect(bass).toHaveAttribute('aria-selected', 'true');
     await expect(variations).toHaveCount(0);
+    await open_inspector_row(page, 'MIDI Output');
     await expect(page.getByLabel('MIDI output destination')).toBeVisible();
     await open_timeline_clips(page);
     await expect(page.getByText('No clips', { exact: true })).toBeVisible();

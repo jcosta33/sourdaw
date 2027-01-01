@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { findNoticeLift, liftedNoticeStyle } from '../noticeLift';
+import { findControlRise, findNoticeLift, liftedNoticeStyle } from '../noticeLift';
 
 /** At rest this card spans 692 to 1012 across and 670 to 730 down a window 768 high. */
 const card = { left: 692, right: 1012, height: 60 };
@@ -39,5 +39,19 @@ describe('findNoticeLift', () => {
 
     it('keeps a lifted card inside the window', () => {
         expect(liftedNoticeStyle(136)).toEqual({ bottom: 136, maxHeight: 'calc(100dvh - 148px)' });
+    });
+});
+
+describe('findControlRise', () => {
+    const control = { left: 700, right: 860, top: 580, bottom: 610 };
+
+    it('measures the rise that ends a covered control 8px above a lifted card', () => {
+        expect(findControlRise({ card, foot: control, viewportHeight: 768 }, 136)).toBe(46);
+    });
+
+    it('asks no rise of a control the card leaves in sight', () => {
+        const beside = { ...control, left: 152, right: 600 };
+
+        expect(findControlRise({ card, foot: beside, viewportHeight: 768 }, 136)).toBe(0);
     });
 });

@@ -18,9 +18,9 @@ export type SupportedScannedPlugin = {
 };
 
 /**
- * The single answer the device list's Open editor control and the inspector both read, so the control
- * and the text that points at it cannot disagree. `supportedPlugins` is the scan filtered to supported
- * formats; a device whose plugin is absent from it, or whose instance is not `active`, is `not-loaded`.
+ * The single answer the Open editor control and the note about a missing editor window both read, so
+ * the two cannot disagree. `supportedPlugins` is the scan filtered to supported formats; a device whose
+ * plugin is absent from it, or whose instance is not `active`, is `not-loaded`.
  */
 export function resolveExternalPluginEditorAccess(
     device: Pick<Device, 'externalPluginId' | 'externalPluginPortableId' | 'externalInstanceId'>,

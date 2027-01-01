@@ -95,19 +95,19 @@ describe('TemplateChooser', () => {
         expect(screen.getByRole('heading', { level: 3, name: 'Demos' })).not.toHaveClass('sr-only');
     });
 
-    it('describes the wait with what is being set up', async () => {
+    it('names the wait after the template, reports it as a status and offers no close key', async () => {
         mocks.projectStoreValue.value = { dirty: false };
         vi.mocked(saveProject).mockResolvedValue(true);
         vi.mocked(createFromTemplate).mockReturnValue(new Promise(() => {}));
 
         render(<TemplateChooser open onClose={vi.fn()} />);
+        expect(screen.getByRole('button', { name: 'Close' })).toBeInTheDocument();
         fireEvent.click(screen.getByRole('button', { name: /Guard Spec Song/ }));
 
-        await waitFor(() =>
-            expect(screen.getByRole('dialog', { name: 'Warming up...' })).toHaveAccessibleDescription(
-                'Setting up tracks, instruments, and effects'
-            )
-        );
+        const dialog = await screen.findByRole('dialog', { name: 'Preparing Guard Spec Song' });
+        expect(dialog).not.toHaveAttribute('aria-describedby');
+        expect(screen.getByRole('status')).toHaveTextContent('Guard Spec Song');
+        expect(screen.queryByRole('button', { name: 'Close' })).not.toBeInTheDocument();
     });
 
     it('switches to the template when the pre-switch save succeeds clean', async () => {
@@ -141,7 +141,7 @@ describe('TemplateChooser', () => {
         expect(createFromTemplate).not.toHaveBeenCalled();
     });
 
-    it('paints the loading shimmer fill in forced colours, where its inline gradient is dropped', async () => {
+    it('shows the progress bar while the template is built', async () => {
         mocks.projectStoreValue.value = { dirty: false };
         vi.mocked(saveProject).mockResolvedValue(true);
         vi.mocked(createFromTemplate).mockReturnValue(new Promise(() => {}));
@@ -149,8 +149,7 @@ describe('TemplateChooser', () => {
         render(<TemplateChooser open onClose={vi.fn()} />);
         fireEvent.click(screen.getByRole('button', { name: /Guard Spec Song/ }));
 
-        await waitFor(() => expect(document.querySelector('.w-1\\/3')).not.toBeNull());
-        expect(document.querySelector('.w-1\\/3')).toHaveClass('forced-colors:!bg-[Highlight]');
+        expect(await screen.findByTestId('segment-bar')).toBeInTheDocument();
     });
 
     // Choosing the open project's Recent entry while the template is pending

@@ -2,6 +2,8 @@ mod dormant;
 
 pub(super) mod preparation;
 
+mod prepared_loop;
+
 mod request;
 
 use crate::commands::graph::device::*;

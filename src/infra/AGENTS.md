@@ -6,8 +6,8 @@ Cross-cutting technical infrastructure: audio latency-profile preferences, Audio
 
 - Owns the stored audio latency-profile preference (`audioContext/`), read by the single live `AudioContext` `src/modules/AudioEngine/repositories/createWebAudioEngine.ts` constructs.
 - Owns WASM and AudioWorklet processor module loading pipelines (`audioWorklet/`).
-- Owns core Dependency Injection container (`di/diContainer.ts`).
-- Owns base typed event bus primitive (`events/EventBus.ts`).
+- Owns core Dependency Injection container (`di/Container.ts`).
+- Owns base typed event bus primitive (`events/createEventBus.ts`).
 - Owns structured logging, error classification, and telemetry formatting (`logger/`, `errors/`).
 - Owns desktop dialog dispatch abstractions (`dialogService/`).
 - Owns the Keyboard Map API read (`keyboardLayout/`): the active layout's unmodified character per physical key, shared by every shortcut reader.

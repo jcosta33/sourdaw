@@ -1,5 +1,6 @@
 import { expect, test } from './e2eTest';
 import { launch_from_template, setupWorkspace } from './e2eUtils';
+import { open_inspector_row } from './helpers/inspectorRows';
 
 // Two Inspector/Transport checks from the final audit:
 //
@@ -27,6 +28,7 @@ test.describe('SpatialPanner and ArrangementSelector', () => {
 
         const inspector = page.getByRole('complementary', { name: 'Inspector panel' });
         await expect(inspector.getByText('Analysis & Metering')).toBeVisible();
+        await open_inspector_row(page, 'Analysis & Metering');
 
         const primary = inspector.getByRole('combobox', { name: 'Primary analyzer', exact: true });
         await expect(primary.locator('option[value="panner"]')).toHaveCount(0);

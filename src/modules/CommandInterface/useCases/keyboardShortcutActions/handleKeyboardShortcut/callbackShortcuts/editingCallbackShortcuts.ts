@@ -8,19 +8,19 @@ import {
     selectAllClips,
     setMarqueeSelection,
 } from '#/modules/Arrangement/useCases';
-import { executeUserAppAction, pushUndoEntry, redo, undo } from '#/modules/Command/useCases';
+import { executeUserAppAction, executeUserRedo, executeUserUndo, pushUndoEntry } from '#/modules/Command/useCases';
 
 import { getAllClipIds } from '../../../selectionHelpers/getAllClipIds';
 import { selectedClipDuplicateShortcut } from '../../clipShortcuts/selectedClipDuplicateShortcut';
 
 // ── Undo / redo ──────────────────────────────────────
 function handleUndo(): boolean {
-    void undo();
+    void executeUserUndo();
     return true;
 }
 
 function handleRedo(): boolean {
-    void redo();
+    void executeUserRedo();
     return true;
 }
 

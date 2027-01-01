@@ -60,8 +60,8 @@ describe('ErrorBoundary', () => {
         const fallback = screen.getByText('Something went wrong').parentElement;
         expect(screen.getByRole('heading', { name: 'Something went wrong' })).toHaveClass('text-text-name');
         expect(fallback?.style.height).toBe('100%');
-        expect(screen.getByRole('button', { name: 'Try Again' })).toBeInTheDocument();
-        expect(screen.getByRole('button', { name: 'Reload App' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Try Again' })).toHaveAttribute('data-size', 'default');
+        expect(screen.getByRole('button', { name: 'Reload App' })).toHaveAttribute('data-size', 'default');
         expect(screen.queryByRole('img', { name: 'Sourdaw logo' })).not.toBeInTheDocument();
     });
 
@@ -100,8 +100,8 @@ describe('ErrorBoundary', () => {
         expect(advice.compareDocumentPosition(screen.getByText('unit-test failure'))).toBe(
             Node.DOCUMENT_POSITION_FOLLOWING
         );
-        expect(screen.getByRole('button', { name: 'Try Again' })).toBeInTheDocument();
-        expect(screen.getByRole('button', { name: 'Reload App' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Try Again' })).toHaveAttribute('data-size', 'lg');
+        expect(screen.getByRole('button', { name: 'Reload App' })).toHaveAttribute('data-size', 'lg');
         expect(screen.getByRole('img', { name: 'Sourdaw logo' })).toBeInTheDocument();
         expect(screen.getByTestId('title-strip')).toBeInTheDocument();
     });

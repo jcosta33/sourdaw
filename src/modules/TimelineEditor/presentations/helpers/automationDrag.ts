@@ -8,7 +8,7 @@ import { type MouseEvent as ReactMouseEvent } from 'react';
 import { automationStore } from '#/modules/Automation/stores';
 import {
     updateAutomationPoint,
-    setAutomationPointCurve,
+    setAutomationPointTension,
     beginDrawSession,
     paintDrawPoint,
     endDrawSession,
@@ -19,7 +19,7 @@ import {
 import { pushUndoEntry } from '#/modules/Command/useCases';
 import { resolveAutomationCurveSplit } from '#/utils/resolveAutomationCurveSplit';
 
-import { type AutomationLane, type AutomationCurveType } from '../../models/AutomationViewTypes';
+import { type AutomationLane, type AutomationCurveType, type AutomationPoint } from '../../models/AutomationViewTypes';
 
 import { pointsSharingCurveEdit, pushPointShapeUndo, writePointShapes } from './automationPointShapeUndo';
 import { keepUnchangedSelection } from './keepUnchangedSelection';
@@ -183,42 +183,56 @@ export const onRubberBandStart = (
 // ── Tension handle drag ───────────────────────────────────────────────────────
 
 export const onTensionMouseDown = (
-    pointBeat: number,
+    point: AutomationPoint,
     event: ReactMouseEvent,
     lane: AutomationLane,
     setTensionDrag: SetStateFn<{ beat: number; initialTension: number } | null>
 ): DragCancel => {
     event.stopPropagation();
-    const point = lane.points.find((param) => param.beat === pointBeat);
-    if (!point) {
-        return noopCancel;
-    }
     if (refuseLinkedAutomationLaneEdit(lane.id)) {
         return noopCancel;
     }
     const initialTension = point.tension ?? 0;
-    const pointsBefore = pointsSharingCurveEdit(lane.points, pointBeat);
+    if (!setAutomationPointTension(lane.id, point, { expectedTension: initialTension, tension: initialTension })) {
+        return noopCancel;
+    }
+
+    const restore = (expectedTension: number, tension: number): void => {
+        if (!refuseLinkedAutomationLaneEdit(lane.id)) {
+            setAutomationPointTension(lane.id, point, { expectedTension, tension });
+        }
+    };
     let currentTension = initialTension;
-    setTensionDrag({ beat: pointBeat, initialTension });
+    setTensionDrag({ beat: point.beat, initialTension });
     const startY = event.clientY;
     return startMouseDrag(
         (me) => {
-            currentTension = Math.max(-1, Math.min(1, initialTension + (me.clientY - startY) / 100));
-            setAutomationPointCurve(lane.id, pointBeat, point.curve, currentTension);
+            const tension = Math.max(-1, Math.min(1, initialTension + (me.clientY - startY) / 100));
+            if (setAutomationPointTension(lane.id, point, { expectedTension: currentTension, tension })) {
+                currentTension = tension;
+            }
         },
         () => {
             setTensionDrag(null);
-            if (currentTension === initialTension) {
-                writePointShapes(lane.id, pointsBefore);
+            if (currentTension === initialTension || refuseLinkedAutomationLaneEdit(lane.id)) {
                 return;
             }
-            pushPointShapeUndo('Change automation tension', lane.id, pointsBefore);
+            const stillCurrent = setAutomationPointTension(lane.id, point, {
+                expectedTension: currentTension,
+                tension: currentTension,
+            });
+            if (!stillCurrent) {
+                return;
+            }
+            const finalTension = currentTension;
+            pushUndoEntry(
+                'Change automation tension',
+                () => restore(finalTension, initialTension),
+                () => restore(initialTension, finalTension)
+            );
         },
         () => {
-            // `onMove` already wrote every intermediate tension straight to the
-            // store (there is no separate commit step), so cancel must put each
-            // point's shape back the way it was, not just drop local UI state.
-            writePointShapes(lane.id, pointsBefore);
+            restore(currentTension, initialTension);
             setTensionDrag(null);
         }
     );

@@ -2,7 +2,7 @@
 type: spec
 id: SPEC-native-build-reproducibility
 title: Native build configuration ownership
-status: draft
+status: done
 owner: The Sourdaw team
 sources:
     - ../../../Cargo.toml

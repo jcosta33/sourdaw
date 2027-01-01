@@ -25,6 +25,8 @@ import { LoopSlotProgressReadout } from './LoopSlotProgressReadout';
 import { LoopSlotRecordKey } from './LoopSlotRecordKey';
 import { LoopSlotUndoKey } from './LoopSlotUndoKey';
 
+import type { describeLoopStationPadKey } from '#/modules/CommandInterface/useCases';
+
 type LoopSlotTiming = {
     numerator: number;
     beatsPerBar: number;
@@ -38,6 +40,8 @@ type LoopSlotCellProps = LoopSlotTiming & {
     canStartCapture: boolean;
     row: number;
     slot: LoopSlot | undefined;
+    /** The computer key that plays this pad while the keys are armed, or null where none does. */
+    padKey: ReturnType<typeof describeLoopStationPadKey>;
 };
 
 type LoopSlotTextProps = LoopSlotTiming & {
@@ -92,6 +96,7 @@ function LoopSlotText(props: LoopSlotTextProps): ReactElement {
 type LoopSlotContentProps = LoopSlotTextProps & {
     slotNumber: number;
     trackName: string;
+    padKey: LoopSlotCellProps['padKey'];
     feedback: number;
     moreRef: RefObject<HTMLButtonElement | null>;
     focusTargetRef: RefObject<CellFocusTarget | null>;
@@ -102,6 +107,7 @@ type LoopSlotContentProps = LoopSlotTextProps & {
 function LoopSlotContent({
     slotNumber,
     trackName,
+    padKey,
     feedback,
     moreRef,
     focusTargetRef,
@@ -112,6 +118,8 @@ function LoopSlotContent({
     const { slot, description } = textProps;
     const { disc, recordKey } = description;
     const discVerb = disc.action === 'stop' ? 'Stop' : 'Play';
+    // The pad's key only ever plays, so no other disc may claim it.
+    const playsByKey = disc.action === 'play' && !disc.disabled;
     const recordLabel = recordKey.word === 'Finish' ? 'Finish' : 'Record or overdub';
 
     const toggleRecording = (): void => {
@@ -130,10 +138,13 @@ function LoopSlotContent({
 
     return (
         <>
+            {padKey ? <PadLetter label={padKey.label} /> : null}
             <LoopSlotDisc
+                slot={slot}
                 disc={disc}
                 lit={description.tint !== 'none'}
                 label={`${discVerb} slot ${slotNumber} on ${trackName}`}
+                keyShortcuts={playsByKey ? padKey?.ariaKeyShortcuts : undefined}
                 onPress={pressDisc}
             />
             <LoopSlotText {...textProps} />
@@ -163,6 +174,29 @@ function LoopSlotContent({
                 />
             ) : null}
         </>
+    );
+}
+
+// The corner has room for one key glyph behind at most one modifier; anything longer runs under the disc.
+function fitsInCorner(label: string): boolean {
+    const glyphs = label.split(' ');
+    return glyphs.length <= 2 && glyphs.every((glyph) => glyph.length === 1);
+}
+
+// Assistive technology hears the key from the disc it plays, so the letter is for the eye only.
+function PadLetter({ label }: { label: string }): ReactElement | null {
+    if (!fitsInCorner(label)) {
+        return null;
+    }
+
+    return (
+        <span
+            aria-hidden="true"
+            data-pad-key=""
+            className="pointer-events-none absolute top-[3px] left-[5px] text-[12px] leading-[14px] whitespace-nowrap text-(--loop-cell-ink)"
+        >
+            {label}
+        </span>
     );
 }
 
@@ -199,6 +233,7 @@ export const LoopSlotCell = ({
     canStartCapture,
     row,
     slot,
+    padKey,
     numerator,
     beatsPerBar,
     discretePlayheadPosition,
@@ -259,6 +294,7 @@ export const LoopSlotCell = ({
                     discretePlayheadPosition={discretePlayheadPosition}
                     slotNumber={slotNumber}
                     trackName={trackName}
+                    padKey={padKey}
                     feedback={feedback}
                     moreRef={moreRef}
                     focusTargetRef={focusTargetRef}

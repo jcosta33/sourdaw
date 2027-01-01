@@ -6,6 +6,8 @@ import { DawReadoutRow } from '#/components/daw/DawReadoutRow';
 import { Stack } from '#/components/layout';
 import { getTrackLatency, getCompensationDelay } from '#/modules/AudioEngine/useCases';
 
+import { InspectorFoldRow } from './InspectorFoldRow';
+
 type TrackLatencySectionProps = {
     trackId: string;
 };
@@ -18,10 +20,10 @@ export const TrackLatencySection = ({ trackId }: TrackLatencySectionProps): Reac
     const hasLatency = latency.totalLatencyMs > 0 || compensationMs > 0;
 
     return (
-        <div>
+        <InspectorFoldRow name="Latency" value={`${latency.totalLatencyMs.toFixed(1)} ms`}>
             <DawHeaderBand compact placement="inPanel" title="Latency" />
             {hasLatency ? (
-                <Stack gap={1} className="px-1">
+                <Stack gap={1}>
                     <DawReadoutRow
                         label="Device chain"
                         value={`${latency.deviceLatencyMs.toFixed(2)} ms`}
@@ -36,10 +38,8 @@ export const TrackLatencySection = ({ trackId }: TrackLatencySectionProps): Reac
                     ) : null}
                 </Stack>
             ) : (
-                <div className="mx-1">
-                    <DawEmptyState compact title="No latency reported" />
-                </div>
+                <DawEmptyState compact title="No latency reported" />
             )}
-        </div>
+        </InspectorFoldRow>
     );
 };

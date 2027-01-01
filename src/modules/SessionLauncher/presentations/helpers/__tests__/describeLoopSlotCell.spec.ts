@@ -33,7 +33,7 @@ const STATE_CASES: Record<LoopSlotState, StateCase> = {
         shows: {
             word: 'Empty',
             tint: 'none',
-            disc: { action: 'play', disabled: true, ring: 'none' },
+            disc: { action: 'play', disabled: true, ring: 'none', sound: 'none', turns: false },
             recordKey: { word: 'Record', disabled: false, needsArm: false },
             canUndo: false,
             hasMore: false,
@@ -47,7 +47,7 @@ const STATE_CASES: Record<LoopSlotState, StateCase> = {
         shows: {
             word: 'Waiting',
             tint: 'none',
-            disc: { action: 'stop', disabled: false, ring: 'dashed' },
+            disc: { action: 'stop', disabled: false, ring: 'dashed', sound: 'none', turns: false },
             recordKey: { word: 'Finish', disabled: false, needsArm: false },
             canUndo: false,
             hasMore: true,
@@ -61,7 +61,7 @@ const STATE_CASES: Record<LoopSlotState, StateCase> = {
         shows: {
             word: 'Record queued',
             tint: 'none',
-            disc: { action: 'stop', disabled: false, ring: 'dashed' },
+            disc: { action: 'stop', disabled: false, ring: 'dashed', sound: 'none', turns: false },
             recordKey: { word: 'Record', disabled: true, needsArm: false },
             canUndo: false,
             hasMore: true,
@@ -75,7 +75,7 @@ const STATE_CASES: Record<LoopSlotState, StateCase> = {
         shows: {
             word: 'Recording',
             tint: 'record',
-            disc: { action: 'stop', disabled: false, ring: 'solid' },
+            disc: { action: 'stop', disabled: false, ring: 'solid', sound: 'none', turns: false },
             recordKey: { word: 'Finish', disabled: false, needsArm: false },
             canUndo: false,
             hasMore: true,
@@ -89,7 +89,7 @@ const STATE_CASES: Record<LoopSlotState, StateCase> = {
         shows: {
             word: 'Finish queued',
             tint: 'record',
-            disc: { action: 'stop', disabled: false, ring: 'solid' },
+            disc: { action: 'stop', disabled: false, ring: 'solid', sound: 'none', turns: false },
             recordKey: { word: 'Finish', disabled: true, needsArm: false },
             canUndo: false,
             hasMore: true,
@@ -103,7 +103,7 @@ const STATE_CASES: Record<LoopSlotState, StateCase> = {
         shows: {
             word: 'Finishing',
             tint: 'record',
-            disc: { action: 'stop', disabled: false, ring: 'solid' },
+            disc: { action: 'stop', disabled: false, ring: 'solid', sound: 'none', turns: false },
             recordKey: { word: 'Finish', disabled: true, needsArm: false },
             canUndo: false,
             hasMore: true,
@@ -117,7 +117,7 @@ const STATE_CASES: Record<LoopSlotState, StateCase> = {
         shows: {
             word: 'Ready',
             tint: 'none',
-            disc: { action: 'play', disabled: false, ring: 'none' },
+            disc: { action: 'play', disabled: false, ring: 'none', sound: 'stopped', turns: false },
             recordKey: { word: 'Overdub', disabled: true, needsArm: false },
             canUndo: true,
             hasMore: true,
@@ -131,7 +131,7 @@ const STATE_CASES: Record<LoopSlotState, StateCase> = {
         shows: {
             word: 'Dubbing',
             tint: 'record',
-            disc: { action: 'stop', disabled: false, ring: 'thin' },
+            disc: { action: 'stop', disabled: false, ring: 'thin', sound: 'playing', turns: false },
             recordKey: { word: 'Finish', disabled: false, needsArm: false },
             canUndo: false,
             hasMore: true,
@@ -145,7 +145,7 @@ const STATE_CASES: Record<LoopSlotState, StateCase> = {
         shows: {
             word: 'Playing',
             tint: 'playing',
-            disc: { action: 'stop', disabled: false, ring: 'none' },
+            disc: { action: 'stop', disabled: false, ring: 'none', sound: 'playing', turns: true },
             recordKey: { word: 'Overdub', disabled: false, needsArm: false },
             canUndo: true,
             hasMore: true,
@@ -159,7 +159,7 @@ const STATE_CASES: Record<LoopSlotState, StateCase> = {
         shows: {
             word: 'Stopped',
             tint: 'none',
-            disc: { action: 'play', disabled: false, ring: 'none' },
+            disc: { action: 'play', disabled: false, ring: 'none', sound: 'stopped', turns: false },
             recordKey: { word: 'Overdub', disabled: false, needsArm: false },
             canUndo: true,
             hasMore: true,

@@ -56,7 +56,7 @@ const TIMING_CLASS_NAME = cn(
 
 // In the strip this key names the next song while there is room for the name, and is a square key below that.
 const NEXT_KEY_CLASS_NAME = cn(
-    'daw-quiet-focusable h-full min-w-0 flex-1 gap-3 rounded-sm px-4 text-left text-text-primary',
+    'h-full min-w-0 flex-1 gap-3 rounded-sm px-4 text-left text-text-primary',
     '@max-[720px]/setlist:w-[168px] @max-[720px]/setlist:flex-none @max-[720px]/setlist:gap-2',
     '@max-[720px]/setlist:px-2.5 @max-[520px]/setlist:w-10 @max-[520px]/setlist:px-0'
 );
@@ -107,19 +107,15 @@ const NowReadout = ({ name, durationLabel, ending }: SongNow): ReactElement => (
 );
 
 type SongStep = {
-    songName: string | undefined;
     /** Whether taking the step leaves its key with no song to go to. */
     reachesEnd: boolean;
     step: () => Promise<void>;
 };
 
-// A key with no song to go to stays focusable, so it has to ignore its own press. A switch of window forgets
-// that the pointer gave a focus, and such a key would then keep Space from the transport, so a pointer press
-// that reaches an end of the set lets the focus go.
-const stepToSong = (event: MouseEvent<HTMLButtonElement>, { songName, reachesEnd, step }: SongStep): void => {
-    if (songName === undefined) {
-        return;
-    }
+// A key with no song to go to stays focusable. A switch of window forgets that the pointer gave a focus, and
+// such a key would then keep Space from the transport, so a pointer press that reaches an end of the set lets
+// the focus go.
+const stepToSong = (event: MouseEvent<HTMLButtonElement>, { reachesEnd, step }: SongStep): void => {
     navigateSetlist(step);
     if (event.detail > 0 && reachesEnd) {
         event.currentTarget.blur();
@@ -135,8 +131,8 @@ type StepKeysProps = {
 const StepKeys = ({ items, currentIndex, focusHandlers }: StepKeysProps): ReactElement => {
     const previousName = items[currentIndex - 1]?.name;
     const nextName = items[currentIndex + 1]?.name;
-    const previous = { songName: previousName, reachesEnd: items[currentIndex - 2] === undefined, step: previousItem };
-    const next = { songName: nextName, reachesEnd: items[currentIndex + 2] === undefined, step: nextItem };
+    const previous = { reachesEnd: items[currentIndex - 2] === undefined, step: previousItem };
+    const next = { reachesEnd: items[currentIndex + 2] === undefined, step: nextItem };
 
     const previousLabel = previousName === undefined ? 'Previous song' : `Previous song, ${previousName}`;
     const nextLabel = nextName === undefined ? 'Next, end of the set' : `Next, ${nextName}`;
@@ -148,9 +144,9 @@ const StepKeys = ({ items, currentIndex, focusHandlers }: StepKeysProps): ReactE
                 <TooltipTrigger asChild>
                     <Button
                         size="bare"
-                        className="daw-quiet-focusable h-full w-[72px] rounded-sm text-text-primary @max-[720px]/setlist:w-10"
+                        className="h-full w-[72px] rounded-sm text-text-primary @max-[720px]/setlist:w-10"
                         aria-label={previousLabel}
-                        aria-disabled={previousName === undefined}
+                        unavailable={previousName === undefined}
                         data-setlist-control="previous"
                         onClick={(event) => stepToSong(event, previous)}
                         {...focusHandlers}
@@ -166,7 +162,7 @@ const StepKeys = ({ items, currentIndex, focusHandlers }: StepKeysProps): ReactE
                         size="bare"
                         className={NEXT_KEY_CLASS_NAME}
                         aria-label={nextLabel}
-                        aria-disabled={nextName === undefined}
+                        unavailable={nextName === undefined}
                         data-setlist-control="next"
                         onClick={(event) => stepToSong(event, next)}
                         {...focusHandlers}

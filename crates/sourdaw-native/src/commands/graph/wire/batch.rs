@@ -562,5 +562,19 @@ pub enum GraphCommandPayload {
     /// Replace the engine's tempo map, meter map, and loop region inside the
     /// same fenced batch as clip and MIDI replacement (#7741). Live-only.
     #[serde(rename_all = "camelCase")]
-    SetTransportMaps { maps: TransportMapsPayload },
+    SetTransportMaps {
+        maps: TransportMapsPayload,
+        #[serde(default)]
+        phase_continuity: Option<LoopContinuityPayload>,
+    },
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LoopContinuityPayload {
+    pub(in crate::commands::graph) previous_loop_region:
+        crate::commands::engine_transport::LoopRegionPayload,
+    pub(in crate::commands::graph) engine_incarnation: String,
+    #[serde(default)]
+    pub(in crate::commands::graph) recovery_fence: Option<u64>,
 }

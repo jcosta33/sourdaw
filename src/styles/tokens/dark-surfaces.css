@@ -16,6 +16,12 @@
     --color-bg-panelInset: #040303;
     --color-bg-scrim: rgba(0, 0, 0, 0.6);
     --color-accent: #24221f;
+    --color-strip-top: var(--color-bg-panelInset);
+    --color-strip-bottom: var(--color-bg-well);
+    --color-window-title-row: var(--surface-deep);
+    --color-timeline-lane: var(--color-bg-well);
+    --color-timeline-comp: #50b878;
+    --color-timeline-folder-row: var(--color-bg-tray);
 
     /* Recess and template pictures */
     --color-recess-floor: #0b0a09;
@@ -40,6 +46,7 @@
     --color-border-soft: rgba(255, 238, 214, 0.055);
     --color-border-focus: #4a7f80;
     --color-border-active: rgba(255, 238, 214, 0.25);
+    --color-border-tile: rgba(255, 238, 214, 0.12);
 
     /* Choice and row states */
     --color-choice: #f0ece7;
@@ -52,10 +59,13 @@
 
     /* Accents and state */
     --color-accent-cyan: #7fb8c4;
+    --color-cyan-on-shade: var(--color-accent-cyan);
     --color-accent-mint: #7db8a0;
     --color-accent-lavender: #a89bc4;
     --color-accent-peach: #c9a07a;
+    --color-peach-on-shade: var(--color-accent-peach);
     --color-accent-amber: #c4aa5f;
+    --color-amber-on-shade: var(--color-accent-amber);
     --color-accent-red: #c49090;
     --color-accent-orange: #f1a54b;
     --color-accent-pink: #c18fa3;
@@ -68,6 +78,22 @@
     --color-accent-rose: #c06070;
     --color-accent-indigo: #4a60a0;
     --color-lit: #f4c480;
+    --color-red-500: #984848;
+    --color-red-400: #b06060;
+    --color-blue-400: #6880a8;
+    --color-amber-500: #987840;
+    --color-cyan-500: #508088;
+    --color-emerald-400: #5a9878;
+    --color-emerald-500: #4a8068;
+    --color-indigo-400: #6870a0;
+    --color-purple-400: #806898;
+
+    /* Label strengths */
+    --label-tint-share: 20%;
+    --label-tint-hover-share: 25%;
+    --card-label-tint-share: 4%;
+    --label-soft-share: 80%;
+    --automation-mode-text-share: 70%;
 
     /* Semantic aliases re-declared so var() re-evaluates inside this dark scope. */
     --color-background: var(--surface-deep);

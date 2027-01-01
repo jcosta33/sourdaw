@@ -5,6 +5,7 @@ export { setShortcutMapping } from './setShortcutMapping';
 export { findShortcutConflicts } from './findShortcutConflicts';
 export { shortcutComboFromKeyPress } from './shortcutComboFromKeyPress';
 export { formatShortcutCombo } from './formatShortcutCombo';
+export { describeLoopStationPadKey } from './describeLoopStationPadKey';
 export { resetShortcutMappings } from './resetShortcutMappings';
 export { isKeyboardEditableTarget } from './isKeyboardEditableTarget';
 export { isNativeTextEditableTarget } from './isNativeTextEditableTarget';

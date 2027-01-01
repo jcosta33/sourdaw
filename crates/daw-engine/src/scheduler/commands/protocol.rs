@@ -37,12 +37,20 @@ use crate::timeline::TimelineClip;
 use crate::timeline::TimelineGraph;
 use crate::timeline::TimelineTrack;
 use crate::timeline::TimelineVca;
+use crate::transport_map::AuthoredLoopBounds;
 use crate::transport_map::LoopRegion;
 use crate::transport_map::TransportMaps;
 use daw_dsp::grinder::nam::native_admission::NativePreparedNam;
 use rtrb::Consumer;
 use rtrb::Producer;
 use std::sync::Arc;
+
+/// Whether a producer has prepared its programme for a same-loop continuity adjustment.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum LoopInstallMode {
+    KeepFrame,
+    PreparedContinuity,
+}
 
 /// Commands sent from the UI/main thread to the audio thread (lock-free via rtrb).
 pub enum GraphCommand {
@@ -363,6 +371,13 @@ pub enum GraphCommand {
     /// the per-block lookup a binary search rather than an integral — see
     /// [`crate::transport_map::TempoMap`].
     SetTransportMaps(Box<TransportMaps>),
+    /// Install one rate-bound map and its physical and authored loop together.
+    InstallTransportMaps {
+        maps: Box<TransportMaps>,
+        region: LoopRegion,
+        authored_loop: Option<AuthoredLoopBounds>,
+        mode: LoopInstallMode,
+    },
     /// State the loop region and whether the transport honours it.
     ///
     /// Fixed-size and `Copy`, so it crosses the ring like any other scalar

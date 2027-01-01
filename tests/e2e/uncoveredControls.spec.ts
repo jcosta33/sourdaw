@@ -6,6 +6,7 @@ import {
     open_undo_history,
     setupWorkspace,
 } from './e2eUtils';
+import { open_inspector_row } from './helpers/inspectorRows';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 
@@ -25,11 +26,11 @@ test.describe('Overlay close & dismiss', () => {
         await launch_new_project(page);
     });
 
-    test('Inspector close button hides the inspector panel', async ({ page }) => {
+    test('Inspector toggle in the top bar hides the inspector panel', async ({ page }) => {
         const inspector = page.getByRole('complementary', { name: 'Inspector panel' });
         await expect(inspector).toBeVisible();
 
-        await inspector.getByRole('button', { name: 'Close inspector' }).click();
+        await page.getByRole('button', { name: 'Toggle inspector' }).click();
 
         await expect(inspector).toHaveCount(0);
     });
@@ -180,6 +181,7 @@ test.describe('Arrangement track controls', () => {
 
     test('Creating an alternative from the inspector reveals delete buttons', async ({ page }) => {
         const inspector = page.getByRole('complementary', { name: 'Inspector panel' });
+        await open_inspector_row(page, 'Alternatives');
         // One default alternative → no delete buttons.
         expect(await inspector.getByRole('button', { name: /^Delete / }).count()).toBe(0);
 
@@ -193,6 +195,7 @@ test.describe('Arrangement track controls', () => {
 
     test('MIDI output destination combobox is present for a MIDI track', async ({ page }) => {
         const inspector = page.getByRole('complementary', { name: 'Inspector panel' });
+        await open_inspector_row(page, 'MIDI Output');
         await expect(inspector.getByRole('combobox', { name: 'MIDI output destination' })).toBeVisible();
     });
 });

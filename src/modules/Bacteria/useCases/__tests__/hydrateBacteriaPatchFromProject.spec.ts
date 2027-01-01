@@ -43,6 +43,10 @@ vi.mock('../bacteriaParamBridge/bacteriaParamBridgeDependencies', () => ({
     },
 }));
 
+vi.mock('../captureBacteriaDeviceIncarnation', () => ({
+    captureBacteriaDeviceIncarnation: () => ({ isSameIncarnation: () => true }),
+}));
+
 const DEVICE_ID = 'bacteria-1';
 const TRACK_ID = 't1';
 

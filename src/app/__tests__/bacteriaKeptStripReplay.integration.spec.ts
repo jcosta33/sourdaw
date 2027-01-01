@@ -79,6 +79,23 @@ describe('replaying a Bacteria device onto a kept strip', () => {
         expect(trackStore.value?.tracks[0]?.devices[0]?.parameterValues).toEqual({ band0_distortionMode: 8 });
     });
 
+    it('sends solo, mute and gain at rest once the project no longer holds them', () => {
+        const chosen = replayStoredParameters({ band0_solo: 1, band1_mute: 1, band2_gain: -6 });
+        const gone = replayStoredParameters({});
+
+        expect(chosen).toMatchObject({ band0_solo: 1, band1_mute: 1, band2_gain: -6 });
+        expect(gone).toMatchObject({ band0_solo: 0, band1_mute: 0, band2_gain: 0 });
+    });
+
+    it('leaves solo, mute and gain to a stored unprefixed value', () => {
+        const replayed = replayStoredParameters({ solo: 1, mute: 1, gain: -6 });
+
+        expect(replayed).toMatchObject({ solo: 1, mute: 1, gain: -6 });
+        expect(Object.keys(replayed).filter((parameterId) => /^band\d_(solo|mute|gain)$/.test(parameterId))).toEqual(
+            []
+        );
+    });
+
     it('leaves every band to a stored unprefixed value', () => {
         const replayed = replayStoredParameters({ convolutionIr: 2 });
 

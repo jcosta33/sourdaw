@@ -9,6 +9,8 @@ export type ProjectCloseState = {
     readonly dirty: boolean;
     /** A clean replacement is not safe to discard until its identity snapshot persists. */
     readonly durabilityPending?: boolean;
+    /** Active audio/MIDI or loop-station recording blocks silent close. */
+    readonly recording?: boolean;
     /** Stable Project snapshot key and CRDT revision make close approval specific to project truth. */
     readonly projectKey?: string;
     readonly revision?: string;
@@ -28,7 +30,7 @@ type CloseDecision = 'save' | 'discard' | 'cancel';
 type CloseOperation = Extract<CloseDecision, 'save' | 'discard'>;
 
 type CreateWindowCloseCoordinatorInput = {
-    readonly ask: (title: string) => Promise<CloseDecision>;
+    readonly ask: (title: string, context?: { readonly recording?: boolean }) => Promise<CloseDecision>;
     readonly send: (operation: CloseOperation, requestId: number, expected: ProjectCloseState) => void;
     /** Immediately re-open crash recovery when an approved close loses authority. */
     readonly onApprovalRevoked?: () => void;
@@ -59,7 +61,7 @@ export const createWindowCloseCoordinator = ({
     let awaitingRendererTruth = false;
 
     const isCloseBlocking = (state: ProjectCloseState): boolean =>
-        state.rendererReady === false || state.dirty || state.durabilityPending === true;
+        state.rendererReady === false || state.dirty || state.durabilityPending === true || state.recording === true;
 
     const sameProjectRevision = (left: ProjectCloseState, right: ProjectCloseState): boolean =>
         left.projectKey === right.projectKey && left.revision === right.revision;
@@ -124,7 +126,7 @@ export const createWindowCloseCoordinator = ({
     const clearWindowAuthority = (): void => {
         invalidateWindowRequests();
         awaitingRendererTruth = false;
-        project = { title: APP_TITLE, dirty: false, durabilityPending: false, rendererReady: true };
+        project = { title: APP_TITLE, dirty: false, durabilityPending: false, recording: false, rendererReady: true };
     };
 
     const requestClose = async (): Promise<boolean> => {
@@ -146,7 +148,11 @@ export const createWindowCloseCoordinator = ({
         phase = 'deciding';
         let decision: CloseDecision;
         try {
-            decision = await ask(project.title);
+            if (expectedProject.recording === true) {
+                decision = await ask(project.title, { recording: true });
+            } else {
+                decision = await ask(project.title);
+            }
         } catch {
             if (requestGeneration !== generation) {
                 return false;
@@ -235,6 +241,7 @@ export const createWindowCloseCoordinator = ({
             revision: result.revision ?? project.revision,
             dirty: false,
             durabilityPending: false,
+            recording: false,
         };
         phase = 'approved';
         return true;

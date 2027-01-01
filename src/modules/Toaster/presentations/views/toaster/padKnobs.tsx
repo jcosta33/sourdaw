@@ -113,7 +113,7 @@ export const SelectedPadGroup = (props: PadKnobsProps): ReactElement => (
         className="flex w-full max-w-[390px] min-w-0 shrink-0 flex-col gap-3 @min-[936px]:max-w-[382px]"
     >
         <h2
-            className="pad-tint truncate text-xs leading-4 font-[450] text-(--pad-line)"
+            className="pad-tint truncate text-xs leading-4 font-[450] text-(--pad-text)"
             style={padColorStyle(props.selectedPad.color)}
             title={props.selectedPad.name}
         >

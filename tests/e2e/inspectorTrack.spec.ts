@@ -1,5 +1,6 @@
 import { expect, test } from './e2eTest';
 import { hover_track_row, launch_new_project, setupWorkspace } from './e2eUtils';
+import { open_inspector_row } from './helpers/inspectorRows';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 
@@ -15,9 +16,11 @@ test.describe('Inspector — Track Properties', () => {
     test('Inspector shows track properties with interactive controls for selected track', async ({ page }) => {
         const inspector = page.getByRole('complementary', { name: 'Inspector panel' });
         await expect(inspector).toBeVisible();
-        await expect(inspector.getByText('Kind:')).toBeVisible();
-        await expect(inspector.getByText('Color')).toBeVisible();
-        await expect(inspector.getByText('Level')).toBeVisible();
+        await expect(inspector.getByRole('button', { name: 'Rename track: MIDI 1', exact: true })).toHaveText('MIDI 1');
+        await expect(inspector.getByText(/^midi$/i)).toHaveCount(0);
+        await open_inspector_row(page, 'Role and Color');
+        await expect(inspector.getByText('Color', { exact: true })).toBeVisible();
+        await expect(inspector.getByText('Volume', { exact: true })).toBeVisible();
         await expect(inspector.getByText('Devices')).toBeVisible();
         const color_buttons = inspector.getByRole('button', { name: /Set color/i });
         const color_count = await color_buttons.count();
@@ -44,9 +47,9 @@ test.describe('Inspector — Track Properties', () => {
     });
 
     // inspectorTestId owns the gain step; this case checks only the displayed value.
-    test('Track gain slider shows a numeric value', async ({ page }) => {
+    test('Track gain readout shows a numeric value', async ({ page }) => {
         const inspector = page.getByRole('complementary', { name: 'Inspector panel' });
-        const gain = inspector.getByRole('slider', { name: /gain/i });
+        const gain = inspector.getByRole('spinbutton', { name: /volume$/i });
         await expect(gain).toBeVisible();
         const value = await gain.getAttribute('aria-valuenow');
         expect(value).not.toBeNull();
@@ -65,6 +68,7 @@ test.describe('Inspector — Track Properties', () => {
 
     test('Can write notes for the track', async ({ page }) => {
         const inspector = page.getByRole('complementary', { name: 'Inspector panel' });
+        await open_inspector_row(page, 'Notes');
         const notes = inspector.getByRole('textbox', { name: /Notes/i });
         await notes.fill('Test notes for this track');
         await expect(notes).toHaveValue('Test notes for this track');
@@ -72,6 +76,7 @@ test.describe('Inspector — Track Properties', () => {
 
     test('Can create a VCA track', async ({ page }) => {
         const inspector = page.getByRole('complementary', { name: 'Inspector panel' });
+        await open_inspector_row(page, 'VCA group');
         await inspector.getByRole('button', { name: /Create VCA track/i }).click();
         const vca_select = inspector.getByRole('combobox', { name: 'VCA track' });
         await expect(vca_select).toBeVisible();
@@ -81,6 +86,7 @@ test.describe('Inspector — Track Properties', () => {
     // inspectorAndRouting owns lane creation and removal; this case checks the add menu.
     test('Add automation lane opens a nonempty menu', async ({ page }) => {
         const inspector = page.getByRole('complementary', { name: 'Inspector panel' });
+        await open_inspector_row(page, 'Automation');
         await inspector.getByRole('button', { name: /Add automation lane/i }).click();
 
         const menu = page.getByRole('menu');
@@ -91,6 +97,7 @@ test.describe('Inspector — Track Properties', () => {
 
     test('Can toggle Follow Chord Track', async ({ page }) => {
         const inspector = page.getByRole('complementary', { name: 'Inspector panel' });
+        await open_inspector_row(page, 'MIDI Output');
         const follow = inspector.getByRole('checkbox', { name: /Follow chord track/i });
         await expect(follow).not.toBeChecked();
         await follow.click();

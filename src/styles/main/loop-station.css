@@ -6,6 +6,11 @@
 
     .loop-cell {
         --loop-cell-ink: var(--color-text-tertiary);
+        --loop-cell-color: color-mix(
+            in oklab,
+            var(--track-color-shown, var(--color-text-tertiary)) 62%,
+            var(--color-mixer-track-mark-mix)
+        );
     }
 
     /* The quieter ink falls short of 4.5:1 over a tint on light paper. */
@@ -19,11 +24,24 @@
     }
 
     .loop-cell[data-tint='playing'] {
-        --loop-cell-color: color-mix(
-            in oklab,
-            var(--track-color-shown, var(--color-text-tertiary)) 62%,
-            var(--color-mixer-track-mark-mix)
-        );
         background-color: color-mix(in oklab, var(--loop-cell-color) var(--loop-play-tint), transparent);
+    }
+
+    /* The sound drawn on a disc. Bounding its lightness holds any track colour at 3:1 on the disc's floor. */
+    .loop-sound {
+        --loop-sound-mix: color-mix(
+            in oklab,
+            var(--loop-cell-color) var(--loop-sound-stopped-weight),
+            var(--color-recess-floor)
+        );
+        --loop-sound-min: var(--loop-sound-stopped-min-lightness);
+        --loop-sound-max: var(--loop-sound-stopped-max-lightness);
+        stroke: oklch(from var(--loop-sound-mix) clamp(var(--loop-sound-min), l, var(--loop-sound-max)) c h);
+    }
+
+    .loop-sound[data-sound='playing'] {
+        --loop-sound-mix: var(--loop-cell-color);
+        --loop-sound-min: var(--loop-sound-playing-min-lightness);
+        --loop-sound-max: var(--loop-sound-playing-max-lightness);
     }
 }

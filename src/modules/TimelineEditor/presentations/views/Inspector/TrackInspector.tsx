@@ -1,8 +1,7 @@
 import { type ReactElement } from 'react';
 
-import { Stack } from '#/components/layout';
-
 import { type Track } from '../../../models/TrackViewTypes';
+import { InspectorBody } from '../../components/Inspector/InspectorBody';
 
 import { MasterVisualizationsSection } from './MasterVisualizationsSection';
 import { SendsEditor } from './SendsEditor';
@@ -11,7 +10,9 @@ import { TakesSection } from './TakesSection';
 import { TrackAlternativesSection } from './TrackAlternativesSection';
 import { TrackAutomationSection } from './TrackAutomationSection';
 import { TrackClipsSection } from './TrackClipsSection';
+import { TrackColorSection } from './TrackColorSection';
 import { TrackDevicesSection } from './TrackDevicesSection';
+import { TrackFreezeSection } from './TrackFreezeSection';
 import { TrackHeaderSection } from './TrackHeaderSection';
 import { TrackLatencySection } from './TrackLatencySection';
 import { TrackLevelSection } from './TrackLevelSection';
@@ -41,35 +42,45 @@ export const TrackInspector = ({
 }: TrackInspectorProps): ReactElement => {
     if (track.kind === 'vca') {
         return (
-            <Stack gap={4} className="p-3">
+            <InspectorBody>
                 <TrackHeaderSection track={track} />
                 <TrackLevelSection track={track} />
-                <TrackAutomationSection track={track} />
                 <TrackVcaSection track={track} />
-                <TrackNotesSection track={track} />
-            </Stack>
+                <div>
+                    <TrackAutomationSection track={track} />
+                    <TrackColorSection track={track} />
+                    <TrackNotesSection track={track} />
+                </div>
+            </InspectorBody>
         );
     }
 
     return (
-        <Stack gap={4} className="p-3">
+        <InspectorBody>
             <TrackHeaderSection track={track} />
-            <TrackRoleSection track={track} />
-            <TrackAlternativesSection track={track} />
             <TrackLevelSection track={track} />
-            <TrackMidiFxSection key={track.id} track={track} />
             <TrackDevicesSection track={track} onSelectDevice={onSelectDevice} />
-            <TrackAutomationSection track={track} />
             <SendsEditor track={track} />
-            <TrackVcaSection track={track} />
-            {track.kind === 'midi' ? <TrackMidiOutputSection track={track} allTracks={allTracks} /> : null}
-            <TrackRoutingSection track={track} />
-            <TrackLatencySection trackId={track.id} />
-            <TrackClipsSection track={track} onSelectClip={onSelectClip} />
-            <TakesSection trackId={track.id} />
-            {track.kind === 'master' ? <MasterVisualizationsSection /> : null}
-            <SignalFlowSection expanded={signalFlowExpanded} onExpandedChange={onSignalFlowExpandedChange} />
-            <TrackNotesSection track={track} />
-        </Stack>
+            <div>
+                <TrackMidiFxSection key={track.id} track={track} />
+                <SignalFlowSection
+                    track={track}
+                    expanded={signalFlowExpanded}
+                    onExpandedChange={onSignalFlowExpandedChange}
+                />
+                <TrackAutomationSection track={track} />
+                <TrackRoutingSection track={track} />
+                {track.kind === 'midi' ? <TrackMidiOutputSection track={track} allTracks={allTracks} /> : null}
+                <TrackVcaSection track={track} />
+                <TrackClipsSection track={track} onSelectClip={onSelectClip} />
+                <TakesSection trackId={track.id} />
+                <TrackAlternativesSection track={track} />
+                <TrackFreezeSection track={track} />
+                <TrackLatencySection trackId={track.id} />
+                <TrackRoleSection track={track} />
+                {track.kind === 'master' ? <MasterVisualizationsSection /> : null}
+                <TrackNotesSection track={track} />
+            </div>
+        </InspectorBody>
     );
 };

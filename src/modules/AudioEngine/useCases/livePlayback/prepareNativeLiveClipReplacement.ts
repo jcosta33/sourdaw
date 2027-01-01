@@ -18,6 +18,7 @@ export type PreparedNativeLiveClipReplacement =
           kind: 'ready';
           source: NativeClipProgrammeSource;
           commands: readonly AudioGraphCommand[];
+          tempoReprojectionSafe: boolean;
           commit: () => void;
       }>;
 
@@ -34,6 +35,41 @@ function clipReplacementCommands(
                 playback,
             })),
         ]);
+}
+
+function supportsTempoReprojection(source: NativeClipProgrammeSource, programme: LiveGraphProgramme): boolean {
+    if (
+        source.tempoReprojectionSafe !== true ||
+        programme.webVoicedStripIds.size > 0 ||
+        programme.bakedStripIds.size > 0
+    ) {
+        return false;
+    }
+    if (programme.exclusions.some((exclusion) => !source.capacityExcludedClipIds.has(exclusion.subjectId))) {
+        return false;
+    }
+    return source.stripTracks.every((track) => {
+        if (!source.scheduledStripIds.has(track.id)) {
+            return true;
+        }
+        return (
+            track.freezeState.status !== 'frozen' &&
+            track.clips.every((clip) => {
+                if (clip.type !== 'audio') {
+                    return true;
+                }
+                if (clip.audioOffsetSeconds === undefined && (clip.audioOffsetBeats ?? 0) !== 0) {
+                    return false;
+                }
+                return (
+                    !clip.loopEnabled ||
+                    (clip.audioLoopStartSeconds !== undefined &&
+                        clip.audioLoopPassEntrySeconds !== undefined &&
+                        clip.audioLoopPassOriginBeat !== undefined)
+                );
+            })
+        );
+    });
 }
 
 function newlyDroppedForCapacity(
@@ -86,6 +122,7 @@ export function prepareNativeLiveClipReplacement(loopRegion: LoopSeconds | null)
         kind: 'ready',
         source,
         commands,
+        tempoReprojectionSafe: supportsTempoReprojection(source, programme),
         commit: () => {
             logProgrammeExclusions(exclusionsToLog);
             if (nativeLiveGraphSession.clipProgrammeSource === source) {
@@ -94,6 +131,7 @@ export function prepareNativeLiveClipReplacement(loopRegion: LoopSeconds | null)
                     flatTempoBpm: source.flatTempoBpm === programme.flatTempoBpm ? source.flatTempoBpm : null,
                     installedClipCounts: installedClipCounts(commands),
                     capacityExcludedClipIds: capacityExcludedClipIds(programme.exclusions),
+                    tempoReprojectionSafe: programme.tempoReprojectionSafe === true,
                 };
             }
         },

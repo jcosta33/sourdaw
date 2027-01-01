@@ -15,13 +15,13 @@ import { parseJsonWithUniqueKeys } from './strictJson.ts';
 
 export const PROJECT_LICENSE_ID = 'Apache-2.0';
 export const PROJECT_AUTHOR = 'Jose Costa';
-export const PROJECT_COPYRIGHT_HOLDERS = 'Sourdaw Ltd. and Sourdaw contributors';
+export const PROJECT_COPYRIGHT_HOLDERS = 'the Sourdaw contributors';
 const RIGHTS_SCOPE_NOTICE =
-    'The Apache-2.0 grant covers only rights licensable by Sourdaw Ltd. and contributors.\n' +
+    'The Apache-2.0 grant covers only rights licensable by the Sourdaw contributors.\n' +
     'Third-party components remain under their own terms.\n';
 export const PROJECT_NOTICE = `Sourdaw\nCopyright ${PROJECT_COPYRIGHT_HOLDERS}\n\n${RIGHTS_SCOPE_NOTICE}\nThis product includes third-party software. See public/legal/THIRD-PARTY-NOTICES.md.\n`;
 export const DISTRIBUTION_PROJECT_NOTICE = `Sourdaw\nCopyright ${PROJECT_COPYRIGHT_HOLDERS}\n\n${RIGHTS_SCOPE_NOTICE}\nThis product includes third-party software. See THIRD-PARTY-NOTICES.md.\n`;
-export const SPDX_OWNERSHIP_HEADER = `/* SPDX-FileCopyrightText: Copyright Sourdaw Ltd. */\n/* SPDX-License-Identifier: ${PROJECT_LICENSE_ID} */\n`;
+export const SPDX_OWNERSHIP_HEADER = `/* SPDX-FileCopyrightText: Copyright the Sourdaw contributors */\n/* SPDX-License-Identifier: ${PROJECT_LICENSE_ID} */\n`;
 
 const PROJECT_APACHE_LICENSE_SHA256 = 'c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4';
 const DISTRIBUTED_APACHE_LICENSE_SHA256 = '84a271fd53a9c884c0bf6672ab87add1b06adb9302f898ba23b966d2ce6971a1';

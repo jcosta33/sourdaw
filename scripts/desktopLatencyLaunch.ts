@@ -185,16 +185,15 @@ export async function dismissOnboardingTour(
  */
 export async function openEffectsTab(page: Page, timeoutMs: number): Promise<void> {
     const tab = effectsTab(page);
-    // Not `[aria-label="Rescan plugins"]`: that button only exists in
-    // `PluginBrowser`'s `supportedPlugins.length > 0` branch, and a fresh
-    // launch never reaches it. The "External Plugins" eyebrow label sits
-    // outside every scan-state branch, so it proves the panel mounted
-    // regardless of scan state.
-    const externalPluginsLabel = page.locator(BROWSER_PANEL_SELECTOR).getByText('External Plugins', { exact: true });
+    // Not `[aria-label="Rescan plugins"]`: that button only exists while
+    // plugins are known or a scan runs, and a fresh launch has neither. The
+    // "Plugins" group renders in every scan state, so it proves the panel
+    // mounted regardless of scan state.
+    const pluginsGroup = page.locator(BROWSER_PANEL_SELECTOR).getByRole('group', { name: 'Plugins', exact: true });
 
     await tab.click({ timeout: timeoutMs });
     try {
-        await externalPluginsLabel.waitFor({ state: 'visible', timeout: timeoutMs });
+        await pluginsGroup.waitFor({ state: 'visible', timeout: timeoutMs });
         return;
     } catch {
         // Falls through to the one retry below.
@@ -203,12 +202,10 @@ export async function openEffectsTab(page: Page, timeoutMs: number): Promise<voi
     await dismissOnboardingTour(page, timeoutMs);
     await tab.click({ timeout: timeoutMs });
     try {
-        await externalPluginsLabel.waitFor({ state: 'visible', timeout: timeoutMs });
+        await pluginsGroup.waitFor({ state: 'visible', timeout: timeoutMs });
     } catch {
         const box = await tab.boundingBox();
         const atCentre = box === null ? 'no bounding box' : await describeElementAtCentre(page, box);
-        throw new Error(
-            `"External Plugins" never appeared after two clicks on the Effects tab — at its centre: ${atCentre}`
-        );
+        throw new Error(`"Plugins" never appeared after two clicks on the Effects tab — at its centre: ${atCentre}`);
     }
 }
