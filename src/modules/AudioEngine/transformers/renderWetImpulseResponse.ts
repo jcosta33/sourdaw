@@ -21,6 +21,14 @@ export type WetImpulseResponse = {
 
 type StereoBlock = { left: Float32Array; right: Float32Array };
 
+type RenderWetBlockOptions = {
+    memory: WebAssembly.Memory;
+    engine: DecayEngine;
+    twin: DecayEngine | null;
+    output: StereoBlock;
+    offset: number;
+};
+
 /** The views are valid until the next engine call, which may grow the memory. */
 function renderBlock(memory: WebAssembly.Memory, engine: DecayEngine, excitation: number): StereoBlock {
     for (const pointer of [engine.get_left_ptr(), engine.get_right_ptr()]) {
@@ -55,13 +63,7 @@ function subtract(target: Float32Array, offset: number, silence: Float32Array): 
  * Write the block that starts at `offset`: the engine's answer to the impulse,
  * which opens the first block, less the twin's answer to silence.
  */
-function renderWetBlock(
-    memory: WebAssembly.Memory,
-    engine: DecayEngine,
-    twin: DecayEngine | null,
-    { left, right }: StereoBlock,
-    offset: number
-): void {
+function renderWetBlock({ memory, engine, twin, output: { left, right }, offset }: RenderWetBlockOptions): void {
     const wet = renderBlock(memory, engine, offset === 0 ? 1 : 0);
     left.set(wet.left, offset);
     right.set(wet.right, offset);
@@ -123,7 +125,7 @@ export function renderWetImpulseResponse(
         let totalEnergy = 0;
         let chunkEnergy = 0;
         while (frames < capacity) {
-            renderWetBlock(memory, engine, twin, { left, right }, frames);
+            renderWetBlock({ memory, engine, twin, output: { left, right }, offset: frames });
 
             const end = frames + BLOCK_FRAMES;
             const energy = sumOfSquares(left.subarray(frames, end), right.subarray(frames, end));
