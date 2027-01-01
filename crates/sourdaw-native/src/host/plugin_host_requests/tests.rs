@@ -6,7 +6,7 @@ use super::main_thread_callback::{
 use super::rescan::rescan_parameters;
 use super::watcher::{
     carry_request, carry_standing_asks_through, report_state_change, restart_component,
-    serve_channel_wake, serve_pending_rescans, serve_queued_request, serve_wakes_and_hints,
+    serve_channel_wake, serve_queued_request, serve_wakes_and_hints, service_pending_rescans,
     should_retry_follow_up, PendingRescan, QueuedRequest, MAX_FOLLOW_UP_ATTEMPTS,
 };
 use super::*;
