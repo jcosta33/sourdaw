@@ -3,7 +3,7 @@ import { createRef } from 'react';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach, type MockInstance } from 'vitest';
 
-import { FADER_MAX_GAIN, faderValueToPosition } from '#/utils/audioLevelLaw';
+import { dbToGain, FADER_MAX_GAIN, faderValueToPosition } from '#/utils/audioLevelLaw';
 
 import { type DrivenValueHandle } from '../drivenValueHandle';
 import { Fader } from '../Fader';
@@ -560,6 +560,43 @@ describe('Fader', () => {
             fireEvent.pointerUp(slider, { pointerId: 1 });
             expect(onChange).not.toHaveBeenCalled();
             expect(capRail.style.getPropertyValue('--fader-driven-transform')).toBe('translate3d(0, -50%, 0)');
+            expect(baseMark).toBeVisible();
+        });
+
+        it('ignores sub-step jitter on an off-grid driven gain without snapping or emitting', () => {
+            const drivenRef = createRef<DrivenValueHandle>();
+            const onChange = vi.fn();
+            const { container } = render(
+                <Fader
+                    value={1}
+                    onChange={onChange}
+                    min={0}
+                    max={FADER_MAX_GAIN}
+                    valueScale="gain"
+                    step={0.01}
+                    height={100}
+                    drivenValueRef={drivenRef}
+                />
+            );
+            const slider = screen.getByRole('slider');
+            const capRail = container.querySelector<HTMLElement>('[data-role="fader-cap-rail"]')!;
+            const cap = container.querySelector<HTMLElement>('[data-role="fader-cap"]')!;
+            const baseMark = container.querySelector<HTMLElement>('[data-role="fader-driven"]')!;
+
+            drivenRef.current?.show(dbToGain(-3));
+            const initialTransform = capRail.style.getPropertyValue('--fader-driven-transform');
+
+            fireEvent.pointerDown(cap, { button: 0, pointerId: 1, clientY: 50 });
+            fireEvent.pointerMove(slider, { pointerId: 1, clientY: 50 });
+            fireEvent.pointerMove(slider, { pointerId: 1, clientY: 49.9 });
+
+            expect(onChange).not.toHaveBeenCalled();
+            expect(capRail.style.getPropertyValue('--fader-driven-transform')).toBe(initialTransform);
+            expect(baseMark).toBeVisible();
+
+            fireEvent.pointerUp(slider, { pointerId: 1 });
+            expect(onChange).not.toHaveBeenCalled();
+            expect(capRail.style.getPropertyValue('--fader-driven-transform')).toBe(initialTransform);
             expect(baseMark).toBeVisible();
         });
 

@@ -1673,5 +1673,52 @@ describe('RotaryKnob active drag gesture marker (#9359)', () => {
             expect(well.style.getPropertyValue('--knob-driven-arc')).toContain('202.5deg');
             expect(baseMark).toBeVisible();
         });
+
+        it('ignores bare click and sub-step jitter on an off-grid driven value', () => {
+            const drivenRef = createRef<DrivenValueHandle>();
+            const onChange = vi.fn();
+            const { container } = render(
+                <RotaryKnob
+                    value={0}
+                    onChange={onChange}
+                    min={-50}
+                    max={50}
+                    step={0.5}
+                    bipolar
+                    drivenValueRef={drivenRef}
+                />
+            );
+            const root = getRoot(container);
+            const well = container.querySelector<HTMLElement>('[data-knob-well]')!;
+            const pointer = container.querySelector<HTMLElement>('[data-role="knob-pointer"]')!;
+            const baseMark = container.querySelector<HTMLElement>('[data-role="knob-base-mark"]')!;
+
+            drivenRef.current?.show(17.15);
+            const initialTransform = pointer.style.getPropertyValue('--knob-driven-transform');
+            const initialArc = well.style.getPropertyValue('--knob-driven-arc');
+
+            fireEvent.pointerDown(root, { button: 0, pointerId: 1, clientY: 100 });
+            fireEvent.pointerUp(root, { pointerId: 1 });
+
+            expect(onChange).not.toHaveBeenCalled();
+            expect(pointer.style.getPropertyValue('--knob-driven-transform')).toBe(initialTransform);
+            expect(well.style.getPropertyValue('--knob-driven-arc')).toBe(initialArc);
+            expect(baseMark).toBeVisible();
+
+            fireEvent.pointerDown(root, { button: 0, pointerId: 2, clientY: 100 });
+            fireEvent.pointerMove(root, { pointerId: 2, clientY: 100 });
+            fireEvent.pointerMove(root, { pointerId: 2, clientY: 99.8 });
+
+            expect(onChange).not.toHaveBeenCalled();
+            expect(pointer.style.getPropertyValue('--knob-driven-transform')).toBe(initialTransform);
+            expect(well.style.getPropertyValue('--knob-driven-arc')).toBe(initialArc);
+            expect(baseMark).toBeVisible();
+
+            fireEvent.pointerUp(root, { pointerId: 2 });
+            expect(onChange).not.toHaveBeenCalled();
+            expect(pointer.style.getPropertyValue('--knob-driven-transform')).toBe(initialTransform);
+            expect(well.style.getPropertyValue('--knob-driven-arc')).toBe(initialArc);
+            expect(baseMark).toBeVisible();
+        });
     });
 });

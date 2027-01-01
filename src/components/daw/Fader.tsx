@@ -442,6 +442,9 @@ export const Fader = ({
             const startPosition = faderValueToPosition(startValueRef.current, min, max, valueScale);
             newValue = faderPositionToValue(startPosition + travelDelta, min, max, valueScale);
         }
+        if (!hasEmittedTransientRef.current && Math.abs(newValue - startValueRef.current) < currentStep / 2) {
+            return;
+        }
         newValue = snapToStep(newValue, currentStep);
         const clamped = clampAndSnap(newValue);
         if (Object.is(clamped, currentValueRef.current)) {
