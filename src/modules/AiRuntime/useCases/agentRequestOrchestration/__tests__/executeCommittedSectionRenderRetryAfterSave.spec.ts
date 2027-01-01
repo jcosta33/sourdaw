@@ -54,6 +54,7 @@ vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
 }));
 
 vi.mock('#/modules/AudioRendering/useCases', () => ({
+    AUDIO_EXPORT_LABELS: {},
     disposeExactAgentSectionRenderArtifact: vi.fn(),
     getAgentAuditionPair: vi.fn(),
     getAgentSectionRenderArtifacts: vi.fn(),

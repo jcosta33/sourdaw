@@ -10,7 +10,10 @@ vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
     executeAppAction: vi.fn().mockResolvedValue(undefined),
     executeUserAppAction: vi.fn().mockResolvedValue(undefined),
 }));
-vi.mock('#/modules/Arrangement/useCases', () => ({ removeTrack: vi.fn() }));
+vi.mock('#/modules/Arrangement/useCases', () => ({
+    describeTrackFlatten: vi.fn(),
+    removeTrack: vi.fn(),
+}));
 vi.mock('#/modules/Arrangement/stores', () => ({
     trackStore: { value: { tracks: [], selectedTrackId: null } },
     clipSelectionStore: { value: { selectedClipId: null, selectedClipIds: [], marqueeSelection: null } },

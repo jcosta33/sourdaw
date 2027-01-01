@@ -49,9 +49,12 @@ vi.mock('../registerLiveMidiInputPorts', () => ({
 vi.mock('../initAudioBufferCacheAccess', () => ({ initAudioBufferCacheAccess: mocks.initAudioBufferCacheAccess }));
 vi.mock('../configureDeviceRuntimeSink', () => ({ configureDeviceRuntimeSink: mocks.configureDeviceRuntimeSink }));
 vi.mock('../clearInheritedRetrospectiveCaptureArm', () => ({ clearInheritedRetrospectiveCaptureArm: vi.fn() }));
+vi.mock('#/modules/WorkspaceShell/presentations/views', () => ({ UnlitTitleStrip: () => null }));
 vi.mock('#/modules/WorkspaceShell/useCases', () => ({
     resetDisplayScaleForStartup: vi.fn().mockResolvedValue(undefined),
+    windowChromeControls: () => ({ frameless: false }),
 }));
+vi.mock('#/modules/Project/useCases', () => ({ failProjectIdentityTransitionDependencies: vi.fn() }));
 vi.mock('#/styles/main.css', () => ({}));
 vi.mock('#/infra/logger/appLogger', () => ({
     logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: mocks.logError, setWriters: vi.fn() },

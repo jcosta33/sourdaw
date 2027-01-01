@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('#/modules/Routing/useCases', () => ({
     addSidechainRouteSnapshot: mocks.addSidechainRouteSnapshot,
+    readSidechainRouteSnapshot: vi.fn(),
 }));
 
 vi.mock('../../../useCases/getTrackStoreState', () => ({

@@ -48,6 +48,7 @@ vi.mock('#/modules/AudioEngine/useCases', () => ({
     cacheAudioBuffer: vi.fn(),
     getAudioContext: vi.fn(),
     getCachedAudioBuffer: engine.getCachedAudioBuffer,
+    holdAudioBufferForSession: vi.fn(),
     restoreUnpinnedAudioBuffersFromIdb: vi.fn(),
 }));
 

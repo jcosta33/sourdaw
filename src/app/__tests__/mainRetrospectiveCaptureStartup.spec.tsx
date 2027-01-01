@@ -26,9 +26,12 @@ vi.mock('../registerLiveMidiInputPorts', () => ({ registerLiveMidiInputPorts: vi
 vi.mock('../initAudioBufferCacheAccess', () => ({ initAudioBufferCacheAccess: vi.fn() }));
 vi.mock('../configureDeviceRuntimeSink', () => ({ configureDeviceRuntimeSink: vi.fn() }));
 
+vi.mock('#/modules/WorkspaceShell/presentations/views', () => ({ UnlitTitleStrip: () => null }));
 vi.mock('#/modules/WorkspaceShell/useCases', () => ({
     resetDisplayScaleForStartup: () => Promise.resolve(),
+    windowChromeControls: () => ({ frameless: false }),
 }));
+vi.mock('#/modules/Project/useCases', () => ({ failProjectIdentityTransitionDependencies: vi.fn() }));
 
 vi.mock('react-dom/client', () => ({
     createRoot: () => ({ render: mocks.render }),

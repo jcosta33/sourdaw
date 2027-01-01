@@ -58,6 +58,7 @@ vi.mock('#/modules/Transport/useCases', () => ({
 }));
 vi.mock('#/modules/Routing/useCases', () => ({
     addSidechainRouteSnapshot: vi.fn(),
+    readSidechainRouteSnapshot: vi.fn(),
     ensureBusStrip: vi.fn(),
     getAllSidechainRoutes: () => [],
     getSidechainRoutesForTrack: vi.fn(),
