@@ -212,4 +212,66 @@ describe('an insert row menu under the app shortcuts', () => {
             expect(executeUserAppAction).not.toHaveBeenCalled();
         });
     });
+
+    describe('pressing another row while an insert menu is open', () => {
+        it('plays on Space after keyboard-opening Delay, right-clicking Chorus, and closing with Escape', () => {
+            row('Delay').focus();
+            fireEvent.keyDown(row('Delay'), { key: 'F10', shiftKey: true });
+            expect(entry('Bypass')).toHaveFocus();
+
+            fireEvent.pointerDown(row('Chorus'), { button: 2, pointerId: 1 });
+            fireEvent.mouseDown(row('Chorus'), { button: 2 });
+            fireEvent.contextMenu(row('Chorus'));
+            fireEvent.keyDown(entry('Bypass'), { key: 'Escape' });
+
+            expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+            expect(row('Chorus')).toHaveFocus();
+            vi.mocked(executeUserAppAction).mockClear();
+
+            const rowStillActivates = fireEvent.keyDown(row('Chorus'), { key: ' ' });
+
+            expect(rowStillActivates).toBe(false);
+            expect(executeUserAppAction).toHaveBeenCalledExactlyOnceWith({ type: 'togglePlayback' });
+        });
+
+        it('plays on Space after keyboard-opening Delay and left-clicking Chorus', () => {
+            row('Delay').focus();
+            fireEvent.keyDown(row('Delay'), { key: 'F10', shiftKey: true });
+            expect(entry('Bypass')).toHaveFocus();
+
+            fireEvent.pointerDown(row('Chorus'), { button: 0, pointerId: 1 });
+            fireEvent.mouseDown(row('Chorus'), { button: 0 });
+            row('Chorus').focus();
+
+            expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+            expect(row('Chorus')).toHaveFocus();
+            vi.mocked(executeUserAppAction).mockClear();
+
+            const rowStillActivates = fireEvent.keyDown(row('Chorus'), { key: ' ' });
+
+            expect(rowStillActivates).toBe(false);
+            expect(executeUserAppAction).toHaveBeenCalledExactlyOnceWith({ type: 'togglePlayback' });
+        });
+
+        it('plays on Space after pointer right-clicking Delay, right-clicking Chorus, and closing with Escape', () => {
+            fireEvent.pointerDown(row('Delay'), { button: 2, pointerId: 1 });
+            fireEvent.mouseDown(row('Delay'), { button: 2 });
+            fireEvent.contextMenu(row('Delay'));
+            expect(entry('Bypass')).toHaveFocus();
+
+            fireEvent.pointerDown(row('Chorus'), { button: 2, pointerId: 1 });
+            fireEvent.mouseDown(row('Chorus'), { button: 2 });
+            fireEvent.contextMenu(row('Chorus'));
+            fireEvent.keyDown(entry('Bypass'), { key: 'Escape' });
+
+            expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+            expect(row('Chorus')).toHaveFocus();
+            vi.mocked(executeUserAppAction).mockClear();
+
+            const rowStillActivates = fireEvent.keyDown(row('Chorus'), { key: ' ' });
+
+            expect(rowStillActivates).toBe(false);
+            expect(executeUserAppAction).toHaveBeenCalledExactlyOnceWith({ type: 'togglePlayback' });
+        });
+    });
 });

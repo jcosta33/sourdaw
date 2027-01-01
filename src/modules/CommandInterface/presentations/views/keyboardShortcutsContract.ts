@@ -5,6 +5,7 @@ import { getHandlerMap } from '#/modules/Command/stores';
 import { projectLoadFailureStore, projectStore } from '#/modules/Project/stores';
 import { isDeviceEditorControlTarget } from '#/utils/UI/isDeviceEditorControlTarget';
 
+import { TRANSIENT_SURFACE_SELECTOR } from '../../useCases/hasOpenModalSurface';
 import { isKeyboardEditableTarget } from '../../useCases/isKeyboardEditableTarget';
 import { isWithinModalSurface } from '../../useCases/isWithinModalSurface';
 import {
@@ -283,6 +284,7 @@ type PointerFocusState = {
     pendingTrigger: HTMLButtonElement | null;
     popup: PointerPopup | null;
     restoredPointerOwner: HTMLButtonElement | null;
+    closingTransientSurface: Element | null;
     pointerOwnedDialog: boolean;
     tabbingInPopup: boolean;
     windowBlurred: boolean;
@@ -313,6 +315,7 @@ function forgetDialogOwnerOnceGone(state: PointerFocusState): void {
 }
 
 function pointerdownHandler(state: PointerFocusState, event: PointerEvent): void {
+    state.closingTransientSurface = null;
     forgetDialogOwnerOnceGone(state);
     state.pointerPressedButton = closestButton(event.target);
     state.pendingTrigger = state.pointerPressedButton;
@@ -343,6 +346,7 @@ function restoreWindowFocusSnapshot(state: PointerFocusState, snapshot: WindowFo
 }
 
 function windowBlurHandler(state: PointerFocusState): void {
+    state.closingTransientSurface = null;
     state.windowBlurred = true;
     state.pointerPressedButton = null;
     state.restoredByWindowFocus = null;
@@ -401,7 +405,43 @@ function suspendBlurredTarget(state: PointerFocusState, target: Element): void {
     }
 }
 
+function findClosingTransientSurface(event: FocusEvent): Element | null {
+    if (!(event.target instanceof Element)) {
+        return null;
+    }
+    const surface = event.target.closest(TRANSIENT_SURFACE_SELECTOR);
+    if (surface === null) {
+        return null;
+    }
+    if (event.relatedTarget === null) {
+        return event.target.ownerDocument.activeElement === event.target ? null : surface;
+    }
+    return event.relatedTarget instanceof Node && surface.contains(event.relatedTarget) ? null : surface;
+}
+
+function shouldPreservePressAfterTransientSurface(
+    closingSurface: Element | null,
+    event: FocusEvent,
+    pressedButton: HTMLButtonElement | null
+): pressedButton is HTMLButtonElement {
+    if (
+        closingSurface === null ||
+        pressedButton === null ||
+        !pressedButton.isConnected ||
+        pressedButton === event.target ||
+        closingSurface.contains(pressedButton)
+    ) {
+        return false;
+    }
+    if (event.relatedTarget === null) {
+        return true;
+    }
+    return event.relatedTarget instanceof Node && closingSurface.contains(event.relatedTarget);
+}
+
 function focusinHandler(state: PointerFocusState, event: FocusEvent): void {
+    const closingSurface = state.closingTransientSurface;
+    state.closingTransientSurface = null;
     if (consumeWindowRefocus(state, event)) {
         return;
     }
@@ -437,6 +477,15 @@ function focusinHandler(state: PointerFocusState, event: FocusEvent): void {
     // A popup entry can hand focus to the trigger before the trigger stops reading as open.
     if (state.popup && isPopupOrTrigger(state.popup, target)) {
         state.pendingTrigger = null;
+        return;
+    }
+    if (shouldPreservePressAfterTransientSurface(closingSurface, event, pressedButton)) {
+        state.pointerPressedButton = pressedButton;
+        if (state.pendingTrigger !== pressedButton) {
+            state.pendingTrigger = null;
+        }
+        state.popup = null;
+        state.restoredPointerOwner = null;
         return;
     }
     state.pendingTrigger = null;
@@ -480,6 +529,7 @@ function focusoutHandler(state: PointerFocusState, event: FocusEvent): void {
         state.suspendedWindowFocus = null;
         state.restoredByWindowFocus = null;
     }
+    state.closingTransientSurface = findClosingTransientSurface(event);
     if (target === state.pointerFocusedButton) {
         state.pointerFocusedButton = null;
     }
@@ -489,6 +539,7 @@ function focusoutHandler(state: PointerFocusState, event: FocusEvent): void {
 }
 
 function handler(state: PointerFocusState, event: KeyboardEvent): void {
+    state.closingTransientSurface = null;
     state.pointerPressedButton = null;
     state.pendingWindowBlur = null;
     state.restoredByWindowFocus = null;
@@ -551,6 +602,7 @@ export const useGlobalKeyboardShortcuts = (): void => {
             pendingTrigger: null,
             popup: null,
             restoredPointerOwner: null,
+            closingTransientSurface: null,
             pointerOwnedDialog: false,
             tabbingInPopup: false,
             windowBlurred: false,
