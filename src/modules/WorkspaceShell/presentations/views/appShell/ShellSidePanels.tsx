@@ -254,7 +254,7 @@ const AiSlot = ({
             })}
         >
             <div
-                className="flex flex-col bg-surface-tray overflow-hidden"
+                className="flex flex-col overflow-hidden"
                 style={shellSlotStyle(widths.ai, workspaceState.aiPanelWidth, 200)}
             >
                 <GenerativeAiPanel />

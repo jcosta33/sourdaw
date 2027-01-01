@@ -8,6 +8,7 @@ export type DrawSession = {
     initialValue: number | null;
     drawnBeats: Set<number>;
     previousPoints: AutomationPoint[];
+    completeOrdinaryPrefix?: (() => void) | null;
     /** Accumulated lane state from the latest paintDrawPoint call, flushed to the
      *  CRDT store at most once per animation frame to avoid O(N) CRDT mutations. */
     pendingState: AutomationStoreState | null;
@@ -30,5 +31,6 @@ export function abortActiveDrawSession(): void {
         activeSession.rafId = null;
     }
     activeSession.pendingState = null;
+    activeSession.completeOrdinaryPrefix = null;
     automationDrawModeState.activeSession = null;
 }

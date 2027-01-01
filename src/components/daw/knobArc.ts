@@ -46,3 +46,25 @@ export function buildOriginArc(normalized: number, origin: number, color: string
 export function buildBipolarArc(normalized: number, color: string): string {
     return buildOriginArc(normalized, 0.5, color);
 }
+
+/** The fraction of the sweep at which an optional `arcOrigin` sits. */
+export function resolveOriginFraction(arcOrigin: number | undefined, range: KnobScale): number | undefined {
+    if (arcOrigin === undefined) {
+        return undefined;
+    }
+    return knobFraction(arcOrigin, range);
+}
+
+/** A value ring lit from `originFraction` when set, center when `bipolar`, or the sweep start. */
+export function buildValueArc(
+    normalized: number,
+    { bipolar, originFraction, color }: { bipolar: boolean; originFraction?: number; color: string }
+): string {
+    if (originFraction !== undefined) {
+        return buildOriginArc(normalized, originFraction, color);
+    }
+    if (bipolar) {
+        return buildBipolarArc(normalized, color);
+    }
+    return buildUnipolarArc(normalized, color);
+}

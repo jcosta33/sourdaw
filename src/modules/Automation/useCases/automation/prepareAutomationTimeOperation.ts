@@ -1,6 +1,9 @@
+import { valuesEqual } from '#/utils/structuralEquality';
+
+import { type AutomationLane, type AutomationPoint } from '../../models/Automation';
 import { automationStore, is_exact_automation_lane, type AutomationStoreState } from '../../stores/automationStore';
 
-import type { AutomationLane, AutomationPoint } from '../../models/Automation';
+import { mapAutomationWritePassCompTime } from './mapAutomationWritePassCompTime';
 
 type InsertAutomationTimeOperation = {
     type: 'insert';
@@ -92,46 +95,46 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
     return prototype === Object.prototype || prototype === null;
 }
 
+function validateInsertOperation(operation: Record<string, unknown>): InsertAutomationTimeOperation | null {
+    const atBeat = operation.atBeat;
+    const durationBeats = operation.durationBeats;
+    if (typeof atBeat !== 'number' || !isFiniteNonNegative(atBeat)) {
+        return null;
+    }
+    if (typeof durationBeats !== 'number' || !Number.isFinite(durationBeats) || durationBeats <= 0) {
+        return null;
+    }
+    return { type: 'insert', atBeat, durationBeats };
+}
+
+function validateDeleteOperation(operation: Record<string, unknown>): DeleteAutomationTimeOperation | null {
+    const startBeat = operation.startBeat;
+    const endBeat = operation.endBeat;
+    if (typeof startBeat !== 'number' || !isFiniteNonNegative(startBeat)) {
+        return null;
+    }
+    if (typeof endBeat !== 'number' || !Number.isFinite(endBeat) || endBeat <= startBeat) {
+        return null;
+    }
+    return { type: 'delete', startBeat, endBeat };
+}
+
 function validateOperation(operation: unknown): AutomationTimeOperation | null {
     if (!isPlainObject(operation)) {
         return null;
     }
-
     if (operation.type === 'insert') {
-        const atBeat = operation.atBeat;
-        const durationBeats = operation.durationBeats;
-        if (typeof atBeat !== 'number' || !isFiniteNonNegative(atBeat)) {
-            return null;
-        }
-        if (typeof durationBeats !== 'number' || !Number.isFinite(durationBeats) || durationBeats <= 0) {
-            return null;
-        }
-
-        return {
-            type: 'insert',
-            atBeat,
-            durationBeats,
-        };
+        return validateInsertOperation(operation);
     }
-
     if (operation.type === 'delete') {
-        const startBeat = operation.startBeat;
-        const endBeat = operation.endBeat;
-        if (typeof startBeat !== 'number' || !isFiniteNonNegative(startBeat)) {
-            return null;
-        }
-        if (typeof endBeat !== 'number' || !Number.isFinite(endBeat) || endBeat <= startBeat) {
-            return null;
-        }
-
-        return {
-            type: 'delete',
-            startBeat,
-            endBeat,
-        };
+        return validateDeleteOperation(operation);
     }
 
     return null;
+}
+
+function isNonEmptyId(value: unknown): value is string {
+    return typeof value === 'string' && value.trim().length > 0;
 }
 
 function createOwnerIndex(owners: unknown): ReadonlyMap<string, IndexedAutomationOwner> | null {
@@ -150,11 +153,7 @@ function createOwnerIndex(owners: unknown): ReadonlyMap<string, IndexedAutomatio
         const runtimeTrackId = owner.trackId;
         const runtimeEligible = owner.eligible;
         const runtimeClipIds = owner.clipIds;
-        if (
-            typeof runtimeTrackId !== 'string' ||
-            runtimeTrackId.trim().length === 0 ||
-            ownersByTrackId.has(runtimeTrackId)
-        ) {
+        if (!isNonEmptyId(runtimeTrackId) || ownersByTrackId.has(runtimeTrackId)) {
             return null;
         }
         if (typeof runtimeEligible !== 'boolean' || !Array.isArray(runtimeClipIds)) {
@@ -163,12 +162,7 @@ function createOwnerIndex(owners: unknown): ReadonlyMap<string, IndexedAutomatio
 
         const clipIds = new Set<string>();
         for (const clipId of runtimeClipIds) {
-            if (
-                typeof clipId !== 'string' ||
-                clipId.trim().length === 0 ||
-                clipIds.has(clipId) ||
-                clipOwnerById.has(clipId)
-            ) {
+            if (!isNonEmptyId(clipId) || clipIds.has(clipId) || clipOwnerById.has(clipId)) {
                 return null;
             }
             clipIds.add(clipId);
@@ -239,10 +233,10 @@ function createClipIdMigrationMap(
         }
         const sourceClipId = migration.sourceClipId;
         const targetClipId = migration.targetClipId;
-        if (typeof sourceClipId !== 'string' || sourceClipId.trim().length === 0) {
+        if (!isNonEmptyId(sourceClipId)) {
             return null;
         }
-        if (typeof targetClipId !== 'string' || targetClipId.trim().length === 0) {
+        if (!isNonEmptyId(targetClipId)) {
             return null;
         }
         // A clip id cannot both go away and survive, a source cannot re-key
@@ -458,6 +452,22 @@ function resolveClipLaneTarget(
     return { status: 'shift', targetClipId };
 }
 
+function prepareLaneComp(lane: AutomationLane, operation: AutomationTimeOperation) {
+    if (lane.writePassComp === undefined) {
+        return undefined;
+    }
+    return mapAutomationWritePassCompTime(lane.writePassComp, operation);
+}
+
+function unchangedLane(
+    pointsChanged: boolean,
+    targetClipId: string | undefined,
+    comp: AutomationLane['writePassComp'],
+    lane: AutomationLane
+): boolean {
+    return !pointsChanged && targetClipId === undefined && valuesEqual(comp, lane.writePassComp);
+}
+
 function prepareSurvivingLane(lane: AutomationLane, context: NextStateContext): SurvivingLaneResult {
     const owner = context.ownersByTrackId.get(lane.trackId);
     if (!owner) {
@@ -478,13 +488,20 @@ function prepareSurvivingLane(lane: AutomationLane, context: NextStateContext): 
     if (preparedPoints.status === 'invalid') {
         return { status: 'rejected' };
     }
-    if (!preparedPoints.hasChanges && targetClipId === undefined) {
+    const comp = prepareLaneComp(lane, context.operation);
+    if (comp === null) {
+        return { status: 'rejected' };
+    }
+    if (unchangedLane(preparedPoints.hasChanges, targetClipId, comp, lane)) {
         return { status: 'unchanged', lane };
     }
     const nextLane: AutomationLane = {
         ...lane,
         points: preparedPoints.points,
     };
+    if (comp !== undefined) {
+        nextLane.writePassComp = comp;
+    }
     if (targetClipId !== undefined) {
         // Assigned rather than spread so a track-wide lane never gains an
         // own `clipId` key holding `undefined`.

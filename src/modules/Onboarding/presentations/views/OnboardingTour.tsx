@@ -265,13 +265,28 @@ export const OnboardingTour = (): ReactElement | null => {
             setFound(findTarget(step.targets));
         };
 
-        measure();
-        const frameId = window.requestAnimationFrame(measure);
-        window.addEventListener('resize', measure);
+        let frameId = 0;
+        let settleFrameId = 0;
+        const cancelFrames = (): void => {
+            window.cancelAnimationFrame(frameId);
+            window.cancelAnimationFrame(settleFrameId);
+        };
+        // The dock's ResizeObserver hides tabs later in the frame than a resize listener runs, so measure
+        // again two frames on, once the layout has settled.
+        const measureSettled = (): void => {
+            cancelFrames();
+            measure();
+            frameId = window.requestAnimationFrame(() => {
+                settleFrameId = window.requestAnimationFrame(measure);
+            });
+        };
+
+        measureSettled();
+        window.addEventListener('resize', measureSettled);
         window.addEventListener('scroll', measure, true);
         return () => {
-            window.cancelAnimationFrame(frameId);
-            window.removeEventListener('resize', measure);
+            cancelFrames();
+            window.removeEventListener('resize', measureSettled);
             window.removeEventListener('scroll', measure, true);
         };
     }, [state.active, step.targets]);

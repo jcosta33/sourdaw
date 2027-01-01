@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import { isProjectVersionTooNewError } from '../../../models/ProjectVersionError';
 import { projectDirectory, type ProjectDirectoryHandle } from '../projectDirectory';
 
 class MemoryDirectory implements ProjectDirectoryHandle {
@@ -936,5 +937,39 @@ describe('project directory reopen PCM', () => {
         await expect(projectDirectory.readForReopen(directory, projectId, () => true, createPcm)).rejects.toThrow(
             'No valid project manifest generation is available'
         );
+    });
+
+    it('throws ProjectVersionTooNewError for sourdaw-project-directory-v2 without falling back to manifest.previous.json', async () => {
+        const directory = new MemoryDirectory();
+        await write(directory, projectId, 'first');
+        await write(directory, projectId, 'second');
+        expect(directory.files.has('manifest.previous.json')).toBe(true);
+
+        directory.files.set(
+            'manifest.json',
+            new TextEncoder().encode(
+                JSON.stringify({
+                    format: 'sourdaw-project-directory-v2',
+                    projectId,
+                    futureSchema: true,
+                })
+            )
+        );
+
+        let readError: unknown;
+        try {
+            await projectDirectory.read(directory, projectId);
+        } catch (error) {
+            readError = error;
+        }
+        expect(isProjectVersionTooNewError(readError)).toBe(true);
+
+        let reopenError: unknown;
+        try {
+            await projectDirectory.readForReopen(directory, projectId, () => true, createPcm);
+        } catch (error) {
+            reopenError = error;
+        }
+        expect(isProjectVersionTooNewError(reopenError)).toBe(true);
     });
 });

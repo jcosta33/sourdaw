@@ -2,6 +2,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { handleRestoreAutomationLanePoints } from '../../../handlers/automation/handleRestoreAutomationLanePoints';
 import { type AutomationPoint } from '../../../models/Automation';
+import { type OrdinaryGainRecordingSegment } from '../../../models/AutomationRecordingHistory';
+import { commitRecordedPass } from '../commitRecordedPass';
 import { stopAutomationRecording } from '../stopAutomationRecording';
 
 type TestTrack = {
@@ -25,6 +27,8 @@ const {
     pendingOwners,
     touchActive,
     laneBaselines,
+    ordinaryGainHistory,
+    pendingOrdinaryGainHistory,
     findLaneId,
     clearPointsInRange,
     flushPendingPoints,
@@ -37,6 +41,8 @@ const {
     const pendingOwners = new Map<string, Array<symbol | undefined>>();
     const touchActive = new Set<string>();
     const laneBaselines = new Map<string, import('../../../models/Automation').AutomationPoint[]>();
+    const ordinaryGainHistory = new Map<string, OrdinaryGainRecordingSegment>();
+    const pendingOrdinaryGainHistory = new Map<string, readonly OrdinaryGainRecordingSegment[]>();
     const trackSnapshot: { value: { tracks: TestTrack[] } | null } = { value: null };
     const automationSnapshot: { value: { lanes: TestLane[] } | null } = { value: null };
     const undoEntries: UndoEntry[] = [];
@@ -46,6 +52,8 @@ const {
         pendingOwners,
         touchActive,
         laneBaselines,
+        ordinaryGainHistory,
+        pendingOrdinaryGainHistory,
         findLaneId: vi.fn(() => null as string | null),
         clearPointsInRange: vi.fn(),
         flushPendingPoints: vi.fn(),
@@ -96,6 +104,8 @@ vi.mock('../recordingSessionState', () => ({
     pendingOwners,
     touchActive,
     laneBaselines,
+    ordinaryGainHistory,
+    pendingOrdinaryGainHistory,
 }));
 
 vi.mock('../findLaneId', () => ({
@@ -108,6 +118,22 @@ vi.mock('../clearPointsInRange', () => ({
 
 vi.mock('../flushPendingPoints', () => ({
     flushPendingPoints,
+}));
+
+vi.mock('../publishGainWritePass', () => ({
+    publishGainWritePass: (before: TestLane, after: TestLane) => {
+        const state = automationSnapshot.value;
+        if (!state) {
+            throw new Error('Expected the recorder persistence fixture.');
+        }
+        automationSnapshot.value = {
+            lanes: state.lanes.map((lane) => (lane.id === before.id ? after : lane)),
+        };
+        return {
+            status: 'published',
+            pin: { rootIdentity: 'recording-fixture', laneId: before.id, laneObjectId: before.id },
+        };
+    },
 }));
 
 function setTracks(tracks: TestTrack[]): void {
@@ -129,6 +155,8 @@ describe('stopAutomationRecording', () => {
         pendingOwners.clear();
         touchActive.clear();
         laneBaselines.clear();
+        ordinaryGainHistory.clear();
+        pendingOrdinaryGainHistory.clear();
         findLaneId.mockReturnValue(null);
         automationSnapshot.value = null;
         undoEntries.length = 0;
@@ -139,6 +167,122 @@ describe('stopAutomationRecording', () => {
         stopAutomationRecording();
 
         expect(flushPendingPoints).not.toHaveBeenCalled();
+    });
+
+    it('retains the original gain curve and repeated overlapping Write passes', () => {
+        const original: AutomationPoint[] = [
+            { beat: 0, value: 0.2, curve: 'linear', tension: 0 },
+            { beat: 12, value: 0.8, curve: 'linear', tension: 0 },
+        ];
+        const lane = {
+            id: 'gain-lane',
+            trackId: 't1',
+            parameterId: 'gain',
+            parameterName: 'Gain',
+            points: original,
+            objects: [],
+            visible: true,
+            enabled: true,
+            collapsed: false,
+            minValue: 0,
+            maxValue: 1,
+        };
+        automationSnapshot.value = { lanes: [lane] };
+        findLaneId.mockReturnValue(lane.id);
+        setTracks([{ id: 't1', kind: 'audio', automationMode: 'write' }]);
+
+        const record = (value: number): void => {
+            activeRecording.set('t1::gain', {
+                passMode: 'write',
+                parameterId: 'gain',
+                trackId: 't1',
+                startBeat: 2,
+                lastValue: value,
+            });
+            pendingPoints.set('t1::gain', [
+                { beat: 2, value, curve: 'linear', tension: 0 },
+                { beat: 8, value, curve: 'linear', tension: 0 },
+            ]);
+            stopAutomationRecording();
+        };
+
+        record(0.4);
+        record(0.7);
+        record(0.7);
+
+        expect(automationSnapshot.value?.lanes[0]).toMatchObject({
+            writePassComp: {
+                passes: [
+                    { kind: 'original', points: original },
+                    { kind: 'recorded', startBeat: 2, endBeat: 8 },
+                    { kind: 'recorded', startBeat: 2, endBeat: 8 },
+                    { kind: 'recorded', startBeat: 2, endBeat: 8 },
+                ],
+                selection: [{ startBeat: 2, endBeat: 8 }],
+            },
+        });
+        expect(undoEntries).toHaveLength(3);
+    });
+
+    it('starts the compound inverse after a peer changes the lane between local passes', () => {
+        const lane = {
+            id: 'gain-lane',
+            trackId: 't1',
+            parameterId: 'gain',
+            parameterName: 'Gain',
+            points: [0, 12].map((beat): AutomationPoint => ({ beat, value: 0.2, curve: 'linear', tension: 0 })),
+            objects: [],
+            visible: true,
+            enabled: true,
+            collapsed: false,
+            minValue: 0,
+            maxValue: 1,
+        };
+        automationSnapshot.value = { lanes: [lane] };
+        findLaneId.mockReturnValue(lane.id);
+        setTracks([{ id: 't1', kind: 'audio', automationMode: 'write' }]);
+        const session = {
+            passMode: 'write' as const,
+            parameterId: 'gain',
+            trackId: 't1',
+            startBeat: 2,
+            lastValue: 0.4,
+        };
+        activeRecording.set('t1::gain', session);
+        const firstPoints: AutomationPoint[] = [2, 8].map((beat) => ({
+            beat,
+            value: 0.4,
+            curve: 'linear',
+            tension: 0,
+        }));
+        pendingPoints.set('t1::gain', firstPoints);
+        commitRecordedPass('t1::gain', 'write', null);
+        const recorded = automationSnapshot.value?.lanes[0];
+        if (!recorded || !('writePassComp' in recorded)) {
+            throw new Error('Expected the first recorded pass.');
+        }
+        const peerPoints: AutomationPoint[] = [2, 8].map((beat) => ({
+            beat,
+            value: 0.6,
+            curve: 'linear',
+            tension: 0,
+        }));
+        const peer = { ...recorded, points: peerPoints };
+        automationSnapshot.value = { lanes: [peer] };
+        session.lastValue = 0.8;
+        const nextPoints: AutomationPoint[] = [2, 8].map((beat) => ({
+            beat,
+            value: 0.8,
+            curve: 'linear',
+            tension: 0,
+        }));
+        pendingPoints.set('t1::gain', nextPoints);
+        stopAutomationRecording();
+        expect(undoEntries).toHaveLength(1);
+        expect(undoEntries[0]?.inverseAction).toMatchObject({
+            type: 'restoreAutomationLanePoints',
+            payload: { points: peerPoints, comp: { replacement: recorded.writePassComp } },
+        });
     });
 
     it('flushes each active session then clears all recording maps', () => {

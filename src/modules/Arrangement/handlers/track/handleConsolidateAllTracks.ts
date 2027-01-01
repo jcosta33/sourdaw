@@ -284,5 +284,6 @@ export const handleConsolidateAllTracks = createHandler<'consolidateAllTracks'>(
     isNoop: () => resolveEligibleTrackIds().length === 0,
     previewExecution: 'unsupported-external',
     requiresAbortCompensation: false,
+    historyNavigationWait: 'none',
     undoable: true,
 });

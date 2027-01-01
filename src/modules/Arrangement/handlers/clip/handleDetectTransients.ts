@@ -615,5 +615,6 @@ export const handleDetectTransients = createHandler<'detectTransients'>({
     },
     previewExecution: 'unsupported-external',
     requiresAbortCompensation: false,
+    historyNavigationWait: 'none',
     undoable: true,
 });

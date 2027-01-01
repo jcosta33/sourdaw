@@ -867,6 +867,7 @@ describe('lint ledger crossing over a real repository', () => {
         { ledger: 'eslint.size-baseline.mjs', content: "export const sizeBaselineFiles = [\n    'x.ts',\n];\n" },
         { ledger: QUALITY, content: JSON.stringify({ 'x.ts': { 'sourdaw-craft/no-silent-catch': { count: 1 } } }) },
         { ledger: 'scripts/lintSizeCeilings.json', content: JSON.stringify({ 'x.ts': 700 }) },
+        { ledger: 'scripts/rustSizeCeilings.json', content: JSON.stringify({ 'x.ts': 700 }) },
     ])('reads $ledger from the repository and reports a file only it binds', ({ ledger, content }) => {
         const { git, write } = scratchRepository();
         mkdirSync(join(directory ?? '', 'scripts'), { recursive: true });

@@ -7,5 +7,6 @@ export const handlePlayMacro = createHandler<'playMacro'>({
         await playMacro(action.payload.macroId);
     },
     describe: () => ({ label: 'Play Macro' }),
+    historyNavigationWait: 'none',
     undoable: false,
 });

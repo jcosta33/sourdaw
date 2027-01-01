@@ -26,6 +26,8 @@ export { failProjectIdentityTransitionDependencies } from './projectPersistence/
 export { renameProject } from './projectPersistence/saveProject/renameProject';
 export { importSclFile } from './importSclFile';
 export { finishProjectLoading } from './finishProjectLoading';
+export { getNewerProjectVersionMessage } from './projectPersistence/helpers/getNewerProjectVersionMessage';
+export { isNewerProjectVersionError } from './projectPersistence/helpers/isNewerProjectVersionError';
 export { reportProjectLoadFailure } from './reportProjectLoadFailure';
 export { setProjectKeyRoot } from './setProjectKeyRoot';
 export { setProjectScaleName } from './setProjectScaleName';

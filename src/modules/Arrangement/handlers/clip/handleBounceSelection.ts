@@ -29,5 +29,6 @@ export const handleBounceSelection = createHandler<'bounceSelection'>({
         return { status: 'written', commitValidation, afterCommit: publish, afterAmbiguousCommit: publish };
     },
     describe: () => ({ label: 'Bounce selection to audio' }),
+    historyNavigationWait: 'none',
     undoable: false,
 });

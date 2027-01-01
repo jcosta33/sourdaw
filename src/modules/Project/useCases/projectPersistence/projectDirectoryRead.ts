@@ -3,6 +3,8 @@ import { prepareExternalProjectDocument } from '#/modules/CrdtDocument/useCases'
 import { bytesToBase64 } from '#/utils/base64';
 import { readCommittedLoopStation, type CommittedLoopStation } from '#/utils/loopStationProjectData';
 
+import { checkProjectDataVersion, CURRENT_PROJECT_VERSION } from '../../models/ProjectData';
+import { createProjectVersionTooNewError } from '../../models/ProjectVersionError';
 import { type ProjectPcmDurabilitySource } from '../../repositories/project/prepareRegularProjectPcm';
 import { projectDirectory } from '../../repositories/project/projectDirectory';
 import {
@@ -251,6 +253,20 @@ function validateDirectoryPcm(
     }
 }
 
+function parseDirectorySnapshot(snapshot: string, projectId: string): HydratableProjectData {
+    const data: unknown = JSON.parse(snapshot);
+    const versionCheck = checkProjectDataVersion(data);
+    if (versionCheck.status === 'too-new') {
+        throw createProjectVersionTooNewError(
+            `Project version ${versionCheck.version} requires a newer version of Sourdaw`
+        );
+    }
+    if (!isHydratableProjectData(data) || data.meta.projectId !== projectId) {
+        throw new Error('Project directory snapshot does not match its document identity');
+    }
+    return data;
+}
+
 /** Validate the entire generation and prepare playable buffers before changing the open project. */
 export async function prepareProjectDirectoryRead(
     binding: ProjectDirectoryBinding,
@@ -264,10 +280,7 @@ export async function prepareProjectDirectoryRead(
     if (!shouldContinue()) {
         throw new Error('Project directory read was superseded');
     }
-    const data: unknown = JSON.parse(content.snapshot);
-    if (!isHydratableProjectData(data) || data.meta.projectId !== binding.projectId) {
-        throw new Error('Project directory snapshot does not match its document identity');
-    }
+    const data = parseDirectorySnapshot(content.snapshot, binding.projectId);
     const expectedHashes = new Set(collectProjectOriginalHashes(data));
     const manifestHashes = new Set([
         ...content.manifest.media.map((entry) => entry.assetHash),
@@ -291,7 +304,9 @@ export async function prepareProjectDirectoryRead(
             freezeProjectId: entry.freezeProjectId,
         };
     }
-    const preparedDocument = await prepareExternalProjectDocument(content.document, binding.projectId);
+    const preparedDocument = await prepareExternalProjectDocument(content.document, binding.projectId, {
+        maxSupportedDocumentVersion: CURRENT_PROJECT_VERSION,
+    });
     if (!shouldContinue()) {
         throw new Error('Project directory document validation was superseded');
     }

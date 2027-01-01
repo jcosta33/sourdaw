@@ -86,14 +86,14 @@ test.describe('Clip inspector controls', () => {
         expect(
             await swatches.evaluateAll((buttons) => buttons.map((button) => button.getAttribute('aria-label')))
         ).toEqual([
-            'oklch(0.42 0.07 250)',
-            'oklch(0.40 0.07 20)',
-            'oklch(0.42 0.07 150)',
-            'oklch(0.42 0.07 70)',
-            'oklch(0.40 0.06 300)',
-            'oklch(0.40 0.06 340)',
-            'oklch(0.42 0.06 200)',
-            'oklch(0.41 0.07 45)',
+            'Set color steel blue',
+            'Set color muted coral',
+            'Set color sage green',
+            'Set color dusty amber',
+            'Set color muted plum',
+            'Set color dusty rose',
+            'Set color slate teal',
+            'Set color warm terracotta',
         ]);
     });
 });

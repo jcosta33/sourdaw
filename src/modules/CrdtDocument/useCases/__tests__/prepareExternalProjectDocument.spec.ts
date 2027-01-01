@@ -1,4 +1,4 @@
-import { getAllChanges, getHeads } from '@automerge/automerge';
+import { change, getAllChanges, getHeads, init, save } from '@automerge/automerge';
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -20,6 +20,8 @@ import { branchStore, createDefaultBranchStoreState } from '../../stores/branchS
 import { beginPersistenceReplacement } from '../beginPersistenceReplacement';
 import { captureProjectRootIdentity } from '../captureProjectRootIdentity';
 import { compactProject } from '../compactProject';
+import { DOC_PREFIX_ROOT } from '../crdtDocumentTypes';
+import { isNewerDocumentVersionError } from '../isNewerDocumentVersionError';
 import { prepareExternalProjectDocument } from '../prepareExternalProjectDocument';
 import { encodeSdawFile } from '../sdawFileFormat/encodeSdawFile';
 import { sessionUndoWitnessStampPort } from '../sessionUndoWitnessStampPort';
@@ -573,5 +575,60 @@ describe('external project document preflight and commit', () => {
         });
         expect(abortSpy).toHaveBeenCalledOnce();
         expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('write-failed'));
+    });
+
+    it('rejects a root document with a newer version even when projectMeta is absent or changed', async () => {
+        const futureDoc = change(init<Record<string, unknown>>(), (draft) => {
+            draft.version = 4;
+            draft.futureMeta = { changed: true };
+        });
+        const bytes = encodeSdawFile(new Map([[DOC_PREFIX_ROOT, save(futureDoc)]]));
+        const before = captureProjectRootIdentity();
+
+        let thrown: unknown;
+        try {
+            await prepareExternalProjectDocument(bytes, projectId, { maxSupportedDocumentVersion: 3 });
+        } catch (error) {
+            thrown = error;
+        }
+
+        expect(isNewerDocumentVersionError(thrown)).toBe(true);
+        expect(captureProjectRootIdentity()).toBe(before);
+    });
+
+    it('throws SdawFormatError for invalid root.version values', async () => {
+        for (const badVersion of [0, 'bad']) {
+            const badDoc = change(init<Record<string, unknown>>(), (draft) => {
+                draft.version = badVersion;
+                draft.projectMeta = { projectId };
+            });
+            const bytes = encodeSdawFile(new Map([[DOC_PREFIX_ROOT, save(badDoc)]]));
+
+            let thrown: unknown;
+            try {
+                await prepareExternalProjectDocument(bytes, projectId, { maxSupportedDocumentVersion: 3 });
+            } catch (error) {
+                thrown = error;
+            }
+
+            expect(thrown).toMatchObject({ _tag: 'SdawFormat' });
+            expect(isNewerDocumentVersionError(thrown)).toBe(false);
+        }
+    });
+
+    it('accepts supported and absent root.version values when maxSupportedDocumentVersion is set', async () => {
+        for (const version of [3, undefined]) {
+            const doc = change(init<Record<string, unknown>>(), (draft) => {
+                if (version !== undefined) {
+                    draft.version = version;
+                }
+                draft.projectMeta = { projectId };
+            });
+            const bytes = encodeSdawFile(new Map([[DOC_PREFIX_ROOT, save(doc)]]));
+            const prepared = await prepareExternalProjectDocument(bytes, projectId, {
+                maxSupportedDocumentVersion: 3,
+            });
+            expect(prepared.commit).toEqual(expect.any(Function));
+        }
     });
 });

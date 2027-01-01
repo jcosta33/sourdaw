@@ -10,19 +10,26 @@ import {
     isTransformExpectedPointsDiverged,
     validateTransformAction,
 } from './automationTransformUndo';
+import { captureRecordingLaneEditValidation } from './captureRecordingLaneEditValidation';
 import { isLaneTransformSessionEntry } from './validateAutomationSessionEntries';
 
 export const handleInvertAutomation = createHandler<'invertAutomation'>({
     canReportConflict: true,
     validate: validateTransformAction,
     canReapplyAfterDivergence: canReapplyTransformAfterDivergence,
-    execute: (alpha) => {
+    execute: (alpha, context) => {
         const conflict = findTransformConflict(alpha);
         if (conflict) {
             return conflict;
         }
+        const finishRecording = captureRecordingLaneEditValidation(
+            alpha.payload.laneId,
+            context,
+            'The automation lane changed before its values could be inverted.'
+        );
         invertAutomation(alpha.payload.laneId);
-        return { status: 'written' };
+        const lane = getAutomationStoreState()?.lanes.find((candidate) => candidate.id === alpha.payload.laneId);
+        return { status: 'written', commitValidation: finishRecording?.(lane?.points ?? []) };
     },
     isNoop: (action) => {
         if (isTransformExpectedPointsDiverged(action)) {

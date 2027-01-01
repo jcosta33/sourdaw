@@ -21,8 +21,10 @@ const modeKey = (name: string) =>
     within(screen.getByRole('group', { name: 'Glide mode' })).getByRole('button', { name });
 
 function press(name: string, key: string): void {
-    knob(name).focus();
-    fireEvent.keyDown(knob(name), { key });
+    const control = knob(name);
+    control.focus();
+    fireEvent.keyDown(control, { key });
+    fireEvent.keyUp(control, { key });
 }
 
 afterEach(cleanup);
@@ -56,7 +58,10 @@ describe('ModulationSection', () => {
         const onParam = renderSection();
         press(name, 'ArrowUp');
 
-        expect(onParam.mock.calls).toEqual([[key, expect.closeTo(value, 6)]]);
+        expect(onParam.mock.calls).toEqual([
+            [key, expect.closeTo(value, 6)],
+            [key, expect.closeTo(value, 6)],
+        ]);
     });
 
     it.each([
@@ -171,7 +176,7 @@ describe('ModulationSection, controls without effect', () => {
         press('Step sequencer rate', 'ArrowUp');
         press('Chaos speed', 'ArrowUp');
 
-        expect(onParam.mock.calls.map(([key]) => key)).toEqual(['seqRate', 'chaosSpeed']);
+        expect(onParam.mock.calls.map(([key]) => key)).toEqual(['seqRate', 'seqRate', 'chaosSpeed', 'chaosSpeed']);
     });
 
     it.each([0, 0.001])('explains the glide keys with Time at %s, and still sets them', (portamentoTime) => {

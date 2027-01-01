@@ -1,5 +1,6 @@
 import { pendingAutoMatch } from './autoMatchState';
 import { findRecordingLaneId } from './findRecordingLaneId';
+import { finishGainWriteSession } from './finishGainWriteSession';
 import { flushPendingPoints } from './flushPendingPoints';
 import { makeKey } from './makeKey';
 import { activeRecording, touchActive } from './recordingSessionState';
@@ -16,6 +17,9 @@ export function releaseTouchAutomation(
     const key = recordingKey ?? controlKey;
     const session = activeRecording.get(key);
     if (recordingOwner !== undefined && session?.recordingOwner !== recordingOwner) {
+        return;
+    }
+    if (finishGainWriteSession(key)) {
         return;
     }
     withdrawWithheldTouchAutomation(key, recordingOwner);

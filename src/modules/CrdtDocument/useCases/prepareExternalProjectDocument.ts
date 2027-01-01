@@ -7,6 +7,8 @@ import {
 } from '#/infra/store/storage/createAutomergeStorage';
 import { resetActionReplayAuthority } from '#/modules/Command/useCases';
 
+import { createNewerDocumentVersionError } from '../errors/NewerDocumentVersionError';
+import { createSdawFormatError } from '../errors/SdawFormatError';
 import { type DocumentBundle } from '../models/CrdtDocumentTypes';
 import { DEFAULT_CRDT_ROOT_LINEAGE } from '../models/CrdtRootLineage';
 import { automergeRepository, type DecodedBundle } from '../repositories/automergeRepository';
@@ -32,9 +34,34 @@ function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function readProjectRoot(bytes: Uint8Array, projectId: string): Record<string, unknown> {
+function assertSupportedRootVersion(
+    root: Record<string, unknown>,
+    maxSupportedDocumentVersion: number | undefined
+): void {
+    if (root.version === undefined) {
+        return;
+    }
+    if (typeof root.version !== 'number' || !Number.isInteger(root.version) || root.version < 1) {
+        throw createSdawFormatError('Invalid project document version');
+    }
+    if (maxSupportedDocumentVersion !== undefined && root.version > maxSupportedDocumentVersion) {
+        throw createNewerDocumentVersionError(
+            `Project document version ${root.version} requires a newer version of Sourdaw`
+        );
+    }
+}
+
+function readProjectRoot(
+    bytes: Uint8Array,
+    projectId: string,
+    maxSupportedDocumentVersion: number | undefined
+): Record<string, unknown> {
     const root: unknown = load(bytes);
-    if (!isRecord(root) || !isRecord(root.projectMeta) || root.projectMeta.projectId !== projectId) {
+    if (!isRecord(root)) {
+        throw new Error('Project directory document identity differs from its manifest');
+    }
+    assertSupportedRootVersion(root, maxSupportedDocumentVersion);
+    if (!isRecord(root.projectMeta) || root.projectMeta.projectId !== projectId) {
         throw new Error('Project directory document identity differs from its manifest');
     }
     return root;
@@ -165,7 +192,8 @@ async function commitExternalProjectBundle(
 /** Decode and verify external project truth before the current document can be replaced. */
 export async function prepareExternalProjectDocument(
     bytes: Uint8Array,
-    projectId: string
+    projectId: string,
+    options?: { maxSupportedDocumentVersion?: number }
 ): Promise<{
     commit: (input?: CommitExternalProjectDocumentInput) => Promise<CrdtProjectResetResult>;
     rootMediaSlots: { tracks: unknown; arrangements: unknown; loopStation?: unknown };
@@ -178,7 +206,7 @@ export async function prepareExternalProjectDocument(
     if (!rootBytes) {
         throw new Error('Project directory document has no root');
     }
-    const root = readProjectRoot(rootBytes, projectId);
+    const root = readProjectRoot(rootBytes, projectId, options?.maxSupportedDocumentVersion);
 
     return {
         rootMediaSlots: {

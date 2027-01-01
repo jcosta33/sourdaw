@@ -63,7 +63,7 @@ type DawTabStripSize = 'regular' | 'browser' | 'panel' | 'title';
 
 type DawTabStripPlacement = 'main' | 'nested';
 
-const TAB_HEIGHT_CLASS_NAMES: Record<DawTabStripSize, string> = {
+export const TAB_HEIGHT_CLASS_NAMES: Record<DawTabStripSize, string> = {
     regular: 'h-[25px]',
     browser: 'h-[26px]',
     panel: 'h-[35px]',
@@ -75,7 +75,7 @@ const TAB_HEIGHT_CLASS_NAMES: Record<DawTabStripSize, string> = {
 const COMPACT_TAB_BOX =
     'relative flex items-center gap-1 rounded-md mx-px my-1 px-[11px] before:absolute before:inset-x-0 before:-inset-y-[1.5px] text-[12px] focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring';
 
-const TAB_BOX_CLASS_NAMES: Record<DawTabStripSize, string> = {
+export const TAB_BOX_CLASS_NAMES: Record<DawTabStripSize, string> = {
     regular: COMPACT_TAB_BOX,
     browser: COMPACT_TAB_BOX,
     // The pressed shape covers the box's sides, so the focus ring is drawn over it, and the box draws none itself.
@@ -98,7 +98,11 @@ const chosenFaceClassName = (placement: DawTabStripPlacement): string =>
 // sit flat on the sheet with a dimmer label. A nested tab's selected one lies flat on a quiet fill instead.
 // Neither state changes the tab's size, so the label stays put. Forced colours draw the selected tab's
 // Highlight foot over it.
-const tabStateClassName = (selected: boolean, size: DawTabStripSize, placement: DawTabStripPlacement): string => {
+export const tabStateClassName = (
+    selected: boolean,
+    size: DawTabStripSize,
+    placement: DawTabStripPlacement
+): string => {
     if (!selected) {
         return placement === 'main'
             ? 'text-choice-idle hover:text-choice'
@@ -400,7 +404,7 @@ const ScrollEdgeButton = ({ direction, visible, scrollRef, fadePx }: ScrollEdgeB
             size="bare"
             type="button"
             className={cn(
-                'absolute inset-y-0 z-10 flex w-6 items-center justify-center bg-surface-base transition-opacity',
+                'absolute inset-y-0 z-10 flex w-6 items-center justify-center bg-[var(--daw-tab-strip-arrow-ground,var(--color-surface-base))] transition-opacity',
                 // A frame whose edge lies over the strip's right end says by how much.
                 direction === 'left' ? 'left-0' : 'right-[var(--daw-tab-strip-end-inset,0px)]',
                 visible ? 'opacity-100' : 'pointer-events-none opacity-0'
@@ -418,7 +422,8 @@ const moveFocusForKey = (event: KeyboardEvent<HTMLButtonElement>, scroller: HTML
     if (event.altKey || event.ctrlKey || event.metaKey) {
         return;
     }
-    const tabs = Array.from(scroller.querySelectorAll<HTMLElement>('[role="tab"]'));
+    // A tab hidden behind a "more" key is not on screen, so arrows skip it.
+    const tabs = Array.from(scroller.querySelectorAll<HTMLElement>('[role="tab"]:not([hidden])'));
     const currentIndex = tabs.indexOf(event.currentTarget);
     if (currentIndex === -1) {
         return;
@@ -433,11 +438,15 @@ const moveFocusForKey = (event: KeyboardEvent<HTMLButtonElement>, scroller: HTML
     tabs[nextIndex]?.focus();
 };
 
-type TabHandlers = TabFocusHandlers & {
+export type TabHandlers = TabFocusHandlers & {
     handleTabKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => void;
 };
 
-const useTabHandlers = (scrollRef: RefObject<HTMLDivElement | null>, itemKey: string, fadePx: number): TabHandlers => {
+export const useTabHandlers = (
+    scrollRef: RefObject<HTMLDivElement | null>,
+    itemKey: string,
+    fadePx: number
+): TabHandlers => {
     const recovery = useTabFocusRecovery(scrollRef, itemKey);
 
     // The browser's own scroll on focus can leave a tab under an arrow. A pressed tab stays put: moving it on
@@ -484,10 +493,12 @@ type DawTabButtonProps = TabHandlers & {
     placement: DawTabStripPlacement;
     equalWidth: boolean;
     tabClassName: string | undefined;
+    /** Takes the tab out of the layout; only a strip that hides tabs behind a menu sets it. */
+    hidden?: boolean;
     onSelect: () => void;
 };
 
-const DawTabButton = ({
+export const DawTabButton = ({
     item,
     id,
     panelId,
@@ -497,6 +508,7 @@ const DawTabButton = ({
     placement,
     equalWidth,
     tabClassName,
+    hidden,
     onSelect,
     handleTabFocus,
     handleTabBlur,
@@ -509,6 +521,7 @@ const DawTabButton = ({
         aria-selected={selected}
         aria-controls={panelId}
         tabIndex={tabStop ? 0 : -1}
+        hidden={hidden}
         variant="bare"
         size="bare"
         className={cn(
@@ -520,7 +533,9 @@ const DawTabButton = ({
             tabClassName,
             item.className,
             tabStateClassName(selected, size, placement),
-            selected ? item.activeClassName : undefined
+            selected ? item.activeClassName : undefined,
+            // `hidden` as a class too: the tab's own `flex` would otherwise outrank the attribute's display rule.
+            hidden && 'hidden'
         )}
         onClick={onSelect}
         onFocus={handleTabFocus}
