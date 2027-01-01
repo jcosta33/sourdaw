@@ -191,9 +191,15 @@ export const TunerStage = ({ panel }: TunerPanelSectionProps): ReactElement => {
         );
     } else if (state.mode === 'strobe') {
         displayComponent = (
-            <div className="flex h-full w-full items-center justify-center px-4">
-                <StrobeDisplay cents={state.cents} active={reliable} />
-            </div>
+            <StrobeDisplay
+                cents={state.cents}
+                active={reliable}
+                confidence={alpha}
+                noteName={state.noteName}
+                octave={state.octave}
+                frequency={state.frequency}
+                confidenceText={pitch.confidenceText}
+            />
         );
     } else {
         displayComponent = (
