@@ -59,6 +59,11 @@ export const LEDGER_READERS: Readonly<Record<string, LedgerReader>> = {
     'scripts/runLint.ts': { kind: 'step', step: 'Lint' },
     'scripts/lintQualityBudget.ts': { kind: 'step', step: 'Lint' },
     'scripts/lintSizeCeilings.ts': { kind: 'step', step: 'Size baseline only shrinks' },
+    'scripts/rustSizeCeilings.ts': { kind: 'step', step: 'Size baseline only shrinks' },
+    'scripts/__tests__/rustSizeCeilings.spec.ts': {
+        kind: 'excluded',
+        reason: 'exercises Rust size-ceiling functions over fixture repositories; live ledger is checked by lintSizeBaseline.spec.ts and checkSizeBaselineShrinks.ts',
+    },
     'scripts/__tests__/lintNativeExceptionGrowth.spec.ts': {
         kind: 'excluded',
         reason: 'uses constructed fixture configs only',

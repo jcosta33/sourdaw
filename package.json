@@ -21,7 +21,7 @@
         "build": "vite build",
         "preview": "vite preview",
         "test:watch": "vitest",
-        "test:health-gates": "pnpm test:run scripts/__tests__/healthGatesWorkflow.spec.ts scripts/__tests__/prLintScope.spec.ts scripts/__tests__/prAffectedUnitGraph.spec.ts scripts/__tests__/prAffectedUnitPlan.spec.ts scripts/__tests__/prAffectedUnitExecution.spec.ts scripts/__tests__/prValidationScope.spec.ts scripts/__tests__/prSecretScanBaseFetch.spec.ts scripts/__tests__/playwrightRuntimePin.spec.ts scripts/__tests__/prChangedFilePreflight.spec.ts && sh scripts/test-health-gate-scripts.sh",
+        "test:health-gates": "pnpm test:run scripts/__tests__/healthGatesWorkflow.spec.ts scripts/__tests__/prLintScope.spec.ts scripts/__tests__/prAffectedUnitGraph.spec.ts scripts/__tests__/prAffectedUnitPlan.spec.ts scripts/__tests__/prAffectedUnitExecution.spec.ts scripts/__tests__/prValidationScope.spec.ts scripts/__tests__/prSecretScanBaseFetch.spec.ts scripts/__tests__/playwrightRuntimePin.spec.ts scripts/__tests__/prChangedFilePreflight.spec.ts scripts/__tests__/rustSizeCeilings.spec.ts && sh scripts/test-health-gate-scripts.sh",
         "harness:plugin:install": "node scripts/installHarnessPlugin.ts",
         "health:rust": "sh scripts/health-gates-rust.sh",
         "test:run": "node scripts/runVitestZeroTestGuard.ts",

@@ -722,3 +722,45 @@ it(
     },
     TWO_BATCH_CASE_TIMEOUT_MS
 );
+
+it(
+    'fails preflight when a PR adds an over-floor Rust production file or raises a Rust ceiling',
+    () => {
+        const overFloor = fixture();
+        overFloor.write('scripts/rustSizeCeilings.json', '{}\n');
+        overFloor.git('add', 'scripts/rustSizeCeilings.json');
+        overFloor.git('commit', '-qm', 'seed rust ceilings');
+        overFloor.write('crates/demo/src/lib.rs', 'fn item() {}\n'.repeat(601));
+        const overFloorResult = overFloor.run();
+        expect(overFloorResult.status).toBe(1);
+        expect(overFloorResult.stderr).toContain(
+            'crates/demo/src/lib.rs: 601 production lines exceeds the 600-line limit'
+        );
+        expect(overFloorResult.stderr).toContain('rust size ceilings: rust size ceilings failed');
+
+        const raised = fixture();
+        raised.write('crates/demo/src/lib.rs', 'fn item() {}\n'.repeat(650));
+        raised.write('scripts/rustSizeCeilings.json', '{\n    "crates/demo/src/lib.rs": 700\n}\n');
+        raised.git('add', '.');
+        raised.git('commit', '-qm', 'seed rust ceilings');
+        const seedSha = raised.git('rev-parse', 'HEAD');
+        raised.write('scripts/rustSizeCeilings.json', '{\n    "crates/demo/src/lib.rs": 750\n}\n');
+        raised.git('add', '-A');
+        raised.git('commit', '-qm', 'raise rust ceiling');
+        const headSha = raised.git('rev-parse', 'HEAD');
+        const raisedResult = spawnBoundedSync(
+            'node',
+            [entry],
+            {
+                cwd: raised.root,
+                env: { ...process.env, GITHUB_ACTIONS: 'false', BASE_SHA: seedSha, HEAD_SHA: headSha },
+                encoding: 'utf8',
+            },
+            ENTRY_PROCESSES * SPAWN_CEILING_MS
+        );
+        expect(raisedResult.status).toBe(1);
+        expect(raisedResult.stderr).toContain('crates/demo/src/lib.rs: ceiling raised from 700 to 750');
+        expect(raisedResult.stderr).toContain('rust size ceilings: rust size ceilings failed');
+    },
+    CASE_TIMEOUT_MS
+);
