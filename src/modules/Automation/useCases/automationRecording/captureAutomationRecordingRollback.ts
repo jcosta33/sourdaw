@@ -70,7 +70,7 @@ export function captureAutomationRecordingRollback(): () => void {
         restoreUnfinalizedLaneMap(writePassCompBaselines, compSnapshot, epochs);
         restoreMap(retainedGainWritePasses, retainedSnapshot);
         restoreMap(ordinaryGainHistory, ordinaryHistorySnapshot);
-        restoreMap(pendingOrdinaryGainHistory, pendingHistorySnapshot);
+        restoreUnfinalizedLaneMap(pendingOrdinaryGainHistory, pendingHistorySnapshot, epochs);
         ordinaryGainRecordingWrites.clear();
         for (const identity of ordinarySnapshot) {
             ordinaryGainRecordingWrites.add(identity);

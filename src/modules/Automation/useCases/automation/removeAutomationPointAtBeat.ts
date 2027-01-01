@@ -107,13 +107,19 @@ export async function removeAutomationPointAtBeat(
         notifyUser(CHANGED_WARNING, 'warning');
         return;
     }
-    const findRefusal = () => findPointRemovalRefusal(laneId, rootIdentity, laneObjectId, expectedBeatGroup);
+    function findPreExecuteRefusal(): string | null {
+        return findPointRemovalRefusal(laneId, rootIdentity, laneObjectId, expectedBeatGroup);
+    }
+
+    function findCommitRefusal(): string | null {
+        return findPointRemovalRefusal(laneId, rootIdentity, laneObjectId, null);
+    }
 
     if (batchActions !== null) {
         await executeUserAppActionBatch(batchActions, {
             skipUndo: true,
             skipMacroRecording: true,
-            authorizeFirstHandler: findRefusal,
+            authorizeFirstHandler: findPreExecuteRefusal,
             onCommitted: () => onCommitted(),
         });
         return;
@@ -124,9 +130,9 @@ export async function removeAutomationPointAtBeat(
         {
             skipUndo: true,
             skipMacroRecording: true,
-            authorizeFirstHandler: findRefusal,
+            authorizeFirstHandler: findPreExecuteRefusal,
             shouldCommit: () => {
-                const refusal = findRefusal();
+                const refusal = findCommitRefusal();
                 if (refusal === null) {
                     return true;
                 }
