@@ -378,55 +378,6 @@ export const RotaryKnob = ({
     // because a mid-gesture resync would fight the pointer — the owner clamps
     // each transient, and adopting the clamp would drag the gesture back to the
     // rail on every move.
-    // The snap-home dead-zone must stay smaller than one keyboard step of the
-    // active resolution. A fixed (max-min)*1% zone is wider than a step for
-    // bipolar fine-stepped knobs (e.g. -1..1, step 0.01 → ±0.02 zone), so an
-    // arrow keystroke computed the next value, the clamp snapped it straight
-    // back to the default, and the Object.is guard swallowed the change —
-    // keyboard alone could never leave the default. Half of the smaller of
-    // (step, 1% of range) still catches a pointer release that lands near the
-    // default, which is the gesture the snap exists for.
-    const clamp = (value1: number, currentStep: number = step): number => {
-        const snapZone = Math.min(currentStep, (max - min) * 0.01) / 2;
-        let clamped = Math.max(min, Math.min(max, value1));
-        if (bipolar && Math.abs(clamped - defaultValue) < snapZone) {
-            clamped = defaultValue;
-        }
-        return clamped;
-    };
-
-    const quantize = (raw: number, currentStep: number): number => {
-        const safeStep = Math.max(Number.EPSILON, currentStep);
-        const stepFromMin = Math.round((raw - min) / safeStep);
-        const quantized = min + stepFromMin * safeStep;
-        return clamp(Number(quantized.toPrecision(15)), safeStep);
-    };
-
-    const computeKnobKeyValue = ({ key, shiftKey, liveValue }: SliderKeyStepInput): number => {
-        if (key === 'Home') {
-            return clamp(min);
-        }
-        if (key === 'End') {
-            return clamp(max);
-        }
-        const currentStep = Math.max(Number.EPSILON, shiftKey ? fineStep : step);
-        const direction = key === 'ArrowUp' || key === 'ArrowRight' ? 1 : -1;
-        return quantize(liveValue + direction * currentStep, currentStep);
-    };
-
-    const keyboardGesture = useSliderKeyboardGesture({
-        value,
-        isDraggingRef: draggingRef,
-        currentValueRef,
-        includePageKeys: false,
-        disabled,
-        gestureOwner,
-        gestureAuthority,
-        onChange,
-        onGestureCancel,
-        computeNextValue: computeKnobKeyValue,
-    });
-
     useLayoutEffect(() => {
         if (!draggingRef.current && !keyboardGesture.isActive()) {
             currentValueRef.current = value;
@@ -564,55 +515,6 @@ export const RotaryKnob = ({
             baseMarkRef.current.hidden = false;
         }
     };
-
-    // The snap-home dead-zone must stay smaller than one keyboard step of the
-    // active resolution. A fixed (max-min)*1% zone is wider than a step for
-    // bipolar fine-stepped knobs (e.g. -1..1, step 0.01 → ±0.02 zone), so an
-    // arrow keystroke computed the next value, the clamp snapped it straight
-    // back to the default, and the Object.is guard swallowed the change —
-    // keyboard alone could never leave the default. Half of the smaller of
-    // (step, 1% of range) still catches a pointer release that lands near the
-    // default, which is the gesture the snap exists for.
-    const clamp = (value1: number, currentStep: number = step): number => {
-        const snapZone = Math.min(currentStep, (max - min) * 0.01) / 2;
-        let clamped = Math.max(min, Math.min(max, value1));
-        if (bipolar && Math.abs(clamped - defaultValue) < snapZone) {
-            clamped = defaultValue;
-        }
-        return clamped;
-    };
-
-    const quantize = (raw: number, currentStep: number): number => {
-        const safeStep = Math.max(Number.EPSILON, currentStep);
-        const stepFromMin = Math.round((raw - min) / safeStep);
-        const quantized = min + stepFromMin * safeStep;
-        return clamp(Number(quantized.toPrecision(15)), safeStep);
-    };
-
-    const computeKnobKeyValue = ({ key, shiftKey, liveValue }: SliderKeyStepInput): number => {
-        if (key === 'Home') {
-            return clamp(min);
-        }
-        if (key === 'End') {
-            return clamp(max);
-        }
-        const currentStep = Math.max(Number.EPSILON, shiftKey ? fineStep : step);
-        const direction = key === 'ArrowUp' || key === 'ArrowRight' ? 1 : -1;
-        return quantize(liveValue + direction * currentStep, currentStep);
-    };
-
-    const keyboardGesture = useSliderKeyboardGesture({
-        value,
-        isDraggingRef: draggingRef,
-        currentValueRef,
-        includePageKeys: false,
-        disabled,
-        gestureOwner,
-        gestureAuthority,
-        onChange,
-        onGestureCancel,
-        computeNextValue: computeKnobKeyValue,
-    });
 
     useLayoutEffect(() => {
         syncDrivenVisualRef.current = syncDrivenVisual;
