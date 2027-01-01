@@ -4,10 +4,7 @@ import { type AudioGraphCommand } from '../../models/AudioGraphBackend';
 
 import { admitNativeClipExpansion } from './admitNativeClipExpansion';
 import { audibleFractionalFades } from './audibleFractionalFades';
-import {
-    projectOfflineAudioClipPlaybacks,
-    type OfflineProjectableAudioClip,
-} from './projectOfflineAudioClipPlaybacks';
+import { projectOfflineAudioClipPlaybacks, type OfflineProjectableAudioClip } from './projectOfflineAudioClipPlaybacks';
 import { scheduleNativeClipCommand } from './scheduleNativeClipCommand';
 
 export type BuildNativeTrackClipCommandsResult =

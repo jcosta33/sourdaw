@@ -1860,16 +1860,21 @@ describe('renderOfflineWithNativeEngine — audio clips end at the region end', 
                 },
             ],
         });
+        let receipt: NativeOfflineRenderInput['receipt'];
+        if (options.capability) {
+            let receiptTransport = transport;
+            if (options.capability !== 'supported') {
+                receiptTransport = capturingTransport(frameCount).transport;
+            }
+            receipt = {
+                available: true,
+                transport: receiptTransport,
+                graphCapabilities: { fractionalClipFadeIntervals: true },
+            };
+        }
         const result = await renderOfflineWithNativeEngine({
             transport,
-            receipt: options.capability
-                ? {
-                      available: true,
-                      transport:
-                          options.capability === 'supported' ? transport : capturingTransport(frameCount).transport,
-                      graphCapabilities: { fractionalClipFadeIntervals: true },
-                  }
-                : undefined,
+            receipt,
             ...timeline,
             frameCount,
             durationSeconds: 8,
