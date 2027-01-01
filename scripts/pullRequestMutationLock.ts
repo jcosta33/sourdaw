@@ -917,14 +917,23 @@ function refuseOccupiedMutationLock(number: number, oid: string, owner: PullRequ
         );
     }
 
-    const recovery =
-        owner.operation === 'review-publication'
-            ? `pnpm review:publish:recover ${number} --owner ${oid}`
-            : `pnpm deliver --recover-lock ${number} --owner ${oid}`;
-    const proof =
-        owner.operation === 'review-publication'
-            ? 'Recovery verifies the retained payload, matching bundle and stable remote review state.'
-            : 'Recovery verifies stable remote state; the original operation still needs its own gates.';
+    if (owner.operation === 'review-publication') {
+        const recovery = `pnpm review:publish:recover ${number} --owner ${oid}`;
+        const proof =
+            'Recovery authenticates the recorded publication identity and verifies the retained payload, matching bundle and stable remote review state.';
+        const absentGuidance =
+            owner.mutation.phase === 'remote-mutation-attempted'
+                ? ' Because a remote review write was attempted, add --attest-absent only after you independently prove no review landed.'
+                : '';
+
+        fail(
+            `PR #${number} mutation lock held by recorded operation ${owner.operation}, ${identity}. ${wait} ` +
+                `When the recorded fence is proven dead, use ${recovery} from the protected primary. ${proof}${absentGuidance}`
+        );
+    }
+
+    const recovery = `pnpm deliver --recover-lock ${number} --owner ${oid}`;
+    const proof = 'Recovery verifies stable remote state; the original operation still needs its own gates.';
 
     fail(
         `PR #${number} mutation lock held by recorded operation ${owner.operation}, ${identity}. ${wait} ` +

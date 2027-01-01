@@ -4528,9 +4528,7 @@ describe('package scripts and gitignore', () => {
         };
         try {
             await withPullRequestDeliveryLock(root, 2495, async () => {
-                await expect(coordinatePublishReview(2495, publishDependencies)).rejects.toThrow(
-                    /mutation lock held/
-                );
+                await expect(coordinatePublishReview(2495, publishDependencies)).rejects.toThrow(/mutation lock held/);
                 expect(entered).toEqual(['publish:authenticate']);
                 expect(deliveryLockExists(root, 2495)).toBe(true);
             });
