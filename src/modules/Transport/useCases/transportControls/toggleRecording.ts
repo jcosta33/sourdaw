@@ -314,7 +314,7 @@ async function rollPlaybackAfterRecordingStart(
     const recordPointBeat = current.playheadPosition;
     const rollStartBeat = resolveRollStartBeat(current, timeSignatureMapStore.value?.changes ?? []);
     transportHold.rollLeadBeats = recordPointBeat - rollStartBeat;
-    const rollOptions = anchorBeat !== undefined ? { countIn: true } : undefined;
+    const rollOptions = anchorBeat !== undefined ? ({ countIn: true } as const) : undefined;
     await startPlayback(createPlaybackRollHandler(transportHold, recordPointBeat), rollOptions);
     if (transportHold.rolledAtContextSeconds === null && stillOwnsStoppedRecording()) {
         await stopActiveRecording(stillOwnsStoppedRecording);

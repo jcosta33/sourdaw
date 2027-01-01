@@ -257,6 +257,40 @@ async function writePcmChunk(chunk: Uint8Array<ArrayBuffer>): Promise<void> {
     }
 }
 
+function validateDrainedSampleZero(acquiredSampleZeroContextFrame: number | null, chunkLength: number): boolean {
+    if (acquiredSampleZeroContextFrame === null) {
+        if (chunkLength > 0 || totalSamplesWritten > 0) {
+            abandonTake('Recording sample-zero frame receipt was missing from a nonempty take; take abandoned');
+            return false;
+        }
+        return true;
+    }
+    if (sampleZeroContextFrame === null) {
+        sampleZeroContextFrame = acquiredSampleZeroContextFrame;
+        return true;
+    }
+    if (sampleZeroContextFrame !== acquiredSampleZeroContextFrame) {
+        abandonTake('Recording sample-zero frame receipt changed during capture; take abandoned');
+        return false;
+    }
+    return true;
+}
+
+async function validateDrainedChunkSize(chunkSamples: number): Promise<boolean> {
+    if (chunkSamples % workerChannelCount !== 0) {
+        abandonTake('Recording ring contained an incomplete PCM frame; take abandoned');
+        return false;
+    }
+    if (!canAppendWavSamples(totalSamplesWritten, chunkSamples)) {
+        await finalizePartialTake(
+            'worker-error',
+            `Recording exceeds the float32 RIFF limit of ${String(MAX_MONO_FLOAT32_RIFF_SAMPLES)} samples; take abandoned`
+        );
+        return false;
+    }
+    return true;
+}
+
 async function drain(phase: 'poll' | 'final'): Promise<DrainResult> {
     if (!ring || !control || (!opfsWritable && !syncHandle) || takeAbandoned) {
         return 'failed';
@@ -286,15 +320,7 @@ async function drain(phase: 'poll' | 'final'): Promise<DrainResult> {
         return 'failed';
     }
     const { chunk, nextReadHead, sampleZeroContextFrame: acquiredSampleZeroContextFrame } = acquired;
-    if (acquiredSampleZeroContextFrame === null) {
-        if (chunk.length > 0 || totalSamplesWritten > 0) {
-            abandonTake('Recording sample-zero frame receipt was missing from a nonempty take; take abandoned');
-            return 'failed';
-        }
-    } else if (sampleZeroContextFrame === null) {
-        sampleZeroContextFrame = acquiredSampleZeroContextFrame;
-    } else if (sampleZeroContextFrame !== acquiredSampleZeroContextFrame) {
-        abandonTake('Recording sample-zero frame receipt changed during capture; take abandoned');
+    if (!validateDrainedSampleZero(acquiredSampleZeroContextFrame, chunk.length)) {
         return 'failed';
     }
     if (chunk.length === 0) {
@@ -302,15 +328,7 @@ async function drain(phase: 'poll' | 'final'): Promise<DrainResult> {
     }
 
     const chunkSamples = chunk.byteLength / Float32Array.BYTES_PER_ELEMENT;
-    if (chunkSamples % workerChannelCount !== 0) {
-        abandonTake('Recording ring contained an incomplete PCM frame; take abandoned');
-        return 'failed';
-    }
-    if (!canAppendWavSamples(totalSamplesWritten, chunkSamples)) {
-        await finalizePartialTake(
-            'worker-error',
-            `Recording exceeds the float32 RIFF limit of ${String(MAX_MONO_FLOAT32_RIFF_SAMPLES)} samples; take abandoned`
-        );
+    if (!(await validateDrainedChunkSize(chunkSamples))) {
         return 'failed';
     }
     const nextTotalSamples = totalSamplesWritten + chunkSamples;

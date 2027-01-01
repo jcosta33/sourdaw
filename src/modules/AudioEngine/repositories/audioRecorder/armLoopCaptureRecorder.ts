@@ -266,7 +266,7 @@ export function armLoopCaptureRecorder(input: {
             | { kind: 'crash' | 'flush-timeout'; fallbackMessage: string }
     ): void {
         if (!isStillActive() || reading) {
-            if (source.kind !== 'worker' && session.status !== 'settled' && !reading) {
+            if (source.kind !== 'worker' && session.status !== 'settled') {
                 session.fail(source.fallbackMessage);
             }
             return;

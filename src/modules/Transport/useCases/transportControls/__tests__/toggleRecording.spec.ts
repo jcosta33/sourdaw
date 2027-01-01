@@ -1893,6 +1893,7 @@ describe('toggleRecording', () => {
                     events.push(`finalize:${outcome}`);
                 });
 
+                publishPlaybackClock(4);
                 toggleRecording();
                 await vi.waitFor(() => expect(mocks.startRecording).toHaveBeenCalledOnce());
                 const recordingCallback = mocks.startAudioRecording.mock.calls[0]?.[1];
@@ -1987,7 +1988,7 @@ describe('toggleRecording', () => {
                 { id: 'clip-muted-partial', trackId: 'track-audio', startBeat: 8, endBeat: 8 },
             ]);
             vi.mocked(prepareRecoveredRecording).mockImplementationOnce((clip, endBeat) => ({
-                ...(clip as Parameters<typeof prepareRecoveredRecording>[0]),
+                ...clip,
                 name: 'Recovered recording — align before playback',
                 startBeat: 0,
                 endBeat,

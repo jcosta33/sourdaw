@@ -6,7 +6,7 @@ import { logger } from '#/infra/logger/appLogger';
 import { createControlledLockManager } from '#/infra/testing/createControlledLockManager';
 
 import { type AudioEngine } from '../../../models/AudioEngineState';
-import { parseRecordingTempId, recordingMetaFileName } from '../../../models/RecordingRecovery';
+import { parseRecordingTempId, recordingLockName, recordingMetaFileName } from '../../../models/RecordingRecovery';
 import {
     publishInvalidRecordingInput,
     storeRecordingSampleCount,
