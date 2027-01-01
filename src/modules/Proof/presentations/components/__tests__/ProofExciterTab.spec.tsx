@@ -42,7 +42,9 @@ describe('ProofExciterTab', () => {
             const typeGroup = within(bandGroup).getByRole('radiogroup', {
                 name: `Exciter ${bandName} saturation type`,
             });
-            const radioLabels = within(typeGroup).getAllByRole('radio').map((radio) => radio.textContent);
+            const radioLabels = within(typeGroup)
+                .getAllByRole('radio')
+                .map((radio) => radio.textContent);
             expect(radioLabels).toEqual(['Tape', 'Tube', 'Transistor', 'Warm']);
             expect(within(bandGroup).getByRole('slider', { name: `Exciter ${bandName} drive` })).toBeInTheDocument();
             expect(within(bandGroup).getByRole('slider', { name: `Exciter ${bandName} blend` })).toBeInTheDocument();
