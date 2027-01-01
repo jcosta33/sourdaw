@@ -796,8 +796,8 @@ describe('Grinder parameter, choice, preset, snapshot, and neural undo integrati
             neuralCustomTier: 2,
             neuralCustomModelDigest0: expect.any(Number),
         });
-        const allFinite = audioParamWrites.every(([, , , v]) => typeof v === 'number' && Number.isFinite(v));
-        expect(allFinite).toBe(true);
+        const allInitialFinite = audioParamWrites.every(([, , , v]) => typeof v === 'number' && Number.isFinite(v));
+        expect(allInitialFinite).toBe(true);
         await waitFor(() =>
             expect(audioPatchWrites.at(-1)?.[2]).toMatchObject({
                 neuralModelMode: 'imported',
@@ -855,8 +855,8 @@ describe('Grinder parameter, choice, preset, snapshot, and neural undo integrati
             neuralCustomTier: 2,
             neuralCustomModelDigest0: expect.any(Number),
         });
-        const allFinite = audioParamWrites.every(([, , , v]) => typeof v === 'number' && Number.isFinite(v));
-        expect(allFinite).toBe(true);
+        const allSwitchFinite = audioParamWrites.every(([, , , v]) => typeof v === 'number' && Number.isFinite(v));
+        expect(allSwitchFinite).toBe(true);
         await waitFor(() =>
             expect(audioPatchWrites.at(-1)?.[2]).toMatchObject({
                 neuralModelMode: 'imported',
