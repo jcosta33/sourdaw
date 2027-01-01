@@ -36,6 +36,7 @@ import type {
 } from '#/modules/AudioEngine/useCases';
 import type { modulationDisplayPort } from '#/modules/Automation/ports';
 import type { setModulationDependencies } from '#/modules/Automation/useCases';
+import type { configurePreJoinBackupPort } from '#/modules/Collaboration/ports';
 import type { configureDurableAssetCommitProof } from '#/modules/Collaboration/useCases';
 import type { resetActionReplayAuthority, syncActionReplayMetadata } from '#/modules/Command/useCases';
 import type { subscribeToPublishedActionHistory } from '#/modules/CrdtDocument/useCases';
@@ -278,8 +279,12 @@ const {
     updateTunerTelemetryMock,
     canExecuteCommandBatchMock,
     configureCollaborationAssetOwnerMock,
+    configurePreJoinBackupPortMock,
     configureSharedProjectOpenerMock,
+    createProjectBackupMock,
+    openProjectBackupAsCopyMock,
     openSharedProjectMock,
+    releaseProjectBackupPinMock,
     configureProjectOriginalMediaMock,
     originalMediaMocks,
     configureDurableAssetCommitProofMock,
@@ -371,8 +376,12 @@ const {
         configureCommandBatchIdempotencyMock: vi.fn(),
         canExecuteCommandBatchMock: vi.fn(() => true),
         configureCollaborationAssetOwnerMock: vi.fn(),
+        configurePreJoinBackupPortMock: vi.fn<typeof configurePreJoinBackupPort>(),
         configureSharedProjectOpenerMock: vi.fn(),
+        createProjectBackupMock: vi.fn(),
+        openProjectBackupAsCopyMock: vi.fn(),
         openSharedProjectMock: vi.fn(),
+        releaseProjectBackupPinMock: vi.fn(),
         configureProjectOriginalMediaMock: vi.fn(),
         originalMediaMocks: { capture: vi.fn(), restore: vi.fn(), activate: vi.fn() },
         configureDurableAssetCommitProofMock: vi.fn<(provider: DurableAssetCommitProofProvider) => void>(),
@@ -697,6 +706,7 @@ vi.mock('#/modules/Collaboration/useCases', () => ({
 
 vi.mock('#/modules/Collaboration/ports', () => ({
     configureCollaborationAssetOwner: configureCollaborationAssetOwnerMock,
+    configurePreJoinBackupPort: configurePreJoinBackupPortMock,
     configureSharedProjectOpener: configureSharedProjectOpenerMock,
 }));
 
@@ -941,7 +951,10 @@ vi.mock('#/modules/Project/useCases', () => ({
     initMissingMediaTracking: noop,
     initPluginStateDirtyTracking: noop,
     initProjectDirtyTracking: noop,
+    createProjectBackup: createProjectBackupMock,
+    openProjectBackupAsCopy: openProjectBackupAsCopyMock,
     openSharedProject: openSharedProjectMock,
+    releaseProjectBackupPin: releaseProjectBackupPinMock,
     getDurableProjectOwnerId: getDurableProjectOwnerIdMock,
     setProjectIdentityTransitionDependencies: setProjectIdentityTransitionDependenciesMock,
 }));
@@ -1434,6 +1447,47 @@ describe('bootstrap', () => {
         expect(configureSharedProjectOpenerMock).toHaveBeenCalledExactlyOnceWith({
             openSharedProject: openSharedProjectMock,
         });
+    });
+
+    it('wires the collaboration pre-join backup port through Project backup use cases', async () => {
+        expect(configurePreJoinBackupPortMock).toHaveBeenCalledTimes(1);
+        const port = configurePreJoinBackupPortMock.mock.calls[0]?.[0];
+        if (!port) {
+            throw new Error('Expected pre-join backup port provider to be registered');
+        }
+        createProjectBackupMock.mockResolvedValueOnce({
+            status: 'created',
+            backup: { backupId: 'b-1', createdAt: 1234 },
+        });
+        await expect(port.capturePreJoinBackup()).resolves.toEqual({
+            status: 'captured',
+            backupId: 'b-1',
+            capturedAt: 1234,
+        });
+        expect(createProjectBackupMock).toHaveBeenCalledWith({
+            reuseIfUnchanged: true,
+            pinFromAutoPrune: true,
+            notifyOnFailure: false,
+        });
+
+        openProjectBackupAsCopyMock.mockResolvedValueOnce({
+            status: 'committed',
+            projectId: 'p-2',
+            projectName: 'Song (Before Ada joined)',
+            createdAt: 5678,
+        });
+        await expect(
+            port.openPreJoinBackupAsCopy({ backupId: 'b-1', copyLabel: 'Before Ada joined' })
+        ).resolves.toEqual({
+            status: 'committed',
+            projectId: 'p-2',
+            projectName: 'Song (Before Ada joined)',
+            createdAt: 5678,
+        });
+        expect(openProjectBackupAsCopyMock).toHaveBeenCalledWith('b-1', { copyLabel: 'Before Ada joined' });
+
+        port.releasePreJoinBackupPin('b-1');
+        expect(releaseProjectBackupPinMock).toHaveBeenCalledWith('b-1');
     });
 
     it('fills the original media port with the Collaboration media store', () => {

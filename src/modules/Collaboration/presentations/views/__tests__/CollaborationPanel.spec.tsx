@@ -1,11 +1,17 @@
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
+import { workspaceStore } from '#/modules/WorkspaceShell/stores';
+
+import { type RemovedPeerRecovery } from '../../../models/CollaborationTypes';
+import { preJoinRecoveryStore } from '../../../stores/preJoinRecoveryStore';
 import { HOST_REMOVED_MESSAGE } from '../../../useCases/collaboration/sessionPeerRoster';
 import { type CollaborationState } from '../../../useCases/collaborationQueries';
 import { CollaborationPanel } from '../CollaborationPanel';
 
 const mocks = vi.hoisted(() => ({
+    workspaceOpen: false,
+    recoveries: [] as RemovedPeerRecovery[],
     useStore: vi.fn((_store: unknown, defaultValue: unknown) => defaultValue),
     closeCollaborationPanel: vi.fn(),
     useCollaborationState: vi.fn(),
@@ -15,6 +21,8 @@ const mocks = vi.hoisted(() => ({
     joinSession: vi.fn(),
     leaveSession: vi.fn(),
     removePeerFromSession: vi.fn(),
+    openRemovedPeerPreJoinCopy: vi.fn(),
+    dismissRemovedPeerRecovery: vi.fn(),
     loggerWarn: vi.fn(),
     clipboardWriteText: vi.fn(),
     notifyUser: vi.fn(),
@@ -56,6 +64,12 @@ vi.mock('../../../useCases/collaboration/leaveSession', () => ({
 vi.mock('../../../useCases/collaboration/removePeerFromSession', () => ({
     removePeerFromSession: mocks.removePeerFromSession,
 }));
+vi.mock('../../../useCases/collaboration/openRemovedPeerPreJoinCopy', () => ({
+    openRemovedPeerPreJoinCopy: mocks.openRemovedPeerPreJoinCopy,
+}));
+vi.mock('../../../useCases/collaboration/dismissRemovedPeerRecovery', () => ({
+    dismissRemovedPeerRecovery: mocks.dismissRemovedPeerRecovery,
+}));
 
 vi.mock('../QrInvite', () => ({
     QrInvite: ({ inviteString }: { inviteString: string }) => <div data-testid="qr-invite">{inviteString}</div>,
@@ -81,12 +95,28 @@ function setState(overrides: Partial<CollaborationState> = {}): void {
 describe('CollaborationPanel', () => {
     beforeEach(() => {
         vi.clearAllMocks();
-        mocks.useStore.mockImplementation((_store, defaultValue) => defaultValue);
+        mocks.workspaceOpen = false;
+        mocks.recoveries = [];
+        mocks.useStore.mockImplementation((store, defaultValue) => {
+            if (store === workspaceStore) {
+                return { collaborationPanelOpen: mocks.workspaceOpen };
+            }
+            if (store === preJoinRecoveryStore) {
+                return mocks.recoveries;
+            }
+            return defaultValue;
+        });
         mocks.clipboardWriteText.mockResolvedValue(undefined);
         mocks.createSession.mockResolvedValue('session-id');
         mocks.joinSession.mockResolvedValue('answer');
         mocks.leaveSession.mockResolvedValue(undefined);
         mocks.removePeerFromSession.mockResolvedValue(undefined);
+        mocks.openRemovedPeerPreJoinCopy.mockResolvedValue({
+            status: 'committed',
+            projectId: 'copy-1',
+            projectName: 'Song (Before Ada joined)',
+            createdAt: 2000,
+        });
         setState();
         Object.assign(navigator, { clipboard: { writeText: mocks.clipboardWriteText } });
     });
@@ -106,7 +136,7 @@ describe('CollaborationPanel', () => {
     });
 
     it('closes when Escape is pressed while the panel is open', () => {
-        mocks.useStore.mockReturnValue({ collaborationPanelOpen: true });
+        mocks.workspaceOpen = true;
         render(<CollaborationPanel />);
 
         const panel = screen.getByRole('dialog', { name: 'Collaborate' });
@@ -116,7 +146,7 @@ describe('CollaborationPanel', () => {
     });
 
     it('closes when Escape is pressed in one of its text fields, which the global handler skips', () => {
-        mocks.useStore.mockReturnValue({ collaborationPanelOpen: true });
+        mocks.workspaceOpen = true;
         render(<CollaborationPanel />);
 
         fireEvent.keyDown(screen.getAllByPlaceholderText('Your name')[0]!, { key: 'Escape' });
@@ -125,7 +155,7 @@ describe('CollaborationPanel', () => {
     });
 
     it('does not close on other keys', () => {
-        mocks.useStore.mockReturnValue({ collaborationPanelOpen: true });
+        mocks.workspaceOpen = true;
         render(<CollaborationPanel />);
 
         const panel = screen.getByRole('dialog', { name: 'Collaborate' });
@@ -135,7 +165,7 @@ describe('CollaborationPanel', () => {
     });
 
     it('closes via the header close button', () => {
-        mocks.useStore.mockReturnValue({ collaborationPanelOpen: true });
+        mocks.workspaceOpen = true;
         render(<CollaborationPanel />);
 
         fireEvent.click(screen.getByRole('button', { name: 'Close' }));
@@ -145,7 +175,7 @@ describe('CollaborationPanel', () => {
 
     describe('status row', () => {
         beforeEach(() => {
-            mocks.useStore.mockReturnValue({ collaborationPanelOpen: true });
+            mocks.workspaceOpen = true;
         });
 
         it('shows the connected label with the live peer count', () => {
@@ -225,7 +255,7 @@ describe('CollaborationPanel', () => {
 
     describe('enabled session — peers and host controls', () => {
         beforeEach(() => {
-            mocks.useStore.mockReturnValue({ collaborationPanelOpen: true });
+            mocks.workspaceOpen = true;
         });
 
         it('lists connected peers when present', () => {
@@ -591,7 +621,7 @@ describe('CollaborationPanel', () => {
 
     describe('disabled session — start / join', () => {
         beforeEach(() => {
-            mocks.useStore.mockReturnValue({ collaborationPanelOpen: true });
+            mocks.workspaceOpen = true;
         });
 
         it('starts a session with the entered host name', async () => {
@@ -731,6 +761,118 @@ describe('CollaborationPanel', () => {
         it('disables Join Session until an invite is entered', () => {
             render(<CollaborationPanel />);
             expect(screen.getByRole('button', { name: /Join Session/i })).toBeDisabled();
+        });
+    });
+
+    describe('pre-join recovery block', () => {
+        beforeEach(() => {
+            mocks.workspaceOpen = true;
+        });
+
+        it('renders Pre-join recovery with Open Pre-Join Copy while connected and after leaving', () => {
+            mocks.recoveries = [
+                {
+                    peerId: 'peer-a',
+                    peerName: 'Ada',
+                    removedAt: 1000,
+                    status: 'available',
+                    backupId: 'backup-a',
+                    capturedAt: 900,
+                },
+            ];
+            setState({ isEnabled: true, isHost: true });
+            const { rerender } = render(<CollaborationPanel />);
+
+            expect(screen.getByText('Pre-join recovery')).toBeInTheDocument();
+            expect(screen.getByText('Before Ada joined')).toBeInTheDocument();
+            expect(screen.getByRole('button', { name: /Open Pre-Join Copy/ })).toBeInTheDocument();
+
+            setState({ isEnabled: false, isHost: false });
+            rerender(<CollaborationPanel />);
+
+            expect(screen.getByText('Pre-join recovery')).toBeInTheDocument();
+            expect(screen.getByRole('button', { name: /Open Pre-Join Copy/ })).toBeInTheDocument();
+        });
+
+        it('calls openRemovedPeerPreJoinCopy on click and guards double-clicks while pending', async () => {
+            const pendingOpen = Promise.withResolvers<{
+                status: 'committed';
+                projectId: string;
+                projectName: string;
+                createdAt: number;
+            }>();
+            mocks.openRemovedPeerPreJoinCopy.mockReturnValueOnce(pendingOpen.promise);
+            mocks.recoveries = [
+                {
+                    peerId: 'peer-a',
+                    peerName: 'Ada',
+                    removedAt: 1000,
+                    status: 'available',
+                    backupId: 'backup-a',
+                    capturedAt: 900,
+                },
+            ];
+            setState({ isEnabled: false });
+            render(<CollaborationPanel />);
+
+            const openButton = screen.getByRole('button', { name: /Open Pre-Join Copy/ });
+            fireEvent.click(openButton);
+
+            expect(mocks.openRemovedPeerPreJoinCopy).toHaveBeenCalledExactlyOnceWith('peer-a');
+            expect(openButton).toBeDisabled();
+            expect(openButton).toHaveAttribute('aria-busy', 'true');
+            expect(screen.getByText('Opening...')).toHaveClass('text-text-secondary!');
+
+            fireEvent.click(openButton);
+            expect(mocks.openRemovedPeerPreJoinCopy).toHaveBeenCalledTimes(1);
+
+            pendingOpen.resolve({
+                status: 'committed',
+                projectId: 'copy-1',
+                projectName: 'Song (Before Ada joined)',
+                createdAt: 2000,
+            });
+            await waitFor(() => expect(openButton).toBeEnabled());
+        });
+
+        it('calls dismissRemovedPeerRecovery when Dismiss is clicked', () => {
+            mocks.recoveries = [
+                {
+                    peerId: 'peer-a',
+                    peerName: 'Ada',
+                    removedAt: 1000,
+                    status: 'available',
+                    backupId: 'backup-a',
+                    capturedAt: 900,
+                },
+            ];
+            render(<CollaborationPanel />);
+
+            fireEvent.click(screen.getByRole('button', { name: 'Dismiss pre-join recovery for Ada' }));
+
+            expect(mocks.dismissRemovedPeerRecovery).toHaveBeenCalledExactlyOnceWith('peer-a');
+        });
+
+        it('renders unavailable notice without Open Pre-Join Copy when status is unavailable', () => {
+            mocks.recoveries = [
+                {
+                    peerId: 'peer-b',
+                    peerName: 'Bea',
+                    removedAt: 1000,
+                    status: 'unavailable',
+                    reason: 'recording was in progress',
+                },
+            ];
+            render(<CollaborationPanel />);
+
+            expect(screen.getByText('Pre-join recovery')).toBeInTheDocument();
+            expect(
+                screen.getByText('No pre-join snapshot was saved before Bea joined (recording was in progress).')
+            ).toBeInTheDocument();
+            expect(screen.queryByRole('button', { name: /Open Pre-Join Copy/ })).not.toBeInTheDocument();
+
+            fireEvent.click(screen.getByRole('button', { name: 'Dismiss pre-join recovery for Bea' }));
+            expect(mocks.dismissRemovedPeerRecovery).toHaveBeenCalledExactlyOnceWith('peer-b');
         });
     });
 });

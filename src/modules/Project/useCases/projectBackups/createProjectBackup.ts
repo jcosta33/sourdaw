@@ -24,12 +24,16 @@ import { projectLoadFailureStore } from '../../stores/projectLoadFailureStore';
 import { projectStore } from '../../stores/projectStore';
 
 import { hashBackupBytes } from './hashBackupBytes';
+import { pinnedProjectBackups } from './pinnedProjectBackups';
 
-import type { ProjectBackupMetadata, ProjectBackupRecord } from '../../repositories/projectBackups/projectBackupTypes';
+import type { ProjectBackupMetadata } from '../../repositories/projectBackups/projectBackupTypes';
 
 type CreateProjectBackupOptions = {
     maxCount?: number;
     now?: () => number;
+    reuseIfUnchanged?: boolean;
+    pinFromAutoPrune?: boolean;
+    notifyOnFailure?: boolean;
 };
 
 type CreateProjectBackupSkipReason =
@@ -57,6 +61,7 @@ type PreparedBackupCapture = {
 
 type PrepareBackupOutcome =
     | { status: 'ready'; capture: PreparedBackupCapture }
+    | { status: 'reused'; backup: ProjectBackupMetadata }
     | { status: 'skipped'; reason: 'unchanged' | 'superseded' }
     | { status: 'failed'; reason: 'quota-exceeded' | 'verification-failed' | 'write-failed'; message: string };
 
@@ -140,7 +145,8 @@ async function drainPendingRetentionReleases(): Promise<void> {
 async function acquireBackupAudioRetention(
     backupId: string,
     projectId: string,
-    audioBufferIds: readonly string[]
+    audioBufferIds: readonly string[],
+    notifyOnFailure: boolean
 ): Promise<AudioRetentionAcquisitionOutcome> {
     const durabilityReceipt = await ensureCachedAudioBuffersDurable(audioBufferIds);
     if (durabilityReceipt.status === 'superseded') {
@@ -150,7 +156,9 @@ async function acquireBackupAudioRetention(
         const failedList = durabilityReceipt.failedIds.join(', ') || 'unknown';
         const message = `Audio buffers could not be made durable (${failedList})`;
         logger.warn('[createProjectBackup] Audio durability failed:', message);
-        notifyUser('Automatic backup failed — project audio could not be secured.', 'error');
+        if (notifyOnFailure) {
+            notifyUser('Automatic backup failed — project audio could not be secured.', 'error');
+        }
         return { status: 'failed', reason: 'audio-durability-failed', message };
     }
 
@@ -180,7 +188,9 @@ async function acquireBackupAudioRetention(
     } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         logger.warn('[createProjectBackup] Audio retention acquisition failed:', error);
-        notifyUser('Automatic backup failed — project audio could not be secured.', 'error');
+        if (notifyOnFailure) {
+            notifyUser('Automatic backup failed — project audio could not be secured.', 'error');
+        }
         return { status: 'failed', reason: 'audio-durability-failed', message };
     } finally {
         durabilityReceipt.release();
@@ -238,23 +248,25 @@ async function rollbackFailedBackup(input: {
     });
 }
 
-function reportWriteOrVerificationFailure(error: unknown): {
-    status: 'failed';
-    reason: 'quota-exceeded' | 'verification-failed' | 'write-failed';
-    message: string;
-} {
+function reportWriteOrVerificationFailure(
+    error: unknown,
+    notifyOnFailure: boolean
+): { status: 'failed'; reason: 'quota-exceeded' | 'verification-failed' | 'write-failed'; message: string } {
     const message = error instanceof Error ? error.message : String(error);
     logger.warn('[createProjectBackup] Backup persistence or verification failed:', error);
+    let reason: 'quota-exceeded' | 'verification-failed' | 'write-failed' = 'write-failed';
+    let notice = 'Automatic backup failed — could not write backup.';
     if (isQuotaError(error, message)) {
-        notifyUser('Automatic backup failed — storage is full. Free space to keep backups.', 'error');
-        return { status: 'failed', reason: 'quota-exceeded', message };
+        reason = 'quota-exceeded';
+        notice = 'Automatic backup failed — storage is full. Free space to keep backups.';
+    } else if (isVerificationError(error, message)) {
+        reason = 'verification-failed';
+        notice = 'Automatic backup failed — the backup could not be verified.';
     }
-    if (isVerificationError(error, message)) {
-        notifyUser('Automatic backup failed — the backup could not be verified.', 'error');
-        return { status: 'failed', reason: 'verification-failed', message };
+    if (notifyOnFailure) {
+        notifyUser(notice, 'error');
     }
-    notifyUser('Automatic backup failed — could not write backup.', 'error');
-    return { status: 'failed', reason: 'write-failed', message };
+    return { status: 'failed', reason, message };
 }
 
 async function pruneSingleExcessBackup(old: ProjectBackupMetadata): Promise<void> {
@@ -294,16 +306,20 @@ async function pruneExcessBackups(projectId: string, newestBackupId: string, max
     const keepCount = Math.max(1, Math.floor(maxCount));
     const all = await listProjectBackupMetadata(projectId);
     const retainedIds = new Set<string>([newestBackupId]);
+    let unpinnedKept = pinnedProjectBackups.isPinned(newestBackupId) ? 0 : 1;
     for (const entry of all) {
-        if (retainedIds.size >= keepCount) {
-            break;
+        if (pinnedProjectBackups.isPinned(entry.backupId)) {
+            retainedIds.add(entry.backupId);
+        } else if (entry.backupId !== newestBackupId && unpinnedKept < keepCount) {
+            retainedIds.add(entry.backupId);
+            unpinnedKept += 1;
         }
-        retainedIds.add(entry.backupId);
     }
 
-    const excess = all.filter((entry) => !retainedIds.has(entry.backupId));
-    for (const old of excess) {
-        await pruneSingleExcessBackup(old);
+    for (const old of all) {
+        if (!retainedIds.has(old.backupId)) {
+            await pruneSingleExcessBackup(old);
+        }
     }
 }
 
@@ -324,12 +340,18 @@ async function captureBackupRootOrSkip(
     }
 }
 
-async function prepareBackupCapture(projectId: string): Promise<PrepareBackupOutcome> {
+async function prepareBackupCapture(
+    projectId: string,
+    reuseIfUnchanged: boolean,
+    notifyOnFailure: boolean
+): Promise<PrepareBackupOutcome> {
     try {
         const currentRevision = settlePendingProjectWritesAndCaptureRevision();
         const existing = await listProjectBackupMetadata(projectId);
         if (existing[0]?.projectRevision === currentRevision) {
-            return { status: 'skipped', reason: 'unchanged' };
+            return reuseIfUnchanged
+                ? { status: 'reused', backup: existing[0] }
+                : { status: 'skipped', reason: 'unchanged' };
         }
 
         const captured = await captureBackupRootOrSkip(projectId);
@@ -353,7 +375,7 @@ async function prepareBackupCapture(projectId: string): Promise<PrepareBackupOut
             },
         };
     } catch (error) {
-        return reportWriteOrVerificationFailure(error);
+        return reportWriteOrVerificationFailure(error, notifyOnFailure);
     }
 }
 
@@ -365,10 +387,13 @@ async function persistAndVerifyBackup(input: {
     maxCount: number;
     ownershipToken: string;
     capture: PreparedBackupCapture;
+    pinFromAutoPrune: boolean;
+    notifyOnFailure: boolean;
 }): Promise<CreateProjectBackupResult> {
-    const { backupId, projectId, projectName, createdAt, maxCount, ownershipToken, capture } = input;
+    const { backupId, projectId, projectName, createdAt, maxCount, ownershipToken, capture, pinFromAutoPrune } = input;
     let wroteIdbRecord = false;
     let folderFileName: string | undefined;
+    let pinned = false;
 
     try {
         const folderResult = await writeProjectFolderBackup({
@@ -377,10 +402,7 @@ async function persistAndVerifyBackup(input: {
             createdAt,
             encodeSdaw: () => packageRootDocument(capture.rootBytes).sdaw,
         });
-        if (folderResult.written) {
-            folderFileName = folderResult.fileName;
-        }
-
+        folderFileName = folderResult.written ? folderResult.fileName : undefined;
         const metadata: ProjectBackupMetadata = {
             backupId,
             projectId,
@@ -393,27 +415,27 @@ async function persistAndVerifyBackup(input: {
             audioOwnershipToken: ownershipToken,
             storageLocation: folderResult.written ? 'folder' : 'browser',
         };
-        if (folderResult.written) {
-            metadata.folderFileName = folderResult.fileName;
+        if (folderFileName !== undefined) {
+            metadata.folderFileName = folderFileName;
         }
 
-        const record: ProjectBackupRecord = { ...metadata, rootBytes: capture.rootBytes };
-        await writeProjectBackupRecord(record);
+        await writeProjectBackupRecord({ ...metadata, rootBytes: capture.rootBytes });
         wroteIdbRecord = true;
 
         await verifyPersistedBackup(backupId, capture.rootBytes, capture.sha256);
+        if (pinFromAutoPrune) {
+            pinnedProjectBackups.pin(backupId);
+            pinned = true;
+        }
         await pruneExcessBackups(projectId, backupId, maxCount);
 
         return { status: 'created', backup: metadata };
     } catch (error) {
-        await rollbackFailedBackup({
-            backupId,
-            projectId,
-            ownershipToken,
-            wroteIdbRecord,
-            folderFileName,
-        });
-        return reportWriteOrVerificationFailure(error);
+        if (pinned) {
+            pinnedProjectBackups.release(backupId);
+        }
+        await rollbackFailedBackup({ backupId, projectId, ownershipToken, wroteIdbRecord, folderFileName });
+        return reportWriteOrVerificationFailure(error, input.notifyOnFailure);
     }
 }
 
@@ -429,14 +451,29 @@ export async function createProjectBackup(options?: CreateProjectBackupOptions):
         return session;
     }
 
-    const prepared = await prepareBackupCapture(session.projectId);
+    const reuseIfUnchanged = options?.reuseIfUnchanged === true;
+    const pinFromAutoPrune = options?.pinFromAutoPrune === true;
+    const notifyOnFailure = options?.notifyOnFailure !== false;
+
+    const prepared = await prepareBackupCapture(session.projectId, reuseIfUnchanged, notifyOnFailure);
+    if (prepared.status === 'reused') {
+        if (pinFromAutoPrune) {
+            pinnedProjectBackups.pin(prepared.backup.backupId);
+        }
+        return { status: 'created', backup: prepared.backup };
+    }
     if (prepared.status !== 'ready') {
         return prepared;
     }
 
     const backupId = crypto.randomUUID();
     const createdAt = (options?.now ?? Date.now)();
-    const retention = await acquireBackupAudioRetention(backupId, session.projectId, prepared.capture.audioBufferIds);
+    const retention = await acquireBackupAudioRetention(
+        backupId,
+        session.projectId,
+        prepared.capture.audioBufferIds,
+        notifyOnFailure
+    );
     if (retention.status !== 'retained') {
         return retention;
     }
@@ -449,5 +486,7 @@ export async function createProjectBackup(options?: CreateProjectBackupOptions):
         maxCount: resolveMaxCount(options?.maxCount),
         ownershipToken: retention.ownershipToken,
         capture: prepared.capture,
+        pinFromAutoPrune,
+        notifyOnFailure,
     });
 }

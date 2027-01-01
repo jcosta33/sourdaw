@@ -24,6 +24,11 @@ export type SessionReceiver = {
     hostLost: (removeHost: () => void) => void;
 };
 
+/** Host-local record of the project snapshot taken before admitting a peer. */
+export type PeerPreJoinBackupRecord =
+    | { status: 'captured'; backupId: string; capturedAt: number }
+    | { status: 'unavailable'; reason: string };
+
 export type InstalledSessionOwner = {
     retired: boolean;
     peerManager: PeerConnectionManager | null;
@@ -41,6 +46,8 @@ export type InstalledSessionOwner = {
     revokedPendingInviteIds: Set<PeerId>;
     /** Maps each admitted peer ID to the pending invite ID used to admit them. */
     peerInviteIds: Map<PeerId, PeerId>;
+    /** Host-local snapshots taken before admitting each peer. */
+    peerPreJoinBackups: Map<PeerId, PeerPreJoinBackupRecord>;
     /** Set while a joiner is still receiving the host's project. */
     receiver: SessionReceiver | null;
 };

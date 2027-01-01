@@ -20,6 +20,7 @@ import { readProjectBackup } from './readProjectBackup';
 
 export type OpenProjectBackupAsCopyOptions = {
     mode?: 'normal' | 'recovery';
+    copyLabel?: string;
     now?: () => number;
 };
 
@@ -93,9 +94,13 @@ async function allocateUniqueCopyCreatedAt(
     return baseCreatedAt + 10_000;
 }
 
-function buildCopyName(projectName: string, backupCreatedAt: number): string {
+function buildCopyName(projectName: string, backupCreatedAt: number, copyLabel?: string): string {
     const trimmedName = projectName.trim();
     const baseName = trimmedName.length > 0 ? trimmedName : 'Untitled Project';
+    const trimmedLabel = copyLabel?.trim();
+    if (trimmedLabel) {
+        return `${baseName} (${trimmedLabel})`;
+    }
     return `${baseName} (Backup ${formatBackupTimestamp(backupCreatedAt)})`;
 }
 
@@ -195,6 +200,7 @@ async function readBackupForCopy(
 async function prepareBackupCopyTarget(
     backupId: string,
     now: () => number,
+    copyLabel: string | undefined,
     isStillCurrent: () => boolean
 ): Promise<PreparedBackupCopyTarget> {
     const readResult = await readBackupForCopy(backupId);
@@ -215,7 +221,7 @@ async function prepareBackupCopyTarget(
         return { status: 'aborted' };
     }
 
-    const copyName = buildCopyName(record.projectName, record.createdAt);
+    const copyName = buildCopyName(record.projectName, record.createdAt, copyLabel);
     const prepared = await prepareBackupCopyDocument(backupId, record.rootBytes, {
         projectId: copyProjectId,
         name: copyName,
@@ -262,7 +268,12 @@ export async function openProjectBackupAsCopy(
         return !transaction.signal.aborted && transaction.canActivate() && isStillChosen();
     }
 
-    const target = await prepareBackupCopyTarget(backupId, options?.now ?? Date.now, isStillCurrent);
+    const target = await prepareBackupCopyTarget(
+        backupId,
+        options?.now ?? Date.now,
+        options?.copyLabel,
+        isStillCurrent
+    );
     if (target.status !== 'ready') {
         transaction.abandon();
         return target;

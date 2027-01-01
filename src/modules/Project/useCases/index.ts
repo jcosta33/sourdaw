@@ -112,3 +112,4 @@ export { listProjectBackups } from './projectBackups/listProjectBackups';
 export { offerBackupRecoveryForFailedOpen } from './projectBackups/offerBackupRecoveryForFailedOpen';
 export { openProjectBackupAsCopy } from './projectBackups/openProjectBackupAsCopy';
 export { readProjectBackup } from './projectBackups/readProjectBackup';
+export { releaseProjectBackupPin } from './projectBackups/releaseProjectBackupPin';

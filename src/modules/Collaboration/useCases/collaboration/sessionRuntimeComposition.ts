@@ -164,6 +164,7 @@ function createSessionOwner(context: SessionRuntimeCompositionContext): Installe
         revokedPeerIds: new Set(),
         revokedPendingInviteIds: new Set(),
         peerInviteIds: new Map(),
+        peerPreJoinBackups: new Map(),
         receiver: null,
     };
     context.lifecycle.install(owner);

@@ -14,16 +14,21 @@ import { workspaceStore } from '#/modules/WorkspaceShell/stores';
 import { closeCollaborationPanel } from '#/modules/WorkspaceShell/useCases';
 import { READABLE_WHEN_UNAVAILABLE_CLASS_NAME } from '#/utils/Styles/readableText';
 
+import { type RemovedPeerRecovery } from '../../models/CollaborationTypes';
+import { preJoinRecoveryStore } from '../../stores/preJoinRecoveryStore';
 import { acceptAnswer } from '../../useCases/collaboration/acceptAnswer';
 import { createSession } from '../../useCases/collaboration/createSession';
+import { dismissRemovedPeerRecovery } from '../../useCases/collaboration/dismissRemovedPeerRecovery';
 import { generateInvite } from '../../useCases/collaboration/generateInvite';
 import { joinSession } from '../../useCases/collaboration/joinSession';
 import { leaveSession } from '../../useCases/collaboration/leaveSession';
+import { openRemovedPeerPreJoinCopy } from '../../useCases/collaboration/openRemovedPeerPreJoinCopy';
 import { removePeerFromSession } from '../../useCases/collaboration/removePeerFromSession';
 import { CollaborationBlock } from '../components/CollaborationBlock';
 import { CollaborationStatusRow } from '../components/CollaborationStatusRow';
 import { InviteCodeRow } from '../components/InviteCodeRow';
 import { PeerListBlock } from '../components/PeerListBlock';
+import { RemovedPeerRecoveryBlock } from '../components/RemovedPeerRecoveryBlock';
 import { useClipboardFeedback } from '../hooks/useClipboardFeedback';
 import { useCollaborationState } from '../hooks/useCollaborationState';
 
@@ -37,9 +42,12 @@ const defaultWorkspaceState: CollaborationWorkspaceState = {
     collaborationPanelOpen: false,
 };
 
+const EMPTY_RECOVERIES: RemovedPeerRecovery[] = [];
+
 export const CollaborationPanel = (): ReactElement | null => {
     const workspace = useStore(workspaceStore, defaultWorkspaceState);
     const panelOpen = workspace.collaborationPanelOpen;
+    const recoveries = useStore(preJoinRecoveryStore, EMPTY_RECOVERIES);
 
     const state = useCollaborationState();
     const [hostName, setHostName] = useState('');
@@ -55,6 +63,7 @@ export const CollaborationPanel = (): ReactElement | null => {
     const [isCreating, setIsCreating] = useState(false);
     const [isJoining, setIsJoining] = useState(false);
     const [isLeaving, setIsLeaving] = useState(false);
+    const [openingRecoveryPeerId, setOpeningRecoveryPeerId] = useState<string | null>(null);
     if (!panelOpen) {
         return null;
     }
@@ -136,6 +145,24 @@ export const CollaborationPanel = (): ReactElement | null => {
         } catch (error) {
             logger.warn('Failed to remove peer from session:', error);
         }
+    };
+
+    const handleOpenPreJoinCopy = async (peerId: string) => {
+        if (openingRecoveryPeerId !== null) {
+            return;
+        }
+        setOpeningRecoveryPeerId(peerId);
+        try {
+            await openRemovedPeerPreJoinCopy(peerId);
+        } catch (error) {
+            logger.warn('Failed to open pre-join recovery copy:', error);
+        } finally {
+            setOpeningRecoveryPeerId((current) => (current === peerId ? null : current));
+        }
+    };
+
+    const handleDismissRecovery = (peerId: string) => {
+        dismissRemovedPeerRecovery(peerId);
     };
 
     const statusIcon = (() => {
@@ -371,6 +398,13 @@ export const CollaborationPanel = (): ReactElement | null => {
                         </CollaborationBlock>
                     </>
                 )}
+
+                <RemovedPeerRecoveryBlock
+                    recoveries={recoveries}
+                    openingPeerId={openingRecoveryPeerId}
+                    onOpenPreJoinCopy={handleOpenPreJoinCopy}
+                    onDismiss={handleDismissRecovery}
+                />
 
                 {quarantinedPeerLabel ? (
                     <CollaborationStatusRow

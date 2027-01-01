@@ -23,6 +23,7 @@ import { defaultProjectStoreState, projectStore } from '../../../stores/projectS
 import { createProjectBackup } from '../createProjectBackup';
 import { listProjectBackups } from '../listProjectBackups';
 import { readProjectBackup } from '../readProjectBackup';
+import { releaseProjectBackupPin } from '../releaseProjectBackupPin';
 
 const mocks = vi.hoisted(() => ({
     transportState: { isPlaying: false, isRecording: false } as { isPlaying: boolean; isRecording: boolean } | null,
@@ -618,5 +619,85 @@ describe('createProjectBackup', () => {
         expect(await readProjectBackup(created.backup.backupId)).toBeNull();
         expect(settlePendingProjectWritesAndCaptureRevision).toHaveBeenCalled();
         expect(logger.warn).not.toHaveBeenCalled();
+    });
+
+    it('reuses the latest backup at the same revision when reuseIfUnchanged is true', async () => {
+        const first = await createProjectBackup({ now: () => 1_700_000_000_000 });
+        if (first.status !== 'created') {
+            throw new Error('Expected initial backup to succeed');
+        }
+
+        expect(await createProjectBackup({ now: () => 1_700_000_030_000 })).toEqual({
+            status: 'skipped',
+            reason: 'unchanged',
+        });
+
+        const reused = await createProjectBackup({
+            reuseIfUnchanged: true,
+            now: () => 1_700_000_060_000,
+        });
+        expect(reused).toEqual({ status: 'created', backup: first.backup });
+        expect(await listProjectBackups('project-1')).toHaveLength(1);
+    });
+
+    it('keeps a pinned backup across maxCount newer backups until releaseProjectBackupPin is called', async () => {
+        const pinned = await createProjectBackup({
+            maxCount: 2,
+            pinFromAutoPrune: true,
+            now: () => 1_700_000_000_000,
+        });
+        if (pinned.status !== 'created') {
+            throw new Error('Expected pinned backup to succeed');
+        }
+
+        mocks.currentRevision = 'rev-2';
+        mocks.rootBytesByRevision.set('rev-2', new Uint8Array([2, 2, 2]));
+        await createProjectBackup({ maxCount: 2, now: () => 1_700_000_060_000 });
+
+        mocks.currentRevision = 'rev-3';
+        mocks.rootBytesByRevision.set('rev-3', new Uint8Array([3, 3, 3]));
+        await createProjectBackup({ maxCount: 2, now: () => 1_700_000_120_000 });
+
+        const retainedWhilePinned = await listProjectBackups('project-1');
+        expect(retainedWhilePinned).toHaveLength(3);
+        expect(retainedWhilePinned.some((entry) => entry.backupId === pinned.backup.backupId)).toBe(true);
+        expect(releaseCheckpointAudioRetention).not.toHaveBeenCalled();
+
+        releaseProjectBackupPin(pinned.backup.backupId);
+
+        mocks.currentRevision = 'rev-4';
+        mocks.rootBytesByRevision.set('rev-4', new Uint8Array([4, 4, 4]));
+        await createProjectBackup({ maxCount: 2, now: () => 1_700_000_180_000 });
+
+        const afterRelease = await listProjectBackups('project-1');
+        expect(afterRelease).toHaveLength(2);
+        expect(afterRelease.some((entry) => entry.backupId === pinned.backup.backupId)).toBe(false);
+        expect(releaseCheckpointAudioRetention).toHaveBeenCalledWith({
+            checkpointId: pinned.backup.backupId,
+            projectOwnerId: 'project-1',
+            ownershipToken: pinned.backup.audioOwnershipToken,
+        });
+    });
+
+    it('suppresses notifyUser on failure when notifyOnFailure is false while still returning failed', async () => {
+        mocks.ensureDurable.mockResolvedValueOnce({ status: 'failed', failedIds: ['buf-missing'] });
+        const durabilityFailure = await createProjectBackup({ notifyOnFailure: false });
+        expect(durabilityFailure).toEqual({
+            status: 'failed',
+            reason: 'audio-durability-failed',
+            message: expect.stringContaining('buf-missing'),
+        });
+        expect(notifyUser).not.toHaveBeenCalled();
+
+        vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementationOnce(() => {
+            throw new Error('Disk error');
+        });
+        const writeFailure = await createProjectBackup({ notifyOnFailure: false });
+        expect(writeFailure).toEqual({
+            status: 'failed',
+            reason: 'write-failed',
+            message: 'Disk error',
+        });
+        expect(notifyUser).not.toHaveBeenCalled();
     });
 });

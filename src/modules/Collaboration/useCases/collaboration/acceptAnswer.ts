@@ -1,5 +1,8 @@
+import { notifyUser } from '#/utils/Notification/notifyUser';
+
 import { createCollaborationError } from '../../errors/CollaborationError';
 import { type SignalingMessage, JOIN_VERSION, sanitizePeerName } from '../../models/CollaborationTypes';
+import { preJoinBackup, type PreJoinBackupCaptureResult } from '../../ports/preJoinBackupPort';
 import { collaborationStore } from '../../stores/collaborationStore';
 import { type CollaborationPeer } from '../collaborationQueries';
 
@@ -293,6 +296,47 @@ function validateDecodedAnswer({
     requireNotRevoked(owner, answer);
 }
 
+async function capturePreJoinSnapshot(): Promise<PreJoinBackupCaptureResult> {
+    try {
+        return await preJoinBackup.capturePreJoinBackup();
+    } catch (error) {
+        return {
+            status: 'unavailable',
+            reason: error instanceof Error ? error.message : String(error),
+        };
+    }
+}
+
+function recordPeerPreJoinBackup(
+    owner: ReturnType<typeof runtime.captureOwner>,
+    answer: Extract<SignalingMessage, { type: 'answer' }>,
+    captureResult: PreJoinBackupCaptureResult
+): void {
+    if (captureResult.status === 'unconfigured') {
+        return;
+    }
+    if (captureResult.status === 'captured') {
+        if (owner) {
+            owner.peerPreJoinBackups.set(answer.peerId, {
+                status: 'captured',
+                backupId: captureResult.backupId,
+                capturedAt: captureResult.capturedAt,
+            });
+        } else {
+            preJoinBackup.releasePreJoinBackupPin(captureResult.backupId);
+        }
+        return;
+    }
+    owner?.peerPreJoinBackups.set(answer.peerId, {
+        status: 'unavailable',
+        reason: captureResult.reason,
+    });
+    notifyUser(
+        `Could not save a pre-join snapshot before ${sanitizePeerName(answer.name)} joined (${captureResult.reason}). If you remove them later, automatic pre-join recovery will not be available.`,
+        'warning'
+    );
+}
+
 export async function acceptAnswer(answerString: string): Promise<void> {
     const owner = runtime.captureOwner();
     const requestWitness = joinAttemptAuthority.capture();
@@ -306,6 +350,7 @@ export async function acceptAnswer(answerString: string): Promise<void> {
     const acceptAttempt = acceptAttemptAuthority.begin();
     let removedCurrentPeer = false;
     let activeAcceptance: ActiveAcceptance | undefined;
+    let capturedBackupId: string | null = null;
     try {
         const currentAcceptance = requirePendingAcceptance(peerManager, originalPendingId, pendingPeer);
         const activePeerManager = currentAcceptance.peerManager;
@@ -322,6 +367,14 @@ export async function acceptAnswer(answerString: string): Promise<void> {
             throw createSupersededOperationError();
         }
         validateDecodedAnswer({ owner, activePeerManager, activePendingId, admittedAcceptance, answer });
+
+        const captureResult = await capturePreJoinSnapshot();
+        if (captureResult.status === 'captured') {
+            capturedBackupId = captureResult.backupId;
+        }
+        if (!isCurrentAcceptance()) {
+            throw createSupersededOperationError();
+        }
 
         const rekeyResult = rekeyAdmittedPeer({
             peerManager: activePeerManager,
@@ -350,9 +403,14 @@ export async function acceptAnswer(answerString: string): Promise<void> {
             runtime.state.pendingInviteId = null;
         }
 
+        capturedBackupId = null;
+        recordPeerPreJoinBackup(owner, answer, captureResult);
         appendAnsweredPeer(answer);
         acceptAttemptAuthority.settle(acceptAttempt);
     } catch (error) {
+        if (capturedBackupId !== null) {
+            preJoinBackup.releasePreJoinBackupPin(capturedBackupId);
+        }
         if (isAcceptanceSuperseded({ owner, requestWitness, peerManager, removedCurrentPeer, activeAcceptance })) {
             throw createSupersededOperationError();
         }

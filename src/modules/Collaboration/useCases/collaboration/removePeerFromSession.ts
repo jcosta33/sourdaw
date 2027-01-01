@@ -1,10 +1,17 @@
 import { logger } from '#/infra/logger/appLogger';
 
 import { createCollaborationError } from '../../errors/CollaborationError';
-import { type CollaborationState, type PeerId } from '../../models/CollaborationTypes';
+import {
+    type CollaborationState,
+    type PeerId,
+    type RemovedPeerRecovery,
+    sanitizePeerName,
+} from '../../models/CollaborationTypes';
+import { preJoinBackup } from '../../ports/preJoinBackupPort';
 import { collaborationStore } from '../../stores/collaborationStore';
+import { preJoinRecoveryStore } from '../../stores/preJoinRecoveryStore';
 
-import { type InstalledSessionOwner } from './sessionContracts';
+import { type InstalledSessionOwner, type PeerPreJoinBackupRecord } from './sessionContracts';
 import { sessionRuntimePrimitives as runtime } from './sessionManagement';
 
 const PEER_REMOVED_SEND_TIMEOUT_MS = 500;
@@ -53,6 +60,40 @@ async function notifyPeerRemoved(peerManager: InstalledSessionOwner['peerManager
     }
 }
 
+function recordRemovedPeerRecovery(
+    peerId: PeerId,
+    peerName: string,
+    preJoinRecord: PeerPreJoinBackupRecord | undefined
+): void {
+    if (!preJoinRecord) {
+        return;
+    }
+    const removedAt = Date.now();
+    const nextEntry: RemovedPeerRecovery =
+        preJoinRecord.status === 'captured'
+            ? {
+                  peerId,
+                  peerName,
+                  removedAt,
+                  status: 'available',
+                  backupId: preJoinRecord.backupId,
+                  capturedAt: preJoinRecord.capturedAt,
+              }
+            : {
+                  peerId,
+                  peerName,
+                  removedAt,
+                  status: 'unavailable',
+                  reason: preJoinRecord.reason,
+              };
+    const existing = preJoinRecoveryStore.value;
+    const previous = existing.find((entry) => entry.peerId === peerId);
+    if (previous?.status === 'available') {
+        preJoinBackup.releasePreJoinBackupPin(previous.backupId);
+    }
+    preJoinRecoveryStore.set([nextEntry, ...existing.filter((entry) => entry.peerId !== peerId)]);
+}
+
 /**
  * Remove a non-host peer from the active collaboration session.
  *
@@ -66,6 +107,11 @@ export async function removePeerFromSession(peerId: PeerId): Promise<void> {
     if (!assertHostCanRemovePeer(owner, collaborationStore.value, peerId)) {
         return;
     }
+
+    const listedPeer = collaborationStore.value?.peers.find((peer) => peer.id === peerId);
+    const peerName = sanitizePeerName(listedPeer?.name ?? 'Peer') || 'Peer';
+    const preJoinRecord = owner.peerPreJoinBackups.get(peerId);
+    owner.peerPreJoinBackups.delete(peerId);
 
     owner.revokedPeerIds.add(peerId);
     const inviteId = owner.peerInviteIds.get(peerId);
@@ -83,6 +129,9 @@ export async function removePeerFromSession(peerId: PeerId): Promise<void> {
     await notifyPeerRemoved(owner.peerManager, peerId);
 
     if (!runtime.canWrite(owner)) {
+        if (preJoinRecord?.status === 'captured') {
+            preJoinBackup.releasePreJoinBackupPin(preJoinRecord.backupId);
+        }
         return;
     }
 
@@ -92,4 +141,6 @@ export async function removePeerFromSession(peerId: PeerId): Promise<void> {
     if (current?.isEnabled && current.isHost && !current.peers.some((peer) => peer.isConnected)) {
         collaborationStore.set({ ...current, connectionStatus: 'disconnected' });
     }
+
+    recordRemovedPeerRecovery(peerId, peerName, preJoinRecord);
 }
