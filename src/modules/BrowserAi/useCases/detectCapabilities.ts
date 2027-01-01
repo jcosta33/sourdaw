@@ -12,26 +12,59 @@
 import { inject } from '#/infra/di/inject';
 import { logger } from '#/infra/logger/appLogger';
 
+import { WebGpuProbeTimeoutError } from '../models/WebGpuProbe';
 import { detectCapabilities as detectCapabilitiesRepo } from '../repositories/capabilityDetector';
-import { beginCapabilityDetection, settleCapabilityError, settleCapabilityReport } from '../stores/capabilityStore';
+import {
+    beginCapabilityDetection,
+    settleCapabilityError,
+    settleCapabilityReport,
+    settleCapabilityTimedOut,
+} from '../stores/capabilityStore';
 
 type DetectCapabilitiesInput = { forceRefresh?: boolean; measureInference?: boolean };
 
+let activeDetection: Promise<void> | null = null;
+
+async function runCapabilityDetection(
+    appLogger: typeof logger,
+    repo: typeof detectCapabilitiesRepo,
+    { forceRefresh, measureInference }: Required<DetectCapabilitiesInput>
+): Promise<void> {
+    const attempt = beginCapabilityDetection();
+    try {
+        const report = await repo({ forceRefresh, measureInference });
+        settleCapabilityReport(attempt, report);
+        appLogger.info(`[BrowserAi] Capability detection complete: ${report.capability} / ${report.webGpuTier}`);
+    } catch (error) {
+        if (error instanceof WebGpuProbeTimeoutError) {
+            settleCapabilityTimedOut(attempt);
+            appLogger.warn('[BrowserAi] Capability detection timed out — capability unknown');
+        } else {
+            const message = error instanceof Error ? error.message : String(error);
+            settleCapabilityError(attempt, message);
+            appLogger.error(new Error(`[BrowserAi] Capability detection failed: ${message}`));
+        }
+    }
+}
+
 export const detectCapabilities = inject({ logger, detectCapabilitiesRepo })(
     ({ logger, detectCapabilitiesRepo }) =>
-        async function detectCapabilities({
+        function detectCapabilities({
             forceRefresh = false,
             measureInference = false,
         }: DetectCapabilitiesInput = {}): Promise<void> {
-            const attempt = beginCapabilityDetection();
-            try {
-                const report = await detectCapabilitiesRepo({ forceRefresh, measureInference });
-                settleCapabilityReport(attempt, report);
-                logger.info(`[BrowserAi] Capability detection complete: ${report.capability} / ${report.webGpuTier}`);
-            } catch (error) {
-                const message = error instanceof Error ? error.message : String(error);
-                settleCapabilityError(attempt, message);
-                logger.error(new Error(`[BrowserAi] Capability detection failed: ${message}`));
+            if (activeDetection !== null) {
+                return activeDetection;
             }
+            const run = runCapabilityDetection(logger, detectCapabilitiesRepo, {
+                forceRefresh,
+                measureInference,
+            }).finally(() => {
+                if (activeDetection === run) {
+                    activeDetection = null;
+                }
+            });
+            activeDetection = run;
+            return run;
         }
 );

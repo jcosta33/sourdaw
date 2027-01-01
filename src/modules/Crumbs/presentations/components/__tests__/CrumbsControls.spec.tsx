@@ -283,7 +283,9 @@ describe('CrumbsControls — strip', () => {
             );
             expect(knob(name)).toHaveAttribute('aria-valuetext', before);
 
-            fireEvent.keyDown(knob(name), { key, shiftKey: true });
+            const control = knob(name);
+            fireEvent.keyDown(control, { key, shiftKey: true });
+            fireEvent.keyUp(control, { key, shiftKey: true });
             rerender(<CrumbsControls {...defaultProps(at(edited))} />);
 
             expect(knob(name)).toHaveAttribute('aria-valuetext', after);
@@ -295,9 +297,14 @@ describe('CrumbsControls — strip', () => {
         const onStackChange = vi.fn();
         render(<CrumbsControls {...defaultProps({ onStackChange })} />);
 
-        fireEvent.keyDown(knob('Voices'), { key: 'ArrowUp', shiftKey: true });
+        const voices = knob('Voices');
+        fireEvent.keyDown(voices, { key: 'ArrowUp', shiftKey: true });
+        fireEvent.keyUp(voices, { key: 'ArrowUp', shiftKey: true });
 
-        expect(onStackChange).toHaveBeenCalledExactlyOnceWith({ stackCount: 3 }, false);
+        expect(onStackChange.mock.calls).toEqual([
+            [{ stackCount: 3 }, true],
+            [{ stackCount: 3 }, false],
+        ]);
     });
 });
 
@@ -309,8 +316,11 @@ describe('CrumbsControls — knobs with no effect', () => {
         expect(knob(name)).toHaveAccessibleDescription(STACK_REASON);
         expect(knob(name).querySelector('.opacity-45')).not.toBeNull();
         expect(knob(name)).not.toHaveAttribute('aria-disabled');
-        fireEvent.keyDown(knob(name), { key: 'ArrowUp' });
-        expect(onStackChange).toHaveBeenCalledOnce();
+        const control = knob(name);
+        fireEvent.keyDown(control, { key: 'ArrowUp' });
+        fireEvent.keyUp(control, { key: 'ArrowUp' });
+        expect(onStackChange).toHaveBeenCalledTimes(2);
+        expect(onStackChange).toHaveBeenLastCalledWith(expect.any(Object), false);
     });
 
     it.each(['Detune', 'Spread'])('draws %s at full strength with two voices', (name) => {
@@ -327,8 +337,13 @@ describe('CrumbsControls — knobs with no effect', () => {
         expect(knob('Release')).toHaveAccessibleDescription(RELEASE_REASON);
         expect(knob('Release').querySelector('.opacity-45')).not.toBeNull();
         expect(knob('Release')).not.toHaveAttribute('aria-disabled');
-        fireEvent.keyDown(knob('Release'), { key: 'ArrowUp' });
-        expect(onParamChange).toHaveBeenCalledExactlyOnceWith('release', 0.101, false);
+        const release = knob('Release');
+        fireEvent.keyDown(release, { key: 'ArrowUp' });
+        fireEvent.keyUp(release, { key: 'ArrowUp' });
+        expect(onParamChange.mock.calls).toEqual([
+            ['release', 0.101, true],
+            ['release', 0.101, false],
+        ]);
     });
 
     it.each(['quick', 'drum', 'warp', 'record'] as const)('draws Release at full strength in %s mode', (mode) => {
@@ -346,10 +361,15 @@ describe('CrumbsControls — knob interactions', () => {
             const onParamChange = vi.fn();
             render(<CrumbsControls {...defaultProps({ ...overrides, onParamChange })} />);
 
-            expect(knob(label)).toHaveAttribute('aria-valuenow', String(value));
-            fireEvent.keyDown(knob(label), { key: 'ArrowUp' });
+            const control = knob(label);
+            expect(control).toHaveAttribute('aria-valuenow', String(value));
+            fireEvent.keyDown(control, { key: 'ArrowUp' });
+            fireEvent.keyUp(control, { key: 'ArrowUp' });
 
-            expect(onParamChange).toHaveBeenCalledExactlyOnceWith(paramId, nextValue, false);
+            expect(onParamChange.mock.calls).toEqual([
+                [paramId, nextValue, true],
+                [paramId, nextValue, false],
+            ]);
         }
     );
 
@@ -359,10 +379,15 @@ describe('CrumbsControls — knob interactions', () => {
             const onStackChange = vi.fn();
             render(<CrumbsControls {...defaultProps({ onStackChange })} />);
 
-            expect(knob(label)).toHaveAttribute('aria-valuenow', String(value));
-            fireEvent.keyDown(knob(label), { key: 'ArrowUp' });
+            const control = knob(label);
+            expect(control).toHaveAttribute('aria-valuenow', String(value));
+            fireEvent.keyDown(control, { key: 'ArrowUp' });
+            fireEvent.keyUp(control, { key: 'ArrowUp' });
 
-            expect(onStackChange).toHaveBeenCalledExactlyOnceWith(update, false);
+            expect(onStackChange.mock.calls).toEqual([
+                [update, true],
+                [update, false],
+            ]);
         }
     );
 

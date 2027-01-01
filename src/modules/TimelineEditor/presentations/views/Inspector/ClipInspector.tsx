@@ -1,5 +1,6 @@
 import { type ReactElement, useEffect, useRef, useState } from 'react';
 
+import { CLIP_COLOR_SWATCHES } from '#/components/daw/colorPresets';
 import { DawCompactCheckbox } from '#/components/daw/DawCompactCheckbox';
 import { DawCompactInput } from '#/components/daw/DawCompactInput';
 import { DawCompactSelect } from '#/components/daw/DawCompactSelect';
@@ -9,11 +10,10 @@ import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { Separator } from '#/components/ui/separator';
 import { Slider } from '#/components/ui/slider';
-import { getClipEndLimit, setClipFollowAction } from '#/modules/Arrangement/useCases';
+import { CLIP_GAIN_CONTROL_LABELS, getClipEndLimit, setClipFollowAction } from '#/modules/Arrangement/useCases';
 import { executeUserAppAction } from '#/modules/Command/useCases';
 import { formatMusicalLength, formatMusicalPosition } from '#/modules/Transport/useCases';
 import { dbToGain, formatGainDb, gainToDb, SEND_MIN_DB } from '#/utils/audioLevelLaw';
-import { CLIP_COLOR_PRESETS } from '#/utils/UI/colorPresets';
 
 import { type Clip, type FollowAction, type StretchMode } from '../../../models/TrackViewTypes';
 import { ControlHeader } from '../../components/Inspector/ControlHeader';
@@ -324,11 +324,11 @@ export const ClipInspector = ({ clip, trackId, trackName, trackColor, onBack }: 
             ) : null}
             <Separator />
             <section>
-                <DawHeaderBand compact placement="inPanel" title="Gain" />
+                <DawHeaderBand compact placement="inPanel" title={CLIP_GAIN_CONTROL_LABELS.section} />
                 <div>
                     <ControlHeader
                         className="mb-1"
-                        label="Clip Gain"
+                        label={CLIP_GAIN_CONTROL_LABELS.control}
                         value={gainDragDb === null ? `${formatGainDb(clip.gain)} dB` : `${gainDragDb.toFixed(1)} dB`}
                         valueClassName="text-foreground"
                     />
@@ -388,25 +388,25 @@ export const ClipInspector = ({ clip, trackId, trackName, trackColor, onBack }: 
             <section>
                 <DawHeaderBand compact placement="inPanel" title="Color" />
                 <Row align="stretch" gap={1}>
-                    {CLIP_COLOR_PRESETS.map((context) => (
+                    {CLIP_COLOR_SWATCHES.map(({ value, label }) => (
                         <Button
                             variant="bare"
                             size="bare"
                             type="button"
-                            key={context || 'default'}
+                            key={value || 'default'}
                             className="size-4 rounded-full border border-border/50 hover:ring-1 hover:ring-foreground/30"
                             style={{
-                                backgroundColor: context || 'var(--color-muted)',
-                                outline: context === clip.color ? '2px solid white' : 'none',
+                                backgroundColor: value || 'var(--color-muted)',
+                                outline: value === clip.color ? '2px solid white' : 'none',
                                 outlineOffset: '1px',
                             }}
                             onClick={() => {
                                 void executeUserAppAction({
                                     type: 'setClipColor',
-                                    payload: { clipId: clip.id, color: context },
+                                    payload: { clipId: clip.id, color: value },
                                 });
                             }}
-                            aria-label={context || 'Default color'}
+                            aria-label={label}
                         />
                     ))}
                 </Row>

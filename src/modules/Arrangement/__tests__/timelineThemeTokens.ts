@@ -47,6 +47,7 @@ export function removeTimelineTestTokens(): void {
 }
 
 const applied = new Set<string>();
+const declarationsByTheme = new Map<'dark' | 'light', readonly [string, string][]>();
 
 function declarationsOf(source: string, selector: string): [string, string][] {
     const declarations: [string, string][] = [];
@@ -64,21 +65,52 @@ function declarationsOf(source: string, selector: string): [string, string][] {
     return declarations;
 }
 
-/** The app's own tokens of one theme, read from the stylesheet. */
-export function applyShippedTheme(theme: 'dark' | 'light'): void {
+function themeDeclarations(theme: 'dark' | 'light'): readonly [string, string][] {
+    const cached = declarationsByTheme.get(theme);
+    if (cached) {
+        return cached;
+    }
+
     const source = readStylesheet('src/styles/tokens.css').replaceAll(/\/\*[\s\S]*?\*\//g, '');
     const light = theme === 'light' ? declarationsOf(source, ':root.light') : [];
+    const byProperty = new Map<string, string>();
     for (const [property, value] of [...declarationsOf(source, '@theme'), ...light]) {
-        document.documentElement.style.setProperty(property, value);
+        byProperty.set(property, value);
+    }
+
+    const declarations = Array.from(byProperty.entries());
+    declarationsByTheme.set(theme, declarations);
+    return declarations;
+}
+
+/** The app's own tokens of one theme, read from the stylesheet. */
+export function applyShippedTheme(theme: 'dark' | 'light'): void {
+    resetResolvedTokenCache();
+    const { style } = document.documentElement;
+    for (const [property, value] of themeDeclarations(theme)) {
+        style.setProperty(property, value);
         applied.add(property);
     }
-    resetResolvedTokenCache();
 }
 
 export function removeShippedTheme(): void {
-    for (const property of applied) {
-        document.documentElement.style.removeProperty(property);
+    resetResolvedTokenCache();
+    const { style } = document.documentElement;
+    if (style.length > 0) {
+        let onlyApplied = true;
+        for (let index = 0; index < style.length; index++) {
+            if (!applied.has(style.item(index))) {
+                onlyApplied = false;
+                break;
+            }
+        }
+        if (onlyApplied) {
+            document.documentElement.removeAttribute('style');
+        } else {
+            for (const property of applied) {
+                style.removeProperty(property);
+            }
+        }
     }
     applied.clear();
-    resetResolvedTokenCache();
 }

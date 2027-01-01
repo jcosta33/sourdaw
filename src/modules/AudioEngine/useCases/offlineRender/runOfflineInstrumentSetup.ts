@@ -1,3 +1,5 @@
+import { DEVICE_TYPE_IDS } from '#/utils/nativeDspDeviceTypes';
+
 import { type CapturedOfflineInstrument } from '../../engine/audioDeviceRuntimeSink';
 import { createExportError } from '../../errors/ExportError';
 import { type Device } from '../../models/TrackViewTypes';
@@ -15,7 +17,8 @@ export type RunOfflineInstrumentSetupInput = {
     applyPatch?: (patch: Record<string, unknown>) => void;
     /** The chain's injected logger, so a swallowed failure is still reported. */
     logger: { warn: (message: string) => void };
-    onFailure?: (error: unknown) => void;
+    trackLabel: string;
+    onWarning?: (message: string) => void;
     /**
      * The render's cancellation signal, when this chain belongs to a render
      * that owns user cancellation. `undefined` for callers that do not
@@ -26,6 +29,25 @@ export type RunOfflineInstrumentSetupInput = {
 
 function exportCancelled(): Error {
     return createExportError('Export cancelled');
+}
+
+function reportOfflineSetupFailure(
+    error: unknown,
+    input: Pick<RunOfflineInstrumentSetupInput, 'device' | 'logger' | 'trackLabel' | 'onWarning'>
+): void {
+    const { device, logger, trackLabel, onWarning } = input;
+    // Deliberately swallowed for degradable callers: the node stays in the chain.
+    logger.warn(
+        `Offline setup failed for ${device.type} (${device.id}); it will render silent rather than be replaced: ${String(error)}`
+    );
+    if (device.type !== DEVICE_TYPE_IDS.levain) {
+        return;
+    }
+    const detail = error instanceof Error ? error.message : String(error);
+    onWarning?.(
+        `Track "${trackLabel}" could not render device "${device.name}" (${device.type}): ${detail}. ` +
+            'The device renders silent in the export.'
+    );
 }
 
 /**
@@ -66,7 +88,8 @@ export async function runOfflineInstrumentSetup({
     port,
     applyPatch,
     logger,
-    onFailure,
+    trackLabel,
+    onWarning,
     prepare,
     signal,
     refuseFailure,
@@ -107,11 +130,7 @@ export async function runOfflineInstrumentSetup({
         if (refuseFailure) {
             throw error;
         }
-        // Deliberately swallowed for degradable callers: the node stays in the chain.
-        logger.warn(
-            `Offline setup failed for ${device.type} (${device.id}); it will render silent rather than be replaced: ${String(error)}`
-        );
-        onFailure?.(error);
+        reportOfflineSetupFailure(error, { device, logger, trackLabel, onWarning });
     } finally {
         signal?.removeEventListener('abort', callerAborts);
         clearTimeout(deadline);

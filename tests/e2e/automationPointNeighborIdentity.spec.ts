@@ -8,6 +8,7 @@ import { isBuiltE2eShardRun } from '../../scripts/e2eServerIdentity';
 
 import { expect, test } from './e2eTest';
 import { launch_new_project_via_ui, setupWorkspace } from './e2eUtils';
+import { open_inspector_row } from './helpers/inspectorRows';
 
 const ROOT = realpathSync(fileURLToPath(new URL('../../', import.meta.url)));
 const ENTRY = isBuiltE2eShardRun(env) ? '/e2e/persisted-hydration.js' : '/tests/e2e/persistedHydrationEntry.ts';
@@ -86,6 +87,7 @@ async function prepareNearbyPoints(page: Page) {
     await row.click({ position: { x: 8, y: 8 } });
     await expect.poll(async () => observer.evaluate((o) => o.snapshot().past)).toBe(1);
     const inspector = page.getByRole('complementary', { name: 'Inspector panel' });
+    await open_inspector_row(page, 'Automation');
     await inspector.getByRole('button', { name: 'Add automation lane', exact: true }).click();
     const menu = page.getByRole('menu');
     const gain = menu

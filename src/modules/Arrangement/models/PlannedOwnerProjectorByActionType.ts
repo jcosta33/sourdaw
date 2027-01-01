@@ -337,6 +337,7 @@ export const plannedOwnerProjectorByActionType: {
     completeMidiLearn: projectEveryOwner,
     removeMidiMapping: projectEveryOwner,
     restoreMidiLearnMappings: projectEveryOwner,
+    setSetlist: projectEveryOwner,
     toggleScratchPad: projectEveryOwner,
     captureScratchPad: projectEveryOwner,
     commitScratchPad: projectEveryOwner,

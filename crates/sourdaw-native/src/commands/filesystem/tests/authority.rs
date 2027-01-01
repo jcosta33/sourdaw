@@ -217,6 +217,8 @@ fn native_application_data_paths_share_one_directory_identity() {
         include_str!("../../../host/plugin_registry_store/io.rs"),
         registry_store_location_source,
         include_str!("../../../host/plugin_registry_store/persisted.rs"),
+        include_str!("../../../host/plugin_registry_store/persistence.rs"),
+        include_str!("../../../host/plugin_registry_store/quarantine.rs"),
         include_str!("../../../host/plugin_registry_store/rescan.rs"),
         include_str!("../../../host/plugin_registry_store/state.rs"),
         include_str!("../../../host/plugin_registry_store/store.rs"),

@@ -560,9 +560,9 @@ describe('verse Hall send automation workflow', () => {
         const proposal = chatStore.value?.messages.find(
             (message) => message.pendingActionConfirmationId === confirmation?.id
         );
-        for (const name of ['"Lead Vocal" (track-lead-vocal)', '"Backing Vocal" (track-backing-vocal)']) {
+        for (const name of ['"Lead Vocal"', '"Backing Vocal"']) {
             expect(proposal?.content).toContain(
-                `Automate track ${name} send:bus-hall by -3 dB across "Verse Two" (beats 16–32)`
+                `Automate track ${name} send to "Hall" by -3 dB across "Verse Two" (beats 16–32)`
             );
         }
         expect(proposal?.content).toContain('Approval risk: broad-reversible');
@@ -596,9 +596,11 @@ describe('verse Hall send automation workflow', () => {
             (message) => message.pendingActionConfirmationId === confirmation?.id
         );
         expect(receipt?.content).toContain('Outcome: committed');
-        expect(receipt?.content).toContain('Affected IDs: bus-hall, track-lead-vocal\n');
-        expect(receipt?.content).toContain('Affected IDs: bus-hall, track-backing-vocal\n');
-        expect(getPendingActionConfirmation(confirmation?.id ?? '')?.executedActions).toHaveLength(2);
+        expect(receipt?.content).not.toContain('Affected IDs:');
+        expect(getPendingActionConfirmation(confirmation?.id ?? '')?.executedActions).toEqual([
+            expect.objectContaining({ affectedIds: expect.arrayContaining(['bus-hall', 'track-lead-vocal']) }),
+            expect.objectContaining({ affectedIds: expect.arrayContaining(['bus-hall', 'track-backing-vocal']) }),
+        ]);
         expect(undoStore.value?.past).toHaveLength(2);
 
         // The two rides are one batch, so one undo and one redo move both.

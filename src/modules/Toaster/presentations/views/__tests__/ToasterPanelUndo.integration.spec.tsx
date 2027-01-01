@@ -9,15 +9,15 @@ import { registerToasterDevice, resetToasterDeviceLifecycleState, toasterStore }
 import { ToasterPanel } from '../ToasterPanel';
 
 const mocks = vi.hoisted(() => ({
-    undo: vi.fn<() => Promise<void>>(),
-    redo: vi.fn<() => Promise<void>>(),
+    executeUserUndo: vi.fn<() => Promise<void>>(),
+    executeUserRedo: vi.fn<() => Promise<void>>(),
     assignToasterPatternGroove: vi.fn<(input: unknown) => Promise<void>>(),
 }));
 
 vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/Command/useCases')>()),
-    undo: mocks.undo,
-    redo: mocks.redo,
+    executeUserUndo: mocks.executeUserUndo,
+    executeUserRedo: mocks.executeUserRedo,
 }));
 vi.mock('../../../useCases/assignToasterPatternGroove', () => ({
     assignToasterPatternGroove: mocks.assignToasterPatternGroove,
@@ -68,8 +68,8 @@ describe('Toaster value box and the app history keys', () => {
     });
 
     it.each([
-        { chord: 'Cmd+Z', shiftKey: false, expected: mocks.undo },
-        { chord: 'Cmd+Shift+Z', shiftKey: true, expected: mocks.redo },
+        { chord: 'Cmd+Z', shiftKey: false, expected: mocks.executeUserUndo },
+        { chord: 'Cmd+Shift+Z', shiftKey: true, expected: mocks.executeUserRedo },
     ])('gives $chord in the box to the project, and not to the field as well', ({ shiftKey, expected }) => {
         const amount = changeGrooveAmount();
 
@@ -85,7 +85,7 @@ describe('Toaster value box and the app history keys', () => {
 
         const unhandled = fireEvent.keyDown(amount, { key: 'z', code: 'KeyZ', metaKey: true });
 
-        expect(mocks.undo).not.toHaveBeenCalled();
+        expect(mocks.executeUserUndo).not.toHaveBeenCalled();
         expect(unhandled).toBe(true);
     });
 });

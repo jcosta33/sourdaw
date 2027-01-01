@@ -130,7 +130,8 @@ for the shadow status, that would erase the reason it exists.
 confirm the immutable reviewer Bot `APPROVED` the current head, with its recorded delivery
 authorization binding that live reviewer approval, and all threads resolved. Approval counts or
 matching logins cannot substitute for that actor identity. Merge executes as the immutable author
-App; receipt and tracker writes retain their author App identities.
+App; receipt and tracker writes retain their author App identities. The receipt is posted before the
+merge request because recovery of an already merged pull request reads it.
 
 At both validation points `deliver` also holds the live pull-request title to the subject contract
 `lane:publish` enforces (`assertConventionalSubject`): it refuses a title
@@ -147,6 +148,20 @@ Head, head branch, base branch, body, canonical closing target, and stacked depe
 stable between reads. `deliver` remains main-only and refuses any other base; reconcile a landed
 parent through `lane:sync-parent`, republish the child against main, and obtain fresh review before
 delivery. Do not merge any other way.
+
+`main` moving during delivery does not stop it. Delivery fetches only `main` and the pull request's
+head ref, proves the lint-ledger crossing against the `main` it observes, and observes `main` again.
+Before the receipt is posted, a different answer is proved afresh in place. After it, a new round
+starts instead: when `main` moved during the proof, when the check just before the merge request
+finds the same head and only `main` different, or when GitHub answers HTTP 405
+`Base branch was modified`. A new round reads and validates the whole pull request again and
+reproves the crossing. It reuses the posted receipt while the observed CI state is unchanged, and
+otherwise posts one for the new state, except that a record an interrupted earlier run left frozen
+keeps its receipt. A changed head, body, title, base, approval, thread, authorization or dependent
+refuses as it would in the first round. Six moves are absorbed in one delivery attempt, counting
+those seen while proving and at the merge; the next one stops with a message to run `pnpm deliver`
+again when `main` is quieter. A classification restart, after the workflow permission the delivery
+needs changes, begins a new count.
 
 After a merge, once the delivery lock is released, `deliver` refreshes the commit-graph of the
 primary's shared object store with `git commit-graph write --reachable --split`, bounded to 120 s.
@@ -182,7 +197,11 @@ rules from the launcher's pinned `origin/main` workflow copy; lanes cannot selec
 ## Refusals and retries
 
 GitHub structural mergeability independently gates base compatibility: delivery retries one
-transient `UNKNOWN`, refusing conflicts or a second `UNKNOWN`.
+transient `UNKNOWN`, refusing conflicts or a second `UNKNOWN`. GitHub recomputes mergeability only
+once asked after `main` moves, so the retry waits about three seconds first.
+
+Of the merge answers, HTTP 422 proves nothing landed, HTTP 405 `Base branch was modified` is
+retried as above, and every other 403, 404, 405 or 409 stays ambiguous.
 
 A lint-ledger crossing is a file that `main` and the pull request both touched since their merge
 base and that a lint ledger (`LINT_LEDGER_FILES`) binds. The
@@ -256,7 +275,9 @@ keeps every pair branch. Lane cleanup never touches remote branches.
 Delivery judges the crossing after the review checks, because a dispatch runs the approved head's
 code. The initial check refuses before any remote write except the dispatch. The final in-lock check
 repeats the admission against the final `origin/main`; a refusal there comes after the delivery
-receipt is posted and leaves the delivery lock held, so recover it with
+receipt is posted. It releases the delivery lock when GitHub acknowledged every write, and the next
+invocation reuses that receipt only while the observed CI state is unchanged. A write whose answer
+never arrived leaves the lock held even if the receipt is then found, so recover it with
 `pnpm deliver --recover-lock <pr> --owner <oid>`.
 
 For a crashed delivery, repair, confirmation, closure, or review publication, follow the

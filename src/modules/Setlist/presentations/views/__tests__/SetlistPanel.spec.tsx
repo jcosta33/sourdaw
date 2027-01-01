@@ -5,6 +5,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { TooltipProvider } from '#/components/ui/tooltip';
 
+import { DEFAULT_SETLIST_ITEM_END_STATE, setlistItemEndStore } from '../../../stores/setlistItemEndStore';
 import { setlistStore, type SetlistItem, type SetlistState } from '../../../stores/setlistStore';
 import { addSetlistItem } from '../../../useCases/setlist/addSetlistItem';
 import { getRemainingDuration } from '../../../useCases/setlist/getRemainingDuration';
@@ -107,31 +108,22 @@ function seed(overrides: Partial<SetlistState> = {}): void {
 describe('SetlistPanel', () => {
     beforeEach(() => {
         seed();
+        setlistItemEndStore.set(DEFAULT_SETLIST_ITEM_END_STATE);
         vi.clearAllMocks();
     });
 
-    it('keeps the session-only disclosure visible as the setlist changes', () => {
+    it('does not render any session-only or not-saved notice in either empty or populated state', () => {
         render(<SetlistPanel />);
-        const disclosure =
-            'Setlist setup is session-only. It is not saved with the project and is lost when the browser reloads.';
-        // Empty or not, the words are short on screen, and whole for a screen reader and on hover.
-        const emptyForm = screen.getByText('Not saved with the project: lost on reload');
-        expect(emptyForm).toBeVisible();
-        expect(emptyForm).toHaveAttribute('aria-hidden', 'true');
-        expect(screen.getByText(disclosure)).toHaveClass('sr-only');
-        expect(screen.getByTitle(disclosure)).toContainElement(emptyForm);
+        expect(screen.queryByText(/session-only/i)).toBeNull();
+        expect(screen.queryByText(/not saved/i)).toBeNull();
+        expect(screen.queryByText(/lost on reload/i)).toBeNull();
         expect(screen.getByText('No songs yet')).toBeVisible();
 
         act(() => seed({ items: [makeItem({ id: 'a', name: 'Opener' })] }));
         expect(screen.getByRole('grid', { name: 'Setlist items' })).toBeVisible();
-        const shortForm = screen.getByText('Not saved');
-        expect(shortForm).toBeVisible();
-        expect(shortForm).toHaveAttribute('aria-hidden', 'true');
-        expect(shortForm).toHaveTextContent('Not saved: lost on reload');
-        // A narrow panel drops the reason and keeps the warning.
-        expect(screen.getByText(': lost on reload')).toHaveClass('@max-[720px]/setlist:hidden');
-        expect(screen.getByText(disclosure)).toHaveClass('sr-only');
-        expect(screen.getByTitle(disclosure)).toContainElement(shortForm);
+        expect(screen.queryByText(/session-only/i)).toBeNull();
+        expect(screen.queryByText(/not saved/i)).toBeNull();
+        expect(screen.queryByText(/lost on reload/i)).toBeNull();
     });
 
     describe('empty state', () => {
@@ -337,6 +329,88 @@ describe('SetlistPanel', () => {
 
             act(() => seed({ items, currentIndex: 0, autoAdvance: false }));
             expect(now.getByText('Plays on')).toBeTruthy();
+        });
+
+        it('updates reactively to "Past its end" and ignores stale state for other items', () => {
+            const stopItems = [
+                makeItem({ id: 'a', name: 'Opener', estimatedDuration: 125, autoStop: true, gapSeconds: 4 }),
+                makeItem({ id: 'b', name: 'Closer', estimatedDuration: 60, autoStop: true }),
+            ];
+            seed({ items: stopItems, currentIndex: 0, autoAdvance: true });
+            render(<SetlistPanel />);
+            const now = within(screen.getByTestId('setlist-now'));
+            expect(now.getByText('Stops at the end')).toBeTruthy();
+
+            act(() => setlistItemEndStore.set({ itemId: 'a', endPassed: true, blockedByLoop: false }));
+            expect(now.getByText('Past its end')).toBeTruthy();
+
+            // Toggling autoStop off while autoAdvance is on still keeps 'Past its end'.
+            act(() =>
+                seed({
+                    items: [{ ...stopItems[0]!, autoStop: false }, stopItems[1]!],
+                    currentIndex: 0,
+                    autoAdvance: true,
+                })
+            );
+            expect(now.getByText('Past its end')).toBeTruthy();
+
+            // Switching to another item ignores stale itemId 'a' state.
+            act(() => seed({ items: stopItems, currentIndex: 1, autoAdvance: true }));
+            expect(now.getByText('Stops at the end')).toBeTruthy();
+
+            // Returning to item 'a' and clearing endPassed restores 'Stops at the end'.
+            act(() => seed({ items: stopItems, currentIndex: 0, autoAdvance: true }));
+            expect(now.getByText('Past its end')).toBeTruthy();
+            act(() => setlistItemEndStore.set({ itemId: 'a', endPassed: false, blockedByLoop: false }));
+            expect(now.getByText('Stops at the end')).toBeTruthy();
+        });
+
+        it('shows "Loops" when blockedByLoop is true for the current item, and ignores stale loop state for other items', () => {
+            const loopItems = [
+                makeItem({ id: 'a', name: 'Opener', estimatedDuration: 125, autoStop: true, gapSeconds: 4 }),
+                makeItem({ id: 'b', name: 'Closer', estimatedDuration: 60, autoStop: false }),
+            ];
+            seed({ items: loopItems, currentIndex: 0, autoAdvance: true });
+            render(<SetlistPanel />);
+            const now = within(screen.getByTestId('setlist-now'));
+
+            act(() => setlistItemEndStore.set({ itemId: 'a', endPassed: false, blockedByLoop: true }));
+            expect(now.getByText('Loops')).toBeTruthy();
+
+            // Remains 'Loops' with autoStop off and autoAdvance on.
+            act(() =>
+                seed({
+                    items: [{ ...loopItems[0]!, autoStop: false }, loopItems[1]!],
+                    currentIndex: 0,
+                    autoAdvance: true,
+                })
+            );
+            expect(now.getByText('Loops')).toBeTruthy();
+
+            act(() => seed({ items: loopItems, currentIndex: 1, autoAdvance: true }));
+            expect(now.getByText('Stops at the end')).toBeTruthy();
+
+            // Returning to item 'a' and clearing blockedByLoop restores 'Stops at the end'.
+            act(() => seed({ items: loopItems, currentIndex: 0, autoAdvance: true }));
+            expect(now.getByText('Loops')).toBeTruthy();
+            act(() => setlistItemEndStore.set({ itemId: 'a', endPassed: false, blockedByLoop: false }));
+            expect(now.getByText('Stops at the end')).toBeTruthy();
+        });
+
+        it('keys endPassed by item id even when consecutive songs share the same name', () => {
+            const duplicateNamedItems = [
+                makeItem({ id: 'dup-1', name: 'Chorus', estimatedDuration: 120, autoStop: true }),
+                makeItem({ id: 'dup-2', name: 'Chorus', estimatedDuration: 120, autoStop: true }),
+            ];
+            seed({ items: duplicateNamedItems, currentIndex: 0, autoAdvance: false });
+            render(<SetlistPanel />);
+            const now = within(screen.getByTestId('setlist-now'));
+
+            act(() => setlistItemEndStore.set({ itemId: 'dup-1', endPassed: true, blockedByLoop: false }));
+            expect(now.getByText('Past its end')).toBeTruthy();
+
+            act(() => seed({ items: duplicateNamedItems, currentIndex: 1, autoAdvance: false }));
+            expect(now.getByText('Stops at the end')).toBeTruthy();
         });
     });
 

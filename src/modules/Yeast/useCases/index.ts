@@ -21,11 +21,10 @@ export { captureOfflineYeastProjections } from './captureOfflineYeastProjections
 export { findYeastDevice } from './findYeastDevice';
 export { getYeastCommandDeviceTypes } from './getYeastCommandDeviceTypes';
 export { copyYeastRack } from './copyYeastRack';
+export { captureYeastTemplateState } from './captureYeastTemplateState';
+export { prepareYeastTemplateRestore } from './prepareYeastTemplateRestore';
 export { readYeastDeviceScalarControls } from './readYeastDeviceScalarControls';
-
 export { readYeastDeviceGrounding } from './readYeastDeviceGrounding';
 export { parseYeastArpPattern } from './parseYeastArpPattern';
-
 export { isYeastScalarControlValue } from './isYeastScalarControlValue';
-
 export { isSameYeastProcessorSnapshot } from './isSameYeastProcessorSnapshot';

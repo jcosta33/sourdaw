@@ -3,7 +3,9 @@ import { type ReactElement } from 'react';
 import { useStoreSelector } from '#/infra/store/useStoreSelector';
 import { type Clip, trackStore, type TrackStoreState } from '#/modules/Arrangement/stores';
 import { SongPlayhead } from '#/modules/Transport/presentations/views';
+import { resolveClipBeatOrigin } from '#/utils/clipLoopOrigin';
 
+import { beatToPianoRollX } from '../../../helpers/audibleNoteWindow';
 import { readClipBeatAtSongBeat } from '../../../helpers/clipPlayheadBeat';
 
 type PianoRollPlayheadProps = {
@@ -20,11 +22,12 @@ function resolvePlayheadX(clip: Clip | undefined, beatWidth: number, songBeat: n
     if (!clip) {
         return null;
     }
+    const originBeat = resolveClipBeatOrigin(clip);
     const clipBeat = readClipBeatAtSongBeat(clip.id, songBeat);
-    if (clipBeat === undefined || clipBeat < 0) {
+    if (clipBeat === undefined || clipBeat < originBeat) {
         return null;
     }
-    return clipBeat * beatWidth;
+    return beatToPianoRollX(clipBeat, beatWidth, originBeat);
 }
 
 export function PianoRollPlayhead({ clipId, beatWidth }: PianoRollPlayheadProps): ReactElement {

@@ -1,5 +1,5 @@
 import { type MidiNote } from '../../../models/MidiNoteViewTypes';
-import { type ClipPlacement, resolveAudibleNoteWindow } from '../../helpers/audibleNoteWindow';
+import { type ClipPlacement, beatToPianoRollX, resolveAudibleNoteWindow } from '../../helpers/audibleNoteWindow';
 import {
     HIT_NOTE_INSET_X,
     type PianoRollLassoPath,
@@ -49,9 +49,17 @@ export type PianoRollNoteHit = {
 
 export type PianoRollClipWindow = NonNullable<ReturnType<typeof resolveAudibleNoteWindow>>;
 
+type SpanVisibilityInput = {
+    startBeat: number;
+    duration: number;
+    beatWidth: number;
+    view: ViewportRange;
+    originBeat?: number;
+};
+
 /** True when a note's painted span overlaps the visible slice at all. */
-export function isSpanVisible(startBeat: number, duration: number, beatWidth: number, view: ViewportRange): boolean {
-    const startPx = getPaintedNoteLeft(startBeat, beatWidth);
+export function isSpanVisible({ startBeat, duration, beatWidth, view, originBeat = 0 }: SpanVisibilityInput): boolean {
+    const startPx = getPaintedNoteLeft(startBeat, beatWidth, originBeat);
     const width = getPaintedNoteWidth(duration * beatWidth);
     return startPx <= view.rightPx && startPx + width >= view.leftPx;
 }
@@ -70,6 +78,7 @@ type HitTestGeometry = {
     beatWidth: number;
     rowHeight: number;
     pitchToRow: Map<number, number>;
+    originBeat: number;
 };
 
 function testNoteList(noteList: MidiNote[], ownerClipId: string, geometry: HitTestGeometry): PianoRollNoteHit | null {
@@ -82,7 +91,7 @@ function testNoteList(noteList: MidiNote[], ownerClipId: string, geometry: HitTe
         if (row === -1) {
             continue;
         }
-        const nx = note.startBeat * geometry.beatWidth;
+        const nx = beatToPianoRollX(note.startBeat, geometry.beatWidth, geometry.originBeat);
         const ny = row * geometry.rowHeight;
         const nw = note.duration * geometry.beatWidth;
         const hitLeft = nx + HIT_NOTE_INSET_X;
@@ -118,6 +127,7 @@ export type PianoRollHitTestInput = {
     notes: MidiNote[];
     clipId: string;
     openedClipNotes?: Record<string, MidiNote[]>;
+    originBeat?: number;
 };
 
 export function hitTestPianoRollNotes(input: PianoRollHitTestInput): PianoRollNoteHit | null {
@@ -129,6 +139,7 @@ export function hitTestPianoRollNotes(input: PianoRollHitTestInput): PianoRollNo
         beatWidth: input.beatWidth,
         rowHeight: input.rowHeight,
         pitchToRow,
+        originBeat: input.originBeat ?? 0,
     };
     const primaryHit = testNoteList(input.notes, input.clipId, geometry);
     if (primaryHit) {
@@ -165,6 +176,7 @@ export type RubberBandSelectionInput = {
     notes: MidiNote[];
     clipId: string;
     openedClipNotes?: Record<string, MidiNote[]>;
+    originBeat?: number;
 };
 
 function collectRubberBandHits(
@@ -173,13 +185,13 @@ function collectRubberBandHits(
     input: RubberBandSelectionInput,
     pitchToRow: Map<number, number>
 ): void {
-    const { rect, beatWidth, rowHeight } = input;
+    const { rect, beatWidth, rowHeight, originBeat = 0 } = input;
     for (const note of noteList) {
         const row = pitchToRow.get(note.pitch);
         if (row === undefined) {
             continue;
         }
-        const nx = note.startBeat * beatWidth;
+        const nx = beatToPianoRollX(note.startBeat, beatWidth, originBeat);
         const ny = row * rowHeight;
         const nw = note.duration * beatWidth;
         if (nx + nw > rect.x && nx < rect.x + rect.w && ny + rowHeight > rect.y && ny < rect.y + rect.h) {
@@ -211,6 +223,7 @@ export type PianoRollLassoSelectionInput = {
     notes: MidiNote[];
     clipId: string;
     openedClipNotes?: Record<string, MidiNote[]>;
+    originBeat?: number;
 };
 
 type LassoBounds = { minX: number; minY: number; maxX: number; maxY: number };
@@ -259,11 +272,12 @@ type LassoNoteInput = {
     rowHeight: number;
     path: PianoRollLassoPath;
     bounds: LassoBounds;
+    originBeat: number;
 };
 
 function lassoEnclosesNote(input: LassoNoteInput): boolean {
-    const { note, row, beatWidth, rowHeight, path, bounds } = input;
-    const nx = note.startBeat * beatWidth;
+    const { note, row, beatWidth, rowHeight, path, bounds, originBeat } = input;
+    const nx = beatToPianoRollX(note.startBeat, beatWidth, originBeat);
     const ny = row * rowHeight;
     const nw = note.duration * beatWidth;
     const nxMax = nx + nw;
@@ -293,6 +307,7 @@ function collectLassoHits(
     input: PianoRollLassoSelectionInput,
     bounds: LassoBounds
 ): void {
+    const originBeat = input.originBeat ?? 0;
     for (const note of noteList) {
         const row = input.visiblePitches.indexOf(note.pitch);
         if (row === -1) {
@@ -306,6 +321,7 @@ function collectLassoHits(
                 rowHeight: input.rowHeight,
                 path: input.path,
                 bounds,
+                originBeat,
             })
         ) {
             enclosed.add(note.id);

@@ -2,8 +2,10 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { Container } from '#/infra/di/Container';
+import { injectDependencies } from '#/infra/di/testing/injectDependencies';
 import {
     aiBackendPreferenceStore,
     hostedLlmProviderStatusStore,
@@ -12,11 +14,15 @@ import {
 } from '#/modules/AiRuntime/stores';
 import { configureCloudProvider, removeCloudProvider } from '#/modules/AiRuntime/useCases';
 import { capabilityStore } from '#/modules/BrowserAi/stores';
+import { detectCapabilities } from '#/modules/BrowserAi/useCases';
+import { defaultTransportState, recordingStartStore, transportStore } from '#/modules/Transport/stores';
 
 import { pickedLocalModelStore } from '../../../../stores/pickedLocalModelStore';
 import { LlmStatusBadge } from '../LlmStatusBadge';
 
 import type { listOfferedLocalModels } from '#/modules/AiRuntime/useCases';
+
+type CapabilityReport = Extract<NonNullable<typeof capabilityStore.value>, { phase: 'done' }>['report'];
 
 type MachineMemoryReading = Parameters<typeof listOfferedLocalModels>[0];
 
@@ -59,10 +65,20 @@ function renderBadge(): void {
 describe('LlmStatusBadge', () => {
     beforeEach(() => {
         capabilityStore.set({ phase: 'idle' });
+        transportStore.set(defaultTransportState);
+        recordingStartStore.set(false);
+        aiBackendPreferenceStore.set('auto');
         // Settled, so the badge's mount-time read is a no-op for cases that are not about the reading.
         machineMemoryStore.set({ state: 'unavailable' });
         engine.lastLoadedModelId = null;
         pickedLocalModelStore.set({ modelId: null });
+    });
+
+    afterEach(() => {
+        Container.clear();
+        transportStore.set(defaultTransportState);
+        recordingStartStore.set(false);
+        aiBackendPreferenceStore.set('auto');
     });
 
     it('reports that availability is still being checked while detection is pending', () => {
@@ -81,6 +97,78 @@ describe('LlmStatusBadge', () => {
 
         expect(screen.getByText('AI unavailable')).toHaveAttribute('title', 'No configured AI backend is available');
         expect(screen.queryByRole('button', { name: 'Load AI' })).not.toBeInTheDocument();
+    });
+
+    it('shows the timeout message with Check again and transitions to Load AI on retry without reload', async () => {
+        const detectCapabilitiesRepo = vi
+            .fn<(input: { forceRefresh: boolean; measureInference: boolean }) => Promise<CapabilityReport>>()
+            .mockResolvedValue(verifiedWebGpuReport);
+        injectDependencies(detectCapabilities, {
+            logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+            detectCapabilitiesRepo,
+        });
+        capabilityStore.set({ phase: 'timed-out' });
+
+        renderBadge();
+
+        expect(screen.getByText("Couldn't check the graphics card yet.")).toBeInTheDocument();
+        expect(screen.queryByText('AI unavailable')).not.toBeInTheDocument();
+        const checkAgainButton = screen.getByRole('button', { name: 'Check again' });
+        expect(checkAgainButton).toBeEnabled();
+
+        await act(async () => {
+            fireEvent.click(checkAgainButton);
+        });
+
+        expect(detectCapabilitiesRepo).toHaveBeenCalledExactlyOnceWith({
+            forceRefresh: true,
+            measureInference: false,
+        });
+        expect(screen.getByRole('button', { name: 'Load AI' })).toBeInTheDocument();
+        expect(screen.queryByText("Couldn't check the graphics card yet.")).not.toBeInTheDocument();
+    });
+
+    it.each([
+        ['playback', () => transportStore.set({ ...defaultTransportState, isPlaying: true })],
+        ['recording', () => transportStore.set({ ...defaultTransportState, isRecording: true })],
+        ['recording start', () => recordingStartStore.set(true)],
+    ])('disables Check again during %s', (_label, enterBusyState) => {
+        capabilityStore.set({ phase: 'timed-out' });
+        enterBusyState();
+
+        renderBadge();
+
+        const checkAgainButton = screen.getByRole('button', { name: 'Check again' });
+        expect(checkAgainButton).toBeDisabled();
+        expect(checkAgainButton).toHaveAttribute(
+            'title',
+            'Stop playback or recording before checking the graphics card'
+        );
+    });
+
+    it('keeps Hosted AI reachable when the startup GPU probe timed out', async () => {
+        capabilityStore.set({ phase: 'timed-out' });
+        await act(async () => {
+            await configureCloudProvider({
+                provider: 'openai-compatible',
+                model: 'local-hosted-model',
+                baseUrl: 'http://localhost:1234/v1',
+                authentication: 'none',
+                apiKey: '',
+            });
+        });
+        aiBackendPreferenceStore.set('cloud');
+        try {
+            renderBadge();
+
+            expect(screen.getByRole('button', { name: 'Hosted AI' })).toBeInTheDocument();
+            expect(screen.queryByText("Couldn't check the graphics card yet.")).not.toBeInTheDocument();
+        } finally {
+            aiBackendPreferenceStore.set('auto');
+            await act(async () => {
+                await removeCloudProvider();
+            });
+        }
     });
 
     it('replaces the checking state with the load affordance when detection admits a device', () => {

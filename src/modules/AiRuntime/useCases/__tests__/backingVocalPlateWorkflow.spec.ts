@@ -1447,14 +1447,9 @@ describe('backing-vocal plate workflow', () => {
         expect(receipt?.content).toContain('the project mutation will not replay');
         const receiptLines = receipt?.content.split('\n') ?? [];
         const renderReceiptIndex = receiptLines.findIndex((line) => line.startsWith('- **renderProjectSections**:'));
-        const renderAffectedIds = receiptLines
-            .slice(renderReceiptIndex + 1)
-            .find((line) => line.startsWith('  - Affected IDs:'));
-        expect(renderAffectedIds).toBeDefined();
-        expect(renderAffectedIds).toContain(successfulJob.sectionId);
-        expect(renderAffectedIds).toContain(successfulJob.jobId);
-        expect(renderAffectedIds).not.toContain(failedJob.sectionId);
-        expect(renderAffectedIds).not.toContain(failedJob.jobId);
+        expect(renderReceiptIndex).toBeGreaterThanOrEqual(0);
+        expect(receipt?.content).not.toContain('Affected IDs:');
+        expect(receipt?.content).not.toContain('Command: v');
         const partialRenderExecution = getPendingActionConfirmation(confirmation.id)?.executedActions.find(
             (execution) => execution.actionType === 'renderProjectSections'
         );
@@ -1748,25 +1743,22 @@ describe('backing-vocal plate workflow', () => {
             ])
         );
         expect(confirmation.actionLabels).toEqual([
-            'Remove device "Backing High Room" (device-bgv-high-reverb, builtin-reverb) from "Backing Vocal High" (track-bgv-high)',
-            'Remove device "Backing Low Chamber" (device-bgv-low-reverb, builtin-convolution-reverb) from "Backing Vocal Low" (track-bgv-low)',
-            `Create bus "Backing Vocal Plate" (${busId})`,
-            `Insert "Filter" (${filterDeviceId}, builtin-filter) on "Backing Vocal Plate" (${busId}) at the end of the chain`,
-            `Set "Backing Vocal Plate" (${busId}) device "Filter" (${filterDeviceId}, builtin-filter) parameter "Type" (filter-type) from "Lowpass" (0) to "Highpass" (1)`,
-            `Set "Backing Vocal Plate" (${busId}) device "Filter" (${filterDeviceId}, builtin-filter) parameter "Cutoff" (filter-cutoff) from 1000 Hz to 250 Hz`,
-            `Insert "Dutch Oven" (${plateDeviceId}, dutch-oven) on "Backing Vocal Plate" (${busId}) after "Filter" (${filterDeviceId})`,
-            `Create post-fader send from "Backing Vocal High" (track-bgv-high) to "Backing Vocal Plate" (${busId}) at -18 dB`,
-            `Create post-fader send from "Backing Vocal Low" (track-bgv-low) to "Backing Vocal Plate" (${busId}) at -18 dB`,
-            ...[
-                ['Backing Vocal High', 'track-bgv-high'],
-                ['Backing Vocal Low', 'track-bgv-low'],
-            ].flatMap(([trackName, trackId]) =>
+            'Remove device "Backing High Room" from "Backing Vocal High"',
+            'Remove device "Backing Low Chamber" from "Backing Vocal Low"',
+            'Create bus "Backing Vocal Plate"',
+            'Insert "Filter" on "Backing Vocal Plate" at the end of the chain',
+            'Set "Backing Vocal Plate" device "Filter" parameter "Type" from "Lowpass" (0) to "Highpass" (1)',
+            'Set "Backing Vocal Plate" device "Filter" parameter "Cutoff" from 1000 Hz to 250 Hz',
+            'Insert "Dutch Oven" on "Backing Vocal Plate" after "Filter"',
+            'Create post-fader send from "Backing Vocal High" to "Backing Vocal Plate" at -18 dB',
+            'Create post-fader send from "Backing Vocal Low" to "Backing Vocal Plate" at -18 dB',
+            ...['Backing Vocal High', 'Backing Vocal Low'].flatMap((trackName) =>
                 CHORUS_TAILS.map(
                     ({ startBeat, endBeat }) =>
-                        `Automate track "${trackName}" (${trackId}) send:${busId} at -10 dB across beats ${String(startBeat)}–${String(endBeat)}, ramping in over 16 and out over 0 beats; the curve outside the range is unchanged`
+                        `Automate track "${trackName}" send to "Backing Vocal Plate" at -10 dB across beats ${String(startBeat)}–${String(endBeat)}, ramping in over 16 and out over 0 beats; the curve outside the range is unchanged`
                 )
             ),
-            `Render "Chorus One" (section-chorus-one) beats 16–48 as ${renderJobs[0].jobId} at 44100 Hz with ${String(expectedRenderTailSeconds)} s tail, "Chorus Two" (section-chorus-two) beats 64–96 as ${renderJobs[1].jobId} at 44100 Hz with ${String(expectedRenderTailSeconds)} s tail into session-owned artifacts; undo removes them and redo renders fresh artifacts`,
+            `Render "Chorus One" beats 16–48 at 44100 Hz with ${String(expectedRenderTailSeconds)} s tail, "Chorus Two" beats 64–96 at 44100 Hz with ${String(expectedRenderTailSeconds)} s tail into session-owned artifacts; undo removes them and redo renders fresh artifacts`,
         ]);
 
         await expect(confirmPendingChatActions({ confirmationId: confirmation.id })).resolves.toEqual({
@@ -1899,10 +1891,12 @@ describe('backing-vocal plate workflow', () => {
             expect(receipt?.content).toContain(label);
         }
         for (const protectedObject of confirmation.protectedUnchanged) {
-            expect(receipt?.content).toContain(`"${protectedObject.name}" (${protectedObject.id})`);
+            expect(receipt?.content).toContain(`"${protectedObject.name}"`);
         }
+        expect(receipt?.content).not.toContain('Affected IDs:');
+        expect(receipt?.content).not.toContain('Command: v');
         for (const job of renderJobs) {
-            expect(receipt?.content).toContain(job.jobId);
+            expect(receipt?.content).not.toContain(job.jobId);
         }
         expect(undoStore.value?.past).toHaveLength(14);
 

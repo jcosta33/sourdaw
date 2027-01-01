@@ -1,12 +1,14 @@
 import { getGainEnvelopeSeries } from '#/modules/Arrangement/stores';
 import { createBufferSource, ensureTrackStrip, getCurrentTime } from '#/modules/AudioEngine/useCases';
 import { projectAudioPlaybackPassSegments } from '#/utils/audioSourceTime';
+import { hasPartialFadeEndpoints } from '#/utils/clipFadeEnvelope';
 import {
     applyGainCurveAnchorsToParam,
     envelopeGainDbToLinear,
     foldGainCurveAnchorsToAudibleStart,
 } from '#/utils/clipGainEnvelopeSchedule';
 import { projectClipLoopExpansion } from '#/utils/clipLoopProjection';
+import { projectLoopedClipFadeEnvelope } from '#/utils/projectLoopedClipFadeEnvelope';
 import { boundStretchRatio } from '#/utils/stretchRatioBound';
 
 import { type SourceWithFade } from '../../models/SourceWithFade';
@@ -165,6 +167,7 @@ function createPartPlayback(input: {
         stretchRatio,
         clipGain: part.gain,
         clipTempo,
+        loopProjection,
         loopLen,
         maxIterations,
         loopEnabled,
@@ -316,6 +319,12 @@ function prepareAudioPassSchedule(
                 endGain: part.fadeOutEndGain,
             };
         }
+        const crossingFades = projectLoopedClipFadeEnvelope({
+            clip: part,
+            loop: playback.loopProjection,
+            beatToSeconds: (beat) =>
+                iterStartTime + secondsBetweenBeats(state.changes, iterStartBeat, beat, state.transport.tempo),
+        });
         const microFades = resolveScheduledMicroFades({
             clip: part,
             firstPlan,
@@ -332,6 +341,9 @@ function prepareAudioPassSchedule(
             fadeInEndTime,
             fadeIn,
             fadeOut,
+            crossingFades,
+            crossingHasPartialFade: hasPartialFadeEndpoints(part),
+            isLastIteration: context.isLastIter,
             ...microFades,
         });
         context.fadeGain.gain.cancelScheduledValues(0);

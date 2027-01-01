@@ -917,15 +917,14 @@ it.each<{ caseName: string; legacy: Record<string, number>; effectiveValue: numb
     const master = await mountOutputMaster();
     expect(master).toHaveAttribute('aria-valuenow', '0.42');
 
-    await act(async () => fireEvent.keyDown(master, { key: 'ArrowUp' }));
+    await act(async () => {
+        fireEvent.keyDown(master, { key: 'ArrowUp' });
+        fireEvent.keyUp(master, { key: 'ArrowUp' });
+    });
     expect(projectDevice()?.parameterValues).toEqual({ master_gain: 0.42, masterGain: 0.43 });
-    expect(updateDeviceParam).toHaveBeenCalledExactlyOnceWith(
-        'track-1',
-        deviceId,
-        'masterGain',
-        0.43,
-        expect.any(Symbol)
-    );
+    expect(updateDeviceParam).toHaveBeenCalledTimes(2);
+    expect(updateDeviceParam).toHaveBeenNthCalledWith(1, 'track-1', deviceId, 'masterGain', 0.43, expect.any(Symbol));
+    expect(updateDeviceParam).toHaveBeenNthCalledWith(2, 'track-1', deviceId, 'masterGain', 0.43, expect.any(Symbol));
     const historyBefore = undoStore.value?.past;
     await act(async () => {
         mutateCrdtDoc<{ tracks: Pick<TrackStoreState, 'tracks'> }>({
@@ -949,7 +948,7 @@ it.each<{ caseName: string; legacy: Record<string, number>; effectiveValue: numb
     expect(trackStore.value?.tracks[0]?.devices[0]?.parameterValues).toEqual(legacy);
     expect(master).toHaveAttribute('aria-valuenow', String(effectiveValue));
     expect(updateDeviceParam).toHaveBeenLastCalledWith('track-1', deviceId, 'masterGain', effectiveValue);
-    expect(updateDeviceParam).toHaveBeenCalledTimes(2);
+    expect(updateDeviceParam).toHaveBeenCalledTimes(3);
 });
 
 it('invalidates the held gesture when its owner freezes', async () => {
@@ -1031,7 +1030,10 @@ it('restores Master after a preview write throws and accepts the next edit', asy
         expect.objectContaining({ level: 'error', message: 'Master preview write refused by runtime' })
     );
 
-    await act(async () => fireEvent.keyDown(master, { key: 'ArrowUp' }));
+    await act(async () => {
+        fireEvent.keyDown(master, { key: 'ArrowUp' });
+        fireEvent.keyUp(master, { key: 'ArrowUp' });
+    });
     expect(master).toHaveAttribute('aria-valuenow', '0.81');
     expect(readRuntime('track-1', deviceId)).toEqual({ value: 0.81, owner: undefined });
     expect(projectDevice()?.parameterValues).toEqual({ masterGain: 0.81 });
@@ -1169,7 +1171,7 @@ it.each(['basic', 'expert'])('opens each tab and the list without project writes
     }
 
     for (const [tab, sections] of [
-        ['Playing', ['Expression', 'Humanize']],
+        ['Playing', ['Dynamics', 'Vibrato', 'Humanize']],
         ['Stage', ['Articulation', 'Legato', 'Play', 'Shape', 'Mics', 'Output']],
     ] as const) {
         await act(async () => openTab(tab));

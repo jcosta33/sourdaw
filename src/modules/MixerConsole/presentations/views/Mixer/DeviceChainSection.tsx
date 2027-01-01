@@ -10,6 +10,7 @@ import {
 import { executeUserAppAction, isAppActionCommittedError } from '#/modules/Command/useCases';
 import { openInspector } from '#/modules/WorkspaceShell/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
+import { labelChainItems } from '#/utils/UI/labelChainItems';
 
 import { type Track } from '../../../models/TrackViewTypes';
 
@@ -23,6 +24,7 @@ type Device = Track['devices'][number];
 type DeviceRowProps = {
     trackId: string;
     device: Device;
+    accessibleName: string;
     previousId: string | undefined;
     nextId: string | undefined;
 };
@@ -97,7 +99,7 @@ function moveAction(id: 'move-up' | 'move-down', row: DeviceRowProps, targetId: 
 }
 
 const DeviceRow = (row: DeviceRowProps): ReactElement => {
-    const { trackId, device, previousId, nextId } = row;
+    const { trackId, device, accessibleName, previousId, nextId } = row;
 
     const inspect = (): void => {
         selectDevice(device.id);
@@ -122,11 +124,11 @@ const DeviceRow = (row: DeviceRowProps): ReactElement => {
     return (
         <InsertMenuRow
             name={device.name}
-            label={device.name}
+            label={accessibleName}
             bypassed={device.bypassed}
             actions={actions}
             className="cursor-grab active:cursor-grabbing"
-            title={`${device.name} — click to inspect, double-click to ${device.bypassed ? 'enable' : 'bypass'}`}
+            title={`${accessibleName} — click to inspect, double-click to ${device.bypassed ? 'enable' : 'bypass'}`}
             onClick={(event) => {
                 event.stopPropagation();
                 inspect();
@@ -165,11 +167,12 @@ export const DeviceChainSection = ({ track }: DeviceChainSectionProps): ReactEle
             {/* The rows keep their place while the box that clips them starts a pixel left, clear of a lamp's ring. */}
             <div className="-ml-px flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto pl-px scrollbar-thin scrollbar-thumb-white/10">
                 <MidiFxSection track={track} />
-                {track.devices.map((device, index) => (
+                {labelChainItems(track.devices, 'insert').map(({ item: device, accessibleName }, index) => (
                     <DeviceRow
                         key={device.id}
                         trackId={track.id}
                         device={device}
+                        accessibleName={accessibleName}
                         previousId={track.devices[index - 1]?.id}
                         nextId={track.devices[index + 1]?.id}
                     />

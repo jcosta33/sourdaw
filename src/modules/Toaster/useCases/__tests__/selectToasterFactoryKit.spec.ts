@@ -44,6 +44,7 @@ const current: NonNullable<ReturnType<typeof mocks.planned>> = {
 const isCurrent = vi.fn(() => true);
 const authority: NonNullable<ReturnType<typeof mocks.capture>> = {
     isCurrent,
+    isSameIncarnation: () => true,
     matchesCommittedParameters: () => false,
     start: () => null,
 };

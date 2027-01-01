@@ -4,7 +4,6 @@ import {
     closeSync,
     cpSync,
     existsSync,
-    lstatSync,
     mkdirSync,
     openSync,
     readdirSync,
@@ -13,7 +12,7 @@ import {
 } from 'node:fs';
 import { dirname, extname, join, resolve } from 'node:path';
 
-import { expectedDesktopArtifactName, listFiles } from './candidate-inspection.ts';
+import { listFiles } from './candidate-inspection.ts';
 import { RELEASE_PROOF_TYPE_LIMITS, type GitIdentity, type ReleaseBuildPhase } from './contracts.ts';
 import { gitObjectId } from './primitives.ts';
 import { assertOwnedPathCleanup, removeOwnedPath } from './publication-safety.ts';
@@ -191,26 +190,4 @@ export function clearDesktopBuildOutputs(root: string): void {
 
 export function runProjectBuild(phase: ReleaseBuildPhase, root: string): void {
     execFileSync('pnpm', [phase === 'web' ? 'build' : 'desktop:build'], { cwd: root, stdio: 'inherit' });
-}
-
-export function selectDesktopArtifact(root: string): string {
-    const directory = resolve(root, 'release/desktop');
-    if (!existsSync(directory) || !lstatSync(directory).isDirectory()) {
-        throw new Error('desktop build produced no release directory');
-    }
-    const zipNames = readdirSync(directory, { withFileTypes: true })
-        .filter((entry) => entry.isFile() && extname(entry.name).toLowerCase() === '.zip')
-        .map((entry) => entry.name);
-    const zipFiles = zipNames.sort();
-    if (zipFiles.length !== 1) {
-        throw new Error('desktop build must produce exactly one new ZIP artifact');
-    }
-    const artifactName = zipFiles[0];
-    if (artifactName === undefined) {
-        throw new Error('desktop build must produce exactly one new ZIP artifact');
-    }
-    if (artifactName !== expectedDesktopArtifactName(root)) {
-        throw new Error('desktop build produced a ZIP with the wrong macOS arm64 identity');
-    }
-    return join(directory, artifactName);
 }

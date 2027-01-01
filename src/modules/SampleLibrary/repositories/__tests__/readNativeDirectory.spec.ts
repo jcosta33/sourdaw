@@ -27,4 +27,14 @@ describe('readNativeDirectory', () => {
             { name: 'kick.wav', isDirectory: false, sizeBytes: 12 },
         ]);
     });
+
+    it('omits sizeBytes when list_directory returns an entry without size_bytes', async () => {
+        vi.mocked(desktopInvoke).mockResolvedValue([
+            { name: 'unsized.wav', path: '/Users/jose/Samples/unsized.wav', is_directory: false },
+        ]);
+
+        const entries = await readNativeDirectory({ path: '/Users/jose/Samples' });
+
+        expect(entries).toStrictEqual([{ name: 'unsized.wav', isDirectory: false }]);
+    });
 });

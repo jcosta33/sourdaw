@@ -46,6 +46,19 @@ describe('setEngineTransportMaps', () => {
         expect(desktopInvoke).toHaveBeenCalledWith('engine_transport_set_maps', { maps: MAPS });
     });
 
+    it.each([true, false])('retains the native authored-loop witness %s', async (witness) => {
+        vi.mocked(desktopInvoke).mockResolvedValue({ ...NATIVE_APPLIED, authoredLoopFramesMatch: witness });
+        await expect(setEngineTransportMaps(MAPS)).resolves.toEqual({
+            outcome: 'applied',
+            applied: { ...NATIVE_APPLIED, authoredLoopFramesMatch: witness },
+        });
+    });
+
+    it('omits an invalid authored-loop witness', async () => {
+        vi.mocked(desktopInvoke).mockResolvedValue({ ...NATIVE_APPLIED, authoredLoopFramesMatch: 'false' });
+        await expect(setEngineTransportMaps(MAPS)).resolves.toEqual({ outcome: 'applied', applied: NATIVE_APPLIED });
+    });
+
     it('declines a response that does not say what the engine applied', async () => {
         // A stale desktop build answering an older shape must not be read as a
         // successful install: the caller would believe the arrangement's tempo

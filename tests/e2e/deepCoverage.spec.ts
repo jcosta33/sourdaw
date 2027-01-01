@@ -85,7 +85,7 @@ test.describe('Modulation matrix — real state mutations', () => {
         await matrix.getByRole('button', { name: 'Add', exact: true }).click();
 
         // After: empty state gone, one card. The card exposes a rename box (labelled by
-        // the modulator id) carrying the name we typed, plus a remove button by name.
+        // the modulator name) carrying the name we typed, plus a remove button by name.
         await expect(matrix.getByText('No modulators')).toHaveCount(0);
         const rename = matrix.getByRole('textbox', { name: /^Rename modulator/ });
         await expect(rename).toBeVisible();

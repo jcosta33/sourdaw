@@ -326,6 +326,7 @@ export const trackCreationByActionType: { readonly [Type in AppActionType]: Trac
     completeMidiLearn: 'none',
     removeMidiMapping: 'none',
     restoreMidiLearnMappings: 'none',
+    setSetlist: 'none',
     toggleScratchPad: 'none',
     captureScratchPad: 'none',
     commitScratchPad: 'none',

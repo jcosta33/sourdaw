@@ -17,6 +17,7 @@ import { preferencesStore } from '#/modules/Preferences/stores';
 import { defaultPreferences, updatePreferences } from '#/modules/Preferences/useCases';
 import { proofStore } from '#/modules/Proof/stores';
 import { committedLoopStationStore, loopStationStore } from '#/modules/SessionLauncher/stores';
+import { defaultSetlistState, setlistStore } from '#/modules/Setlist/stores';
 import { defaultToasterState, toasterStore } from '#/modules/Toaster/stores';
 import { tempoMapStore, timeSignatureMapStore, transportStore } from '#/modules/Transport/stores';
 import { defaultTransportState } from '#/modules/Transport/useCases';
@@ -317,6 +318,34 @@ const RESET_EXPECTATIONS: Record<string, readonly Expectation[]> = {
             verify: () => expect(owners.setSidechainRoutes).toHaveBeenCalledExactlyOnceWith([]),
         },
     ],
+    Setlist: [
+        {
+            dirty: () =>
+                setlistStore.set({
+                    name: 'Outgoing Setlist',
+                    items: [
+                        {
+                            id: 'sli-outgoing',
+                            name: 'Outgoing Song',
+                            projectPath: null,
+                            bpm: 120,
+                            timeSignature: null,
+                            estimatedDuration: 180,
+                            notes: '',
+                            programChange: null,
+                            color: '#000',
+                            autoStop: true,
+                            gapSeconds: 2,
+                            markers: [],
+                        },
+                    ],
+                    currentIndex: 0,
+                    autoAdvance: true,
+                    countInBars: 4,
+                }),
+            verify: () => expect(setlistStore.value).toEqual(defaultSetlistState),
+        },
+    ],
     Gluten: [
         storeClearedToEmpty(glutenStore),
         {
@@ -392,6 +421,28 @@ const MIDI_LEARN_SNAPSHOT = {
     learningTarget: null,
 };
 
+const SETLIST_SNAPSHOT: NonNullable<HydratableProjectData['setlist']> = {
+    name: 'Saved Tour',
+    items: [
+        {
+            id: 'sli-saved',
+            name: 'Saved Opener',
+            projectPath: null,
+            bpm: 124,
+            timeSignature: { numerator: 4, denominator: 4 },
+            estimatedDuration: 210,
+            notes: '',
+            programChange: null,
+            color: '#e11d48',
+            autoStop: true,
+            gapSeconds: 2,
+            markers: [],
+        },
+    ],
+    autoAdvance: true,
+    countInBars: 2,
+};
+
 const LOOP_STATION_SNAPSHOT: NonNullable<HydratableProjectData['loopStation']> = {
     slots: [
         {
@@ -441,6 +492,7 @@ function createProjectData(): HydratableProjectData {
             gateThreshold: 1,
         },
         midiLearn: MIDI_LEARN_SNAPSHOT,
+        setlist: SETLIST_SNAPSHOT,
         sidechainRoutes: [
             {
                 id: 'route-1',
@@ -478,6 +530,7 @@ const HYDRATE_EXPECTATIONS: Record<string, (data: HydratableProjectData) => void
     Automation: (data) => expect(owners.hydrateModulationState).toHaveBeenCalledExactlyOnceWith(data.modulation),
     CvGate: (data) => expect(owners.hydrateCvGateState).toHaveBeenCalledExactlyOnceWith(data.cvGate),
     ControlSurface: () => expect(midiLearnStore.value).toEqual({ ...MIDI_LEARN_SNAPSHOT, isLearning: false }),
+    Setlist: () => expect(setlistStore.value).toEqual({ ...SETLIST_SNAPSHOT, currentIndex: 0 }),
     Routing: (data) => expect(owners.setSidechainRoutes).toHaveBeenCalledExactlyOnceWith(data.sidechainRoutes),
 };
 
@@ -501,6 +554,7 @@ describe('project lifecycle preservation', () => {
     afterEach(() => {
         vi.restoreAllMocks();
         midiLearnStore.set({ mappingsSchemaVersion: 1, mappings: [], isLearning: false, learningTarget: null });
+        setlistStore.set(defaultSetlistState);
     });
 
     it('registers exactly the expected project reset owners', () => {

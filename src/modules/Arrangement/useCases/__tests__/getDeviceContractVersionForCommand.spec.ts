@@ -53,8 +53,9 @@ const INTENTIONAL_DESCRIPTOR_VERSION_BUMPS: Readonly<Record<string, string>> = {
     // the value each panel control and drive curve holds before it is first saved.
     // Its guidance says what the custom distortion mode plays.
     bacteria: 'descriptor-v1:ae5340a3',
-    // Crust True Peak and Lookahead are unavailable for latency-changing automation.
-    crust: 'descriptor-v1:391f1e97',
+    // Crust True Peak and Lookahead are unavailable for latency-changing automation,
+    // and its panel switches and choices declare absent-field defaults for undo.
+    crust: 'descriptor-v1:13e524fc',
     // The compressor declares its Auto Makeup switch (ADR 0064).
     'builtin-compressor': 'descriptor-v1:e1a4ea97',
     // The limiter declares its Auto Makeup switch (ADR 0066).

@@ -21,6 +21,8 @@ import { describeExactTrackGain } from './exactActionDescriptions/describeExactT
 import { describeExactTrackGainRange } from './exactActionDescriptions/describeExactTrackGainRange';
 import { describeExactTrackOutput } from './exactActionDescriptions/describeExactTrackOutput';
 import { getPlannedActionAffectedIds } from './getPlannedActionAffectedIds';
+import { describeParameterRange } from './plannedActionDescriptions/describeParameterRange';
+import { formatContextTrackName } from './plannedActionDescriptions/formatContextTrackName';
 import { getApplicationProtectedObjects } from './workflowScopes/getApplicationProtectedObjects';
 
 type DescribePendingActionConfirmationInput = {
@@ -68,7 +70,7 @@ function describeExactBus(action: ActionOf<'createBus'>): string | null {
         return null;
     }
     const gain = action.payload.initialGain === 1 ? ' at unity gain' : '';
-    return `Create bus "${action.payload.name}" (${action.payload.busId})${gain}`;
+    return `Create bus "${action.payload.name}"${gain}`;
 }
 
 // Every action type states how its card line is worded: a new action does not compile until it does.
@@ -205,14 +207,15 @@ const exactDescriberByActionType: { readonly [Type in AppActionType]: ExactActio
     removeMapping: describeAsPlanned,
     addAutomationLane: describeAsPlanned,
     automateSendRange: describeAsPlanned,
-    automateSendRanges: (action, context) => describeExactSendAutomation(action) ?? describeAsPlanned(action, context),
+    automateSendRanges: (action, context) =>
+        describeExactSendAutomation(action, context) ?? describeAsPlanned(action, context),
     removeSendAutomationRanges: describeAsPlanned,
     renderProjectSections: (action, context) =>
         describeExactSectionRender(action) ?? describeAsPlanned(action, context),
     removeRenderedProjectSections: describeAsPlanned,
     automateTrackGainRange: (action, context) =>
-        describeExactTrackGainRange(action) ?? describeAsPlanned(action, context),
-    automateParameterRange: describeAsPlanned,
+        describeExactTrackGainRange(action, context) ?? describeAsPlanned(action, context),
+    automateParameterRange: (action, context, actions) => describeParameterRange(action, context, actions),
     removeTrackGainAutomationRange: describeAsPlanned,
     removeSendAutomationRange: describeAsPlanned,
     removeAutomationLane: describeAsPlanned,
@@ -396,6 +399,7 @@ const exactDescriberByActionType: { readonly [Type in AppActionType]: ExactActio
     completeMidiLearn: describeAsPlanned,
     removeMidiMapping: describeAsPlanned,
     restoreMidiLearnMappings: describeAsPlanned,
+    setSetlist: describeAsPlanned,
     toggleScratchPad: describeAsPlanned,
     captureScratchPad: describeAsPlanned,
     commitScratchPad: describeAsPlanned,
@@ -442,7 +446,7 @@ const exactDescriberByActionType: { readonly [Type in AppActionType]: ExactActio
     setLayerParameter: describeAsPlanned,
     setLayerMix: describeAsPlanned,
     addAdjustmentRegion: (action, context) =>
-        describeExactAdjustmentRegion(action) ?? describeAsPlanned(action, context),
+        describeExactAdjustmentRegion(action, context) ?? describeAsPlanned(action, context),
     removeAdjustmentRegion: describeAsPlanned,
     moveAdjustmentRegion: describeAsPlanned,
     setLayerFades: describeAsPlanned,
@@ -554,7 +558,7 @@ export function describePendingActionConfirmation({
             reason: 'This applies the same change to multiple project targets.',
         };
     }
-    const protectedUnchanged = unionProtectedObjects(
+    const rawProtectedUnchanged = unionProtectedObjects(
         requestProtectionFacts?.protectedUnchanged ??
             getApplicationProtectedObjects({
                 actions,
@@ -563,14 +567,23 @@ export function describePendingActionConfirmation({
             }),
         inheritedProtectedUnchanged
     );
+    const protectedUnchanged = rawProtectedUnchanged.map((target) => {
+        const matchingTrack = context.tracks.find((track) => track.id === target.id);
+        if (matchingTrack && matchingTrack.name === target.name) {
+            return {
+                id: target.id,
+                name: formatContextTrackName(target.id, context) ?? target.name,
+            };
+        }
+        return target;
+    });
     const intendedChanges = actions
         .map((action, index) => `- **${action.type}**: ${actionLabels[index] ?? action.type}`)
         .join('\n');
-    const protectedSummary = protectedUnchanged.map((target) => `"${target.name}" (${target.id})`).join(', ');
-    const affectedSummary = affectedIds.join(', ');
+    const protectedSummary = protectedUnchanged.map((target) => `"${target.name}"`).join(', ');
     const riskReason = risk.reason ? ` — ${risk.reason}` : '';
     const protectedLine = protectedSummary ? `\n\nProtected unchanged: ${protectedSummary}` : '';
     const unmeasuredLines = describeUnmeasuredBriefClauses(actions, perceptualConstraints, requestProtectionFacts);
-    const content = `This prompt requires confirmation before execution.\n\nRisk: ${risk.level}${riskReason}\n\nIntended changes:\n${intendedChanges}\n\nAffected IDs: ${affectedSummary}${protectedLine}${unmeasuredLines}`;
+    const content = `This prompt requires confirmation before execution.\n\nRisk: ${risk.level}${riskReason}\n\nIntended changes:\n${intendedChanges}${protectedLine}${unmeasuredLines}`;
     return { actionLabels, affectedIds, risk, protectedUnchanged, content };
 }

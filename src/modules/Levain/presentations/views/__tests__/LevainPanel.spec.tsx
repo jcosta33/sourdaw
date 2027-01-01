@@ -65,7 +65,7 @@ function baseState(): PanelState {
             currentArticulation: defaultPatch.currentArticulation,
             expression: defaultPatch.expression,
             legato: { ...defaultPatch.legato, enabled: false },
-            humanize: { amount: 0 },
+            humanize: { ...defaultPatch.humanize, amount: 0 },
             micPositions: basePatchMicPositions(),
             macros: defaultPatch.macros,
             macroLabels: defaultPatch.macroLabels,
@@ -127,14 +127,6 @@ vi.mock('../../../useCases/levainParamBridge/setLevainParamWithAudio', () => ({
 
 vi.mock('../../../useCases/levainParamBridge/sendMicParamToEngine', () => ({
     sendMicParamToEngine: vi.fn(),
-}));
-
-vi.mock('../../components/ExpressionPanel', () => ({
-    ExpressionPanel: () => <div data-testid="expression-panel">Expression Panel</div>,
-}));
-
-vi.mock('../../components/HumanizePanel', () => ({
-    HumanizePanel: () => <div data-testid="humanize-panel">Humanize Panel</div>,
 }));
 
 function articulationSection(): HTMLElement {
@@ -225,16 +217,23 @@ describe('LevainPanel', () => {
         expect(within(stage).getByRole('status', { name: 'Samples' })).toBeInTheDocument();
         expect(within(stage).getByRole('slider', { name: 'Dynamics' })).toBeInTheDocument();
         expect(within(stage).getByRole('slider', { name: 'Master' })).toBeInTheDocument();
-        expect(screen.queryByRole('region', { name: 'Expression' })).not.toBeInTheDocument();
-        expect(screen.queryByRole('region', { name: 'Humanize' })).not.toBeInTheDocument();
+        for (const name of ['Dynamics', 'Vibrato', 'Humanize']) {
+            expect(screen.queryByRole('region', { name })).not.toBeInTheDocument();
+        }
         expect(screen.queryByRole('button', { name: 'Release tails' })).not.toBeInTheDocument();
 
         openTab('Playing');
 
         const playing = screen.getByRole('tabpanel', { name: 'Playing' });
         expect(screen.getByRole('tab', { name: 'Playing' })).toHaveAttribute('aria-selected', 'true');
-        expect(within(playing).getByTestId('expression-panel')).toBeInTheDocument();
-        expect(within(playing).getByTestId('humanize-panel')).toBeInTheDocument();
+        for (const [name, picture] of [
+            ['Dynamics', /^Soft and loud recordings against Dynamics/u],
+            ['Vibrato', /^Pitch of one held note/u],
+            ['Humanize', /^How far 64 example notes stray/u],
+        ] as const) {
+            const row = within(playing).getByRole('region', { name });
+            expect(within(row).getByRole('img', { name: picture })).toBeInTheDocument();
+        }
         expect(within(playing).getByRole('button', { name: 'Release tails' })).toBeInTheDocument();
         expect(within(playing).getByRole('button', { name: 'Dynamic tails' })).toBeInTheDocument();
         expect(screen.queryByRole('slider', { name: 'Master' })).not.toBeInTheDocument();
@@ -399,7 +398,7 @@ describe('LevainPanel', () => {
         expect(screen.getByText('1.4×')).toBeInTheDocument();
     });
 
-    it('sets a part colour on each Stage group and none on the list, or on the groups of Playing', () => {
+    it('sets a part colour on each Stage group and Playing row, and none on the list', () => {
         render(<LevainPanel deviceId="test-device" />);
         const coloured = '[class*="--part-color"]';
 
@@ -420,9 +419,95 @@ describe('LevainPanel', () => {
 
         openTab('Playing');
 
-        for (const name of ['Expression', 'Humanize']) {
-            expect(screen.getByRole('region', { name }).closest(coloured), name).toBeNull();
+        // Dynamics wears the family of the chosen articulation, which is Long here.
+        for (const [name, colour] of [
+            ['Dynamics', '--color-part-sage'],
+            ['Vibrato', '--color-part-sage'],
+            ['Humanize', '--color-part-peach'],
+        ] as const) {
+            expect(screen.getByRole('region', { name }), name).toHaveClass(`[--part-color:var(${colour})]`);
         }
+    });
+
+    it('writes each Playing knob through the patch, the two vibrato rates stopping at each other', () => {
+        const patch = createDefaultPatch('violin-1');
+        const expression = { ...patch.expression, vibratoDepthMax: 15, vibratoRateMin: 5, vibratoRateMax: 5 };
+        panelState = { ...baseState(), patch: { ...patch, expression } };
+        render(<LevainPanel deviceId="test-device" />);
+        openTab('Playing');
+        const press = (name: string, key: string): void => {
+            fireEvent.keyDown(screen.getByRole('slider', { name }), { key });
+        };
+
+        press('Slowest, vibrato rate minimum', 'ArrowUp');
+        expect(setLevainParamWithAudio).toHaveBeenLastCalledWith('test-device', 'expression', expression);
+        press('Fastest, vibrato rate maximum', 'ArrowDown');
+        expect(setLevainParamWithAudio).toHaveBeenLastCalledWith('test-device', 'expression', expression);
+
+        fireEvent.doubleClick(screen.getByRole('slider', { name: 'Vibrato depth' }));
+        expect(setLevainParamWithAudio).toHaveBeenLastCalledWith('test-device', 'expression', {
+            ...expression,
+            vibratoDepthMax: 40,
+        });
+
+        press('Fade-in, vibrato onset delay', 'ArrowUp');
+        expect(setLevainParamWithAudio).toHaveBeenLastCalledWith('test-device', 'expression', {
+            ...expression,
+            vibratoOnsetDelay: 0.21,
+        });
+        press('Humanize loudness', 'ArrowUp');
+        expect(setLevainParamWithAudio).toHaveBeenLastCalledWith('test-device', 'humanize', {
+            ...patch.humanize,
+            dynamicMax: 0.085,
+        });
+        press('Dynamic crossfade', 'ArrowUp');
+        expect(setLevainParamWithAudio).toHaveBeenLastCalledWith('test-device', 'expression', {
+            ...expression,
+            dynamicCrossfadeTime: 0.105,
+        });
+        fireEvent.click(screen.getByRole('radio', { name: 'Linear' }));
+        expect(setLevainParamWithAudio).toHaveBeenLastCalledWith('test-device', 'expression', {
+            ...expression,
+            cc1Curve: 'linear',
+        });
+    });
+
+    it('dims idle Playing controls and colours Dynamics for the chosen articulation', () => {
+        const patch = createDefaultPatch('violin-1');
+        const expression = { ...patch.expression, vibratoDepthMax: 0 };
+        panelState = {
+            ...baseState(),
+            patch: {
+                ...patch,
+                currentArticulation: 'pizzicato',
+                expression,
+                legato: { ...patch.legato, enabled: false },
+                humanize: { ...patch.humanize, amount: 0 },
+                releaseTriggers: { enabled: false, dynamicScale: false },
+            },
+        };
+        render(<LevainPanel deviceId="test-device" />);
+        openTab('Playing');
+
+        expect(screen.getByRole('region', { name: 'Dynamics' })).toHaveClass('[--part-color:var(--color-part-amber)]');
+        expect(screen.getByRole('button', { name: 'Dynamic tails' })).toHaveClass('text-text-tertiary');
+        expect(screen.getByRole('button', { name: 'Adaptive legato' })).toHaveClass('text-text-tertiary');
+        for (const name of [
+            'Slowest, vibrato rate minimum',
+            'Fastest, vibrato rate maximum',
+            'Fade-in, vibrato onset delay',
+            'Humanize timing',
+        ]) {
+            expect(screen.getByRole('slider', { name }).querySelector('[style*="conic-gradient"]'), name).toHaveClass(
+                'opacity-45'
+            );
+        }
+
+        fireEvent.keyDown(screen.getByRole('slider', { name: 'Fade-in, vibrato onset delay' }), { key: 'ArrowUp' });
+        expect(setLevainParamWithAudio).toHaveBeenLastCalledWith('test-device', 'expression', {
+            ...expression,
+            vibratoOnsetDelay: 0.21,
+        });
     });
 
     it("keeps each tab's scrollbar clear of the window's width handle", () => {
@@ -1070,6 +1155,7 @@ describe('LevainPanel', () => {
             expect(spaceKnob).not.toHaveAttribute('aria-describedby');
             expect(screen.queryByText('No Room mic')).not.toBeInTheDocument();
             fireEvent.keyDown(spaceKnob, { key: 'ArrowUp' });
+            fireEvent.keyUp(spaceKnob, { key: 'ArrowUp' });
             expect(setMacroWithAudio).toHaveBeenCalledWith('test-device', 4, 0.51);
             vi.mocked(setMacroWithAudio).mockClear();
             const capture = vi.spyOn(spaceKnob, 'setPointerCapture');
@@ -1104,11 +1190,13 @@ it.each([1, 6])('reaches every section and keeps the original macro routes at le
     };
     const { rerender } = render(<LevainPanel deviceId="test-device" />);
     openTab('Playing');
-    for (const [section, id] of [
-        ['Expression', 'expression-panel'],
-        ['Humanize', 'humanize-panel'],
+    for (const [section, slider] of [
+        ['Dynamics', 'Dynamic crossfade'],
+        ['Vibrato', 'Vibrato depth'],
+        ['Humanize', 'Humanize amount'],
     ] as const) {
-        expect(within(screen.getByRole('region', { name: section })).getByTestId(id)).toBeVisible();
+        const row = screen.getByRole('region', { name: section });
+        expect(within(row).getByRole('slider', { name: slider })).toBeVisible();
     }
     openTab('Stage');
     expect(within(articulationSection()).getByRole('button', { name: 'Long' })).toBeVisible();

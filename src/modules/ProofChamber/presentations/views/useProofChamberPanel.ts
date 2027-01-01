@@ -2,7 +2,7 @@ import { useEffect, useId, useState } from 'react';
 
 import { useStore } from '#/infra/store/useStore';
 import { trackStore } from '#/modules/Arrangement/stores';
-import { executeUserAppAction } from '#/modules/Command/useCases';
+import { executeUserAppAction, generateGroupId } from '#/modules/Command/useCases';
 
 import { chamberControlGate, chamberDecayEqGate } from '../../models/ProofChamberAlgorithmGating';
 import {
@@ -19,6 +19,7 @@ import { hydrateChamberDisclosureFromProject } from '../../useCases/proofChamber
 import { hydrateChamberStateFromProject } from '../../useCases/proofChamber/hydrateChamberStateFromProject';
 import { registerChamberInstance } from '../../useCases/proofChamber/registerChamberInstance';
 import { updateChamberEngine } from '../../useCases/proofChamber/updateChamberEngine';
+import { type DecayScreenContent } from '../components/decayScreenGeometry';
 
 import {
     clampToRange,
@@ -28,6 +29,7 @@ import {
     type ChamberView,
 } from './proofChamberPanelModel';
 import { selectProofChamberSpace } from './selectProofChamberSpace';
+import { useDutchOvenDecay, type MeasuredDecay } from './useDutchOvenDecay';
 
 function useProofChamberPanelSource(deviceId: string) {
     const storeState = useStore(chamberStore, { activeInstanceId: null, instances: {} });
@@ -51,7 +53,12 @@ function useProofChamberPanelSource(deviceId: string) {
     return { params, projectParameterValues };
 }
 
-function setChamberParam(deviceId: string, key: keyof ProofChamberEngineState, value: number | boolean): void {
+function setChamberParam(
+    deviceId: string,
+    key: keyof ProofChamberEngineState,
+    value: number | boolean,
+    undoGroup?: ReturnType<typeof generateGroupId>
+): void {
     updateChamberEngine(deviceId, (prev: ProofChamberEngineState) => ({ ...prev, [key]: value }));
     const rustKey = PARAM_MAP[key];
     if (!rustKey) {
@@ -63,10 +70,15 @@ function setChamberParam(deviceId: string, key: keyof ProofChamberEngineState, v
     } else {
         numericValue = value;
     }
-    void executeUserAppAction({
+    const action = {
         type: 'setDeviceParameter',
         payload: { deviceId, paramId: rustKey, value: numericValue },
-    });
+    } as const;
+    if (undoGroup) {
+        void executeUserAppAction(action, undoGroup);
+    } else {
+        void executeUserAppAction(action);
+    }
 }
 
 /**
@@ -87,19 +99,13 @@ function selectProofChamberAlgorithm(deviceId: string, next: ProofChamberAlgorit
     });
 }
 
-function changeProofChamberDecayEqBand(
-    deviceId: string,
-    decayEqGate: ReturnType<typeof chamberDecayEqGate>,
-    band: number,
-    multiplier: number
-): void {
-    if (decayEqGate.isInert) {
-        return;
+/** What the large screen shows: Reverse and Freeze have no decay time to measure. */
+function decayScreenContent(params: ProofChamberEngineState, measured: MeasuredDecay): DecayScreenContent {
+    if (params.algorithm === 'reverse') {
+        return { kind: 'reverse', seconds: 0.5 + 2.5 * params.size };
     }
-    const field = PROOF_CHAMBER_DECAY_EQ_BANDS[band];
-    if (field !== undefined) {
-        setChamberParam(deviceId, field, multiplier);
-    }
+    const freeze = chamberControlGate({ algorithm: params.algorithm, paramKey: 'freeze', controlLabel: 'Freeze' });
+    return params.freeze && !freeze.isInert ? { kind: 'freeze' } : measured;
 }
 
 export function useProofChamberPanel(deviceId: string) {
@@ -108,7 +114,7 @@ export function useProofChamberPanel(deviceId: string) {
     const [view, setView] = useState<ChamberView>('reverb');
     const viewTabsId = useId();
     const viewPanelId = useId();
-    const eqExplanationId = useId();
+    const measured = useDutchOvenDecay(source.projectParameterValues);
 
     const decayRange = decayRangeForAlgorithm(params.algorithm);
     const dampingRange = dampingRangeForAlgorithm(params.algorithm);
@@ -129,16 +135,24 @@ export function useProofChamberPanel(deviceId: string) {
     const selectAlgorithm = (next: ProofChamberAlgorithm): void => selectProofChamberAlgorithm(deviceId, next);
     const selectSpace = (space: SpaceType): Promise<void> =>
         selectProofChamberSpace(deviceId, source.projectParameterValues, space);
-    const changeDecayEqBand = (band: number, multiplier: number): void =>
-        changeProofChamberDecayEqBand(deviceId, decayEqGate, band, multiplier);
+    function changeDecayEqBand(band: number, multiplier: number, undoGroup?: ReturnType<typeof generateGroupId>): void {
+        const field = PROOF_CHAMBER_DECAY_EQ_BANDS[band];
+        if (!decayEqGate.isInert && field !== undefined) {
+            setChamberParam(deviceId, field, multiplier, undoGroup);
+        }
+    }
+    function startDecayEqDrag(band: number, label: string) {
+        const undoGroup = generateGroupId(`Set Decay EQ ${label}`);
+        return (multiplier: number): void => changeDecayEqBand(band, multiplier, undoGroup);
+    }
 
     return {
         params,
+        tail: decayScreenContent(params, measured),
         view,
         setView,
         viewTabsId,
         viewPanelId,
-        eqExplanationId,
         decayRange,
         dampingRange,
         effectiveDecay,
@@ -150,6 +164,7 @@ export function useProofChamberPanel(deviceId: string) {
         selectAlgorithm,
         selectSpace,
         changeDecayEqBand,
+        startDecayEqDrag,
     };
 }
 

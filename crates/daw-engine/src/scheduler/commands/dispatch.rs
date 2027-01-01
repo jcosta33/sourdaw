@@ -68,6 +68,12 @@ impl AudioScheduler {
                 song_pos_seconds,
             } => self.handle_set_transport_playback(is_playing, song_pos_seconds),
             GraphCommand::SetTransportMaps(maps) => self.handle_set_transport_maps(maps),
+            GraphCommand::InstallTransportMaps {
+                maps,
+                region,
+                authored_loop,
+                mode,
+            } => self.handle_install_transport_maps(maps, region, authored_loop, mode),
             GraphCommand::SetLoopRegion(region) => self.handle_set_loop_region(region),
             GraphCommand::SetMonitorShadow(shadowed) => self.handle_set_monitor_shadow(shadowed),
             GraphCommand::AddTrack(track) => self.handle_add_track(track),

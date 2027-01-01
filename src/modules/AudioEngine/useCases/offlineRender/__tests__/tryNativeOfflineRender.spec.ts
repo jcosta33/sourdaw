@@ -82,6 +82,18 @@ describe('tryNativeOfflineRender — the region end', () => {
         expect(mocks.selectOfflineRenderEngine).toHaveBeenCalledWith(expect.objectContaining({ modulators: expected }));
     });
 
+    it('passes the supported receipt transport to the native render', async () => {
+        const transport = {};
+        const receipt = { available: true, transport, graphCapabilities: { fractionalClipFadeIntervals: true } };
+        mocks.selectOfflineRenderEngine.mockResolvedValue({ engine: 'native/offline', receipt });
+        const input = captureOfflineRenderInput({ durationBeats: 2 }, { project });
+
+        await tryNativeOfflineRender(input, resolveOfflineMixPlan(input), {});
+
+        expect(mocks.renderOfflineWithNativeEngine.mock.calls[0]?.[0].transport).toBe(transport);
+        expect(mocks.renderOfflineWithNativeEngine.mock.calls[0]?.[0].receipt).toBe(receipt);
+    });
+
     it('hands the native render the region end, not the tail-inclusive duration', async () => {
         // A 1 s region (2 beats at 120 BPM) followed by a 2 s tail.
         const input = captureOfflineRenderInput({ durationBeats: 2, tailSeconds: 2, sampleRate: 48_000 }, { project });

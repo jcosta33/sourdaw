@@ -318,6 +318,7 @@ export const commandRequiresSeedByActionType: { readonly [Type in AppActionType]
     completeMidiLearn: false,
     removeMidiMapping: false,
     restoreMidiLearnMappings: false,
+    setSetlist: false,
     toggleScratchPad: false,
     captureScratchPad: false,
     commitScratchPad: false,

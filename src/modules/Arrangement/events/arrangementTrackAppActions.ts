@@ -432,6 +432,7 @@ export type ArrangementTrackAppAction =
               generatedMidiStateGuards?: readonly {
                   trackId: string;
                   generatedMidiStateGuard: GeneratedMidiStateGuard;
+                  deviceSidecarStatesJson?: string;
               }[];
           };
       }

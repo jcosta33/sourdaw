@@ -178,6 +178,7 @@ describe('MidiLearnRotaryKnob', () => {
 
         fireEvent.contextMenu(root);
         fireEvent.keyDown(root, { key: 'ArrowUp' });
+        fireEvent.keyUp(root, { key: 'ArrowUp' });
 
         expect(startMidiLearn).not.toHaveBeenCalled();
         expect(onChange).toHaveBeenCalledWith(50.5, false);

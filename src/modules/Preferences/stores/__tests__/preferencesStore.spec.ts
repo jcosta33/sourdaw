@@ -198,3 +198,36 @@ describe('preferencesStore — legacy count-in default migration', () => {
         expect(fresh.value?.recordCountIn).toBe(2);
     });
 });
+
+describe('preferencesStore — legacy voiceCommandKey removal', () => {
+    const STORAGE_KEY = 'sourdaw-preferences';
+
+    beforeEach(() => {
+        window.localStorage.clear();
+    });
+
+    afterEach(() => {
+        window.localStorage.clear();
+    });
+
+    it('strips a legacy voiceCommandKey from the store value and persisted storage on load', async () => {
+        window.localStorage.setItem(
+            STORAGE_KEY,
+            stringify({
+                ...defaultPreferences,
+                preferencesSchemaVersion: 3,
+                voiceCommandKey: 'm',
+                theme: 'light',
+            })
+        );
+        vi.resetModules();
+        const fresh = (await import('../preferencesStore')).preferencesStore;
+
+        expect(fresh.value?.theme).toBe('light');
+        expect(Object.hasOwn(fresh.value!, 'voiceCommandKey')).toBe(false);
+
+        const persisted = parse<Record<string, unknown>>(window.localStorage.getItem(STORAGE_KEY) as string);
+        expect(persisted.theme).toBe('light');
+        expect(Object.hasOwn(persisted, 'voiceCommandKey')).toBe(false);
+    });
+});

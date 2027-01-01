@@ -163,7 +163,7 @@ mod loop_pass_scope {
     // `loop_pass` becomes. The engine's pass must agree with the two
     // producers that cut material by pass: the clip programme
     // (`splitPlaybackAtLoopSeam`, re-sent for a new region by
-    // `replaceNativeLiveClipProgramme`) and the automation writer, which
+    // `prepareNativeLiveClipReplacement`) and the automation writer, which
     // re-arms an entry span from the playhead on a locate, a start and a
     // region change. Pass-scoped clips hold no state of their own; the
     // pass is the only state, and a re-cut programme is read against it.

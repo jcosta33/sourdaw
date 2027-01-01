@@ -220,6 +220,19 @@ describe('selectOfflineRenderEngine — the choice and its reason (#2225)', () =
         expect(selection).toEqual({ engine: 'native/offline', transport: stubTransport });
     });
 
+    it('retains the exact supported availability receipt supplied by the caller', async () => {
+        const receipt = {
+            available: true as const,
+            transport: stubTransport,
+            graphCapabilities: { fractionalClipFadeIntervals: true as const },
+        };
+
+        const selection = await selectOfflineRenderEngine(cleanProject(), receipt);
+
+        expect(selection.engine).toBe('native/offline');
+        expect('receipt' in selection && selection.receipt).toBe(receipt);
+    });
+
     it('hands a bus whose default output names the master track to the native engine', async () => {
         mocks.availability = { available: true, transport: stubTransport };
         const master = createTrack({ id: 'master', name: 'Master', kind: 'master', outputId: 'hw_out' });

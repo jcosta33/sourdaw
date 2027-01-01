@@ -326,6 +326,7 @@ export const canonicalControlByActionType: { readonly [Type in AppActionType]: C
     completeMidiLearn: ownControl,
     removeMidiMapping: ownControl,
     restoreMidiLearnMappings: ownControl,
+    setSetlist: ownControl,
     toggleScratchPad: ownControl,
     captureScratchPad: ownControl,
     commitScratchPad: ownControl,

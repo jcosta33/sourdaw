@@ -6,6 +6,7 @@ use super::super::wire::{
 use super::detectors::is_detector_edit;
 use super::map_command;
 use super::MappedBatch;
+use crate::commands::engine_transport::TransportMapsApplied;
 use crate::commands::graph_refusals::GraphRefusal;
 use crate::commands::levain::LevainBankStore;
 use crate::state::TimelineSamplePool;
@@ -111,7 +112,7 @@ pub(in crate::commands::graph) fn map_batch(
     }
 
     let mut playing = false;
-    let mut loop_enabled = None;
+    let mut transport_applied: Option<TransportMapsApplied> = None;
     let mut created_strips: Vec<CreatedStrip> = Vec::new();
     for (index, command) in batch.commands.iter().enumerate() {
         if let GraphCommandPayload::SetTransport { playing: next, .. } = command {
@@ -136,6 +137,7 @@ pub(in crate::commands::graph) fn map_batch(
             },
             &mut budgets,
             &mut touched,
+            &mut transport_applied,
         ) {
             refusals.push((index, reason));
         } else {
@@ -167,11 +169,6 @@ pub(in crate::commands::graph) fn map_batch(
                         initial_solo_gated: state.solo_gated,
                         initial_solo_gate_authoritative: state.solo_gate_authoritative,
                     });
-                }
-                GraphCommandPayload::SetTransportMaps { .. } => {
-                    if let Some(GraphCommand::SetLoopRegion(region)) = ops.last() {
-                        loop_enabled = Some(region.active_end().is_some());
-                    }
                 }
                 _ => {}
             }
@@ -228,7 +225,9 @@ pub(in crate::commands::graph) fn map_batch(
     Ok(MappedBatch {
         ops,
         reports,
-        loop_enabled,
+        loop_enabled: transport_applied.as_ref().map(|maps| maps.loop_enabled),
+        authored_loop_frames_match: transport_applied
+            .and_then(|maps| maps.authored_loop_frames_match),
     })
 }
 

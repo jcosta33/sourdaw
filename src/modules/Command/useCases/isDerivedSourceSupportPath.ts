@@ -344,6 +344,7 @@ const DERIVED_SOURCE_SUPPORT_PATHS: { readonly [Type in AppActionType]: SupportP
     completeMidiLearn: noSupportPath,
     removeMidiMapping: noSupportPath,
     restoreMidiLearnMappings: noSupportPath,
+    setSetlist: noSupportPath,
     toggleScratchPad: noSupportPath,
     captureScratchPad: noSupportPath,
     commitScratchPad: noSupportPath,

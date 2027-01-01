@@ -76,7 +76,7 @@ function recordedArticulations(
 }
 
 // The engine's equal-power crossfade of two layers, on its S-curved CC 1.
-function crossfadeWeights(dynamics: number): LightWeights {
+export function crossfadeWeights(dynamics: number): LightWeights {
     const shaped = dynamics * dynamics * (3 - 2 * dynamics);
     return { soft: Math.cos((shaped * Math.PI) / 2), loud: Math.sin((shaped * Math.PI) / 2) };
 }

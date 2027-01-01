@@ -7,6 +7,10 @@ use super::super::registry::populate_grand_boule_preview_targets;
 use super::super::tests;
 use super::super::wire::{AttachedPluginPayload, GraphApplyResultPayload, GraphCommandPayload};
 use super::native::NativeRequest;
+use super::phase_continuity::{
+    phase_clip_capacity_refusal, phase_continuity_eligible, phase_continuity_request,
+    phase_projection_matches, phase_ring_capacity_refusal,
+};
 use super::request::LiveRequest;
 use super::{attach, bootstrap, detector, native, request};
 use crate::commands::crumbs::CrumbsState;
@@ -250,6 +254,30 @@ fn admit_live_batch(
     let sample_rate = engine.sample_rate();
     let baseline_revision = registry_guard.runtime_revision;
     let baseline_fence = registry_guard.batches_sent();
+    let phase_request = match phase_continuity_request(&batch) {
+        Ok(request) => request,
+        Err(reason) => {
+            return batch_reply(
+                &GraphApplyResultPayload::rejected(reason).reporting_attached_crumbs(
+                    attached_crumbs.named_with(&attached_crumbs_this_batch),
+                ),
+            )
+        }
+    };
+    let phase_eligible = if let Some(request) = &phase_request {
+        match phase_continuity_eligible(&batch, request, &registry_guard, engine, &samples) {
+            Ok(eligible) => eligible,
+            Err(reason) => {
+                return batch_reply(
+                    &GraphApplyResultPayload::rejected(reason).reporting_attached_crumbs(
+                        attached_crumbs.named_with(&attached_crumbs_this_batch),
+                    ),
+                )
+            }
+        }
+    } else {
+        false
+    };
     if !native_inputs.is_empty() && baseline_fence >= 9_007_199_254_740_991 {
         return batch_reply(&GraphApplyResultPayload::rejected(
             "Native NAM fence exceeds JSON safe integer range".into(),
@@ -286,11 +314,18 @@ fn admit_live_batch(
         // Past the attach, so the refusal carries what the attach took: the
         // instance is engine-owned from here on whatever this batch answers.
         Err(reason) => {
-            return batch_reply(
-                &GraphApplyResultPayload::rejected(reason.to_string()).reporting_attached_crumbs(
-                    attached_crumbs.named_with(&attached_crumbs_this_batch),
-                ),
-            )
+            let mut refusal = GraphApplyResultPayload::rejected(reason.to_string());
+            if phase_request
+                .as_ref()
+                .is_some_and(|(phase, _)| phase.recovery_fence.is_none())
+                && phase_clip_capacity_refusal(&reason)
+            {
+                refusal.phase_fallback = Some("capacity");
+                refusal.phase_fallback_fence = Some(baseline_fence);
+            }
+            return batch_reply(&refusal.reporting_attached_crumbs(
+                attached_crumbs.named_with(&attached_crumbs_this_batch),
+            ));
         }
     };
 
@@ -368,18 +403,24 @@ fn admit_live_batch(
         receipts
     };
     let Some(engine) = engine_guard.as_mut() else {
-        return batch_reply(&GraphApplyResultPayload::rejected(
-            "Native engine retired during model preparation".into(),
-        ));
+        return batch_reply(
+            &GraphApplyResultPayload::rejected(
+                "Native engine retired during model preparation".into(),
+            )
+            .reporting_attached_crumbs(attached_crumbs.named_with(&attached_crumbs_this_batch)),
+        );
     };
     if engine.instance_id() != engine_id
         || engine.sample_rate() != sample_rate
         || registry_guard.runtime_revision != baseline_revision
         || registry_guard.batches_sent() != baseline_fence
     {
-        return batch_reply(&GraphApplyResultPayload::rejected(
-            "Native graph/engine generation changed during preparation".into(),
-        ));
+        return batch_reply(
+            &GraphApplyResultPayload::rejected(
+                "Native graph/engine generation changed during preparation".into(),
+            )
+            .reporting_attached_crumbs(attached_crumbs.named_with(&attached_crumbs_this_batch)),
+        );
     }
 
     if let Err(reason) = request::check_working_previews(&working, &batch) {
@@ -434,6 +475,52 @@ fn admit_live_batch(
         );
     }
 
+    let mut phase_qualified = None;
+    if let Some(request) = &phase_request {
+        let eligible_now =
+            match phase_continuity_eligible(&batch, request, &registry_guard, engine, &samples) {
+                Ok(eligible) => eligible,
+                Err(reason) => {
+                    return batch_reply(
+                        &GraphApplyResultPayload::rejected(reason).reporting_attached_crumbs(
+                            attached_crumbs.named_with(&attached_crumbs_this_batch),
+                        ),
+                    )
+                }
+            };
+        let (phase, strips) = request;
+        if working.populates_noncontributing_clip_strip(strips) {
+            return batch_reply(
+                &GraphApplyResultPayload::rejected(
+                    "phase continuity populates a noncontributing clip strip".into(),
+                )
+                .reporting_attached_crumbs(attached_crumbs.named_with(&attached_crumbs_this_batch)),
+            );
+        }
+        let qualified = phase.recovery_fence.is_none()
+            && phase_eligible
+            && eligible_now
+            && phase_projection_matches(phase, sample_rate, &mapped.ops);
+        if qualified {
+            let Some(GraphCommand::InstallTransportMaps { mode, .. }) = mapped
+                .ops
+                .iter_mut()
+                .find(|op| matches!(op, GraphCommand::InstallTransportMaps { .. }))
+            else {
+                return batch_reply(
+                    &GraphApplyResultPayload::rejected(
+                        "phase continuity map was not installed".into(),
+                    )
+                    .reporting_attached_crumbs(
+                        attached_crumbs.named_with(&attached_crumbs_this_batch),
+                    ),
+                );
+            };
+            *mode = daw_engine::scheduler::LoopInstallMode::PreparedContinuity;
+        }
+        phase_qualified = Some(qualified);
+    }
+
     // Whole-batch admission and visibility: `send_graph_batch` provisions a
     // command ring large enough for the batch when the current one is too
     // small, then publishes the batch behind a fence the audio callback
@@ -470,11 +557,18 @@ fn admit_live_batch(
             // Nothing of *this batch* was pushed: a refusal here is a clean
             // rejection. The attach's own registration went onto the ring
             // ahead of it, so the report still belongs to this answer.
-            return batch_reply(
-                &GraphApplyResultPayload::rejected(reason.to_string()).reporting_attached_crumbs(
-                    attached_crumbs.named_with(&attached_crumbs_this_batch),
-                ),
-            );
+            let mut refusal = GraphApplyResultPayload::rejected(reason.to_string());
+            if phase_request
+                .as_ref()
+                .is_some_and(|(phase, _)| phase.recovery_fence.is_none())
+                && phase_ring_capacity_refusal(&reason)
+            {
+                refusal.phase_fallback = Some("capacity");
+                refusal.phase_fallback_fence = Some(baseline_fence);
+            }
+            return batch_reply(&refusal.reporting_attached_crumbs(
+                attached_crumbs.named_with(&attached_crumbs_this_batch),
+            ));
         }
         Err(GraphBatchError::Partial {
             pushed,
@@ -589,6 +683,8 @@ fn admit_live_batch(
     .reporting_attached_crumbs(attached_crumbs.named_with(&attached_crumbs_this_batch));
     applied.engine_id = Some(engine_id.to_string());
     applied.loop_enabled = mapped.loop_enabled;
+    applied.authored_loop_frames_match = mapped.authored_loop_frames_match;
+    applied.phase_continuity_qualified = phase_qualified;
     if !native_receipts.is_empty() {
         applied.grinder_models = Some(native_receipts);
     }

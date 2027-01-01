@@ -76,8 +76,10 @@ function fixture() {
     const contents = JSON.stringify({
         schemaVersion: 2,
         artifact: 'desktop-contents',
+        appTree: [{ path: 'Contents', kind: 'directory' }],
         sourceRevision: revision,
         archiveSha256: desktopArchiveSha256,
+        dmgSha256: digest('unselected DMG'),
         files: { [noticePath]: digest(noticeBytes) },
     });
     const manifest = {
@@ -132,6 +134,8 @@ function fixture() {
         desktop: {
             artifactPath: `desktop/Sourdaw-${version}-arm64-mac.zip`,
             artifactSha256: desktopArchiveSha256,
+            dmgPath: `desktop/Sourdaw-${version}-arm64.dmg`,
+            dmgSha256: digest('unselected DMG'),
             contentsManifestPath: contentsPath,
             contentsManifestSha256: digest(contents),
         },
@@ -181,6 +185,99 @@ afterEach(() => {
     for (const root of roots.splice(0)) {
         rmSync(root, { recursive: true, force: true });
     }
+});
+
+function macPackageOnlyFixture(format: 'dmg' | 'zip') {
+    const input = fixture();
+    const name = format === 'dmg' ? `Sourdaw-${version}-arm64.dmg` : `Sourdaw-${version}-arm64-mac.zip`;
+    const bytes = format === 'dmg' ? 'unselected DMG' : 'separately admitted macOS ZIP';
+    write(join(input.packageRoot, name), bytes);
+    const selection = parseJsonWithUniqueKeys<{
+        proofRoot?: string;
+        attachments: { kind: string; path: string; name: string }[];
+    }>(readFileSync(input.selectionPath, 'utf8'), 'selection');
+    selection.attachments = [{ kind: 'package', path: name, name }];
+    write(input.selectionPath, JSON.stringify(selection));
+    const manifest = parseJsonWithUniqueKeys<{ assets: { format: string; size: number; sha256: string }[] }>(
+        readFileSync(input.manifestPath, 'utf8'),
+        'packages'
+    );
+    const asset = manifest.assets.find((item) => item.format === format);
+    if (asset === undefined) {
+        throw new Error('fixture package format is missing');
+    }
+    asset.size = Buffer.byteLength(bytes);
+    write(input.manifestPath, JSON.stringify(manifest));
+    return { input, name, bytes, selection, manifest, asset };
+}
+
+it.each(['dmg', 'zip'] as const)('requires proofRoot for a package-only %s selection', (format) => {
+    const { input, selection } = macPackageOnlyFixture(format);
+    delete selection.proofRoot;
+    write(input.selectionPath, JSON.stringify(selection));
+    refuse(input, run(input), 'proofRoot');
+});
+
+it.each(['dmg', 'zip'] as const)('binds a package-only %s selection to matching pair bytes', (format) => {
+    const { input } = macPackageOnlyFixture(format);
+    const result = run(input);
+    expect(result.status, result.stderr).toBe(0);
+});
+
+it.each(['dmg', 'zip'] as const)(
+    'refuses a self-consistent package-only %s substitute against pair proof',
+    (format) => {
+        const { input, name, bytes, manifest, asset } = macPackageOnlyFixture(format);
+        const substitute = bytes.toUpperCase();
+        write(join(input.packageRoot, name), substitute);
+        asset.sha256 = digest(substitute);
+        write(input.manifestPath, JSON.stringify(manifest));
+        refuse(input, run(input), 'package manifest does not match the desktop pair proof');
+    }
+);
+
+it('accepts a non-Mac package-only selection without proofRoot', () => {
+    const input = fixture();
+    const selection = {
+        schemaVersion: 1,
+        packageRoot: 'packages',
+        attachments: [{ kind: 'package', path: packageName, name: packageName }],
+    };
+    write(input.selectionPath, JSON.stringify(selection));
+    const result = run(input);
+    expect(result.status, result.stderr).toBe(0);
+});
+
+it.each(['dmg', 'zip'] as const)('binds selected %s bytes to the accompanying pair proof', (format) => {
+    const input = fixture();
+    const name = format === 'dmg' ? `Sourdaw-${version}-arm64.dmg` : `Sourdaw-${version}-arm64-mac.zip`;
+    const bytes = format === 'dmg' ? 'unselected DMG' : 'separately admitted macOS ZIP';
+    write(join(input.packageRoot, name), bytes);
+    const selection = parseJsonWithUniqueKeys<{ attachments: { kind: string; path: string; name: string }[] }>(
+        readFileSync(input.selectionPath, 'utf8'),
+        'selection'
+    );
+    selection.attachments[0] = { kind: 'package', path: name, name };
+    write(input.selectionPath, JSON.stringify(selection));
+    const manifest = parseJsonWithUniqueKeys<{ assets: { format: string; size: number; sha256: string }[] }>(
+        readFileSync(input.manifestPath, 'utf8'),
+        'packages'
+    );
+    const asset = manifest.assets.find((item) => item.format === format);
+    if (asset === undefined) {
+        throw new Error('fixture package format is missing');
+    }
+    asset.size = Buffer.byteLength(bytes);
+    write(input.manifestPath, JSON.stringify(manifest));
+    expect(run(input).status).toBe(0);
+    // Keep byte-count and package-manifest claims self-consistent; the independent pair must still reject it.
+    write(join(input.packageRoot, name), bytes.toUpperCase());
+    asset.sha256 = digest(bytes.toUpperCase());
+    write(input.manifestPath, JSON.stringify(manifest));
+    const result = run(input);
+    expect(result.status).toBe(1);
+    expect(result.stdout).toBe('');
+    expect(result.stderr).toContain('package manifest does not match the desktop pair proof');
 });
 
 it('stages only the selected mixed set and reports the verified bytes and SHA-256', () => {
@@ -352,8 +449,10 @@ it('rejects a modified contents manifest even when its altered digest agrees wit
         JSON.stringify({
             schemaVersion: 2,
             artifact: 'desktop-contents',
+            appTree: [{ path: 'Contents', kind: 'directory' }],
             sourceRevision: revision,
             archiveSha256: desktopArchiveSha256,
+            dmgSha256: digest('unselected DMG'),
             files: { [noticePath]: digest(changed) },
         })
     );

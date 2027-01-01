@@ -404,6 +404,7 @@ const HANDLER_MINTED_ID_READERS: { readonly [Type in AppActionType]: HandlerMint
     completeMidiLearn: noHandlerMintedIds,
     removeMidiMapping: noHandlerMintedIds,
     restoreMidiLearnMappings: noHandlerMintedIds,
+    setSetlist: noHandlerMintedIds,
     toggleScratchPad: noHandlerMintedIds,
     captureScratchPad: (argumentsValue) => readIdList(argumentsValue, 'sectionIds'),
     commitScratchPad: noHandlerMintedIds,

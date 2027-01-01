@@ -1,5 +1,8 @@
+import { flushActiveKeyboardGestures } from '#/utils/UI/activeKeyboardGesture';
+
 import { type UndoEntry } from '../models/UndoEntry';
 import { isInertUndoEntry } from '../models/UndoUnit';
+import { waitForPendingForwardActions } from '../stores/pendingForwardActions';
 import { getUndoHistoryEpoch } from '../stores/undoHistoryEpoch';
 import { undoStore } from '../stores/undoStore';
 
@@ -75,23 +78,40 @@ async function redoUntilApplied(entryId: string, startEpoch: number): Promise<vo
     }
 }
 
+type MoveHistoryToStepOptions = {
+    readonly onError?: (action: 'undo' | 'redo', error: unknown) => void;
+};
+
 /**
  * Move the history so the step whose `targetEntryId` is given becomes the
  * newest applied step: undo back to it when it is applied, redo through it
  * when it is undone. The target is an entry identity, never a position, so
  * entries undo or redo drop on the way cannot shift where the move stops.
  */
-export async function moveHistoryToStep(targetEntryId: string): Promise<void> {
+export async function moveHistoryToStep(targetEntryId: string, options?: MoveHistoryToStepOptions): Promise<void> {
+    flushActiveKeyboardGestures();
     await runAfterPendingRecordingSettlement(async () => {
+        for (let pending = waitForPendingForwardActions(); pending; pending = waitForPendingForwardActions()) {
+            await pending;
+        }
         const startEpoch = getUndoHistoryEpoch();
         const state = undoStore.value;
         if (!state) {
             return;
         }
-        if (holds(state.past, targetEntryId)) {
-            await undoUntilNewest(targetEntryId, startEpoch);
-            return;
+        const action: 'undo' | 'redo' = holds(state.past, targetEntryId) ? 'undo' : 'redo';
+        try {
+            if (action === 'undo') {
+                await undoUntilNewest(targetEntryId, startEpoch);
+                return;
+            }
+            await redoUntilApplied(targetEntryId, startEpoch);
+        } catch (error) {
+            if (options?.onError) {
+                options.onError(action, error);
+                return;
+            }
+            throw error;
         }
-        await redoUntilApplied(targetEntryId, startEpoch);
     });
 }

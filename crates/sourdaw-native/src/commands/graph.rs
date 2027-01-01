@@ -203,7 +203,7 @@ pub use probe::map_graph_batch;
 pub use probe::sessions::GraphMappingSessions;
 pub use registry::state::GraphRegistry;
 pub use samples::register_timeline_sample;
-pub use wire::batch::{GraphBatchPayload, GraphCommandPayload};
+pub use wire::batch::{GraphBatchPayload, GraphCommandPayload, LoopContinuityPayload};
 pub use wire::clips::{
     ClipFadePayload, ClipPassScopePayload, ClipPlaybackPayload, ClipSourcePayload,
     ClipWindowPayload, FadeInPayload, FadeOutPayload,
@@ -218,7 +218,7 @@ pub use wire::parameters::{
 pub use wire::preview::GrandBoulePreviewAddress;
 pub use wire::result::{
     AttachedCrumbsPayload, AttachedPluginPayload, GrandBoulePreviewTargetPayload,
-    GraphApplyResultPayload, GrinderModelReceipt, StripReportPayload,
+    GraphApplyResultPayload, GraphCapabilitiesPayload, GrinderModelReceipt, StripReportPayload,
 };
 pub use wire::strips::{
     ClapAuxSourcePayload, ClapDetectorTargetPayload, DetectorChannelPayload, DevicePayload,

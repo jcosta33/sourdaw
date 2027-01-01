@@ -494,6 +494,7 @@ const midiSnapshotByActionType: {
     completeMidiLearn: unchangedSnapshot,
     removeMidiMapping: unchangedSnapshot,
     restoreMidiLearnMappings: unchangedSnapshot,
+    setSetlist: unchangedSnapshot,
     toggleScratchPad: unchangedSnapshot,
     captureScratchPad: unchangedSnapshot,
     commitScratchPad: unchangedSnapshot,

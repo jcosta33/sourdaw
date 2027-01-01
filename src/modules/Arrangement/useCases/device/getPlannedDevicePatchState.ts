@@ -426,6 +426,7 @@ export const plannedDeviceWriteStepByActionType: {
     completeMidiLearn: commandStep,
     removeMidiMapping: commandStep,
     restoreMidiLearnMappings: commandStep,
+    setSetlist: commandStep,
     toggleScratchPad: commandStep,
     captureScratchPad: commandStep,
     commitScratchPad: commandStep,

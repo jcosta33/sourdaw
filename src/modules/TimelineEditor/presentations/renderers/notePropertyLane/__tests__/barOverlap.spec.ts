@@ -223,11 +223,21 @@ describe.each(THEMES)('%s note property lane with overlapping bars', (theme) => 
 
 describe('hitNoteAtX', () => {
     const hits = (duration: number, x: number): boolean =>
-        hitNoteAtX([{ note: { ...chordNote('n', 100), duration }, clipId: 'clip' }], x, 40, new Set()) !== null;
+        hitNoteAtX({
+            laneNotes: [{ note: { ...chordNote('n', 100), duration }, clipId: 'clip' }],
+            mx: x,
+            beatWidth: 40,
+            selectedNoteIds: new Set(),
+        }) !== null;
 
     const takenOf = (selected: string[]): string | undefined => {
         const chord = ['first', 'second', 'third'].map((id) => ({ note: chordNote(id, 100), clipId: 'clip' }));
-        return hitNoteAtX(chord, SAMPLE_X, 40, new Set(selected))?.note.id;
+        return hitNoteAtX({
+            laneNotes: chord,
+            mx: SAMPLE_X,
+            beatWidth: 40,
+            selectedNoteIds: new Set(selected),
+        })?.note.id;
     };
 
     it.each<[string[], string]>([

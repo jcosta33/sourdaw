@@ -12,6 +12,7 @@ import { kneadStore } from '#/modules/Knead/stores';
 import { levainStore } from '#/modules/Levain/stores';
 import { resetMidiStoreForProject } from '#/modules/MIDI/useCases';
 import { proofStore } from '#/modules/Proof/stores';
+import { setlistStore } from '#/modules/Setlist/stores';
 import { toasterStore } from '#/modules/Toaster/stores';
 import { tempoMapStore, timeSignatureMapStore, transportStore } from '#/modules/Transport/stores';
 import { tunerStore } from '#/modules/Tuner/stores';
@@ -119,6 +120,7 @@ const STORE_WRITES = {
     'Crust.crustMeterStore': crustMeterStore,
     'Knead.kneadStore': kneadStore,
     'ControlSurface.midiLearnStore': midiLearnStore,
+    'Setlist.setlistStore': setlistStore,
 } as const;
 
 /**
@@ -144,6 +146,7 @@ const FULL_RESET_ORDER = [
     'Yeast.hydrateYeastState',
     'Transport.tempoMapStore',
     'Transport.timeSignatureMapStore',
+    'Setlist.setlistStore',
     'Routing.setSidechainRoutes',
     'Gluten.glutenStore',
     'Gluten.glutenMeterStore',
@@ -173,6 +176,7 @@ const HYDRATE_ORDER = [
     'Automation.hydrateModulationState',
     'CvGate.hydrateCvGateState',
     'ControlSurface.midiLearnStore',
+    'Setlist.setlistStore',
     'Routing.setSidechainRoutes',
 ] as const;
 

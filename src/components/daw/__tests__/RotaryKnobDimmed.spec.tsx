@@ -62,8 +62,10 @@ describe('RotaryKnob dimmed', () => {
         const onChange = renderKnob({ dimmed: true });
 
         fireEvent.keyDown(knob(), { key: 'ArrowUp' });
+        fireEvent.keyUp(knob(), { key: 'ArrowUp' });
         expect(onChange).toHaveBeenLastCalledWith(51, false);
         fireEvent.keyDown(knob(), { key: 'ArrowDown' });
+        fireEvent.keyUp(knob(), { key: 'ArrowDown' });
         expect(onChange).toHaveBeenLastCalledWith(50, false);
     });
 

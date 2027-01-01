@@ -9,14 +9,14 @@ const DETAILS_LIMIT = 6;
 
 export function describeMidiNoteEdit(action: EditAction, context: ProjectContext): string {
     const { clipId, guard, operations } = action.payload;
-    const clipName = findContextClip(context, clipId)?.name ?? clipId;
+    const clipName = findContextClip(context, clipId)?.name ?? 'clip';
     const notes = new Map(guard.expectedNotes.map((note) => [note.id, note]));
     const details = operations.slice(0, DETAILS_LIMIT).map((operation) => {
         if (operation.type === 'insert') {
             return `insert pitch ${operation.note.pitch} at beat ${operation.note.startBeat}, length ${operation.note.duration} beats, velocity ${operation.note.velocity ?? DEFAULT_NOTE_VELOCITY}`;
         }
         const note = notes.get(operation.noteId);
-        const at = note ? `pitch ${note.pitch} at beat ${note.startBeat}` : operation.noteId;
+        const at = note ? `pitch ${note.pitch} at beat ${note.startBeat}` : 'note';
         if (operation.type === 'delete') {
             return `remove ${at}`;
         }

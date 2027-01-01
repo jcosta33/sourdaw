@@ -18,7 +18,7 @@ import {
     SCHEMA_VERSION,
     type JsonRecord,
 } from './contracts.ts';
-import { desktopSnapshot, requiredFuseClaims, type DesktopSnapshot } from './desktop-runtime.ts';
+import { requiredFuseClaims, type DesktopSnapshot } from './desktop-runtime.ts';
 import { isRecord, sameValue } from './primitives.ts';
 
 function validateDesktopManifestBinding(
@@ -135,20 +135,13 @@ function validateDesktopRuntimeFiles(
 
 export function validateDesktopArchiveContents(
     root: string,
-    artifact: string,
     artifactSha256: unknown,
     manifest: JsonRecord,
     runtimeContract: ElectronRuntimeContract,
     errors: string[],
-    releaseInventory: ReleaseInventory
+    releaseInventory: ReleaseInventory,
+    snapshot: DesktopSnapshot
 ): void {
-    let snapshot: DesktopSnapshot | undefined;
-    try {
-        snapshot = desktopSnapshot(artifact, root, runtimeContract);
-    } catch (error) {
-        errors.push(error instanceof Error ? error.message : String(error));
-        return;
-    }
     validateDesktopManifestBinding(manifest, artifactSha256, snapshot, errors);
     const files = stringMap(manifest.files, 'desktop contents manifest.files', errors);
     validateDesktopResourceCensus(files, snapshot, errors);

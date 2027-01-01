@@ -22,6 +22,8 @@ export type ProjectLoadFailureState = {
     message: string;
     /** Name of the project whose open failed. */
     projectName: string;
+    /** Canonical ID of the failed project, when known, for automatic backup recovery. */
+    projectId?: string;
 };
 
 export const projectLoadFailureStore = createStore<ProjectLoadFailureState | null>({

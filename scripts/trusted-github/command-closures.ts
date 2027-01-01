@@ -16,6 +16,7 @@ export type TrustedGithubWriteCommand =
     | 'issue:reconcile'
     | 'session-board'
     | 'lane:publish'
+    | 'lane:resume'
     | 'lane:sync-parent'
     | 'pr:supersede'
     | 'review:accept'
@@ -39,6 +40,7 @@ const TRUSTED_GITHUB_WRITE_COMMANDS: readonly TrustedGithubWriteCommand[] = [
     'issue:reconcile',
     'session-board',
     'lane:publish',
+    'lane:resume',
     'lane:sync-parent',
     'pr:supersede',
     'review:accept',

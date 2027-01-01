@@ -1,6 +1,6 @@
 import { getHeads } from '@automerge/automerge';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
@@ -13,7 +13,7 @@ import { defaultTrackState, sanitizeTrackSnapshot, trackStore } from '#/modules/
 import { getArrangementHandlers, restoreTrackSnapshot } from '#/modules/Arrangement/useCases';
 import { configureAudioDeviceRuntimeSink } from '#/modules/AudioEngine/useCases';
 import { clearHandlerRegistry, registerHandlerMap, undoStore } from '#/modules/Command/stores';
-import { clearUndoHistory, executeAppAction } from '#/modules/Command/useCases';
+import { clearUndoHistory, executeAppAction, undo } from '#/modules/Command/useCases';
 import {
     createCrdtDoc,
     getCrdtDoc,
@@ -24,6 +24,10 @@ import {
 
 import { chamberStore } from '../../../stores/chamberStore';
 import { ProofChamberPanel } from '../ProofChamberPanel';
+
+vi.mock('../useDutchOvenDecay', () => ({
+    useDutchOvenDecay: vi.fn(() => ({ kind: 'waiting' })),
+}));
 
 function deviceState(id: string) {
     return trackStore.value?.tracks.flatMap((track) => track.devices).find((device) => device.id === id)?.deviceState;
@@ -169,8 +173,29 @@ describe('Dutch Oven complete editor and legacy disclosure metadata', () => {
         for (const name of ['LF', 'LM', 'Mid', 'UM', 'HF', 'Air']) {
             const band = within(panel.container).getByRole('slider', { name: `Decay EQ ${name}` });
             expect(band).toBeVisible();
-            expect(band).toBeEnabled();
+            expect(band).not.toHaveAttribute('aria-disabled');
         }
+    });
+
+    it('undoes a whole Decay EQ point drag in one step', async () => {
+        const panel = render(<ProofChamberPanel deviceId="a" />);
+        const point = within(panel.container).getByRole('slider', { name: 'Decay EQ Mid' }).closest('div');
+        if (!point) {
+            throw new TypeError('The Decay EQ point is missing');
+        }
+        Object.defineProperty(point, 'setPointerCapture', { value: vi.fn() });
+        const stored = () => trackStore.value?.tracks[0]?.devices[0]?.parameterValues.decay_eq_2 ?? 1;
+
+        fireEvent.pointerDown(point, { pointerId: 1, button: 0, clientY: 100 });
+        fireEvent.pointerMove(point, { pointerId: 1, clientY: 45 });
+        fireEvent.pointerMove(point, { pointerId: 1, clientY: 155 });
+        fireEvent.pointerUp(point, { pointerId: 1 });
+        await waitFor(() => expect(stored()).toBe(0.5));
+        await act(async () => {
+            await undo();
+        });
+
+        expect(stored()).toBe(1);
     });
 
     it('edits and reopens all six FDN decay EQ bands after storing Plate Freeze', async () => {
@@ -179,11 +204,10 @@ describe('Dutch Oven complete editor and legacy disclosure metadata', () => {
         fireEvent.click(freeze);
         await waitFor(() => expect(trackStore.value?.tracks[0]?.devices[0]?.parameterValues.freeze).toBe(1));
         const names = ['LF', 'LM', 'Mid', 'UM', 'HF', 'Air'];
-        for (const name of names) {
-            const band = within(panel.container).getByRole('slider', { name: `Decay EQ ${name}` });
-            expect(band).toBeDisabled();
-            expect(band).toHaveAccessibleDescription(/Freeze is engaged/i);
-        }
+        expect(within(panel.container).queryByRole('slider', { name: /^Decay EQ / })).not.toBeInTheDocument();
+        expect(within(panel.container).getByRole('button', { name: 'Decay EQ' })).toHaveAccessibleDescription(
+            /Freeze is engaged/i
+        );
 
         const algorithms = within(panel.container).getByRole('group', { name: 'Reverb algorithm' });
         fireEvent.click(within(algorithms).getByRole('button', { name: 'FDN 8' }));
@@ -195,7 +219,7 @@ describe('Dutch Oven complete editor and legacy disclosure metadata', () => {
         for (const [index, name] of names.entries()) {
             const band = within(panel.container).getByRole('slider', { name: `Decay EQ ${name}` });
             expect(band).toBeVisible();
-            expect(band).toBeEnabled();
+            expect(band).not.toHaveAttribute('aria-disabled');
             band.focus();
             expect(band).toHaveFocus();
             const value = values[index]!;
@@ -220,7 +244,7 @@ describe('Dutch Oven complete editor and legacy disclosure metadata', () => {
         expect(trackStore.value?.tracks[0]?.devices[0]?.parameterValues.algorithm).toBe(1);
         for (const [index, name] of names.entries()) {
             const band = within(reopened.container).getByRole('slider', { name: `Decay EQ ${name}` });
-            expect(band).toBeEnabled();
+            expect(band).not.toHaveAttribute('aria-disabled');
             expect(band).toHaveValue(String(values[index]));
         }
     });
@@ -254,7 +278,7 @@ describe('Dutch Oven complete editor and legacy disclosure metadata', () => {
         }
     });
 
-    it('leaves saved Reverse decay EQ bands inspectable and refuses edits', async () => {
+    it('keeps saved Reverse decay EQ bands in the project and says why they cannot be edited', async () => {
         await act(async () => {
             await executeAppAction({
                 type: 'setDeviceParameter',
@@ -267,15 +291,13 @@ describe('Dutch Oven complete editor and legacy disclosure metadata', () => {
         });
         render(<ProofChamberPanel deviceId="a" />);
 
-        const band = screen.getByRole('slider', { name: 'Decay EQ Mid' });
-        expect(band).toHaveValue('1.75');
-        expect(band).toBeDisabled();
-        expect(band).toHaveAccessibleDescription(/Reverse.*no feedback/i);
-        const tail = screen.getByRole('region', { name: 'Tail view' });
-        expect(tail.querySelector('canvas[aria-disabled="true"]')).toBeVisible();
+        const tail = within(screen.getByRole('region', { name: 'Tail view' }));
+        expect(tail.queryByRole('slider')).not.toBeInTheDocument();
+        const stand = tail.getByRole('button', { name: 'Decay EQ' });
+        expect(stand).toHaveAccessibleDescription(/Reverse.*no feedback/i);
 
         const heads = getHeads(getCrdtDoc('root')!);
-        fireEvent.change(band, { target: { value: '2.25' } });
+        fireEvent.click(stand);
         expect(trackStore.value?.tracks[0]?.devices[0]?.parameterValues.decay_eq_2).toBe(1.75);
         expect(getHeads(getCrdtDoc('root')!)).toEqual(heads);
     });

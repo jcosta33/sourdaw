@@ -236,6 +236,7 @@ describe('application-selected Explain profile', () => {
                 stereo: 'Two',
                 wav: 'Wave',
             },
+            clipGain: { section: 'Gain', control: 'Clip Gain' },
         });
         expect(readonlyPrompt).toContain('application-selected read-only intent');
         expect(buildPlanningSystemPrompt()).toContain('End with command.batch.propose only');

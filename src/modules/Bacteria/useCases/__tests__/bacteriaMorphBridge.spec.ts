@@ -12,6 +12,14 @@ import { captureBacteriaSnapshot } from '../bacteriaParamBridge/captureBacteriaS
 import { paramBatcher } from '../bacteriaParamBridge/helpers';
 import { bacteriaParameterPersistencePort } from '../bacteriaParameterPersistencePort';
 
+vi.mock('../isBacteriaPatchHydratedFromCurrentProject', () => ({
+    isBacteriaPatchHydratedFromCurrentProject: () => true,
+}));
+vi.mock('../captureBacteriaDeviceIncarnation', () => ({
+    captureBacteriaDeviceIncarnation: () => ({ isSameIncarnation: () => true }),
+}));
+vi.mock('../isBacteriaSnapshotsDocumented', () => ({ isBacteriaSnapshotsDocumented: () => true }));
+
 /**
  * The XY morph's write paths. Capture stores the current flattened patch into
  * a corner; a pad move interpolates the corners and reaches the engine as

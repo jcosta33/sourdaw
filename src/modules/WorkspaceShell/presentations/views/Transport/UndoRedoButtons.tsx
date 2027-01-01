@@ -6,7 +6,7 @@ import { Row } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '#/components/ui/tooltip';
 import { UndoHistoryPanel } from '#/modules/Command/presentations/views';
-import { undo, redo } from '#/modules/Command/useCases';
+import { executeUserRedo, executeUserUndo } from '#/modules/Command/useCases';
 
 import { useUndoHistoryGestures } from '../../hooks/useUndoHistoryGestures';
 import { useUndoState } from '../../hooks/useUndoState';
@@ -42,7 +42,7 @@ export const UndoRedoButtons = ({ canUndo, canRedo }: UndoRedoButtonsProps): Rea
                             disabled={!canUndo}
                             onClick={(event) => {
                                 if (!consumeHold(event)) {
-                                    void undo();
+                                    void executeUserUndo();
                                 }
                             }}
                             data-testid="transport-undo"
@@ -65,7 +65,7 @@ export const UndoRedoButtons = ({ canUndo, canRedo }: UndoRedoButtonsProps): Rea
                             disabled={!canRedo}
                             onClick={(event) => {
                                 if (!consumeHold(event)) {
-                                    void redo();
+                                    void executeUserRedo();
                                 }
                             }}
                             data-testid="transport-redo"

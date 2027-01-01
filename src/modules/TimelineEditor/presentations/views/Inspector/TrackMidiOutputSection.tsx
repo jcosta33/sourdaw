@@ -15,6 +15,8 @@ import {
 import { type Track } from '../../../models/TrackViewTypes';
 import { SurfaceCard } from '../../components/Inspector/SurfaceCard';
 
+import { InspectorFoldRow } from './InspectorFoldRow';
+
 type TrackMidiOutputSectionProps = {
     track: Track;
     allTracks: Track[];
@@ -23,6 +25,17 @@ type TrackMidiOutputSectionProps = {
 /** Canonical frozen-for-writes: explicit frozen flag or any non-unfrozen freeze state. */
 function isFrozenForMidiRouting(track: Track): boolean {
     return track.frozen || track.freezeState.status !== 'unfrozen';
+}
+
+function describeDestination(selectedId: string, isRoutingUnavailable: boolean, tracks: readonly Track[]): string {
+    if (!selectedId) {
+        return 'None';
+    }
+    const destination = tracks.find((candidate) => candidate.id === selectedId);
+    if (isRoutingUnavailable || !destination) {
+        return 'Unavailable';
+    }
+    return destination.name;
 }
 
 function renderRoutingNotice(selectedId: string, isRoutingUnavailable: boolean): ReactElement | null {
@@ -69,7 +82,7 @@ export const TrackMidiOutputSection = ({ track, allTracks }: TrackMidiOutputSect
     const unavailableLabel = selectedTarget ? `Unavailable (${selectedTarget.name})` : 'Unavailable (missing track)';
 
     return (
-        <div>
+        <InspectorFoldRow name="MIDI Output" value={describeDestination(selectedId, isRoutingUnavailable, allTracks)}>
             <DawHeaderBand compact placement="inPanel" title="MIDI Output" />
             <div className="grid grid-cols-1 @md:grid-cols-2 gap-2">
                 <SurfaceCard>
@@ -122,6 +135,6 @@ export const TrackMidiOutputSection = ({ track, allTracks }: TrackMidiOutputSect
                     </p>
                 </SurfaceCard>
             </div>
-        </div>
+        </InspectorFoldRow>
     );
 };

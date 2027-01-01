@@ -12,7 +12,7 @@
       "schemaHash": "4c88d8bf264fd984",
       "artifacts": {
         "public/wasm/daw-dsp/daw_dsp.js": "sha256:15410a1f507026932eddb77df7ae4a2dafb118723e4757db21b562ae6d1fdabd",
-        "public/wasm/daw-dsp/daw_dsp_bg.wasm": "sha256:5f972ce26706ad91a1f632ac70f83bbb1bcf16d2686652c5bbd3617a4d6141e6",
+        "public/wasm/daw-dsp/daw_dsp_bg.wasm": "sha256:de6342cfcfe9c56b0dbd4b8a8b301abf7ceffe391742e98e4d41307f8dbe024f",
         "public/wasm/daw-dsp/daw_dsp.d.ts": "sha256:0c03e35db63095523904fb26c8f18b2ff21d55e9e2a635a7b26b01de3c37731f",
         "public/wasm/daw-dsp/daw_dsp_bg.wasm.d.ts": "sha256:b79455c5fe4d385a4cca1849e09ef4b89fd3097c13803602ee6ae9b83c10cde5",
         "public/wasm/daw-dsp/package.json": "sha256:5df9d10b0daf51d4985be434196e5155efb7343d9103cd60726c44020bd9749b",
@@ -37,13 +37,13 @@
       "crate": "crates/scoring",
       "schemaHash": "4c88d8bf264fd984",
       "artifacts": {
-        "public/wasm/scoring/scoring.js": "sha256:87b176ad2717088f0cda8eaa849eafb1799519ec78a3db6afa1aaf7406789683",
-        "public/wasm/scoring/scoring_bg.wasm": "sha256:9b279e23e30ea37500f732294517fc0fe7eacc0a5817edb868ebcd646e2cbdee",
-        "public/wasm/scoring/scoring.d.ts": "sha256:609909db2889cea7cf549a0e8dec778459d26fb44ce3faf87b081c695bab663c",
-        "public/wasm/scoring/scoring_bg.wasm.d.ts": "sha256:c911d35ce38b2b9567f6f711e55046c20a4fb1727948b48eadadce61419db9b2",
+        "public/wasm/scoring/scoring.js": "sha256:95fe567120bb4995a6d67c6b98affbf23607833a38cbaab8467f8bf6c7f5af10",
+        "public/wasm/scoring/scoring_bg.wasm": "sha256:3c638b571203be76208debf48d058e668e1c8f250103cbfa83357fff61e91469",
+        "public/wasm/scoring/scoring.d.ts": "sha256:e8a5f725f5961e9ca64948c7d87296599bdbc10be5f7b83a46658e5add21c4f4",
+        "public/wasm/scoring/scoring_bg.wasm.d.ts": "sha256:dd2c6c9b8b54e9a18a6c6265c920860ca3cc5fd03a4fb36abaf9d6a4c5e0fa6f",
         "public/wasm/scoring/package.json": "sha256:186b33ba7f0d6e6579f59906200978c980bbfd4313bdbc7b02563a399ac399ab",
-        "src/modules/AudioEngine/wasm/scoring.js": "sha256:5ba9456c1ef72edcd0b31c3d3b9e763899b5de3aff43146c7fe7f6f56d689e42",
-        "src/modules/AudioEngine/wasm/scoring.d.ts": "sha256:609909db2889cea7cf549a0e8dec778459d26fb44ce3faf87b081c695bab663c"
+        "src/modules/AudioEngine/wasm/scoring.js": "sha256:e4647a1d8315d4f6e9eee9d4c67492070cf94403e19906a2bd93bd78ef4f18e0",
+        "src/modules/AudioEngine/wasm/scoring.d.ts": "sha256:e8a5f725f5961e9ca64948c7d87296599bdbc10be5f7b83a46658e5add21c4f4"
       }
     },
     "daw-wasm-decoder": {

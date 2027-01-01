@@ -1,5 +1,4 @@
-import { resolveClipLoopOriginAdvance } from '#/utils/clipLoopOrigin';
-import { projectClipLoopExpansion } from '#/utils/clipLoopProjection';
+import { type ClipAudibleWindow, resolveClipAudibleWindow, resolveClipBeatOrigin } from '#/utils/clipLoopOrigin';
 
 /** The arrangement placement fields that decide which stored notes play. */
 export type ClipPlacement = {
@@ -11,14 +10,7 @@ export type ClipPlacement = {
     loopOriginBeat?: number;
 };
 
-type AudibleNoteWindow = {
-    /** Start of the span playback renders, in stored (clip-relative) note beats. */
-    startBeat: number;
-    /** End of that span; nothing at or past it sounds. */
-    endBeat: number;
-    /** Span of one pass: the clip's visual length, or the loop length while looping. */
-    windowLengthBeats: number;
-};
+type AudibleNoteWindow = ClipAudibleWindow;
 
 /**
  * The span of stored-note time one pass of a clip renders: from the clip's
@@ -33,20 +25,56 @@ type AudibleNoteWindow = {
  * clip), which has no window to draw or convert against.
  */
 export function resolveAudibleNoteWindow(placement: ClipPlacement): AudibleNoteWindow | undefined {
-    const clipDurationBeats = placement.endBeat - placement.startBeat;
-    if (!Number.isFinite(clipDurationBeats) || clipDurationBeats <= 0) {
-        return undefined;
+    return resolveClipAudibleWindow({
+        ...placement,
+        loopLength: placement.configuredLoopLengthBeats,
+    });
+}
+
+/** Converts a stored clip-relative beat into piano-roll / lane content pixels. */
+export function beatToPianoRollX(beat: number, beatWidth: number, originBeat = 0): number {
+    return (beat - originBeat) * beatWidth;
+}
+
+/** Converts piano-roll / lane content pixels into a stored clip-relative beat. */
+export function pianoRollXToBeat(x: number, beatWidth: number, originBeat = 0): number {
+    return x / beatWidth + originBeat;
+}
+
+type OriginTrackClip = {
+    id: string;
+    startBeat?: number;
+    endBeat?: number;
+    midiOffsetBeats?: number;
+    loopEnabled?: boolean;
+    loopLength?: number;
+    loopOriginBeat?: number;
+};
+
+/** Resolves `originBeat` for `clipId` from a track list, falling back to `0`. */
+export function resolveClipBeatOriginForTracks(
+    clipId: string | null,
+    tracks: readonly { clips: readonly OriginTrackClip[] }[]
+): number {
+    if (!clipId) {
+        return 0;
     }
-    const { loopLengthBeats } = projectClipLoopExpansion({
-        clipDurationBeats,
-        configuredLoopLengthBeats: placement.configuredLoopLengthBeats,
-        loopEnabled: placement.loopEnabled,
-    });
-    const advanceBeats = resolveClipLoopOriginAdvance({
-        startBeat: placement.startBeat,
-        loopOriginBeat: placement.loopOriginBeat,
-        loopEnabled: placement.loopEnabled,
-    });
-    const startBeat = placement.midiOffsetBeats - advanceBeats;
-    return { startBeat, endBeat: startBeat + loopLengthBeats, windowLengthBeats: loopLengthBeats };
+    for (const track of tracks) {
+        const clip = track.clips.find((candidate) => candidate.id === clipId);
+        if (!clip) {
+            continue;
+        }
+        if (clip.startBeat === undefined || clip.endBeat === undefined) {
+            return 0;
+        }
+        return resolveClipBeatOrigin({
+            startBeat: clip.startBeat,
+            endBeat: clip.endBeat,
+            midiOffsetBeats: clip.midiOffsetBeats,
+            loopEnabled: clip.loopEnabled,
+            loopLength: clip.loopLength,
+            loopOriginBeat: clip.loopOriginBeat,
+        });
+    }
+    return 0;
 }

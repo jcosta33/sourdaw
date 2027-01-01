@@ -119,6 +119,7 @@ export type AudioGraphCommandBatch = Readonly<{
     schemaVersion: 1;
     /** In-memory final admission proof for a rolling clip move; never serialized. */
     nativeLiveClipMoveAdmission?: () => void;
+    nativeLiveTempoLoopAdmission?: () => 'eligible' | 'notApplicable';
     /** Native runtime residency authority, never serialized project truth. */
     timelineLease?: string;
     correlation?: AudioGraphCorrelation;
@@ -231,6 +232,8 @@ export type AudioGraphApplyResult =
           application: 'not-applied';
           /** The transport may have admitted the batch before its reply failed. */
           admissionUnknown?: true;
+          phaseFallback?: 'capacity';
+          phaseFallbackFence?: number;
           reason: string;
       }> &
           AudioGraphCallAttachedCrumbs)
@@ -253,6 +256,8 @@ export type AudioGraphApplyResult =
           admittedBatch?: number;
           /** Effective loop state echoed by the engine when the batch carried `set-transport-maps`. */
           loopEnabled?: boolean;
+          authoredLoopFramesMatch?: boolean;
+          phaseContinuityQualified?: boolean;
           /** Same native handle as admittedBatch; absent on legacy or unavailable witnesses. */
           engineIncarnation?: string;
           engineId?: string;

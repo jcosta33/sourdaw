@@ -5,6 +5,7 @@ import { useStoreSelector } from '#/infra/store/useStoreSelector';
 import { takeLaneStore, trackStore, type Clip, type TrackStoreState } from '#/modules/Arrangement/stores';
 import { midiStore, type MidiStoreState } from '#/modules/MIDI/stores';
 import { projectPianoRollTakeNotes } from '#/modules/MIDI/useCases';
+import { resolveClipBeatOrigin } from '#/utils/clipLoopOrigin';
 
 import { type MidiNote } from '../../../../models/MidiNoteViewTypes';
 import { getMpeExpressionLanesForDeviceTypes } from '../../../helpers/mpeAvailability';
@@ -150,17 +151,21 @@ type ContentWidthInput = {
     notes: MidiNote[];
     openedClipNotes: Record<string, MidiNote[]> | undefined;
     beatWidth: number;
+    originBeat: number;
 };
 
 function computeContentWidth(input: ContentWidthInput): number {
-    const { clipId, clipLengthsBeats, notes, openedClipNotes, beatWidth } = input;
-    const extentBeats = getPianoRollExtentBeats([
-        { clipLengthBeats: clipLengthsBeats[clipId] ?? 0, notes },
-        ...Object.entries(openedClipNotes ?? {}).map(([id, openedNotes]) => ({
-            clipLengthBeats: clipLengthsBeats[id] ?? 0,
-            notes: openedNotes,
-        })),
-    ]);
+    const { clipId, clipLengthsBeats, notes, openedClipNotes, beatWidth, originBeat } = input;
+    const extentBeats = getPianoRollExtentBeats(
+        [
+            { clipLengthBeats: clipLengthsBeats[clipId] ?? 0, notes },
+            ...Object.entries(openedClipNotes ?? {}).map(([id, openedNotes]) => ({
+                clipLengthBeats: clipLengthsBeats[id] ?? 0,
+                notes: openedNotes,
+            })),
+        ],
+        originBeat
+    );
     return extentBeats * beatWidth;
 }
 
@@ -185,8 +190,43 @@ export type PianoRollEditorProjection = {
     notes: MidiNote[];
     openedClipNotes: Record<string, MidiNote[]> | undefined;
     contentWidth: number;
+    originBeat: number;
     mpeExpressionLanes: ReturnType<typeof getMpeExpressionLanesForDeviceTypes>;
 };
+
+type ReportViewportDimensionsInput = {
+    scrollRef: RefObject<HTMLDivElement | null>;
+    beatWidth: number;
+    contentWidth: number;
+    onBeatWidthChange?: (beatWidth: number) => void;
+    onContentWidthChange?: (contentWidth: number) => void;
+};
+
+function useReportViewportDimensions({
+    scrollRef,
+    beatWidth,
+    contentWidth,
+    onBeatWidthChange,
+    onContentWidthChange,
+}: ReportViewportDimensionsInput): void {
+    useLayoutEffect(() => {
+        onBeatWidthChange?.(beatWidth);
+    }, [beatWidth, onBeatWidthChange]);
+
+    useLayoutEffect(() => {
+        const viewport = scrollRef.current;
+        if (!viewport) {
+            return undefined;
+        }
+        const report = (): void => {
+            onContentWidthChange?.(Math.max(viewport.clientWidth, contentWidth));
+        };
+        report();
+        const ro = new ResizeObserver(report);
+        ro.observe(viewport);
+        return () => ro.disconnect();
+    }, [onContentWidthChange, contentWidth, scrollRef]);
+}
 
 export function usePianoRollEditorProjection(input: PianoRollEditorProjectionInput): PianoRollEditorProjection {
     const { props, beatWidth, scrollRef } = input;
@@ -208,6 +248,7 @@ export function usePianoRollEditorProjection(input: PianoRollEditorProjectionInp
     const ids = new Set(props.openedClipIds ?? []);
     ids.add(props.clipId);
     const editedClips = buildEditedClips(trackState, ids);
+    const originBeat = resolveClipBeatOrigin(editedClips.get(props.clipId));
     const takeProjections = buildTakeProjections({
         editedClips,
         laneState,
@@ -258,25 +299,16 @@ export function usePianoRollEditorProjection(input: PianoRollEditorProjectionInp
         notes,
         openedClipNotes,
         beatWidth,
+        originBeat,
     });
 
-    useLayoutEffect(() => {
-        onBeatWidthChange?.(beatWidth);
-    }, [beatWidth, onBeatWidthChange]);
-
-    useLayoutEffect(() => {
-        const viewport = scrollRef.current;
-        if (!viewport) {
-            return undefined;
-        }
-        const report = (): void => {
-            onContentWidthChange?.(Math.max(viewport.clientWidth, contentWidth));
-        };
-        report();
-        const ro = new ResizeObserver(report);
-        ro.observe(viewport);
-        return () => ro.disconnect();
-    }, [onContentWidthChange, contentWidth, scrollRef]);
+    useReportViewportDimensions({
+        scrollRef,
+        beatWidth,
+        contentWidth,
+        onBeatWidthChange,
+        onContentWidthChange,
+    });
 
     return {
         baseNotes,
@@ -285,6 +317,7 @@ export function usePianoRollEditorProjection(input: PianoRollEditorProjectionInp
         notes,
         openedClipNotes,
         contentWidth,
+        originBeat,
         mpeExpressionLanes: getMpeExpressionLanesForDeviceTypes(trackDeviceTypes),
     };
 }

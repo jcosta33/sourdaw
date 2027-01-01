@@ -16,6 +16,7 @@ import { quantizeMidiNoteToScale } from '#/utils/Music/MusicalScale';
 import { valuesEqual } from '#/utils/structuralEquality';
 
 import { type MidiNote } from '../../../models/MidiNoteViewTypes';
+import { resolveClipBeatOriginForTracks } from '../../helpers/audibleNoteWindow';
 import { editPianoRollTakeNote, insertPianoRollTakeNote } from '../../helpers/editPianoRollTakeNote';
 import {
     type DragState,
@@ -66,6 +67,7 @@ export type PianoRollInteractionArgs = {
     takeProjections?: ReadonlyMap<string, PianoRollTakeNotes>;
     /** A9: which clip receives newly drawn notes */
     focusedClipId?: string;
+    originBeat?: number;
     beatWidth: number;
     rowHeight: number;
     gridSnap: number;
@@ -211,6 +213,12 @@ export function isStampedCell(
     return note.pitch === stamped.pitch && Math.abs(note.startBeat - stamped.beat) <= CLIP_LOOP_WINDOW_BEAT_TOLERANCE;
 }
 
+type DragInit = Omit<DragState, '_prevDeltaBeat' | '_prevDeltaPitch'>;
+
+export function createDragState(init: DragInit): DragState {
+    return { ...init, _prevDeltaBeat: 0, _prevDeltaPitch: 0 };
+}
+
 export function resolveTrackIdForClip(clipId: string, defaultTrackId: string): string {
     const tracks = trackStore.value?.tracks;
     if (!tracks) {
@@ -218,6 +226,16 @@ export function resolveTrackIdForClip(clipId: string, defaultTrackId: string): s
     }
     const track = tracks.find((candidate) => candidate.clips.some((clip) => clip.id === clipId));
     return track ? track.id : defaultTrackId;
+}
+
+export function resolveInteractionClipFloor(
+    args: Pick<PianoRollInteractionArgs, 'clipId' | 'originBeat'>,
+    ownerClipId: string
+): number {
+    if (ownerClipId === args.clipId) {
+        return args.originBeat ?? 0;
+    }
+    return resolveClipBeatOriginForTracks(ownerClipId, trackStore.value?.tracks ?? []);
 }
 
 /**
@@ -342,7 +360,7 @@ export function snapToGrid(gridSnap: number, value: number): number {
     if (gridSnap <= 0) {
         return value;
     }
-    return Math.round(value / gridSnap) * gridSnap;
+    return Math.round(value / gridSnap) * gridSnap || 0;
 }
 
 /**
@@ -356,7 +374,7 @@ export function cellStartAtPointer(gridSnap: number, value: number): number {
     if (gridSnap <= 0) {
         return value;
     }
-    return Math.floor(value / gridSnap + 1e-9) * gridSnap;
+    return Math.floor(value / gridSnap + 1e-9) * gridSnap || 0;
 }
 
 /**

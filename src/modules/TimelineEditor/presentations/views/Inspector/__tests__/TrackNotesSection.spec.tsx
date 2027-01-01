@@ -1,9 +1,11 @@
-import { render, screen, fireEvent } from '@testing-library/react';
+import { screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { executeUserAppAction } from '#/modules/Command/useCases';
 
 import { TrackNotesSection } from '../TrackNotesSection';
+
+import { renderWithOpenRows as render } from './foldRows';
 
 import type { Track } from '../../../../models/TrackViewTypes';
 
@@ -101,7 +103,7 @@ describe('TrackNotesSection', () => {
 
     it('should render without crashing', () => {
         render(<TrackNotesSection track={mockTrack} />);
-        expect(screen.getByText('Notes')).toBeInTheDocument();
+        expect(screen.getByTestId('meta-text')).toHaveTextContent('Notes');
     });
 
     it('should render textarea with track notes', () => {

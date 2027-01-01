@@ -36,7 +36,7 @@ export function describeTempoField(tempoField: TempoEditorState['tempoField']): 
         return { hint, description: hint, lockBadge: null, status: '' };
     }
     return {
-        hint: 'Drag up/down to adjust, arrows to step, double-click to reset, Shift for fine.',
+        hint: 'Drag up/down to adjust, type a number, arrows to step, double-click to reset, Shift for fine.',
         description: '',
         lockBadge: null,
         status: '',

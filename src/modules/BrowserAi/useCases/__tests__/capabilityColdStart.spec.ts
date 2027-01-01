@@ -7,6 +7,7 @@ const subscribe_to_midi_store = vi.hoisted(() => vi.fn(() => () => undefined));
 import { type CapabilityReport } from '../../models/CapabilityReport';
 import { KOKORO_MODEL_ARTIFACT } from '../../models/KokoroArtifactManifest';
 import { type StorageStatus } from '../../models/StorageStatus';
+import { WebGpuProbeTimeoutError } from '../../models/WebGpuProbe';
 import { capabilityStore } from '../../stores/capabilityStore';
 import { modelRegistryStore } from '../../stores/modelRegistryStore';
 import { initBrowserAi } from '../initBrowserAi';
@@ -138,5 +139,30 @@ describe('BrowserAi capabilityColdStart', () => {
         expect(detect_capabilities_repo).toHaveBeenNthCalledWith(1, { forceRefresh: true, measureInference: false });
         expect(detect_capabilities_repo).toHaveBeenNthCalledWith(2, { forceRefresh: true, measureInference: false });
         expect(capabilityStore.value).toEqual({ phase: 'done', report: regressed_report });
+    });
+
+    it('settles capabilityStore to timed-out when the cold-start GPU probe times out', async () => {
+        const detect_capabilities_repo = vi
+            .fn<DetectCapabilitiesRepo>()
+            .mockRejectedValue(new WebGpuProbeTimeoutError());
+        const logger = create_logger_mock();
+
+        injectDependencies(initBrowserAi, {
+            requestPersistentStorage: vi.fn().mockResolvedValue(false),
+            logger,
+            detectCapabilitiesRepo: detect_capabilities_repo,
+            checkVerifiedModel: vi.fn<CheckVerifiedModel>().mockResolvedValue(false),
+            checkDdspInstrumentReady: vi.fn().mockResolvedValue(false),
+            getStorageStatus: vi.fn().mockResolvedValue(empty_storage_status),
+            withDdspInstrumentLock: pass_through_ddsp_lock,
+        });
+
+        await initBrowserAi();
+
+        expect(capabilityStore.value).toEqual({ phase: 'timed-out' });
+        expect(logger.warn).toHaveBeenCalledWith(
+            '[BrowserAi] Capability detection timed out during startup — capability unknown'
+        );
+        expect(modelRegistryStore.value?.kokoroModel?.status).toBe('not-downloaded');
     });
 });

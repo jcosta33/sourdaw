@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createTrack } from '#/modules/Arrangement/useCases';
@@ -6,6 +6,8 @@ import { defaultProjectStoreState, projectStore } from '#/modules/Project/stores
 import { setTrackCanonicalRole } from '#/modules/Project/useCases';
 
 import { TrackRoleSection } from '../TrackRoleSection';
+
+import { renderWithOpenRows as render } from './foldRows';
 
 vi.mock('#/modules/Project/useCases', async (original) => ({
     ...(await original<typeof import('#/modules/Project/useCases')>()),
@@ -63,5 +65,9 @@ describe('TrackRoleSection', () => {
         expect(screen.getByText('unknown · Production brief')).toBeVisible();
         expect(setTrackCanonicalRole).not.toHaveBeenCalled();
         expect(projectStore.value!.productionBrief.trackRoles[0]!.role).toBe('legacy lead');
+    });
+    it('displays Automatic on the fold row when no role is authored or inferred', () => {
+        render(<TrackRoleSection track={createTrack({ id: 't', name: 'Track 1', kind: 'midi' })} />);
+        expect(screen.getByRole('button', { name: 'Role and Color Automatic' })).toBeVisible();
     });
 });

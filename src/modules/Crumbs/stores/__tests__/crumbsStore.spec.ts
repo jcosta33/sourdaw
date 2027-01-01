@@ -7,6 +7,8 @@ import {
     defaultCrumbsState,
     endCrumbsParamPreview,
     ensureInstance,
+    isCrumbsParamPreviewing,
+    removeInstance,
     replaceCrumbsProjectParameters,
     setMasterGain,
     setActiveSample,
@@ -150,5 +152,33 @@ describe('replaceCrumbsProjectParameters', () => {
         endCrumbsParamPreview(DEVICE, 'masterGain');
         replaceCrumbsProjectParameters(DEVICE, { masterGain: 0.6, tune: 4 });
         expect(crumbsStore.value?.[DEVICE]?.masterGain).toBe(0.6);
+    });
+});
+
+describe('isCrumbsParamPreviewing', () => {
+    beforeEach(() => {
+        crumbsStore.set({});
+        ensureInstance(DEVICE);
+    });
+
+    afterEach(() => {
+        removeInstance(DEVICE);
+        crumbsStore.set({});
+    });
+
+    it('tracks active previews until ended or the instance is removed', () => {
+        expect(isCrumbsParamPreviewing(DEVICE, 'filterCutoff')).toBe(false);
+
+        beginCrumbsParamPreview(DEVICE, 'filterCutoff');
+        expect(isCrumbsParamPreviewing(DEVICE, 'filterCutoff')).toBe(true);
+        expect(isCrumbsParamPreviewing(DEVICE, 'masterGain')).toBe(false);
+
+        endCrumbsParamPreview(DEVICE, 'filterCutoff');
+        expect(isCrumbsParamPreviewing(DEVICE, 'filterCutoff')).toBe(false);
+
+        beginCrumbsParamPreview(DEVICE, 'masterGain');
+        expect(isCrumbsParamPreviewing(DEVICE, 'masterGain')).toBe(true);
+        removeInstance(DEVICE);
+        expect(isCrumbsParamPreviewing(DEVICE, 'masterGain')).toBe(false);
     });
 });

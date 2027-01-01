@@ -9,6 +9,7 @@ import {
 } from '#/infra/store/storage/createAutomergeStorage';
 import { markerStore } from '#/modules/Arrangement/stores';
 import { midiLearnStore, sanitizeMidiLearnState } from '#/modules/ControlSurface/stores';
+import { defaultSetlistState, sanitizeSetlistState, setlistStore, type SetlistItem } from '#/modules/Setlist/stores';
 import { defaultTransportState, transportStore } from '#/modules/Transport/stores';
 
 import { createCrdtDoc } from '../../createCrdtDoc';
@@ -39,10 +40,46 @@ type RootDocument = {
             maxValue: number;
         }[];
     };
+    setlist?: {
+        name: string;
+        items: SetlistItem[];
+        autoAdvance: boolean;
+        countInBars: number;
+    };
 };
 
 const PEER_ACTOR_ID = 'bbbbbbbbbbbbbbbb';
 const PLAYHEAD_BEAT = 12;
+const SETLIST_ITEMS: SetlistItem[] = [
+    {
+        id: 'set-1',
+        name: 'Song 1',
+        projectPath: null,
+        bpm: 120,
+        timeSignature: { numerator: 4, denominator: 4 },
+        estimatedDuration: 180,
+        notes: '',
+        programChange: null,
+        color: '#111111',
+        autoStop: true,
+        gapSeconds: 2,
+        markers: [],
+    },
+    {
+        id: 'set-2',
+        name: 'Song 2',
+        projectPath: null,
+        bpm: 130,
+        timeSignature: { numerator: 4, denominator: 4 },
+        estimatedDuration: 200,
+        notes: '',
+        programChange: null,
+        color: '#222222',
+        autoStop: false,
+        gapSeconds: 0,
+        markers: [],
+    },
+];
 const LEARNING_TARGET = { targetType: 'trackGain', trackId: 'track-learning' } as const;
 const PEER_MAPPING = {
     id: 'mapping-peer',
@@ -109,6 +146,7 @@ describe('projecting the document into the transport store', () => {
         registerProjectSlotProjections();
         transportStore.set(defaultTransportState);
         midiLearnStore.set(sanitizeMidiLearnState(undefined));
+        setlistStore.set(sanitizeSetlistState(undefined));
         flushAutomergeStorageWrites();
         unsubscribe_projection = setupProjectionBridge();
     });
@@ -211,5 +249,37 @@ describe('projecting the document into the transport store', () => {
             overdubEnabled: false,
             playheadPosition: 0,
         });
+    });
+
+    it('keeps local setlist currentIndex across collaborator sync re-projection and resets it on project load', () => {
+        setlistStore.set({
+            ...defaultSetlistState,
+            name: 'Local Set',
+            items: SETLIST_ITEMS,
+            currentIndex: 1,
+        });
+        flushAutomergeStorageWrites();
+
+        receive_remote_edit((draft) => {
+            draft.setlist = {
+                name: 'Peer Renamed Set',
+                items: [SETLIST_ITEMS[1]!, SETLIST_ITEMS[0]!],
+                autoAdvance: true,
+                countInBars: 2,
+            };
+        });
+
+        expect(setlistStore.value).toEqual({
+            name: 'Peer Renamed Set',
+            items: [SETLIST_ITEMS[1]!, SETLIST_ITEMS[0]!],
+            currentIndex: 0,
+            autoAdvance: true,
+            countInBars: 2,
+        });
+
+        setlistStore.set({ ...setlistStore.value!, currentIndex: 1 });
+        projectCrdtToStores({ resetProjections: true });
+
+        expect(setlistStore.value?.currentIndex).toBe(0);
     });
 });

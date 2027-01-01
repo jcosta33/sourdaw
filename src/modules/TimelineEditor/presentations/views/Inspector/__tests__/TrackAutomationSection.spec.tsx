@@ -1,9 +1,11 @@
-import { render, screen, fireEvent } from '@testing-library/react';
+import { screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { executeUserAppAction } from '#/modules/Command/useCases';
 
 import { TrackAutomationSection } from '../TrackAutomationSection';
+
+import { renderWithOpenRows as render } from './foldRows';
 
 import type { Track } from '../../../../models/TrackViewTypes';
 
@@ -134,7 +136,7 @@ describe('TrackAutomationSection', () => {
 
     it('should render without crashing', () => {
         render(<TrackAutomationSection track={mockTrack} />);
-        expect(screen.getByText('Automation')).toBeInTheDocument();
+        expect(screen.getByTestId('header-band')).toHaveTextContent('Automation');
     });
 
     it('should show empty state when no automation lanes exist', () => {
