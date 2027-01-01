@@ -32,7 +32,7 @@ import {
 import { defaultTransportState, transportStore } from '#/modules/Transport/stores';
 import { type AppAction } from '#/utils/handlerContract';
 
-import { type AutomationLane, type AutomationPoint } from '../../../models/Automation';
+import { type AutomationLane, type AutomationPoint, type AutomationWritePassComp } from '../../../models/Automation';
 import { automationStore, type AutomationStoreState } from '../../../stores/automationStore';
 import { getAutomationHandlers } from '../../getAutomationHandlers';
 import { pendingAutoMatch } from '../autoMatchState';
@@ -131,16 +131,60 @@ const keeperLane: AutomationLane = {
     color: '#aabbcc',
 };
 
-function expectLanes(recordedPoints: AutomationPoint[], keeperEnabled: boolean): void {
+function expectLanes(
+    recordedPoints: AutomationPoint[],
+    keeperEnabled: boolean,
+    writePassComp?: AutomationWritePassComp
+): void {
     flushAutomergeStorageWrites();
+    const recordedLane: AutomationLane = { ...structuredClone(rideLane), points: recordedPoints };
+    if (writePassComp !== undefined) {
+        recordedLane.writePassComp = structuredClone(writePassComp);
+    }
     const expected = {
-        lanes: [
-            { ...structuredClone(rideLane), points: recordedPoints },
-            { ...structuredClone(keeperLane), enabled: keeperEnabled },
-        ],
+        lanes: [recordedLane, { ...structuredClone(keeperLane), enabled: keeperEnabled }],
     };
     expect(root().automation).toStrictEqual(expected);
     expect(automationStore.value).toStrictEqual(expected);
+}
+
+function captureWritePassComp(committedPoints: readonly AutomationPoint[]): {
+    points: AutomationPoint[];
+    writePassComp: AutomationWritePassComp;
+} {
+    const comp = root().automation.lanes[0]?.writePassComp;
+    if (!comp) {
+        throw new Error('Expected writePassComp on the recorded Gain lane');
+    }
+    const passId = comp.editId;
+    const originalPassId = comp.passes[0]?.id;
+    if (typeof passId !== 'string' || passId.length === 0) {
+        throw new Error('Expected non-empty writePassComp editId');
+    }
+    if (typeof originalPassId !== 'string' || originalPassId.length === 0) {
+        throw new Error('Expected non-empty original pass id');
+    }
+    expect(originalPassId).not.toBe(passId);
+
+    let recordedIndex = 0;
+    const expectedPoints = committedPoints.map((point) => {
+        if (point.beat < 1 || point.beat > 7.5) {
+            return { ...point };
+        }
+        const id = `auto-point-${passId}-${recordedIndex}`;
+        recordedIndex += 1;
+        return { ...point, id };
+    });
+    const expectedComp: AutomationWritePassComp = {
+        editId: passId,
+        editPoints: expectedPoints.filter((point) => point.id !== undefined),
+        passes: [
+            { id: originalPassId, kind: 'original', startBeat: 1, endBeat: 7.5, points: baseline },
+            { id: passId, kind: 'recorded', startBeat: 1, endBeat: 7.5, points: expectedPoints },
+        ],
+        selection: [{ passId, startBeat: 1, endBeat: 7.5 }],
+    };
+    return { points: expectedPoints, writePassComp: expectedComp };
 }
 
 const cases = [
@@ -513,7 +557,15 @@ describe('recorded automation ride project authority and guarded action history'
 
             stopAutomationRecording(8);
 
-            expectLanes(committed, true);
+            let expectedPoints: AutomationPoint[] = [...committed];
+            let expectedComp: AutomationWritePassComp | undefined;
+            if (mode === 'write') {
+                const captured = captureWritePassComp(committed);
+                expectedPoints = captured.points;
+                expectedComp = captured.writePassComp;
+            }
+
+            expectLanes(expectedPoints, true, expectedComp);
             expect(isRecordingAutomation('recording-track', 'gain')).toBe(false);
             const recordedEntry = undoHistoryStore.value?.past.at(-1);
             expect(recordedEntry).toMatchObject({
@@ -521,14 +573,31 @@ describe('recorded automation ride project authority and guarded action history'
                 label: 'Record Automation',
                 groupId: expect.any(String),
                 groupLabel: 'Record Automation',
-                action: {
-                    type: 'restoreAutomationLanePoints',
-                    payload: { laneId: 'recorded-gain', points: committed, expectedPoints: baseline },
-                },
-                inverseAction: {
-                    type: 'restoreAutomationLanePoints',
-                    payload: { laneId: 'recorded-gain', points: baseline, expectedPoints: committed },
-                },
+            });
+            if (recordedEntry?.kind !== 'action') {
+                throw new Error('Expected action undo entry for the recorded pass');
+            }
+            const expectedActionPayload: Extract<AppAction, { type: 'restoreAutomationLanePoints' }>['payload'] = {
+                laneId: 'recorded-gain',
+                points: expectedPoints,
+                expectedPoints: baseline,
+            };
+            const expectedInversePayload: Extract<AppAction, { type: 'restoreAutomationLanePoints' }>['payload'] = {
+                laneId: 'recorded-gain',
+                points: baseline,
+                expectedPoints: expectedPoints,
+            };
+            if (expectedComp !== undefined) {
+                expectedActionPayload.comp = { expected: null, replacement: expectedComp };
+                expectedInversePayload.comp = { expected: expectedComp, replacement: null };
+            }
+            expect(recordedEntry.action).toStrictEqual({
+                type: 'restoreAutomationLanePoints',
+                payload: expectedActionPayload,
+            });
+            expect(recordedEntry.inverseAction).toStrictEqual({
+                type: 'restoreAutomationLanePoints',
+                payload: expectedInversePayload,
             });
             expect(undoHistoryStore.value?.past.map((entry) => entry.kind)).toEqual(['action', 'action']);
             // The recording's replay capability stays local; prior durable metadata survives.
@@ -541,23 +610,23 @@ describe('recorded automation ride project authority and guarded action history'
                 payload: { laneId: 'keeper-pan', enabled: false },
             } satisfies AppAction;
             await executeAppAction(keeperEdit, { skipUndo: true });
-            expectLanes(committed, false);
-            expect(undoHistoryStore.value?.past.at(-1)?.id).toBe(recordedEntry?.id);
+            expectLanes(expectedPoints, false, expectedComp);
+            expect(undoHistoryStore.value?.past.at(-1)?.id).toBe(recordedEntry.id);
 
             await undo();
 
             expectLanes(baseline, false);
             expect(undoHistoryStore.value?.past.map((entry) => entry.id)).toEqual(previousEntryIds);
-            expect(undoHistoryStore.value?.future.map((entry) => entry.id)).toEqual([recordedEntry?.id]);
+            expect(undoHistoryStore.value?.future.map((entry) => entry.id)).toEqual([recordedEntry.id]);
             expect(trackStore.value).toStrictEqual(projectedTracks);
             expect(root().tracks).toStrictEqual(rawTracks);
 
             await redo();
 
-            expectLanes(committed, false);
+            expectLanes(expectedPoints, false, expectedComp);
             expect(undoHistoryStore.value?.past.map((entry) => entry.id)).toEqual([
                 ...previousEntryIds,
-                recordedEntry?.id,
+                recordedEntry.id,
             ]);
             expect(undoHistoryStore.value?.future).toEqual([]);
             expect(trackStore.value).toStrictEqual(projectedTracks);
