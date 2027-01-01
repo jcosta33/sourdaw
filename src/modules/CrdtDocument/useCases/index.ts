@@ -83,5 +83,7 @@ export { readCheckpointCatalog } from './readCheckpointCatalog';
 export { inspectCheckpointRootMedia } from './inspectCheckpointRootMedia';
 export { exportRootCrdtDocument } from './exportRootCrdtDocument';
 export { exportSdawFile } from './crdtMerge/exportSdawFile';
+export { isNewerDocumentVersionError } from './isNewerDocumentVersionError';
 export { prepareExternalProjectDocument } from './prepareExternalProjectDocument';
 export { packageRootDocument } from './packageRootDocument';
+export { packageRootDocumentAsCopy } from './packageRootDocumentAsCopy';

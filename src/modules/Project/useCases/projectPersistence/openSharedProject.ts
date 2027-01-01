@@ -3,7 +3,8 @@ import { packageRootDocument, prepareExternalProjectDocument } from '#/modules/C
 import { countSettledTakes, stopPlayback } from '#/modules/Transport/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
-import { isCanonicalProjectId } from '../../models/ProjectData';
+import { classifyProjectVersion, CURRENT_PROJECT_VERSION, isCanonicalProjectId } from '../../models/ProjectData';
+import { createProjectVersionTooNewError } from '../../models/ProjectVersionError';
 import { projectLoadFailureStore, type ProjectLoadFailureState } from '../../stores/projectLoadFailureStore';
 import { projectStore } from '../../stores/projectStore';
 import { getRecentProjects } from '../recentProjects/helpers';
@@ -12,6 +13,8 @@ import { getProjectSnapshotKey } from './getProjectSnapshotKey';
 import { staleJoinIdentityCleanup } from './helpers/clearStaleJoinIdentity';
 import { detachSharedProjectFolder } from './helpers/detachSharedProjectFolder';
 import { discardKeptVersion } from './helpers/discardKeptVersion';
+import { getNewerProjectVersionMessage } from './helpers/getNewerProjectVersionMessage';
+import { isNewerProjectVersionError } from './helpers/isNewerProjectVersionError';
 import { isSameAsOpenProject } from './helpers/isSameAsOpenProject';
 import { keepOwnSavedVersion, type KeptOwnVersion } from './helpers/keepOwnSavedVersion';
 import { type OutgoingProjectDisposition } from './helpers/resetCrdtProjectWithTransportStopped';
@@ -38,7 +41,12 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 /** The audio arrives through the session, so the source carries the document alone. */
 async function readSharedProject(document: Uint8Array): Promise<PreparedProjectDirectoryRead> {
-    const { projectMeta, sdaw } = packageRootDocument(document);
+    const { projectMeta, sdaw, version } = packageRootDocument(document);
+    if (classifyProjectVersion(version).status === 'too-new') {
+        throw createProjectVersionTooNewError(
+            `Shared project version ${String(version)} requires a newer version of Sourdaw`
+        );
+    }
     if (!isRecord(projectMeta)) {
         throw new TypeError('Shared project has no metadata');
     }
@@ -49,7 +57,9 @@ async function readSharedProject(document: Uint8Array): Promise<PreparedProjectD
     if (typeof name !== 'string' || typeof createdAt !== 'number' || !Number.isSafeInteger(createdAt)) {
         throw new TypeError('Shared project has no usable name or creation time');
     }
-    const prepared = await prepareExternalProjectDocument(sdaw, projectId);
+    const prepared = await prepareExternalProjectDocument(sdaw, projectId, {
+        maxSupportedDocumentVersion: CURRENT_PROJECT_VERSION,
+    });
     return {
         projectId,
         projectName: name,
@@ -328,6 +338,11 @@ export async function openSharedProject({
     } catch (error) {
         if (!isStillWanted()) {
             return 'superseded';
+        }
+        if (isNewerProjectVersionError(error)) {
+            logger.warn('Refused newer shared project version', error);
+            notifyUser(getNewerProjectVersionMessage(), 'error');
+            return 'failed';
         }
         logger.error(new Error('Shared project could not be opened', { cause: error }));
         notifyOpenFailure(failureBefore);

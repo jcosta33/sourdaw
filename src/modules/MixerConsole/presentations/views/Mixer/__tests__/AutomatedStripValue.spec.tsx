@@ -17,7 +17,7 @@ vi.mock('#/modules/Transport/presentations/views', () => ({
 const DESCRIPTION_ID = 'automated-strip-value-description';
 
 describe('AutomatedStripValue', () => {
-    it('says the automated line is drawn on the fader for gain', () => {
+    it('says the fader follows the automated level and the line shows the base level for gain', () => {
         render(
             <AutomatedStripValue
                 trackId="track-1"
@@ -33,16 +33,18 @@ describe('AutomatedStripValue', () => {
         );
 
         expect(
-            screen.getByTitle('Base gain -6.0 dB. The line on the fader shows the automated level.')
+            screen.getByTitle(
+                'Base gain -6.0 dB. The fader follows the automated level; the line shows the base level.'
+            )
         ).toBeInTheDocument();
         expect(
             screen.getByText(
-                'Automation drives this gain. Base gain -6.0 dB. The line on the fader shows the automated level.'
+                'Automation drives this gain. Base gain -6.0 dB. The fader follows the automated level; the line shows the base level.'
             )
         ).toHaveAttribute('id', DESCRIPTION_ID);
     });
 
-    it('says the automated ring is drawn on the knob for pan', () => {
+    it('says the knob follows the automated pan and the mark shows the base pan for pan', () => {
         render(
             <AutomatedStripValue
                 trackId="track-1"
@@ -57,9 +59,13 @@ describe('AutomatedStripValue', () => {
             />
         );
 
-        expect(screen.getByTitle('Base pan L20. The ring on the knob shows the automated pan.')).toBeInTheDocument();
         expect(
-            screen.getByText('Automation drives this pan. Base pan L20. The ring on the knob shows the automated pan.')
+            screen.getByTitle('Base pan L20. The knob follows the automated pan; the mark shows the base pan.')
+        ).toBeInTheDocument();
+        expect(
+            screen.getByText(
+                'Automation drives this pan. Base pan L20. The knob follows the automated pan; the mark shows the base pan.'
+            )
         ).toHaveAttribute('id', DESCRIPTION_ID);
     });
 });

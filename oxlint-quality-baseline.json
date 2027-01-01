@@ -6267,14 +6267,6 @@
             "count": 1
         }
     },
-    "src/modules/AudioEngine/presentations/views/MidiDevicePicker.tsx": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
     "src/modules/AudioEngine/presentations/views/PluginBrowser.tsx": {
         "sourdaw-craft/no-conditional-empty-spread": {
             "count": 1
@@ -9589,11 +9581,6 @@
             "count": 2
         }
     },
-    "src/modules/ControlSurface/presentations/views/HardwareMappingManager.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
     "src/modules/ControlSurface/presentations/views/__tests__/MidiLearnRotaryKnob.spec.tsx": {
         "sourdaw-craft/no-useless-clone-spread": {
             "count": 1
@@ -12008,9 +11995,6 @@
         }
     },
     "src/modules/Project/repositories/project/projectDirectory.ts": {
-        "eslint/complexity": {
-            "count": 2
-        },
         "sourdaw-craft/no-silent-catch": {
             "count": 1
         }
@@ -13995,11 +13979,6 @@
         },
         "sourdaw-craft/no-silent-catch": {
             "count": 2
-        }
-    },
-    "src/modules/WorkspaceShell/presentations/components/ShortcutCheatSheet.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 1
         }
     },
     "src/modules/WorkspaceShell/presentations/components/SourdawLogo.tsx": {

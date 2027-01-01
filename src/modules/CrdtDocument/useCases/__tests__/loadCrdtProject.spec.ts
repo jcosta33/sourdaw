@@ -1,4 +1,4 @@
-import { change, init } from '@automerge/automerge';
+import { change, getLastLocalChange, init, save } from '@automerge/automerge';
 import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { createControlledLockManager } from '#/infra/testing/createControlledLockManager';
@@ -6,6 +6,7 @@ import { resetActionReplayAuthority } from '#/modules/Command/useCases';
 
 import { DOC_PREFIX_ROOT } from '../../models/CrdtDocumentTypes';
 import { holdBranchStateLock, settleBranchStateLocks } from '../../repositories/__tests__/branchStateHarness';
+import { isNewerDocumentVersionError } from '../isNewerDocumentVersionError';
 import { loadCrdtProject } from '../loadCrdtProject';
 
 type TestPersistenceSnapshot = {
@@ -330,5 +331,91 @@ describe('loadCrdtProject', () => {
             ]);
             expect(mocks.replaceDoc).not.toHaveBeenCalled();
         });
+    });
+
+    it('rejects a stored root document above maxSupportedDocumentVersion before loading into the repository', async () => {
+        const futureRoot = change(init<Record<string, unknown>>(), (document) => {
+            document.version = 4;
+        });
+        const bundle = new Map<string, Uint8Array>([[DOC_PREFIX_ROOT, save(futureRoot)]]);
+        mocks.loadPersistenceSnapshotFromIdb.mockResolvedValue({
+            authority: { epoch: 'test-project', revision: 1, rootLineage: 'main' },
+            bundle,
+        });
+
+        let thrown: unknown;
+        try {
+            await loadCrdtProject({ maxSupportedDocumentVersion: 3 });
+        } catch (error) {
+            thrown = error;
+        }
+
+        expect(isNewerDocumentVersionError(thrown)).toBe(true);
+        expect(mocks.loadAll).not.toHaveBeenCalled();
+        expect(mocks.adoptInstalledSnapshot).not.toHaveBeenCalled();
+    });
+
+    it('rejects a stored root whose incremental chunk upgrades version above maxSupportedDocumentVersion', async () => {
+        const v3Root = change(init<Record<string, unknown>>(), (document) => {
+            document.version = 3;
+        });
+        const v4Root = change(v3Root, (document) => {
+            document.version = 4;
+        });
+        const incremental = getLastLocalChange(v4Root);
+        if (!incremental) {
+            throw new Error('Expected incremental change');
+        }
+        const bundle = new Map<string, Uint8Array>([
+            [DOC_PREFIX_ROOT, save(v3Root)],
+            [`${DOC_PREFIX_ROOT}:incremental:1719000000000-0`, incremental],
+        ]);
+        mocks.loadPersistenceSnapshotFromIdb.mockResolvedValue({
+            authority: { epoch: 'test-project', revision: 1, rootLineage: 'main' },
+            bundle,
+        });
+
+        let thrown: unknown;
+        try {
+            await loadCrdtProject({ maxSupportedDocumentVersion: 3 });
+        } catch (error) {
+            thrown = error;
+        }
+
+        expect(isNewerDocumentVersionError(thrown)).toBe(true);
+        expect(mocks.loadAll).not.toHaveBeenCalled();
+    });
+
+    it('loads normally when stored root version equals maxSupportedDocumentVersion', async () => {
+        const v3Root = change(init<Record<string, unknown>>(), (document) => {
+            document.version = 3;
+        });
+        const bundle = new Map<string, Uint8Array>([[DOC_PREFIX_ROOT, save(v3Root)]]);
+        mocks.loadPersistenceSnapshotFromIdb.mockResolvedValue({
+            authority: { epoch: 'test-project', revision: 1, rootLineage: 'main' },
+            bundle,
+        });
+
+        await expect(loadCrdtProject({ maxSupportedDocumentVersion: 3 })).resolves.toBe(true);
+        expect(mocks.loadAll).toHaveBeenCalledOnce();
+    });
+
+    it('falls through to normal corrupt handling without NewerDocumentVersionError when root bytes are corrupt', async () => {
+        const bundle = new Map<string, Uint8Array>([[DOC_PREFIX_ROOT, new Uint8Array([1, 2, 3, 4])]]);
+        mocks.loadPersistenceSnapshotFromIdb.mockResolvedValue({
+            authority: { epoch: 'test-project', revision: 1, rootLineage: 'main' },
+            bundle,
+        });
+
+        let thrown: unknown;
+        try {
+            await loadCrdtProject({ maxSupportedDocumentVersion: 3 });
+        } catch (error) {
+            thrown = error;
+        }
+
+        expect(thrown).toBeInstanceOf(RangeError);
+        expect(isNewerDocumentVersionError(thrown)).toBe(false);
+        expect(mocks.loadAll).not.toHaveBeenCalled();
     });
 });

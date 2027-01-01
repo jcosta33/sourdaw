@@ -23,6 +23,7 @@ import {
     parseSizeCeilingsText,
     SIZE_CEILINGS_PATH,
 } from './lintSizeCeilings.ts';
+import { findRecordedRustSizeCeilingFindings, rustSizeBaselineFindings } from './rustSizeCeilings.ts';
 
 const BASE_REF = 'refs/remotes/origin/main';
 const BASELINE_PATH = 'eslint.size-baseline.mjs';
@@ -144,6 +145,11 @@ export function checkSizeBaselineShrinks(root: string, explicitBase?: string): s
     return sizeBaselineFindings(root, resolveBase(root, explicitBase));
 }
 
+/** Compares head `scripts/rustSizeCeilings.json` with the default origin/main merge base or an explicit base commit. */
+export function checkRustSizeBaselineShrinks(root: string, explicitBase?: string): string[] {
+    return rustSizeBaselineFindings(root, resolveBase(root, explicitBase));
+}
+
 function trackedPaths(root: string, commit: string): string[] {
     return git(root, ['ls-tree', '-r', '--name-only', '-z', commit]).split('\0').filter(Boolean);
 }
@@ -253,6 +259,8 @@ export async function runSizeBaselineCheck(
         const findings = [
             ...sizeBaselineFindings(root, base),
             ...findRecordedSizeCeilingFindings(root),
+            ...rustSizeBaselineFindings(root, base),
+            ...findRecordedRustSizeCeilingFindings(root),
             ...(await qualityBudgetFindings(root, base)),
             ...nativeFindings,
         ];

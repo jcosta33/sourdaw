@@ -15,6 +15,8 @@ import {
     type PortableStoredFile,
 } from '../../models/PortableProjectBundle';
 import { parsePortableProjectManifest } from '../../models/PortableProjectManifestParser';
+import { checkProjectDataVersion } from '../../models/ProjectData';
+import { createProjectVersionTooNewError } from '../../models/ProjectVersionError';
 
 const STREAM_WINDOW_BYTES = 256 * 1024;
 const TEXT_DECODER = new TextDecoder('utf-8', { fatal: true });
@@ -300,6 +302,12 @@ export async function readPortableProjectBundle<TProjectData>(
 
     const snapshotBytes = await readVerifiedEntry(zip, manifest.snapshot, MAX_SNAPSHOT_BYTES, checkContinue);
     const snapshotRaw: unknown = JSON.parse(TEXT_DECODER.decode(snapshotBytes));
+    const snapshotVersion = checkProjectDataVersion(snapshotRaw);
+    if (snapshotVersion.status === 'too-new') {
+        throw createProjectVersionTooNewError(
+            `Project version ${snapshotVersion.version} requires a newer version of Sourdaw`
+        );
+    }
     if (isRecord(snapshotRaw) && snapshotRaw.audioBuffers !== undefined) {
         throw new Error('Portable project snapshot must not carry embedded base64 audioBuffers');
     }

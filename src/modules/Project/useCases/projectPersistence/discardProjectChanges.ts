@@ -25,8 +25,11 @@ async function restoreSavedProject(
     snapshotKey: string,
     options: Parameters<typeof loadRecentProject>[1]
 ): Promise<boolean> {
-    const restored = (await loadRecentProject(snapshotKey, options)) === 'committed';
-    if (restored && projectStore.value?.dirty === false) {
+    const outcome = await loadRecentProject(snapshotKey, options);
+    if (outcome === 'newer-version') {
+        return false;
+    }
+    if (outcome === 'committed' && projectStore.value?.dirty === false) {
         return true;
     }
     return notifyDiscardFailure('Could not restore the last saved project state. Your changes were not discarded.');

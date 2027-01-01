@@ -7,7 +7,9 @@ import { projectLoadFailureStore } from '../../stores/projectLoadFailureStore';
 import { addToRecentProjects } from '../recentProjects/addToRecentProjects';
 
 import { getProjectSnapshotKey } from './getProjectSnapshotKey';
-import { runProjectLoadTransaction } from './helpers/runProjectLoadTransaction';
+import { getNewerProjectVersionMessage } from './helpers/getNewerProjectVersionMessage';
+import { isNewerProjectVersionError } from './helpers/isNewerProjectVersionError';
+import { runProjectLoadTransaction, type ProjectLoadTransaction } from './helpers/runProjectLoadTransaction';
 import { loadProject } from './loadProject';
 import { pendingProjectReplacements } from './pendingProjectReplacements';
 import { prepareProjectDirectoryRead } from './projectDirectoryRead';
@@ -18,6 +20,40 @@ const { beginProjectDirectorySelection, bindProjectDirectoryRoot } = projectDire
 function notifyOpenProjectDirectoryError(): void {
     if (!projectLoadFailureStore.value) {
         notifyUser('Could not open the project folder.', 'error');
+    }
+}
+
+function notifyNewerProjectDirectoryError(): void {
+    if (!projectLoadFailureStore.value) {
+        notifyUser(getNewerProjectVersionMessage(), 'error');
+    }
+}
+
+function handleOpenDirectoryError(error: unknown): false {
+    if (error instanceof DOMException && error.name === 'AbortError') {
+        return false;
+    }
+    if (isNewerProjectVersionError(error)) {
+        logger.warn('Refused newer project folder version', error);
+        notifyNewerProjectDirectoryError();
+        return false;
+    }
+    logger.error(new Error('Project folder could not be opened', { cause: error }));
+    notifyOpenProjectDirectoryError();
+    return false;
+}
+
+async function rememberOpenedProjectDirectory(
+    directory: { projectId: string; projectName: string; createdAt: number },
+    root: FileSystemDirectoryHandle
+): Promise<void> {
+    const recentKey = getProjectSnapshotKey(directory.createdAt);
+    try {
+        await bindProjectDirectoryRoot(directory.projectId, root, recentKey);
+        addToRecentProjects(directory.projectName, recentKey, directory.projectId);
+    } catch (error) {
+        logger.warn('Opened project folder could not be remembered:', error);
+        notifyUser('Project opened, but this browser could not remember its folder.', 'warning');
     }
 }
 
@@ -33,6 +69,7 @@ export async function openProjectDirectoryFromPicker(): Promise<boolean> {
         return false;
     }
     const isStillChosen = pendingProjectReplacements.capture();
+    let transaction: ProjectLoadTransaction | undefined;
     try {
         // Nothing is asked or saved until a folder is chosen: cancelling the
         // picker leaves the session alone, and no dialog competes with it.
@@ -48,18 +85,21 @@ export async function openProjectDirectoryFromPicker(): Promise<boolean> {
         if (outgoingProject === 'stay' || !isStillChosen()) {
             return false;
         }
-        const transaction = runProjectLoadTransaction();
+        const localTransaction = runProjectLoadTransaction();
+        transaction = localTransaction;
         const binding = { projectId: root.name, recentKey: '', root };
         const directory = await prepareProjectDirectoryRead(
             binding,
-            () => transaction.canActivate() && isStillChosen()
+            () => localTransaction.canActivate() && isStillChosen()
         );
         if (!isStillChosen()) {
+            localTransaction.abandon();
             return false;
         }
+        transaction = undefined;
         const loaded = await loadProject({
             directory,
-            transaction,
+            transaction: localTransaction,
             explicit: true,
             outgoingProject,
             shouldProceed: isStillChosen,
@@ -67,21 +107,10 @@ export async function openProjectDirectoryFromPicker(): Promise<boolean> {
         if (!loaded) {
             return false;
         }
-        const recentKey = getProjectSnapshotKey(directory.createdAt);
-        try {
-            await bindProjectDirectoryRoot(directory.projectId, root, recentKey);
-            addToRecentProjects(directory.projectName, recentKey, directory.projectId);
-        } catch (error) {
-            logger.warn('Opened project folder could not be remembered:', error);
-            notifyUser('Project opened, but this browser could not remember its folder.', 'warning');
-        }
+        await rememberOpenedProjectDirectory(directory, root);
         return true;
     } catch (error) {
-        if (error instanceof DOMException && error.name === 'AbortError') {
-            return false;
-        }
-        logger.error(new Error('Project folder could not be opened', { cause: error }));
-        notifyOpenProjectDirectoryError();
-        return false;
+        transaction?.abandon();
+        return handleOpenDirectoryError(error);
     }
 }

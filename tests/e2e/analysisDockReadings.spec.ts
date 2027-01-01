@@ -6,7 +6,7 @@ import { isBuiltE2eShardRun } from '../../scripts/e2eServerIdentity';
 
 import { buildSineWav } from './audioClipFixture';
 import { expect, test } from './e2eTest';
-import { launch_from_template, setupWorkspace, wait_for_workspace_ready } from './e2eUtils';
+import { launch_from_template, select_dock_tab, setupWorkspace, wait_for_workspace_ready } from './e2eUtils';
 
 /**
  * #8436 — the Analysis dock's LUFS and Phase Correlation cards must keep
@@ -227,7 +227,7 @@ async function openAnalysisDock(page: Page): Promise<void> {
     await ensureTogglePressed(page, 'toggle-browser');
     await ensureTogglePressed(page, 'toggle-inspector');
     await ensureTogglePressed(page, 'toggle-bottom-dock');
-    await page.locator('#bottom-dock-tab-analysis').click();
+    await select_dock_tab(page, 'Analysis');
 
     await expect(page.getByRole('heading', { name: 'LUFS', exact: true })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Phase Correlation', exact: true })).toBeVisible();

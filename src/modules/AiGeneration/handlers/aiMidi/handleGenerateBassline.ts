@@ -389,5 +389,6 @@ export const handleGenerateBassline = createHandler<'generateBassline'>({
         };
     },
     requiresAbortCompensation: false,
+    historyNavigationWait: 'none',
     undoable: true,
 });

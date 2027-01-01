@@ -107,6 +107,7 @@ const LINT_TOOL_INPUT_PATHS = new Set([
     '.oxlint-plugins.json',
     'oxlint-quality-baseline.json',
     'scripts/lintSizeCeilings.json',
+    'scripts/rustSizeCeilings.json',
 ]);
 
 /** Release-proof tooling is exercised by the scripts suite, not by v1 src unit specs. */

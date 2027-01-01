@@ -1,7 +1,7 @@
 import { type Locator, type Page } from '@playwright/test';
 
 import { expect, test } from './e2eTest';
-import { launch_new_project, setupWorkspace } from './e2eUtils';
+import { launch_new_project, select_dock_tab, setupWorkspace } from './e2eUtils';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 
@@ -48,7 +48,7 @@ test('source halos, transient drag preview and stored eligibility follow live mo
     if ((await dock.getAttribute('aria-pressed')) === 'false') {
         await dock.click();
     }
-    await page.getByRole('tab', { name: 'Modulation', exact: true }).click();
+    await select_dock_tab(page, 'Modulation');
     const matrix = page.getByRole('region', { name: 'Modulation matrix' });
     await expect(matrix).toBeVisible();
     for (const name of ['First LFO', 'Second LFO']) {

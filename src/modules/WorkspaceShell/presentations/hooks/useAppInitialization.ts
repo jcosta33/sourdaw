@@ -14,9 +14,13 @@ import { syncControlRoomMonitoring } from '#/modules/ControlRoom/useCases';
 import { syncKneadToEngine } from '#/modules/Knead/useCases';
 import { initWebMidi } from '#/modules/MIDI/useCases';
 import { preferencesStore } from '#/modules/Preferences/stores';
-import { projectStore } from '#/modules/Project/stores';
+import { projectLoadFailureStore, projectStore, type ProjectLoadFailureState } from '#/modules/Project/stores';
 import {
     createProjectBackup,
+    finishProjectLoading,
+    getNewerProjectVersionMessage,
+    getRecentProjects,
+    isNewerProjectVersionError,
     loadProject,
     reportProjectLoadFailure,
     saveProject,
@@ -42,6 +46,27 @@ const FIRST_LOAD_HINT_DELAY_MS = 3000;
 
 function canPrepareNativeTempoLoop(): boolean {
     return !punchRecordingStore.value?.enabled && !readLoopStationNativeLoopBusy();
+}
+
+function reportInitLoadFailure(message: string): void {
+    if (projectLoadFailureStore.value !== null) {
+        return;
+    }
+    const project = projectStore.value;
+    let failedProjectId: string | undefined;
+    if (project?.initialized) {
+        failedProjectId = project.projectId;
+    } else {
+        failedProjectId = getRecentProjects()[0]?.projectId;
+    }
+    const failure: ProjectLoadFailureState = {
+        message,
+        projectName: project?.name ?? 'Untitled Project',
+    };
+    if (failedProjectId) {
+        failure.projectId = failedProjectId;
+    }
+    reportProjectLoadFailure(failure);
 }
 
 export const useAppInitialization = (): void => {
@@ -113,13 +138,16 @@ export const useAppInitialization = (): void => {
                 if (disposed) {
                     return;
                 }
+                if (isNewerProjectVersionError(error)) {
+                    logger.warn('Refused newer project version during app initialization', error);
+                    finishProjectLoading();
+                    notifyUser(getNewerProjectVersionMessage(), 'error');
+                    return;
+                }
                 logger.error(new Error('App initialization failed', { cause: error }));
                 const message = 'App failed to load — please reload the page.';
                 notifyUser(message, 'error');
-                reportProjectLoadFailure({
-                    message,
-                    projectName: projectStore.value?.name ?? 'Untitled Project',
-                });
+                reportInitLoadFailure(message);
             }
         })();
 

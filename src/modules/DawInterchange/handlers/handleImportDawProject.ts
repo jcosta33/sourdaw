@@ -7,5 +7,6 @@ export const handleImportDawProject = createHandler<'importDawProject'>({
         await pickAndImportDawProject();
     },
     describe: () => ({ label: 'Import DAWproject' }),
+    historyNavigationWait: 'none',
     undoable: false,
 });

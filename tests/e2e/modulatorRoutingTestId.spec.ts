@@ -1,12 +1,12 @@
 import { expect, test } from './e2eTest';
-import { launch_from_template, setupWorkspace } from './e2eUtils';
+import { launch_from_template, select_dock_tab, setupWorkspace } from './e2eUtils';
 
-async function open_dock_tab(page: import('@playwright/test').Page, tabId: string): Promise<void> {
+async function open_dock_tab(page: import('@playwright/test').Page, name: string): Promise<void> {
     const toggle = page.getByRole('button', { name: 'Toggle bottom dock' });
     if (!/true/i.test((await toggle.getAttribute('aria-pressed')) ?? '')) {
         await toggle.click();
     }
-    await page.locator(`#bottom-dock-tab-${tabId}`).click();
+    await select_dock_tab(page, name);
     await page.waitForTimeout(400);
 }
 
@@ -17,7 +17,7 @@ test.describe('Modulation routing — modulator to parameter with amount', () =>
         // EDM template ships a Fermenter synth track, so a device with
         // automatable parameters exists without further setup.
         await launch_from_template({ page, template_name: /EDM/i });
-        await open_dock_tab(page, 'modulation');
+        await open_dock_tab(page, 'Modulation');
     });
 
     test('creating an LFO and routing it to a parameter renders the mapping with an amount', async ({ page }) => {

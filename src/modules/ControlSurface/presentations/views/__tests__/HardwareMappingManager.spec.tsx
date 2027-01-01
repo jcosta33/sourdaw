@@ -252,4 +252,15 @@ describe('HardwareMappingManager', () => {
         expect(screen.getByRole('button', { name: 'Export mappings' })).toBeDisabled();
         expect(screen.getByRole('button', { name: 'Import mappings' })).toBeDisabled();
     });
+
+    it('puts an info tip after Hardware Mappings', () => {
+        render(<HardwareMappingManager />);
+        expect(screen.getByRole('button', { name: 'About Hardware Mappings' })).toBeInTheDocument();
+    });
+
+    it('keeps a forced-colors boundary and focus outline on the mappings region', () => {
+        render(<HardwareMappingManager />);
+        const region = screen.getByRole('region', { name: 'Push 2 mappings' });
+        expect(region).toHaveClass('forced-colors:outline-solid', 'forced-colors:focus-visible:outline-2');
+    });
 });

@@ -10,8 +10,13 @@ import { stripVTControlCharacters } from 'node:util';
 
 import { FORMAT_DIAGNOSTIC_BYTE_LIMIT, isFormattingTarget, unsafeFormattingTarget } from './formattingSizeAdvisory.ts';
 import { parseQualityReport, readQualityBudget, reconcileQualityBudget } from './lintQualityBudget.ts';
-import { parseChangedRecords, readCheckoutDiff } from './prValidationScopeCheckout.ts';
+import { git, parseChangedRecords, readCheckoutDiff } from './prValidationScopeCheckout.ts';
 import { buildPublicPluginsArgv, expectedPluginFiles, lintThreads } from './runLint.ts';
+import {
+    findRecordedRustSizeCeilingFindings,
+    isRustSizeCeilingTriggerPath,
+    rustSizeBaselineFindings,
+} from './rustSizeCeilings.ts';
 
 // Git pathspecs, Prettier and Oxlint interpret metacharacters in target names.
 // Leave those names to the existing full validation rather than broadening a target.
@@ -405,11 +410,16 @@ async function checkBatch(
     });
 }
 
+function hasRustSizeCeilingTrigger(diff: string): boolean {
+    return diff !== '' && parseChangedRecords(diff).some(({ path }) => isRustSizeCeilingTriggerPath(path));
+}
+
 async function preflight(root: string, base: string, head: string): Promise<void> {
     if (!/^[a-f0-9]{40}$/u.test(base) || !/^[a-f0-9]{40}$/u.test(head)) {
         throw new Error('Preflight requires immutable base/head SHAs');
     }
-    const targetBatches = batches(changedTargets(root, readCheckoutDiff(root, base, head).diff));
+    const { checkout, diff, firstParent } = readCheckoutDiff(root, base, head);
+    const targetBatches = batches(changedTargets(root, diff));
     const failures: string[] = [];
     const budget = { remaining: 3, bytes: 16 * 1024 };
     for (const [index, batch] of targetBatches.entries()) {
@@ -418,6 +428,23 @@ async function preflight(root: string, base: string, head: string): Promise<void
             batchLabel = ` (batch ${index + 1} of ${targetBatches.length})`;
         }
         await checkBatch(root, batch, batchLabel, failures, budget);
+    }
+    if (hasRustSizeCeilingTrigger(diff)) {
+        await recordFailure(failures, 'rust size ceilings', () => {
+            const comparisonBase =
+                checkout === head ? git(root, ['merge-base', firstParent, checkout]).trim() : firstParent;
+            if (comparisonBase === '') {
+                throw new Error('no merge base between base and head');
+            }
+            const findings = [
+                ...rustSizeBaselineFindings(root, comparisonBase),
+                ...findRecordedRustSizeCeilingFindings(root),
+            ];
+            if (findings.length > 0) {
+                console.error(findings.join('\n'));
+                throw new Error('rust size ceilings failed');
+            }
+        });
     }
     if (failures.length > 0) {
         throw new Error(['preflight failed:', ...failures].join('\n'));

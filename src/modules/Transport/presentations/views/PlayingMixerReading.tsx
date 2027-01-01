@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useId, useState } from 'react';
+import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 
 import { useStoreSelector } from '#/infra/store/useStoreSelector';
 import { type Track } from '#/modules/Arrangement/stores';
@@ -16,6 +16,8 @@ type PlayingMixerReadingProps = {
     trackId: string;
     automationMode: Track['automationMode'];
     parameter: MixerAutomationParameter;
+    /** Receives every 60fps value change imperatively, without waiting for text throttling. */
+    onValue?: (value: number | null) => void;
     /** Draws what is playing, or `null` while automation drives nothing. */
     children: (reading: PlayingReading | null) => ReactNode;
 };
@@ -43,40 +45,55 @@ function formatPlayingValue(parameter: MixerAutomationParameter, value: number):
     return `L${Math.abs(rounded)}`;
 }
 
-function ActivePlayingMixerReading({ trackId, parameter, children }: LaneReadingProps): ReactNode {
+function ActivePlayingMixerReading({ trackId, parameter, onValue, children }: LaneReadingProps): ReactNode {
     const id = useId();
     const [reading, setReading] = useState<PlayingReading | null>(null);
+    const onValueRef = useRef(onValue);
+
+    useLayoutEffect(() => {
+        onValueRef.current = onValue;
+    });
 
     useEffect(() => {
         let lastRead: number | null = null;
-        let previous: string | null = null;
+        let previousText: string | null = null;
+        let previousValue: number | null = null;
         const sample = (time: DOMHighResTimeStamp): void => {
+            const value = readAppliedMixerAutomationValue(trackId, parameter);
+            const nextValue = value ?? null;
+            if (!Object.is(nextValue, previousValue)) {
+                previousValue = nextValue;
+                onValueRef.current?.(nextValue);
+            }
+
             if (lastRead !== null && time - lastRead < 1000 / 30) {
                 return;
             }
             lastRead = time;
 
-            const value = readAppliedMixerAutomationValue(trackId, parameter);
             let next: PlayingReading | null = null;
             let text: string | null = null;
             if (value !== undefined) {
                 text = formatPlayingValue(parameter, value);
                 next = { text, value };
             }
-            if (text !== previous) {
-                previous = text;
+            if (text !== previousText) {
+                previousText = text;
                 setReading(next);
             }
         };
 
         animationScheduler.register(`playing-mixer-${id}`, sample);
-        return () => animationScheduler.unregister(`playing-mixer-${id}`);
+        return () => {
+            animationScheduler.unregister(`playing-mixer-${id}`);
+            onValueRef.current?.(null);
+        };
     }, [id, parameter, trackId]);
 
     return children(reading);
 }
 
-function CandidatePlayingMixerReading({ trackId, parameter, children }: LaneReadingProps): ReactNode {
+function CandidatePlayingMixerReading({ trackId, parameter, onValue, children }: LaneReadingProps): ReactNode {
     const hasLane = useStoreSelector(
         automationStore,
         (state) =>
@@ -89,7 +106,12 @@ function CandidatePlayingMixerReading({ trackId, parameter, children }: LaneRead
     }
 
     return (
-        <ActivePlayingMixerReading key={`${trackId}-${parameter}`} trackId={trackId} parameter={parameter}>
+        <ActivePlayingMixerReading
+            key={`${trackId}-${parameter}`}
+            trackId={trackId}
+            parameter={parameter}
+            onValue={onValue}
+        >
             {children}
         </ActivePlayingMixerReading>
     );
@@ -99,6 +121,7 @@ export function PlayingMixerReading({
     trackId,
     automationMode,
     parameter,
+    onValue,
     children,
 }: PlayingMixerReadingProps): ReactNode {
     const isPlaying = useStoreSelector(transportStore, (state) => state?.isPlaying ?? false);
@@ -107,7 +130,12 @@ export function PlayingMixerReading({
     }
 
     return (
-        <CandidatePlayingMixerReading key={`${trackId}-${parameter}`} trackId={trackId} parameter={parameter}>
+        <CandidatePlayingMixerReading
+            key={`${trackId}-${parameter}`}
+            trackId={trackId}
+            parameter={parameter}
+            onValue={onValue}
+        >
             {children}
         </CandidatePlayingMixerReading>
     );
