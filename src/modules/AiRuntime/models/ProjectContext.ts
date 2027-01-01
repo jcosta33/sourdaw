@@ -1,9 +1,4 @@
-import {
-    CLIP_GAIN_LAW,
-    METRONOME_LEVEL_LAW,
-    SEND_LEVEL_LAW,
-    TRACK_FADER_LAW,
-} from '#/utils/audioLevelLaw';
+import { CLIP_GAIN_LAW, METRONOME_LEVEL_LAW, SEND_LEVEL_LAW, TRACK_FADER_LAW } from '#/utils/audioLevelLaw';
 
 export type ProjectContext = {
     productionBrief?: ProjectContextProductionBrief;
