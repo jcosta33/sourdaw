@@ -1,5 +1,9 @@
 import { type Device, resolveEligibleDeviceWriteTarget, type Track, trackStore } from '#/modules/Arrangement/stores';
-import { derivedDeviceParameterValue, getDevicePatchOwnerIncarnation } from '#/modules/Arrangement/useCases';
+import {
+    derivedDeviceParameterValue,
+    getDevicePatchOwnerIncarnation,
+    linkedDeviceParameterValues,
+} from '#/modules/Arrangement/useCases';
 import { captureDeviceParameterRuntimeWriteAuthority } from '#/modules/AudioEngine/useCases';
 import { executeUserAppAction } from '#/modules/Command/useCases';
 import { captureProjectRootIdentity } from '#/modules/CrdtDocument/useCases';
@@ -13,7 +17,12 @@ import { encodeCrustValue, paramBatcher } from './helpers';
 
 type ChoiceWrite = { paramId: string; value: number };
 type Baseline = { present: boolean; value: number | undefined };
+type LinkedBaseline = Baseline & { paramId: string };
 type OwnerIncarnation = NonNullable<ReturnType<typeof getDevicePatchOwnerIncarnation>>;
+type SetDeviceParameterPayload = Extract<
+    Parameters<typeof executeUserAppAction>[0],
+    { type: 'setDeviceParameter' }
+>['payload'];
 
 type ChoiceOrigin = {
     trackId: string;
@@ -23,6 +32,12 @@ type ChoiceOrigin = {
     project: ReturnType<typeof captureProjectTransitionAuthority>;
     deviceIds: readonly string[];
     frozen: Track['frozen'];
+};
+
+type ChoicePlan = {
+    write: ChoiceWrite;
+    baseline: Baseline;
+    linkedBaselines: readonly LinkedBaseline[];
 };
 
 const pendingByDevice = new Map<string, Promise<void>>();
@@ -79,10 +94,7 @@ function originMatchesCurrent(origin: ChoiceOrigin): Device | undefined {
         return undefined;
     }
     const owner = getDevicePatchOwnerIncarnation({ trackId: origin.trackId, deviceId: origin.deviceId });
-    if (
-        owner?.trackObjectId !== origin.owner.trackObjectId ||
-        owner.deviceObjectId !== origin.owner.deviceObjectId
-    ) {
+    if (owner?.trackObjectId !== origin.owner.trackObjectId || owner.deviceObjectId !== origin.owner.deviceObjectId) {
         return undefined;
     }
     return found.device;
@@ -122,6 +134,109 @@ function readBaseline(saved: Readonly<Record<string, number>>, paramId: string):
     return { present, value: present ? saved[paramId] : undefined };
 }
 
+function readLinkedBaselines(saved: Readonly<Record<string, number>>, write: ChoiceWrite): readonly LinkedBaseline[] {
+    return Object.keys(linkedDeviceParameterValues('crust', write.paramId, write.value)).map((paramId) => ({
+        paramId,
+        ...readBaseline(saved, paramId),
+    }));
+}
+
+function linkedBaselinesMatch(saved: Readonly<Record<string, number>>, baselines: readonly LinkedBaseline[]): boolean {
+    return baselines.every((baseline) => {
+        const present = Object.hasOwn(saved, baseline.paramId);
+        return present === baseline.present && (!present || Object.is(saved[baseline.paramId], baseline.value));
+    });
+}
+
+function planChoiceCommit<Key extends keyof CrustPatch>(
+    saved: Readonly<Record<string, number>>,
+    key: Key,
+    value: CrustPatch[Key],
+    encodedValue: number
+): ChoicePlan | null {
+    const write = choiceWrite(saved, key, value, encodedValue);
+    if (!write) {
+        return null;
+    }
+    return {
+        write,
+        baseline: readBaseline(saved, write.paramId),
+        linkedBaselines: readLinkedBaselines(saved, write),
+    };
+}
+
+function captureRuntimeAuthorities(trackId: string, deviceId: string, write: ChoiceWrite) {
+    const primary = captureDeviceParameterRuntimeWriteAuthority(trackId, deviceId, write.paramId);
+    const linked = Object.keys(linkedDeviceParameterValues('crust', write.paramId, write.value)).map((linkedParamId) =>
+        captureDeviceParameterRuntimeWriteAuthority(trackId, deviceId, linkedParamId, primary.owner)
+    );
+    return {
+        owner: primary.owner,
+        canCommit: () => primary.canCommit() && linked.every((authority) => authority.canCommit()),
+        release: () => {
+            for (const authority of linked) {
+                authority.release();
+            }
+            primary.release();
+        },
+    };
+}
+
+function buildChoicePayload(origin: ChoiceOrigin, write: ChoiceWrite, baseline: Baseline): SetDeviceParameterPayload {
+    const payload: SetDeviceParameterPayload = {
+        deviceId: origin.deviceId,
+        paramId: write.paramId,
+        value: write.value,
+        expectedTrackId: origin.trackId,
+        expectedDeviceType: 'crust',
+        expectedDeviceIds: origin.deviceIds,
+        expectedTrackFrozen: origin.frozen,
+        expectedValuePresent: baseline.present,
+        automationRecordingPolicy: 'suppressed',
+    };
+    if (baseline.present) {
+        payload.expectedValue = baseline.value;
+    }
+    return payload;
+}
+
+async function executeChoiceCommit(origin: ChoiceOrigin, plan: ChoicePlan): Promise<void> {
+    const runtime = captureRuntimeAuthorities(origin.trackId, origin.deviceId, plan.write);
+    try {
+        await executeUserAppAction(
+            {
+                type: 'setDeviceParameter',
+                payload: buildChoicePayload(origin, plan.write, plan.baseline),
+            },
+            {
+                shouldExecute: () => {
+                    const liveDevice = originMatchesCurrent(origin);
+                    if (!liveDevice || !runtime.canCommit()) {
+                        return false;
+                    }
+                    if (!linkedBaselinesMatch(liveDevice.parameterValues, plan.linkedBaselines)) {
+                        notifyUser('Crust parameter changed before this edit could be applied.', 'warning');
+                        return false;
+                    }
+                    return true;
+                },
+                shouldCommit: () => originMatchesCurrent(origin) !== undefined && runtime.canCommit(),
+                deviceParameterRuntimeAuthority: {
+                    trackId: origin.trackId,
+                    deviceId: origin.deviceId,
+                    paramId: plan.write.paramId,
+                    owner: runtime.owner,
+                    isCurrent: () => originMatchesCurrent(origin) !== undefined && runtime.canCommit(),
+                },
+            }
+        );
+    } catch (error) {
+        notifyUser(error instanceof Error ? error.message : 'Crust parameter change failed', 'error');
+    } finally {
+        runtime.release();
+    }
+}
+
 /**
  * Commit a switch or choice as one guarded, per-device serialized undo step.
  */
@@ -142,69 +257,28 @@ export function commitCrustChoice<Key extends keyof CrustPatch>(
     }
 
     const previous = pendingByDevice.get(deviceId);
-    let initialWrite: ChoiceWrite | null = null;
-    let initialBaseline: Baseline | null = null;
+    let initialPlan: ChoicePlan | null = null;
     if (!previous) {
-        initialWrite = choiceWrite(captured.device.parameterValues, key, value, encodedValue);
-        if (!initialWrite) {
+        initialPlan = planChoiceCommit(captured.device.parameterValues, key, value, encodedValue);
+        if (!initialPlan) {
             return Promise.resolve();
         }
-        initialBaseline = readBaseline(captured.device.parameterValues, initialWrite.paramId);
     }
 
     const task = (async () => {
-        let write = initialWrite;
-        let baseline = initialBaseline;
+        let plan = initialPlan;
         if (previous) {
-            await previous.catch(() => undefined);
+            await Promise.allSettled([previous]);
             const currentDevice = originMatchesCurrent(captured.origin);
             if (!currentDevice) {
                 return;
             }
-            write = choiceWrite(currentDevice.parameterValues, key, value, encodedValue);
-            if (!write) {
-                return;
-            }
-            baseline = readBaseline(currentDevice.parameterValues, write.paramId);
+            plan = planChoiceCommit(currentDevice.parameterValues, key, value, encodedValue);
         }
-        if (!write || !baseline) {
+        if (!plan) {
             return;
         }
-
-        const runtime = captureDeviceParameterRuntimeWriteAuthority(captured.origin.trackId, deviceId, write.paramId);
-        try {
-            await executeUserAppAction(
-                {
-                    type: 'setDeviceParameter',
-                    payload: {
-                        deviceId,
-                        paramId: write.paramId,
-                        value: write.value,
-                        expectedTrackId: captured.origin.trackId,
-                        expectedDeviceType: 'crust',
-                        expectedDeviceIds: captured.origin.deviceIds,
-                        expectedTrackFrozen: captured.origin.frozen,
-                        expectedValuePresent: baseline.present,
-                        ...(baseline.present ? { expectedValue: baseline.value } : {}),
-                        automationRecordingPolicy: 'suppressed',
-                    },
-                },
-                {
-                    shouldExecute: () => originMatchesCurrent(captured.origin) !== undefined && runtime.canCommit(),
-                    deviceParameterRuntimeAuthority: {
-                        trackId: captured.origin.trackId,
-                        deviceId,
-                        paramId: write.paramId,
-                        owner: runtime.owner,
-                        isCurrent: runtime.canCommit,
-                    },
-                }
-            );
-        } catch (error) {
-            notifyUser(error instanceof Error ? error.message : 'Crust parameter change failed', 'error');
-        } finally {
-            runtime.release();
-        }
+        await executeChoiceCommit(captured.origin, plan);
     })().finally(() => {
         if (pendingByDevice.get(deviceId) === task) {
             pendingByDevice.delete(deviceId);

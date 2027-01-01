@@ -56,7 +56,7 @@ beforeEach(() => {
 });
 
 const audio = vi.hoisted(() => ({
-    updateDeviceParam: vi.fn<(trackId: string, deviceId: string, paramId: string, value: number) => void>(),
+    updateDeviceParam: vi.fn<typeof import('#/modules/AudioEngine/useCases').updateDeviceParam>(),
 }));
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/AudioEngine/useCases')>()),
@@ -522,8 +522,10 @@ describe('Crust switches and choices through real Command and CRDT', () => {
 
         await click(truePeakA);
         await expectHistoryLength(1);
+        expect(audio.updateDeviceParam).toHaveBeenCalledWith(TRACK, 'crust-a', 'truePeak', 0, expect.any(Symbol));
         await click(deltaB);
         await expectHistoryLength(2);
+        expect(audio.updateDeviceParam).toHaveBeenCalledWith(TRACK, 'crust-b', 'deltaListen', 1, expect.any(Symbol));
 
         expect(savedValues('crust-a')).toEqual({ ...BASE_VALUES, truePeak: 0 });
         expect(savedValues('crust-b')).toEqual({ ...BASE_VALUES, deltaListen: 1 });
@@ -536,13 +538,13 @@ describe('Crust switches and choices through real Command and CRDT', () => {
         expect(getCrustState('crust-b').patch.deltaListen).toBe(false);
         expect(deltaB).toHaveAttribute('aria-pressed', 'false');
         expect(truePeakA).toHaveAttribute('aria-pressed', 'false');
-        expect(audio.updateDeviceParam).toHaveBeenCalledWith(TRACK, 'crust-b', 'deltaListen', 0, expect.any(Symbol));
+        expect(audio.updateDeviceParam).toHaveBeenCalledWith(TRACK, 'crust-b', 'deltaListen', 0);
 
         await act(() => undo());
         expect(savedValues('crust-a')).toEqual(BASE_VALUES);
         expect(getCrustState('crust-a').patch.truePeak).toBe(true);
         expect(truePeakA).toHaveAttribute('aria-pressed', 'true');
-        expect(audio.updateDeviceParam).toHaveBeenCalledWith(TRACK, 'crust-a', 'truePeak', 1, expect.any(Symbol));
+        expect(audio.updateDeviceParam).toHaveBeenCalledWith(TRACK, 'crust-a', 'truePeak', 1);
     });
 
     it('serializes rapid back-to-back style and algorithm clicks into two undo steps', async () => {
