@@ -324,11 +324,7 @@ export function setVoiceStack(instanceId: string, updates: Partial<VoiceStackPar
  * to that same range; a second, hand-copied bound is how `setMasterGain`'s 0..2
  * came to disagree with the descriptor's 0..1.
  */
-function applyCrumbsTargetValue(
-    state: CrumbsState,
-    paramId: CrumbsPersistedParamId,
-    value: number
-): CrumbsState {
+function applyCrumbsTargetValue(state: CrumbsState, paramId: CrumbsPersistedParamId, value: number): CrumbsState {
     const target = CRUMBS_PARAM_TARGETS[paramId];
     if (target.kind === 'envelope') {
         return { ...state, envelope: { ...state.envelope, [target.key]: value } };

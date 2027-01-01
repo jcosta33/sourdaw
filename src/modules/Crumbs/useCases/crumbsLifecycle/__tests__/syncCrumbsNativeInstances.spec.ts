@@ -163,8 +163,7 @@ function projectWithCrumbs(
     } = {}
 ): void {
     const parameterValues =
-        options.parameterValues ??
-        (options.masterGain === undefined ? {} : { masterGain: options.masterGain });
+        options.parameterValues ?? (options.masterGain === undefined ? {} : { masterGain: options.masterGain });
     const bare = {
         id: DEVICE,
         name: 'Crumbs',
