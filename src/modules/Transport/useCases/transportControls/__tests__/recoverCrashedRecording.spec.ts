@@ -384,7 +384,7 @@ describe('recoverCrashedRecording and tracking', () => {
         expect(recoveredRecordingsStore.value?.takes).toEqual([take]);
     });
 
-    it('falls back to a new track when the target track vanishes before commit lands and preserves OPFS if fallback fails', async () => {
+    it('falls back to a new track when the target track vanishes before commit lands without double-notifying or premature durability', async () => {
         const take = makeTake({ projectId: PROJECT_A, trackId: 'track-vanished', trackName: 'Vanished Vocal' });
         setSettledProject(PROJECT_A);
         trackStore.set({ ...defaultTrackState, tracks: [makeAudioTrack('track-vanished', 'Vanished Vocal')] });
@@ -401,9 +401,60 @@ describe('recoverCrashedRecording and tracking', () => {
 
         await expect(recoverCrashedRecording(take.takeId)).resolves.toBe(false);
         expect(executeAppActionBatch).toHaveBeenCalledOnce();
+        expect(ensureCachedAudioBuffersDurable).not.toHaveBeenCalled();
         expect(discardRecoverableRecording).not.toHaveBeenCalled();
         expect(recoveredRecordingsStore.value?.takes).toEqual([take]);
+        expect(notifyUser).not.toHaveBeenCalledWith(expect.stringContaining('Audio kept'), expect.anything());
         expect(notifyUser).toHaveBeenCalledWith(expect.stringContaining('could not be added'), 'error');
+
+        // Successful fallback notifies 'Audio kept...' exactly once and discards OPFS backup.
+        vi.clearAllMocks();
+        vi.mocked(readRecoveredRecordingPcm).mockResolvedValue({
+            buffer: makeDecodedBuffer(2),
+            frameCount: 96_000,
+        });
+        vi.mocked(commitRecording).mockResolvedValueOnce(undefined);
+        vi.mocked(executeAppActionBatch).mockResolvedValueOnce({ status: 'committed' } as Awaited<
+            ReturnType<typeof executeAppActionBatch>
+        >);
+
+        await expect(recoverCrashedRecording(take.takeId)).resolves.toBe(true);
+        expect(notifyUser).toHaveBeenCalledWith(
+            'The original track was removed; recovering onto a new audio track.',
+            'info'
+        );
+        const keptCalls = vi
+            .mocked(notifyUser)
+            .mock.calls.filter(([msg]) => typeof msg === 'string' && msg.includes('Audio kept'));
+        expect(keptCalls).toHaveLength(1);
+        expect(ensureCachedAudioBuffersDurable).toHaveBeenCalledOnce();
+        expect(discardRecoverableRecording).toHaveBeenCalledExactlyOnceWith(take.takeId);
+        expect(recoveredRecordingsStore.value?.takes).toEqual([]);
+    });
+
+    it('preserves OPFS backup and store entry on ambiguous batch outcome while ensuring audio durability', async () => {
+        const take = makeTake({ projectId: PROJECT_A, trackId: 'missing-track', trackName: 'Ambiguous Track' });
+        setSettledProject(PROJECT_A);
+        trackStore.set({ ...defaultTrackState, tracks: [] });
+        recoveredRecordingsStore.set({ projectId: PROJECT_A, takes: [take] });
+        vi.mocked(readRecoveredRecordingPcm).mockResolvedValue({
+            buffer: makeDecodedBuffer(2),
+            frameCount: 96_000,
+        });
+        vi.mocked(executeAppActionBatch).mockResolvedValueOnce({
+            status: 'ambiguous',
+            reason: 'storage timeout',
+        } as Awaited<ReturnType<typeof executeAppActionBatch>>);
+
+        await expect(recoverCrashedRecording(take.takeId)).resolves.toBe(false);
+        expect(ensureCachedAudioBuffersDurable).toHaveBeenCalledOnce();
+        expect(notifyUser).toHaveBeenCalledWith(
+            'The recovered recording may have been added to the project. Check the timeline before discarding the backup.',
+            'warning'
+        );
+        expect(discardRecoverableRecording).not.toHaveBeenCalled();
+        expect(recoveredRecordingsStore.value?.takes).toEqual([take]);
+        expect(releaseHoldMock).toHaveBeenCalledOnce();
     });
 
     it('discards stale scan result across rapid A -> B -> A project switches', async () => {

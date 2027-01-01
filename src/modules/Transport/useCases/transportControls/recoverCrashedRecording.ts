@@ -121,8 +121,12 @@ async function commitOnNewAudioTrack(input: {
             return await retainNewTrackAudioDurability(bufferId);
         }
         if (result.status === 'ambiguous') {
-            notifyUser('Recovery outcome was uncertain; checking whether the audio could be saved.', 'warning');
-            return await retainNewTrackAudioDurability(bufferId);
+            await retainNewTrackAudioDurability(bufferId);
+            notifyUser(
+                'The recovered recording may have been added to the project. Check the timeline before discarding the backup.',
+                'warning'
+            );
+            return false;
         }
         notifyUser(
             'The recovered audio could not be added to this project. Keep the project open and try saving again.',
@@ -152,20 +156,13 @@ async function commitToExistingAudioTrack(input: {
     const outcome = await commitRecoveredAudioRecording(recoveredClip, input.endBeat, input.stillOwnsRoot, {
         crashedTake: true,
     });
-    if (outcome !== 'committed') {
-        return false;
-    }
-    const landed =
-        getTrackStoreState()
-            ?.tracks.find((track) => track.id === input.trackId)
-            ?.clips.some((clip) => clip.id === recoveredClip.id) === true;
-    if (landed) {
+    if (outcome === 'committed') {
         return true;
     }
-    if (!input.stillOwnsRoot()) {
+    if (outcome !== 'track-missing' || !input.stillOwnsRoot()) {
         return false;
     }
-    notifyUser('The original track was removed during recovery; creating a new track instead.', 'warning');
+    notifyUser('The original track was removed; recovering onto a new audio track.', 'info');
     return commitOnNewAudioTrack({
         take: input.take,
         bufferId: input.bufferId,
@@ -173,6 +170,20 @@ async function commitToExistingAudioTrack(input: {
         endBeat: input.endBeat,
         stillOwnsRoot: input.stillOwnsRoot,
     });
+}
+
+function computeRecoveryBeatSpan(rawStartBeat: number, durationSeconds: number): { startBeat: number; endBeat: number } {
+    const startBeat = Math.max(0, Number.isFinite(rawStartBeat) ? rawStartBeat : 0);
+    const endBeat = Math.max(
+        startBeat + 1,
+        beatAtSecondsFromAnchor(
+            tempoMapStore.value?.changes ?? [],
+            startBeat,
+            durationSeconds,
+            getTransportState()?.tempo ?? DEFAULT_TEMPO_BPM
+        )
+    );
+    return { startBeat, endBeat };
 }
 
 function removeTakeFromStore(takeId: string): void {
@@ -210,23 +221,14 @@ export async function recoverCrashedRecording(takeId: string): Promise<boolean> 
         return false;
     }
 
-    const startBeat = Math.max(0, Number.isFinite(take.startBeat) ? take.startBeat : 0);
-    const endBeat = Math.max(
-        startBeat + 1,
-        beatAtSecondsFromAnchor(
-            tempoMapStore.value?.changes ?? [],
-            startBeat,
-            decoded.buffer.duration,
-            getTransportState()?.tempo ?? DEFAULT_TEMPO_BPM
-        )
-    );
+    const { startBeat, endBeat } = computeRecoveryBeatSpan(take.startBeat, decoded.buffer.duration);
 
     const bufferId = `rec-${crypto.randomUUID()}`;
     const takeHold = openCachedAudioBufferHold();
     takeHold.retain(bufferId);
-    cacheAudioBuffer({ buffer: decoded.buffer, bufferId });
 
     try {
+        cacheAudioBuffer({ buffer: decoded.buffer, bufferId });
         const existingTrack = getTrackStoreState()?.tracks.find(
             (track) => track.id === take.trackId && track.kind === 'audio'
         );

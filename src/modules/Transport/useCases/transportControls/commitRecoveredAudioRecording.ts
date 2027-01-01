@@ -1,11 +1,11 @@
 import { logger } from '#/infra/logger/appLogger';
-import { commitRecording, prepareRecoveredRecording } from '#/modules/Arrangement/useCases';
+import { commitRecording, getTrackStoreState, prepareRecoveredRecording } from '#/modules/Arrangement/useCases';
 import { ensureCachedAudioBuffersDurable } from '#/modules/AudioEngine/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { recordingLifecycle } from './recordingLifecycle';
 
-export type CrashedRecordingCommitOutcome = 'committed' | 'not-durable' | 'refused' | 'failed';
+export type CrashedRecordingCommitOutcome = 'committed' | 'not-durable' | 'track-missing' | 'refused' | 'failed';
 
 async function retainRecoveredPcm(bufferId: string): Promise<boolean> {
     try {
@@ -65,6 +65,13 @@ async function commitCrashedTake(
         await commitRecording(clip, undefined, { shouldExecute });
     } catch (error: unknown) {
         return classifyCommitError(error);
+    }
+    const landed =
+        getTrackStoreState()
+            ?.tracks.find((track) => track.id === clip.trackId)
+            ?.clips.some((candidate) => candidate.id === clip.id) === true;
+    if (!landed) {
+        return 'track-missing';
     }
     notifyUser('Audio kept as a muted recording. Align it before playback, then save your project.', 'warning');
     const durable = await retainRecoveredPcm(bufferId);
