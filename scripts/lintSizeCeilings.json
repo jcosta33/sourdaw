@@ -263,7 +263,6 @@
     "src/modules/GrandBoule/presentations/components/SpectralWaterfall.tsx": 600,
     "src/modules/Grinder/useCases/grinderParamBridge/syncGrinderPatchToAudio.ts": 600,
     "src/modules/Levain/models/LevainPatch.ts": 600,
-    "src/modules/Levain/presentations/components/ExpressionPanel.tsx": 600,
     "src/modules/Levain/presentations/views/LevainPanel.tsx": 600,
     "src/modules/Levain/repositories/sampleLoader/sampleManifest.ts": 600,
     "src/modules/Levain/useCases/hydrateLevainPatchFromParameterValues.ts": 600,

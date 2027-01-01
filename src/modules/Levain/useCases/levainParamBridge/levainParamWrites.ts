@@ -188,9 +188,7 @@ function sendSpaceMacro(
 ): void {
     // The room mic is whichever loaded index carries the 'room' position type —
     // not a fixed index, since a bank's mic order is author-defined and most
-    // shipped banks carry no room mic at all. The compact MicBlendSlider
-    // resolves the same way, so both controls always agree on which index is
-    // 'room'.
+    // shipped banks carry no room mic at all.
     const roomIndex = loadedMicPositions ? loadedMicPositions.indexOf('room') : -1;
     if (roomIndex === -1) {
         // No loaded room mic: nothing for Space to blend toward.

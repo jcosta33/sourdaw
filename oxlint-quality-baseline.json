@@ -10747,26 +10747,6 @@
             "count": 5
         }
     },
-    "src/modules/Levain/presentations/components/ExpressionPanel.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
-    "src/modules/Levain/presentations/components/HumanizePanel.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
-    "src/modules/Levain/presentations/components/__tests__/MicBlendSlider.spec.tsx": {
-        "sourdaw-craft/no-useless-clone-spread": {
-            "count": 2
-        }
-    },
-    "src/modules/Levain/presentations/components/__tests__/RotaryAccessibleNames.spec.tsx": {
-        "vitest/expect-expect": {
-            "count": 4
-        }
-    },
     "src/modules/Levain/repositories/sampleLoader/__tests__/createDecodedBankResource.spec.ts": {
         "vitest/no-conditional-expect": {
             "count": 1
