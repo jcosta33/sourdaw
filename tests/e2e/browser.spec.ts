@@ -25,14 +25,22 @@ async function contentBoxOf(locator: Locator, panelLeft: number): Promise<Conten
     }, panelLeft);
 }
 
-async function expectClassicSearchCard(card: Locator, panelLeft: number, label: string): Promise<void> {
-    const padding = await card.evaluate((element) => {
+async function expectPressedInSearchCard(card: Locator, panelLeft: number, label: string): Promise<void> {
+    const box = await card.evaluate((element, leftOfPanel) => {
+        const rect = element.getBoundingClientRect();
         const style = getComputedStyle(element);
-        return { left: Number.parseFloat(style.paddingLeft), right: Number.parseFloat(style.paddingRight) };
-    });
-    expect(Math.abs(padding.left - 13), `${label} left padding`).toBeLessThanOrEqual(GEOMETRY_TOLERANCE);
-    expect(Math.abs(padding.right - 13), `${label} right padding`).toBeLessThanOrEqual(GEOMETRY_TOLERANCE);
-    expectContentBox(await contentBoxOf(card, panelLeft), { left: 23, width: 177 }, `${label} content`);
+        return {
+            left: rect.left - leftOfPanel,
+            width: rect.width,
+            height: rect.height,
+            paddingLeft: Number.parseFloat(style.paddingLeft),
+            paddingRight: Number.parseFloat(style.paddingRight),
+        };
+    }, panelLeft);
+    expectContentBox({ left: box.left, width: box.width }, { left: 10, width: 201 }, `${label} box`);
+    expect(Math.abs(box.height - 58), `${label} height`).toBeLessThanOrEqual(GEOMETRY_TOLERANCE);
+    expect(Math.abs(box.paddingLeft - 12), `${label} left padding`).toBeLessThanOrEqual(GEOMETRY_TOLERANCE);
+    expect(Math.abs(box.paddingRight - 8), `${label} right padding`).toBeLessThanOrEqual(GEOMETRY_TOLERANCE);
 }
 
 test.describe('Browser Panel', () => {
@@ -159,9 +167,7 @@ test.describe('Browser Panel', () => {
         }
     });
 
-    test('restores classic search cards and PluginBrowser footer geometry at the default sidebar width', async ({
-        page,
-    }) => {
+    test('renders pressed-in search cards and shared root geometry at the default sidebar width', async ({ page }) => {
         const browserPanel = page.getByRole('complementary', { name: 'Browser panel' });
         if (!(await browserPanel.isVisible())) {
             await page.getByRole('button', { name: /Toggle browser/i }).click();
@@ -181,11 +187,7 @@ test.describe('Browser Panel', () => {
         await expect(searchInput).toHaveValue('');
         const effectsRootBody = browserPanel.getByTestId('browser-route-body');
         await expect(effectsRootBody).toBeVisible();
-        expectContentBox(
-            await contentBoxOf(effectsRootBody, panel.left),
-            { left: 10, width: 201 },
-            'Effects root body'
-        );
+        expectContentBox(await contentBoxOf(effectsRootBody, panel.left), { left: 10, width: 201 }, 'Effects root body');
         const effectsRootFooter = browserPanel.getByTestId('browser-route-footer');
         await expect(effectsRootFooter).toBeVisible();
         expectContentBox(
@@ -195,15 +197,15 @@ test.describe('Browser Panel', () => {
         );
 
         await searchInput.fill('Gluten');
-        const glutenCard = browserPanel.getByRole('button', { name: /^Gluten Dynamics/i });
+        const glutenCard = browserPanel.getByRole('button', { name: /^Gluten Compressor/i });
         await expect(glutenCard).toBeVisible();
-        await expect(browserPanel.getByRole('button', { name: /^Gluten Compressor/i })).toHaveCount(0);
+        await expect(browserPanel.getByRole('button', { name: /^Gluten Dynamics/i })).toHaveCount(0);
 
         const effectsSearchBody = browserPanel.getByTestId('browser-route-body');
         await expect(effectsSearchBody).toBeVisible();
         expectContentBox(
             await contentBoxOf(effectsSearchBody, panel.left),
-            { left: 10, width: 203 },
+            { left: 10, width: 201 },
             'Effects search body'
         );
         const effectsSearchFooter = browserPanel.getByTestId('browser-route-footer');
@@ -213,25 +215,27 @@ test.describe('Browser Panel', () => {
             { left: 10, width: 203 },
             'Effects search footer'
         );
-        await expectClassicSearchCard(glutenCard, panel.left, 'Effects search Gluten card');
+        await expectPressedInSearchCard(glutenCard, panel.left, 'Effects search Gluten card');
 
         await browserPanel.getByRole('tab', { name: 'Instruments', exact: true }).click();
         await searchInput.fill('Toaster');
-        const toasterCard = browserPanel.getByRole('button', { name: /^Toaster Drums/i });
+        const toasterCard = browserPanel.getByRole('button', { name: /^Toaster Drum machine/i });
         await expect(toasterCard).toBeVisible();
-        await expect(browserPanel.getByRole('button', { name: /^Toaster Drum machine/i })).toHaveCount(0);
+        await expect(browserPanel.getByRole('button', { name: /^Toaster Drums/i })).toHaveCount(0);
 
         const instrumentsSearchBody = browserPanel.getByTestId('browser-route-body');
         await expect(instrumentsSearchBody).toBeVisible();
         expectContentBox(
             await contentBoxOf(instrumentsSearchBody, panel.left),
-            { left: 10, width: 203 },
+            { left: 10, width: 201 },
             'Instruments search body'
         );
-        await expectClassicSearchCard(toasterCard, panel.left, 'Instruments search Toaster card');
+        await expectPressedInSearchCard(toasterCard, panel.left, 'Instruments search Toaster card');
     });
 
-    test('keeps category and My Presets search bodies padded at the default sidebar width', async ({ page }) => {
+    test('keeps category and My Presets search bodies aligned with the root at the default sidebar width', async ({
+        page,
+    }) => {
         const browserPanel = page.getByRole('complementary', { name: 'Browser panel' });
         if (!(await browserPanel.isVisible())) {
             await page.getByRole('button', { name: /Toggle browser/i }).click();
@@ -264,11 +268,7 @@ test.describe('Browser Panel', () => {
         await expect(backButton).toBeVisible();
         const categoryBody = browserPanel.getByTestId('browser-route-body');
         await expect(categoryBody).toBeVisible();
-        expectContentBox(
-            await contentBoxOf(categoryBody, panel.left),
-            { left: 10, width: 203 },
-            'Category search body'
-        );
+        expectContentBox(await contentBoxOf(categoryBody, panel.left), { left: 10, width: 201 }, 'Category search body');
 
         await searchInput.fill('');
         await expect(searchInput).toHaveValue('');
@@ -286,6 +286,6 @@ test.describe('Browser Panel', () => {
         await expect(backButton).toBeVisible();
         const userBody = browserPanel.getByTestId('browser-route-body');
         await expect(userBody).toBeVisible();
-        expectContentBox(await contentBoxOf(userBody, panel.left), { left: 10, width: 203 }, 'My Presets search body');
+        expectContentBox(await contentBoxOf(userBody, panel.left), { left: 10, width: 201 }, 'My Presets search body');
     });
 });

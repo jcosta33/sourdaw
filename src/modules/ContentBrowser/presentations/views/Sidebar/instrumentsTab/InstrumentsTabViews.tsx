@@ -54,7 +54,7 @@ export function InstrumentsSearchView({ view }: { view: InstrumentsViewProps }):
                             <PremiumInstrumentCards ids={premiumMatches} actions={actions.addPremiumInstrument} />
                         </div>
                     ) : null}
-                    <InstrumentPresetRows presets={allResults} view={view} />
+                    {allResults.length > 0 ? <InstrumentPresetRows presets={allResults} view={view} /> : null}
                 </>
             ) : (
                 <EmptyState message="No instruments found." />
@@ -70,7 +70,7 @@ export function InstrumentsCategoryView({ view, slug }: { view: InstrumentsViewP
     return (
         <BrowserRouteBody>
             {renderPresets.length > 0 ? (
-                <InstrumentPresetRows presets={renderPresets} view={view} hideCategory />
+                <InstrumentPresetRows presets={renderPresets} view={view} hideCategory={slug !== 'user'} />
             ) : (
                 <EmptyState message="No presets in this category." />
             )}

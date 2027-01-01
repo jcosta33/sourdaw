@@ -1051,4 +1051,74 @@ describe('InstrumentsTab', () => {
             expect(card.parentElement).toHaveClass('flex-col', 'gap-[7px]');
         });
     });
+
+    describe('My Presets category labels', () => {
+        const preset = (id: string, name: string, category: string, source: 'factory' | 'user'): FactoryPresetMock => ({
+            id,
+            name,
+            category,
+            description: '',
+            trackKind: 'midi',
+            devices: [{ type: 'builtin-synth', name: 'Synth', parameterValues: {} }],
+            tags: [],
+            author: source,
+            isFactory: source === 'factory',
+        });
+
+        const describedTextParts = (row: HTMLElement): string[] => {
+            const ids = row.getAttribute('aria-describedby') ?? '';
+            return ids.split(' ').map((id) => document.getElementById(id)?.textContent ?? '');
+        };
+
+        it('shows each saved preset category label in My Presets while hiding it in a category view', () => {
+            arrangementMocks.getUserPresets.mockReturnValue([
+                preset('user-bass', 'Sub Bass', 'bass', 'user'),
+                preset('user-lead', 'Bright Lead', 'lead', 'user'),
+            ]);
+            arrangementMocks.getFactoryPresets.mockReturnValue([
+                preset('synth-warm-saw', 'Warm Saw', 'synth', 'factory'),
+            ]);
+
+            const myPresets = renderWithTooltip(
+                <InstrumentsTab
+                    selectedTrackId={mockTrack.id}
+                    searchQuery=""
+                    selectedTrack={mockTrack}
+                    favorites={new Set()}
+                    onToggleFavorite={vi.fn()}
+                    preview={mockPreview}
+                    currentRoute={{ id: 'instruments-user', title: 'My Presets' }}
+                    pushRoute={vi.fn()}
+                    panelActions={makePanelActions()}
+                />
+            );
+
+            const bassRow = screen.getByRole('button', { name: 'Sub Bass' });
+            const leadRow = screen.getByRole('button', { name: 'Bright Lead' });
+            expect(within(bassRow).getByText('Bass')).toBeVisible();
+            expect(within(leadRow).getByText('Lead')).toBeVisible();
+            expect(describedTextParts(bassRow)).toContain('bass');
+            expect(describedTextParts(leadRow)).toContain('lead');
+
+            myPresets.unmount();
+
+            renderWithTooltip(
+                <InstrumentsTab
+                    selectedTrackId={mockTrack.id}
+                    searchQuery=""
+                    selectedTrack={mockTrack}
+                    favorites={new Set()}
+                    onToggleFavorite={vi.fn()}
+                    preview={mockPreview}
+                    currentRoute={{ id: 'instruments-synth', title: 'Synth' }}
+                    pushRoute={vi.fn()}
+                    panelActions={makePanelActions()}
+                />
+            );
+
+            const synthRow = screen.getByRole('button', { name: 'Warm Saw' });
+            expect(within(synthRow).queryByText('Synth')).toBeNull();
+            expect(describedTextParts(synthRow)).not.toContain('synth');
+        });
+    });
 });

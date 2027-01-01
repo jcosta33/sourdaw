@@ -137,7 +137,7 @@ const FavoriteToggle = ({ presetName, isFavorite, onToggle, menuOwner }: Favorit
         type="button"
         data-preset-control="favorite"
         className={cn(
-            'absolute top-1 right-[5px] size-6 rounded transition-opacity hover:bg-accent',
+            'group/fav absolute top-1 right-[5px] size-6 rounded transition-opacity hover:bg-accent',
             HIDDEN_KEY_CLASS_NAME,
             isFavorite && SHOWN_KEY_CLASS_NAME
         )}
@@ -150,7 +150,7 @@ const FavoriteToggle = ({ presetName, isFavorite, onToggle, menuOwner }: Favorit
                 'size-3 transition-colors',
                 isFavorite
                     ? 'text-[var(--color-accent-peach)] fill-[var(--color-accent-peach)]'
-                    : 'text-muted-foreground hover:text-foreground'
+                    : 'text-muted-foreground group-hover/fav:text-foreground'
             )}
         />
     </Button>
