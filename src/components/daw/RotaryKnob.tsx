@@ -1,4 +1,5 @@
 import {
+    type KeyboardEvent,
     type MouseEvent,
     type ReactElement,
     type PointerEvent,
@@ -91,7 +92,7 @@ export type RotaryKnobProps = {
     modulations?: ModulationHalo[];
     /** The span something else can set this knob over, drawn as an arc outside the dial. */
     reach?: KnobReach;
-    /** Lights the value arc up to the value shown through it, while the pointer stays on `value`. */
+    /** Moves the pointer and lights the value arc at the level shown through it via transform while marking `value`. */
     drivenValueRef?: Ref<DrivenValueHandle>;
 };
 
@@ -111,8 +112,9 @@ function rootStateClassName({ disabled, dimmed }: { disabled: boolean; dimmed: b
 const resolveArcColor = (arcColor: string | undefined, tone: Tone): string =>
     arcColor ?? `var(--part-color, ${TONE_COLORS[tone]})`;
 
-/** A custom property, so a render for a new `value` leaves the driven arc standing over it. */
+/** Custom properties, so a render for a new `value` leaves the driven arc and pointer standing over it. */
 const DRIVEN_ARC = '--knob-driven-arc';
+const DRIVEN_POINTER_TRANSFORM = '--knob-driven-transform';
 
 function buildValueArc(normalized: number, { bipolar, color }: { bipolar: boolean; color: string }): string {
     if (bipolar) {
@@ -173,6 +175,10 @@ export const RotaryKnob = ({
     const hasEmittedTransientRef = useRef(false);
     const rootRef = useRef<HTMLDivElement>(null);
     const wellRef = useRef<HTMLDivElement>(null);
+    const pointerRef = useRef<HTMLDivElement>(null);
+    const baseMarkRef = useRef<HTMLDivElement>(null);
+    const drivenValueStateRef = useRef<number | null>(null);
+    const syncDrivenVisualRef = useRef<() => void>(() => {});
     const { px, ring: ringPx, pointer } = KNOB_SIZES[size];
     const onChangeRef = useRef(onChange);
     const onGestureCancelRef = useRef(onGestureCancel);
@@ -196,12 +202,14 @@ export const RotaryKnob = ({
     const clearDragState = (): void => {
         const pointerId = activePointerIdRef.current;
         draggingRef.current = false;
+        hasEmittedTransientRef.current = false;
         activePointerIdRef.current = null;
         gestureOwnerAtStartRef.current = undefined;
         endDragGestureRef.current?.();
         endDragGestureRef.current = null;
         rootRef.current?.removeAttribute('data-dragging');
         releasePointerCapture(pointerId);
+        syncDrivenVisualRef.current();
     };
 
     const ownsGesture = (): boolean => {
@@ -260,6 +268,7 @@ export const RotaryKnob = ({
 
             const ownsCurrentGesture = ownsGesture();
             const gestureValue = currentValueRef.current;
+            const hadTransient = hasEmittedTransientRef.current;
             clearDragState();
             // Re-seed from the prop before committing. An owner that clamps the
             // requested value — linked macros hitting a group rail — stops moving
@@ -277,7 +286,7 @@ export const RotaryKnob = ({
             // project truth, even though `currentValueRef` lands back on the value the
             // gesture began from. A bare click on the knob emits no transient and
             // remains silent.
-            if (ownsCurrentGesture && hasEmittedTransientRef.current) {
+            if (ownsCurrentGesture && hadTransient) {
                 onChangeRef.current(gestureValue, false);
             } else {
                 onGestureCancelRef.current?.();
@@ -295,10 +304,12 @@ export const RotaryKnob = ({
     useEffect(() => {
         const handleWindowBlur = (): void => {
             settleGestureRef.current();
+            syncDrivenVisualRef.current();
         };
         const handleVisibilityChange = (): void => {
             if (document.visibilityState === 'hidden') {
                 settleGestureRef.current();
+                syncDrivenVisualRef.current();
             }
         };
 
@@ -385,6 +396,7 @@ export const RotaryKnob = ({
         }
         const didCommitKeyboard = keyboardGesture.finalize();
         if (event.altKey) {
+            syncDrivenVisualRef.current();
             resetToDefault(didCommitKeyboard);
             return;
         }
@@ -394,12 +406,20 @@ export const RotaryKnob = ({
         draggingRef.current = true;
         hasEmittedTransientRef.current = false;
         gestureOwnerAtStartRef.current = gestureToken;
-        const initialValue = didCommitKeyboard ? currentValueRef.current : value;
+        let initialValue = value;
+        if (didCommitKeyboard) {
+            initialValue = currentValueRef.current;
+        } else if (drivenValueStateRef.current !== null) {
+            initialValue = drivenValueStateRef.current;
+        }
         startYRef.current = event.clientY;
         startValueRef.current = initialValue;
         currentValueRef.current = initialValue;
         rootRef.current?.setAttribute('data-dragging', '');
         endDragGestureRef.current = beginDragGesture();
+        if (didCommitKeyboard) {
+            syncDrivenVisualRef.current();
+        }
     };
 
     const normalized = knobFraction(value, { min, max, scale });
@@ -439,6 +459,7 @@ export const RotaryKnob = ({
         }
         currentValueRef.current = clamped;
         hasEmittedTransientRef.current = true;
+        syncDrivenVisualRef.current();
         onChangeRef.current(clamped, true);
     };
 
@@ -456,6 +477,7 @@ export const RotaryKnob = ({
 
     const handleDoubleClick = () => {
         const didCommitKeyboard = keyboardGesture.finalize();
+        syncDrivenVisual();
         resetToDefault(didCommitKeyboard);
     };
 
@@ -468,29 +490,60 @@ export const RotaryKnob = ({
     if (drivenValueRef) {
         arcBg = `var(${DRIVEN_ARC}, ${arcBg})`;
     }
+
+    const syncDrivenVisual = (): void => {
+        const isUserControlling =
+            (draggingRef.current && hasEmittedTransientRef.current) || keyboardGesture.isActive();
+        const drivenValue = drivenValueStateRef.current;
+        if (drivenValue === null || isUserControlling) {
+            wellRef.current?.style.removeProperty(DRIVEN_ARC);
+            pointerRef.current?.style.removeProperty(DRIVEN_POINTER_TRANSFORM);
+            if (baseMarkRef.current) {
+                baseMarkRef.current.hidden = true;
+            }
+            return;
+        }
+        const fraction = knobFraction(drivenValue, { min, max, scale });
+        const drivenRotation = -135 + fraction * 270;
+        wellRef.current?.style.setProperty(DRIVEN_ARC, buildValueArc(fraction, { bipolar, color: arcColorValue }));
+        pointerRef.current?.style.setProperty(DRIVEN_POINTER_TRANSFORM, `rotate(${drivenRotation}deg)`);
+        if (baseMarkRef.current) {
+            baseMarkRef.current.hidden = false;
+        }
+    };
+
+    useLayoutEffect(() => {
+        syncDrivenVisualRef.current = syncDrivenVisual;
+        syncDrivenVisual();
+    });
+
     useImperativeHandle(
         drivenValueRef,
         (): DrivenValueHandle => ({
             show: (drivenValue) => {
-                const well = wellRef.current;
-                if (!well) {
-                    return;
-                }
-                if (drivenValue === null) {
-                    well.style.removeProperty(DRIVEN_ARC);
-                    return;
-                }
-                const fraction = knobFraction(drivenValue, { min, max, scale });
-                well.style.setProperty(DRIVEN_ARC, buildValueArc(fraction, { bipolar, color: arcColorValue }));
+                drivenValueStateRef.current = drivenValue;
+                syncDrivenVisualRef.current();
             },
         }),
-        [arcColorValue, bipolar, max, min, scale]
+        []
     );
+
     const accessibleName = ariaLabel ?? label ?? paramId ?? 'Parameter control';
     const ariaValue = Math.max(min, Math.min(max, value));
     const handleFocusLoss = (): void => {
         settleGestureRef.current();
         keyboardGesture.finalize();
+        syncDrivenVisual();
+    };
+
+    const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
+        keyboardGesture.handleKeyDown(event);
+        syncDrivenVisual();
+    };
+
+    const handleKeyUp = (event: KeyboardEvent<HTMLDivElement>): void => {
+        keyboardGesture.handleKeyUp(event);
+        syncDrivenVisual();
     };
 
     return (
@@ -517,8 +570,8 @@ export const RotaryKnob = ({
             onPointerUp={handlePointerUp}
             onPointerCancel={handlePointerCancel}
             onLostPointerCapture={handlePointerCancel}
-            onKeyDown={keyboardGesture.handleKeyDown}
-            onKeyUp={keyboardGesture.handleKeyUp}
+            onKeyDown={handleKeyDown}
+            onKeyUp={handleKeyUp}
             onBlur={handleFocusLoss}
             onDoubleClick={handleDoubleClick}
             onContextMenu={onContextMenu}
@@ -542,10 +595,35 @@ export const RotaryKnob = ({
                 <KnobReachArc reach={reach} min={min} max={max} scale={scale} />
 
                 <div className="daw-knob-cap pointer-events-none absolute rounded-full" style={{ inset: ringPx }} />
+                {drivenValueRef ? (
+                    <div
+                        ref={baseMarkRef}
+                        data-role="knob-base-mark"
+                        aria-hidden="true"
+                        hidden
+                        className="pointer-events-none absolute rounded-full"
+                        style={{ inset: ringPx + POINTER_INSET, transform: `rotate(${rotation}deg)` }}
+                    >
+                        <div
+                            className="absolute top-0 left-1/2 -translate-x-1/2 bg-fader-driven opacity-70 forced-colors:bg-[CanvasText]"
+                            style={{
+                                width: pointer.width,
+                                height: pointer.length,
+                            }}
+                        />
+                    </div>
+                ) : null}
                 {/* Only the pointer turns. No CSS transition on transform, for instant response. */}
                 <div
+                    ref={pointerRef}
+                    data-role="knob-pointer"
                     className="pointer-events-none absolute rounded-full"
-                    style={{ inset: ringPx + POINTER_INSET, transform: `rotate(${rotation}deg)` }}
+                    style={{
+                        inset: ringPx + POINTER_INSET,
+                        transform: drivenValueRef
+                            ? `var(${DRIVEN_POINTER_TRANSFORM}, rotate(${rotation}deg))`
+                            : `rotate(${rotation}deg)`,
+                    }}
                 >
                     <div
                         className="absolute top-0 left-1/2 -translate-x-1/2 bg-cap-pointer forced-colors:bg-[CanvasText]"

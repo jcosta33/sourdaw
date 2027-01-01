@@ -10,12 +10,15 @@ import {
     getTrackPeakLevel,
     scheduleTrackGain,
     scheduleTrackPan,
+    scheduleTrackVcaMultiplier,
+    setTrackGain,
+    setTrackPan,
 } from '#/modules/AudioEngine/useCases';
 import { automationStore, type AutomationLane } from '#/modules/Automation/stores';
 import { executeAppAction } from '#/modules/Command/useCases';
 import { MixerPanel } from '#/modules/MixerConsole/presentations/views';
 import { InspectorPanel } from '#/modules/TimelineEditor/presentations/views';
-import { FADER_MAX_GAIN, faderValueToPosition } from '#/utils/audioLevelLaw';
+import { dbToGain, FADER_MAX_GAIN, faderPositionToValue, faderValueToPosition } from '#/utils/audioLevelLaw';
 
 import { defaultTransportState, transportStore } from '../stores/transportStore';
 import { applyAutomation } from '../useCases/scheduling/applyAutomation/applyAutomation';
@@ -27,6 +30,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     getTrackPeakLevel: vi.fn(() => 0),
     scheduleTrackGain: vi.fn(),
     scheduleTrackPan: vi.fn(),
+    scheduleTrackVcaMultiplier: vi.fn(),
     setTrackGain: vi.fn(),
     setTrackPan: vi.fn(),
 }));
@@ -275,17 +279,17 @@ describe('playing audio track mixer automation display', () => {
         expect(strip.queryByText(/Base (gain|pan)/, { ignore: '.sr-only' })).toBeNull();
         expect(strip.getByLabelText('Playing gain')).toHaveAttribute(
             'title',
-            'Base gain −1.9 dB. The line on the fader shows the automated level.'
+            'Base gain −1.9 dB. The fader follows the automated level; the line shows the base level.'
         );
         expect(strip.getByLabelText('Playing pan')).toHaveAttribute(
             'title',
-            'Base pan C. The ring on the knob shows the automated pan.'
+            'Base pan C. The knob follows the automated pan; the mark shows the base pan.'
         );
         expect(gainSlider).toHaveAccessibleDescription(
-            'Automation drives this gain. Base gain −1.9 dB. The line on the fader shows the automated level.'
+            'Automation drives this gain. Base gain −1.9 dB. The fader follows the automated level; the line shows the base level.'
         );
         expect(panSlider).toHaveAccessibleDescription(
-            'Automation drives this pan. Base pan C. The ring on the knob shows the automated pan.'
+            'Automation drives this pan. Base pan C. The knob follows the automated pan; the mark shows the base pan.'
         );
         expect(strip.getAllByTestId('automation-sign')).toHaveLength(2);
         // The sign is out of the flow and nothing else changes, so a driven number stands where it did.
@@ -309,7 +313,7 @@ describe('playing audio track mixer automation display', () => {
 
         expect(strip.getByText('−∞')).toHaveAttribute(
             'title',
-            'Base gain −∞ dB. The line on the fader shows the automated level.'
+            'Base gain −∞ dB. The fader follows the automated level; the line shows the base level.'
         );
         expect(strip.queryByLabelText('Playing gain')).toBeNull();
 
@@ -321,7 +325,7 @@ describe('playing audio track mixer automation display', () => {
 
         expect(strip.getByText('R20')).toHaveAttribute(
             'title',
-            'Base pan R20. The ring on the knob shows the automated pan.'
+            'Base pan R20. The knob follows the automated pan; the mark shows the base pan.'
         );
         expect(strip.queryByLabelText('Playing pan')).toBeNull();
 
@@ -333,7 +337,7 @@ describe('playing audio track mixer automation display', () => {
 
         expect(strip.queryByLabelText('Playing gain')).toBeNull();
         expect(gainSlider).toHaveAccessibleDescription(
-            'Automation drives this gain. Base gain −1.9 dB. The line on the fader shows the automated level.'
+            'Automation drives this gain. Base gain −1.9 dB. The fader follows the automated level; the line shows the base level.'
         );
         expect(strip.getAllByTestId('automation-sign')).toHaveLength(2);
 
@@ -347,7 +351,7 @@ describe('playing audio track mixer automation display', () => {
         expect(strip.queryAllByTestId('automation-sign')).toHaveLength(0);
     });
 
-    it('draws the playing gain on the fader and the playing pan on the knob arc, only while driven', async () => {
+    it('moves the fader cap and pan pointer with live automation, marks the set values, and starts drags from the live values', async () => {
         const track = normalizeTrack({
             id: TRACK_ID,
             name: 'Playing audio',
@@ -370,37 +374,54 @@ describe('playing audio track mixer automation display', () => {
         const strip = within(view.getByTestId(`channel-${TRACK_ID}`));
         const gainSlider = strip.getByRole('slider', { name: 'Playing audio gain' });
         const panSlider = strip.getByRole('slider', { name: 'Playing audio pan' });
-        const line = gainSlider.querySelector<HTMLElement>('[data-role="fader-driven"]');
+        const baseMark = gainSlider.querySelector<HTMLElement>('[data-role="fader-driven"]');
+        const capRail = gainSlider.querySelector<HTMLElement>('[data-role="fader-cap-rail"]');
         const cap = gainSlider.querySelector<HTMLElement>('[data-role="fader-cap"]');
+        const faderTrack = gainSlider.querySelector<HTMLElement>('[data-role="fader-track"]');
         const well = panSlider.querySelector<HTMLElement>('[data-knob-well]');
-        const pointer = well?.querySelector<HTMLElement>('[style*="rotate"]');
-        if (!line || !cap || !well || !pointer) {
+        const pointer = well?.querySelector<HTMLElement>('[data-role="knob-pointer"]');
+        const knobBaseMark = well?.querySelector<HTMLElement>('[data-role="knob-base-mark"]');
+        if (!baseMark || !capRail || !cap || !faderTrack || !well || !pointer || !knobBaseMark) {
             throw new Error('The strip is missing a part of its fader or pan knob');
         }
-        const linePercent = (): number => Number.parseFloat(line.style.bottom);
+        vi.spyOn(faderTrack, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 40, 100));
+
+        const baseMarkPercent = (): number => Number.parseFloat(baseMark.style.bottom);
         const faderPercent = (gain: number): number => faderValueToPosition(gain, 0, FADER_MAX_GAIN, 'gain') * 100;
+        const capTranslatePercent = (): number => {
+            const match = /translate3d\(0,\s*([-\d.]+)%,\s*0\)/.exec(
+                capRail.style.getPropertyValue('--fader-driven-transform')
+            );
+            return match ? Number.parseFloat(match[1]!) : Number.NaN;
+        };
         const appliedGain = (): number => vi.mocked(scheduleTrackGain).mock.lastCall?.[1] ?? Number.NaN;
         const drivenArc = (): string => well.style.getPropertyValue('--knob-driven-arc');
+        const drivenPointer = (): string => pointer.style.getPropertyValue('--knob-driven-transform');
         const capAtSetValue = cap.style.bottom;
 
-        expect(line).not.toBeVisible();
+        expect(baseMark).not.toBeVisible();
+        expect(capRail.style.getPropertyValue('--fader-driven-transform')).toBe('');
         expect(drivenArc()).toBe('');
+        expect(drivenPointer()).toBe('');
+        expect(knobBaseMark).not.toBeVisible();
         expect(well.style.background).toContain('var(--knob-driven-arc,');
 
         act(() => {
             transportStore.set({ ...defaultTransportState, isPlaying: true });
             applyAutomation(0);
         });
-        await waitFor(() => expect(line).toBeVisible());
+        await waitFor(() => expect(baseMark).toBeVisible());
+        await waitFor(() => expect(drivenPointer()).toBe('rotate(-81deg)'));
         await waitFor(() =>
             expect(drivenArc()).toContain('var(--mixer-track-mark) 54deg, var(--mixer-track-mark) 135deg')
         );
 
-        expect(linePercent()).toBeCloseTo(faderPercent(appliedGain()), 3);
-        expect(linePercent()).not.toBeCloseTo(faderPercent(track.gain), 0);
-        expect(line).toHaveAttribute('aria-hidden', 'true');
+        expect(capTranslatePercent()).toBeCloseTo(faderPercent(track.gain) - faderPercent(appliedGain()), 2);
+        expect(baseMarkPercent()).toBeCloseTo(faderPercent(track.gain), 3);
+        expect(baseMark).toHaveAttribute('aria-hidden', 'true');
         expect(cap.style.bottom).toBe(capAtSetValue);
-        expect(pointer.style.transform).toBe('rotate(0deg)');
+        expect(knobBaseMark).toBeVisible();
+        expect(knobBaseMark.style.transform).toBe('rotate(0deg)');
         expect(gainSlider).toHaveAttribute('aria-valuenow', '0.8');
         expect(panSlider).toHaveAttribute('aria-valuenow', '0');
 
@@ -408,23 +429,182 @@ describe('playing audio track mixer automation display', () => {
         await waitFor(() => expect(strip.getByLabelText('Playing gain').textContent).toBe('−3.0'));
         await waitFor(() => expect(strip.getByLabelText('Playing pan').textContent).toBe('R30'));
 
-        expect(linePercent()).toBeCloseTo(faderPercent(appliedGain()), 3);
+        expect(capTranslatePercent()).toBeCloseTo(faderPercent(track.gain) - faderPercent(appliedGain()), 2);
+        expect(drivenPointer()).toBe('rotate(81deg)');
         expect(drivenArc()).toContain('var(--mixer-track-mark) 135deg, var(--mixer-track-mark) 216deg');
 
-        // A drag renders the knob for its new set value, under an arc that stays on the playing one.
+        // Grabbing the driven fader cap starts from the live automated value (no jump), follows the hand, and springs back on release.
+        const liveGainBeforeDrag = appliedGain();
+        const livePosition = faderValueToPosition(liveGainBeforeDrag, 0, FADER_MAX_GAIN, 'gain');
+        const expectedDraggedGain = Math.round(faderPositionToValue(livePosition + 0.1, 0, FADER_MAX_GAIN, 'gain') * 100) / 100;
+        vi.mocked(setTrackGain).mockClear();
+
+        fireEvent.pointerDown(cap, { button: 0, pointerId: 1, clientY: 50 });
+        expect(capTranslatePercent()).toBeCloseTo(faderPercent(track.gain) - faderPercent(liveGainBeforeDrag), 2);
+        expect(setTrackGain).not.toHaveBeenCalled();
+
+        fireEvent.pointerMove(gainSlider, { pointerId: 1, clientY: 40 });
+        expect(setTrackGain).toHaveBeenLastCalledWith(TRACK_ID, expect.closeTo(expectedDraggedGain, 2), true);
+        expect(capRail.style.getPropertyValue('--fader-driven-transform')).toBe('');
+        expect(baseMark).not.toBeVisible();
+
+        fireEvent.pointerUp(gainSlider, { pointerId: 1 });
+        await waitFor(() => expect(baseMark).toBeVisible());
+        expect(capTranslatePercent()).toBeCloseTo(faderPercent(track.gain) - faderPercent(liveGainBeforeDrag), 2);
+
+        // Grabbing the driven pan knob starts from live automated pan (+30), follows the hand, and springs back on release.
+        vi.mocked(setTrackPan).mockClear();
         fireEvent.pointerDown(panSlider, { button: 0, pointerId: 2, clientY: 100 });
-        fireEvent.pointerMove(panSlider, { pointerId: 2, clientY: 130 });
+        expect(drivenPointer()).toBe('rotate(81deg)');
+        expect(setTrackPan).not.toHaveBeenCalled();
 
-        expect(panSlider).toHaveAttribute('aria-valuenow', '-20');
-        expect(drivenArc()).toContain('var(--mixer-track-mark) 135deg, var(--mixer-track-mark) 216deg');
+        fireEvent.pointerMove(panSlider, { pointerId: 2, clientY: 115 });
+        expect(setTrackPan).toHaveBeenLastCalledWith(TRACK_ID, 20, true);
+        expect(panSlider).toHaveAttribute('aria-valuenow', '20');
+        expect(drivenPointer()).toBe('');
+        expect(drivenArc()).toBe('');
+        expect(knobBaseMark).not.toBeVisible();
 
         fireEvent.pointerUp(panSlider, { pointerId: 2 });
+        await waitFor(() => expect(drivenPointer()).toBe('rotate(81deg)'));
+        expect(drivenArc()).toContain('var(--mixer-track-mark) 135deg, var(--mixer-track-mark) 216deg');
+        expect(knobBaseMark).toBeVisible();
+
         act(() => {
             transportStore.set({ ...defaultTransportState, isPlaying: false });
         });
 
-        expect(line).not.toBeVisible();
+        expect(baseMark).not.toBeVisible();
+        expect(capRail.style.getPropertyValue('--fader-driven-transform')).toBe('');
         expect(drivenArc()).toBe('');
+        expect(drivenPointer()).toBe('');
+        expect(knobBaseMark).not.toBeVisible();
+    });
+
+    it('moves a VCA channel strip fader with gain automation in Read mode and returns on stop', async () => {
+        const vca = normalizeTrack({
+            id: 'vca-1',
+            name: 'Drums VCA',
+            kind: 'vca',
+            gain: 1,
+            pan: 0,
+            automationMode: 'read',
+        });
+        const member = normalizeTrack({
+            id: 'kick-1',
+            name: 'Kick',
+            kind: 'audio',
+            gain: 1,
+            pan: 0,
+            vcaGroupId: 'vca-1',
+        });
+        const vcaLane: AutomationLane = {
+            ...lane('gain', -6.0206, -3),
+            id: 'lane-vca-gain',
+            trackId: 'vca-1',
+        };
+
+        act(() => {
+            trackStore.set({ tracks: [vca, member], selectedTrackId: 'vca-1' });
+            automationStore.set({ lanes: [vcaLane] });
+            transportStore.set({ ...defaultTransportState, isPlaying: false });
+        });
+
+        const view = render(
+            <TooltipProvider>
+                <MixerPanel />
+            </TooltipProvider>
+        );
+        const strip = within(view.getByTestId('channel-vca-1'));
+        const gainSlider = strip.getByRole('slider', { name: 'Drums VCA gain' });
+        const capRail = gainSlider.querySelector<HTMLElement>('[data-role="fader-cap-rail"]');
+        const baseMark = gainSlider.querySelector<HTMLElement>('[data-role="fader-driven"]');
+        if (!capRail || !baseMark) {
+            throw new Error('The VCA strip is missing its motorized fader elements');
+        }
+
+        const faderPercent = (gain: number): number => faderValueToPosition(gain, 0, FADER_MAX_GAIN, 'gain') * 100;
+
+        expect(baseMark).not.toBeVisible();
+        expect(capRail.style.getPropertyValue('--fader-driven-transform')).toBe('');
+
+        act(() => {
+            transportStore.set({ ...defaultTransportState, isPlaying: true });
+            applyAutomation(0);
+        });
+
+        expect(scheduleTrackVcaMultiplier).toHaveBeenLastCalledWith('kick-1', expect.closeTo(0.5, 4), 10);
+        await waitFor(() => expect(strip.getByLabelText('Playing gain').textContent).toBe('−6.0'));
+        await waitFor(() => expect(baseMark).toBeVisible());
+
+        const match = /translate3d\(0,\s*([-\d.]+)%,\s*0\)/.exec(
+            capRail.style.getPropertyValue('--fader-driven-transform')
+        );
+        expect(Number.parseFloat(match?.[1] ?? 'NaN')).toBeCloseTo(faderPercent(1) - faderPercent(dbToGain(-6.0206)), 2);
+        expect(Number.parseFloat(baseMark.style.bottom)).toBeCloseTo(faderPercent(1), 3);
+
+        act(() => {
+            transportStore.set({ ...defaultTransportState, isPlaying: false });
+        });
+
+        expect(baseMark).not.toBeVisible();
+        expect(capRail.style.getPropertyValue('--fader-driven-transform')).toBe('');
+        expect(strip.queryByLabelText('Playing gain')).toBeNull();
+    });
+
+    it('updates the fader cap transform imperatively within the same formatted text step without changing aria-valuenow', async () => {
+        const track = normalizeTrack({
+            id: TRACK_ID,
+            name: 'Playing audio',
+            kind: 'audio',
+            gain: 0.8,
+            pan: 0,
+            automationMode: 'read',
+        });
+
+        act(() => {
+            trackStore.set({ tracks: [track], selectedTrackId: TRACK_ID });
+            automationStore.set({ lanes: [lane('gain', -6.01, -6.04)] });
+            transportStore.set({ ...defaultTransportState, isPlaying: true });
+            applyAutomation(0);
+        });
+
+        const view = render(
+            <TooltipProvider>
+                <MixerPanel />
+            </TooltipProvider>
+        );
+        const strip = within(view.getByTestId(`channel-${TRACK_ID}`));
+        const gainSlider = strip.getByRole('slider', { name: 'Playing audio gain' });
+        const capRail = gainSlider.querySelector<HTMLElement>('[data-role="fader-cap-rail"]');
+        if (!capRail) {
+            throw new Error('The gain fader has no cap rail');
+        }
+
+        const faderPercent = (gain: number): number => faderValueToPosition(gain, 0, FADER_MAX_GAIN, 'gain') * 100;
+        const capTranslatePercent = (): number => {
+            const match = /translate3d\(0,\s*([-\d.]+)%,\s*0\)/.exec(
+                capRail.style.getPropertyValue('--fader-driven-transform')
+            );
+            return match ? Number.parseFloat(match[1]!) : Number.NaN;
+        };
+
+        await waitFor(() => expect(strip.getByLabelText('Playing gain').textContent).toBe('−6.0'));
+        await waitFor(() =>
+            expect(capTranslatePercent()).toBeCloseTo(faderPercent(track.gain) - faderPercent(dbToGain(-6.01)), 3)
+        );
+        const initialTransform = capRail.style.getPropertyValue('--fader-driven-transform');
+
+        act(() => {
+            applyAutomation(4);
+        });
+
+        await waitFor(() =>
+            expect(capTranslatePercent()).toBeCloseTo(faderPercent(track.gain) - faderPercent(dbToGain(-6.04)), 3)
+        );
+        expect(capRail.style.getPropertyValue('--fader-driven-transform')).not.toBe(initialTransform);
+        expect(strip.getByLabelText('Playing gain').textContent).toBe('−6.0');
+        expect(gainSlider).toHaveAttribute('aria-valuenow', '0.8');
     });
 
     it('keeps the set value on the strip while a key steps it, across the commit of each repeat', async () => {

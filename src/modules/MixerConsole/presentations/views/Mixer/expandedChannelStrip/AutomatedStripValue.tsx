@@ -6,14 +6,14 @@ import { PlayingMixerReading } from '#/modules/Transport/presentations/views';
 import { cn } from '#/utils/Styles/cn';
 import { withMinusSign } from '#/utils/withMinusSign';
 
-type ReadingSource = Omit<ComponentProps<typeof PlayingMixerReading>, 'children'>;
+type ReadingSource = Omit<ComponentProps<typeof PlayingMixerReading>, 'children' | 'onValue'>;
 
 type Reading = Parameters<ComponentProps<typeof PlayingMixerReading>['children']>[0];
 
 /** Says where the automated value is drawn on the control, beside the base value. */
 const DRIVEN_LINE_NOTES: Record<ReadingSource['parameter'], string> = {
-    gain: 'The line on the fader shows the automated level.',
-    pan: 'The ring on the knob shows the automated pan.',
+    gain: 'The fader follows the automated level; the line shows the base level.',
+    pan: 'The knob follows the automated pan; the mark shows the base pan.',
 };
 
 /**
@@ -113,7 +113,12 @@ export const AutomatedStripValue = ({
     parameter,
     ...stripValue
 }: ReadingSource & StripValueProps): ReactElement => (
-    <PlayingMixerReading trackId={trackId} automationMode={automationMode} parameter={parameter}>
+    <PlayingMixerReading
+        trackId={trackId}
+        automationMode={automationMode}
+        parameter={parameter}
+        onValue={(liveValue) => stripValue.drivenValueRef.current?.show(liveValue)}
+    >
         {(reading) => <DrivenStripValue {...stripValue} parameter={parameter} reading={reading} />}
     </PlayingMixerReading>
 );
