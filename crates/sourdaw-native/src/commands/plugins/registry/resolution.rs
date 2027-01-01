@@ -1,9 +1,9 @@
+use super::super::plugin_error::PluginCommandError;
 use super::rescan::rescan_and_publish;
 use super::rescan::PluginRescan;
 use super::rescan::RescanFailure;
 use super::rescan::RESCAN_WAIT_TIMEOUT;
 use super::rescan::TargetedRescan;
-use super::super::plugin_error::PluginCommandError;
 use super::vetting::authorize_plugin_file;
 use super::vetting::read_registry_entry;
 use super::vetting::refuse_if_quarantined;
