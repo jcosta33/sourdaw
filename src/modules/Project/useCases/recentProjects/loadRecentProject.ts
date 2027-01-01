@@ -8,7 +8,10 @@ import { writeProjectJson } from '../../repositories/project/writeProjectJson';
 import { projectStore } from '../../stores/projectStore';
 import { forgetPreviousProjectFolder } from '../projectPersistence/helpers/forgetPreviousProjectFolder';
 import { getNewerProjectVersionMessage } from '../projectPersistence/helpers/getNewerProjectVersionMessage';
-import { isHydratableProjectData, type HydratableProjectData } from '../projectPersistence/helpers/isHydratableProjectData';
+import {
+    isHydratableProjectData,
+    type HydratableProjectData,
+} from '../projectPersistence/helpers/isHydratableProjectData';
 import { isNewerProjectVersionError } from '../projectPersistence/helpers/isNewerProjectVersionError';
 import { normalizeLegacyProjectData } from '../projectPersistence/helpers/normalizeLegacyProjectData';
 import { replaceProjectData } from '../projectPersistence/helpers/replaceProjectData';
@@ -175,10 +178,11 @@ function parseRecentProjectData(
 
     const versionCheck = checkProjectDataVersion(parsed);
     if (versionCheck.status === 'too-new') {
-        transaction.abandon?.();
-        if (shouldProceed !== undefined && !shouldProceed()) {
+        if (isTransitionSuperseded(transaction, shouldProceed)) {
+            transaction.abandon?.();
             return { status: 'outcome', outcome: 'aborted' };
         }
+        transaction.abandon?.();
         logger.warn(`Newer project version (${versionCheck.version}) for key: ${key}`);
         notifyUser(getNewerProjectVersionMessage(), 'error');
         return { status: 'outcome', outcome: 'newer-version' };
