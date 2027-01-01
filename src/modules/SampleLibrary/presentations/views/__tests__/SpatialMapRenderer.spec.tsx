@@ -201,4 +201,22 @@ describe('SpatialMapRenderer', () => {
 
         expect(onSampleClick).not.toHaveBeenCalled();
     });
+
+    it('paints favorite samples using the declared accent-amber token', () => {
+        document.documentElement.style.setProperty('--color-accent-amber', '#aa5500');
+        const ctx = document.createElement('canvas').getContext('2d')!;
+        const fillStyles: Array<string | CanvasGradient | CanvasPattern> = [];
+        vi.spyOn(ctx, 'fill').mockImplementation(() => {
+            fillStyles.push(ctx.fillStyle);
+        });
+        spyOnGetContext(ctx);
+        setLibraryState([createSample({ id: 'fav', x: 0, y: 0, favorite: true })]);
+
+        try {
+            render(<SpatialMapRenderer width={100} height={100} />);
+            expect(fillStyles).toContain('#aa5500');
+        } finally {
+            document.documentElement.style.removeProperty('--color-accent-amber');
+        }
+    });
 });

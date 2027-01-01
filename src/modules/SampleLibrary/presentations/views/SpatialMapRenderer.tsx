@@ -36,16 +36,16 @@ export const SpatialMapRenderer = ({ width, height, onSampleClick }: SpatialMapR
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const libState = useStore(libraryStore, defaultLibraryState);
 
-    // The accent-gold token is static for the app's lifetime; read it once on
+    // The accent-amber token is static for the app's lifetime; read it once on
     // mount rather than on every redraw. getComputedStyle forces a style flush,
     // so keeping it out of the per-samples draw effect avoids paying that cost
     // each time the sample set changes.
-    const accentGoldRef = useRef<string>('#d4a017');
+    const accentAmberRef = useRef<string>('#c4aa5f');
     useEffect(() => {
         const canvas = canvasRef.current;
         if (canvas) {
-            accentGoldRef.current =
-                getComputedStyle(canvas).getPropertyValue('--color-accent-gold').trim() || '#d4a017';
+            accentAmberRef.current =
+                getComputedStyle(canvas).getPropertyValue('--color-accent-amber').trim() || '#c4aa5f';
         }
     }, []);
 
@@ -60,14 +60,14 @@ export const SpatialMapRenderer = ({ width, height, onSampleClick }: SpatialMapR
         }
 
         ctx.clearRect(0, 0, width, height);
-        const accentGold = accentGoldRef.current;
+        const accentAmber = accentAmberRef.current;
 
         for (const sample of libState.samples) {
             const p = project(sample, width, height);
             if (!p) {
                 continue;
             }
-            ctx.fillStyle = p.favorite ? accentGold : 'rgba(255, 255, 255, 0.4)';
+            ctx.fillStyle = p.favorite ? accentAmber : 'rgba(255, 255, 255, 0.4)';
             ctx.beginPath();
             ctx.arc(p.x, p.y, 3, 0, Math.PI * 2);
             ctx.fill();
