@@ -43,14 +43,14 @@ describe('GrandBouleStringsScreen', () => {
             expect(screen.getByText(tick)).toBeInTheDocument();
         }
         for (const label of ['C1', 'C2', 'C3', 'C4', 'C5', 'C6', 'C7', 'C8']) {
-            expect(screen.getByText(label)).toBeInTheDocument();
+            expect(screen.getAllByText(label).length).toBeGreaterThanOrEqual(1);
         }
 
         expect(screen.getByText('Playing')).toBeInTheDocument();
         expect(screen.getByText('After letting go, sustain at 76%')).toBeInTheDocument();
         expect(screen.getByText('While the key is held')).toBeInTheDocument();
 
-        expect(screen.getByText('C4')).toBeInTheDocument();
+        expect(screen.getAllByText('C4')).toHaveLength(2);
         expect(screen.getByText('Last note, velocity 84')).toBeInTheDocument();
         expect(screen.getByText('262.2 Hz')).toBeInTheDocument();
         expect(screen.getByText('+3.9 ct')).toBeInTheDocument();
@@ -62,10 +62,12 @@ describe('GrandBouleStringsScreen', () => {
     it('hides Last note readout when engine is idle or lastNote is null while keeping legend', () => {
         const { rerender } = render(<GrandBouleStringsScreen {...baseProps()} engineReady={false} />);
         expect(screen.queryByText(/Last note, velocity/)).not.toBeInTheDocument();
+        expect(screen.getAllByText('C4')).toHaveLength(1);
         expect(screen.getByText('Playing')).toBeInTheDocument();
 
         rerender(<GrandBouleStringsScreen {...baseProps()} engineReady={true} lastNote={null} />);
         expect(screen.queryByText(/Last note, velocity/)).not.toBeInTheDocument();
+        expect(screen.getAllByText('C4')).toHaveLength(1);
         expect(screen.getByText('While the key is held')).toBeInTheDocument();
     });
 

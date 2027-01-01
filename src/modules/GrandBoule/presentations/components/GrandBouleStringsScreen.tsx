@@ -1,6 +1,6 @@
 import { type ReactElement, useEffect, useRef, useState } from 'react';
 
-import { type TemperamentIndex } from '../../stores/grandBouleStore';
+import { type TemperamentIndex } from '../../models/GrandBouleDeviceState';
 import {
     STRINGS_BOTTOM,
     STRINGS_PX_PER_SEC,
@@ -71,6 +71,9 @@ function useSingleLinePerKey(): boolean {
     const [singleLine, setSingleLine] = useState(() => window.devicePixelRatio < 1.5);
 
     useEffect(() => {
+        if (typeof window.matchMedia !== 'function') {
+            return undefined;
+        }
         let density = window.matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`);
         const onDensityChange = (): void => {
             density.removeEventListener('change', onDensityChange);
@@ -93,7 +96,6 @@ type LastNoteReadoutProps = {
     temperament: TemperamentIndex;
     sustain: number;
     sustainThreshold: number;
-    sampleRate: number | undefined;
 };
 
 const LastNoteReadout = ({
@@ -103,7 +105,6 @@ const LastNoteReadout = ({
     temperament,
     sustain,
     sustainThreshold,
-    sampleRate,
 }: LastNoteReadoutProps): ReactElement | null => {
     if (!engineReady || lastNote === null) {
         return null;
@@ -122,7 +123,6 @@ const LastNoteReadout = ({
         temperament,
         sustain,
         sustainThreshold,
-        sampleRate,
     });
     const releasedSeconds = keyRingTimeSeconds({
         key: lastKey,
@@ -131,7 +131,6 @@ const LastNoteReadout = ({
         temperament,
         sustain,
         sustainThreshold,
-        sampleRate,
     });
     const rows = [
         { label: 'Pitch', value: `${hz.toFixed(1)} Hz` },
@@ -223,7 +222,6 @@ type StringsViewContentProps = {
     temperament: TemperamentIndex;
     sustain: number;
     sustainThreshold: number;
-    sampleRate: number | undefined;
 };
 
 const StringsSvgContent = ({
@@ -238,7 +236,6 @@ const StringsSvgContent = ({
     temperament,
     sustain,
     sustainThreshold,
-    sampleRate,
 }: Omit<StringsViewContentProps, 'keyboardHandlers'>): ReactElement => (
     <svg
         ref={svgRef}
@@ -286,7 +283,6 @@ const StringsSvgContent = ({
             temperament={temperament}
             sustain={sustain}
             sustainThreshold={sustainThreshold}
-            sampleRate={sampleRate}
         />
         <StringsLegend sustain={sustain} />
     </svg>
@@ -363,7 +359,6 @@ export const GrandBouleStringsScreen = ({
                     temperament={temperament}
                     sustain={sustain}
                     sustainThreshold={sustainThreshold}
-                    sampleRate={sampleRate}
                 />
             ) : (
                 <div className="grand-boule-strings-spectrum">

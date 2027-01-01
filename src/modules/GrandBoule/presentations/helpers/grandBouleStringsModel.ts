@@ -1,6 +1,6 @@
 import { formatMidiNoteName } from '#/utils/noteNames';
 
-import { type TemperamentIndex } from '../../stores/grandBouleStore';
+import { type TemperamentIndex } from '../../models/GrandBouleDeviceState';
 
 export const PIANO_KEY_COUNT = 88;
 export const PIANO_LOWEST_MIDI = 21;

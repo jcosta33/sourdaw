@@ -18,6 +18,11 @@ import {
 } from './GrandBoulePanelSections';
 import { useGrandBoulePanel } from './useGrandBoulePanel';
 
+const PIANO_PANEL_CLASS = [
+    'grid min-w-0 grid-cols-1 items-start gap-4',
+    '@[70rem]:grid-cols-[minmax(0,1fr)_640px_minmax(0,1fr)] @[70rem]:gap-[24px]',
+].join(' ');
+
 function tabPanelId(panelId: string, activeTab: EditorSection, section: EditorSection): string {
     if (activeTab === section) {
         return panelId;
@@ -27,13 +32,7 @@ function tabPanelId(panelId: string, activeTab: EditorSection, section: EditorSe
 
 export const GrandBoulePanel = ({ deviceId }: { deviceId: string }): ReactElement => {
     const panel = useGrandBoulePanel(deviceId);
-    const pianoPanelClass =
-        panel.editorSection === 'piano'
-            ? [
-                  'grid min-w-0 grid-cols-1 items-start gap-4',
-                  '@[70rem]:grid-cols-[minmax(0,1fr)_640px_minmax(0,1fr)] @[70rem]:gap-[24px]',
-              ].join(' ')
-            : 'hidden';
+    const pianoPanelClass = panel.editorSection === 'piano' ? PIANO_PANEL_CLASS : 'hidden';
 
     return (
         <GrandBouleControls>
