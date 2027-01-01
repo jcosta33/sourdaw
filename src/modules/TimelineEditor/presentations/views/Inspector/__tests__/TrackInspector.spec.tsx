@@ -321,7 +321,7 @@ describe('TrackInspector', () => {
         expect(screen.queryByTestId('master-visualizations-section')).not.toBeInTheDocument();
     });
 
-    it('renders only header, level, automation, vca, and notes sections for a vca track', () => {
+    it('renders only header, level, automation, vca, color, and notes sections for a vca track', () => {
         const vcaTrack = { ...mockTrack, id: 'vca-1', name: 'Drums VCA', kind: 'vca' as const };
         render(
             <TrackInspector
@@ -338,6 +338,7 @@ describe('TrackInspector', () => {
         expect(screen.getByTestId('track-level-section')).toBeInTheDocument();
         expect(screen.getByTestId('track-automation-section')).toBeInTheDocument();
         expect(screen.getByTestId('track-vca-section')).toBeInTheDocument();
+        expect(screen.getByTestId('track-color-section')).toBeInTheDocument();
         expect(screen.getByTestId('track-notes-section')).toBeInTheDocument();
 
         expect(screen.queryByRole('combobox', { name: 'Track role' })).not.toBeInTheDocument();
