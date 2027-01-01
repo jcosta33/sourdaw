@@ -1130,39 +1130,36 @@ describe('applyDeviceChainRuntimeDelta', () => {
                 runtimeRevision: 8,
             },
         },
-    ])(
-        'returns $name from replace-device-chain without projecting, deactivating, or mirroring',
-        ({ outcome }) => {
-            const before = seedTrack();
-            const chorus = {
-                id: 'chorus-1',
-                name: 'Chorus',
-                type: 'builtin-chorus',
-                bypassed: false,
-                parameterValues: {},
-            };
-            const after = { ...before, devices: [...before.devices, chorus] };
-            trackStore.set({ tracks: [after], selectedTrackId: after.id, ghostClips: [] });
-            mocks.getTrackStrip.mockReturnValue({
-                deviceNodes: [{ deviceId: 'device-1', type: 'builtin-eq', parameterIds: ['foreign-param'] }],
-            });
-            mocks.applyRuntimeGraphDelta
-                .mockReturnValueOnce({
-                    acceptance: 'rejected',
-                    application: 'not-applied',
-                    reason: 'Live source strip does not match the compiled device-chain delta',
-                })
-                .mockReturnValueOnce(outcome);
+    ])('returns $name from replace-device-chain without projecting, deactivating, or mirroring', ({ outcome }) => {
+        const before = seedTrack();
+        const chorus = {
+            id: 'chorus-1',
+            name: 'Chorus',
+            type: 'builtin-chorus',
+            bypassed: false,
+            parameterValues: {},
+        };
+        const after = { ...before, devices: [...before.devices, chorus] };
+        trackStore.set({ tracks: [after], selectedTrackId: after.id, ghostClips: [] });
+        mocks.getTrackStrip.mockReturnValue({
+            deviceNodes: [{ deviceId: 'device-1', type: 'builtin-eq', parameterIds: ['foreign-param'] }],
+        });
+        mocks.applyRuntimeGraphDelta
+            .mockReturnValueOnce({
+                acceptance: 'rejected',
+                application: 'not-applied',
+                reason: 'Live source strip does not match the compiled device-chain delta',
+            })
+            .mockReturnValueOnce(outcome);
 
-            const result = applyDeviceChainRuntimeDelta({ before, after, operation: 'add-device' });
+        const result = applyDeviceChainRuntimeDelta({ before, after, operation: 'add-device' });
 
-            expect(result).toEqual(outcome);
-            expect(mocks.applyRuntimeGraphDelta).toHaveBeenCalledTimes(2);
-            expect(mocks.projectTrackToLiveStrip).not.toHaveBeenCalled();
-            expect(mocks.deactivateTrackStrip).not.toHaveBeenCalled();
-            expect(mocks.mirrorDeviceChainDelta).not.toHaveBeenCalled();
-        }
-    );
+        expect(result).toEqual(outcome);
+        expect(mocks.applyRuntimeGraphDelta).toHaveBeenCalledTimes(2);
+        expect(mocks.projectTrackToLiveStrip).not.toHaveBeenCalled();
+        expect(mocks.deactivateTrackStrip).not.toHaveBeenCalled();
+        expect(mocks.mirrorDeviceChainDelta).not.toHaveBeenCalled();
+    });
 
     it('restores bus facade and incoming child output and send routes after deactivateTrackStrip fallback', () => {
         const busBase = createTrack({ id: 'bus-1', kind: 'bus', name: 'Bus', withoutDefaultDevice: true });

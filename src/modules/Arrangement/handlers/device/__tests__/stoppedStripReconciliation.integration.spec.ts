@@ -133,7 +133,8 @@ function currentTrack(trackId = 'midi'): Track {
 }
 
 function liveIds(trackId = 'midi'): string[] {
-    return readAudioEngine().getTrackStrip(trackId)?.deviceNodes.map((device) => device.deviceId) ?? [];
+    const strip = readAudioEngine().getTrackStrip(trackId);
+    return strip ? strip.deviceNodes.map((device) => device.deviceId) : [];
 }
 
 function seedGrandBouleTrack(warm: boolean): Track {
