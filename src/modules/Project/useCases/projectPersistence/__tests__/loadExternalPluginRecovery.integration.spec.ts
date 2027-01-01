@@ -198,9 +198,8 @@ describe('interrupted external plugin load and reopen recovery', () => {
     }
 
     function expectSingleAudioStripDevice(deviceId: string): void {
-        expect(requireAudioEngine().getTrackStrip(TRACK_ID)?.deviceNodes.map((node) => node.deviceId)).toEqual([
-            deviceId,
-        ]);
+        const strip = requireAudioEngine().getTrackStrip(TRACK_ID);
+        expect(strip?.deviceNodes.map((node) => node.deviceId)).toEqual([deviceId]);
     }
 
     function seedActiveProject(name: string): { projectId: string; createdAt: number } {
@@ -477,6 +476,11 @@ describe('interrupted external plugin load and reopen recovery', () => {
         await dispatchLoadExternalPluginExpectingCommittedError();
 
         const { device: persistedDevice, instanceId } = readSinglePersistedPluginDevice();
+        // The failing command runs both afterCommit and afterAmbiguousCommit (#11175).
+        expect(loadAttempts).toEqual([
+            { pluginId: PLUGIN.id, instanceId },
+            { pluginId: PLUGIN.id, instanceId },
+        ]);
         expect(runningInstances.size).toBe(0);
         expect(externalPluginActivationStore.value?.byInstanceId[instanceId]).toEqual({
             status: 'error',
@@ -493,6 +497,7 @@ describe('interrupted external plugin load and reopen recovery', () => {
         expect(loadAttempts).toEqual([
             { pluginId: PLUGIN.id, instanceId },
             { pluginId: PLUGIN.id, instanceId },
+            { pluginId: PLUGIN.id, instanceId },
         ]);
         expect(restoredStates).toEqual([]);
     });
@@ -504,6 +509,11 @@ describe('interrupted external plugin load and reopen recovery', () => {
         await dispatchLoadExternalPluginExpectingCommittedError();
 
         const { device: persistedDevice, instanceId } = readSinglePersistedPluginDevice();
+        // The failing command runs both afterCommit and afterAmbiguousCommit (#11175).
+        expect(loadAttempts).toEqual([
+            { pluginId: PLUGIN.id, instanceId },
+            { pluginId: PLUGIN.id, instanceId },
+        ]);
 
         await expect(commandRuntimeRepairPort.repair()).rejects.toThrow('native plugin still unavailable');
 
@@ -515,6 +525,7 @@ describe('interrupted external plugin load and reopen recovery', () => {
         });
         expectSingleAudioStripDevice(persistedDevice.id);
         expect(loadAttempts).toEqual([
+            { pluginId: PLUGIN.id, instanceId },
             { pluginId: PLUGIN.id, instanceId },
             { pluginId: PLUGIN.id, instanceId },
         ]);
