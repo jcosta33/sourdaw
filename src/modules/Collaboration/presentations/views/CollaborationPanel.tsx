@@ -62,9 +62,7 @@ export const CollaborationPanel = (): ReactElement | null => {
     }
 
     const activePendingRemoval =
-        peerPendingRemoval && state.peers.some((peer) => peer.id === peerPendingRemoval.id)
-            ? peerPendingRemoval
-            : null;
+        peerPendingRemoval && state.peers.some((peer) => peer.id === peerPendingRemoval.id) ? peerPendingRemoval : null;
 
     const handlePanelKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
         if (event.key === 'Escape') {

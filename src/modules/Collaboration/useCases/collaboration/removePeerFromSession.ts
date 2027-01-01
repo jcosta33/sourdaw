@@ -31,10 +31,7 @@ function assertHostCanRemovePeer(
     return Boolean(listedPeer || transportPeer);
 }
 
-async function notifyPeerRemoved(
-    peerManager: InstalledSessionOwner['peerManager'],
-    peerId: PeerId
-): Promise<void> {
+async function notifyPeerRemoved(peerManager: InstalledSessionOwner['peerManager'], peerId: PeerId): Promise<void> {
     if (!peerManager) {
         return;
     }

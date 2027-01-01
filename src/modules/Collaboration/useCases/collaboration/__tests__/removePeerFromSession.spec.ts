@@ -19,12 +19,7 @@ import {
 import { defaultProjectStoreState, projectStore } from '#/modules/Project/stores';
 import { base64ToBytes, bytesToBase64 } from '#/utils/base64';
 
-import {
-    JOIN_VERSION,
-    type PeerId,
-    type PeerMessage,
-    type PresenceData,
-} from '../../../models/CollaborationTypes';
+import { JOIN_VERSION, type PeerId, type PeerMessage, type PresenceData } from '../../../models/CollaborationTypes';
 import { DOC_ID_ASSET } from '../../../models/SyncChannelConstants';
 import { collaborationStore } from '../../../stores/collaborationStore';
 import { installFakeDurableAssetIndexedDb } from '../../__tests__/fakeDurableAssetIndexedDb';
@@ -288,9 +283,7 @@ describe('removePeerFromSession', () => {
         await admitJoiner(manager, 'peer-a', 'Ada');
         await admitJoiner(manager, 'peer-b', 'Bea');
 
-        collaborationStore.update((state) =>
-            state ? { ...state, quarantinedPeerIds: ['peer-a', 'peer-b'] } : state
-        );
+        collaborationStore.update((state) => (state ? { ...state, quarantinedPeerIds: ['peer-a', 'peer-b'] } : state));
 
         await removePeerFromSession('peer-a');
 
@@ -606,12 +599,15 @@ describe('removePeerFromSession', () => {
         });
         let assemblePromise: Promise<void> | undefined;
         const originalAssembleAsset = AssetReceivePath.prototype.assembleAsset;
-        const assembleSpy = vi
-            .spyOn(AssetReceivePath.prototype, 'assembleAsset')
-            .mockImplementation(function (this: AssetReceivePath, hashArg, transfer, attempt) {
-                assemblePromise = originalAssembleAsset.call(this, hashArg, transfer, attempt);
-                return assemblePromise;
-            });
+        const assembleSpy = vi.spyOn(AssetReceivePath.prototype, 'assembleAsset').mockImplementation(function (
+            this: AssetReceivePath,
+            hashArg,
+            transfer,
+            attempt
+        ) {
+            assemblePromise = originalAssembleAsset.call(this, hashArg, transfer, attempt);
+            return assemblePromise;
+        });
 
         try {
             const chunkHandle = assetTransfer.handleMessage('peer-a', {
