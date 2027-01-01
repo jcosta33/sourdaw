@@ -340,7 +340,10 @@ esac
         const { result } = runFull({ lintedFiles: 5, trackedFiles, extraEnv: { [PR_LINT_SCOPE_ENV]: '1' } });
 
         expect(result.status, result.stderr).toBe(0);
-        expect(result.stdout).not.toContain('--no-error-on-unmatched-pattern');
+        const pluginsArgs = result.stdout.split('\n').find((line) => line.startsWith('plugins-args='));
+
+        expect(pluginsArgs).toContain('--config=.oxlint-plugins.json');
+        expect(pluginsArgs).not.toContain('--no-error-on-unmatched-pattern');
     });
 });
 

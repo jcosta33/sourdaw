@@ -739,8 +739,9 @@ describe('PR product lint scope', { timeout: GIT_PLANNER_CASE_TIMEOUT_MS }, () =
         const { result, invocations } = runLintRunner([ROUTE_TREE], false);
         expect(result.status, result.stderr).toBe(0);
 
-        const plugins = invocations.find((line) => line.includes('--config=.oxlint-plugins.json')) ?? '';
+        const plugins = invocations.find((line) => line.includes('--config=.oxlint-plugins.json'));
 
+        expect(plugins).toContain(ROUTE_TREE);
         expect(plugins).not.toContain('--no-error-on-unmatched-pattern');
     });
 
