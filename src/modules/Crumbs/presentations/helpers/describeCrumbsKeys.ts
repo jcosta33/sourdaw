@@ -48,7 +48,11 @@ function describeKeys(): { white: CrumbsWhiteKey[]; black: number[] } {
 
         const width = note < 5 ? NARROW_GROUP_WIDTH : WIDE_GROUP_WIDTH;
         const hasRoom = left + width / 2 < LANES - NAME_ROOM;
-        white.push({ index, left, width, name: hasRoom ? nameKey(note, index) : null });
+        let name: string | null = null;
+        if (hasRoom) {
+            name = nameKey(note, index);
+        }
+        white.push({ index, left, width, name });
         left += width;
     }
 

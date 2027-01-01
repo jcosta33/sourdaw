@@ -26,7 +26,8 @@ function renderPicture() {
         />
     );
     const play = (frame: number) => act(() => report(frame));
-    const litKeys = () => [...view.container.querySelectorAll('[data-lit]')].map((key) => key.getAttribute('data-key'));
+    const litKeys = () =>
+        Array.from(view.container.querySelectorAll('[data-lit]'), (key) => key.getAttribute('data-key'));
     const part = (slot: string) => view.container.querySelector<HTMLElement>(`[data-slot="${slot}"]`);
     return { play, litKeys, part };
 }

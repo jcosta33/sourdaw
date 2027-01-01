@@ -19,6 +19,26 @@ import { CrumbsKeyboard } from './CrumbsKeyboard';
 const SLICES = Array.from({ length: CRUMBS_SLICE_COUNT }, (_, slice) => slice);
 const LANE_WIDTH = CRUMBS_SCREEN_WIDTH / CRUMBS_SLICE_COUNT;
 
+type SliceTooltipsProps = {
+    frameCount: number;
+    sampleRate: number;
+};
+
+const SliceTooltips = ({ frameCount, sampleRate }: SliceTooltipsProps): ReactElement => (
+    <TooltipProvider>
+        <div aria-hidden="true" className="absolute inset-x-0 top-9 grid h-[267px] grid-cols-16">
+            {SLICES.map((slice) => (
+                <Tooltip key={slice}>
+                    <TooltipTrigger asChild>
+                        <div data-slice={slice} />
+                    </TooltipTrigger>
+                    <TooltipContent>{describeCrumbsSlice(slice, frameCount, sampleRate)}</TooltipContent>
+                </Tooltip>
+            ))}
+        </div>
+    </TooltipProvider>
+);
+
 type CrumbsSlicePictureProps = {
     instanceId: string;
     sample: CrumbsSliceSample;
@@ -86,18 +106,7 @@ export const CrumbsSlicePicture = ({
                     </span>
                 ))}
             </div>
-            <TooltipProvider>
-                <div aria-hidden="true" className="absolute inset-x-0 top-9 grid h-[267px] grid-cols-16">
-                    {SLICES.map((slice) => (
-                        <Tooltip key={slice}>
-                            <TooltipTrigger asChild>
-                                <div data-slice={slice} />
-                            </TooltipTrigger>
-                            <TooltipContent>{describeCrumbsSlice(slice, frameCount, sampleRate)}</TooltipContent>
-                        </Tooltip>
-                    ))}
-                </div>
-            </TooltipProvider>
+            <SliceTooltips frameCount={frameCount} sampleRate={sampleRate} />
             <div
                 ref={playheadRef}
                 aria-hidden="true"
