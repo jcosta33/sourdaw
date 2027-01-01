@@ -17,7 +17,7 @@ fn live_set_pan_law_glides_smoothly_without_a_single_sample_jump_and_settles() {
 
     let mut harness = Harness::new(16);
     harness.playing();
-    track_with_constant_clip(&mut harness, 1, 9, 1.0, BLOCK * TOTAL_BLOCKS);
+    track_with_constant_clip(&mut harness, 1, 9, 1.0, BLOCK * (TOTAL_BLOCKS + 1));
 
     // Baseline is -3 dB (center gain = 1.0).
     let (baseline_l, baseline_r) = harness.render(4);
