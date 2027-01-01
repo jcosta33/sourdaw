@@ -1451,9 +1451,7 @@ describe('RotaryKnob active drag gesture marker (#9359)', () => {
             expect(firstOnChange).toHaveBeenCalledTimes(4);
         });
 
-        it(
-            'cancels an active keyboard gesture and re-seeds currentValueRef when gestureAuthority invalidates on render',
-            () => {
+        it('cancels active gesture and re-seeds currentValueRef when gestureAuthority invalidates on render', () => {
             let tokenValid = true;
             const authority: GestureAuthority = {
                 acquire: vi.fn(() => 1),
@@ -1525,9 +1523,7 @@ describe('RotaryKnob active drag gesture marker (#9359)', () => {
                 (root: HTMLElement) =>
                     fireEvent.pointerDown(root, { button: 0, pointerId: 1, clientY: 100, altKey: true }),
             ],
-        ])(
-            'resets to default on %s immediately after a keyboard step from default before re-render',
-            (_label, reset) => {
+        ])('resets to default on %s after a keyboard step from default before re-render', (_label, reset) => {
             const onChange = vi.fn();
             const { container } = render(
                 <RotaryKnob value={50} defaultValue={50} onChange={onChange} min={0} max={100} step={1} />

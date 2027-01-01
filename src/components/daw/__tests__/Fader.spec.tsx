@@ -681,10 +681,7 @@ describe('Fader', () => {
         });
 
         it.each([
-            [
-                'double-click',
-                (slider: HTMLElement) => fireEvent.doubleClick(slider),
-            ],
+            ['double-click', (slider: HTMLElement) => fireEvent.doubleClick(slider)],
             [
                 'alt-click',
                 (slider: HTMLElement) =>

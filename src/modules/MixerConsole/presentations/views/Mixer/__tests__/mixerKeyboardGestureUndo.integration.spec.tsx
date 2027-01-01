@@ -644,9 +644,7 @@ describe('mixer keyboard gesture coalescing and undo', () => {
         removeCrdtDoc('root');
     });
 
-    it(
-        'records 1 undo step for a held fader key (initial press + 10 repeats + release) and restores pre-hold gain on undo',
-        async () => {
+    it('records 1 undo step for a held fader key (press + 10 repeats + release) and restores gain on undo', async () => {
         render(<MixerStripRow />);
         const fader = screen.getByRole('slider', { name: 'Lead Vocal gain' });
 
@@ -698,9 +696,7 @@ describe('mixer keyboard gesture coalescing and undo', () => {
         expect(storedTrack()?.gain).toBeCloseTo(0.8, 5);
     });
 
-    it(
-        'records 1 undo step for a held pan knob key (initial press + 8 repeats + release) and restores pre-hold pan on undo',
-        async () => {
+    it('records 1 undo step for a held pan knob key (press + 8 repeats) and restores pan on undo', async () => {
         render(<MixerStripRow />);
         const knob = screen.getByRole('slider', { name: 'Lead Vocal pan' });
 
@@ -751,9 +747,7 @@ describe('mixer keyboard gesture coalescing and undo', () => {
         expect(storedTrack()?.gain).toBeCloseTo(0.8, 5);
     });
 
-    it(
-        'settles a held fader gesture before Cmd+Z undo runs, undoing the held gesture instead of an earlier edit',
-        async () => {
+    it('settles a held fader gesture before Cmd+Z undo instead of undoing an earlier edit', async () => {
         await executeAppAction({ type: 'renameTrack', payload: { trackId: TRACK_ID, name: 'Edited Name' } });
         expect(undoLabels()).toEqual(['Rename track']);
 
@@ -848,9 +842,7 @@ describe('mixer keyboard gesture coalescing and undo', () => {
         }
     );
 
-    it(
-        'keeps touch automation armed across Shift release and overlapping direction switches until the final key releases',
-        async () => {
+    it('keeps touch automation armed across Shift release and direction switches until final keyup', async () => {
         armGainAutomation('touch');
         render(<MixerStripRow />);
         const fader = screen.getByRole('slider', { name: 'Lead Vocal gain' });
