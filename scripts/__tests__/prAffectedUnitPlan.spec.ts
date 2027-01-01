@@ -583,16 +583,17 @@ describe('affected unit plan classification', () => {
     ])(
         'falls back to full when an excluded spec is paired with full-forcing input %s and a v1 spec',
         async (path, code) => {
-        const { content, calls } = await planFor([change(EXCLUDED_SPEC), change(path), change(SPEC_A)], {
-            unitSpecs: [SPEC_A],
-        });
-        expect(content.outcome).toBe('full');
-        expect(content.selectedSpecs).toEqual([]);
-        expect(content.affectedCount).toBeNull();
-        expect(content.reasons).toContainEqual({ code, path });
-        expect(content.reasons).toContainEqual({ code: 'existing-runner-excluded', path: EXCLUDED_SPEC });
-        expect(calls.affected).toEqual([]);
-    });
+            const { content, calls } = await planFor([change(EXCLUDED_SPEC), change(path), change(SPEC_A)], {
+                unitSpecs: [SPEC_A],
+            });
+            expect(content.outcome).toBe('full');
+            expect(content.selectedSpecs).toEqual([]);
+            expect(content.affectedCount).toBeNull();
+            expect(content.reasons).toContainEqual({ code, path });
+            expect(content.reasons).toContainEqual({ code: 'existing-runner-excluded', path: EXCLUDED_SPEC });
+            expect(calls.affected).toEqual([]);
+        }
+    );
 
     it('falls back to full when an excluded spec has unsupported git status alongside a v1 spec', async () => {
         const { content, calls } = await planFor([change(EXCLUDED_SPEC, 'T'), change(SPEC_A)], {
@@ -2270,6 +2271,30 @@ describe('validation scope manifest validation and error outcomes', () => {
         expect(run.manifest.selectedSpecs).toEqual([]);
         expect(run.manifest.reasons).not.toContainEqual(expect.objectContaining({ code: 'graph-open-failed' }));
         expect(run.manifest.reasons).not.toContainEqual(expect.objectContaining({ code: 'graph-selection-failed' }));
+    });
+
+    it('short-circuits a guaranteed-full plan with an excluded spec without opening Vitest', async () => {
+        const { root, head } = temporaryGitRoot();
+        writeScopeManifest(
+            root,
+            validScopeManifest({
+                checkout: head,
+                changes: [change(EXCLUDED_SPEC), change('scripts/prAffectedUnitRules.ts')],
+            })
+        );
+
+        const run = await planAffectedUnits(root, { BASE_SHA: BASE, HEAD_SHA: HEAD, GITHUB_SHA: head });
+
+        expect(run.exitCode).toBe(0);
+        expect(run.manifest.outcome).toBe('full');
+        expect(run.manifest.totalUnitSpecs).toBeNull();
+        expect(run.manifest.affectedCount).toBeNull();
+        expect(run.manifest.selectedSpecs).toEqual([]);
+        expect(run.manifest.reasons).toContainEqual({
+            code: 'selector-self-change',
+            path: 'scripts/prAffectedUnitRules.ts',
+        });
+        expect(run.manifest.reasons).toContainEqual({ code: 'existing-runner-excluded', path: EXCLUDED_SPEC });
     });
 
     it('routes a resolved outside-v1 Vite config dependency to full through the planner entry point', async () => {
