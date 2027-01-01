@@ -55,6 +55,22 @@ function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+function describeUnknownValue(value: unknown): string {
+    if (value instanceof Error) {
+        return `${value.name}: ${value.message}`;
+    }
+    if (
+        typeof value === 'string' ||
+        typeof value === 'number' ||
+        typeof value === 'boolean' ||
+        value === null ||
+        value === undefined
+    ) {
+        return String(value);
+    }
+    return JSON.stringify(value) ?? Object.prototype.toString.call(value);
+}
+
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     ...(await importOriginal<Record<string, unknown>>()),
     getAudioContext: vi.fn(() => ({ currentTime: 0, sampleRate: 48000 })),
@@ -545,11 +561,12 @@ describe('track templates with Yeast', () => {
         expect.soft(readAllYeastRacks()).toEqual(beforeRacks);
         expect.soft(undoHistoryStore.value?.past.length).toBe(beforeHistory);
 
-        let diagnostic = String(failure);
+        let diagnostic = describeUnknownValue(failure);
         let causeMatches = true;
         if (failure instanceof Error) {
-            diagnostic = `${failure.name}: ${failure.message}; cause: ${String(failure.cause)}`;
-            causeMatches = failure.cause === undefined || String(failure.cause).includes('test refusal');
+            const causeText = describeUnknownValue(failure.cause);
+            diagnostic = `${failure.name}: ${failure.message}; cause: ${causeText}`;
+            causeMatches = failure.cause === undefined || causeText.includes('test refusal');
         }
         expect.soft(diagnostic).not.toContain('runtime compensation failed');
         expect.soft(diagnostic).not.toContain('abort rollback failed');

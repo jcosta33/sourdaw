@@ -21,8 +21,33 @@ function isDictionary(value: unknown): value is UnknownRecord {
     if (!isRecord(value)) {
         return false;
     }
-    const prototype = Object.getPrototypeOf(value);
+    const prototype: unknown = Object.getPrototypeOf(value);
     return prototype === Object.prototype || prototype === null;
+}
+
+function isFiniteNumber(value: unknown): value is number {
+    return typeof value === 'number' && Number.isFinite(value);
+}
+
+function readSidecarEntry(
+    entry: unknown,
+    devices: Device[],
+    seen: ReadonlySet<string>
+): NonNullable<TrackTemplate['deviceSidecarStates']>[number] | null {
+    if (!isDictionary(entry) || typeof entry.deviceId !== 'string' || seen.has(entry.deviceId)) {
+        return null;
+    }
+    if (!isDictionary(entry.state)) {
+        return null;
+    }
+    if (devices.filter((device) => device.id === entry.deviceId).length !== 1) {
+        return null;
+    }
+    const { version, data } = entry.state;
+    if (!isFiniteNumber(version) || !isDictionary(data)) {
+        return null;
+    }
+    return { deviceId: entry.deviceId, state: { version, data } };
 }
 
 function readSidecars(value: unknown, devices: Device[]): TrackTemplate['deviceSidecarStates'] | null {
@@ -36,18 +61,12 @@ function readSidecars(value: unknown, devices: Device[]): TrackTemplate['deviceS
     const sidecars: NonNullable<TrackTemplate['deviceSidecarStates']> = [];
     const seen = new Set<string>();
     for (const entry of value) {
-        if (!isDictionary(entry) || typeof entry.deviceId !== 'string' || seen.has(entry.deviceId)) {
+        const sidecar = readSidecarEntry(entry, devices, seen);
+        if (sidecar === null) {
             return null;
         }
-        if (devices.filter((device) => device.id === entry.deviceId).length !== 1 || !isDictionary(entry.state)) {
-            return null;
-        }
-        const { version, data } = entry.state;
-        if (typeof version !== 'number' || !Number.isFinite(version) || !isDictionary(data)) {
-            return null;
-        }
-        seen.add(entry.deviceId);
-        sidecars.push({ deviceId: entry.deviceId, state: { version, data } });
+        seen.add(sidecar.deviceId);
+        sidecars.push(sidecar);
     }
     return sidecars;
 }
@@ -238,31 +257,41 @@ function validateStoredSends(value: unknown): Send[] | null {
     return sends;
 }
 
+type StoredTrackTemplateScalars = Pick<
+    TrackTemplate,
+    'id' | 'name' | 'category' | 'trackKind' | 'gain' | 'pan' | 'color' | 'createdAt'
+>;
+
+function parseStoredTrackTemplateScalars(value: UnknownRecord): StoredTrackTemplateScalars | null {
+    const { id, name, category, trackKind, gain, pan, color, createdAt } = value;
+    if (
+        typeof id !== 'string' ||
+        typeof name !== 'string' ||
+        typeof category !== 'string' ||
+        typeof color !== 'string'
+    ) {
+        return null;
+    }
+    if (!isTrackKind(trackKind) || !isFiniteNumber(gain) || !isFiniteNumber(pan) || !isFiniteNumber(createdAt)) {
+        return null;
+    }
+    return { id, name, category, trackKind, gain, pan, color, createdAt };
+}
+
 function validateStoredTrackTemplate(value: unknown): TrackTemplate | null {
     if (!isRecord(value)) {
+        return null;
+    }
+
+    const scalars = parseStoredTrackTemplateScalars(value);
+    if (scalars === null) {
         return null;
     }
 
     const devices = validateStoredDevices(value.devices);
     const midiFx = Object.hasOwn(value, 'midiFx') ? validateStoredMidiFx(value.midiFx) : [];
     const sends = validateStoredSends(value.sends);
-
-    if (
-        typeof value.id !== 'string' ||
-        typeof value.name !== 'string' ||
-        typeof value.category !== 'string' ||
-        !isTrackKind(value.trackKind) ||
-        devices === null ||
-        midiFx === null ||
-        sends === null ||
-        typeof value.gain !== 'number' ||
-        !Number.isFinite(value.gain) ||
-        typeof value.pan !== 'number' ||
-        !Number.isFinite(value.pan) ||
-        typeof value.color !== 'string' ||
-        typeof value.createdAt !== 'number' ||
-        !Number.isFinite(value.createdAt)
-    ) {
+    if (devices === null || midiFx === null || sends === null) {
         return null;
     }
 
@@ -272,17 +301,17 @@ function validateStoredTrackTemplate(value: unknown): TrackTemplate | null {
     }
 
     const template: TrackTemplate = {
-        id: value.id,
-        name: value.name,
-        category: value.category,
-        trackKind: value.trackKind,
+        id: scalars.id,
+        name: scalars.name,
+        category: scalars.category,
+        trackKind: scalars.trackKind,
         devices,
         midiFx,
         sends,
-        gain: value.gain,
-        pan: value.pan,
-        color: value.color,
-        createdAt: value.createdAt,
+        gain: scalars.gain,
+        pan: scalars.pan,
+        color: scalars.color,
+        createdAt: scalars.createdAt,
     };
     if (deviceSidecarStates !== undefined) {
         template.deviceSidecarStates = deviceSidecarStates;
