@@ -176,7 +176,7 @@ function phaseMayFallback(input: LoopAttemptInput, phase: PhaseAdmission, result
 
 function phaseFallbackCurrent(phase: PhaseAdmission): boolean {
     try {
-        if (!phase.owns()) {
+        if (!phase.owns() || !phase.canHold()) {
             return false;
         }
         phase.admission();

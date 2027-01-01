@@ -16,7 +16,9 @@ import { syncControlRoomMonitoring } from '#/modules/ControlRoom/useCases';
 import { syncKneadToEngine } from '#/modules/Knead/useCases';
 import { initWebMidi } from '#/modules/MIDI/useCases';
 import { finishProjectLoading, loadProject, reportProjectLoadFailure, saveProject } from '#/modules/Project/useCases';
+import { punchRecordingStore } from '#/modules/PunchRecording/stores';
 import { restoreLibrary, seedFactoryLibrary } from '#/modules/SampleLibrary/useCases';
+import { loopStationStore } from '#/modules/SessionLauncher/stores';
 import { syncTransportMapsToNativeSession } from '#/modules/Transport/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
@@ -367,6 +369,36 @@ describe('useAppInitialization — knead engine subscription teardown', () => {
         unmount();
 
         expect(unsubscribe).toHaveBeenCalledTimes(1);
+    });
+
+    it('passes a live punch and loop-station eligibility reader to transport sync', async () => {
+        const punch = punchRecordingStore.value;
+        const station = loopStationStore.value;
+        if (!punch || !station) {
+            throw new Error('Expected recording stores');
+        }
+        const { unmount } = renderHook(() => useAppInitialization());
+        try {
+            await waitFor(() => expect(syncTransportMapsToNativeSession).toHaveBeenCalledTimes(1));
+            const read = vi.mocked(syncTransportMapsToNativeSession).mock.calls[0]?.[0];
+            if (!read) {
+                throw new Error('Missing native tempo loop eligibility');
+            }
+            punchRecordingStore.set({ ...punch, enabled: false });
+            loopStationStore.set({ ...station, armed: false, slots: [] });
+            expect(read()).toBe(true);
+            punchRecordingStore.set({ ...punch, enabled: true });
+            expect(read()).toBe(false);
+            punchRecordingStore.set({ ...punch, enabled: false });
+            loopStationStore.set({ ...station, armed: true, syncToTransport: true, slots: [] });
+            expect(read()).toBe(false);
+            loopStationStore.set({ ...station, armed: false, slots: [] });
+            expect(read()).toBe(true);
+        } finally {
+            punchRecordingStore.set(punch);
+            loopStationStore.set(station);
+            unmount();
+        }
     });
 
     it('unsubscribes the native timeline sample sync on unmount instead of leaking the subscription', async () => {

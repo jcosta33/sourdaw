@@ -30,6 +30,7 @@ type PhaseInput = Readonly<{
     maps: EngineTransportMaps;
     recordingOwner?: NativeRecordingRootWitness;
     preparedAdmission?: () => 'eligible' | 'notApplicable';
+    preparedExternalEligibility?: () => boolean;
     clipPlan: PreparedNativeLiveClipReplacement;
     hasMidiCommands: boolean;
 }>;
@@ -52,6 +53,12 @@ function phaseSessionReady(previous: EngineLoopRegion, next: EngineLoopRegion): 
     );
 }
 
+function ensureCurrentProject(project: NativeRecordingRootWitness | undefined): void {
+    if (project && !project.isCurrent()) {
+        throw new Error('Native tempo loop project changed during preparation');
+    }
+}
+
 function readPhaseBase(input: PhaseInput) {
     const session = nativeLiveGraphSession;
     const source = session.clipProgrammeSource;
@@ -59,10 +66,12 @@ function readPhaseBase(input: PhaseInput) {
     const next = input.maps.loopRegion;
     const project = input.recordingOwner;
     const admission = input.preparedAdmission;
-    if (project && !project.isCurrent()) {
-        throw new Error('Native tempo loop project changed during preparation');
-    }
+    ensureCurrentProject(project);
     if (!admission || admission() !== 'eligible' || !project || !source || !previous || !next) {
+        return null;
+    }
+    const externalEligibility = input.preparedExternalEligibility;
+    if (!externalEligibility || !externalEligibility()) {
         return null;
     }
     if (!clipPlanMatches(input, source)) {
@@ -71,13 +80,13 @@ function readPhaseBase(input: PhaseInput) {
     if (!phaseSessionReady(previous, next)) {
         return null;
     }
-    return { session, source, previous, next, project, admission, owner: input.owner };
+    return { session, source, previous, next, project, admission, externalEligibility, owner: input.owner };
 }
 
 type PhaseBase = NonNullable<ReturnType<typeof readPhaseBase>>;
 
 function createPhaseWitness(base: PhaseBase, incarnation: string, fence: number) {
-    const { session, source, previous, project, admission, owner } = base;
+    const { session, source, previous, project, admission, externalEligibility, owner } = base;
     const epoch = session.rearmEpoch;
     const trackRows = trackStore.value?.tracks;
     const inheritedHold = session.preparedLoopHold;
@@ -100,7 +109,7 @@ function createPhaseWitness(base: PhaseBase, incarnation: string, fence: number)
         if (!owns()) {
             throw new Error('Native tempo loop project or material changed during admission');
         }
-        if (admission() !== 'eligible' || !canHoldNativeTempoLoopWriters(readLiveStripTracks())) {
+        if (admission() !== 'eligible' || !canHold()) {
             downgraded = true;
             return 'notApplicable';
         }
@@ -111,6 +120,9 @@ function createPhaseWitness(base: PhaseBase, incarnation: string, fence: number)
     }
     function disarmOwnedEmptyWriters(): void {
         disarmEmptyTempoLoopWriters(automationEpoch, midiEpoch);
+    }
+    function canHold(): boolean {
+        return externalEligibility() && canHoldNativeTempoLoopWriters(readLiveStripTracks());
     }
     return {
         previous,
@@ -126,7 +138,7 @@ function createPhaseWitness(base: PhaseBase, incarnation: string, fence: number)
         disarmOwnedEmptyWriters,
         wasDowngraded: () => downgraded,
         admission,
-        canHold: () => canHoldNativeTempoLoopWriters(readLiveStripTracks()),
+        canHold,
     };
 }
 

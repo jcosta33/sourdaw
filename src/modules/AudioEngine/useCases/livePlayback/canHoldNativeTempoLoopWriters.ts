@@ -1,7 +1,5 @@
 import { takeLaneStore, type Track } from '#/modules/Arrangement/stores';
 import { automationStore } from '#/modules/Automation/stores';
-import { punchRecordingStore } from '#/modules/PunchRecording/stores';
-import { loopStationStore } from '#/modules/SessionLauncher/stores';
 import { readRecordingEngaged, transportStore } from '#/modules/Transport/stores';
 
 import { isMidiTransformDevice } from '../deviceCapabilities/isMidiTransformDevice';
@@ -98,13 +96,10 @@ function hasNoPendingWriterWork(): boolean {
     );
 }
 
-function hasNoActiveLoopWork(station: typeof loopStationStore.value, activeStation: boolean | undefined): boolean {
+function hasNoActiveLoopWork(): boolean {
     return (
         !readRecordingEngaged() &&
-        !punchRecordingStore.value?.enabled &&
         !transportStore.value?.metronomeEnabled &&
-        !(station?.armed && station.syncToTransport) &&
-        !activeStation &&
         !automationStore.value?.lanes.some((lane) => lane.enabled) &&
         hasNoPendingWriterWork()
     );
@@ -112,12 +107,6 @@ function hasNoActiveLoopWork(station: typeof loopStationStore.value, activeStati
 
 export function canHoldNativeTempoLoopWriters(tracks: readonly Track[]): boolean {
     const session = nativeLiveGraphSession;
-    const station = loopStationStore.value;
-    const activeStation = station?.slots.some((slot) =>
-        ['waiting', 'queuedRecord', 'recording', 'queuedFinish', 'finishing', 'playing', 'overdubbing'].includes(
-            slot.state
-        )
-    );
     const hasComp = takeLaneStore.value?.lanes.some(
         (lane) =>
             session.clipProgrammeSource?.scheduledStripIds.has(lane.trackId) &&
@@ -136,6 +125,6 @@ export function canHoldNativeTempoLoopWriters(tracks: readonly Track[]): boolean
         !tracks.some(receivesLiveInput) &&
         !noteSource &&
         !hasComp &&
-        hasNoActiveLoopWork(station, activeStation)
+        hasNoActiveLoopWork()
     );
 }

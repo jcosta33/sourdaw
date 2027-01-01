@@ -3808,6 +3808,9 @@ async function setupDenseLoopScenario(
         | 'source-replaced'
         | 'preflight-stale'
         | 'preflight-read'
+        | 'external-busy'
+        | 'external-during-material'
+        | 'external-missing'
 ) {
     const identity = 'dc0f62d1-dc26-4c5c-81db-36130c1466e4:1';
     const bufferRead = vi.spyOn(audioBufferCache, 'get').mockReturnValue(MATERIAL);
@@ -3930,6 +3933,7 @@ async function setupDenseLoopScenario(
         let superseded = false;
         let freshnessThrows = 0;
         let rootCurrent = true;
+        let externalCurrent = followup !== 'external-busy';
         const priorSource = nativeLiveGraphSession.clipProgrammeSource;
         let locate: ReturnType<typeof repositionNativeLiveGraphSession> | undefined;
         mocks.applyGraphCommands.mockImplementationOnce(async () => {
@@ -4041,6 +4045,7 @@ async function setupDenseLoopScenario(
             const [preflight] = await Promise.allSettled([
                 updateNativeLiveGraphSessionTransportMaps({
                     transportMaps: next,
+                    preparedExternalEligibility: () => true,
                     preparedAdmission: () => {
                         if (followup === 'preflight-stale') {
                             throw new Error('preflight maps superseded');
@@ -4055,15 +4060,17 @@ async function setupDenseLoopScenario(
         }
         const stale = await updateNativeLiveGraphSessionTransportMaps({
             transportMaps: next,
+            preparedExternalEligibility: () => true,
             preparedAdmission: () => 'eligible',
             recordingOwner: { identity: 'retired-root', isCurrent: () => false },
         });
         expect(stale.outcome).toBe('declined');
         expect(mocks.applyGraphCommands).toHaveBeenCalledTimes(graphBefore);
         expect(mocks.setEngineTransportMaps).toHaveBeenCalledTimes(ordinaryBefore);
-        blockMaterial = followup === 'seek-during-material' || followup === 'root-during-material';
+        blockMaterial = followup === 'seek-during-material' || followup === 'root-during-material' || followup === 'external-during-material';
         const pending = updateNativeLiveGraphSessionTransportMaps({
             transportMaps: next,
+            preparedExternalEligibility: followup === 'external-missing' ? undefined : () => externalCurrent,
             preparedAdmission: () => {
                 if (superseded) {
                     freshnessThrows++;
@@ -4078,6 +4085,8 @@ async function setupDenseLoopScenario(
             await preparing;
             if (followup === 'seek-during-material' || followup === 'capacity-seek') {
                 locate = repositionNativeLiveGraphSession({ positionSeconds: 9 });
+            } else if (followup === 'external-during-material') {
+                externalCurrent = false;
             } else {
                 rootCurrent = false;
             }
@@ -4123,6 +4132,38 @@ async function setupDenseLoopScenario(
 }
 
 describe('updateNativeLiveGraphSessionTransportMaps', () => {
+    it.each(['external-busy', 'external-during-material', 'external-missing'] as const)(
+        'uses ordinary maps when external activity blocks prepared admission: %s',
+        async (scenario) => {
+            const { result, graphBefore, cleanup } = await setupDenseLoopScenario(scenario);
+            try {
+                expect(result.outcome).toBe('updated');
+                const wire = mocks.applyGraphCommands.mock.calls[graphBefore]?.[0].batch as NativeGraphWireBatch;
+                expect(wire.commands[0]).not.toHaveProperty('phaseContinuity');
+            } finally {
+                cleanup();
+            }
+        }
+    );
+
+    it('keeps a held successor from dispatching while external activity is present', async () => {
+        const { result, oldLoop, graphBefore, cleanup } = await setupDenseLoopScenario('undo');
+        try {
+            expect(result.outcome).toBe('updated');
+            const successor = await updateNativeLiveGraphSessionTransportMaps({
+                transportMaps: { ...FLAT_MAPS, loopRegion: oldLoop },
+                preparedAdmission: () => 'eligible',
+                preparedExternalEligibility: () => false,
+                recordingOwner: { identity: 'test-root', isCurrent: () => true },
+            });
+            expect(successor.outcome).toBe('declined');
+            expect(mocks.applyGraphCommands).toHaveBeenCalledTimes(graphBefore + 1);
+            expect(nativeLiveGraphSession.preparedLoopHold).toBe(true);
+        } finally {
+            cleanup();
+        }
+    });
+
     it.each(['preflight-stale', 'preflight-read'] as const)(
         'preserves forward capture after %s before dispatch and a later accepted map',
         async (scenario) => {
@@ -4204,6 +4245,7 @@ describe('updateNativeLiveGraphSessionTransportMaps', () => {
             const owner = { identity: 'test-root', isCurrent: () => true };
             const undo = await updateNativeLiveGraphSessionTransportMaps({
                 transportMaps: { ...FLAT_MAPS, loopRegion: oldLoop },
+                preparedExternalEligibility: () => true,
                 preparedAdmission: () => 'eligible',
                 recordingOwner: owner,
             });
@@ -4232,6 +4274,7 @@ describe('updateNativeLiveGraphSessionTransportMaps', () => {
                     tempo: [{ startSeconds: 0, beatsPerMinute: 160 }],
                     loopRegion: { ...oldLoop, endSeconds: 3 },
                 },
+                preparedExternalEligibility: () => true,
                 preparedAdmission: () => 'eligible',
                 recordingOwner: owner,
             });
@@ -4315,6 +4358,7 @@ describe('updateNativeLiveGraphSessionTransportMaps', () => {
             holdMaterial();
             const undo = updateNativeLiveGraphSessionTransportMaps({
                 transportMaps: { ...FLAT_MAPS, loopRegion: oldLoop },
+                preparedExternalEligibility: () => true,
                 preparedAdmission: () => 'eligible',
                 recordingOwner: { identity: 'test-root', isCurrent: () => rootCurrent },
             });
@@ -4372,6 +4416,7 @@ describe('updateNativeLiveGraphSessionTransportMaps', () => {
             expect(mocks.applyGraphCommands).toHaveBeenCalledTimes(graphBefore + 1);
             const nextResult = await updateNativeLiveGraphSessionTransportMaps({
                 transportMaps: next,
+                preparedExternalEligibility: () => true,
                 preparedAdmission: () => 'notApplicable',
             });
             expect(nextResult.outcome).toBe('updated');
@@ -4421,6 +4466,7 @@ describe('updateNativeLiveGraphSessionTransportMaps', () => {
                 expect(nativeLiveMidiWriter.pass).toBeNull();
                 const blocked = await updateNativeLiveGraphSessionTransportMaps({
                     transportMaps: next,
+                    preparedExternalEligibility: () => true,
                     preparedAdmission: () => 'eligible',
                     recordingOwner: { identity: 'test-root', isCurrent: () => true },
                 });
@@ -4506,6 +4552,7 @@ describe('updateNativeLiveGraphSessionTransportMaps', () => {
             }
             const second = await updateNativeLiveGraphSessionTransportMaps({
                 transportMaps: later,
+                preparedExternalEligibility: () => true,
                 preparedAdmission: () => 'eligible',
                 recordingOwner: { identity: 'test-root', isCurrent: () => true },
             });
@@ -4533,6 +4580,7 @@ describe('updateNativeLiveGraphSessionTransportMaps', () => {
             };
             await updateNativeLiveGraphSessionTransportMaps({
                 transportMaps: recordingMap,
+                preparedExternalEligibility: () => true,
                 preparedAdmission: () => 'eligible',
                 recordingOwner: { identity: 'test-root', isCurrent: () => true },
             });

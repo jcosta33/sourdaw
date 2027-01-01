@@ -419,6 +419,7 @@ async function prepareChangedLoopAdmission(input: ChangedLoopInput, plan: LoopPl
             owner: input.owner,
             recordingOwner: input.request.recordingOwner,
             preparedAdmission: input.request.preparedAdmission,
+            preparedExternalEligibility: input.request.preparedExternalEligibility,
         });
     }
     if (nativeLiveGraphSession.preparedLoopHold && !heldPlanReady(held, plan)) {
@@ -436,6 +437,7 @@ async function prepareChangedLoopAdmission(input: ChangedLoopInput, plan: LoopPl
         maps: input.request.transportMaps,
         recordingOwner: input.request.recordingOwner,
         preparedAdmission: input.request.preparedAdmission,
+        preparedExternalEligibility: input.request.preparedExternalEligibility,
         clipPlan,
         hasMidiCommands: plan.midiPrepFailed || (plan.midiPlan?.commands.length ?? 0) > 0,
     });

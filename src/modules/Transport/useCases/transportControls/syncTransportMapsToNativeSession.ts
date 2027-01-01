@@ -175,6 +175,7 @@ function snapshotsMatch(left: MapsRelevantSnapshot, right: MapsRelevantSnapshot)
 }
 
 type TransportSyncState = {
+    preparedExternalEligibility: (() => boolean) | undefined;
     lastSent: MapsRelevantSnapshot | null;
     flushScheduled: boolean;
     sending: boolean;
@@ -226,6 +227,7 @@ function attemptSend(state: TransportSyncState): void {
         updateNativeLiveGraphSessionTransportMaps({
             transportMaps: projectEngineTransportMaps(),
             ...captureNativeRecordingContext(),
+            preparedExternalEligibility: state.preparedExternalEligibility,
             preparedAdmission: () => {
                 const current = readCurrentSnapshot();
                 if (!current || !snapshotsMatch(current, snapshot)) {
@@ -292,10 +294,11 @@ function scheduleFlush(state: TransportSyncState): void {
 }
 
 /** Subscribe to transport maps; the caller owns the returned teardown. */
-export function syncTransportMapsToNativeSession(): () => void {
+export function syncTransportMapsToNativeSession(preparedExternalEligibility?: () => boolean): () => void {
     // Subscribers see the next write, so start with the current map.
     const lastSent = readCurrentSnapshot();
     const state: TransportSyncState = {
+        preparedExternalEligibility,
         lastSent,
         flushScheduled: false,
         sending: false,

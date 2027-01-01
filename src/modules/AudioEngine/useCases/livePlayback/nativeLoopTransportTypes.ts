@@ -11,6 +11,7 @@ export type UpdateNativeLiveGraphSessionTransportMapsInput = Readonly<{
     recordingGeometry?: NativeRecordingGeometry;
     recordingOwner?: NativeRecordingRootWitness;
     preparedAdmission?: () => 'eligible' | 'notApplicable';
+    preparedExternalEligibility?: () => boolean;
     transportMaps: EngineTransportMaps;
 }>;
 

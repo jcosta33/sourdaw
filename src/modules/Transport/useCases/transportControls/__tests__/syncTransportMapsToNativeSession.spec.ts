@@ -33,6 +33,7 @@ type TransportMaps = {
 type MapsUpdate = (input: {
     transportMaps: TransportMaps;
     preparedAdmission?: () => 'eligible' | 'notApplicable';
+    preparedExternalEligibility?: () => boolean;
     recordingGeometry?: NonNullable<
         Parameters<
             typeof import('#/modules/AudioEngine/useCases').updateNativeLiveGraphSessionTransportMaps
@@ -138,6 +139,18 @@ describe('a durable field written straight to the store', () => {
 });
 
 describe('prepared tempo edit seek ordering', () => {
+    it('passes the live external eligibility reader through the map request', async () => {
+        let eligible = true;
+        const readEligibility = () => eligible;
+        unsubscribe = syncTransportMapsToNativeSession(readEligibility);
+        setTransport({ tempo: 140 });
+        await vi.waitFor(() => expect(mocks.updateTransportMaps).toHaveBeenCalledTimes(1));
+        const read = mocks.updateTransportMaps.mock.calls[0]?.[0].preparedExternalEligibility;
+        expect(read).toBe(readEligibility);
+        expect(read?.()).toBe(true);
+        eligible = false;
+        expect(read?.()).toBe(false);
+    });
     it('does not reproject after a same-tick edit, seek and second edit', async () => {
         unsubscribe = syncTransportMapsToNativeSession();
         setTransport({ tempo: 140 });
