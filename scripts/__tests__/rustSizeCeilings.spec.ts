@@ -276,11 +276,12 @@ describe('isolated unit helper imports', () => {
         const helper = pathToFileURL(join(repositoryRoot, 'scripts/runIsolatedUnitShard.ts')).href;
         const result = spawnSync(
             process.execPath,
-            ['-e', 'import(process.argv[2]).catch(() => { process.exitCode = 1; });', '{"uid":12345}', helper],
+            ['-e', 'import(process.argv[2]).then(module => console.log(typeof module.runUnitPhase));', '{"uid":12345}', helper],
             { cwd: repositoryRoot, encoding: 'utf8', timeout: CHILD_TIMEOUT_MS }
         );
         expect(result.error).toBeUndefined();
         expect(result.status, result.stderr).toBe(0);
+        expect(result.stdout.trim()).toBe('function');
     });
 });
 
