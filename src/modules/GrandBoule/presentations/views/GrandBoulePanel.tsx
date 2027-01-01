@@ -3,16 +3,17 @@ import { type ReactElement } from 'react';
 import { getDawTabId } from '#/components/daw/DawTabStrip';
 
 import { GrandBouleControls } from '../components/GrandBouleControls';
-import { GrandBouleVisualizationControls } from '../components/GrandBouleVisualizations';
+import { GrandBouleStringsScreen } from '../components/GrandBouleStringsScreen';
 
 import { GrandBoulePanelHeader } from './GrandBoulePanelHeader';
 import { type EditorSection } from './grandBoulePanelModel';
 import {
     GrandBouleCalibrationSection,
     GrandBouleMixCard,
+    GrandBouleMorphSection,
+    GrandBoulePerformanceSection,
     GrandBoulePerNoteSection,
     GrandBouleRadiationCard,
-    GrandBouleVisualizationArea,
     GrandBouleVoicingCard,
 } from './GrandBoulePanelSections';
 import { useGrandBoulePanel } from './useGrandBoulePanel';
@@ -26,6 +27,13 @@ function tabPanelId(panelId: string, activeTab: EditorSection, section: EditorSe
 
 export const GrandBoulePanel = ({ deviceId }: { deviceId: string }): ReactElement => {
     const panel = useGrandBoulePanel(deviceId);
+    const pianoPanelClass =
+        panel.editorSection === 'piano'
+            ? [
+                  'grid min-w-0 grid-cols-1 items-start gap-4',
+                  '@[70rem]:grid-cols-[minmax(0,1fr)_640px_minmax(0,1fr)] @[70rem]:gap-[24px]',
+              ].join(' ')
+            : 'hidden';
 
     return (
         <GrandBouleControls>
@@ -45,20 +53,33 @@ export const GrandBoulePanel = ({ deviceId }: { deviceId: string }): ReactElemen
                 role="tabpanel"
                 aria-labelledby={getDawTabId(panel.editorSectionId, 'piano')}
                 hidden={panel.editorSection !== 'piano'}
-                className={panel.editorSection === 'piano' ? 'grid gap-2' : 'hidden'}
+                className={pianoPanelClass}
             >
-                <GrandBouleVisualizationControls
-                    visualizationId={panel.visualizationId}
-                    openVisualizations={panel.openVisualizations}
-                    pianoPreviewHeld={panel.pianoPreviewHeld}
-                    onToggleVisualization={panel.toggleVisualization}
-                />
-                <div className="grid gap-2 @[26rem]:grid-cols-3">
-                    <GrandBouleMixCard panel={panel} />
-                    <GrandBouleRadiationCard panel={panel} />
+                <div className="grid min-w-0 gap-2">
                     <GrandBouleVoicingCard panel={panel} />
+                    <GrandBoulePerformanceSection panel={panel} />
+                    <GrandBouleMorphSection panel={panel} />
                 </div>
-                <GrandBouleVisualizationArea panel={panel} />
+                <div className="flex min-w-0 justify-center">
+                    <GrandBouleStringsScreen
+                        deviceId={panel.deviceId}
+                        activeNotes={panel.activeNotes}
+                        lastNote={panel.lastNote}
+                        engineReady={panel.engineReady}
+                        stretchAmount={panel.config.stretchAmount}
+                        temperament={panel.temperament}
+                        sustain={panel.pedals.sustain}
+                        sustainThreshold={panel.midiCalibration.sustainThreshold}
+                        analyser={panel.analyser}
+                        sampleRate={panel.engineSampleRate}
+                        onPreviewNote={panel.handlePreviewNote}
+                        onPreviewHoldChange={panel.setPianoPreviewHeld}
+                    />
+                </div>
+                <div className="grid min-w-0 gap-2">
+                    <GrandBouleRadiationCard panel={panel} />
+                    <GrandBouleMixCard panel={panel} />
+                </div>
             </div>
             <div
                 id={tabPanelId(panel.panelId, panel.editorSection, 'controller')}
