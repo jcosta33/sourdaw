@@ -130,7 +130,7 @@ reaching the major commercial ARA 2 editors today.
   across multiple regions and tracks and rely on the host to drive undo/redo and serialization via
   `storeObjectsToArchive` and `restoreObjectsFromArchive` (`ARAArchivingController`). Sourdaw's
   project truth is an Automerge CRDT (`CrdtDocument`, `.sdaw`), mutated through `executeAppAction`
-  with synchronous `describe()` inverses (or `pushUndoEntry` for non-document buffers). Today,
+  with synchronous `describe()` inverses (or callback-based `pushUndoEntry` entries). Today,
   built-in `DeviceStateChunk` uses structured mergeable JSON, while external plugin state uses
   opaque base64 `Device.externalStateChunk`, which
   `src/modules/PluginHost/useCases/pluginLifecycle/reconcileExternalPluginState.ts` cannot merge
@@ -145,10 +145,9 @@ reaching the major commercial ARA 2 editors today.
   `freezeTrack` (`src/modules/Arrangement/useCases/freezeBounce/freezeTrack.ts`) captures the track
   synchronously before the first `await`, refreshes hosted plugin tails, renders deterministically
   via `OfflineRenderer` (`crates/daw-engine/src/offline.rs`, reusing `AudioScheduler` at
-  `OFFLINE_BLOCK_FRAMES = 512`), validates against silent bakes, and re-checks
-  `sourceRevision`/heads inside a captured Automerge storage transaction scope. ARA 2 introduces
+  `OFFLINE_BLOCK_FRAMES = 512`), validates against silent bakes, and re-checks the source signature and `documentHeads` before committing inside a captured Automerge storage transaction scope. ARA 2 introduces
   asynchronous analysis and rendering readiness alongside archive-backed state that would need to
-  enter staleness digests (`sourceContentHash`, `deviceChainHash`), offline readiness gating, and
+  enter staleness digests (`sourceContentHash`, computed via `digestFreezePrintInput` in `src/modules/Arrangement/useCases/freezeBounce/initStalenessDetection.ts`), offline readiness gating, and
   tail handling. On safety: `SECURITY.md` records that scan isolation is not hosting isolation —
   loaded CLAP and VST3 plugins currently run in-process inside the native application process,
   while helper-per-binary isolation
@@ -165,9 +164,14 @@ editing:
   `periodicity > 0.6`, segments note blobs splitting at `>= 100` cents, computes a
   confidence-weighted pitch center, and keeps transient/contour analysis out of the CRDT until
   edited.
-- **Per-clip tuning model (`KneadClipDefaults.ts`).** `ClipKneadState` stores clip-level tuning
-  settings (`retuneSpeedMs`, `humanizePercent`, `formantPreserve`) and per-blob tuning defaults
-  (`driftPercent`, `vibratoDepthPercent`, `vibratoRateHz`, `formantShiftCents`, `gainDb`, `muted`).
+- **Per-clip tuning model (`Track.ts`, `KneadClipDefaults.ts`, `kneadStore.ts`).** Persisted
+  `ClipKneadState` (`src/modules/Arrangement/models/Track.ts`) stores `blobs`, `retuneSpeedMs`,
+  `humanizePercent`, and `formantPreserve`. `projectClipKneadState.ts` strips Knead-owned
+  tolerances and per-blob tuning extras — defined by `DEFAULT_KNEAD_CLIP_SETTINGS` and
+  `DEFAULT_NOTE_BLOB_TUNING` in `src/modules/Knead/models/KneadClipDefaults.ts` (`toleranceCents`,
+  `toleranceTimeMs`, `driftPercent`, `vibratoDepthPercent`, `vibratoRateHz`, `formantShiftCents`,
+  `gainDb`, `muted`) — which hydrate `KneadClipState` and `NoteBlob` in
+  `src/modules/Knead/stores/kneadStore.ts`.
 - **Undoable commit flow (`commitPitchEdit.ts`).** Renders deterministic app-relative
   `pitch-edits/v2/<digest>.wav` outputs, swaps source pointers inside a captured transaction, clears
   analysis to prevent double-shifting, refuses locked clips and frozen tracks, and restores exact
