@@ -150,8 +150,7 @@ paths.
 ## Review-publication lock recovery
 
 `review:publish` and `review:accept` serialize each PR on the same per-PR mutation ref as
-`deliver`, `refs/sourdaw/delivery/pr-<n>` (`pullRequestMutationLockRef` in
-`scripts/pullRequestMutationLock.ts`). The owner it records names the operation holding the ref,
+`deliver`, `refs/sourdaw/delivery/pr-<n>` (`pullRequestMutationLockRef`). The owner it records names the operation holding the ref,
 so `deliver --recover-lock` refuses an owner a review publication left, with
 `delivery lock recovery requires a delivery lock owner`; recover that owner with
 `review:publish:recover`. A run that dies after the journal records `remote-mutation-attempted` but before

@@ -239,6 +239,10 @@ impl CrustEngine {
             // held maximum in place, and the next meter tick would put the
             // indicator straight back.
             "reset_true_peak" if value > 0.5 => self.reset_true_peak(),
+            "reset_loudness" if value > 0.5 => {
+                self.integrated.reset();
+                self.loudness_range.reset();
+            }
             "gain" => {
                 self.input_gain_db = value.clamp(0.0, 24.0);
                 self.input_gain = 10.0_f32.powf(self.input_gain_db / 20.0);

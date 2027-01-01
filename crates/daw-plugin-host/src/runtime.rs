@@ -52,6 +52,16 @@ pub enum HostedRuntime {
 }
 
 impl HostedRuntime {
+    /// Claim the pending callback while the owner admits the visit. Invoke the
+    /// returned call on the host UI thread under exclusive wrapper access.
+    #[must_use]
+    pub fn claim_main_thread_callback(&mut self) -> Option<impl FnOnce() + '_> {
+        match self {
+            Self::Clap(plugin) => plugin.claim_main_thread_callback(),
+            Self::Vst3(_) => None,
+        }
+    }
+
     /// Class ID declared by the loaded CLAP instance, when verifiable.
     pub fn clap_descriptor_id(&self) -> Option<&str> {
         match self {
@@ -380,6 +390,10 @@ impl HostedPluginRuntime for HostedRuntime {
 
     /// CLAP-only today: VST3 has no `request_callback`, so its backend keeps
     /// the trait's empty default and this arm never finds anything pending.
+    fn has_pending_main_thread_callback(&self) -> bool {
+        delegate!(self, backend => backend.has_pending_main_thread_callback())
+    }
+
     fn service_main_thread_callback(&mut self) {
         delegate!(self, backend => backend.service_main_thread_callback())
     }

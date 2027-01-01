@@ -221,7 +221,7 @@ export const BounceOptionsDialog = ({
                 </div>
 
                 <div aria-hidden="true" className="daw-groove-x h-0.5 shrink-0" />
-                <Row justify="end" gap={3} className="px-[23px] py-[15px]">
+                <Row data-slot="dialog-footer" justify="end" gap={3} className="px-[23px] py-[15px]">
                     <Button variant="ghost" onClick={() => onOpenChange(false)}>
                         Cancel
                     </Button>

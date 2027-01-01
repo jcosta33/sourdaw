@@ -19,6 +19,7 @@ import {
 } from '#/modules/AudioAnalysis/useCases';
 import { executeUserAppAction } from '#/modules/Command/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
+import { READABLE_WHEN_UNAVAILABLE_CLASS_NAME } from '#/utils/Styles/readableText';
 
 import { type Clip } from '../../../models/TrackViewTypes';
 import { ControlHeader } from '../../components/Inspector/ControlHeader';
@@ -197,13 +198,14 @@ export const ClipAudioAiSection = ({ clip, trackId }: ClipAudioAiSectionProps): 
                     <Button
                         variant="default"
                         size="xs"
-                        className="w-full h-6 bg-[var(--color-accent-lavender)]/20 hover:bg-[var(--color-accent-lavender)]/25 text-[var(--color-accent-lavender)]"
+                        className="w-full h-6 bg-[var(--color-accent-lavender)]/(--label-tint-share) hover:bg-[var(--color-accent-lavender)]/(--label-tint-hover-share) text-[var(--color-accent-lavender)]"
                         onClick={handleDenoise}
                         disabled={isDenoising}
                     >
                         {isDenoising ? (
                             <>
-                                <Loader2 className="size-3 mr-1 animate-spin" /> Denoising…
+                                <Loader2 className="size-3 mr-1 animate-spin" />
+                                <span className={READABLE_WHEN_UNAVAILABLE_CLASS_NAME}>Denoising…</span>
                             </>
                         ) : (
                             <>
@@ -244,13 +246,14 @@ export const ClipAudioAiSection = ({ clip, trackId }: ClipAudioAiSectionProps): 
                     <Button
                         variant="default"
                         size="xs"
-                        className="w-full h-6 bg-[var(--color-accent-lavender)]/20 hover:bg-[var(--color-accent-lavender)]/25 text-[var(--color-accent-lavender)]"
+                        className="w-full h-6 bg-[var(--color-accent-lavender)]/(--label-tint-share) hover:bg-[var(--color-accent-lavender)]/(--label-tint-hover-share) text-[var(--color-accent-lavender)]"
                         onClick={handlePolyMidi}
                         disabled={isConvertingPoly}
                     >
                         {isConvertingPoly ? (
                             <>
-                                <Loader2 className="size-3 mr-1 animate-spin" /> Converting…
+                                <Loader2 className="size-3 mr-1 animate-spin" />
+                                <span className={READABLE_WHEN_UNAVAILABLE_CLASS_NAME}>Converting…</span>
                             </>
                         ) : (
                             <>
@@ -268,13 +271,14 @@ export const ClipAudioAiSection = ({ clip, trackId }: ClipAudioAiSectionProps): 
                     <Button
                         variant="default"
                         size="xs"
-                        className="w-full h-6 bg-[var(--color-accent-lavender)]/20 hover:bg-[var(--color-accent-lavender)]/25 text-[var(--color-accent-lavender)]"
+                        className="w-full h-6 bg-[var(--color-accent-lavender)]/(--label-tint-share) hover:bg-[var(--color-accent-lavender)]/(--label-tint-hover-share) text-[var(--color-accent-lavender)]"
                         onClick={handleAnalyze}
                         disabled={isAnalyzing}
                     >
                         {isAnalyzing ? (
                             <>
-                                <Loader2 className="size-3 mr-1 animate-spin" /> Analyzing…
+                                <Loader2 className="size-3 mr-1 animate-spin" />
+                                <span className={READABLE_WHEN_UNAVAILABLE_CLASS_NAME}>Analyzing…</span>
                             </>
                         ) : (
                             <>
@@ -286,7 +290,9 @@ export const ClipAudioAiSection = ({ clip, trackId }: ClipAudioAiSectionProps): 
                         <p className="text-[9px] text-muted-foreground font-mono leading-relaxed">{analysisResult}</p>
                     ) : null}
                     {pitchResult ? (
-                        <p className="text-[9px] text-[var(--color-state-success)]/80 font-mono">{pitchResult}</p>
+                        <p className="text-[9px] text-[var(--color-state-success)]/(--label-soft-share) font-mono">
+                            {pitchResult}
+                        </p>
                     ) : null}
                 </Stack>
             </Stack>

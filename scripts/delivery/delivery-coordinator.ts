@@ -237,7 +237,7 @@ export async function coordinateDelivery(
             await dependencies.cleanupAfterDelivery(primaryRoot, deliveredHead);
         } catch {
             dependencies.reportCleanupFailure?.(
-                'Delivery completed; lane cleanup is pending. Inspect pnpm lane:cleanup --status and worker-error.log.'
+                'Delivery completed; lane cleanup attempt failed; cleanup queue enrollment is unverified. Inspect pnpm lane:cleanup --status and worker-error.log.'
             );
         }
     }

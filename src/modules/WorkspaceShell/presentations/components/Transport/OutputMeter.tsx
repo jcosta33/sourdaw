@@ -62,7 +62,7 @@ type OutputMeterProps = {
 
 export const OutputMeter = ({ scaleRef, levelRef }: OutputMeterProps): ReactElement => (
     <div role="group" aria-label="Output peak level" title="Output peak level" className="grid w-[150px] gap-1">
-        <div className="flex justify-between text-[11px] text-text-tertiary tabular-nums">
+        <div className="flex justify-between text-[11px] leading-[14px] text-text-tertiary tabular-nums">
             <span>Output</span>
             <span ref={levelRef}>n/a</span>
         </div>

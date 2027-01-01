@@ -85,7 +85,7 @@ export const FreezeStatus = ({
     if (track.freezeState.status === 'freezing') {
         return (
             <Stack gap={1} className="w-16 shrink-0" data-testid="track-freezing-badge">
-                <span className="text-[8px] font-bold text-lit animate-pulse">FREEZING</span>
+                <span className="text-[11px] font-bold text-lit animate-pulse">Freezing</span>
                 <DawMeterBar value={(track.freezeState.renderProgress ?? 0) * 100} size="sm" fillClassName="bg-lit" />
             </Stack>
         );

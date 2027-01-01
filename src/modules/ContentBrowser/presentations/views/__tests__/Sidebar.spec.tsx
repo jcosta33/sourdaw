@@ -418,6 +418,16 @@ describe('Sidebar', () => {
 
             expect(screen.getByRole('tab', { name: 'Folders' })).toHaveAttribute('aria-selected', 'true');
             expect(screen.getByRole('tab', { name: 'Folders' })).toHaveFocus();
+            // A connected folder still fills the panel, which keeps the player at its bottom.
+            const fillsPanel = screen.getByRole('tabpanel', { name: 'Library' });
+            expect(fillsPanel).toHaveClass('flex', 'h-full', 'min-h-0', 'flex-col');
+
+            const findTab = screen.getByRole('tab', { name: 'Find' });
+            findTab.focus();
+            fireEvent.click(findTab);
+
+            expect(screen.getByRole('tab', { name: 'Find' })).toHaveFocus();
+            expect(screen.getByRole('tabpanel', { name: 'Library' })).not.toHaveClass('flex-col');
         } finally {
             act(() => {
                 libraryStore.set(previousState);
@@ -455,14 +465,11 @@ describe('Sidebar', () => {
         expect(screen.getByPlaceholderText(/Search/)).toBeInTheDocument();
     });
 
-    it('closes the browser from its own header through the injected handler', () => {
-        const onClose = vi.fn();
-        render(<Sidebar onClose={onClose} />);
+    it('offers the search field with no close key beside it', () => {
+        render(<Sidebar />);
 
-        const closeButton = screen.getByRole('button', { name: 'Close browser' });
-        expect(closeButton).toBeInTheDocument();
-        fireEvent.click(closeButton);
-        expect(onClose).toHaveBeenCalledTimes(1);
+        expect(screen.queryByRole('button', { name: 'Close browser' })).not.toBeInTheDocument();
+        expect(screen.getByRole('searchbox', { name: 'Search browser' })).toBeInTheDocument();
     });
 
     it('should filter effects tab plugins by the search query, case-insensitively against the plugin name', () => {

@@ -69,6 +69,8 @@ export { garbageCollectCachedAudioBuffersBySize } from './garbageCollectCachedAu
 export { garbageCollectFreezeAudioBuffers } from './garbageCollectFreezeAudioBuffers';
 export { getCachedAudioBuffer } from './getCachedAudioBuffer';
 export { getCachedAudioBufferWaveformPeaks } from './getCachedAudioBufferWaveformPeaks';
+export { peekCachedAudioBufferWaveformPeaks } from './peekCachedAudioBufferWaveformPeaks';
+export { subscribeToAudioBufferCache } from './subscribeToAudioBufferCache';
 export { holdAudioBufferForSession } from './holdAudioBufferForSession';
 export { importCachedAudioBuffers } from './importCachedAudioBuffers';
 export { prepareCachedAudioBuffersFromIdb } from './prepareCachedAudioBuffersFromIdb';
@@ -143,6 +145,8 @@ export { isEngineAudioAvailable } from './engineAccess/isEngineAudioAvailable';
 export { refreshEngineRtDiagnostics } from './engineAccess/refreshEngineRtDiagnostics';
 export { readNativeOutputLatency } from './engineAccess/readNativeOutputLatency';
 export { readNativeEngineStatus } from './engineAccess/readNativeEngineStatus';
+export { describeOutputLatency } from './engineAccess/describeOutputLatency';
+export { readOutputFigures } from './engineAccess/readOutputFigures';
 export { resumeEngine } from './engineAccess/resumeEngine';
 export { waitForDevices } from './engineAccess/waitForDevices';
 export { resetAudioGraph } from './engineAccess/resetAudioGraph';

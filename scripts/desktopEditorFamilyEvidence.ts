@@ -2,7 +2,7 @@ const DEVICE_ROUTES = [
     ['Fermenter', 'instrument', 'Fermenter', 'Show patch A'],
     ['Toaster', 'instrument', 'Toaster', 'Morph B target'],
     ['Levain', 'instrument', 'Levain', 'Search Levain instruments'],
-    ['Crumbs', 'instrument', 'Sampler', 'Ready'],
+    ['Crumbs', 'instrument', 'Crumbs', 'Ready'],
     ['Grand Boule', 'instrument', 'Grand Boule', 'Grand Boule controls'],
     ['Dutch Oven', 'audio-effect', 'Dutch Oven', 'Decay'],
     ['Gluten', 'audio-effect', 'Gluten', 'Search Gluten presets'],

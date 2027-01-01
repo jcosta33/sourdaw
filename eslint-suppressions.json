@@ -175,11 +175,6 @@
       "count": 1
     }
   },
-  "src/modules/Bacteria/presentations/components/BezierLfoEditor.tsx": {
-    "@eslint-react/exhaustive-deps": {
-      "count": 1
-    }
-  },
   "src/modules/Bacteria/presentations/components/CrossoverDisplay.tsx": {
     "@eslint-react/naming-convention-ref-name": {
       "count": 1
@@ -196,9 +191,6 @@
     }
   },
   "src/modules/Bacteria/presentations/components/SpectralBinEditor.tsx": {
-    "@eslint-react/exhaustive-deps": {
-      "count": 1
-    },
     "react-hooks/refs": {
       "count": 2
     }
@@ -209,14 +201,6 @@
     },
     "react-hooks/exhaustive-deps": {
       "count": 1
-    }
-  },
-  "src/modules/Bacteria/presentations/components/StepSequencerEditor.tsx": {
-    "@eslint-react/exhaustive-deps": {
-      "count": 1
-    },
-    "react-hooks/refs": {
-      "count": 2
     }
   },
   "src/modules/Bacteria/presentations/components/XYMorphPad.tsx": {
@@ -394,11 +378,6 @@
       "count": 1
     }
   },
-  "src/modules/Project/presentations/views/TemplateChooser.tsx": {
-    "@eslint-react/no-array-index-key": {
-      "count": 1
-    }
-  },
   "src/modules/Project/repositories/project/removeProjectJson.ts": {
     "no-restricted-syntax": {
       "count": 1
@@ -424,14 +403,6 @@
       "count": 1
     }
   },
-  "src/modules/SessionLauncher/presentations/views/LoopStationPanel.tsx": {
-    "@eslint-react/set-state-in-effect": {
-      "count": 1
-    },
-    "react-hooks/set-state-in-effect": {
-      "count": 1
-    }
-  },
   "src/modules/TimelineEditor/presentations/hooks/useDeviceParameterGesture.ts": {
     "@eslint-react/exhaustive-deps": {
       "count": 1
@@ -446,16 +417,6 @@
   "src/modules/TimelineEditor/presentations/hooks/usePianoRollRenderer.ts": {
     "@eslint-react/exhaustive-deps": {
       "count": 1
-    }
-  },
-  "src/modules/TimelineEditor/presentations/views/AutomationLane/CCLane.tsx": {
-    "react-hooks/refs": {
-      "count": 2
-    }
-  },
-  "src/modules/TimelineEditor/presentations/views/AutomationLane/PitchBendLane.tsx": {
-    "react-hooks/refs": {
-      "count": 5
     }
   },
   "src/modules/TimelineEditor/presentations/views/AutomationView.tsx": {
@@ -525,11 +486,6 @@
       "count": 1
     },
     "react-hooks/exhaustive-deps": {
-      "count": 1
-    }
-  },
-  "src/modules/WorkspaceShell/presentations/components/SourdawLogo.tsx": {
-    "@eslint-react/no-array-index-key": {
       "count": 1
     }
   },

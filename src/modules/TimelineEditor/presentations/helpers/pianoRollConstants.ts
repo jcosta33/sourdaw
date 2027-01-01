@@ -83,6 +83,9 @@ export const getPianoRollRowAtY = (y: number, rowCount: number, rowHeight = ROW_
  */
 export const PITCH_RAIL_WIDTH = 66;
 
+/** How far a point lane draws left of beat 0: half a point's press area, so the first one is whole. */
+export const POINT_LANE_LEAD = 5;
+
 /**
  * Bar length used to round the grid extent, matching the ruler and grid's
  * existing 4/4 assumption (`beat % 4 === 0` in the bar markers). The piano

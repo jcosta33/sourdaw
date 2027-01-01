@@ -14,10 +14,11 @@ import {
     settleNativePreparationWorkers,
 } from '#/helpers/__tests__/nativePreparationWorker';
 import { createControlledLockManager } from '#/infra/testing/createControlledLockManager';
+import { type ConfirmUserOptions } from '#/utils/Notification/confirmUser';
 
 const mocks = vi.hoisted(() => ({
     notifyUser: vi.fn<(message: string, level: string) => void>(),
-    confirmUser: vi.fn<(options: { title?: string; message?: string; confirmLabel?: string }) => Promise<boolean>>(),
+    confirmUser: vi.fn<(options: ConfirmUserOptions) => Promise<boolean>>(),
 }));
 
 vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: mocks.notifyUser }));
@@ -311,10 +312,12 @@ describe('joining a session over a project with other branches', () => {
 
             expect(mocks.confirmUser).toHaveBeenCalledOnce();
             expect(mocks.confirmUser.mock.calls[0]?.[0]).toMatchObject({
-                title: 'Leave "Own" and delete 1 branch?',
-                confirmLabel: 'Delete Branch',
+                title: 'Leave “Own” and delete 1 branch?',
+                confirmLabel: 'Delete branch',
             });
-            expect(mocks.confirmUser.mock.calls[0]?.[0]?.message).toContain('"Main" will be deleted.');
+            expect(mocks.confirmUser.mock.calls[0]?.[0]?.fate?.removes.names?.map(({ name }) => name)).toEqual([
+                '“Main”',
+            ]);
             expect(mocks.notifyUser).not.toHaveBeenCalled();
             expect(runtime.branchStore.value?.branches.map((branch) => branch.name)).toEqual(['Main', 'Idea']);
             expect(trackNames()).toContain('Fork track');
@@ -364,7 +367,7 @@ describe('joining a session over a project with other branches', () => {
             expect(await runtime.project.openSharedProject({ document, shouldContinue: () => true })).toBe('opened');
 
             expect(mocks.confirmUser).toHaveBeenCalledOnce();
-            expect(mocks.confirmUser.mock.calls[0]?.[0]?.title).toBe('Leave "Own" and delete 1 branch?');
+            expect(mocks.confirmUser.mock.calls[0]?.[0]?.title).toBe('Leave “Own” and delete 1 branch?');
             expect(runtime.projectStores.projectStore.value?.name).toBe('Host');
             expect(trackNames()).toContain('Host track');
             expect(trackNames()).not.toContain('Fork track');

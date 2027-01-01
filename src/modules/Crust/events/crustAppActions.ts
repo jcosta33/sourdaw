@@ -1,4 +1,4 @@
-import { type CrustPresetMetadataSnapshot } from '../models/CrustPatch';
+import { type CrustPresetMetadataSnapshot, type CrustStreamingPreset } from '../models/CrustPatch';
 
 export type CrustFactoryPresetMetadata = CrustPresetMetadataSnapshot;
 
@@ -18,9 +18,29 @@ export type CrustFactoryPresetAction = {
     };
 };
 
+export type CrustStreamingPresetAction = {
+    type: 'setCrustFactoryPreset';
+    payload: {
+        kind: 'streaming';
+        deviceId: string;
+        trackId: string;
+        trackObjectId: string;
+        deviceObjectId: string;
+        deviceIds: readonly string[];
+        targetId: CrustStreamingPreset;
+        before: { ceiling: number | null; streamingPreset: CrustStreamingPreset | null };
+        after: { ceiling: number | null; streamingPreset: CrustStreamingPreset | null };
+    };
+};
+
+export type CrustPresetAction = {
+    type: 'setCrustFactoryPreset';
+    payload: CrustFactoryPresetAction['payload'] | CrustStreamingPresetAction['payload'];
+};
+
 declare module '#/utils/handlerContract' {
     // eslint-disable-next-line @typescript-eslint/consistent-type-definitions -- declaration-merging target: a type alias cannot merge
     interface AppActionRegistry {
-        crust: CrustFactoryPresetAction;
+        crust: CrustPresetAction;
     }
 }

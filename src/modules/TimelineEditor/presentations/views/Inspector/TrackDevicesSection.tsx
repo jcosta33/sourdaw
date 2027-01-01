@@ -1,87 +1,24 @@
-import { type ChangeEvent, type ReactElement, useLayoutEffect, useRef } from 'react';
+import { type ReactElement, useLayoutEffect, useRef } from 'react';
 
 import { DawEyebrowLabel } from '#/components/daw/DawEyebrowLabel';
 import { RECESSED_SURFACE_CLASS_NAME } from '#/components/daw/recessedSurface';
-import { logger } from '#/infra/logger/appLogger';
-import { useStore } from '#/infra/store/useStore';
 import { executeRemoveDeviceAction } from '#/modules/Arrangement/useCases';
-import { executeUserAppAction } from '#/modules/Command/useCases';
-import {
-    pluginScanStore,
-    defaultPluginScanState,
-    externalPluginActivationStore,
-    defaultExternalPluginActivationState,
-    pluginGuiStore,
-    defaultPluginGuiState,
-    externalPluginRestoreFailureStore,
-    defaultExternalPluginRestoreFailureState,
-} from '#/modules/PluginHost/stores';
-import { isSupportedPluginFormat } from '#/modules/PluginHost/useCases';
-import { getDevicePanelFocusFallback } from '#/modules/WorkspaceShell/useCases';
 import { cn } from '#/utils/Styles/cn';
 import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
+import { getDevicePanelFocusFallback } from '#/utils/UI/getDevicePanelFocusFallback';
 
 import { type Track } from '../../../models/TrackViewTypes';
-import { readExternalPluginStateChunk } from '../../helpers/externalPluginStateFile';
 
 import { AddDeviceMenu } from './AddDeviceMenu';
-import { deriveDeviceSlot, type DeviceHostState } from './deriveDeviceSlot';
+import { deriveDeviceSlot } from './deriveDeviceSlot';
 import { DeviceCard } from './DeviceCard';
+import { useDeviceHostState } from './useDeviceHostState';
+import { useDeviceStateReplacement } from './useDeviceStateReplacement';
 
 type TrackDevicesSectionProps = {
     track: Track;
     onSelectDevice: (id: string, byKeyboard: boolean) => void;
 };
-
-function replaceExternalDeviceState(deviceId: string, file: File): void {
-    const chunkReady = readExternalPluginStateChunk(file)
-        .then((stateChunk) =>
-            executeUserAppAction({
-                type: 'setExternalPluginState',
-                payload: { intent: 'replacement', deviceId, stateChunk },
-            })
-        )
-        .catch((error: unknown) => {
-            logger.warn(`Could not read replacement state for device ${deviceId}: ${String(error)}`);
-        });
-    void chunkReady;
-}
-
-/** One hidden file picker for the whole rack, remembering which device asked. */
-function useDeviceStateReplacement() {
-    const inputRef = useRef<HTMLInputElement>(null);
-    const deviceIdRef = useRef<string | null>(null);
-
-    const requestReplacement = (deviceId: string): void => {
-        deviceIdRef.current = deviceId;
-        inputRef.current?.click();
-    };
-    const onFileChosen = (event: ChangeEvent<HTMLInputElement>): void => {
-        const file = event.target.files?.[0];
-        const deviceId = deviceIdRef.current;
-        deviceIdRef.current = null;
-        if (file && deviceId) {
-            replaceExternalDeviceState(deviceId, file);
-        }
-        event.target.value = '';
-    };
-
-    return { inputRef, requestReplacement, onFileChosen };
-}
-
-function useDeviceHostState(): DeviceHostState {
-    const scanState = useStore(pluginScanStore, defaultPluginScanState);
-    const activationState = useStore(externalPluginActivationStore, defaultExternalPluginActivationState);
-    const guiState = useStore(pluginGuiStore, defaultPluginGuiState);
-    const restoreFailures = useStore(externalPluginRestoreFailureStore, defaultExternalPluginRestoreFailureState);
-
-    return {
-        supportedPlugins: scanState.scannedPlugins.filter((plugin) => isSupportedPluginFormat(plugin.format)),
-        activations: activationState.byInstanceId,
-        editors: guiState.byInstanceId,
-        restoreFailureVersion: restoreFailures.version,
-    };
-}
 
 type PendingRemoval = {
     trackId: string;
@@ -171,7 +108,9 @@ export const TrackDevicesSection = ({ track, onSelectDevice }: TrackDevicesSecti
             />
             <div className="flex items-center justify-between gap-2">
                 <h2 className="min-w-0 truncate text-xs leading-4 text-text-secondary">Devices</h2>
-                <AddDeviceMenu trackId={track.id} />
+                <div className="-my-[5px]">
+                    <AddDeviceMenu trackId={track.id} />
+                </div>
             </div>
             {track.devices.length === 0 ? <EmptyDeviceRack /> : null}
             {track.devices.map((device) => (

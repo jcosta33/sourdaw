@@ -21,8 +21,11 @@ import { nativeBuiltinBody, type NativeBuiltinBody } from '../livePlayback/nativ
 
 import { deviceTypeOnStrip } from './deviceTypeOnStrip';
 
-export function nativeBuiltinWriteTarget(trackId: string, deviceId: string): NativeBuiltinBody | null {
-    const type = deviceTypeOnStrip(trackId, deviceId);
+export function nativeBuiltinWriteTarget(
+    trackId: string,
+    deviceId: string,
+    type = deviceTypeOnStrip(trackId, deviceId)
+): NativeBuiltinBody | null {
     if (type === null) {
         return null;
     }

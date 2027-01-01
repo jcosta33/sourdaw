@@ -7,6 +7,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { compile } from 'tailwindcss';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+import { isWithinModalSurface } from '#/modules/CommandInterface/useCases';
 import { readStylesheet } from '#/styles/testing/readStylesheet';
 
 import { PreferencesDialog } from '../PreferencesDialog';
@@ -88,6 +89,15 @@ vi.mock('../../../useCases/resetPreferences', () => ({
     resetPreferences: mocks.resetPreferences,
 }));
 
+// The real section asks the engine which profile it runs, and this file builds no engine.
+vi.mock('../preferences/PerformanceSection', () => ({
+    PerformanceSection: () => <div data-testid="processing-profile" />,
+}));
+
+vi.mock('../preferences/OutputLatencySection', () => ({
+    OutputLatencySection: () => <div data-testid="output-latency" />,
+}));
+
 vi.mock('../preferences/GeneralSection', () => ({
     GeneralSection: ({ update }: { update: (partial: { soloMode: 'pfl' }) => void }) => (
         <button type="button" onClick={() => update({ soloMode: 'pfl' })}>
@@ -117,6 +127,26 @@ describe('PreferencesDialog', () => {
         expect(screen.getByRole('button', { name: 'Change solo mode' })).toBeInTheDocument();
     });
 
+    it('opens Audio, with the processing profile on it, for a request naming the old performance page', () => {
+        const { rerender } = render(<PreferencesDialog open={false} onClose={vi.fn()} />);
+
+        rerender(<PreferencesDialog open={true} onClose={vi.fn()} requestedSection="performance" />);
+
+        expect(screen.getByRole('button', { name: 'Audio' })).toHaveAttribute('aria-current', 'page');
+        expect(screen.getByRole('heading', { level: 2, name: 'Audio' })).toBeInTheDocument();
+        expect(screen.getByTestId('processing-profile')).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Performance' })).not.toBeInTheDocument();
+    });
+
+    it('opens Appearance, with the panel placements, on a request for the layout section', () => {
+        const { rerender } = render(<PreferencesDialog open={false} onClose={vi.fn()} />);
+
+        rerender(<PreferencesDialog open={true} onClose={vi.fn()} requestedSection="layout" />);
+
+        expect(screen.getByRole('button', { name: 'Appearance' })).toHaveAttribute('aria-current', 'page');
+        expect(screen.getByRole('region', { name: 'Panel Placement' })).toBeInTheDocument();
+    });
+
     it.each([false, true])('marks a focused page of the page list with one outline (forced colours: %s)', (forced) => {
         render(<PreferencesDialog open={true} onClose={vi.fn()} />);
         const page = screen.getByRole('button', { name: 'Appearance' });
@@ -132,13 +162,19 @@ describe('PreferencesDialog', () => {
         expect(styles.get('--tw-ring-shadow')).toContain('calc(0px');
     });
 
-    it('presses the chosen page of the page list in and leaves the others flat', () => {
+    it('gives only the chosen page of the page list the flat fill and the forced-colours mark', () => {
         render(<PreferencesDialog open={true} onClose={vi.fn()} />);
 
         fireEvent.click(screen.getByRole('button', { name: 'Appearance' }));
 
-        expect(screen.getByRole('button', { name: 'Appearance' })).toHaveClass('daw-recess', 'daw-forced-on');
-        expect(screen.getByRole('button', { name: 'General' })).not.toHaveClass('daw-recess');
+        const chosen = screen.getByRole('button', { name: 'Appearance' });
+        const other = screen.getByRole('button', { name: 'General' });
+        expect(chosen).toHaveAttribute('aria-current', 'page');
+        expect(chosen).toHaveClass('bg-choice-fill', 'daw-forced-on', 'text-choice');
+        expect(chosen).not.toHaveClass('daw-recess');
+        expect(other).not.toHaveAttribute('aria-current');
+        expect(other).toHaveClass('text-choice-idle', 'hover:bg-choice-fill-hover');
+        expect(other).not.toHaveClass('bg-choice-fill', 'daw-forced-on');
     });
 
     it('preserves the dialog shell and navigation layout contracts', () => {
@@ -150,72 +186,94 @@ describe('PreferencesDialog', () => {
         const sideRail = navigation.parentElement;
         const shell = sideRail?.parentElement;
 
+        expect(dialog).toHaveAccessibleName('Preferences');
         expect(dialog).toHaveClass(
-            'h-[680px]',
+            '@container',
+            'h-[640px]',
             'max-h-[calc(100dvh-4rem)]',
             'w-[920px]',
             'max-w-[calc(100vw-4rem)]',
             'overflow-hidden'
         );
-        expect(shell?.tagName).toBe('DIV');
-        expect(shell).toHaveClass(
-            'flex',
-            'flex-row',
-            'min-w-0',
-            'gap-0',
-            'items-stretch',
-            'justify-start',
-            'h-full',
-            'min-h-0',
-            'overflow-hidden'
-        );
+        expect(shell).toHaveClass('flex', 'flex-row', 'items-stretch', 'h-full', 'min-h-0', 'overflow-hidden');
         expect(shell?.children).toHaveLength(2);
         expect(shell?.children[0]).toBe(sideRail);
-        // General is stubbed in this file, so another page stands for the header and body every page has.
+        // General is stubbed in this file, so another page stands for the title and body every page has.
         fireEvent.click(screen.getByRole('button', { name: 'Appearance' }));
         const header = screen.getByRole('heading', { level: 2, name: 'Appearance' });
         const body = screen.getByRole('slider', { name: 'UI Scale' }).closest('.overflow-y-auto');
-        expect(body).toHaveClass('flex-1', 'gap-5', 'p-5', '[&>*]:shrink-0', 'overflow-y-auto');
+        expect(body).toHaveClass('flex-1', 'px-8', '[&>*]:shrink-0', 'overflow-y-auto');
         expect(body?.parentElement).toBe(shell?.children[1]);
         expect(shell?.children[1]).toContainElement(header);
         expect(body).not.toContainElement(header);
-        expect(sideRail).toHaveClass('overflow-y-auto');
+        expect(sideRail).toHaveClass('w-[176px]', 'overflow-y-auto');
+    });
 
-        expect(navigation.tagName).toBe('NAV');
-        expect(navigation).toHaveClass(
-            'flex',
-            'flex-col',
-            'gap-0.5',
-            'items-stretch',
-            'justify-start',
-            'h-max',
-            'min-h-full'
-        );
-        expect(navigation).not.toHaveClass('h-full');
+    it('turns the index into one select across the top of a narrow dialog', () => {
+        render(<PreferencesDialog open={true} onClose={vi.fn()} />);
+        const navigation = screen.getByRole('navigation', { name: 'Preferences sections' });
+        const select = screen.getByRole('combobox', { name: 'Preferences section' });
+
+        expect(navigation).toHaveClass('@max-[640px]:hidden');
+        expect(select).toHaveClass('hidden', '@max-[640px]:block');
+        expect(navigation.parentElement?.parentElement).toHaveClass('@max-[640px]:flex-col');
+
+        fireEvent.change(select, { target: { value: 'audio' } });
+
+        expect(screen.getByTestId('audio-device-picker')).toBeInTheDocument();
+        expect(select).toHaveValue('audio');
+        expect(screen.getByRole('button', { name: 'Audio' })).toHaveAttribute('aria-current', 'page');
+    });
+
+    it('opens with focus on the row of the section it shows', () => {
+        render(<PreferencesDialog open={true} onClose={vi.fn()} requestedSection="audio" />);
+
+        expect(screen.getByRole('button', { name: 'Audio' })).toHaveFocus();
+    });
+
+    it('moves focus in the index with Up, Down, Home and End without leaving the page', () => {
+        render(<PreferencesDialog open={true} onClose={vi.fn()} />);
+        const row = (name: string) => screen.getByRole('button', { name });
+        const press = (key: string) => fireEvent.keyDown(document.activeElement ?? document.body, { key });
+
+        press('ArrowUp');
+        expect(row('General')).toHaveFocus();
+        press('ArrowDown');
+        expect(row('Appearance')).toHaveFocus();
+        press('End');
+        expect(row('Shortcuts')).toHaveFocus();
+        press('ArrowDown');
+        expect(row('Shortcuts')).toHaveFocus();
+        press('ArrowUp');
+        expect(row('AI')).toHaveFocus();
+        press('Home');
+        expect(row('General')).toHaveFocus();
+        expect(row('General')).toHaveAttribute('aria-current', 'page');
     });
 
     it('preserves navigation content and focus order', () => {
         render(<PreferencesDialog open={true} onClose={vi.fn()} />);
 
         const navigation = screen.getByRole('navigation');
-        const buttons = within(navigation).getAllByRole('button');
+        const rows = within(navigation).getAllByRole('button');
 
-        expect(buttons.map((button) => button.textContent.trim())).toEqual([
+        expect(rows.map((button) => button.textContent.trim())).toEqual([
             'General',
             'Appearance',
-            'Layout',
             'Audio',
             'MIDI',
-            'Performance',
             'AI',
             'Shortcuts',
-            'Reset Defaults',
-            'Done',
         ]);
-        expect(buttons.every((button) => button.tagName === 'BUTTON')).toBe(true);
-        expect(buttons.slice(0, 8).every((button) => button.getAttribute('type') === 'button')).toBe(true);
-        expect(buttons.slice(0, 8).every((button) => button.classList.contains('justify-start'))).toBe(true);
-        expect(Array.from(navigation.children).slice(1, 9)).toEqual(buttons.slice(0, 8));
+        expect(rows.every((button) => button.tagName === 'BUTTON')).toBe(true);
+        expect(rows.every((button) => button.getAttribute('type') === 'button')).toBe(true);
+        expect(rows.every((button) => button.tabIndex === 0)).toBe(true);
+        expect(Array.from(navigation.children)).toEqual(rows);
+
+        const buttons = within(screen.getByRole('dialog')).getAllByRole('button');
+        expect(buttons.slice(0, 7)).toEqual([...rows, screen.getByRole('button', { name: 'Reset Defaults' })]);
+        expect(buttons.at(-1)).toBe(screen.getByRole('button', { name: 'Close' }));
+        expect(screen.queryByRole('button', { name: 'Done' })).not.toBeInTheDocument();
     });
 
     it('switches sections through a keyboard-synthesized native-button click', () => {
@@ -227,6 +285,8 @@ describe('PreferencesDialog', () => {
 
         expect(audioButton).toHaveFocus();
         expect(screen.getByTestId('audio-device-picker')).toBeInTheDocument();
+        expect(screen.getByTestId('output-latency')).toBeInTheDocument();
+        expect(screen.getByTestId('processing-profile')).toBeInTheDocument();
         expect(screen.getByTestId('plugin-scan-settings')).toBeInTheDocument();
     });
 
@@ -239,20 +299,72 @@ describe('PreferencesDialog', () => {
         expect(mocks.preferencesStoreSet).not.toHaveBeenCalled();
     });
 
-    it('should route reset defaults through the Workspace reset use case', () => {
+    it('asks before it resets, with focus on Cancel', () => {
         render(<PreferencesDialog open={true} onClose={vi.fn()} />);
 
         fireEvent.click(screen.getByRole('button', { name: 'Reset Defaults' }));
 
-        expect(mocks.resetPreferences).toHaveBeenCalledWith();
-        expect(mocks.preferencesStoreSet).not.toHaveBeenCalled();
+        const question = screen.getByRole('alertdialog', { name: 'Reset Defaults?' });
+        expect(question).toHaveAccessibleDescription(
+            'General, Appearance, the processing profile, MIDI channel and velocity, minimap height and transient detection sensitivity go back to their defaults, and Sourdaw may ask about a hosted AI provider again. Devices, plugin folders, AI settings and shortcuts stay as they are.'
+        );
+        expect(within(question).getByRole('button', { name: 'Cancel' })).toHaveFocus();
+        expect(mocks.resetPreferences).not.toHaveBeenCalled();
     });
 
-    it('closes from Done and the dialog Escape interaction', () => {
+    it.each(['Cancel', 'Escape'])('resets nothing on %s and returns to the Reset Defaults key', async (way) => {
+        const onClose = vi.fn();
+        render(<PreferencesDialog open={true} onClose={onClose} />);
+        const key = screen.getByRole('button', { name: 'Reset Defaults' });
+        key.focus();
+        fireEvent.click(key);
+
+        if (way === 'Cancel') {
+            fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+        } else {
+            fireEvent.keyDown(screen.getByRole('alertdialog'), { key: 'Escape' });
+        }
+
+        await waitFor(() => {
+            expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+            expect(key).toHaveFocus();
+        });
+        expect(mocks.resetPreferences).not.toHaveBeenCalled();
+        expect(onClose).not.toHaveBeenCalled();
+    });
+
+    it('resets through the reset use case on Reset and stays open', async () => {
+        const onClose = vi.fn();
+        render(<PreferencesDialog open={true} onClose={onClose} />);
+        fireEvent.click(screen.getByRole('button', { name: 'Reset Defaults' }));
+
+        fireEvent.click(screen.getByRole('button', { name: 'Reset' }));
+
+        expect(mocks.resetPreferences).toHaveBeenCalledTimes(1);
+        expect(mocks.preferencesStoreSet).not.toHaveBeenCalled();
+        await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+        expect(onClose).not.toHaveBeenCalled();
+    });
+
+    // The app's shortcuts leave keys from inside a modal surface alone, so Delete on a focused key deletes no clip.
+    it('keeps every index row and question key inside a modal surface', () => {
+        render(<PreferencesDialog open={true} onClose={vi.fn()} />);
+        const rows = within(screen.getByRole('navigation')).getAllByRole('button');
+        const reset = screen.getByRole('button', { name: 'Reset Defaults' });
+        expect([...rows, reset].every((key) => isWithinModalSurface(key))).toBe(true);
+
+        fireEvent.click(reset);
+
+        const answers = within(screen.getByRole('alertdialog')).getAllByRole('button');
+        expect(answers).toHaveLength(2);
+        expect(answers.every((key) => isWithinModalSurface(key))).toBe(true);
+    });
+
+    it('closes from the Close key and the dialog Escape interaction', () => {
         const onClose = vi.fn();
         const { rerender } = render(<PreferencesDialog open={true} onClose={onClose} />);
 
-        fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Close' }));
         expect(onClose).toHaveBeenCalledTimes(1);
 
         rerender(<PreferencesDialog open={true} onClose={onClose} />);

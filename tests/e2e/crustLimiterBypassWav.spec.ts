@@ -125,12 +125,12 @@ async function prepareCrust(page: Page): Promise<string> {
     }
     const inspector = page.getByRole('complementary', { name: 'Inspector panel' });
     await page.getByRole('button', { name: 'Track options', exact: true }).click();
-    await page.getByRole('menuitem', { name: 'Select master track', exact: true }).click();
-    const gain = inspector.getByTestId('inspector-track-gain').getByRole('slider');
-    await gain.dblclick();
-    await gain.getByRole('textbox').fill('100');
+    await page.getByRole('menuitem', { name: 'Select Master Track', exact: true }).click();
+    const gain = inspector.getByTestId('inspector-track-gain');
+    await gain.getByRole('spinbutton').dblclick();
+    await gain.getByRole('textbox').fill('0');
     await gain.getByRole('textbox').press('Enter');
-    await expect(gain).toHaveAttribute('aria-valuenow', '100');
+    await expect(gain.getByRole('spinbutton')).toHaveAttribute('aria-valuetext', '0.0 dB');
 
     const dock = page.getByTestId('toggle-bottom-dock');
     if ((await dock.getAttribute('aria-pressed')) !== 'true') {
@@ -141,9 +141,9 @@ async function prepareCrust(page: Page): Promise<string> {
     const masterGain = page.getByTestId('master-gain').getByRole('slider', { name: 'Master gain', exact: true });
     await masterGain.locator('[data-role="fader-cap"]').click({ button: 'right' });
     await page.getByRole('menuitem', { name: 'Enter Value', exact: true }).click();
-    const prompt = page.getByRole('dialog', { name: 'Enter Master Gain' });
-    await prompt.getByRole('textbox', { name: 'Enter Master Gain' }).fill('0 dB');
-    await prompt.getByRole('button', { name: 'Set Gain', exact: true }).click();
+    const prompt = page.getByRole('dialog', { name: 'Enter master gain' });
+    await prompt.getByRole('textbox', { name: 'Enter master gain' }).fill('0 dB');
+    await prompt.getByRole('button', { name: 'Set gain', exact: true }).click();
     await expect.poll(async () => Number(await masterGain.getAttribute('aria-valuenow'))).toBeCloseTo(1, 5);
     await dock.click();
     await expect(dock).toHaveAttribute('aria-pressed', 'false');
@@ -155,10 +155,10 @@ async function prepareCrust(page: Page): Promise<string> {
         .filter({ has: page.getByText('Audio 1', { exact: true }) })
         .getByText('Audio 1', { exact: true })
         .click();
-    await gain.dblclick();
-    await gain.getByRole('textbox').fill('100');
+    await gain.getByRole('spinbutton').dblclick();
+    await gain.getByRole('textbox').fill('0');
     await gain.getByRole('textbox').press('Enter');
-    await expect(gain).toHaveAttribute('aria-valuenow', '100');
+    await expect(gain.getByRole('spinbutton')).toHaveAttribute('aria-valuetext', '0.0 dB');
     await inspector.getByTestId('add-device-button').click();
     await page.getByRole('menuitem', { name: 'Crust', exact: true }).click();
     await expect(inspector.getByRole('button', { name: 'Bypass Crust', exact: true })).toBeVisible();
@@ -169,7 +169,7 @@ async function prepareCrust(page: Page): Promise<string> {
     }
     await inspector.getByTestId(`device-card-${deviceId}`).click();
     const controls = page.getByRole('region', { name: 'Crust controls', exact: true });
-    await expect(controls.getByRole('slider', { name: 'Input gain', exact: true })).toHaveAttribute(
+    await expect(controls.getByRole('slider', { name: 'Push, input gain', exact: true })).toHaveAttribute(
         'aria-valuenow',
         '0'
     );
@@ -181,17 +181,21 @@ async function prepareCrust(page: Page): Promise<string> {
     await expect(truePeak).toHaveAttribute('aria-pressed', 'true');
     await truePeak.click();
     await expect(truePeak).toHaveAttribute('aria-pressed', 'false');
-    await controls.getByRole('button', { name: 'OS off', exact: true }).click();
-    await expect(controls.getByRole('button', { name: 'OS off', exact: true })).toHaveAttribute('aria-pressed', 'true');
-    const section = controls.getByRole('combobox', { name: 'Crust section', exact: true });
-    await section.selectOption('Saturation');
-    await expect(controls.getByRole('switch', { name: 'Saturation', exact: true })).toHaveAttribute(
-        'aria-checked',
+    const oversampling = controls.getByRole('group', { name: 'Oversampling', exact: true });
+    const oversamplingOff = oversampling.getByRole('button', { name: 'Off', exact: true });
+    await oversamplingOff.click();
+    await expect(oversamplingOff).toHaveAttribute('aria-pressed', 'true');
+    await expect(controls.getByRole('button', { name: 'Saturation', exact: true })).toHaveAttribute(
+        'aria-pressed',
         'false'
     );
-    await section.selectOption('Dither');
-    await controls.getByRole('combobox', { name: 'Dither mode', exact: true }).selectOption('off');
-    await expect(controls.getByRole('combobox', { name: 'Dither mode', exact: true })).toHaveValue('off');
+    const views = page.getByRole('tablist', { name: 'Crust sections', exact: true });
+    await views.getByRole('tab', { name: 'Routing', exact: true }).click();
+    const ditherOff = controls
+        .getByRole('group', { name: 'Dither mode', exact: true })
+        .getByRole('button', { name: 'Off', exact: true });
+    await ditherOff.click();
+    await expect(ditherOff).toHaveAttribute('aria-pressed', 'true');
     await expect
         .poll(async () => (await readFixture(page)).devices?.[0]?.parameters)
         .toMatchObject({
@@ -215,7 +219,7 @@ async function exportWav(page: Page, path: string): Promise<Wav> {
         const dialog = page.getByRole('dialog').filter({ hasText: /Export audio/i });
         await expect(dialog).toBeVisible();
         await expect(dialog.getByTestId('export-format-wav')).toHaveAttribute('aria-checked', 'true');
-        for (const name of ['MP3 Lossy crust', 'FLAC', 'Ogg Vorbis', 'Opus']) {
+        for (const name of ['MP3', 'FLAC', 'Ogg Vorbis', 'Opus']) {
             await expect(dialog.getByRole('checkbox', { name: new RegExp(name) })).toHaveAttribute(
                 'aria-checked',
                 'false'

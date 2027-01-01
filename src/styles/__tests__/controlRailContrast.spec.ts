@@ -102,8 +102,7 @@ const surfaceTokens = [
     '--surface-dialog',
 ];
 const darkFills = ['patina', 'peach', 'lavender'];
-// Patina has no light case: the mockup draws #085457 on a #8f877d slot, which is 2.45:1.
-const lightFills = ['peach', 'lavender'];
+const lightFills = ['patina', 'peach', 'lavender'];
 
 const classTokens = (classList: string): string[] => classList.split(/\s+/).filter((name) => name !== '');
 
@@ -133,9 +132,9 @@ const railOwner = (name: string, source: string, fill: string): RailOwner => ({
 });
 
 const railOwners: RailOwner[] = [
-    railOwner('shared slider', '', 'patina'),
-    railOwner('Hammond drawbar', hammondSource, 'peach'),
-    railOwner('virtual keyboard velocity', keyboardSource, 'lavender'),
+    railOwner('shared slider', '', '(--part-color,var(--color-control-fill-patina))'),
+    railOwner('Hammond drawbar', hammondSource, 'control-fill-peach'),
+    railOwner('virtual keyboard velocity', keyboardSource, 'virtual-key-velocity-fill'),
 ];
 
 const themedContrast = (theme: Theme, top: string, under: string): number => {
@@ -220,9 +219,9 @@ describe('slider rail contrast (WCAG 1.4.11)', () => {
     it.each([
         { ...railOwners[0]!, axis: 'horizontal', inset: 'mx-0.5' },
         { ...railOwners[1]!, axis: 'vertical', inset: 'my-1' },
-        { ...railOwners[2]!, axis: 'horizontal', inset: 'mx-0' },
+        { ...railOwners[2]!, axis: 'horizontal', inset: 'mx-0.5' },
     ])('should end the $name track where its cap stops', ({ track, axis, inset }) => {
-        // Half of what the thumb box is wider than the 12px cap: 16px, 20px and 12px boxes.
+        // Half of what the thumb box is wider than the 12px cap: 16px and 20px boxes.
         const insets = classTokens(track).filter((name) => name.startsWith(`data-[orientation=${axis}]:m`));
         expect(insets).toEqual([`data-[orientation=${axis}]:${inset}`]);
     });
@@ -231,6 +230,21 @@ describe('slider rail contrast (WCAG 1.4.11)', () => {
         const paints = classTokens(owner.range).filter(
             (name) => name.startsWith('bg-') || name.startsWith('[background')
         );
-        expect(paints).toEqual([`bg-control-fill-${owner.fill}`]);
+        expect(paints).toEqual([`bg-${owner.fill}`]);
     });
+
+    // The one fill whose hue follows the theme.
+    it.each([
+        { theme: 'dark', hue: 'patina' },
+        { theme: 'light', hue: 'lavender' },
+    ] as const)(
+        'should draw the virtual keyboard velocity fill in $hue in $theme, at 3:1 or more against the slot',
+        ({ theme, hue }) => {
+            const token = '--color-virtual-key-velocity-fill';
+
+            expect(readThemeToken(theme, token)).toBe(readThemeToken(theme, `--color-control-fill-${hue}`));
+            expect(themedContrast(theme, token, '--color-slider-slot')).toBeGreaterThanOrEqual(3);
+            expect(classTokens(railOwners[2]!.range)).toContain('forced-colors:bg-[Highlight]');
+        }
+    );
 });

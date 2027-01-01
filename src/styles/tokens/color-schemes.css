@@ -6,37 +6,47 @@
 :root.light {
     color-scheme: light;
 
-    --surface-deep: #d8d1c7;
-    --surface-base: #e9e4dc;
-    --surface-default: #efebe4;
-    --surface-plate-top: #f5f1eb;
-    --surface-raised: #f7f3ed;
-    --surface-overlay: #fcfaf6;
-    --surface-dialog: #fbf8f3;
+    --surface-deep: #bdb8b1;
+    --surface-base: #dad6d0;
+    --surface-default: #d7d3cd;
+    --surface-plate-top: #e2dfda;
+    --surface-raised: #e2dfda;
+    --surface-overlay: #e6e3de;
+    --surface-dialog: #dedad4;
 
-    --color-bg-tray: #e3ddd4;
-    --color-bg-well: #ded8cf;
-    --color-bg-recess: #e3ddd4;
-    --color-bg-panelInset: #d9d2c8;
-    --color-bg-scrim: rgba(40, 31, 24, 0.38);
-    --color-accent: #e6dfd4;
+    --color-bg-tray: #cbc6bf;
+    --color-bg-well: #c9c4bd;
+    --color-bg-recess: #c9c4bd;
+    --color-bg-panelInset: #cdc8c1;
+    --color-bg-scrim: rgba(58, 46, 34, 0.45);
+    --color-accent: #d1cdc7;
 
-    --color-browser-row-glyph: #5b4a33;
-    --color-browser-row-glyph-hover: #26221f;
-    --color-browser-row-hover: #d1cdc7;
+    /* The control strip holds tools, so it is a sheet here and not a floor. */
+    --color-strip-top: var(--surface-plate-top);
+    --color-strip-bottom: var(--surface-base);
+    /* The accent titles of a floating window need a sheet: the floor is too dark for them. */
+    --color-window-title-row: var(--surface-base);
+
+    --color-browser-row-glyph: #6a625a;
+    --color-browser-row-hover: rgb(70 55 40 / 0.08);
     --color-browser-row-meta: #4d4640;
     --color-browser-heading-play-dough: #733d18;
+    --color-device-glyph: #5b4a33;
 
     --color-text-primary: #292521;
-    --color-text-secondary: #4c4540;
-    --color-text-tertiary: #5f5750;
-    --color-text-disabled: #8a8076;
+    --color-text-name: var(--color-text-primary);
+    --color-text-secondary: #423c37;
+    --color-text-tertiary: #4d4640;
+    --color-text-disabled: #7b736b;
 
     --color-border-hairline: rgba(61, 50, 42, 0.1);
     --color-border-soft: rgba(61, 50, 42, 0.16);
-    --color-border-focus: #0f6478;
+    --color-border-focus: #02494e;
     --color-border-active: rgba(61, 50, 42, 0.35);
-    --color-light-edge: rgba(255, 255, 255, 0.65);
+    --color-border-tile: rgba(58, 46, 34, 0.3);
+    /* The accent is too light to stand 3:1 off the dimmed sheets. */
+    --color-tour-ring: #013438;
+    --color-light-edge: rgba(255, 253, 249, 0.27);
     --color-shadow-edge: rgba(70, 55, 40, 0.24);
     --color-edge-sheet: rgba(61, 50, 42, 0.14);
     --color-edge-menu: transparent;
@@ -55,18 +65,30 @@
     --inset-tint-top: rgba(255, 249, 242, 0.02);
     --inset-tint-bottom: rgba(255, 249, 242, 0.008);
 
-    --color-recess-floor: #e0d8cf;
+    --color-recess-floor: #c9c4bd;
     --shadow-recess:
-        inset 0 1.55px 0.5px rgba(58, 44, 30, 0.38), inset 0 1.2px 0 rgba(58, 44, 30, 0.32),
-        0 -0.5px 0 rgba(58, 44, 30, 0.16), 0 0.5px 0 rgba(255, 253, 249, 0.48);
+        inset 0 1.55px 0.5px rgba(58, 44, 30, 0.4), inset 0 1.2px 0 rgba(58, 44, 30, 0.34),
+        0 -0.5px 0 rgba(58, 44, 30, 0.16), 0 0.5px 0 rgba(255, 253, 249, 0.27);
     --shadow-seam: inset 0 0 0 1px rgba(58, 46, 34, 0.34), 0 0.5px 0 rgba(255, 254, 250, 0.35);
     --shadow-screen: var(--shadow-recess);
 
+    --color-lift-top: #e6e3de;
+    --color-lift-bottom: #dedad4;
+    --shadow-lifted: 0 0 0 1px rgb(70 55 40 / 0.24), 0 12px 32px rgb(70 55 40 / 0.28);
+
+    --color-picture-ground: #c9c4bd;
+    --color-picture-mix: #2a1a0e;
+    --color-picture-beat: rgb(48 42 36 / 0.16);
+    --picture-tint: 9%;
+    --shadow-picture:
+        inset 0 1.55px 0.5px rgba(58, 44, 30, 0.38), inset 0 1.2px 0 rgba(58, 44, 30, 0.32),
+        0 -0.5px 0 rgba(58, 44, 30, 0.16), 0 0.5px 0 rgba(255, 253, 249, 0.27);
+
     --color-choice: #14110f;
-    --color-choice-idle: #5f5750;
-    --color-label-unavailable: #776d64;
-    --color-choice-edge: #776e66;
-    --color-swatch-ring: #8a8178;
+    --color-choice-idle: #574f48;
+    --color-label-unavailable: #6a6259;
+    --color-choice-edge: #6a6259;
+    --color-swatch-ring: #6a6259;
     --color-choice-fill: rgb(60 40 20 / 0.08);
     --color-choice-fill-hover: rgb(60 40 20 / 0.04);
 
@@ -74,42 +96,39 @@
     --color-lamp-off: #9a9187;
     --color-lamp-muted: #9a9187;
     --color-lamp: #f09a2c;
-    --color-lamp-record: #e8352c;
+    --color-lamp-record: #d11d19;
     --color-record-rest: #b0453c;
     --color-record-outline: #9c1024;
-    --color-lamp-mute: #e4607c;
-    --color-lamp-solo: #f6e043;
     --color-lamp-play: #3fcf86;
     --color-letter-mute: #6b3a3c;
     --color-letter-solo: #5a4c0c;
-    /* The line has no socket, so each is deep enough to read at 3:1 on the pressed floor itself. */
-    --color-lamp-line: #a46300;
-    --color-lamp-line-record: #e9010c;
-    --color-lamp-line-mute: #d6246e;
-    --color-lamp-line-solo: #8a7300;
-    --color-lamp-line-play: #00854e;
-    --lamp-line-lightness: 0.57;
-    --color-lamp-seat: #2a231e;
+    /* An icon has no socket, so its tone is deep enough to read at 3:1 on the pressed floor itself. */
+    --color-lamp-icon: #975c06;
+    --lamp-icon-lightness: 0.49;
+    --color-lamp-seat: #261f1a;
     --color-lamp-seat-lip: rgba(255, 254, 250, 0.35);
     --lamp-lightness: 0.74;
     --lamp-chroma: 0.15;
 
-    --color-accent-cyan: #0f343a;
-    --color-accent-mint: #1f523a;
-    --color-accent-lavender: #53406b;
-    --color-accent-peach: #6c3e23;
-    --color-accent-amber: #3f2a04;
-    --color-accent-red: #753535;
-    --color-accent-orange: #8f430d;
-    --color-accent-pink: #8a4257;
-    --color-accent-coral: #994b3f;
-    --color-accent-sage: #344d2d;
-    --color-accent-steel: #2a4a62;
-    --color-accent-copper: #65402e;
-    --color-accent-mint-bright: #237451;
-    --color-accent-yellow-green: #5c641f;
-    --color-accent-rose: #72303f;
-    --color-accent-indigo: #36437b;
+    --color-accent-cyan: #084f52;
+    --color-cyan-on-shade: #082226;
+    --color-accent-mint: #02522e;
+    --color-accent-lavender: #4d3c65;
+    --color-accent-peach: #653f12;
+    --color-peach-on-shade: #422808;
+    --color-accent-amber: #654904;
+    --color-amber-on-shade: #2f1f02;
+    --color-accent-red: #821d00;
+    --color-accent-orange: #733d18;
+    --color-accent-pink: #743c54;
+    --color-accent-coral: #8c2d27;
+    --color-accent-sage: #365537;
+    --color-accent-steel: #32506d;
+    --color-accent-copper: #664836;
+    --color-accent-mint-bright: #025a33;
+    --color-accent-yellow-green: #4d5203;
+    --color-accent-rose: #84313f;
+    --color-accent-indigo: #474882;
 
     /* A device's own colour, as its window marks it. */
     --color-device-gluten: #55486e;
@@ -126,44 +145,82 @@
     --color-device-yeast: #72303f;
     --color-device-scoring: #36437b;
 
+    --color-screen-crumbs: #825a00;
+
+    --color-part-yellow-green: #4d5203;
+    --color-part-mint: #025a33;
+    --color-part-cyan: #085457;
+    --color-part-steel: #32506d;
+    --color-part-lavender: #57466f;
+    --color-part-peach: #6e4514;
+    --color-part-pink: #743c54;
+    --color-part-coral: #8c2d27;
+    --color-part-indigo: #474882;
+    --color-part-sage: #365537;
+    --color-part-amber: #654904;
+    --color-part-rose: #84313f;
+    --color-part-orange: #733d18;
+    --color-part-red: #942301;
+    --color-part-ivory: #3b2d22;
+
+    --levain-rest-mix: 76%;
+
     --color-card-floor: #c9c4bd;
     --color-card-floor-hover: #cdc8c2;
     --card-tint: 11%;
     --card-tint-hover: 18%;
     --card-kind-share: 90%;
+    --label-tint-share: 10%;
+    --label-tint-hover-share: 12%;
 
-    --color-state-record: #af1d24;
-    --color-state-clip: #8c2a6c;
-    --color-state-solo: #7b5c16;
-    --color-state-mute: #8a3a14;
-    --color-state-play: #1b6339;
-    --color-state-selection: #305f88;
-    --color-lit: #5a2c12;
+    --color-state-record: #9c1024;
+    --color-state-warning: #5e4402;
+    --color-state-clip: #8a2160;
+    --color-state-solo: #5a4c0c;
+    --color-state-mute: #6b3a3c;
+    --color-state-play: #025a33;
+    --color-state-selection: #1f4c86;
+    --color-lit: #563000;
+    /* The stock red is too faint for text on these sheets. */
+    --color-red-500: var(--color-state-record);
+    /* The stock muted hues fall under 3:1 on the darker sheets. */
+    --color-red-400: #994c4c;
+    --color-blue-400: #4d648a;
+    --color-amber-500: #7d5e25;
+    --color-cyan-500: #3b6a72;
+    --color-emerald-400: #306e50;
+    --color-emerald-500: #376d56;
+    --color-indigo-400: #59608f;
+    --color-purple-400: #715988;
 
     /* Timeline */
     --color-timeline-grid-bar: rgba(61, 50, 42, 0.16);
     --color-timeline-grid-beat: rgba(61, 50, 42, 0.07);
     --color-timeline-row-line: rgba(61, 50, 42, 0.12);
-    --color-timeline-folder-lane: var(--color-bg-tray);
-    --color-clip-body-top-ground: var(--surface-plate-top);
-    --color-clip-body-bottom-ground: var(--surface-base);
+    /* The lanes stay paper toned: clip bodies are mixed to stand off them. */
+    --color-timeline-lane: #ded8cf;
+    --color-timeline-comp: #1b6339;
+    --color-timeline-folder-row: #e3ddd4;
+    --color-timeline-folder-lane: #e3ddd4;
+    --color-clip-body-top-ground: #f5f1eb;
+    --color-clip-body-bottom-ground: #e9e4dc;
     --color-clip-note-ground: var(--color-text-primary);
     --timeline-clip-source: lifted;
     --track-color-max-chroma: 0.14;
     --color-clip-edge: #3d322a;
-    --color-timeline-header-slot: var(--color-bg-well);
+    --color-timeline-header-slot: #c6c1ba;
     --color-timeline-overview-view: var(--surface-base);
     --color-timeline-overview-frame: var(--color-choice-idle);
     --color-timeline-overview-frame-bright: var(--color-text-secondary);
     --timeline-overview-clip-alpha: 1;
-    --timeline-overview-clip-ink-share: 10%;
+    --timeline-overview-clip-ink-share: 25%;
     --color-timeline-band-line: rgba(255, 254, 250, 0.5);
-    --color-timeline-edge-grip: color-mix(in oklab, var(--color-text-primary) 57%, transparent);
+    --color-timeline-edge-grip: color-mix(in oklab, var(--color-text-primary) 61%, transparent);
     --color-timeline-fade-grip: color-mix(in oklab, var(--color-text-primary) 80%, transparent);
-    --color-timeline-loop: #a35512;
+    --color-timeline-loop: #8f4a0e;
     --color-timeline-loop-off: #9a9187;
     --color-timeline-ruler-bar: rgba(48, 42, 36, 0.3);
-    --color-timeline-chord-chip: var(--surface-base);
+    --color-timeline-chord-chip: #d1cdc7;
     --color-timeline-section-base: var(--color-bg-well);
     --color-timeline-section-ink: #26221f;
     --color-timeline-section-line: #2a1a0e;
@@ -173,6 +230,17 @@
     --timeline-flag-pole-share: 40%;
     --color-timeline-flag-pole-ground: transparent;
     --shadow-timeline-header: 0 2px 4px rgba(48, 40, 32, 0.25);
+    --color-automation-lane: #cec9c2;
+    --color-automation-grid: rgba(48, 42, 36, 0.08);
+    --color-automation-grid-strong: rgba(48, 42, 36, 0.17);
+    --color-automation-zero: rgba(48, 42, 36, 0.24);
+    --color-automation-point-chosen: #1d1208;
+    --color-automation-label: #dfdbd6;
+    --color-automation-label-edge: rgba(58, 46, 34, 0.34);
+    --color-automation-value: #3d3631;
+    --automation-fill-alpha: 0.2;
+    --automation-line-min-lightness: 0.32;
+    --automation-line-max-lightness: 0.46;
     --color-master-corner-wash: color-mix(in oklab, #a8622a 14%, #d7d3cd);
     --color-master-corner-end: #d9d5cf;
     --color-master-bar-top: #5e3608;
@@ -194,18 +262,18 @@
     --color-led-off-amber: #e8dfca;
     --color-led-off-red: #e8d2cd;
     --color-led-off-cyan: #d1e0e2;
-    --color-meter-safe: #337447;
-    --color-meter-hot: #806018;
-    --color-meter-clip: #983c32;
+    --color-meter-safe: #2c6a40;
+    --color-meter-hot: #6f5310;
+    --color-meter-clip: #a02c2c;
     --color-meter-grid: rgba(40, 31, 24, 0.14);
     --color-meter-peakHold: rgba(40, 31, 24, 0.45);
 
     --color-piano-roll-row: #cec9c2;
     --color-piano-roll-row-shaded: #c1bbb3;
-    --color-piano-roll-line-row: rgba(48, 42, 36, 0.4);
-    --color-piano-roll-line-snap: rgba(48, 42, 36, 0.35);
-    --color-piano-roll-line-beat: rgba(48, 42, 36, 0.51);
-    --color-piano-roll-line-bar: rgba(48, 42, 36, 0.66);
+    --color-piano-roll-line-row: rgba(48, 42, 36, 0.17);
+    --color-piano-roll-line-snap: rgba(48, 42, 36, 0.14);
+    --color-piano-roll-line-beat: rgba(48, 42, 36, 0.3);
+    --color-piano-roll-line-bar: rgba(48, 42, 36, 0.52);
     --color-piano-roll-ruler: #c5c0b8;
     --color-piano-roll-bar-number: #26221f;
     --color-piano-roll-beat-number: #4d4640;
@@ -214,16 +282,22 @@
     --color-piano-roll-note-selected: #1d1208;
     --piano-roll-note-edge-share: 100%;
     --piano-roll-ghost-share: 50%;
-    --piano-roll-fine-line-width: 0.5px;
     --color-piano-roll-ink: #26221f;
     --color-piano-roll-silent: #a39d94;
     --piano-roll-silent-share: 55%;
+    --color-piano-roll-lane: #c9c4bd;
+    --color-piano-roll-rail: #c5c0b8;
+    --color-piano-roll-gap: rgba(58, 46, 34, 0.34);
+    --waveform-rest-share: 32%;
+    --knead-soft-share: 88%;
+    --knead-note-edge-share: 100%;
+    --color-knead-curve-on-fill: #f1ede8;
 
     --color-control-rail-edge: #6b625a;
     /* The global scrollbar thumb: the light theme's grey, just over 3:1 against the hardest surface (deep). */
-    --color-scrollbar-thumb: #7b7368;
+    --color-scrollbar-thumb: #6a6259;
     --slider-line-edge: 0px;
-    --color-slider-slot: #8f877d;
+    --color-slider-slot: #a69e95;
     --color-slider-line: var(--color-choice-edge);
     --color-control-fill-patina: #085457;
     --color-control-fill-peach: #642d08;
@@ -236,8 +310,8 @@
     --color-slider-cap-foot: #5d3822;
     --shadow-slider-cap: 0 1.5px 1.5px -0.5px rgba(48, 30, 16, 0.55);
 
-    --color-key-bottom: #e9e4dc;
-    --color-key-hover-bottom: #f2ede6;
+    --color-key-bottom: #dad6d0;
+    --color-key-hover-bottom: #e2dfda;
     --color-brass-top: #b5682a;
     --color-brass-bottom: #c67630;
     --color-brass-hover-top: #be7031;
@@ -258,6 +332,10 @@
     --color-fader-slot: #6d655c;
     --color-fader-mark: #3a3029;
     --color-fader-tick: rgba(48, 42, 36, 0.38);
+    --color-fader-driven: #1a1714;
+    /* A faint sign: just over 3:1 on a strip at rest, which the swatch ring overshoots here. */
+    --color-automation-sign: #7d756c;
+    --color-automation-sign-selected: #68605a;
     --color-fader-cap-line: #a4dcdc;
     --color-fader-cap-side: rgba(48, 24, 10, 0.5);
     --color-fader-cap-crown: #643c25;
@@ -268,11 +346,22 @@
     --color-fader-cap-chamfer: #895436;
     --color-fader-cap-heel: #5d3822;
     --color-fader-cap-foot: #492a19;
+    --color-fader-cap-lying-edge-light: rgba(255, 224, 196, 0.3);
+    --color-fader-cap-lying-edge-shade: rgba(48, 24, 10, 0.4);
+    --color-fader-cap-lying-start: #643c25;
+    --color-fader-cap-lying-bevel: #a5673f;
+    --color-fader-cap-lying-shoulder: #835033;
+    --color-fader-cap-lying-mid: #9c6240;
+    --color-fader-cap-lying-chamfer: #8f5838;
+    --color-fader-cap-lying-foot: #4d2d1b;
     --shadow-fader-slot:
         inset 0 1.5px 0.5px rgba(38, 28, 20, 0.7), 0 -0.5px 0 rgba(58, 46, 34, 0.2), 0 0.5px 0 rgba(255, 254, 250, 0.4);
     --shadow-fader-cap: 0 2px 2px -0.5px rgba(48, 30, 16, 0.55);
     --color-switch-floor: #c9c4bd;
     --key-label-tone: 80%;
+    /* A faded accent does not read on silver, so soft labels keep all of it. */
+    --label-soft-share: 100%;
+    --automation-mode-text-share: 100%;
     --pad-line-ink: #2a1a0e;
     --pad-edge-share: 93%;
     --pad-text-share: 75%;
@@ -294,7 +383,7 @@
     --pad-step-shadow: inset 0 1px 2px rgba(70, 55, 40, 0.22), 0 1px 0 rgba(255, 253, 249, 0.48);
     --pad-step-shadow-hit: 0 1px 0 rgba(255, 253, 249, 0.48);
     /* Light steps go deeper as they are hit harder, so both rises are negative. */
-    --pad-step-top-l: 0.525;
+    --pad-step-top-l: 0.51;
     --pad-step-top-l-rise: -0.1;
     --pad-step-bottom-l: 0.485;
     --pad-step-bottom-l-rise: -0.11;
@@ -310,8 +399,8 @@
     --track-row-light: inset 0 0.5px rgba(255, 254, 250, 0.5);
     --track-wash-weight: 13%;
     /* Keeps the row text readable on the wash of a near-black track colour. */
-    --track-wash-min-lightness: 0.86;
-    --color-track-wash-base: var(--color-surface-panel);
+    --track-wash-min-lightness: 0.78;
+    --color-track-wash-base: #d1cdc7;
     --color-track-wash-end: var(--color-surface-panel);
     --color-track-strip-mix: #2a1a0e;
     --color-mixer-strip-line: rgba(58, 46, 34, 0.3);
@@ -325,27 +414,68 @@
     --track-strip-weight: 62%;
     --track-strip-min-lightness: 0;
     --track-strip-max-lightness: 0.56;
+    --color-loop-record: var(--color-record-outline);
+    --loop-play-tint: 16%;
+    --loop-sound-stopped-weight: 92%;
+    --loop-sound-playing-min-lightness: 0.45;
+    --loop-sound-playing-max-lightness: 0.45;
+    --loop-sound-stopped-min-lightness: 0.52;
+    --loop-sound-stopped-max-lightness: 0.52;
     --color-meter-unlit: rgba(190, 184, 176, 0.86);
 
     /* Screens sit on the light well here: ink is dark warm, and meter tints use a higher alpha to keep 3:1 on the well. */
     --color-screen: var(--color-bg-well);
     --color-screen-grid: rgba(70, 55, 40, 0.14);
     --color-screen-grid-strong: rgba(70, 55, 40, 0.28);
-    --color-screen-label: #5f5750;
-    --color-screen-trace: #2f6390;
-    --color-screen-trace-wave: #2d673f;
-    --color-screen-trace-stereo: #5c497d;
-    --color-screen-meter-safe: #2d673f;
-    --color-screen-meter-hot: #745716;
-    --color-screen-meter-clip: #983c32;
-    --color-screen-heat: #654509;
-    --color-screen-lit: #5a2c12;
-    --color-screen-reference: #66605a;
-    --color-screen-scale: #5a2c12;
-    --color-screen-scale-high: #9a4318;
+    --color-screen-label: #4d4640;
+    --color-screen-trace: #085457;
+    --color-screen-trace-wave: #025a33;
+    --color-screen-trace-stereo: #503f68;
+    --color-screen-meter-safe: #1d5c33;
+    --color-screen-meter-hot: #674b03;
+    --color-screen-meter-clip: #a02c2c;
+    --color-screen-heat: #5c4006;
+    --color-screen-lit: #5e3608;
+    --color-screen-reference: #5f5953;
+    --color-screen-scale: #5e3608;
+    --color-screen-scale-high: #8f3a10;
     --color-screen-glow: rgba(240, 160, 80, 0.12);
     --color-screen-before: #a8a299;
-    --color-screen-before-key: #66605a;
-    --color-screen-reduction: #7c4a12;
+    --color-screen-before-key: #5f5953;
+    --color-screen-reduction: #754107;
     --screen-dim-alpha: 0.85;
+
+    --color-progress-off: #b8b2aa;
+    --color-progress-lit: #5e3608;
+    --color-logo-bar: #8f5a26;
+    --color-logo-dot: #ab5e15;
+
+    --color-virtual-key-near-top: #d8d0c4;
+    --color-virtual-key-near-bottom: #e9e2d7;
+    --color-virtual-key-near-front: #a99f92;
+    --color-virtual-key-far-top: #aaa195;
+    --color-virtual-key-far-bottom: #bab1a5;
+    --color-virtual-key-far-front: #8d8478;
+    --color-virtual-key-gap: #4d443b;
+    --color-virtual-key-black: #1a1715;
+    --color-virtual-key-black-front: #3a3531;
+    --color-virtual-key-black-ink: #d8d2ca;
+    --color-virtual-key-held-ink: #fffaf2;
+    --color-virtual-key-held-mix: #2a1a0e;
+    --virtual-key-held-min-lightness: 0;
+    --virtual-key-held-max-lightness: 0.48;
+    /* Patina is too faint on the light slot. */
+    --color-virtual-key-velocity-fill: var(--color-control-fill-lavender);
+
+    --color-routing-floor: #c9c4bd;
+    --color-routing-rail: #c5c0b8;
+    --color-routing-bar-line: rgba(48, 42, 36, 0.3);
+    --color-routing-gap: rgba(58, 46, 34, 0.34);
+    --color-routing-master-top: #a86c47;
+    --color-routing-master-mid: #8a5534;
+    --color-routing-master-bottom: #6b4027;
+    --color-routing-pointed: #1d1208;
+    --routing-selected-weight: 20%;
+    --routing-line-min-lightness: 0;
+    --routing-line-max-lightness: 0.475;
 }

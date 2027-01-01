@@ -45,6 +45,7 @@ export const CRUST_PARAM_IDS = {
     outputBitDepth: 'outputBitDepth',
     bypass: 'bypass',
     resetTruePeak: 'resetTruePeak',
+    resetLoudness: 'resetLoudness',
     /** Store-only: persists the loudness-target menu choice; no engine encoding exists. */
     streamingPreset: 'streamingPreset',
 } as const;

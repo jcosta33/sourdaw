@@ -11581,6 +11581,8 @@ describe('delivery author authentication', () => {
             const report = manualReportFixture(headSha);
             const snapshot = pullRequest({ baseRefOid: baseSha, headRefOid: headSha });
             const { port, calls, receipts } = fakePort({ primary: [snapshot, snapshot] });
+            port.liveDeliveryTarget = () => ({ main: baseSha, head: headSha });
+            port.lintLedgerCrossing = () => ({ main: baseSha, mergeBase: baseSha, paths: [] });
             const { dependencies } = classificationDependencies({
                 root,
                 baseSha,
@@ -11975,9 +11977,18 @@ describe('delivery author authentication', () => {
             'dispose',
         ]);
     }, 30_000);
-    it.each(['success', 'already merged', 'delivery failure', 'cleanup failure'])(
+    it.each([
+        ['success', undefined, true, undefined],
+        ['already merged', undefined, true, undefined],
+        ['delivery failure', undefined, false, undefined],
+        ['cleanup coded failure before enrollment', 'EACCES', false, true],
+        ['cleanup generic failure before enrollment', undefined, false, true],
+        ['cleanup non-Error failure before enrollment', null, false, true],
+        ['cleanup unreadable code before enrollment', 'THROWING_ACCESSOR', false, true],
+        ['cleanup reported queued before unknown failure', 'PRIVATE_CODE', true, true],
+    ] as const)(
         'post-delivery cleanup: %s preserves the delivery boundary',
-        async (scenario) => {
+        async (scenario, cleanupCode, reportedQueued, cleanupFails) => {
             const root = mkdtempSync(join(tmpdir(), 'sourdaw-deliver-cleanup-'));
             const events: string[] = [];
             try {
@@ -12039,22 +12050,48 @@ describe('delivery author authentication', () => {
                     expect(primary).toBe(root);
                     expect(head).toBe(headSha);
                     expect(events.at(-1)).toBe('released');
-                    events.push('cleanup queued');
-                    if (scenario === 'cleanup failure') {
-                        throw new Error('cleanup pending');
+                    events.push('cleanup attempted');
+                    if (reportedQueued) {
+                        events.push('cleanup queued');
+                    }
+                    if (cleanupFails === true) {
+                        if (cleanupCode === undefined) {
+                            throw new Error('private diagnostic\nsecond line');
+                        }
+                        if (cleanupCode === null) {
+                            const rejectCleanup = vi.fn<() => Promise<void>>();
+                            rejectCleanup.mockRejectedValue('private diagnostic\nsecond line');
+                            await rejectCleanup();
+                            return;
+                        }
+                        if (cleanupCode === 'THROWING_ACCESSOR') {
+                            const error = new Error('private diagnostic\nsecond line');
+                            Object.defineProperty(error, 'code', {
+                                get: () => {
+                                    throw new Error('private accessor failure');
+                                },
+                            });
+                            throw error;
+                        }
+                        throw Object.assign(new Error('private diagnostic\nsecond line'), { code: cleanupCode });
                     }
                 };
                 dependencies.reportCleanupFailure = (message) => events.push(message);
+                const warning =
+                    'Delivery completed; lane cleanup attempt failed; cleanup queue enrollment is unverified. Inspect pnpm lane:cleanup --status and worker-error.log.';
                 if (scenario === 'delivery failure') {
                     await expect(coordinateDelivery(PR_NUMBER, dependencies)).rejects.toThrow('delivery refused');
-                    expect(events).not.toContain('cleanup queued');
+                    expect(events).not.toContain('cleanup attempted');
                 } else {
                     await expect(coordinateDelivery(PR_NUMBER, dependencies)).resolves.toBeUndefined();
-                    expect(events).toContain('cleanup queued');
-                    if (scenario === 'cleanup failure') {
-                        expect(events.at(-1)).toContain('Delivery completed; lane cleanup is pending');
+                    expect(events.includes('cleanup queued')).toBe(reportedQueued);
+                    if (cleanupFails === true) {
+                        expect(events.at(-1)).toBe(warning);
                     }
                 }
+                expect(events.join('\n')).not.toContain('private diagnostic');
+                expect(events.join('\n')).not.toContain('private accessor failure');
+                expect(events.join('\n')).not.toContain('PRIVATE_CODE');
             } finally {
                 rmSync(root, { recursive: true, force: true });
             }

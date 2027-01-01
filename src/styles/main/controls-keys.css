@@ -136,20 +136,21 @@
     }
 }
 
-/* The lamp of a key too small for a dot, and of the strip latches: a flat line just above the foot.
- * Apply it only while the key is on. */
-@utility daw-lamp-line {
-    /* Callers name the lamp; redefining the lamp colours on the key lets the line pick its own shade. */
-    --color-lamp: var(--color-lamp-line);
-    --color-lamp-record: var(--color-lamp-line-record);
-    --color-lamp-mute: var(--color-lamp-line-mute);
-    --color-lamp-solo: var(--color-lamp-line-solo);
-    --color-lamp-play: var(--color-lamp-line-play);
-    --lamp-lightness: var(--lamp-line-lightness);
-    background-image: linear-gradient(var(--lamp, var(--color-lamp)), var(--lamp, var(--color-lamp)));
-    background-position: center bottom 1px;
-    background-size: 10px 2px;
-    background-repeat: no-repeat;
+/* The lamp of a key too small for a dot: its icon takes the lamp's colour. Apply it only while the key is on. */
+@utility daw-lamp-icon {
+    --lamp-lightness: var(--lamp-icon-lightness);
+    --lit-icon: var(--lamp, var(--color-lamp-icon));
+}
+
+/* The icon alone is coloured, so letters keep their label colour and nothing the key takes under the pointer
+ * reaches it. It weighs nothing, so a colour class on the icon itself wins, and forced colours keep the icon
+ * plain: the key's edge says there that it is on. */
+@layer utilities {
+    @media (forced-colors: none) {
+        :where([class*='daw-lamp-icon'] svg) {
+            color: var(--lit-icon, currentColor);
+        }
+    }
 }
 
 /* The lamp of a key that can't be used: the unavailable colour, whatever the latch means. Its lamp is the
@@ -160,7 +161,7 @@
 
 /* The lamp of a key or chip with a colour of its own (`--key-light`). Light's accents are dark inks, so the
  * theme keeps their hue and sets how light and how strong the lamp is, to be read lit on its dark socket, or
- * as the bare line on its key. */
+ * as the tone of an icon on its key. */
 @utility daw-lamp-tone {
     --lamp: oklch(from var(--key-light) var(--lamp-lightness) var(--lamp-chroma) h);
 }
@@ -188,13 +189,25 @@
 }
 
 /* A key that can't be used keeps its full strength and goes quiet: one colour for its label and icons, over
- * any that the variant or a caller set. These rules are in no layer, so they outrank every utility. */
+ * any that the variant or a caller set. These rules are in no layer, so they outrank every utility.
+ * `data-unavailable` is the same key kept in the Tab order. */
 button.daw-key-quiet:disabled,
-button.daw-key-quiet:disabled * {
+button.daw-key-quiet:disabled *,
+button.daw-key-quiet[data-unavailable],
+button.daw-key-quiet[data-unavailable] * {
     color: var(--quiet-label, var(--color-label-unavailable));
 }
 
-button.daw-key-quiet:disabled {
+button.daw-key-quiet[data-unavailable] {
+    cursor: default;
+}
+
+button.daw-key-quiet[data-unavailable][aria-busy='true'] {
+    cursor: progress;
+}
+
+button.daw-key-quiet:disabled,
+button.daw-key-quiet[data-unavailable] {
     text-decoration-color: currentcolor;
 }
 
@@ -203,12 +216,14 @@ button.daw-key-quiet:disabled[data-variant='destructive'] {
 }
 
 /* A key with a face lies flat on its sheet, and in light keeps half an outline. */
-button.daw-key-quiet:disabled:is([data-variant='default'], [data-variant='destructive']) {
+button.daw-key-quiet:disabled:is([data-variant='default'], [data-variant='destructive']),
+button.daw-key-quiet[data-unavailable]:is([data-variant='default'], [data-variant='destructive']) {
     --tw-shadow: var(--shadow-seam);
     background-color: transparent;
 }
 
-:root.light button.daw-key-quiet:disabled:is([data-variant='default'], [data-variant='destructive']) {
+:root.light button.daw-key-quiet:disabled:is([data-variant='default'], [data-variant='destructive']),
+:root.light button.daw-key-quiet[data-unavailable]:is([data-variant='default'], [data-variant='destructive']) {
     --tw-shadow: inset 0 0 0 1px rgba(58, 46, 34, 0.17), 0 0.5px 0 rgba(255, 254, 250, 0.35);
 }
 
@@ -216,6 +231,20 @@ button.daw-key-quiet:disabled:is([data-variant='default'], [data-variant='destru
 button.daw-key-quiet:disabled[data-variant='ghost']:is([aria-pressed], [role='switch'], [role='checkbox']) {
     --tw-shadow: 0 0 #0000;
     background-color: transparent;
+}
+
+/* A small icon key has no dot, and its icon goes unavailable with it, so one that is on stays pressed in. */
+button.daw-key-quiet:disabled:is(
+        [data-variant='default'],
+        [data-variant='destructive'],
+        [data-variant='ghost']
+    )[data-size^='icon-']:is(
+        [aria-pressed='true'],
+        [role='switch'][aria-checked='true'],
+        [role='checkbox'][aria-checked='true']
+    ) {
+    --tw-shadow: var(--shadow-recess);
+    background-color: var(--color-recess-floor);
 }
 
 /* The chosen key of a pick-one group has no lamp, so a flat fill says what is set. Segments and rows keep the
@@ -251,12 +280,62 @@ button.daw-key-quiet:disabled:is([data-variant='default'], [data-variant='ghost'
 
 @media (forced-colors: active) {
     button.daw-key-quiet:disabled,
-    button.daw-key-quiet:disabled * {
+    button.daw-key-quiet:disabled *,
+    button.daw-key-quiet[data-unavailable],
+    button.daw-key-quiet[data-unavailable] * {
         color: GrayText;
     }
 
-    button.daw-key-quiet:disabled {
+    /* What is chosen is a value, so its text and icons are not greyed. A menu item is no button, and is disabled
+     * by `data-disabled`. */
+    button.daw-key-quiet:disabled[data-variant='segment']:is(
+            [aria-pressed='true'],
+            [aria-checked='true'],
+            [aria-selected='true']
+        ),
+    button.daw-key-quiet:disabled[data-variant='segment']:is(
+            [aria-pressed='true'],
+            [aria-checked='true'],
+            [aria-selected='true']
+        )
+        *,
+    button.daw-key-quiet:disabled[data-variant='row']:is(
+            [aria-pressed='true'],
+            [aria-checked='true'],
+            [aria-selected='true'],
+            [aria-current]:not([aria-current='false'])
+        ),
+    button.daw-key-quiet:disabled[data-variant='row']:is(
+            [aria-pressed='true'],
+            [aria-checked='true'],
+            [aria-selected='true'],
+            [aria-current]:not([aria-current='false'])
+        )
+        *,
+    button.daw-key-quiet:disabled:is([data-variant='default'], [data-variant='ghost']):is(
+            [role='radio'][aria-checked='true'],
+            [aria-selected='true']
+        ),
+    button.daw-key-quiet:disabled:is([data-variant='default'], [data-variant='ghost']):is(
+            [role='radio'][aria-checked='true'],
+            [aria-selected='true']
+        )
+        *,
+    button.daw-key-quiet:disabled.daw-quiet-chosen,
+    button.daw-key-quiet:disabled.daw-quiet-chosen *,
+    .daw-quiet-chosen[data-disabled],
+    .daw-quiet-chosen[data-disabled] * {
+        color: CanvasText;
+    }
+
+    button.daw-key-quiet:disabled,
+    button.daw-key-quiet[data-unavailable] {
         border-color: GrayText;
+    }
+
+    /* A held Space still makes it `:active`, and the pressed look would thicken its foot. */
+    button.daw-key-quiet[data-unavailable] {
+        border-bottom-width: 1px;
     }
 
     button.daw-key-quiet:disabled.daw-forced-on::after,

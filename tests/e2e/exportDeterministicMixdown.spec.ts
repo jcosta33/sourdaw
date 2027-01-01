@@ -177,7 +177,7 @@ async function configureExport(
     options: { bitDepth: BitDepth; dither: Dither; sampleRate?: 44_100 | 48_000 }
 ): Promise<void> {
     await expect(dialog.getByTestId('export-format-wav')).toBeChecked();
-    await expect(dialog.getByRole('checkbox', { name: 'MP3 Lossy crust', exact: true })).not.toBeChecked();
+    await expect(dialog.getByRole('checkbox', { name: 'MP3', exact: true })).not.toBeChecked();
     await expect(dialog.getByRole('checkbox', { name: /FLAC/i })).not.toBeChecked();
     await expect(dialog.getByRole('radio', { name: 'Whole project' })).toBeChecked();
     await dialog.getByRole('radio', { name: options.sampleRate === 48_000 ? '48.0k' : '44.1k', exact: true }).click();
@@ -334,18 +334,19 @@ test.describe('repeatable offline mixdown PCM', () => {
         ] as const) {
             await slider.locator('[data-role="fader-cap"]').click({ button: 'right', timeout: 15_000 });
             await page.getByRole('menuitem', { name: 'Enter Value' }).click();
-            const prompt = page.getByRole('dialog', { name: `Enter ${title} Gain` });
-            await prompt.getByRole('textbox', { name: `Enter ${title} Gain` }).fill('0 dB');
-            await prompt.getByRole('button', { name: 'Set Gain' }).click();
+            const promptName = `Enter ${title.toLowerCase()} gain`;
+            const prompt = page.getByRole('dialog', { name: promptName });
+            await prompt.getByRole('textbox', { name: promptName }).fill('0 dB');
+            await prompt.getByRole('button', { name: 'Set gain' }).click();
             await expect(slider).toHaveAttribute('aria-valuenow', '1');
         }
         await page.getByRole('button', { name: 'Track options', exact: true }).click();
-        await page.getByRole('menuitem', { name: 'Select master track' }).click();
-        const inspectorGain = page.getByTestId('inspector-track-gain').getByRole('slider');
-        await inspectorGain.dblclick();
-        await inspectorGain.getByRole('textbox').fill('100');
+        await page.getByRole('menuitem', { name: 'Select Master Track' }).click();
+        const inspectorGain = page.getByTestId('inspector-track-gain');
+        await inspectorGain.getByRole('spinbutton').dblclick();
+        await inspectorGain.getByRole('textbox').fill('0');
         await inspectorGain.getByRole('textbox').press('Enter');
-        await expect(inspectorGain).toHaveAttribute('aria-valuenow', '100');
+        await expect(inspectorGain.getByRole('spinbutton')).toHaveAttribute('aria-valuetext', '0.0 dB');
         const outputPath = testInfo.outputPath('pcm16-roundtrip.wav');
         await exportMixdown(page, outputPath, {
             bitDepth: 16,

@@ -1,5 +1,3 @@
-import { pushUndoEntry } from '#/modules/Command/useCases';
-
 import { loopStationStore } from '../../stores/loopStationStore';
 
 // Rolling Record walks the selected physical bar lines synchronously.
@@ -20,22 +18,5 @@ export function setFixedLoopLength(requestedBars: number): number {
     }
     loopStationStore.set({ ...state, fixedLoopLengthBars: bars });
 
-    pushUndoEntry(
-        'Set loop length',
-        () => {
-            const current = loopStationStore.value;
-            if (!current) {
-                return;
-            }
-            loopStationStore.set({ ...current, fixedLoopLengthBars: previous });
-        },
-        () => {
-            const current = loopStationStore.value;
-            if (!current) {
-                return;
-            }
-            loopStationStore.set({ ...current, fixedLoopLengthBars: bars });
-        }
-    );
     return bars;
 }

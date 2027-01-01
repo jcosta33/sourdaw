@@ -110,7 +110,7 @@ describe('LevelMeter', () => {
 
         expect(bar).toBeVisible();
         expect(covered(meter)).toBe('10.0%');
-        expect(meter).toHaveAttribute('aria-valuetext', '-6.0 dB');
+        expect(meter).toHaveAttribute('aria-valuetext', '−6.0 dB');
         expect(meter).toHaveAttribute('aria-valuenow', '-6.0');
     });
 
@@ -138,7 +138,7 @@ describe('LevelMeter', () => {
 
         expect(bar).toBeVisible();
         expect(covered(meter)).toBe('10.0%');
-        expect(meter).toHaveAttribute('aria-valuetext', '-6.0 dB');
+        expect(meter).toHaveAttribute('aria-valuetext', '−6.0 dB');
     });
 
     it('shows the smoothed VU/RMS charge separately from the instantaneous peak', () => {
@@ -214,7 +214,7 @@ describe('LevelMeter', () => {
         expect(Number.isFinite(Number.parseFloat(hold.style.top))).toBe(true);
 
         tickMaster(0.1, 16);
-        expect(meter).toHaveAttribute('aria-valuetext', '-20.0 dB');
+        expect(meter).toHaveAttribute('aria-valuetext', '−20.0 dB');
         expect(covered(meter)).toBe('33.3%');
         expect(Number.isFinite(coveredPercent(vu))).toBe(true);
 
@@ -280,7 +280,7 @@ describe('LevelMeter', () => {
         expect(meterSetAttribute).not.toHaveBeenCalled();
         expect(holdSetProperty).not.toHaveBeenCalled();
         expect(covered(meter)).toBe('10.0%');
-        expect(meter).toHaveAttribute('aria-valuetext', '-6.0 dB');
+        expect(meter).toHaveAttribute('aria-valuetext', '−6.0 dB');
         expect(covered(vu)).not.toBe(vuCoverBefore);
     });
 

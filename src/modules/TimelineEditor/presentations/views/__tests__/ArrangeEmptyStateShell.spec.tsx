@@ -30,23 +30,13 @@ describe('ArrangeEmptyStateShell', () => {
         expect(screen.getByTestId('child')).toBeInTheDocument();
     });
 
-    it('should apply active styling when active prop is true', () => {
+    it('draws no edge, fill or shadow of its own', () => {
         const { container } = render(
-            <ArrangeEmptyStateShell active>
-                <span>Active Content</span>
+            <ArrangeEmptyStateShell>
+                <span>Content</span>
             </ArrangeEmptyStateShell>
         );
-        expect(container.firstChild).toHaveClass('border-2');
-        expect(container.firstChild).toHaveClass('border-lit');
-    });
-
-    it('should not apply active styling when active prop is false', () => {
-        const { container } = render(
-            <ArrangeEmptyStateShell active={false}>
-                <span>Inactive Content</span>
-            </ArrangeEmptyStateShell>
-        );
-        expect(container.firstChild).not.toHaveClass('border-2');
+        expect(container.innerHTML).not.toMatch(/\b(border|bg-|shadow|ring|outline)/u);
     });
 
     it('should apply custom className', () => {
@@ -67,14 +57,5 @@ describe('ArrangeEmptyStateShell', () => {
         const shell = screen.getByTestId('shell');
         expect(shell).toBeInTheDocument();
         expect(shell).toHaveAttribute('aria-label', 'Empty state');
-    });
-
-    it('should have correct default active prop', () => {
-        const { container } = render(
-            <ArrangeEmptyStateShell>
-                <span>Content</span>
-            </ArrangeEmptyStateShell>
-        );
-        expect(container.firstChild).not.toHaveClass('border-2');
     });
 });

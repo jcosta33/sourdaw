@@ -21,7 +21,7 @@ export const TrackLatencySection = ({ trackId }: TrackLatencySectionProps): Reac
         <div>
             <DawHeaderBand compact placement="inPanel" title="Latency" />
             {hasLatency ? (
-                <Stack gap={1} className="px-1">
+                <Stack gap={1}>
                     <DawReadoutRow
                         label="Device chain"
                         value={`${latency.deviceLatencyMs.toFixed(2)} ms`}
@@ -36,9 +36,7 @@ export const TrackLatencySection = ({ trackId }: TrackLatencySectionProps): Reac
                     ) : null}
                 </Stack>
             ) : (
-                <div className="mx-1">
-                    <DawEmptyState compact title="No latency reported" />
-                </div>
+                <DawEmptyState compact title="No latency reported" />
             )}
         </div>
     );

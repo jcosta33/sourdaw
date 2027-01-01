@@ -185,6 +185,53 @@ describe('Bacteria factory preset history', () => {
         removeCrdtDoc('root');
     });
 
+    it('puts a drawn curve back to not drawn inside the preset’s own undo step', async () => {
+        seedDevices(ROWS, {
+            band0_driveCurveDrawn: 1,
+            band0_driveCurveX1: -0.5,
+            band0_driveCurveY1: 0.8,
+            band0_driveCurveX2: 0.25,
+            band0_driveCurveY2: 0.9,
+            band1_driveCurveDrawn: 1,
+            band1_driveCurveX1: 0.6,
+            band1_driveCurveY1: -0.7,
+            band1_driveCurveX2: -0.1,
+            band1_driveCurveY2: 0.4,
+        });
+        const initial = rawDevice();
+        const cleared = {
+            band0_driveCurveDrawn: 0,
+            band0_driveCurveX1: 0.21,
+            band0_driveCurveY1: -1,
+            band0_driveCurveX2: -0.21,
+            band0_driveCurveY2: 1,
+            band1_driveCurveDrawn: 0,
+            band1_driveCurveX1: 0.21,
+            band1_driveCurveY1: -1,
+            band1_driveCurveX2: -0.21,
+            band1_driveCurveY2: 1,
+        };
+        render(<BacteriaPanel deviceId={DEVICE} />);
+
+        fireEvent.click(screen.getByRole('button', { name: 'Presets' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Bitcrush Cascade' }));
+        await waitFor(() => expect(rawDevice().parameterValues).toHaveProperty('band2_bitDepth', 4));
+
+        expect(undoDepth()).toBe(1);
+        expect(rawDevice().parameterValues).toMatchObject(cleared);
+        expect(patch).toHaveBeenCalledWith(TRACK, DEVICE, expect.objectContaining(cleared));
+        expect(getBacteriaState(DEVICE).patch.bands[0]?.driveCurveDrawn).toBe(false);
+        expect(getBacteriaState(DEVICE).patch.bands[1]?.driveCurveDrawn).toBe(false);
+
+        await act(async () => {
+            await undo();
+        });
+
+        expect(rawDevice().parameterValues).toEqual(initial.parameterValues);
+        await waitFor(() => expect(getBacteriaState(DEVICE).patch.bands[0]?.driveCurveDrawn).toBe(true));
+        expect(getBacteriaState(DEVICE).patch.bands[1]?.driveCurveDrawn).toBe(true);
+    });
+
     it('undos and redoes Bitcrush Cascade separately from the preceding Input edit', async () => {
         const initial = rawDevice();
         const sentinel = rawDevice(SENTINEL);
@@ -261,7 +308,7 @@ describe('Bacteria factory preset history', () => {
         render(<BacteriaPanel deviceId={DEVICE} />);
 
         fireEvent.click(screen.getByRole('button', { name: 'Band 3' }));
-        expect(screen.getByRole('button', { name: 'Band 3' })).toHaveAttribute('aria-pressed', 'true');
+        expect(screen.getByRole('button', { name: 'Band 3' })).toHaveAttribute('aria-current', 'true');
 
         fireEvent.click(screen.getByRole('button', { name: 'Presets' }));
         fireEvent.click(screen.getByRole('button', { name: 'Grain Cloud' }));
@@ -269,7 +316,7 @@ describe('Bacteria factory preset history', () => {
         await waitFor(() => expect(getBacteriaState(DEVICE).patch.name).toBe('Grain Cloud'));
         expect(getBacteriaState(DEVICE).patch.bandCount).toBe(1);
         expect(getBacteriaState(DEVICE).activeBand).toBe(0);
-        expect(screen.getByRole('button', { name: 'Band 1' })).toHaveAttribute('aria-pressed', 'true');
+        expect(screen.getByRole('button', { name: 'Band 1' })).toHaveAttribute('aria-current', 'true');
         expect(screen.queryByRole('button', { name: 'Band 3' })).not.toBeInTheDocument();
         expect(screen.queryByText('Band 3')).not.toBeInTheDocument();
     });
@@ -310,7 +357,8 @@ describe('Bacteria factory preset history', () => {
         expect(undoDepth()).toBe(3);
     });
 
-    it('writes Bypass once each way and, as before, adds no undo step', async () => {
+    it('writes Bypass once each way, one undo step each', async () => {
+        const original = rawDevice();
         render(<BacteriaPanel deviceId={DEVICE} />);
         const bypass = screen.getByRole('button', { name: 'Bypass' });
         expect(bypass).toHaveAttribute('aria-pressed', 'false');
@@ -318,18 +366,26 @@ describe('Bacteria factory preset history', () => {
         fireEvent.click(bypass);
 
         expect(bypass).toHaveAttribute('aria-pressed', 'true');
-        await waitFor(() => expect(rawDevice().parameterValues).toHaveProperty('bypass', 1));
+        await waitFor(() => expect(undoDepth()).toBe(1));
+        expect(rawDevice().parameterValues).toHaveProperty('bypass', 1);
         expect(scalar.mock.calls).toEqual([[TRACK, DEVICE, 'bypass', 1]]);
 
         fireEvent.click(bypass);
 
         expect(bypass).toHaveAttribute('aria-pressed', 'false');
-        await waitFor(() => expect(rawDevice().parameterValues).toHaveProperty('bypass', 0));
+        await waitFor(() => expect(undoDepth()).toBe(2));
+        expect(rawDevice().parameterValues).toHaveProperty('bypass', 0);
         expect(scalar.mock.calls).toEqual([
             [TRACK, DEVICE, 'bypass', 1],
             [TRACK, DEVICE, 'bypass', 0],
         ]);
-        expect(undoDepth()).toBe(0);
+
+        await act(undo);
+        expect(bypass).toHaveAttribute('aria-pressed', 'true');
+
+        await act(undo);
+        expect(bypass).toHaveAttribute('aria-pressed', 'false');
+        expect(rawDevice()).toEqual(original);
     });
 
     it.each([

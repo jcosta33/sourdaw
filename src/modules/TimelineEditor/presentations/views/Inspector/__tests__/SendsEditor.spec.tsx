@@ -77,15 +77,18 @@ vi.mock('#/components/ui/slider', () => ({
         onValueChange,
         onValueCommit,
         'aria-label': ariaLabel,
+        'aria-valuetext': ariaValueText,
     }: {
         value: number[];
         onValueChange: (values: number[]) => void;
         onValueCommit: (values: number[]) => void;
         'aria-label'?: string;
+        'aria-valuetext'?: string;
     }) => (
         <input
             type="range"
             aria-label={ariaLabel}
+            aria-valuetext={ariaValueText}
             data-testid="slider"
             value={value[0]}
             onChange={(event) => onValueChange([Number(event.target.value)])}
@@ -179,6 +182,13 @@ describe('SendsEditor', () => {
         const trackWithSend = { ...mockTrack, sends: [{ busId: 'bus-1', level: 0.5, preFader: false }] };
         render(<SendsEditor track={trackWithSend} />);
         expect(screen.getByText('-6.0 dB')).toBeInTheDocument();
+    });
+
+    it('announces the send slider in decibels, not in control travel', () => {
+        const busTrack: Track = { ...mockTrack, id: 'bus-1', name: 'Bus 1', kind: 'bus' };
+        mockUseTracks.mockReturnValue({ tracks: [busTrack] });
+        render(<SendsEditor track={{ ...mockTrack, sends: [{ busId: 'bus-1', level: 0.5, preFader: false }] }} />);
+        expect(screen.getByRole('slider', { name: 'Send to Bus 1' })).toHaveAttribute('aria-valuetext', '-6.0 dB');
     });
 
     it('reads out a closed send as silence rather than a finite level', () => {
@@ -311,7 +321,7 @@ describe('SendsEditor', () => {
             fireEvent.click(screen.getByRole('menuitem', { name: 'Create Bus' }));
             expect(mockExecuteUserAppAction).toHaveBeenCalledWith({
                 type: 'createBus',
-                payload: { name: 'Bus 1' },
+                payload: { busId: expect.any(String), name: 'Bus 1' },
             });
         });
 
@@ -448,7 +458,7 @@ describe('SendsEditor', () => {
         // so the bus enters undo history (#4618).
         expect(mockExecuteUserAppAction).toHaveBeenCalledWith({
             type: 'createBus',
-            payload: { name: 'Bus 1' },
+            payload: { busId: expect.any(String), name: 'Bus 1' },
         });
     });
 
@@ -479,7 +489,7 @@ describe('SendsEditor', () => {
             fireEvent.click(screen.getByRole('button', { name: /Create Bus/i }));
             expect(mockExecuteUserAppAction).toHaveBeenCalledWith({
                 type: 'createBus',
-                payload: { name: 'Bus 2' },
+                payload: { busId: expect.any(String), name: 'Bus 2' },
             });
         });
 
@@ -499,7 +509,7 @@ describe('SendsEditor', () => {
             fireEvent.click(screen.getByRole('button', { name: /Create Bus/i }));
             expect(mockExecuteUserAppAction).toHaveBeenCalledWith({
                 type: 'createBus',
-                payload: { name: 'Bus 4' },
+                payload: { busId: expect.any(String), name: 'Bus 4' },
             });
         });
 
@@ -514,7 +524,7 @@ describe('SendsEditor', () => {
             fireEvent.click(screen.getByRole('button', { name: /Create Bus/i }));
             expect(mockExecuteUserAppAction).toHaveBeenCalledWith({
                 type: 'createBus',
-                payload: { name: 'Bus 1' },
+                payload: { busId: expect.any(String), name: 'Bus 1' },
             });
         });
 
@@ -529,7 +539,7 @@ describe('SendsEditor', () => {
             fireEvent.click(screen.getByRole('button', { name: /Create Bus/i }));
             expect(mockExecuteUserAppAction).toHaveBeenCalledWith({
                 type: 'createBus',
-                payload: { name: 'Bus 1' },
+                payload: { busId: expect.any(String), name: 'Bus 1' },
             });
         });
     });

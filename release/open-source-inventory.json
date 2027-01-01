@@ -146,8 +146,8 @@
             ],
             "digests": [
                 "sha256:c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4:LICENSE",
-                "sha256:c148064afc3d904d474c5f20ee39052ff86085a02d148552ce59f4d0ebd7aeb9:NOTICE",
-                "sha256:a455f31508d04a965b7e4fa345d98271d10d1d91fb2070b58cd6db0f08199d1f:public/legal/DEPENDENCY-LICENSES.txt",
+                "sha256:406da997a173a463040bcbdedbc49e69217e1e53bdce26bbf3b697d377072b6e:NOTICE",
+                "sha256:7c96f3231a5e4ef737181b0ce0325afe1398efe1989977369e3c8a7e494a4fea:public/legal/DEPENDENCY-LICENSES.txt",
                 "sha256:4e2e066a17c4982eb2ba13c1ec0b11cbd5641ddcfd33b4532131cfaa3f10b24b:@curated-packages:release/dependency-license-proofs.json"
             ],
             "licenses": [
@@ -266,7 +266,7 @@
                 "exact pnpm lock graph"
             ],
             "digests": [
-                "sha256:1e4beae4a9133cdc8289df3f47f79d76456053fbf15edb33be242d4b0a0a1888",
+                "sha256:6d28bdca7281fbae5b86690f8cf200a8cbca4bf8784b197217e5e555edaa0cf5",
                 "sha256:da20539796075e22f2ad7f835eb6f1be13a6b540a503d633a85173c02c2aa5c7:public/legal/MLC-WEB-NOTICES.txt",
                 "sha256:012e527786348eb754c18fc674453d44acc945a1b1090e9ac838fec28974713b:public/legal/THIRD-PARTY-NOTICES.md"
             ],
@@ -832,7 +832,7 @@
                 "sha256:baa63486b4260c285cece311e25c2d26d07dcb18ac64526e8983bd1d2aa3d35a:src/modules/BrowserAi/workers/modelStorage/writes.ts",
                 "sha256:6a4d7376cefebb663ab4a21e07d573e2095da84ae4fea229e9f63ec70280892b:src/infra/release/modelReleaseAdmission.ts",
                 "sha256:18b18d9f09369884d0a41b78fa584c04858c167e1738fe56f7cf524960511a8a:src/modules/BrowserAi/models/DdspInstrumentCatalog.ts",
-                "sha256:bf453da79463db02031d22a841f1ffd8002353b5a4fd934dab6237f57299e80f:src/modules/BrowserAi/presentations/views/ModelManagerPanel.tsx",
+                "sha256:844917df48691714058f97a871d8f1f82c4c5bad814230fa54c02055bce8aad5:src/modules/BrowserAi/presentations/views/ModelManagerPanel.tsx",
                 "sha256:ff966a7faa3d3dd4869be77f717af0f0b237a442b6d992af386eb5f69b3baf0e:src/modules/BrowserAi/repositories/removeDdspInstrumentGenerations.ts",
                 "sha256:6da80760b2f0457d3aac04463423c7167a5753c1031eed57f405a9c3911bb023:src/modules/BrowserAi/useCases/downloadModel.ts",
                 "sha256:9c203c47da8270554775737be5517f111078d809ea9c31d1bcf96dd2e7f97a49:src/modules/BrowserAi/useCases/initBrowserAi.ts",
@@ -1366,7 +1366,7 @@
                 "wasm-opt bundled-by-wasm-pack@0.15.1"
             ],
             "digests": [
-                "sha256:c4eda4fa48797963363fdc2da1cf0fca667d431b12144b735cb3293aa107b600:public/wasm/manifest.json"
+                "sha256:228dfcd5222b53cbb03eb6be0c62bb46a4b6a5c64f8dddd3057abd6b2d6bcf8e:public/wasm/manifest.json"
             ],
             "licenses": [
                 "Apache-2.0",
@@ -1438,7 +1438,7 @@
                 "not-applicable:direct-project-source"
             ],
             "digests": [
-                "sha256:4a1bea47b5d0ad1b62675863d8e0907fbaab7b4d50f4bea2574cf56d34bda592:public/themePrepaint.js"
+                "sha256:fd8a7d4f3bf7c81b1ab78853d2b9f0ca11ed8bd5deec7ced356612c589ddf6a9:public/themePrepaint.js"
             ],
             "licenses": [
                 "Apache-2.0"
@@ -1632,8 +1632,12 @@
                 "src/modules/ContentBrowser/presentations/views/Sidebar/searchInstrumentCards.tsx",
                 "src/modules/FactorySynthesis/transformers/bass.ts",
                 "src/modules/FactorySynthesis/transformers/keys.ts",
+                "src/modules/Fermenter/models/FermenterFilterGain.ts",
+                "src/modules/Fermenter/models/FermenterFilterResponse.ts",
+                "src/modules/Fermenter/models/FermenterFilterType.ts",
+                "src/modules/Fermenter/models/FermenterLadderGain.ts",
                 "src/modules/Fermenter/models/FermenterPatch.ts",
-                "src/modules/Fermenter/presentations/components/FilterSection.tsx",
+                "src/modules/Fermenter/presentations/components/FilterTypeKeys.tsx",
                 "src/modules/Fermenter/presentations/components/PresetBrowser.tsx",
                 "src/modules/Fermenter/repositories/fermenterPresets/acousticPresetSpecs.ts",
                 "src/modules/Fermenter/repositories/fermenterPresets/classicSynthPresetSpecs.ts",
@@ -1651,6 +1655,8 @@
                 "src/modules/PluginHost/useCases/faustEngine/builtinDSP.ts",
                 "src/modules/PluginHost/useCases/faustEngine/hammondB3DrawbarFootages.ts",
                 "src/modules/PluginHost/useCases/index.ts",
+                "src/modules/Project/presentations/components/templatePictures/demoPictures.ts",
+                "src/modules/Project/presentations/components/templatePictures/starterPictures.ts",
                 "src/modules/Project/useCases/demoProjects/amberCrumb/addAmberCrumbHarmony.ts",
                 "src/modules/Project/useCases/demoProjects/amberCrumb/amberCrumbConstants.ts",
                 "src/modules/Project/useCases/demoProjects/amberCrumb/createAmberCrumbDemo.ts",
@@ -1911,7 +1917,7 @@
         },
         {
             "path": "pnpm-lock.yaml",
-            "sha256": "1e4beae4a9133cdc8289df3f47f79d76456053fbf15edb33be242d4b0a0a1888"
+            "sha256": "6d28bdca7281fbae5b86690f8cf200a8cbca4bf8784b197217e5e555edaa0cf5"
         },
         {
             "path": "Cargo.toml",
@@ -1928,7 +1934,7 @@
         },
         {
             "path": "public/wasm/manifest.json",
-            "sha256": "c4eda4fa48797963363fdc2da1cf0fca667d431b12144b735cb3293aa107b600"
+            "sha256": "228dfcd5222b53cbb03eb6be0c62bb46a4b6a5c64f8dddd3057abd6b2d6bcf8e"
         }
     ],
     "externalReferences": [
@@ -2659,6 +2665,8 @@
                 "src/modules/ContentBrowser/presentations/views/Sidebar/instrumentsTab/catalog.ts",
                 "src/modules/FactorySynthesis/transformers/keys.ts",
                 "src/modules/PluginHost/useCases/faustEngine/builtinDSP.ts",
+                "src/modules/Project/presentations/components/templatePictures/demoPictures.ts",
+                "src/modules/Project/presentations/components/templatePictures/starterPictures.ts",
                 "src/modules/Project/useCases/demoProjects/amberCrumb/addAmberCrumbHarmony.ts",
                 "src/modules/Project/useCases/demoProjects/amberCrumb/amberCrumbConstants.ts",
                 "src/modules/Project/useCases/demoProjects/amberCrumb/createAmberCrumbDemo.ts",
@@ -2677,8 +2685,11 @@
                 "docs/manual/devices/17-fermenter.md",
                 "src/modules/Arrangement/repositories/presets/faustInstruments/minimoogFmPresets.ts",
                 "src/modules/Fermenter/AGENTS.md",
+                "src/modules/Fermenter/models/FermenterFilterGain.ts",
+                "src/modules/Fermenter/models/FermenterFilterResponse.ts",
+                "src/modules/Fermenter/models/FermenterFilterType.ts",
+                "src/modules/Fermenter/models/FermenterLadderGain.ts",
                 "src/modules/Fermenter/models/FermenterPatch.ts",
-                "src/modules/Fermenter/presentations/components/FilterSection.tsx",
                 "src/modules/Fermenter/presentations/components/PresetBrowser.tsx",
                 "src/modules/Fermenter/repositories/fermenterPresets/starterPresetSpecs.ts",
                 "src/modules/PluginHost/useCases/faustEngine/builtinDSP.ts"
@@ -2833,8 +2844,8 @@
             "paths": [
                 "docs/manual/devices/17-fermenter.md",
                 "src/modules/Fermenter/AGENTS.md",
+                "src/modules/Fermenter/models/FermenterFilterType.ts",
                 "src/modules/Fermenter/models/FermenterPatch.ts",
-                "src/modules/Fermenter/presentations/components/FilterSection.tsx",
                 "src/modules/Fermenter/repositories/fermenterPresets/starterPresetSpecs.ts"
             ]
         },
@@ -2862,8 +2873,10 @@
             "paths": [
                 "docs/manual/devices/17-fermenter.md",
                 "src/modules/Fermenter/AGENTS.md",
+                "src/modules/Fermenter/models/FermenterFilterResponse.ts",
+                "src/modules/Fermenter/models/FermenterFilterType.ts",
                 "src/modules/Fermenter/models/FermenterPatch.ts",
-                "src/modules/Fermenter/presentations/components/FilterSection.tsx",
+                "src/modules/Fermenter/presentations/components/FilterTypeKeys.tsx",
                 "src/modules/Fermenter/repositories/fermenterPresets/classicSynthPresetSpecs.ts",
                 "src/modules/Fermenter/repositories/fermenterPresets/padKeyStringPresetSpecs.ts",
                 "src/modules/Project/useCases/demoProjects/nebulaDrift/configureNebulaDriftDevices.ts"

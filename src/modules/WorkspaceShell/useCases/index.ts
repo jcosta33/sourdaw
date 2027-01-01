@@ -10,8 +10,8 @@ export { resetDisplayScaleForStartup } from './resetDisplayScaleForStartup';
 
 export { getScratchPadHandlers } from './getScratchPadHandlers';
 
+export { showBottomDockAgent } from './panels/bottomDock/showBottomDockAgent';
 export { showBottomDockEditor } from './panels/bottomDock/showBottomDockEditor';
-export { getDevicePanelFocusFallback } from './panels/devicePanels/getDevicePanelFocusFallback';
 export { showDevicePanel } from './panels/devicePanels/showDevicePanel';
 export { showDevicePanelForType } from './panels/devicePanels/showDevicePanelForType';
 

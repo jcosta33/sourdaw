@@ -13,15 +13,20 @@ const BOXED_FIELD_STATES = [
     'aria-invalid:ring-1 aria-invalid:ring-destructive/70',
 ];
 
+/** A field standing in its own recess. */
+const RECESSED_FIELD = [
+    'daw-recess h-8 w-full min-w-0 rounded-sm px-[13px] py-[5px] text-sm text-text-primary transition-[color,box-shadow,border-color,filter] outline-none selection:bg-lit/30 selection:text-text-primary file:inline-flex file:h-6 file:border-0 file:bg-transparent file:text-sm file:font-medium file:text-foreground placeholder:text-text-tertiary disabled:pointer-events-none disabled:cursor-not-allowed disabled:text-text-secondary forced-colors:disabled:text-[GrayText]',
+    FORCED_EDGE_CLASS_NAME,
+    'focus-visible:ring-1 focus-visible:ring-ring',
+    'aria-invalid:ring-1 aria-invalid:ring-destructive/70',
+];
+
 const inputVariants = cva('', {
     variants: {
         variant: {
-            default: [
-                'daw-recess h-8 w-full min-w-0 rounded-sm px-[13px] py-[5px] text-sm text-text-primary transition-[color,box-shadow,border-color,filter] outline-none selection:bg-lit/30 selection:text-text-primary file:inline-flex file:h-6 file:border-0 file:bg-transparent file:text-sm file:font-medium file:text-foreground placeholder:text-text-tertiary disabled:pointer-events-none disabled:cursor-not-allowed disabled:text-text-secondary forced-colors:disabled:text-[GrayText]',
-                FORCED_EDGE_CLASS_NAME,
-                'focus-visible:ring-1 focus-visible:ring-ring',
-                'aria-invalid:ring-1 aria-invalid:ring-destructive/70',
-            ],
+            default: RECESSED_FIELD,
+            /** The one field of a prompt. */
+            question: [...RECESSED_FIELD, 'h-[30px] px-[9px] py-0'],
             /**
              * For a field already inside a recess: no second floor, only a resting line. The line is an inset ring,
              * so the field keeps the default's size and text position.

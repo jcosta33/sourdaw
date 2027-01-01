@@ -673,9 +673,7 @@ const DEFAULT_SOURCES: Record<NativeDspDeviceType, DeviceDefaults> = {
             },
         ],
         noPatchReason: '',
-        noPanelReason:
-            '`CrustControlZone` declares two reset literals and both forward a prop (`defaultValue={def}`) from a ' +
-            'shared knob wrapper, so neither is a literal at the call site this scanner reads.',
+        noPanelReason: '',
     },
     bacteria: {
         moduleDir: 'src/modules/Bacteria',
@@ -1008,10 +1006,9 @@ const NON_DEFAULT_MODEL_DECLARATIONS: readonly {
         reason:
             'Per-space preset overlays applied *on top of* `DEFAULT_PARAMS`, so they are presets rather than ' +
             'defaults. Note for the `damping` row below, where an earlier revision of this file counted the ' +
-            '`hall` overlay as a third vote for 0.3: it is not one. `expandSpacePreset` has a single production ' +
-            'caller — the space-tile click handler in `ProofChamberPanel` — so no overlay runs until a user ' +
-            'picks a space, and `DEFAULT_PARAMS.space` naming `hall` does not mean the hall overlay has been ' +
-            'applied.',
+            '`hall` overlay as a third vote for 0.3: it is not one. The only production write of an expanded ' +
+            'space is the Dutch Oven preset choice, so no overlay is applied until a user picks a space, and ' +
+            '`DEFAULT_PARAMS.space` naming `hall` does not mean the hall overlay has been applied.',
     },
     {
         file: 'src/modules/ProofChamber/models/ProofChamberState.ts',
@@ -1216,12 +1213,20 @@ const KNOWN_DEFAULT_DIVERGENCES: readonly DefaultDivergence[] = [];
  */
 const PANEL_FILES: readonly { readonly file: string; readonly declared?: number; readonly readable: number }[] = [
     { file: 'src/modules/Bacteria/presentations/components/BandStrip.tsx', declared: 1, readable: 1 },
-    { file: 'src/modules/Bacteria/presentations/views/BacteriaInputGainKnob.tsx', declared: 1, readable: 1 },
+    // Draws every band knob from the typed knob table, so it writes no literal.
+    { file: 'src/modules/Bacteria/presentations/views/BacteriaBandKnob.tsx', readable: 0 },
+    { file: 'src/modules/Bacteria/presentations/views/BacteriaBandStrip.tsx', declared: 1, readable: 1 },
+    // The input and output trims.
+    { file: 'src/modules/Bacteria/presentations/views/BacteriaInputGainKnob.tsx', declared: 2, readable: 2 },
     { file: 'src/modules/Bacteria/presentations/views/BacteriaMixKnob.tsx', declared: 1, readable: 1 },
     { file: 'src/modules/Bacteria/presentations/views/BacteriaPanelMorphSections.tsx', readable: 0 },
     { file: 'src/modules/Bacteria/presentations/views/BacteriaPanelParts.tsx', readable: 0 },
-    { file: 'src/modules/Crumbs/presentations/components/CrumbsControls.tsx', declared: 14, readable: 10 },
+    { file: 'src/modules/Crumbs/presentations/components/CrumbsControls.tsx', declared: 13, readable: 10 },
     { file: 'src/modules/Crust/presentations/components/CrustControlZone.tsx', readable: 0 },
+    { file: 'src/modules/Crust/presentations/components/CrustDetectorSection.tsx', declared: 3, readable: 3 },
+    { file: 'src/modules/Crust/presentations/components/CrustKnob.tsx', readable: 0 },
+    { file: 'src/modules/Crust/presentations/components/CrustSaturationSection.tsx', declared: 2, readable: 2 },
+    { file: 'src/modules/Crust/presentations/components/CrustTimingSection.tsx', declared: 3, readable: 3 },
     { file: 'src/modules/Fermenter/presentations/components/AdditiveSection.tsx', readable: 0 },
     { file: 'src/modules/Fermenter/presentations/components/CrumbsSection.tsx', readable: 0 },
     { file: 'src/modules/Fermenter/presentations/components/EffectKnobs.tsx', readable: 0 },
@@ -1259,9 +1264,11 @@ const PANEL_FILES: readonly { readonly file: string; readonly declared?: number;
     { file: 'src/modules/Levain/presentations/components/ExpressionPanel.tsx', readable: 0 },
     { file: 'src/modules/Levain/presentations/components/HumanizePanel.tsx', readable: 0 },
     { file: 'src/modules/Levain/presentations/components/LegatoTuning.tsx', readable: 0 },
+    { file: 'src/modules/Levain/presentations/components/LevainLegatoControls.tsx', readable: 0 },
     { file: 'src/modules/Levain/presentations/components/LevainMacroStrip.tsx', readable: 0 },
+    { file: 'src/modules/Levain/presentations/components/LevainMicGroup.tsx', readable: 0 },
+    { file: 'src/modules/Levain/presentations/components/LevainOutputGroup.tsx', declared: 1, readable: 1 },
     { file: 'src/modules/Levain/presentations/components/MicBlendSlider.tsx', readable: 0 },
-    { file: 'src/modules/Levain/presentations/views/LevainPanel.tsx', declared: 1, readable: 1 },
     { file: 'src/modules/Proof/presentations/components/ProofDynSection.tsx', readable: 0 },
     { file: 'src/modules/Proof/presentations/components/ProofEqSection.tsx', readable: 0 },
     { file: 'src/modules/Proof/presentations/components/ProofExciterSection.tsx', readable: 0 },
@@ -1271,7 +1278,7 @@ const PANEL_FILES: readonly { readonly file: string; readonly declared?: number;
     { file: 'src/modules/Proof/presentations/views/ProofPanel.tsx', readable: 0 },
     { file: 'src/modules/Proof/presentations/views/ProofSignalChainSection.tsx', readable: 0 },
     { file: 'src/modules/ProofChamber/presentations/views/ProofChamberPanelParts.tsx', readable: 0 },
-    { file: 'src/modules/ProofChamber/presentations/views/ProofChamberPanelSections.tsx', declared: 17, readable: 17 },
+    { file: 'src/modules/ProofChamber/presentations/views/ProofChamberPanelSections.tsx', declared: 15, readable: 15 },
     { file: 'src/modules/Toaster/presentations/views/MasterKnob.tsx', declared: 1, readable: 1 },
     { file: 'src/modules/Toaster/presentations/views/toaster/kitKnobs.tsx', readable: 0 },
     { file: 'src/modules/Toaster/presentations/views/toaster/padKnobs.tsx', readable: 0 },

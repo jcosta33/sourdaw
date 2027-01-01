@@ -18,15 +18,16 @@ import { Button } from '#/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '#/components/ui/tooltip';
 import { compileReorderDevicesAction, getPluginById, projectTrackToLiveStrip } from '#/modules/Arrangement/useCases';
 import { executeUserAppAction } from '#/modules/Command/useCases';
-import { closePluginGui, openPluginGui } from '#/modules/PluginHost/useCases';
 import { showDevicePanelForType } from '#/modules/WorkspaceShell/useCases';
 import { cn } from '#/utils/Styles/cn';
 import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
 
 import { type Device } from '../../../models/TrackViewTypes';
 
-import { type DeviceEditor, type DeviceSlot } from './deriveDeviceSlot';
+import { claimRemoveKey } from './claimRemoveKey';
+import { type DeviceSlot } from './deriveDeviceSlot';
 import { DeviceCardMenu } from './DeviceCardMenu';
+import { toggleDeviceEditor } from './toggleDeviceEditor';
 
 type DeviceCategory = NonNullable<ReturnType<typeof getPluginById>>['category'];
 
@@ -100,14 +101,6 @@ function reorderDevice(event: DragEvent, trackId: string, targetDeviceId: string
     }
 }
 
-function toggleEditor(editor: DeviceEditor): void {
-    if (editor.isOpen) {
-        void closePluginGui(editor.instanceId);
-        return;
-    }
-    void openPluginGui(editor.instanceId);
-}
-
 const DevicePowerKey = ({ device, unavailable }: { device: Device; unavailable: boolean }): ReactElement => {
     const lit = !device.bypassed && !unavailable;
     const switchLabel = `${device.bypassed ? 'Enable' : 'Bypass'} ${device.name}`;
@@ -169,7 +162,7 @@ const DeviceOpenKey = ({ device, slot, onSelectDevice }: DeviceOpenKeyProps): Re
                 aria-hidden="true"
                 className={cn(
                     'grid w-6 shrink-0 place-items-center',
-                    quiet ? 'text-choice-idle' : 'text-(--color-browser-row-glyph)'
+                    quiet ? 'text-choice-idle' : 'text-(--color-device-glyph)'
                 )}
             >
                 <Icon className="size-3.5" />
@@ -220,7 +213,7 @@ const DeviceHeadKeys = ({ device, slot, onRemove }: DeviceHeadKeysProps): ReactE
                             size="icon-sm"
                             aria-label={`${editor.isOpen ? 'Close' : 'Open'} editor for ${device.name}`}
                             aria-pressed={editor.isOpen}
-                            onClick={() => toggleEditor(editor)}
+                            onClick={() => toggleDeviceEditor(editor)}
                         >
                             <LayoutGrid className="size-3.5" />
                         </Button>
@@ -386,7 +379,10 @@ export const DeviceCard = ({
                 }}
                 onDrop={(event) => reorderDevice(event, trackId, device.id)}
                 onContextMenu={openMenuAtPointer}
-                onKeyDown={openMenuFromKey}
+                onKeyDown={(event) => {
+                    claimRemoveKey(event, () => remove(true));
+                    openMenuFromKey(event);
+                }}
             >
                 <div className="flex h-[38px] items-center gap-2 pr-2.5 pl-1.5">
                     <DevicePowerKey device={device} unavailable={slot.unavailable} />
@@ -404,7 +400,7 @@ export const DeviceCard = ({
                     editor={slot.editor}
                     onToggleEditor={() => {
                         if (slot.editor) {
-                            toggleEditor(slot.editor);
+                            toggleDeviceEditor(slot.editor);
                         }
                     }}
                     onRemove={remove}

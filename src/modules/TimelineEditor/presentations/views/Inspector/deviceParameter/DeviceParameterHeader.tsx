@@ -8,6 +8,10 @@ import { cn } from '#/utils/Styles/cn';
 
 import { type DeviceParameterView as DeviceParameter } from '../../../../models/PluginDescriptorViewTypes';
 import { type Device } from '../../../../models/TrackViewTypes';
+import {
+    LEARN_KEY_LEADING_CLASS_NAME,
+    LEARN_KEY_TRAILING_CLASS_NAME,
+} from '../../../components/Inspector/learnKeyClassNames';
 import { addAutomationLaneWithBaseValue } from '../../../helpers/addBuiltinAutomationLane';
 import { removeAutomationLaneWithUndo } from '../../../helpers/removeAutomationLaneWithUndo';
 
@@ -102,7 +106,12 @@ export const DeviceParameterHeader = ({
                 <label className="min-w-0 flex-1 truncate text-label font-medium text-foreground" title={param.name}>
                     {param.name}
                 </label>
-                <Row gap={1.5} shrink={false} className="ml-auto mt-0.5">
+                {/* The automation key is drawn to the edge; without it the learn key ends the row. */}
+                <Row
+                    gap={1.5}
+                    shrink={false}
+                    className={cn('ml-auto mt-0.5', !param.automatable && LEARN_KEY_TRAILING_CLASS_NAME)}
+                >
                     {isDiscrete ? null : (
                         <span className="shrink-0 font-mono text-value tabular-nums text-muted-foreground">
                             {display.value}
@@ -121,7 +130,7 @@ export const DeviceParameterHeader = ({
         );
     }
     return (
-        <Stack justify="center" grow gap={1.5} className="min-w-0 overflow-hidden">
+        <Stack justify="center" grow gap={1.5} className="min-w-0">
             <label className="w-full min-w-0 truncate text-label font-medium text-foreground" title={param.name}>
                 {param.name}
             </label>
@@ -131,7 +140,7 @@ export const DeviceParameterHeader = ({
                     {display.unit ? ` ${display.unit}` : ''}
                 </span>
             ) : null}
-            <Row gap={1.5} wrap className="mt-0.5">
+            <Row gap={1.5} wrap className={cn('mt-0.5', LEARN_KEY_LEADING_CLASS_NAME)}>
                 <DeviceParameterActions
                     param={param}
                     device={device}

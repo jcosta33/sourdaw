@@ -27,6 +27,8 @@ import { ArrangementSelector } from './ArrangementSelector';
 import { RecentProjectsSubmenu } from './RecentProjectsSubmenu';
 import { TemplateChooser } from './TemplateChooser';
 
+const CLEARS_PROJECT_BAR_OFFSET = 8;
+
 const startNewProject = (): void => {
     const isStillChosen = pendingProjectReplacements.capture();
     void (async () => {
@@ -164,16 +166,17 @@ export const RecentProjectsMenu = ({
                         data-testid="project-name"
                         aria-label={`Project menu: ${name}`}
                         aria-describedby={describedBy}
-                        className="h-[26px] min-w-0 shrink gap-1.5 rounded-sm px-1.5 text-sm font-normal text-text-primary hover:bg-accent aria-expanded:bg-accent"
+                        className="h-[30px] min-w-0 shrink gap-1.5 rounded-sm px-1.5 text-sm font-normal text-text-primary hover:bg-accent aria-expanded:bg-accent"
                     >
                         <span className="transport-bar__project-title min-w-8 truncate" title={name}>
                             {name}
                         </span>
-                        <ChevronDown data-testid="project-menu-chevron" className="size-3" aria-hidden="true" />
+                        <ChevronDown data-testid="project-menu-chevron" className="size-4" aria-hidden="true" />
                     </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent
                     align="start"
+                    sideOffset={CLEARS_PROJECT_BAR_OFFSET}
                     loop
                     aria-label="Project menu"
                     // Radix names the menu after its trigger, whose name carries the project's.

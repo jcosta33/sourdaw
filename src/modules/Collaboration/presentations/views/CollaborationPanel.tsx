@@ -12,6 +12,7 @@ import { logger } from '#/infra/logger/appLogger';
 import { useStore } from '#/infra/store/useStore';
 import { workspaceStore } from '#/modules/WorkspaceShell/stores';
 import { closeCollaborationPanel } from '#/modules/WorkspaceShell/useCases';
+import { READABLE_WHEN_UNAVAILABLE_CLASS_NAME } from '#/utils/Styles/readableText';
 
 import { acceptAnswer } from '../../useCases/collaboration/acceptAnswer';
 import { createSession } from '../../useCases/collaboration/createSession';
@@ -181,7 +182,7 @@ export const CollaborationPanel = (): ReactElement | null => {
                 className="rounded-t-lg px-3 py-2"
                 startSlot={<Users className="size-3.5 text-muted-foreground" />}
                 title="Collaborate"
-                titleClassName="text-xs font-medium normal-case tracking-normal text-foreground"
+                titleClassName="text-xs font-medium normal-case tracking-normal text-text-name"
                 actions={
                     <Button variant="ghost" size="icon-xs" onClick={closeCollaborationPanel} aria-label="Close">
                         <X className="size-3" />
@@ -236,7 +237,11 @@ export const CollaborationPanel = (): ReactElement | null => {
                                         ) : (
                                             <Copy className="size-3" />
                                         )}
-                                        {isGeneratingInvite ? 'Gathering...' : 'Copy Invite'}
+                                        {isGeneratingInvite ? (
+                                            <span className={READABLE_WHEN_UNAVAILABLE_CLASS_NAME}>Gathering...</span>
+                                        ) : (
+                                            'Copy Invite'
+                                        )}
                                     </Button>
                                     <Button
                                         variant="default"
@@ -303,7 +308,11 @@ export const CollaborationPanel = (): ReactElement | null => {
                             className="w-full gap-1"
                         >
                             {isLeaving ? <Loader2 className="size-3 animate-spin" /> : null}
-                            {isLeaving ? 'Leaving...' : 'Leave Session'}
+                            {isLeaving ? (
+                                <span className={READABLE_WHEN_UNAVAILABLE_CLASS_NAME}>Leaving...</span>
+                            ) : (
+                                'Leave Session'
+                            )}
                         </Button>
                     </>
                 ) : (
@@ -327,7 +336,11 @@ export const CollaborationPanel = (): ReactElement | null => {
                                 className="w-full gap-1"
                             >
                                 {isCreating ? <Loader2 className="size-3 animate-spin" /> : null}
-                                {isCreating ? 'Starting...' : 'Start Session'}
+                                {isCreating ? (
+                                    <span className={READABLE_WHEN_UNAVAILABLE_CLASS_NAME}>Starting...</span>
+                                ) : (
+                                    'Start Session'
+                                )}
                             </Button>
                         </CollaborationBlock>
 
@@ -356,7 +369,11 @@ export const CollaborationPanel = (): ReactElement | null => {
                                 className="w-full gap-1"
                             >
                                 {isJoining ? <Loader2 className="size-3 animate-spin" /> : null}
-                                {isJoining ? 'Gathering...' : 'Join Session'}
+                                {isJoining ? (
+                                    <span className={READABLE_WHEN_UNAVAILABLE_CLASS_NAME}>Gathering...</span>
+                                ) : (
+                                    'Join Session'
+                                )}
                             </Button>
                         </CollaborationBlock>
                     </>
