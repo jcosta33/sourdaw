@@ -12,6 +12,29 @@ type OfferBackupRecoveryInput = {
     shouldContinue?: () => boolean;
 };
 
+async function findRecoverableBackup(
+    projectId: string
+): Promise<Awaited<ReturnType<typeof findNewestValidProjectBackup>>> {
+    try {
+        return await findNewestValidProjectBackup(projectId);
+    } catch (error) {
+        logger.warn('[offerBackupRecoveryForFailedOpen] Could not inspect automatic backups:', error);
+        return null;
+    }
+}
+
+function mapRecoveryOutcome(
+    outcome: Awaited<ReturnType<typeof openProjectBackupAsCopy>>
+): 'recovered' | 'cancelled' | 'failed' {
+    if (outcome.status === 'committed') {
+        return 'recovered';
+    }
+    if (outcome.status === 'cancelled' || outcome.status === 'aborted') {
+        return 'cancelled';
+    }
+    return 'failed';
+}
+
 /**
  * When opening a stored project fails without destroying the current session,
  * check for a verified backup and ask whether to open it as a copy.
@@ -23,14 +46,7 @@ export async function offerBackupRecoveryForFailedOpen(
         return 'unavailable';
     }
 
-    let backup: Awaited<ReturnType<typeof findNewestValidProjectBackup>>;
-    try {
-        backup = await findNewestValidProjectBackup(input.projectId);
-    } catch (error) {
-        logger.warn('[offerBackupRecoveryForFailedOpen] Could not inspect automatic backups:', error);
-        return 'unavailable';
-    }
-
+    const backup = await findRecoverableBackup(input.projectId);
     if (input.shouldContinue?.() === false) {
         return 'cancelled';
     }
@@ -51,11 +67,5 @@ export async function offerBackupRecoveryForFailedOpen(
     }
 
     const outcome = await openProjectBackupAsCopy(backup.backupId, input.mode ? { mode: input.mode } : undefined);
-    if (outcome.status === 'committed') {
-        return 'recovered';
-    }
-    if (outcome.status === 'cancelled' || outcome.status === 'aborted') {
-        return 'cancelled';
-    }
-    return 'failed';
+    return mapRecoveryOutcome(outcome);
 }
