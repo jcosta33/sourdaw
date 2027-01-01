@@ -9,53 +9,31 @@ import { isCrumbsParamPreviewing, resolveCrumbsProjectParameters } from '../../s
 
 const CRUMBS_DEVICE_TYPE = 'builtin-crumbs';
 
-export type SyncedCrumbsParams = Partial<Record<CrumbsPersistedParamId, number>>;
+type SyncedCrumbsParams = Partial<Record<CrumbsPersistedParamId, number>>;
 
-export type CrumbsParamSyncState = {
+type CrumbsParamSyncState = {
     syncedParams: Map<string, SyncedCrumbsParams>;
+    inFlightParams: Map<string, SyncedCrumbsParams>;
     pendingParamSync: Set<string>;
     needsResyncOnAttach: Set<string>;
     resyncEpoch: Map<string, number>;
 };
 
-export function createCrumbsParamSyncState(): CrumbsParamSyncState {
-    return {
-        syncedParams: new Map<string, SyncedCrumbsParams>(),
-        pendingParamSync: new Set<string>(),
-        needsResyncOnAttach: new Set<string>(),
-        resyncEpoch: new Map<string, number>(),
-    };
-}
+export type CrumbsParamSyncDeps = {
+    isLive: (deviceId: string) => boolean;
+    captureIsCurrent: (deviceId: string) => (() => boolean) | undefined;
+    queue: (deviceId: string, work: () => Promise<void>) => void;
+};
 
-export function clearCrumbsParamSyncState(state: CrumbsParamSyncState): void {
-    state.syncedParams.clear();
-    state.pendingParamSync.clear();
-    state.needsResyncOnAttach.clear();
-    state.resyncEpoch.clear();
-}
+export type CrumbsParamSync = {
+    push: (deviceId: string, isCurrent: () => boolean) => Promise<void>;
+    syncIfChanged: (deviceId: string, parameterValues: Readonly<Record<string, unknown>> | undefined) => void;
+    deleteDevice: (deviceId: string) => void;
+    clear: () => void;
+    subscribeAttachmentResync: () => () => void;
+};
 
-export function deleteCrumbsParamSyncDevice(state: CrumbsParamSyncState, deviceId: string): void {
-    state.syncedParams.delete(deviceId);
-    state.pendingParamSync.delete(deviceId);
-    state.needsResyncOnAttach.delete(deviceId);
-    state.resyncEpoch.delete(deviceId);
-}
-
-export function readCrumbsDevices(
-    state: TrackStoreState | null
-): ReadonlyMap<string, Readonly<Record<string, unknown>> | undefined> {
-    const devices = new Map<string, Readonly<Record<string, unknown>> | undefined>();
-    for (const track of state?.tracks ?? []) {
-        for (const device of track.devices) {
-            if (device.type === CRUMBS_DEVICE_TYPE) {
-                devices.set(device.id, device.parameterValues);
-            }
-        }
-    }
-    return devices;
-}
-
-export function readCrumbsDeviceParameterValues(
+function readCrumbsDeviceParameterValues(
     state: TrackStoreState | null,
     deviceId: string
 ): Readonly<Record<string, unknown>> | undefined {
@@ -69,7 +47,7 @@ export function readCrumbsDeviceParameterValues(
     return undefined;
 }
 
-export function collectCrumbsParameterWrites(
+function collectCrumbsParameterWrites(
     deviceId: string,
     resolved: Readonly<Record<CrumbsPersistedParamId, number>>,
     synced: SyncedCrumbsParams | undefined
@@ -88,107 +66,162 @@ export function collectCrumbsParameterWrites(
     return writes;
 }
 
-export function hasUnsyncedCrumbsParameters(
+function hasUnsyncedCrumbsParameters(
     deviceId: string,
     parameterValues: Readonly<Record<string, unknown>> | undefined,
-    synced: SyncedCrumbsParams | undefined
+    synced: SyncedCrumbsParams | undefined,
+    inFlight: SyncedCrumbsParams | undefined
 ): boolean {
-    if (synced === undefined) {
+    const effective: SyncedCrumbsParams | undefined = synced || inFlight ? { ...synced, ...inFlight } : undefined;
+    if (effective === undefined) {
         return true;
     }
     const resolved = resolveCrumbsProjectParameters(parameterValues);
-    return collectCrumbsParameterWrites(deviceId, resolved, synced).length > 0;
+    return collectCrumbsParameterWrites(deviceId, resolved, effective).length > 0;
 }
 
-export async function pushCrumbsNativeParameters(
+async function pushDeviceParameters(
     deviceId: string,
-    paramSync: CrumbsParamSyncState,
+    state: CrumbsParamSyncState,
     isCurrent: () => boolean
 ): Promise<void> {
     if (!isCurrent()) {
         return;
     }
 
-    const epoch = paramSync.resyncEpoch.get(deviceId) ?? 0;
+    const epoch = state.resyncEpoch.get(deviceId) ?? 0;
     const parameterValues = readCrumbsDeviceParameterValues(trackStore.value, deviceId);
     const resolved = resolveCrumbsProjectParameters(parameterValues);
-    const previous = paramSync.syncedParams.get(deviceId);
+    const previous = state.syncedParams.get(deviceId);
     const writes = collectCrumbsParameterWrites(deviceId, resolved, previous);
     if (writes.length === 0) {
         if (!previous) {
-            paramSync.syncedParams.set(deviceId, {});
+            state.syncedParams.set(deviceId, {});
         }
         return;
     }
 
-    const results = await Promise.allSettled(
-        writes.map(([paramId, value]) => setCrumbsParam(deviceId, paramId, value))
-    );
-    if (!isCurrent() || (paramSync.resyncEpoch.get(deviceId) ?? 0) !== epoch) {
-        return;
+    const inFlight: SyncedCrumbsParams = {};
+    for (const [paramId, value] of writes) {
+        inFlight[paramId] = value;
     }
+    state.inFlightParams.set(deviceId, inFlight);
 
-    const next: SyncedCrumbsParams = { ...paramSync.syncedParams.get(deviceId) };
-    for (const [index, [paramId, value]] of writes.entries()) {
-        const result = results[index];
-        if (result?.status === 'fulfilled') {
-            next[paramId] = value;
-            continue;
-        }
-        const reason = result?.status === 'rejected' ? result.reason : 'unknown error';
-        logger.warn(`[Crumbs] could not set native parameter "${paramId}" for ${deviceId}: ${String(reason)}`);
-    }
-
-    paramSync.syncedParams.set(deviceId, next);
-}
-
-export function queueCrumbsParameterSync(
-    paramSync: CrumbsParamSyncState,
-    deviceId: string,
-    captureIsCurrent: (deviceId: string) => (() => boolean) | undefined,
-    queue: (deviceId: string, work: () => Promise<void>) => void
-): void {
-    if (paramSync.pendingParamSync.has(deviceId)) {
-        return;
-    }
-    const isCurrent = captureIsCurrent(deviceId);
-    if (!isCurrent) {
-        return;
-    }
-    paramSync.pendingParamSync.add(deviceId);
-    queue(deviceId, async () => {
-        paramSync.pendingParamSync.delete(deviceId);
-        if (!isCurrent() || readCrumbsNativeLifecycle(deviceId) !== 'bound') {
+    try {
+        const results = await Promise.allSettled(
+            writes.map(([paramId, value]) => setCrumbsParam(deviceId, paramId, value))
+        );
+        if (!isCurrent() || (state.resyncEpoch.get(deviceId) ?? 0) !== epoch) {
             return;
         }
-        await pushCrumbsNativeParameters(deviceId, paramSync, isCurrent);
-    });
+
+        const next: SyncedCrumbsParams = { ...state.syncedParams.get(deviceId) };
+        for (const [index, [paramId, value]] of writes.entries()) {
+            const result = results[index];
+            if (result?.status === 'fulfilled') {
+                next[paramId] = value;
+                continue;
+            }
+            const reason: unknown = result?.status === 'rejected' ? result.reason : 'unknown error';
+            logger.warn(`[Crumbs] could not set native parameter "${paramId}" for ${deviceId}: ${String(reason)}`);
+        }
+
+        state.syncedParams.set(deviceId, next);
+    } finally {
+        if (state.inFlightParams.get(deviceId) === inFlight) {
+            state.inFlightParams.delete(deviceId);
+        }
+    }
 }
 
-export function subscribeCrumbsAttachmentParamResync(
-    paramSync: CrumbsParamSyncState,
-    isLive: (deviceId: string) => boolean,
-    captureIsCurrent: (deviceId: string) => (() => boolean) | undefined,
-    queue: (deviceId: string, work: () => Promise<void>) => void
-): () => void {
-    let previouslyAttached = new Set<string>(crumbsEngineAttachmentStore.value ?? []);
-    return crumbsEngineAttachmentStore.subscribe((attachedIds) => {
-        const currentAttached = attachedIds ?? new Set<string>();
-        for (const deviceId of previouslyAttached) {
-            if (!currentAttached.has(deviceId) && isLive(deviceId)) {
-                paramSync.resyncEpoch.set(deviceId, (paramSync.resyncEpoch.get(deviceId) ?? 0) + 1);
-                paramSync.syncedParams.delete(deviceId);
-                paramSync.needsResyncOnAttach.add(deviceId);
-            }
+export function createCrumbsParamSync(deps: CrumbsParamSyncDeps): CrumbsParamSync {
+    const state: CrumbsParamSyncState = {
+        syncedParams: new Map<string, SyncedCrumbsParams>(),
+        inFlightParams: new Map<string, SyncedCrumbsParams>(),
+        pendingParamSync: new Set<string>(),
+        needsResyncOnAttach: new Set<string>(),
+        resyncEpoch: new Map<string, number>(),
+    };
+
+    const push = (deviceId: string, isCurrent: () => boolean): Promise<void> =>
+        pushDeviceParameters(deviceId, state, isCurrent);
+
+    const queueParameterSync = (deviceId: string): void => {
+        if (state.pendingParamSync.has(deviceId)) {
+            return;
         }
-        for (const deviceId of currentAttached) {
-            if (!previouslyAttached.has(deviceId) && paramSync.needsResyncOnAttach.has(deviceId)) {
-                paramSync.needsResyncOnAttach.delete(deviceId);
-                if (isLive(deviceId)) {
-                    queueCrumbsParameterSync(paramSync, deviceId, captureIsCurrent, queue);
+        const isCurrent = deps.captureIsCurrent(deviceId);
+        if (!isCurrent) {
+            return;
+        }
+        state.pendingParamSync.add(deviceId);
+        deps.queue(deviceId, async () => {
+            if (!isCurrent()) {
+                return;
+            }
+            state.pendingParamSync.delete(deviceId);
+            if (readCrumbsNativeLifecycle(deviceId) !== 'bound') {
+                return;
+            }
+            await push(deviceId, isCurrent);
+        });
+    };
+
+    const syncIfChanged = (
+        deviceId: string,
+        parameterValues: Readonly<Record<string, unknown>> | undefined
+    ): void => {
+        if (
+            hasUnsyncedCrumbsParameters(
+                deviceId,
+                parameterValues,
+                state.syncedParams.get(deviceId),
+                state.inFlightParams.get(deviceId)
+            )
+        ) {
+            queueParameterSync(deviceId);
+        }
+    };
+
+    const deleteDevice = (deviceId: string): void => {
+        state.syncedParams.delete(deviceId);
+        state.inFlightParams.delete(deviceId);
+        state.pendingParamSync.delete(deviceId);
+        state.needsResyncOnAttach.delete(deviceId);
+        state.resyncEpoch.delete(deviceId);
+    };
+
+    const clear = (): void => {
+        state.syncedParams.clear();
+        state.inFlightParams.clear();
+        state.pendingParamSync.clear();
+        state.needsResyncOnAttach.clear();
+        state.resyncEpoch.clear();
+    };
+
+    const subscribeAttachmentResync = (): (() => void) => {
+        let previouslyAttached = new Set<string>(crumbsEngineAttachmentStore.value ?? []);
+        return crumbsEngineAttachmentStore.subscribe((attachedIds) => {
+            const currentAttached = attachedIds ?? new Set<string>();
+            for (const deviceId of previouslyAttached) {
+                if (!currentAttached.has(deviceId) && deps.isLive(deviceId)) {
+                    state.resyncEpoch.set(deviceId, (state.resyncEpoch.get(deviceId) ?? 0) + 1);
+                    state.syncedParams.delete(deviceId);
+                    state.inFlightParams.delete(deviceId);
+                    state.needsResyncOnAttach.add(deviceId);
                 }
             }
-        }
-        previouslyAttached = new Set(currentAttached);
-    });
+            for (const deviceId of currentAttached) {
+                if (!previouslyAttached.has(deviceId) && state.needsResyncOnAttach.has(deviceId)) {
+                    state.needsResyncOnAttach.delete(deviceId);
+                    if (deps.isLive(deviceId)) {
+                        queueParameterSync(deviceId);
+                    }
+                }
+            }
+            previouslyAttached = new Set(currentAttached);
+        });
+    };
+
+    return { push, syncIfChanged, deleteDevice, clear, subscribeAttachmentResync };
 }

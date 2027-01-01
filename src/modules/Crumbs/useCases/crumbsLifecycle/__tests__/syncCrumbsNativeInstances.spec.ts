@@ -1307,7 +1307,6 @@ describe('syncCrumbsNativeInstances', () => {
             setParamMock.mockResolvedValue(undefined);
 
             inFlight.resolve();
-            await settle();
 
             markCrumbsEngineAttached({ instanceId: DEVICE });
             await vi.waitFor(() => expect(setParamMock).toHaveBeenCalledTimes(CRUMBS_PERSISTED_PARAM_IDS.length));
@@ -1315,6 +1314,29 @@ describe('syncCrumbsNativeInstances', () => {
             expect(setParamMock).toHaveBeenCalledWith(DEVICE, 'masterGain', 0.8);
         } finally {
             inFlight.resolve();
+        }
+    });
+
+    it('pushes a follow-up sync when a parameter reverts to its prior value while an update is in flight', async () => {
+        const pending450 = Promise.withResolvers<void>();
+        try {
+            stop = syncCrumbsNativeInstances();
+
+            projectWithCrumbs({ parameterValues: { filterCutoff: 300 } });
+            await vi.waitFor(() => expect(crumbsNativeLifecycleStore.value?.[DEVICE]).toBe('bound'));
+            setParamMock.mockClear();
+
+            setParamMock.mockImplementationOnce(async () => pending450.promise);
+            projectWithCrumbs({ parameterValues: { filterCutoff: 450 } });
+            await vi.waitFor(() => expect(setParamMock).toHaveBeenCalledExactlyOnceWith(DEVICE, 'filterCutoff', 450));
+
+            projectWithCrumbs({ parameterValues: { filterCutoff: 300 } });
+            pending450.resolve();
+
+            await vi.waitFor(() => expect(setParamMock).toHaveBeenCalledTimes(2));
+            expect(setParamMock).toHaveBeenNthCalledWith(2, DEVICE, 'filterCutoff', 300);
+        } finally {
+            pending450.resolve();
         }
     });
 });
