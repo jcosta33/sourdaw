@@ -67,14 +67,14 @@ function createBaseRoot(overrides: Partial<TestRootDoc> = {}) {
 }
 
 function setStoredBundle(bundle: Map<string, Uint8Array> | null): void {
-    mocks.loadPersistenceSnapshotFromIdb.mockResolvedValue(
-        bundle === null
-            ? null
-            : {
-                  authority: { epoch: 'epoch-1', revision: 1, rootLineage: 'main' },
-                  bundle,
-              }
-    );
+    if (bundle === null) {
+        mocks.loadPersistenceSnapshotFromIdb.mockResolvedValue(null);
+        return;
+    }
+    mocks.loadPersistenceSnapshotFromIdb.mockResolvedValue({
+        authority: { epoch: 'epoch-1', revision: 1, rootLineage: 'main' },
+        bundle,
+    });
 }
 
 describe('compareStoredProjectWithExternal', () => {

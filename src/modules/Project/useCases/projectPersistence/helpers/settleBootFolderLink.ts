@@ -28,7 +28,7 @@ function resolveDetachTarget(
     return null;
 }
 
-function notifyBrowserCopyDecision(backupFailed: boolean, detached: boolean): void {
+function notifyBrowserCopyDecision({ backupFailed, detached }: { backupFailed: boolean; detached: boolean }): void {
     if (backupFailed && !detached) {
         notifyUser(
             'Could not back up the browser copy, so the browser copy was opened instead, and this browser could not clear its saved folder link. The folder was unlinked for this session so its edits are preserved.',
@@ -85,7 +85,7 @@ export async function settleBootFolderLink({
         if (!isTransactionCurrent()) {
             return false;
         }
-        notifyBrowserCopyDecision(backupFailed, detached);
+        notifyBrowserCopyDecision({ backupFailed, detached });
     } else if (bootBinding) {
         // The durable bookmark already owns this folder; a later Save uses it
         // instead of asking for the folder again.

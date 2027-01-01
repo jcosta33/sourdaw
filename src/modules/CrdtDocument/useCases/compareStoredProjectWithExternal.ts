@@ -58,10 +58,9 @@ function documentsContentDiffer(
     storedRoot: Doc<Record<string, unknown>>,
     externalRoot: Doc<Record<string, unknown>>
 ): boolean {
-    return (
-        JSON.stringify(projectComparableContent(storedRoot)) !==
-        JSON.stringify(projectComparableContent(externalRoot))
-    );
+    const stored = JSON.stringify(projectComparableContent(storedRoot));
+    const external = JSON.stringify(projectComparableContent(externalRoot));
+    return stored !== external;
 }
 
 function assertSupportedVersion(root: unknown, maxSupportedDocumentVersion: number | undefined): void {
@@ -102,6 +101,13 @@ function readCombinedStoredRootBytes(bundle: ReadonlyMap<string, Uint8Array>): U
     return concatPersistenceBytes(rootBytes, incrementalChunks);
 }
 
+function readProjectId(doc: unknown): string | null {
+    if (!isRecord(doc) || !isRecord(doc.projectMeta)) {
+        return null;
+    }
+    return typeof doc.projectMeta.projectId === 'string' ? doc.projectMeta.projectId : null;
+}
+
 async function loadStoredRoot(
     projectId: string,
     maxSupportedDocumentVersion: number | undefined
@@ -126,18 +132,14 @@ async function loadStoredRoot(
         return { status: 'no-stored-project' };
     }
 
-    if (
-        isRecord(storedRoot) &&
-        isRecord(storedRoot.projectMeta) &&
-        typeof storedRoot.projectMeta.projectId === 'string' &&
-        storedRoot.projectMeta.projectId !== projectId
-    ) {
+    const storedProjectId = readProjectId(storedRoot);
+    if (storedProjectId !== null && storedProjectId !== projectId) {
         return { status: 'different-project' };
     }
 
     assertSupportedVersion(storedRoot, maxSupportedDocumentVersion);
 
-    if (!isRecord(storedRoot) || !isRecord(storedRoot.projectMeta) || storedRoot.projectMeta.projectId !== projectId) {
+    if (storedProjectId !== projectId) {
         return { status: 'different-project' };
     }
     return { status: 'ok', doc: storedRoot };

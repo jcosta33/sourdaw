@@ -63,6 +63,44 @@ async function preserveDivergentBrowserBackup({
     }
 }
 
+async function resolveDivergentBootDirectorySource({
+    directory,
+    contentDiffers,
+    storedRootBytes,
+    storedProjectName,
+    canProceedBeforeSwitch,
+}: {
+    directory: PreparedProjectDirectoryRead;
+    contentDiffers: boolean;
+    storedRootBytes: Uint8Array;
+    storedProjectName: string;
+    canProceedBeforeSwitch: () => boolean;
+}): Promise<BootDirectorySourceDecision> {
+    if (!contentDiffers) {
+        return { mode: 'browser', markDirty: false, detachFolderLink: false };
+    }
+
+    const openFolderCopy = await confirmUser({
+        title: `Two different copies of “${directory.projectName}”`,
+        message:
+            'The copy in this browser and the copy in the project folder have different edits that cannot be combined automatically. If you open the folder copy, the browser copy is saved in Project Backups so you can open it as a copy. If you open the browser copy, the folder stays untouched and unlinked.',
+        confirmLabel: 'Open folder copy',
+        cancelLabel: 'Open browser copy',
+    });
+    if (!canProceedBeforeSwitch()) {
+        return { mode: 'aborted' };
+    }
+    if (!openFolderCopy) {
+        return { mode: 'browser', markDirty: true, detachFolderLink: true };
+    }
+    return preserveDivergentBrowserBackup({
+        directory,
+        storedRootBytes,
+        storedProjectName,
+        canProceedBeforeSwitch,
+    });
+}
+
 /** Decide whether boot directory reopen should use the folder copy, keep the browser copy, or prompt on divergence. */
 export async function resolveBootDirectorySource({
     directory,
@@ -91,30 +129,13 @@ export async function resolveBootDirectorySource({
             return { mode: 'browser', markDirty: false, detachFolderLink: false };
         case 'stored-ahead':
             return { mode: 'browser', markDirty: comparison.contentDiffers, detachFolderLink: false };
-        case 'divergent': {
-            if (!comparison.contentDiffers) {
-                return { mode: 'browser', markDirty: false, detachFolderLink: false };
-            }
-
-            const openFolderCopy = await confirmUser({
-                title: `Two different copies of “${directory.projectName}”`,
-                message:
-                    'The copy in this browser and the copy in the project folder have different edits that cannot be combined automatically. If you open the folder copy, the browser copy is saved in Project Backups so you can open it as a copy. If you open the browser copy, the folder stays untouched and unlinked.',
-                confirmLabel: 'Open folder copy',
-                cancelLabel: 'Open browser copy',
-            });
-            if (!canProceedBeforeSwitch()) {
-                return { mode: 'aborted' };
-            }
-            if (!openFolderCopy) {
-                return { mode: 'browser', markDirty: true, detachFolderLink: true };
-            }
-            return preserveDivergentBrowserBackup({
+        case 'divergent':
+            return resolveDivergentBootDirectorySource({
                 directory,
+                contentDiffers: comparison.contentDiffers,
                 storedRootBytes: comparison.storedRootBytes,
                 storedProjectName: comparison.storedProjectName,
                 canProceedBeforeSwitch,
             });
-        }
     }
 }

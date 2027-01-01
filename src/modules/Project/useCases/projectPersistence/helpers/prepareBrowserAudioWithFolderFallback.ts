@@ -12,14 +12,14 @@ type PreparedBrowserFallbackAudio =
     | { publish: () => number; cancel: () => void }
     | { publish: () => number; cancel: () => void; persist: () => Promise<boolean> };
 
-function pickMissingEntries<T>(
-    record: Record<string, T> | undefined,
+function pickMissingEntries<TValue>(
+    record: Record<string, TValue> | undefined,
     missingIds: ReadonlySet<string>
-): Record<string, T> {
+): Record<string, TValue> {
     if (!record) {
         return {};
     }
-    const picked: Record<string, T> = {};
+    const picked: Record<string, TValue> = {};
     for (const [id, value] of Object.entries(record)) {
         if (missingIds.has(id)) {
             picked[id] = value;
