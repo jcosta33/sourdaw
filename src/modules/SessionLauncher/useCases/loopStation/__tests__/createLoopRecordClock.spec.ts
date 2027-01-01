@@ -138,9 +138,7 @@ describe('createLoopRecordClock', () => {
         transportStore.update((state) => (state ? { ...state, loopStart: 4, loopEnd: 8 } : state));
         setRollingPosition(5);
         const constantClock = createLoopRecordClock({ sampleRate: 1_000, currentTime: 20 } as AudioContext, 'project');
-        expect(
-            constantClock.recordedBeatsPerBar({ beat: 5, pass: 0, frame: 20_000 }, { beat: 5, pass: 1 })
-        ).toBe(3);
+        expect(constantClock.recordedBeatsPerBar({ beat: 5, pass: 0, frame: 20_000 }, { beat: 5, pass: 1 })).toBe(3);
 
         // A change inside the loop makes the wrapped span mixed.
         timeSignatureMapStore.set({
@@ -154,9 +152,7 @@ describe('createLoopRecordClock', () => {
             changes: [{ id: 'ts-3-4', beat: 8, numerator: 3, denominator: 4 }],
         });
         const boundaryClock = createLoopRecordClock({ sampleRate: 1_000, currentTime: 20 } as AudioContext, 'project');
-        expect(
-            boundaryClock.recordedBeatsPerBar({ beat: 4, pass: 0, frame: 20_000 }, { beat: 4, pass: 1 })
-        ).toBe(4);
+        expect(boundaryClock.recordedBeatsPerBar({ beat: 4, pass: 0, frame: 20_000 }, { beat: 4, pass: 1 })).toBe(4);
 
         // A 2-wrap cycle covers [loopStart, loopEnd] in the middle pass even when start/end skip part of it.
         timeSignatureMapStore.set({

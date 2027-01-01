@@ -1,10 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import {
-    type CommittedLoopSlot,
-    isCommittedLoopSlot,
-    readCommittedLoopStation,
-} from '../loopStationProjectData';
+import { type CommittedLoopSlot, isCommittedLoopSlot, readCommittedLoopStation } from '../loopStationProjectData';
 
 function slotWith(overrides: Record<string, unknown> = {}): Record<string, unknown> {
     return {

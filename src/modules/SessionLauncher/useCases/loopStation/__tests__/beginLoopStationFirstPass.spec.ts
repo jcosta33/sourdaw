@@ -456,8 +456,12 @@ describe('fixed Loop Station first-pass capture', () => {
     });
 
     it('snapshots the meter map at Record start for free manual passes (constant 3/4, mixed -> null)', async () => {
-        transportStore.update((state) => (state ? { ...state, isPlaying: false, playheadPosition: 0, tempo: 120 } : state));
-        loopStationStore.update((state) => (state ? { ...state, syncToTransport: false, fixedLoopLengthBars: 0 } : state));
+        transportStore.update((state) =>
+            state ? { ...state, isPlaying: false, playheadPosition: 0, tempo: 120 } : state
+        );
+        loopStationStore.update((state) =>
+            state ? { ...state, syncToTransport: false, fixedLoopLengthBars: 0 } : state
+        );
 
         // Constant 3/4 even if the meter map mutates before Finish.
         const snapshotInput = openCapture();
@@ -524,7 +528,9 @@ describe('fixed Loop Station first-pass capture', () => {
             pendingLoopSeam: null,
             seamsCrossed: 0,
         });
-        loopStationStore.update((state) => (state ? { ...state, syncToTransport: false, fixedLoopLengthBars: 0 } : state));
+        loopStationStore.update((state) =>
+            state ? { ...state, syncToTransport: false, fixedLoopLengthBars: 0 } : state
+        );
 
         const input = openCapture();
         beginLoopStationFirstPass(slot);
@@ -566,7 +572,9 @@ describe('fixed Loop Station first-pass capture', () => {
             pendingLoopSeam: null,
             seamsCrossed: 0,
         });
-        loopStationStore.update((state) => (state ? { ...state, syncToTransport: false, fixedLoopLengthBars: 0 } : state));
+        loopStationStore.update((state) =>
+            state ? { ...state, syncToTransport: false, fixedLoopLengthBars: 0 } : state
+        );
 
         const input = openCapture();
         beginLoopStationFirstPass(slot);
@@ -605,7 +613,9 @@ describe('fixed Loop Station first-pass capture', () => {
             pendingLoopSeam: null,
             seamsCrossed: 0,
         });
-        loopStationStore.update((state) => (state ? { ...state, syncToTransport: false, fixedLoopLengthBars: 0 } : state));
+        loopStationStore.update((state) =>
+            state ? { ...state, syncToTransport: false, fixedLoopLengthBars: 0 } : state
+        );
 
         const input = openCapture();
         beginLoopStationFirstPass(slot);
