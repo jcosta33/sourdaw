@@ -3,8 +3,32 @@ import { type AppAction, type HandlerValidationContext } from '#/utils/handlerCo
 import { getPlannedTrackState } from '../handlers/getPlannedTrackState';
 import { type Track } from '../models/Track';
 
+function affectsAutoOrganizeDisplayTrack(
+    payload: Extract<AppAction, { type: 'autoOrganizeProject' }>['payload'],
+    trackId: string
+): boolean {
+    if (payload.tracks.some((entry) => entry.trackId === trackId && Boolean(entry.newName))) {
+        return true;
+    }
+    const replacementChangesName =
+        payload.replacementTracks?.some((entry) => {
+            if (entry.trackId !== trackId) {
+                return false;
+            }
+            const expected = payload.expectedTracks?.find((candidate) => candidate.trackId === trackId);
+            return !expected || expected.name !== entry.name;
+        }) === true;
+    if (replacementChangesName) {
+        return true;
+    }
+    return (
+        payload.removeFolderIds?.includes(trackId) === true ||
+        payload.restoreFolders?.some((entry) => entry.folderId === trackId) === true
+    );
+}
+
 function affectsDisplayTrack(action: AppAction, trackId: string): boolean {
-    if (action.type === 'removeAllTracks') {
+    if (action.type === 'removeAllTracks' || action.type === 'consolidateAllTracks') {
         return true;
     }
     if (action.type === 'restoreTracks') {
@@ -15,12 +39,13 @@ function affectsDisplayTrack(action: AppAction, trackId: string): boolean {
         );
     }
     if (action.type === 'autoOrganizeProject') {
-        return (
-            action.payload.tracks.some((entry) => entry.trackId === trackId && Boolean(entry.newName)) ||
-            action.payload.replacementTracks?.some((entry) => entry.trackId === trackId) === true ||
-            action.payload.removeFolderIds?.includes(trackId) === true ||
-            action.payload.restoreFolders?.some((entry) => entry.folderId === trackId) === true
-        );
+        return affectsAutoOrganizeDisplayTrack(action.payload, trackId);
+    }
+    if (action.type === 'restoreTrackClipStates') {
+        return action.payload.replacement.some((entry) => entry.trackId === trackId);
+    }
+    if (action.type === 'restoreTrackGroupMemberships') {
+        return action.payload.removeFolderId === trackId || action.payload.restoreFolder?.id === trackId;
     }
     if (
         action.type === 'loadPreset' ||

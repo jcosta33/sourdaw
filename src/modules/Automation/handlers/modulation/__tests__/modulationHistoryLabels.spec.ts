@@ -10,6 +10,8 @@ import { setModulationDisplayDependencies } from '../../../useCases/modulation/s
 import { handleAddMapping } from '../handleAddMapping';
 import { handleRemoveMapping } from '../handleRemoveMapping';
 
+type ActionOf<Type extends AppAction['type']> = Extract<AppAction, { type: Type }>;
+
 const mapping = {
     targetTrackId: 'track-1',
     targetDeviceId: 'device-1',
@@ -72,26 +74,39 @@ afterEach(() => {
 
 describe('modulation mapping history labels', () => {
     it('uses the track state left by earlier batch actions', () => {
-        const rename = { type: 'renameTrack', payload: { trackId: 'track-1', name: 'Sub bass' } } as const;
+        const rename: ActionOf<'renameTrack'> = { type: 'renameTrack', payload: { trackId: 'track-1', name: 'Sub bass' } };
         expect(labelAfter(rename)).toBe('Map Filter wobble to Sub bass · Warm filter · Cutoff');
-        const remove = { type: 'removeTrack', payload: { trackId: 'track-1' } } as const;
+        const remove: ActionOf<'removeTrack'> = { type: 'removeTrack', payload: { trackId: 'track-1' } };
         expect(labelAfter(remove)).toBe('Map Filter wobble to track-1 · device-1 · filter-cutoff (unresolved)');
-        const removeAll = { type: 'removeAllTracks' } as const;
-        const discard = { type: 'discardCreatedTrack', payload: { trackId: 'track-1' } } as const;
-        const discardMany = { type: 'discardCreatedTracks', payload: { trackIds: ['track-1'] } } as const;
-        for (const removal of [removeAll, discard, discardMany]) {
+        const removeAll: ActionOf<'removeAllTracks'> = { type: 'removeAllTracks' };
+        const consolidateAll: ActionOf<'consolidateAllTracks'> = { type: 'consolidateAllTracks' };
+        const discard: ActionOf<'discardCreatedTrack'> = {
+            type: 'discardCreatedTrack',
+            payload: { trackId: 'track-1' },
+        };
+        const discardMany: ActionOf<'discardCreatedTracks'> = {
+            type: 'discardCreatedTracks',
+            payload: { trackIds: ['track-1'] },
+        };
+        for (const removal of [removeAll, consolidateAll, discard, discardMany]) {
             expect(labelAfter(removal)).toBe('Map Filter wobble to track-1 · device-1 · filter-cutoff (unresolved)');
         }
-        const discardOther = { type: 'discardCreatedTrack', payload: { trackId: 'other' } } as const;
-        const discardOthers = { type: 'discardCreatedTracks', payload: { trackIds: ['other'] } } as const;
-        const discardStems: Extract<AppAction, { type: 'discardImportedStemSet' }> = {
+        const discardOther: ActionOf<'discardCreatedTrack'> = {
+            type: 'discardCreatedTrack',
+            payload: { trackId: 'other' },
+        };
+        const discardOthers: ActionOf<'discardCreatedTracks'> = {
+            type: 'discardCreatedTracks',
+            payload: { trackIds: ['other'] },
+        };
+        const discardStems: ActionOf<'discardImportedStemSet'> = {
             type: 'discardImportedStemSet',
             payload: { folderId: 'folder', stemTrackIds: ['stem'], guards: [] },
         };
         for (const removal of [discardOther, discardOthers, discardStems]) {
             expect(labelAfter(removal)).toBe('Map Filter wobble to Bass · Warm filter · Cutoff');
         }
-        const discardTargetStem = {
+        const discardTargetStem: ActionOf<'discardImportedStemSet'> = {
             ...discardStems,
             payload: { ...discardStems.payload, stemTrackIds: ['track-1'] },
         };
@@ -101,7 +116,7 @@ describe('modulation mapping history labels', () => {
     });
 
     it('only holds display labels for tracks involved in a bulk restore', () => {
-        const restore = {
+        const restore: ActionOf<'restoreTracks'>['payload']['restores'][number] = {
             trackId: 'other',
             trackSnapshot: { id: 'other' },
             trackName: 'Other',
@@ -120,17 +135,20 @@ describe('modulation mapping history labels', () => {
             sidechainRouteSnapshots: [],
             ownedModulatorSnapshots: [],
             incomingModulationMappingSnapshots: [],
-        } as const;
-        const unrelated = { type: 'restoreTracks', payload: { restores: [restore] } } as const;
+        };
+        const unrelated: ActionOf<'restoreTracks'> = { type: 'restoreTracks', payload: { restores: [restore] } };
         expect(labelAfter(unrelated)).toBe('Map Filter wobble to Bass · Warm filter · Cutoff');
         const affected = { ...restore, trackId: 'track-1' };
-        const related = { type: 'restoreTracks', payload: { restores: [affected] } } as const;
+        const related: ActionOf<'restoreTracks'> = { type: 'restoreTracks', payload: { restores: [affected] } };
         expect(labelAfter(related)).toBe('Map Filter wobble to track-1 · device-1 · filter-cutoff (unresolved)');
         const siblingRestore = {
             ...restore,
             batchRestoreTracks: [{ trackId: 'track-1', trackIndex: 0 }],
         };
-        const viaBatchSibling = { type: 'restoreTracks', payload: { restores: [siblingRestore] } } as const;
+        const viaBatchSibling: ActionOf<'restoreTracks'> = {
+            type: 'restoreTracks',
+            payload: { restores: [siblingRestore] },
+        };
         expect(labelAfter(viaBatchSibling)).toBe('Map Filter wobble to track-1 · device-1 · filter-cutoff (unresolved)');
     });
 
@@ -210,43 +228,105 @@ describe('modulation mapping history labels', () => {
         }
     });
 
-    it('uses an unresolved label after unprojected organize, flatten, and bounce actions', () => {
-        const organizeRename = {
+    it('uses an unresolved label after unprojected organize, flatten, bounce, and restore actions', () => {
+        const organizeRename: ActionOf<'autoOrganizeProject'> = {
             type: 'autoOrganizeProject',
             payload: { tracks: [{ trackId: 'track-1', newName: 'Organized Bass' }] },
-        } as const;
-        const organizeReplacement = {
+        };
+        const organizeReplacement: ActionOf<'autoOrganizeProject'> = {
             type: 'autoOrganizeProject',
             payload: {
                 tracks: [],
                 replacementTracks: [{ trackId: 'track-1', name: 'Replaced', color: '#fff', parentId: null }],
             },
-        } as const;
-        const organizeRemoveFolder = {
+        };
+        const organizeGuardedRenamed: ActionOf<'autoOrganizeProject'> = {
+            type: 'autoOrganizeProject',
+            payload: {
+                tracks: [],
+                expectedTracks: [{ trackId: 'track-1', name: 'Bass', color: '#000', parentId: null }],
+                replacementTracks: [{ trackId: 'track-1', name: 'Renamed Bass', color: '#000', parentId: null }],
+            },
+        };
+        const organizeRemoveFolder: ActionOf<'autoOrganizeProject'> = {
             type: 'autoOrganizeProject',
             payload: { tracks: [], removeFolderIds: ['track-1'] },
-        } as const;
-        const organizeRestoreFolder = {
+        };
+        const organizeRestoreFolder: ActionOf<'autoOrganizeProject'> = {
             type: 'autoOrganizeProject',
             payload: {
                 tracks: [],
                 restoreFolders: [{ folderId: 'track-1', index: 0, trackJson: '{}' }],
             },
-        } as const;
-        const flatten = { type: 'flattenTrack', payload: { trackId: 'track-1' } } as const;
-        const bounce = { type: 'bounceInPlace', payload: { trackId: 'track-1' } } as const;
+        };
+        const flatten: ActionOf<'flattenTrack'> = { type: 'flattenTrack', payload: { trackId: 'track-1' } };
+        const bounce: ActionOf<'bounceInPlace'> = { type: 'bounceInPlace', payload: { trackId: 'track-1' } };
+
+        const trackClipStateSnapshot = (
+            trackId: string
+        ): ActionOf<'restoreTrackClipStates'>['payload']['replacement'][number] => ({
+            trackId,
+            clips: [],
+            trackFields: {
+                kind: 'audio',
+                devices: [],
+                frozen: false,
+                freezeState: { status: 'unfrozen' },
+                activeAlternativeId: 'alt-1',
+                alternatives: [],
+            },
+            midiNotesByClipId: {},
+            midiCcByClipId: {},
+            midiPitchBendByClipId: {},
+            clipSatellites: [],
+            clipAutomationLanes: [],
+        });
+
+        const restoreClipStatesTarget: ActionOf<'restoreTrackClipStates'> = {
+            type: 'restoreTrackClipStates',
+            payload: { expected: [], replacement: [trackClipStateSnapshot('track-1')] },
+        };
+        const restoreGroupRemoveFolder: ActionOf<'restoreTrackGroupMemberships'> = {
+            type: 'restoreTrackGroupMemberships',
+            payload: { expected: [], replacement: [], removeFolderId: 'track-1' },
+        };
+        const folderSnapshot = (
+            id: string
+        ): NonNullable<ActionOf<'restoreTrackGroupMemberships'>['payload']['restoreFolder']> => ({
+            id,
+            name: 'Folder',
+            color: '#fff',
+            parentId: null,
+            collapsed: false,
+            hidden: false,
+            disabled: false,
+            height: 80,
+            outputId: 'master',
+            notes: '',
+            initialAlternativeId: 'alt-1',
+            index: 0,
+        });
+        const restoreGroupRestoreFolder: ActionOf<'restoreTrackGroupMemberships'> = {
+            type: 'restoreTrackGroupMemberships',
+            payload: { expected: [], replacement: [], restoreFolder: folderSnapshot('track-1') },
+        };
+
         for (const affected of [
             organizeRename,
             organizeReplacement,
+            organizeGuardedRenamed,
             organizeRemoveFolder,
             organizeRestoreFolder,
             flatten,
             bounce,
+            restoreClipStatesTarget,
+            restoreGroupRemoveFolder,
+            restoreGroupRestoreFolder,
         ]) {
             expect(labelAfter(affected)).toBe('Map Filter wobble to track-1 · device-1 · filter-cutoff (unresolved)');
         }
 
-        const organizeOther = {
+        const organizeOther: ActionOf<'autoOrganizeProject'> = {
             type: 'autoOrganizeProject',
             payload: {
                 tracks: [{ trackId: 'other', newName: 'Other' }],
@@ -254,14 +334,43 @@ describe('modulation mapping history labels', () => {
                 removeFolderIds: ['other'],
                 restoreFolders: [{ folderId: 'other', index: 0, trackJson: '{}' }],
             },
-        } as const;
-        const organizeColorOnly = {
+        };
+        const organizeColorOnly: ActionOf<'autoOrganizeProject'> = {
             type: 'autoOrganizeProject',
             payload: { tracks: [{ trackId: 'track-1', color: '#123456' }] },
-        } as const;
-        const flattenOther = { type: 'flattenTrack', payload: { trackId: 'other' } } as const;
-        const bounceOther = { type: 'bounceInPlace', payload: { trackId: 'other' } } as const;
-        for (const unrelated of [organizeOther, organizeColorOnly, flattenOther, bounceOther]) {
+        };
+        const organizeGuardedSameName: ActionOf<'autoOrganizeProject'> = {
+            type: 'autoOrganizeProject',
+            payload: {
+                tracks: [],
+                expectedTracks: [{ trackId: 'track-1', name: 'Bass', color: '#000', parentId: null }],
+                replacementTracks: [{ trackId: 'track-1', name: 'Bass', color: '#123456', parentId: 'folder-1' }],
+            },
+        };
+        const flattenOther: ActionOf<'flattenTrack'> = { type: 'flattenTrack', payload: { trackId: 'other' } };
+        const bounceOther: ActionOf<'bounceInPlace'> = { type: 'bounceInPlace', payload: { trackId: 'other' } };
+        const restoreClipStatesOther: ActionOf<'restoreTrackClipStates'> = {
+            type: 'restoreTrackClipStates',
+            payload: { expected: [], replacement: [trackClipStateSnapshot('other')] },
+        };
+        const restoreGroupOther: ActionOf<'restoreTrackGroupMemberships'> = {
+            type: 'restoreTrackGroupMemberships',
+            payload: {
+                expected: [],
+                replacement: [],
+                removeFolderId: 'other',
+                restoreFolder: folderSnapshot('other'),
+            },
+        };
+        for (const unrelated of [
+            organizeOther,
+            organizeColorOnly,
+            organizeGuardedSameName,
+            flattenOther,
+            bounceOther,
+            restoreClipStatesOther,
+            restoreGroupOther,
+        ]) {
             expect(labelAfter(unrelated)).toBe('Map Filter wobble to Bass · Warm filter · Cutoff');
         }
     });
