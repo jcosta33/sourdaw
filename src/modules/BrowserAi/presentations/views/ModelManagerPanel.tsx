@@ -17,7 +17,7 @@ import { removeModel } from '../../useCases/removeModel';
 
 const FLAT_ACTION_CLASS_NAME =
     'h-[26px] rounded-sm text-xs text-text-secondary hover:text-text-primary ' +
-    'focus-visible:ring-1 focus-visible:ring-ring';
+    'focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-100';
 
 function formatBytes(bytes: number): string {
     if (bytes < 1024 * 1024) {

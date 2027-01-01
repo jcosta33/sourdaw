@@ -283,7 +283,7 @@ const ModelConfigRows = ({
     onDraftChange: (patch: Partial<HostedProviderDraft>) => void;
 }): ReactElement => {
     const isCompatible = draft.provider === 'openai-compatible';
-    const modelOptions = isCompatible ? [] : HOSTED_MODEL_OPTIONS[draft.provider];
+    const modelOptions = draft.provider === 'openai-compatible' ? [] : HOSTED_MODEL_OPTIONS[draft.provider];
     const customFirstPartyModel = !isCompatible && !modelOptions.some((option) => option.value === draft.model);
     const providerLabel = getProviderLabel(draft.provider);
 

@@ -35,7 +35,7 @@ const WEBGPU_UNAVAILABLE_LABELS: Record<WebGpuUnavailableReason, string> = {
     'probe-failed': 'The WebGPU usability check could not complete',
 };
 
-function getUnsupportedDescription(report: Extract<CapabilityReport, { capability: 'unsupported-browser' }>): string {
+function getUnsupportedDescription(report: CapabilityReport): string {
     if (!report.workerAvailable) {
         return 'Web Workers are unavailable in this runtime';
     }
@@ -51,10 +51,7 @@ function getUnsupportedDescription(report: Extract<CapabilityReport, { capabilit
     return 'Browser AI is unavailable in this runtime';
 }
 
-function getTierDisplay(webGpuTier: Extract<CapabilityReport, { capability: 'supported' }>['webGpuTier']): {
-    label: string;
-    className: string;
-} {
+function getTierDisplay(webGpuTier: CapabilityReport['webGpuTier']): { label: string; className: string } {
     if (webGpuTier === 'webgpu-fast') {
         return { label: 'Fast (WebGPU)', className: 'text-text-primary' };
     }
@@ -78,7 +75,7 @@ function SupportedCapabilitiesView({
     report,
     onRefresh,
 }: {
-    report: Extract<CapabilityReport, { capability: 'supported' }>;
+    report: CapabilityReport;
     onRefresh: () => void;
 }): ReactElement {
     const tier = getTierDisplay(report.webGpuTier);
@@ -191,11 +188,7 @@ function TimedOutCapabilitiesView({
     );
 }
 
-function UnsupportedCapabilitiesView({
-    report,
-}: {
-    report: Extract<CapabilityReport, { capability: 'unsupported-browser' }>;
-}): ReactElement {
+function UnsupportedCapabilitiesView({ report }: { report: CapabilityReport }): ReactElement {
     return (
         <div className="flex w-full min-w-0 flex-col text-xs leading-6">
             <div className="flex items-center justify-between gap-4">

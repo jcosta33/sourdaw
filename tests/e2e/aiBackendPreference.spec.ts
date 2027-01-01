@@ -8,7 +8,7 @@ async function openPreferencesAi(page: Page): Promise<void> {
     const dialog = page.getByRole('dialog');
     await dialog.waitFor({ state: 'visible' });
     await dialog.getByRole('button', { name: 'AI', exact: true }).click();
-    await expect(dialog.getByText('AI execution backend')).toBeVisible();
+    await expect(dialog.getByRole('combobox', { name: 'AI execution backend' })).toBeVisible();
 }
 
 test.describe('Preferences — AI execution backend', () => {
@@ -27,11 +27,9 @@ test.describe('Preferences — AI execution backend', () => {
         await expect(options).toHaveCount(2);
         await expect(backend).toHaveValue('auto');
         await expect(options).toHaveText(['Automatic', 'Browser WebLLM']);
-        await expect(
-            dialog.getByText(
-                'Automatic uses WebLLM in this browser only. Select a hosted provider explicitly to send prompts remotely.'
-            )
-        ).toBeVisible();
+        await expect(backend).toHaveAccessibleDescription(
+            'Automatic uses WebLLM in this browser only. Select a hosted provider explicitly to send prompts remotely.'
+        );
 
         await backend.selectOption('webllm');
         await expect(backend).toHaveValue('webllm');
