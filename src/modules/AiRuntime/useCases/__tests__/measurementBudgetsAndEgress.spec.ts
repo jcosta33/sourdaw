@@ -2162,7 +2162,7 @@ const HOSTED_BODY_COVERAGE: Readonly<Record<string, CoverageRow>> = {
         kind: 'forwards',
         via: [`${USE_CASES}/parsePromptToActions.ts`],
     },
-    ['modules/CommandInterface/presentations/views/CommandPalette.tsx']: {
+    'modules/CommandInterface/presentations/views/CommandPalette.tsx': {
         kind: 'forwards',
         via: [`${USE_CASES}/parsePromptToActions.ts`],
     },
