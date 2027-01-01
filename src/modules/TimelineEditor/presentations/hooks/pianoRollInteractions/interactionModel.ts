@@ -66,6 +66,7 @@ export type PianoRollInteractionArgs = {
     takeProjections?: ReadonlyMap<string, PianoRollTakeNotes>;
     /** A9: which clip receives newly drawn notes */
     focusedClipId?: string;
+    originBeat?: number;
     beatWidth: number;
     rowHeight: number;
     gridSnap: number;
@@ -342,7 +343,7 @@ export function snapToGrid(gridSnap: number, value: number): number {
     if (gridSnap <= 0) {
         return value;
     }
-    return Math.round(value / gridSnap) * gridSnap;
+    return Math.round(value / gridSnap) * gridSnap || 0;
 }
 
 /**
@@ -356,7 +357,7 @@ export function cellStartAtPointer(gridSnap: number, value: number): number {
     if (gridSnap <= 0) {
         return value;
     }
-    return Math.floor(value / gridSnap + 1e-9) * gridSnap;
+    return Math.floor(value / gridSnap + 1e-9) * gridSnap || 0;
 }
 
 /**

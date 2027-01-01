@@ -4,6 +4,7 @@ import { canvasFont } from '#/utils/UI/canvasFont';
 import { resolveToken } from '#/utils/UI/resolveToken';
 
 import { type MidiNote } from '../../../models/MidiNoteViewTypes';
+import { beatToPianoRollX } from '../../helpers/audibleNoteWindow';
 import { getPaintedNoteHeight, getPaintedNoteLeft, getPaintedNoteWidth } from '../../helpers/pianoRollConstants';
 
 import { DEFAULT_CLIP_COLOR, type NotePalette, getNotePalette } from './notePalette';
@@ -25,7 +26,7 @@ const LABEL_MIN_WIDTH = 26;
 
 type NoteDisplay = { pitch: number; startBeat: number; duration: number };
 
-function resolveNoteDisplay(note: MidiNote, dragPreview: PianoRollDragPreview): NoteDisplay {
+function resolveNoteDisplay(note: MidiNote, dragPreview: PianoRollDragPreview, originBeat = 0): NoteDisplay {
     const display: NoteDisplay = {
         pitch: note.pitch,
         startBeat: note.startBeat,
@@ -45,7 +46,7 @@ function resolveNoteDisplay(note: MidiNote, dragPreview: PianoRollDragPreview): 
         display.duration = durationOverride;
         return display;
     }
-    display.startBeat = Math.max(0, note.startBeat + dragPreview.beatDelta);
+    display.startBeat = Math.max(originBeat, note.startBeat + dragPreview.beatDelta);
     display.pitch = clampMidiData7(note.pitch + dragPreview.pitchDelta);
     return display;
 }
@@ -59,9 +60,15 @@ function isHeldByGesture(note: MidiNote, dragPreview: PianoRollDragPreview): boo
 
 type NoteRect = { left: number; top: number; width: number; height: number };
 
-function resolveNoteRect(display: NoteDisplay, row: number, beatWidth: number, rowHeight: number): NoteRect {
+function resolveNoteRect(
+    display: NoteDisplay,
+    row: number,
+    beatWidth: number,
+    rowHeight: number,
+    originBeat = 0
+): NoteRect {
     return {
-        left: getPaintedNoteLeft(display.startBeat, beatWidth),
+        left: getPaintedNoteLeft(display.startBeat, beatWidth, originBeat),
         top: row * rowHeight + 0.5,
         width: getPaintedNoteWidth(display.duration * beatWidth),
         height: getPaintedNoteHeight(rowHeight),
@@ -100,19 +107,20 @@ export type GhostNotesInput = {
     clipId: string;
     view: ViewportRange;
     rowHeight: number;
+    originBeat?: number;
 };
 
 function drawGhostNote(input: GhostNotesInput, note: MidiNote): void {
-    const { ctx, pitchToRow, beatWidth, view, rowHeight } = input;
+    const { ctx, pitchToRow, beatWidth, view, rowHeight, originBeat = 0 } = input;
     const row = pitchToRow.get(note.pitch) ?? -1;
     if (row === -1) {
         return;
     }
-    if (!isSpanVisible(note.startBeat, note.duration, beatWidth, view)) {
+    if (!isSpanVisible(note.startBeat, note.duration, beatWidth, view, originBeat)) {
         return;
     }
     const top = row * rowHeight + Math.round(rowHeight / 2) - 1;
-    ctx.fillRect(note.startBeat * beatWidth + 1, top, Math.max(3, note.duration * beatWidth - 2), 1.5);
+    ctx.fillRect(beatToPianoRollX(note.startBeat, beatWidth, originBeat) + 1, top, Math.max(3, note.duration * beatWidth - 2), 1.5);
 }
 
 function drawGhostTrack(input: GhostNotesInput, track: PianoRollRenderTrack, skipPrimaryClip: boolean): void {
@@ -161,6 +169,7 @@ type ClipNotesInput = {
     pointedNoteId: string | null;
     /** The primary clip's audible beats, outside which the grid is veiled. */
     audibleWindow: PianoRollClipWindow | undefined;
+    originBeat?: number;
 };
 
 type ClipNoteStyle = { palette: NotePalette; edge: string; labelled: boolean };
@@ -204,16 +213,17 @@ function isOnVeiledGround(startBeat: number, audibleWindow: PianoRollClipWindow 
 }
 
 function drawClipNote(input: ClipNotesInput, note: MidiNote, style: ClipNoteStyle): void {
-    const display = resolveNoteDisplay(note, input.dragPreview);
+    const originBeat = input.originBeat ?? 0;
+    const display = resolveNoteDisplay(note, input.dragPreview, originBeat);
     const row = input.pitchToRow.get(display.pitch) ?? -1;
     if (row === -1) {
         return;
     }
-    if (!isSpanVisible(display.startBeat, display.duration, input.beatWidth, input.view)) {
+    if (!isSpanVisible(display.startBeat, display.duration, input.beatWidth, input.view, originBeat)) {
         return;
     }
     const { ctx, rowHeight } = input;
-    const rect = resolveNoteRect(display, row, input.beatWidth, rowHeight);
+    const rect = resolveNoteRect(display, row, input.beatWidth, rowHeight, originBeat);
     const selected = input.selectedNoteIds.has(note.id);
     const dragged = isHeldByGesture(note, input.dragPreview);
     const colors = resolveNoteColors(note, style, { selected, dragged });
@@ -307,11 +317,12 @@ type NotePreviewInput = ActiveClip & {
     preview: { beat: number; pitch: number; duration: number } | null;
     velocity: number;
     rowHeight: number;
+    originBeat?: number;
 };
 
 /** The note being drawn: filled like the note it will become, framed in ink. */
 export function drawNotePreview(input: NotePreviewInput): void {
-    const { ctx, pitchToRow, beatWidth, preview, rowHeight } = input;
+    const { ctx, pitchToRow, beatWidth, preview, rowHeight, originBeat = 0 } = input;
     if (!preview) {
         return;
     }
@@ -324,7 +335,7 @@ export function drawNotePreview(input: NotePreviewInput): void {
 
     paintNoteBody({
         ctx,
-        ...resolveNoteRect(display, row, beatWidth, rowHeight),
+        ...resolveNoteRect(display, row, beatWidth, rowHeight, originBeat),
         fill: palette.fills[clampMidiData7(Math.round(input.velocity))] ?? palette.edge,
         edge: resolveToken('--color-piano-roll-ink', '#f0ece7'),
         edgeWidth: EDGE_WIDTH,

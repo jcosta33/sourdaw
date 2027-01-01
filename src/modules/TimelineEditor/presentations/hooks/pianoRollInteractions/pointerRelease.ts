@@ -135,6 +135,7 @@ function releaseRubberBand(ctx: PianoRollInteractionContext, event: MouseEvent<H
             notes: args.notes,
             clipId: args.clipId,
             openedClipNotes: args.openedClipNotes,
+            originBeat: args.originBeat ?? 0,
         });
         if (event.shiftKey) {
             args.setSelectedNoteIds((prev) => new Set([...prev, ...hitIds]));
@@ -197,6 +198,7 @@ function collectDuplicateTargets(
     preview: DragPreview & object
 ): Map<string, MidiNote[]> {
     const { args } = ctx;
+    const originBeat = args.originBeat ?? 0;
     const { noteToClip, allNotesMap } = buildNoteOwnershipMaps(args.notes, args.clipId, args.openedClipNotes);
     const byClip = new Map<string, MidiNote[]>();
     const duplicatedRows = new Set<string>();
@@ -215,7 +217,7 @@ function collectDuplicateTargets(
         const inserted = insertFrozenNote({
             takeProjections: args.takeProjections,
             ownerClipId: cid,
-            beat: Math.max(0, node.startBeat + preview.beatDelta),
+            beat: Math.max(originBeat, node.startBeat + preview.beatDelta),
             pitch: clampMidiData7(node.pitch + preview.pitchDelta),
             duration: node.duration,
             velocity: node.velocity,
@@ -237,6 +239,7 @@ function commitDuplicateDrag(
     preview: DragPreview & object
 ): void {
     const { args } = ctx;
+    const originBeat = args.originBeat ?? 0;
     const byClip = collectDuplicateTargets(ctx, noteClipId, preview);
     const allCopyIds: string[] = [];
     const copyByClip: DuplicateTarget[] = [];
@@ -247,7 +250,7 @@ function commitDuplicateDrag(
                 ...node,
                 id: undefined,
                 pitch: clampMidiData7(node.pitch + preview.pitchDelta),
-                startBeat: Math.max(0, node.startBeat + preview.beatDelta),
+                startBeat: Math.max(originBeat, node.startBeat + preview.beatDelta),
             }))
         );
         allCopyIds.push(...copies.map((context) => context.id));
@@ -295,6 +298,7 @@ function collectMovePositions(
     preview: DragPreview & object
 ): MovePositions {
     const { args } = ctx;
+    const originBeat = args.originBeat ?? 0;
     const { noteToClip, allNotesMap } = buildNoteOwnershipMaps(args.notes, args.clipId, args.openedClipNotes);
     const original: NotePosition[] = Array.from(preview.noteIds).map((id) => {
         const node = allNotesMap.get(id);
@@ -312,8 +316,8 @@ function collectMovePositions(
         viewId: param.viewId,
         id: param.id,
         clipId: param.clipId,
-        beat: Math.max(0, param.beat + preview.beatDelta),
-        displayBeat: Math.max(0, param.displayBeat + preview.beatDelta),
+        beat: Math.max(originBeat, param.beat + preview.beatDelta),
+        displayBeat: Math.max(originBeat, param.displayBeat + preview.beatDelta),
         // R-A12: snap final pitch to scale when constrain is active
         pitch: snapPitchToScale(clampMidiData7(param.pitch + preview.pitchDelta), args),
     }));
@@ -556,6 +560,7 @@ function releaseLasso(ctx: PianoRollInteractionContext, path: PianoRollLassoPath
         notes: args.notes,
         clipId: args.clipId,
         openedClipNotes: args.openedClipNotes,
+        originBeat: args.originBeat ?? 0,
     });
     args.setSelectedNoteIds(enclosed);
 }

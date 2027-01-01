@@ -433,6 +433,7 @@ function nudgeSelection(
     delta: number
 ): void {
     const { args } = ctx;
+    const originBeat = args.originBeat ?? 0;
     const before: KeyboardPosition[] = selectedWithClip.map(({ note, ownerClipId: oid }) => ({
         viewId: note.id,
         id: storedNoteId(args.takeProjections, note.id),
@@ -443,8 +444,8 @@ function nudgeSelection(
     }));
     const after = before.map((entry) => ({
         ...entry,
-        beat: Math.max(0, entry.beat + delta),
-        displayBeat: Math.max(0, entry.displayBeat + delta),
+        beat: Math.max(originBeat, entry.beat + delta),
+        displayBeat: Math.max(originBeat, entry.displayBeat + delta),
     }));
     const { baseBefore, baseAfter } = applyKeyboardPositions(ctx, { before, after, edit: 'nudge' });
     if (baseBefore.length > 0) {

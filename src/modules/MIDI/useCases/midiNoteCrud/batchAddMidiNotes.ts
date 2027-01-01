@@ -3,6 +3,7 @@ import { type MidiNote } from '../../models/MidiNote';
 import { midiStore } from '../../stores/midiStore';
 import { cloneMidiNoteForAdmission } from '../../transformers/cloneMidiNoteForAdmission';
 import { normalizeMidiNoteInput } from '../../transformers/normalizeMidiNoteInput';
+import { resolveMidiClipBeatFloor } from '../midiEvent/resolveMidiClipBeatFloor';
 
 type NoteInput = Omit<MidiNote, 'id' | 'velocity'> & { id?: string; velocity?: number };
 
@@ -24,12 +25,16 @@ export function batchAddMidiNotes(clipId: string, notes: NoteInput[]): MidiNote[
     }
 
     const existing = state.notesByClipId[clipId] ?? [];
+    const floor = resolveMidiClipBeatFloor(clipId);
 
     const createdNotes = notes.map((node) =>
-        normalizeMidiNoteInput({
-            ...node,
-            id: node.id ?? `note-${crypto.randomUUID()}`,
-        })
+        normalizeMidiNoteInput(
+            {
+                ...node,
+                id: node.id ?? `note-${crypto.randomUUID()}`,
+            },
+            floor
+        )
     );
 
     midiStore.set({

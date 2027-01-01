@@ -1,6 +1,7 @@
 import { type TabularTextContext, canvasFont, fillTabularText } from '#/utils/UI/canvasFont';
 import { resolveToken } from '#/utils/UI/resolveToken';
 
+import { beatToPianoRollX } from '../../helpers/audibleNoteWindow';
 import { getPaintedNoteLeft, getPaintedNoteWidth } from '../../helpers/pianoRollConstants';
 import {
     type LaneNoteEntry,
@@ -140,17 +141,18 @@ const drawNumbers = ({ ctx, bars, neighbours, height, inks }: DrawNumbersInput):
 
 type DrawBarCurveInput = DrawLaneBarInput & {
     beatWidth: number;
+    originBeat: number;
     getCurve?: (note: MidiNote) => readonly NoteCurvePoint[] | undefined;
 };
 
-const drawBarCurve = ({ ctx, bar, height, inks, beatWidth, getCurve }: DrawBarCurveInput): void => {
+const drawBarCurve = ({ ctx, bar, height, inks, beatWidth, originBeat, getCurve }: DrawBarCurveInput): void => {
     const { note, value } = bar;
     const curve = getCurve?.(note);
     if (curve === undefined || curve.length === 0) {
         return;
     }
 
-    const x = note.startBeat * beatWidth;
+    const x = beatToPianoRollX(note.startBeat, beatWidth, originBeat);
     strokeNoteCurve({
         ctx,
         x,
@@ -167,6 +169,7 @@ type DrawNotePropertyLaneInput = LaneCanvasTarget & {
     laneNotes: readonly LaneNoteEntry[];
     selectedNoteIds: ReadonlySet<string>;
     beatWidth: number;
+    originBeat?: number;
     label: string;
     getValue: (note: MidiNote) => number;
     getCurve?: (note: MidiNote) => readonly NoteCurvePoint[] | undefined;
@@ -177,6 +180,7 @@ type CollectBarsInput = Pick<
     DrawNotePropertyLaneInput,
     'laneNotes' | 'selectedNoteIds' | 'beatWidth' | 'getValue' | 'colorForClip'
 > & {
+    originBeat: number;
     height: number;
     viewportWidth: number;
     scrollPx: number;
@@ -187,6 +191,7 @@ const collectBars = ({
     laneNotes,
     selectedNoteIds,
     beatWidth,
+    originBeat,
     getValue,
     colorForClip,
     height,
@@ -196,7 +201,7 @@ const collectBars = ({
     const palettes = new Map<string, NotePalette>();
     const bars: LaneBar[] = [];
     for (const { note, clipId } of laneNotes) {
-        const left = getPaintedNoteLeft(note.startBeat, beatWidth);
+        const left = getPaintedNoteLeft(note.startBeat, beatWidth, originBeat);
         const width = getPaintedNoteWidth(note.duration * beatWidth);
         // Cull against the drawn slice. A long clip's bars are mostly
         // off-viewport at any useful zoom, and this loop runs on every frame of
@@ -220,6 +225,7 @@ export const drawNotePropertyLane = ({
     laneNotes,
     selectedNoteIds,
     beatWidth,
+    originBeat = 0,
     label,
     getValue,
     getCurve,
@@ -230,7 +236,7 @@ export const drawNotePropertyLane = ({
         return;
     }
     const { ctx, height, viewportWidth, scrollPx } = surface;
-    drawLaneGround({ ...surface, beatWidth, midY: laneYForValue(64, height) });
+    drawLaneGround({ ...surface, beatWidth, midY: laneYForValue(64, height), originBeat });
 
     const inks = resolveLaneInks();
     ctx.font = canvasFont({ family: 'sans', sizePx: 11 });
@@ -246,7 +252,7 @@ export const drawNotePropertyLane = ({
         return;
     }
 
-    const bars = collectBars({ laneNotes, selectedNoteIds, beatWidth, getValue, colorForClip, ...surface });
+    const bars = collectBars({ laneNotes, selectedNoteIds, beatWidth, originBeat, getValue, colorForClip, ...surface });
     const paintOrder = inPaintOrder(bars);
     for (const bar of paintOrder) {
         drawBarBody({ ctx, bar, height, inks });
@@ -266,7 +272,7 @@ export const drawNotePropertyLane = ({
         drawNumbers({ ctx, bars, neighbours, height, inks });
     }
     for (const bar of paintOrder) {
-        drawBarCurve({ ctx, bar, height, inks, beatWidth, getCurve });
+        drawBarCurve({ ctx, bar, height, inks, beatWidth, originBeat, getCurve });
     }
 };
 
@@ -274,14 +280,15 @@ export const hitNoteAtX = (
     laneNotes: readonly LaneNoteEntry[],
     mx: number,
     beatWidth: number,
-    selectedNoteIds: ReadonlySet<string>
+    selectedNoteIds: ReadonlySet<string>,
+    originBeat = 0
 ): LaneNoteEntry | null =>
     // Of overlapping notes a press edits the bar painted on top, the one the user can see.
     findPaintedOnTop(
         laneNotes,
         (entry) => selectedNoteIds.has(entry.note.id),
         (entry) => {
-            const left = getPaintedNoteLeft(entry.note.startBeat, beatWidth);
+            const left = getPaintedNoteLeft(entry.note.startBeat, beatWidth, originBeat);
             const width = Math.max(HIT_MIN_WIDTH, getPaintedNoteWidth(entry.note.duration * beatWidth));
             return mx >= left && mx <= left + width;
         }

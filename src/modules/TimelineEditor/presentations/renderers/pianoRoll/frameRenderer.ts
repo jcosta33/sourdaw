@@ -196,6 +196,8 @@ type FrameSnapshot = PitchGrid & {
     openedNotes: Record<string, MidiNote[]> | undefined;
     tracks: readonly PianoRollRenderTrack[] | null;
     openedIds: string[];
+    audibleWindow: PianoRollClipWindow | undefined;
+    originBeat: number;
     dpr: number;
     viewportWidth: number;
     targetW: number;
@@ -213,6 +215,11 @@ function buildFrameSnapshot(state: PianoRollFrameState, deps: PianoRollRendererD
     const openedNotes = state.mirror.openedClipNotesRef.current;
     const tracks = trackState?.tracks ?? null;
     const openedIds = state.mirror.openedClipIdsRef.current;
+    const audibleWindow = resolvePrimaryClipWindow(tracks, props.clipId);
+    const originBeat =
+        audibleWindow !== undefined && Number.isFinite(audibleWindow.startBeat)
+            ? Math.min(0, audibleWindow.startBeat) || 0
+            : 0;
     const dpr = window.devicePixelRatio || 1;
     const grid = buildPitchGrid(props.scaleType, props.scaleRoot, props.isFolded, props.rowHeight);
     const scrollEl = deps.scrollRef.current;
@@ -233,6 +240,8 @@ function buildFrameSnapshot(state: PianoRollFrameState, deps: PianoRollRendererD
         openedNotes,
         tracks,
         openedIds,
+        audibleWindow,
+        originBeat,
         dpr,
         visiblePitches: grid.visiblePitches,
         pitchToRow: grid.pitchToRow,
@@ -270,7 +279,7 @@ function resolveGridDirty(
 ): GridDirtyState {
     const marginDevicePx = Math.round(snapshot.targetW * GRID_CACHE_MARGIN_RATIO);
     const cacheDeviceWidth = snapshot.targetW + marginDevicePx * 2;
-    const gridKey = `${snapshot.props.rowHeight}|${snapshot.props.beatWidth}|${snapshot.props.gridSnap}|${snapshot.props.scaleType}|${snapshot.props.scaleRoot}|${snapshot.props.isFolded}|${snapshot.targetW}|${snapshot.targetH}|${snapshot.dpr}|${snapshot.props.themeRevision}`;
+    const gridKey = `${snapshot.props.rowHeight}|${snapshot.props.beatWidth}|${snapshot.props.gridSnap}|${snapshot.props.scaleType}|${snapshot.props.scaleRoot}|${snapshot.props.isFolded}|${snapshot.targetW}|${snapshot.targetH}|${snapshot.dpr}|${snapshot.props.themeRevision}|${snapshot.originBeat}`;
     const cachedWindowStart = cache.gridWindowStartRef.current;
     const gridDirty =
         gridKey !== cache.gridCacheKeyRef.current ||
@@ -395,6 +404,7 @@ function rebuildGridCache(state: PianoRollFrameState, snapshot: FrameSnapshot, d
         scaleRoot: snapshot.props.scaleRoot,
         rowHeight: snapshot.props.rowHeight,
         dpr: snapshot.dpr,
+        originBeat: snapshot.originBeat,
     });
     gCtx.restore();
     cache.gridCacheKeyRef.current = dirty.gridKey;
@@ -422,6 +432,7 @@ function drawNoteLayers(
     const shared = {
         ctx,
         audibleWindow,
+        originBeat: snapshot.originBeat,
         pitchToRow: snapshot.pitchToRow,
         beatWidth: snapshot.props.beatWidth,
         selectedNoteIds: snapshot.props.selectedNoteIds,
@@ -458,13 +469,14 @@ function drawFrameLayers(
     // The primary clip's silent span is a background: other open
     // clips' notes sit at their own beats and play by their own
     // spans, so no note layer is painted over.
-    const audibleWindow = resolvePrimaryClipWindow(snapshot.tracks, snapshot.props.clipId);
+    const audibleWindow = snapshot.audibleWindow;
     drawSilentRegions({
         ctx,
         window: audibleWindow,
         beatWidth: snapshot.props.beatWidth,
         view: snapshot.view,
         noteAreaHeight: snapshot.noteAreaHeight,
+        originBeat: snapshot.originBeat,
     });
     if (snapshot.props.showGhostNotes && snapshot.tracks) {
         drawGhostNotes({
@@ -477,6 +489,7 @@ function drawFrameLayers(
             clipId: snapshot.props.clipId,
             view: snapshot.view,
             rowHeight: snapshot.props.rowHeight,
+            originBeat: snapshot.originBeat,
         });
     }
     drawNoteLayers(ctx, snapshot, deps, audibleWindow);
@@ -491,6 +504,7 @@ function drawFrameLayers(
             view: snapshot.view,
             noteAreaHeight: snapshot.noteAreaHeight,
             rowHeight: snapshot.props.rowHeight,
+            originBeat: snapshot.originBeat,
         });
     }
     drawNotePreview({
@@ -503,6 +517,7 @@ function drawFrameLayers(
         trackId: snapshot.props.trackId,
         clipId: snapshot.props.clipId,
         rowHeight: snapshot.props.rowHeight,
+        originBeat: snapshot.originBeat,
     });
     drawRubberBand(ctx, deps.rubberBandRef.current);
     drawPianoRollLasso(ctx, lassoPath);
@@ -570,6 +585,7 @@ export function renderPianoRollFrame(state: PianoRollFrameState, deps: PianoRoll
         scrollPx: snapshot.scrollPx,
         scrollDevicePx: snapshot.scrollDevicePx,
         beatWidth: snapshot.props.beatWidth,
+        originBeat: snapshot.originBeat,
     });
     paintFrame({ ctx, snapshot, state, deps, dirty });
 }

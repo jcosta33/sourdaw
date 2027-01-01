@@ -4,6 +4,7 @@ import { playAuditionNote } from '#/modules/AudioEngine/useCases';
 import { pushUndoEntry } from '#/modules/Command/useCases';
 import { addMidiNote, removeMidiNote } from '#/modules/MIDI/useCases';
 
+import { pianoRollXToBeat } from '../../helpers/audibleNoteWindow';
 import { getDefaultNoteVelocity } from '../../helpers/getDefaultNoteVelocity';
 import {
     type DragState,
@@ -66,6 +67,7 @@ function hitTestAt(ctx: PianoRollInteractionContext, x: number, y: number): Pian
         notes: args.notes,
         clipId: args.clipId,
         openedClipNotes: args.openedClipNotes,
+        originBeat: args.originBeat ?? 0,
     });
 }
 
@@ -182,7 +184,7 @@ function insertStepInputNote(ctx: PianoRollInteractionContext, pitch: number): v
 
 function beginPaintNoteGesture(ctx: PianoRollInteractionContext, x: number, pitch: number, noteY: number): void {
     const { args, refs, targets } = ctx;
-    const beat = cellStartAtPointer(args.gridSnap, x / args.beatWidth);
+    const beat = cellStartAtPointer(args.gridSnap, pianoRollXToBeat(x, args.beatWidth, args.originBeat ?? 0));
     refs.stampedByClickRef.current = { pitch, beat };
     const velocity = getDefaultNoteVelocity();
     const inserted = insertFrozenNote({
@@ -229,7 +231,7 @@ function preparePendingStamp(ctx: PianoRollInteractionContext, pitch: number, be
 
 function beginDefaultGridGesture(ctx: PianoRollInteractionContext, x: number, pitch: number, noteY: number): void {
     const { args, refs, targets } = ctx;
-    const beat = cellStartAtPointer(args.gridSnap, x / args.beatWidth);
+    const beat = cellStartAtPointer(args.gridSnap, pianoRollXToBeat(x, args.beatWidth, args.originBeat ?? 0));
     if (args.chordMode) {
         refs.pendingStampRef.current = {
             pitch,
@@ -371,7 +373,7 @@ function handleIdlePointerMove(ctx: PianoRollInteractionContext, event: MouseEve
 
 function handlePaintPointerMove(ctx: PianoRollInteractionContext, drag: DragState, x: number): void {
     const { args, refs, targets } = ctx;
-    const currentBeat = cellStartAtPointer(args.gridSnap, x / args.beatWidth);
+    const currentBeat = cellStartAtPointer(args.gridSnap, pianoRollXToBeat(x, args.beatWidth, args.originBeat ?? 0));
     const lowBeat = Math.min(drag.origBeat, currentBeat);
     const highBeat = Math.max(drag.origBeat, currentBeat);
     for (let beat = lowBeat; beat <= highBeat; beat += args.gridSnap) {
@@ -408,7 +410,7 @@ function handlePaintPointerMove(ctx: PianoRollInteractionContext, drag: DragStat
 
 function handleDrawPointerMove(ctx: PianoRollInteractionContext, drag: DragState, x: number): void {
     const { args } = ctx;
-    const currentBeat = snapToGrid(args.gridSnap, x / args.beatWidth);
+    const currentBeat = snapToGrid(args.gridSnap, pianoRollXToBeat(x, args.beatWidth, args.originBeat ?? 0));
     args.drawPreviewRef.current = {
         beat: drag.origBeat,
         pitch: drag.origPitch,
@@ -471,7 +473,7 @@ function handleResizeLeftPointerMove(
     const deltaBeat = snapToGrid(args.gridSnap, (x - drag.startX) / args.beatWidth);
     const minimumDuration = Math.min(args.gridSnap, drag.origDuration);
     const latestStart = drag.origBeat + (drag.origDuration - minimumDuration);
-    const clampedBeat = Math.min(Math.max(0, drag.origBeat + deltaBeat), latestStart);
+    const clampedBeat = Math.min(Math.max(args.originBeat ?? 0, drag.origBeat + deltaBeat), latestStart);
     const duration = drag.origDuration + (drag.origBeat - clampedBeat);
     const beatOverride = new Map([[noteId, { beat: clampedBeat, duration }]]);
     args.dragPreviewRef.current = {
@@ -623,7 +625,7 @@ export function handlePianoRollContextMenu(
     ctx.setCtxMenu({
         x: event.clientX,
         y: event.clientY,
-        beat: toContentX(args.scrollRef, event.clientX, rect) / args.beatWidth,
+        beat: pianoRollXToBeat(toContentX(args.scrollRef, event.clientX, rect), args.beatWidth, args.originBeat ?? 0),
     });
 }
 

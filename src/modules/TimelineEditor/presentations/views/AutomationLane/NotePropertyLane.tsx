@@ -104,7 +104,7 @@ export const NotePropertyLane = ({
     ...writer
 }: NotePropertyLaneProps & NotePropertyWriter): ReactElement => {
     const { hasActiveDrag, beginDrag, dragHandlers } = useLaneDragSession();
-    const { laneNotes, selectedEntries, sortedSelected, colorForClip } = useNotePropertyLaneNotes({
+    const { laneNotes, selectedEntries, sortedSelected, colorForClip, originBeat } = useNotePropertyLaneNotes({
         clipId,
         primaryClipNotes,
         openedClipNotes,
@@ -116,6 +116,7 @@ export const NotePropertyLane = ({
         laneNotes,
         selectedNoteIds,
         beatWidth,
+        originBeat,
         colorForClip,
         getValue,
         getCurve,
@@ -131,6 +132,7 @@ export const NotePropertyLane = ({
         selectedEntries,
         sortedSelected,
         beatWidth,
+        originBeat,
         hasActiveDrag,
         beginDrag,
         getValue,
@@ -139,7 +141,7 @@ export const NotePropertyLane = ({
         takeProjections,
         setFrozenValue,
     });
-    const ramp = buildRampHandleGeometry(sortedSelected, getValue, beatWidth);
+    const ramp = buildRampHandleGeometry(sortedSelected, getValue, beatWidth, originBeat);
 
     // The move/end handlers live on the container, not on the pressed element: the ramp handles
     // unmount as soon as the selection drops below two notes, and a gesture must not die with them.
