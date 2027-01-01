@@ -78,13 +78,29 @@ export const handleSetTrackGain = createHandler<'setTrackGain'>({
         const assessment = assessRequest(action, context);
         return assessment.admitted ? null : assessment.reason;
     },
+    previewExecution: 'unsupported-external',
+    requiresAbortCompensation: false,
     // A suppressed edit cannot reach the recording maps, so snapshotting and
     // restoring them on abort would only be able to discard a pass some other
     // writer legitimately owns.
-    prepareAbort: (action) =>
-        action.payload.automationRecordingPolicy === 'suppressed'
-            ? () => undefined
-            : captureAutomationRecordingRollback(),
+    prepareAbort: (action) => {
+        const priorGain = storedGain(action.payload.trackId);
+        let rollbackRecording: (() => void) | null = null;
+        if (action.payload.automationRecordingPolicy !== 'suppressed') {
+            rollbackRecording = captureAutomationRecordingRollback();
+        }
+        return () => {
+            try {
+                if (priorGain !== undefined) {
+                    setTrackGain(action.payload.trackId, priorGain, true, {
+                        automationRecordingPolicy: 'suppressed',
+                    });
+                }
+            } finally {
+                rollbackRecording?.();
+            }
+        };
+    },
     execute: (action) => {
         const currentGain = storedGain(action.payload.trackId);
         if (currentGain === undefined || currentGain !== action.payload.expectedGain) {

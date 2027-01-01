@@ -28,6 +28,20 @@ const TAKE_SOURCE_SCOPE: IdScopeDeclaration = {
     reason: "A re-key freezes the clip's original MIDI rows, ids included, on every fragment's take; original-row replacement addresses those rows by id (#5051).",
 };
 
+const AUTOMATION_COMP_EVIDENCE_SCOPE: IdScopeDeclaration = {
+    path: ['automation', 'lanes', EACH, 'writePassComp', 'editPoints'],
+    scopeIdsUniqueAcrossScopes: false,
+    nestedScopes: [],
+    reason: 'Operation evidence retains the authored curve point identities independently of the active curve.',
+};
+
+const AUTOMATION_COMP_SOURCE_SCOPE: IdScopeDeclaration = {
+    path: ['automation', 'lanes', EACH, 'writePassComp', 'passes', EACH, 'points'],
+    scopeIdsUniqueAcrossScopes: false,
+    nestedScopes: [],
+    reason: 'Each recorded source retains its curve point identities independently of other source snapshots.',
+};
+
 export const ACTIVE_ALTERNATIVE_CLIPS_SCOPE: IdScopeDeclaration = {
     path: ['tracks', 'tracks', EACH, { key: 'alternatives', activeAlternative: true }, ACTIVE_ALTERNATIVE, 'clips'],
     scopeIdsUniqueAcrossScopes: false,
@@ -63,7 +77,13 @@ export const INDEPENDENT_ID_SCOPES: readonly IdScopeDeclaration[] = [
         // `duplicateArrangement` remints only the snapshot id, and
         // `syncCurrentArrangementToStore` overwrites every snapshot sharing it.
         scopeIdsUniqueAcrossScopes: true,
-        nestedScopes: [TAKE_SOURCE_SCOPE, TOASTER_KIT_SCOPE, ACTIVE_ALTERNATIVE_CLIPS_SCOPE],
+        nestedScopes: [
+            TAKE_SOURCE_SCOPE,
+            TOASTER_KIT_SCOPE,
+            ACTIVE_ALTERNATIVE_CLIPS_SCOPE,
+            AUTOMATION_COMP_EVIDENCE_SCOPE,
+            AUTOMATION_COMP_SOURCE_SCOPE,
+        ],
         reason: 'An arrangement snapshot copies the tracks it arranges, ids included (#3032).',
     },
     {
@@ -93,6 +113,8 @@ export const INDEPENDENT_ID_SCOPES: readonly IdScopeDeclaration[] = [
     TAKE_SOURCE_SCOPE,
     TOASTER_KIT_SCOPE,
     ACTIVE_ALTERNATIVE_CLIPS_SCOPE,
+    AUTOMATION_COMP_EVIDENCE_SCOPE,
+    AUTOMATION_COMP_SOURCE_SCOPE,
 ];
 
 /** A declared scope part-way matched: the path steps still to take below the current node. */

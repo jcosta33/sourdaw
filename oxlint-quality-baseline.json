@@ -7875,11 +7875,6 @@
             "count": 2
         }
     },
-    "src/modules/Automation/handlers/automation/validateRangeWriteSessionEntries.ts": {
-        "eslint/complexity": {
-            "count": 1
-        }
-    },
     "src/modules/Automation/models/Automation.ts": {
         "eslint/max-params": {
             "count": 1
@@ -8007,9 +8002,6 @@
         }
     },
     "src/modules/Automation/useCases/automation/prepareAutomationTimeOperation.ts": {
-        "eslint/complexity": {
-            "count": 3
-        },
         "eslint/max-lines-per-function": {
             "count": 1
         },
@@ -8023,11 +8015,6 @@
         }
     },
     "src/modules/Automation/useCases/automation/replaceAutomationLanePoints.ts": {
-        "sourdaw-craft/no-useless-clone-spread": {
-            "count": 1
-        }
-    },
-    "src/modules/Automation/useCases/automation/restoreAutomationLanePoints.ts": {
         "sourdaw-craft/no-useless-clone-spread": {
             "count": 1
         }
@@ -8085,9 +8072,6 @@
         }
     },
     "src/modules/Automation/useCases/automationRecording/commitRecordedPass.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
         "eslint/max-params": {
             "count": 1
         },
@@ -8106,9 +8090,6 @@
         }
     },
     "src/modules/Automation/useCases/automationRecording/stopAutomationRecording.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
         "sourdaw-craft/no-useless-clone-spread": {
             "count": 1
         },

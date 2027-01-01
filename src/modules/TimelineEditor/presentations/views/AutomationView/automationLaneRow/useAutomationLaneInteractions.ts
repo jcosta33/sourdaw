@@ -13,8 +13,10 @@ import {
     addAutomationPoint,
     adjustYZoom,
     deleteSelectedPoints,
+    hasPendingGainRecordingHistory,
     insertAutomationLanePoints,
     removeAutomationPoint,
+    removeAutomationPointAtBeat,
 } from '#/modules/Automation/useCases';
 import { pushUndoEntry } from '#/modules/Command/useCases';
 import { captureGestureBeat } from '#/modules/Transport/stores';
@@ -254,30 +256,38 @@ const buildAutomationLanePointHandlers = (options: AutomationLaneInteractionOpti
         if (removed.length === 0) {
             return;
         }
+        const commitRemovalHistory = (): void => {
+            pushUndoEntry(
+                'Delete automation point',
+                () => {
+                    if (refuseLinkedAutomationLaneEdit(lane.id)) {
+                        return;
+                    }
+                    for (const point of removed) {
+                        addAutomationPoint(lane.id, point);
+                    }
+                },
+                () => {
+                    if (refuseLinkedAutomationLaneEdit(lane.id)) {
+                        return;
+                    }
+                    removeAutomationPoint(lane.id, pointBeat);
+                }
+            );
+            state.setSelectedPoints((prev) =>
+                keepUnchangedSelection(
+                    prev,
+                    prev.filter((b) => b !== pointBeat)
+                )
+            );
+        };
+        const singleRemoved = removed.length === 1 ? removed[0] : undefined;
+        if (singleRemoved !== undefined && hasPendingGainRecordingHistory(lane.id)) {
+            void removeAutomationPointAtBeat(lane.id, singleRemoved, commitRemovalHistory);
+            return;
+        }
         removeAutomationPoint(lane.id, pointBeat);
-        pushUndoEntry(
-            'Delete automation point',
-            () => {
-                if (refuseLinkedAutomationLaneEdit(lane.id)) {
-                    return;
-                }
-                for (const point of removed) {
-                    addAutomationPoint(lane.id, point);
-                }
-            },
-            () => {
-                if (refuseLinkedAutomationLaneEdit(lane.id)) {
-                    return;
-                }
-                removeAutomationPoint(lane.id, pointBeat);
-            }
-        );
-        state.setSelectedPoints((prev) =>
-            keepUnchangedSelection(
-                prev,
-                prev.filter((b) => b !== pointBeat)
-            )
-        );
+        commitRemovalHistory();
     };
 
     const onTensionMouseDown = (ring: TensionHandle, event: MouseEvent<SVGCircleElement>): void => {

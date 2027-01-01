@@ -30,6 +30,19 @@ export type AutomationPoint = {
 
 export type ClipAutomationMode = 'additive' | 'multiplicative';
 
+export type AutomationWritePassComp = {
+    editId: string;
+    editPoints: AutomationPoint[];
+    passes: Array<{
+        id: string;
+        kind: 'original' | 'recorded';
+        startBeat: number;
+        endBeat: number;
+        points: AutomationPoint[];
+    }>;
+    selection: Array<{ passId: string; startBeat: number; endBeat: number }>;
+};
+
 export type AutomationObject = {
     id: string;
     laneId: string;
@@ -54,6 +67,7 @@ export type AutomationLane = {
     trimPoints?: AutomationPoint[]; // Trim offset curves for non-destructive mixing rides
     objects: AutomationObject[]; // Bounded reusable automation containers
     ghostPoints?: AutomationPoint[]; // F3.2: AI-suggested or inactive take points
+    writePassComp?: AutomationWritePassComp;
     visible: boolean;
     enabled: boolean;
     collapsed: boolean; // Accordion state — collapsed shows sparkline

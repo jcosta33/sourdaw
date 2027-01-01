@@ -192,6 +192,28 @@ describe('handleSetTrackGain', () => {
             expect(rollback).toBeTypeOf('function');
             expect(rollback?.()).toBeUndefined();
             expect(mocks.captureAutomationRecordingRollback).not.toHaveBeenCalled();
+            expect(mocks.setTrackGain).not.toHaveBeenCalled();
+        });
+
+        it('restores the prior track gain transiently and rolls back recording when a prior track gain exists', () => {
+            const rollbackRecording = vi.fn();
+            mocks.captureAutomationRecordingRollback.mockReturnValueOnce(rollbackRecording);
+            mocks.getTrackStoreState.mockReturnValue({ tracks: [{ id: 't1', gain: 0.7 }] });
+
+            const rollback = handleSetTrackGain.prepareAbort?.({
+                type: 'setTrackGain',
+                payload: { trackId: 't1', gain: 0.5, expectedGain: 1 },
+            });
+            rollback?.();
+
+            expect(mocks.setTrackGain).toHaveBeenCalledWith('t1', 0.7, true, {
+                automationRecordingPolicy: 'suppressed',
+            });
+            expect(rollbackRecording).toHaveBeenCalledOnce();
+        });
+
+        it('declares requiresAbortCompensation as false', () => {
+            expect(handleSetTrackGain.requiresAbortCompensation).toBe(false);
         });
     });
 

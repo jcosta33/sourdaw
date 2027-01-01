@@ -9,6 +9,7 @@ import { automationStore } from '#/modules/Automation/stores';
 import {
     updateAutomationPoint,
     setAutomationPointTension,
+    startAutomationPointDrag,
     beginDrawSession,
     paintDrawPoint,
     endDrawSession,
@@ -248,6 +249,7 @@ type PointMoveUndoInput = {
     capturedId: string | undefined;
     selectedPoints: number[];
     setSelectedPoints: SetStateFn<number[]>;
+    dragSession: ReturnType<typeof startAutomationPointDrag>;
 };
 
 const isBeatOccupied = (laneId: string, beat: number): boolean => {
@@ -302,6 +304,7 @@ function pushPointMoveUndo({
     capturedId,
     selectedPoints,
     setSelectedPoints,
+    dragSession,
 }: PointMoveUndoInput): void {
     const finalLane = automationStore.value?.lanes.find((length) => length.id === laneId);
     // Identified gestures keep their original target across crossings and
@@ -315,6 +318,7 @@ function pushPointMoveUndo({
     const finalPoint = finalCandidates?.length === 1 ? finalCandidates[0] : undefined;
     const hasMoved = finalPoint !== undefined && (finalPoint.beat !== origBeat || finalPoint.value !== origValue);
     if (!hasMoved || refuseLinkedAutomationLaneEdit(laneId)) {
+        dragSession.cancel();
         return;
     }
 
@@ -326,25 +330,27 @@ function pushPointMoveUndo({
     const backward: SelectionMove = { from: after, to: before, leavingBeat: finalBeat, arrivingBeat: origBeat };
 
     moveSelection(setSelectedPoints, laneId, forward);
-    pushUndoEntry(
-        'Move automation point',
-        () => {
-            if (refuseLinkedAutomationLaneEdit(laneId)) {
-                return;
+    dragSession.commit({ beat: finalBeat, value: finalValue }, () => {
+        pushUndoEntry(
+            'Move automation point',
+            () => {
+                if (refuseLinkedAutomationLaneEdit(laneId)) {
+                    return;
+                }
+                if (updateAutomationPoint(laneId, finalBeat, origValue, origBeat, capturedId)) {
+                    moveSelection(setSelectedPoints, laneId, backward);
+                }
+            },
+            () => {
+                if (refuseLinkedAutomationLaneEdit(laneId)) {
+                    return;
+                }
+                if (updateAutomationPoint(laneId, origBeat, finalValue, finalBeat, capturedId)) {
+                    moveSelection(setSelectedPoints, laneId, forward);
+                }
             }
-            if (updateAutomationPoint(laneId, finalBeat, origValue, origBeat, capturedId)) {
-                moveSelection(setSelectedPoints, laneId, backward);
-            }
-        },
-        () => {
-            if (refuseLinkedAutomationLaneEdit(laneId)) {
-                return;
-            }
-            if (updateAutomationPoint(laneId, origBeat, finalValue, finalBeat, capturedId)) {
-                moveSelection(setSelectedPoints, laneId, forward);
-            }
-        }
-    );
+        );
+    });
 }
 
 export const onPointMouseDown = (
@@ -390,6 +396,7 @@ export const onPointMouseDown = (
     const origBeat = origPoint.beat;
     const origValue = origPoint.value;
     let currentBeat = origBeat;
+    const dragSession = startAutomationPointDrag(lane.id, origPoint);
     setDragPointBeat(origBeat);
 
     return startMouseDrag(
@@ -409,6 +416,7 @@ export const onPointMouseDown = (
                 return;
             }
             currentBeat = newBeat;
+            dragSession.update(newBeat, newValue);
             setDragPointBeat(newBeat);
         },
         () => {
@@ -421,6 +429,7 @@ export const onPointMouseDown = (
                 capturedId,
                 selectedPoints,
                 setSelectedPoints,
+                dragSession,
             });
         },
         () => {
@@ -429,6 +438,7 @@ export const onPointMouseDown = (
             // through the same use case a commit would use — rather than just
             // clearing local UI state. No undo entry: reverting makes this a net
             // no-op, so there is nothing for the user to undo.
+            dragSession.cancel();
             updateAutomationPoint(lane.id, currentBeat, origValue, origBeat, capturedId);
             setDragPointBeat(null);
         }
