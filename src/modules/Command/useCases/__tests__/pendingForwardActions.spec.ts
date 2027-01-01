@@ -287,7 +287,7 @@ describe('pendingForwardActions', () => {
         }
         expect(settled.error).toBeInstanceOf(AppActionCommittedError);
         if (!(settled.error instanceof AppActionCommittedError)) {
-            throw new Error('Expected AppActionCommittedError');
+            throw new TypeError('Expected AppActionCommittedError');
         }
         expect(settled.error.cause).toBe(observerError);
     });
