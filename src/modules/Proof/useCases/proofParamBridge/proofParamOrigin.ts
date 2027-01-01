@@ -291,11 +291,7 @@ function restoreSingleHeldEntry(
     return true;
 }
 
-function restoreHeld(
-    deviceId: string,
-    entries: ReadonlyMap<string, HeldPreview>,
-    device: Device | undefined
-): void {
+function restoreHeld(deviceId: string, entries: ReadonlyMap<string, HeldPreview>, device: Device | undefined): void {
     const saved = device?.parameterValues ?? {};
     const keysToRestore = new Set<string>();
     for (const held of entries.values()) {
