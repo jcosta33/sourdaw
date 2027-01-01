@@ -487,13 +487,20 @@ function startProjectObservers(): void {
         if (installedRoot !== loopStationRoot) {
             loopStationRoot = installedRoot;
             resetLoopStationForProject();
-            clearRemovedPeerRecoveries();
         }
     });
+    let lastSettledProjectId = getSettledProjectId();
     projectStore.subscribe((state) => {
         const nextPanLawDb = normalizePanLawDb(state?.panLawDb);
         if (nextPanLawDb !== getPanLawValue()) {
             setPanLawValue(nextPanLawDb);
+        }
+        const nextProjectId = getSettledProjectId();
+        if (nextProjectId !== undefined) {
+            if (lastSettledProjectId !== undefined && nextProjectId !== lastSettledProjectId) {
+                clearRemovedPeerRecoveries();
+            }
+            lastSettledProjectId = nextProjectId;
         }
     });
     initStalenessDetection();

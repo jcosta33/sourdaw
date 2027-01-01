@@ -292,6 +292,7 @@ const {
     getAssetTransferMock,
     getDurableProjectOwnerIdMock,
     getSettledProjectIdMock,
+    projectStoreSubscribeMock,
     setHostedPluginProjectIdentityProviderMock,
     getVersionedCommandBatchCommitDispositionMock,
     prepareOfflineLevainMock,
@@ -392,6 +393,9 @@ const {
         })),
         getDurableProjectOwnerIdMock: vi.fn(() => 'aaaaaaaa-aaaa-8aaa-8aaa-aaaaaaaaaaaa'),
         getSettledProjectIdMock: vi.fn<typeof getSettledProjectId>(() => 'bbbbbbbb-bbbb-8bbb-8bbb-bbbbbbbbbbbb'),
+        projectStoreSubscribeMock: vi.fn<(listener: (state: { panLawDb?: number } | undefined) => void) => () => void>(
+            () => vi.fn()
+        ),
         setHostedPluginProjectIdentityProviderMock: vi.fn<typeof hostedPluginProjectIdentity.setProvider>(),
         getVersionedCommandBatchCommitDispositionMock: vi.fn<DurableAssetCommitProofProvider['getDisposition']>(() =>
             Promise.resolve('committed')
@@ -964,7 +968,7 @@ vi.mock('#/modules/Project/useCases', () => ({
 
 vi.mock('#/modules/Project/stores', () => ({
     getSettledProjectId: getSettledProjectIdMock,
-    projectStore: { value: undefined, subscribe: vi.fn(() => vi.fn()) },
+    projectStore: { value: undefined, subscribe: projectStoreSubscribeMock },
     projectTransitionEpoch: { captureEditAuthority: () => ({ isCurrent: () => false }) },
 }));
 
@@ -1209,7 +1213,7 @@ describe('bootstrap', () => {
         );
     });
 
-    it('retires Loop Station audio and pre-join recoveries on a new root epoch while ignoring duplicate installations', () => {
+    it('retires Loop Station audio on a new root epoch while ignoring duplicate installations without clearing recoveries', () => {
         const [onInstallation] = loopStationWiring.subscribeToActiveRootInstallations.mock.calls[0] ?? [];
         if (!onInstallation) {
             throw new Error('Loop Station did not observe active root installations');
@@ -1223,9 +1227,34 @@ describe('bootstrap', () => {
             onInstallation({ kind: 'installed', document: undefined });
             onInstallation({ kind: 'installed', document: undefined });
             expect(loopStationWiring.resetLoopStationForProject).toHaveBeenCalledTimes(1);
-            expect(clearRemovedPeerRecoveriesMock).toHaveBeenCalledTimes(1);
+            expect(clearRemovedPeerRecoveriesMock).not.toHaveBeenCalled();
         } finally {
             captureProjectRootIdentityMock.mockReturnValue('root-identity');
+        }
+    });
+
+    it('clears pre-join recoveries only when the settled projectId switches to a different project', () => {
+        const [onProjectStoreChange] = projectStoreSubscribeMock.mock.calls[0] ?? [];
+        if (!onProjectStoreChange) {
+            throw new Error('bootstrap did not subscribe to projectStore');
+        }
+
+        try {
+            getSettledProjectIdMock.mockReturnValue('project-1');
+            onProjectStoreChange(undefined);
+            expect(clearRemovedPeerRecoveriesMock).toHaveBeenCalledTimes(1);
+
+            clearRemovedPeerRecoveriesMock.mockClear();
+            getSettledProjectIdMock.mockReturnValue('project-2');
+            onProjectStoreChange(undefined);
+            expect(clearRemovedPeerRecoveriesMock).toHaveBeenCalledTimes(1);
+
+            onProjectStoreChange(undefined);
+            getSettledProjectIdMock.mockReturnValue(undefined);
+            onProjectStoreChange(undefined);
+            expect(clearRemovedPeerRecoveriesMock).toHaveBeenCalledTimes(1);
+        } finally {
+            getSettledProjectIdMock.mockReturnValue('bbbbbbbb-bbbb-8bbb-8bbb-bbbbbbbbbbbb');
         }
     });
 
