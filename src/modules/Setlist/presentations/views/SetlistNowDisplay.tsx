@@ -54,7 +54,21 @@ const NEXT_KEY_CLASS_NAME = cn(
 
 type SongNow = { name: string; durationLabel: string; ending: string };
 
-const readSongNow = (items: SetlistItem[], currentIndex: number, autoAdvance: boolean): SongNow => {
+type ReadSongNowInput = {
+    items: SetlistItem[];
+    currentIndex: number;
+    autoAdvance: boolean;
+    endPassed: boolean;
+    blockedByLoop: boolean;
+};
+
+const readSongNow = ({
+    items,
+    currentIndex,
+    autoAdvance,
+    endPassed,
+    blockedByLoop,
+}: ReadSongNowInput): SongNow => {
     const current = items[currentIndex];
     if (current === undefined) {
         return { name: '', durationLabel: '', ending: '' };
@@ -65,6 +79,8 @@ const readSongNow = (items: SetlistItem[], currentIndex: number, autoAdvance: bo
         gapSeconds: current.gapSeconds,
         autoAdvance,
         isLast: currentIndex === items.length - 1,
+        endPassed,
+        blockedByLoop,
     });
     return { name: current.name, durationLabel: formatSetlistDuration(current.estimatedDuration), ending };
 };
@@ -176,6 +192,8 @@ type SetlistNowDisplayProps = {
     items: SetlistItem[];
     currentIndex: number;
     autoAdvance: boolean;
+    endPassed: boolean;
+    blockedByLoop: boolean;
     keyFocusHandlers: StepKeysProps['focusHandlers'];
 };
 
@@ -184,9 +202,11 @@ export const SetlistNowDisplay = ({
     items,
     currentIndex,
     autoAdvance,
+    endPassed,
+    blockedByLoop,
     keyFocusHandlers,
 }: SetlistNowDisplayProps): ReactElement => {
-    const song = readSongNow(items, currentIndex, autoAdvance);
+    const song = readSongNow({ items, currentIndex, autoAdvance, endPassed, blockedByLoop });
 
     return (
         <div className={COLUMN_CLASS_NAME}>

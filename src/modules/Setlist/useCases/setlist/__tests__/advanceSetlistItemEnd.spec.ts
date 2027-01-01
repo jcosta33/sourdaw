@@ -6,6 +6,7 @@ import { playheadPositionRef, transportStore } from '#/modules/Transport/stores'
 import { stopPlayback } from '#/modules/Transport/useCases';
 
 import { handleSetSetlist } from '../../../handlers/setlist/handleSetSetlist';
+import { setlistItemEndStore } from '../../../stores/setlistItemEndStore';
 import { setlistStore, type SetlistItem, type SetlistState } from '../../../stores/setlistStore';
 import { advanceSetlistItemEnd } from '../advanceSetlistItemEnd';
 import { goToItem } from '../goToItem';
@@ -22,6 +23,9 @@ const stopPlaybackMock = vi.hoisted(() => vi.fn(() => Promise.resolve()));
 const transportRuntime = vi.hoisted(() => ({
     isPlaying: false,
     tempo: 120,
+    isLooping: false,
+    loopStart: 0,
+    loopEnd: 0,
 }));
 
 vi.mock('#/modules/Command/useCases', () => ({
@@ -113,6 +117,9 @@ describe('advanceSetlistItemEnd', () => {
         stopPlaybackMock.mockClear();
         transportRuntime.isPlaying = false;
         transportRuntime.tempo = 120;
+        transportRuntime.isLooping = false;
+        transportRuntime.loopStart = 0;
+        transportRuntime.loopEnd = 0;
         // Relocate while parked so any prior arm (pause-kept) is wiped between tests.
         playheadPositionRef.current = Number.POSITIVE_INFINITY;
         advanceSetlistItemEnd();
@@ -918,5 +925,378 @@ describe('advanceSetlistItemEnd', () => {
 
         expect(setlistStore.value?.currentIndex).toBe(1);
         expect(setlistStore.value?.items[1]?.id).toBe('b');
+    });
+
+    it('does not stop when autoStop is toggled on after playback has already passed estimatedDuration', () => {
+        seed({
+            autoAdvance: false,
+            currentIndex: 0,
+            items: [makeItem({ id: 'a', autoStop: false, estimatedDuration: 4 })],
+        });
+        armAtBeat(0);
+
+        playheadPositionRef.current = 10;
+        advanceSetlistItemEnd();
+        expect(setlistItemEndStore.value).toEqual({ itemId: 'a', endPassed: true, blockedByLoop: false });
+        expect(stopPlayback).not.toHaveBeenCalled();
+
+        updateSetlistItem('a', { autoStop: true });
+        playheadPositionRef.current = 12;
+        advanceSetlistItemEnd();
+        vi.runOnlyPendingTimers();
+
+        expect(stopPlayback).not.toHaveBeenCalled();
+        expect(setlistItemEndStore.value).toEqual({ itemId: 'a', endPassed: true, blockedByLoop: false });
+    });
+
+    it('does not advance or stop when autoAdvance is toggled on after playback has already passed estimatedDuration', () => {
+        seed({
+            autoAdvance: false,
+            currentIndex: 0,
+            items: [
+                makeItem({ id: 'a', autoStop: false, gapSeconds: 0, estimatedDuration: 4 }),
+                makeItem({ id: 'b', autoStop: false, gapSeconds: 0, estimatedDuration: 4 }),
+            ],
+        });
+        armAtBeat(0);
+
+        playheadPositionRef.current = 10;
+        advanceSetlistItemEnd();
+        expect(setlistItemEndStore.value).toEqual({ itemId: 'a', endPassed: true, blockedByLoop: false });
+
+        const latest = setlistStore.value;
+        if (latest === null) {
+            throw new Error('setlist missing');
+        }
+        setlistStore.set({ ...latest, autoAdvance: true });
+        playheadPositionRef.current = 12;
+        advanceSetlistItemEnd();
+        vi.runOnlyPendingTimers();
+
+        expect(setlistStore.value?.currentIndex).toBe(0);
+        expect(stopPlayback).not.toHaveBeenCalled();
+        expect(setlistItemEndStore.value?.endPassed).toBe(true);
+    });
+
+    it('re-arms from original startBeat when estimatedDuration is extended past current elapsed time', () => {
+        seed({
+            autoAdvance: false,
+            currentIndex: 0,
+            items: [makeItem({ id: 'a', autoStop: false, estimatedDuration: 4 })],
+        });
+        armAtBeat(0);
+
+        playheadPositionRef.current = 10;
+        advanceSetlistItemEnd();
+        expect(setlistItemEndStore.value?.endPassed).toBe(true);
+
+        updateSetlistItem('a', { autoStop: true, estimatedDuration: 10 });
+        advanceSetlistItemEnd();
+
+        expect(setlistItemEndStore.value).toEqual({ itemId: 'a', endPassed: false, blockedByLoop: false });
+        expect(stopPlayback).not.toHaveBeenCalled();
+
+        playheadPositionRef.current = 18;
+        advanceSetlistItemEnd();
+        expect(stopPlayback).not.toHaveBeenCalled();
+
+        playheadPositionRef.current = 20;
+        advanceSetlistItemEnd();
+        expect(stopPlayback).toHaveBeenCalledTimes(1);
+    });
+
+    it('re-arms when estimatedDuration is extended while paused past the end and stops at the new end after resume', () => {
+        seed({
+            autoAdvance: false,
+            currentIndex: 0,
+            items: [makeItem({ id: 'a', autoStop: false, estimatedDuration: 4 })],
+        });
+        armAtBeat(0);
+
+        playheadPositionRef.current = 10;
+        advanceSetlistItemEnd();
+        expect(setlistItemEndStore.value?.endPassed).toBe(true);
+
+        setPlaying(false);
+        advanceSetlistItemEnd();
+        expect(setlistItemEndStore.value?.endPassed).toBe(true);
+
+        updateSetlistItem('a', { autoStop: true, estimatedDuration: 10 });
+        advanceSetlistItemEnd();
+        expect(setlistItemEndStore.value?.endPassed).toBe(false);
+
+        setPlaying(true);
+        advanceSetlistItemEnd();
+
+        playheadPositionRef.current = 18;
+        advanceSetlistItemEnd();
+        expect(stopPlayback).not.toHaveBeenCalled();
+
+        playheadPositionRef.current = 20;
+        advanceSetlistItemEnd();
+        expect(stopPlayback).toHaveBeenCalledTimes(1);
+    });
+
+    it('re-arms when seeking back inside [startBeat, end) or before startBeat after an ignored end', () => {
+        seed({
+            autoAdvance: false,
+            currentIndex: 0,
+            items: [makeItem({ id: 'a', autoStop: false, estimatedDuration: 4 })],
+        });
+        armAtBeat(4);
+
+        playheadPositionRef.current = 14;
+        advanceSetlistItemEnd();
+        expect(setlistItemEndStore.value?.endPassed).toBe(true);
+
+        // Seek back into [startBeat, end): 6 is between 4 and 12 (startBeat=4 + 8 beats).
+        updateSetlistItem('a', { autoStop: true });
+        playheadPositionRef.current = 6;
+        advanceSetlistItemEnd();
+        expect(setlistItemEndStore.value?.endPassed).toBe(false);
+        expect(stopPlayback).not.toHaveBeenCalled();
+
+        playheadPositionRef.current = 12;
+        advanceSetlistItemEnd();
+        expect(stopPlayback).toHaveBeenCalledTimes(1);
+
+        // Reset via stop-in-place, pass end ignored, then seek back before startBeat (2 < 4).
+        setPlaying(false);
+        advanceSetlistItemEnd();
+        updateSetlistItem('a', { autoStop: false });
+        armAtBeat(4);
+        playheadPositionRef.current = 14;
+        advanceSetlistItemEnd();
+        expect(setlistItemEndStore.value?.endPassed).toBe(true);
+
+        updateSetlistItem('a', { autoStop: true });
+        playheadPositionRef.current = 2;
+        advanceSetlistItemEnd();
+        expect(setlistItemEndStore.value?.endPassed).toBe(false);
+        expect(stopPlayback).toHaveBeenCalledTimes(1);
+
+        playheadPositionRef.current = 10;
+        advanceSetlistItemEnd();
+        expect(stopPlayback).toHaveBeenCalledTimes(2);
+    });
+
+    it('does not dispatch stopPlayback a second time when duration is extended before stop takes effect, and resets on stop-in-place', () => {
+        seed({
+            autoAdvance: false,
+            currentIndex: 0,
+            items: [makeItem({ id: 'a', autoStop: true, estimatedDuration: 4 })],
+        });
+        armAtBeat(0);
+
+        playheadPositionRef.current = 8;
+        advanceSetlistItemEnd();
+        expect(stopPlayback).toHaveBeenCalledTimes(1);
+        expect(setlistItemEndStore.value?.endPassed).toBe(true);
+
+        // stopPlayback mock leaves isPlaying: true; extending duration must not re-arm or stop again.
+        updateSetlistItem('a', { estimatedDuration: 20 });
+        playheadPositionRef.current = 10;
+        advanceSetlistItemEnd();
+        expect(stopPlayback).toHaveBeenCalledTimes(1);
+        expect(setlistItemEndStore.value?.endPassed).toBe(true);
+
+        // Stop in place (without relocating playhead) resets stopDispatched and arm.
+        setPlaying(false);
+        advanceSetlistItemEnd();
+        expect(setlistItemEndStore.value?.endPassed).toBe(false);
+
+        setPlaying(true);
+        advanceSetlistItemEnd();
+        playheadPositionRef.current = 50;
+        advanceSetlistItemEnd();
+        expect(stopPlayback).toHaveBeenCalledTimes(2);
+    });
+
+    it('keeps endPassed while paused in place after an ignored end and clears it when playhead relocates', () => {
+        seed({
+            autoAdvance: false,
+            currentIndex: 0,
+            items: [makeItem({ id: 'a', autoStop: false, estimatedDuration: 4 })],
+        });
+        armAtBeat(0);
+
+        playheadPositionRef.current = 10;
+        advanceSetlistItemEnd();
+        expect(setlistItemEndStore.value?.endPassed).toBe(true);
+
+        setPlaying(false);
+        advanceSetlistItemEnd();
+        expect(setlistItemEndStore.value?.endPassed).toBe(true);
+
+        playheadPositionRef.current = 2;
+        advanceSetlistItemEnd();
+        expect(setlistItemEndStore.value?.endPassed).toBe(false);
+    });
+
+    it('keeps endPassed true across wrap-during-gap and completes the scheduled gap advance', () => {
+        seed({
+            autoAdvance: true,
+            currentIndex: 0,
+            items: [
+                makeItem({ id: 'a', autoStop: false, gapSeconds: 2, estimatedDuration: 4 }),
+                makeItem({ id: 'b', autoStop: false, gapSeconds: 0, estimatedDuration: 4 }),
+            ],
+        });
+        armAtBeat(8);
+
+        playheadPositionRef.current = 16;
+        advanceSetlistItemEnd();
+        expect(setlistItemEndStore.value).toEqual({ itemId: 'a', endPassed: true, blockedByLoop: false });
+
+        playheadPositionRef.current = 0;
+        advanceSetlistItemEnd();
+        expect(setlistItemEndStore.value).toEqual({ itemId: 'a', endPassed: true, blockedByLoop: false });
+
+        vi.advanceTimersByTime(2000);
+        expect(setlistStore.value?.currentIndex).toBe(1);
+    });
+
+    it('reports blockedByLoop accurately across stopped, playing, and loop geometry cases', () => {
+        seed({
+            autoAdvance: false,
+            currentIndex: 0,
+            items: [makeItem({ id: 'a', autoStop: true, estimatedDuration: 10 })],
+        });
+
+        // Loop shorter than song (8 beats = 4s at 120 BPM < 10s), both stopped and playing.
+        transportRuntime.isLooping = true;
+        transportRuntime.loopStart = 0;
+        transportRuntime.loopEnd = 8;
+        playheadPositionRef.current = 0;
+        advanceSetlistItemEnd();
+        expect(setlistItemEndStore.value).toEqual({ itemId: 'a', endPassed: false, blockedByLoop: true });
+
+        armAtBeat(0);
+        expect(setlistItemEndStore.value).toEqual({ itemId: 'a', endPassed: false, blockedByLoop: true });
+
+        // Loop equal to song length (4s === 4s).
+        updateSetlistItem('a', { estimatedDuration: 4 });
+        advanceSetlistItemEnd();
+        expect(setlistItemEndStore.value?.blockedByLoop).toBe(true);
+
+        // Loop longer than song (24 beats = 12s > 10s).
+        updateSetlistItem('a', { estimatedDuration: 10 });
+        transportRuntime.loopEnd = 24;
+        advanceSetlistItemEnd();
+        expect(setlistItemEndStore.value?.blockedByLoop).toBe(false);
+
+        // Looping disabled.
+        transportRuntime.loopEnd = 8;
+        transportRuntime.isLooping = false;
+        advanceSetlistItemEnd();
+        expect(setlistItemEndStore.value?.blockedByLoop).toBe(false);
+
+        // Playhead / arm already past loopEnd.
+        transportRuntime.isLooping = true;
+        setPlaying(false);
+        playheadPositionRef.current = 12;
+        advanceSetlistItemEnd();
+        expect(setlistItemEndStore.value?.blockedByLoop).toBe(false);
+
+        // Zero estimatedDuration is never blocked by loop.
+        updateSetlistItem('a', { estimatedDuration: 0 });
+        playheadPositionRef.current = 0;
+        advanceSetlistItemEnd();
+        expect(setlistItemEndStore.value?.blockedByLoop).toBe(false);
+
+        // Pre-loop start: [0, 12] = 6s <= 10s -> blocked; <= 5s -> not blocked.
+        transportRuntime.loopStart = 4;
+        transportRuntime.loopEnd = 12;
+        updateSetlistItem('a', { estimatedDuration: 10 });
+        armAtBeat(0);
+        expect(setlistItemEndStore.value?.blockedByLoop).toBe(true);
+
+        updateSetlistItem('a', { estimatedDuration: 5 });
+        advanceSetlistItemEnd();
+        expect(setlistItemEndStore.value?.blockedByLoop).toBe(false);
+
+        // Starting inside loop with short remaining pass [8, 12] (2s) but full loop [0, 12] (6s > 5s) -> false.
+        setPlaying(false);
+        playheadPositionRef.current = 99;
+        advanceSetlistItemEnd();
+        transportRuntime.loopStart = 0;
+        transportRuntime.loopEnd = 12;
+        armAtBeat(8);
+        expect(setlistItemEndStore.value?.blockedByLoop).toBe(false);
+    });
+
+    it('updates itemId or clears to null when switching current item or when no item is current', () => {
+        seed({
+            autoAdvance: false,
+            currentIndex: 0,
+            items: [
+                makeItem({ id: 'a', autoStop: false, estimatedDuration: 4 }),
+                makeItem({ id: 'b', autoStop: false, estimatedDuration: 4 }),
+            ],
+        });
+        armAtBeat(0);
+        playheadPositionRef.current = 10;
+        advanceSetlistItemEnd();
+        expect(setlistItemEndStore.value).toEqual({ itemId: 'a', endPassed: true, blockedByLoop: false });
+
+        const latest = setlistStore.value;
+        if (latest === null) {
+            throw new Error('setlist missing');
+        }
+        setlistStore.set({ ...latest, currentIndex: 1 });
+        advanceSetlistItemEnd();
+        expect(setlistItemEndStore.value).toEqual({ itemId: 'b', endPassed: false, blockedByLoop: false });
+
+        setlistStore.set({ ...latest, items: [], currentIndex: 0 });
+        advanceSetlistItemEnd();
+        expect(setlistItemEndStore.value).toEqual({ itemId: null, endPassed: false, blockedByLoop: false });
+    });
+
+    it('does not emit redundant setlistItemEndStore notifications when state is unchanged', () => {
+        seed({
+            autoAdvance: false,
+            currentIndex: 0,
+            items: [makeItem({ id: 'a', autoStop: false, estimatedDuration: 4 })],
+        });
+        armAtBeat(0);
+        playheadPositionRef.current = 4;
+        advanceSetlistItemEnd();
+
+        const listener = vi.fn();
+        const unsubscribe = setlistItemEndStore.subscribe(listener);
+
+        advanceSetlistItemEnd();
+        advanceSetlistItemEnd();
+
+        expect(listener).not.toHaveBeenCalled();
+
+        playheadPositionRef.current = 10;
+        advanceSetlistItemEnd();
+        expect(listener).toHaveBeenCalledTimes(1);
+
+        advanceSetlistItemEnd();
+        expect(listener).toHaveBeenCalledTimes(1);
+
+        unsubscribe();
+    });
+
+    it('updates setlistItemEndStore immediately to endPassed false when reArmCurrentItem runs after remove-during-gap', () => {
+        seed({
+            autoAdvance: true,
+            currentIndex: 0,
+            items: [
+                makeItem({ id: 'a', autoStop: false, gapSeconds: 2, estimatedDuration: 4 }),
+                makeItem({ id: 'b', autoStop: false, gapSeconds: 0, estimatedDuration: 4 }),
+            ],
+        });
+        armAtBeat(0);
+        playheadPositionRef.current = 8;
+        advanceSetlistItemEnd();
+        expect(setlistItemEndStore.value).toEqual({ itemId: 'a', endPassed: true, blockedByLoop: false });
+
+        removeSetlistItem('a');
+        vi.advanceTimersByTime(2000);
+
+        expect(setlistItemEndStore.value).toEqual({ itemId: 'b', endPassed: false, blockedByLoop: false });
     });
 });
