@@ -1,169 +1,124 @@
 import { render, within } from '@testing-library/react';
-import { assert, describe, it, expect } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
-import { type ProofChamberAlgorithm } from '../../../models/ProofChamberState';
+import { DEFAULT_PARAMS, type ProofChamberEngineState } from '../../../models/ProofChamberState';
 import { SignalFlowDiagram } from '../SignalFlowDiagram';
 
-function labelsFor(algorithm: ProofChamberAlgorithm, shimmer = false, freeze = false): string[] {
-    const { container } = render(
-        <SignalFlowDiagram algorithm={algorithm} shimmerEnabled={shimmer} freezeEnabled={freeze} />
-    );
+function renderDiagram(overrides: Partial<ProofChamberEngineState> = {}) {
+    const params: ProofChamberEngineState = {
+        ...DEFAULT_PARAMS,
+        predelay: 40,
+        size: 1,
+        earlyLateBalance: 0.6,
+        decay: 0.85,
+        damping: 0.2,
+        diffusion: 0.9,
+        modDepth: 0.4,
+        ...overrides,
+    };
+    return render(<SignalFlowDiagram params={params} />);
+}
+
+function labelsOf(container: HTMLElement): string[] {
     return Array.from(container.querySelectorAll('svg text'), (node) => node.textContent ?? '');
 }
 
 describe('SignalFlowDiagram', () => {
-    it('describes the selected signal paths and resolves arrows within each mounted diagram', () => {
+    it('draws the Plate figure-8 halves, first-pass timings, taps, and semantic tokens', () => {
+        const { container } = renderDiagram({ algorithm: 'plate' });
+        const svg = within(container).getByRole('img', {
+            name: 'Two tank halves feeding each other over time, with both outputs',
+        });
+        const labels = labelsOf(container);
+        const markup = svg.outerHTML;
+
+        expect(labels).toContain('Left out');
+        expect(labels).toContain('Right out');
+        expect(labels).toContain('Left half');
+        expect(labels).toContain('Right half');
+        expect(labels).toContain('Input');
+        expect(labels).toContain('23 ±0.1 ms');
+        expect(labels).toContain('Delay 150 ms');
+        expect(labels).toContain('Diffuser 60 ms');
+        expect(labels).toContain('×0.850');
+        expect(container.firstElementChild?.className).toContain('[--color-screen:var(--color-card-floor)]');
+        expect(markup).toContain('var(--color-part-orange)');
+        expect(markup).toContain('var(--color-part-steel)');
+        expect(markup).toContain('var(--color-part-lavender)');
+        expect(markup).toContain('var(--color-part-ivory)');
+    });
+
+    it('closes the input, holds gain at 1.000, and suppresses shimmer when Plate Freeze is active', () => {
+        const { container } = renderDiagram({ algorithm: 'plate', freeze: true, shimmer: true });
+        const labels = labelsOf(container);
+
+        expect(labels).toContain('Input closed');
+        expect(labels).not.toContain('Input');
+        expect(labels).toContain('×1.000');
+        expect(labels).not.toContain('+12');
+        expect(labels).not.toContain('+7');
+    });
+
+    it('draws Shimmer semitone labels and red shimmer lines for octave and fifth', () => {
+        const octave = renderDiagram({ algorithm: 'plate', shimmer: true, shimmerPitch: 1 });
+        expect(labelsOf(octave.container)).toContain('+12');
+        expect(octave.container.querySelector('svg')?.outerHTML).toContain('var(--color-part-red)');
+
+        const fifth = renderDiagram({ algorithm: 'plate', shimmer: true, shimmerPitch: 0 });
+        expect(labelsOf(fifth.container)).toContain('+7');
+    });
+
+    it('draws 8 or 16 prime delay lines with Sway rates for FDN 8 and FDN 16', () => {
+        const fdn8 = renderDiagram({ algorithm: 'fdn-8', decay: 0.5 });
+        const fdn8Labels = labelsOf(fdn8.container);
+        expect(fdn8Labels).toContain('Sway');
+        expect(fdn8Labels.filter((text) => text.endsWith(' Hz'))).toHaveLength(8);
+        expect(fdn8Labels.filter((text) => text.endsWith(' ms') && text !== '500 ms')).toHaveLength(8);
+
+        const fdn16 = renderDiagram({ algorithm: 'fdn-16', decay: 0.5, modDepth: 0 });
+        const fdn16Labels = labelsOf(fdn16.container);
+        expect(fdn16Labels.filter((text) => text.endsWith(' Hz'))).toHaveLength(16);
+        const swayRateNode = Array.from(fdn16.container.querySelectorAll('svg text')).find(
+            (node) => node.textContent === '0.7 Hz'
+        );
+        expect(swayRateNode).toHaveAttribute('opacity', '0.5');
+    });
+
+    it('draws Spring frequency dispersion axes and Reverse In/Out windowing', () => {
+        const spring = renderDiagram({ algorithm: 'spring' });
+        const springSvg = within(spring.container).getByRole('img', {
+            name: 'Echoes along one spring by frequency and time, with both outputs',
+        });
+        const springLabels = labelsOf(spring.container);
+        expect(springLabels).toContain('5 kHz');
+        expect(springLabels).toContain('20 kHz');
+        expect(springSvg.querySelector('clipPath')).not.toBeNull();
+
+        const reverse = renderDiagram({ algorithm: 'reverse' });
+        const reverseSvg = within(reverse.container).getByRole('img', {
+            name: 'Example hits going in and the same hits played backwards',
+        });
+        const reverseLabels = labelsOf(reverse.container);
+        expect(reverseLabels).toContain('In');
+        expect(reverseLabels).toContain('Out');
+        expect(reverseSvg.querySelector('clipPath')).not.toBeNull();
+    });
+
+    it('scopes gradient and clipPath IDs uniquely across multiple mounted diagrams', () => {
         const { container } = render(
             <>
-                <SignalFlowDiagram algorithm="plate" shimmerEnabled={false} freezeEnabled={false} />
-                <SignalFlowDiagram algorithm="reverse" shimmerEnabled={false} freezeEnabled={false} />
+                <SignalFlowDiagram params={{ ...DEFAULT_PARAMS, algorithm: 'plate' }} />
+                <SignalFlowDiagram params={{ ...DEFAULT_PARAMS, algorithm: 'spring' }} />
             </>
         );
-        const [plate, reverse] = within(container).getAllByRole('img', { name: 'Signal flow diagram' });
-        expect(plate).toHaveAccessibleDescription(/4× Diffuser to Tank L.*14 Taps to Stereo Out/);
-        expect(reverse).toHaveAccessibleDescription(/Reverse Buf to Grain Flip \(backwards\).*Hann Fade to Stereo Out/);
+        const svgs = Array.from(container.querySelectorAll('svg'));
+        const plateGradId = svgs[0]?.querySelector('linearGradient')?.id ?? '';
+        const springGradId = svgs[1]?.querySelector('linearGradient')?.id ?? '';
+        const springClipId = svgs[1]?.querySelector('clipPath')?.id ?? '';
 
-        const plateDescriptionId = plate?.querySelector('desc')?.id;
-        const reverseDescriptionId = reverse?.querySelector('desc')?.id;
-        expect(plateDescriptionId).toBeTruthy();
-        expect(reverseDescriptionId).toBeTruthy();
-        expect(plateDescriptionId).not.toBe(reverseDescriptionId);
-        expect(plate).toHaveAttribute('aria-describedby', plateDescriptionId);
-        expect(reverse).toHaveAttribute('aria-describedby', reverseDescriptionId);
-
-        const plateMarkerId = plate?.querySelector('marker')?.id;
-        const reverseMarkerId = reverse?.querySelector('marker')?.id;
-        assert.isDefined(plateMarkerId);
-        assert.isDefined(reverseMarkerId);
-        expect(plateMarkerId).not.toBe('');
-        expect(reverseMarkerId).not.toBe('');
-        expect(plateMarkerId).not.toBe(reverseMarkerId);
-        expect(plate?.querySelector('line')).toHaveAttribute('marker-end', `url(#${plateMarkerId})`);
-        expect(reverse?.querySelector('line')).toHaveAttribute('marker-end', `url(#${reverseMarkerId})`);
-    });
-
-    it('describes the FDN input split and the directed feedback path', () => {
-        const { container } = render(
-            <SignalFlowDiagram algorithm="fdn-8" shimmerEnabled={false} freezeEnabled={false} />
-        );
-        const diagram = within(container).getByRole('img', { name: 'Signal flow diagram' });
-
-        expect(diagram).toHaveAccessibleDescription(/Input to Early Ref/);
-        expect(diagram).toHaveAccessibleDescription(/Input to FDN-8/);
-        expect(diagram).toHaveAccessibleDescription(/FDN-8 to Hadamard/);
-        expect(diagram).toHaveAccessibleDescription(/Hadamard to FDN-8 \(feedback\)/);
-        expect(diagram).toHaveAccessibleDescription(/Hadamard to Absorptive/);
-        expect(diagram).toHaveAccessibleDescription(/Absorptive to FDN-8/);
-        expect(diagram).toHaveAccessibleDescription(/Early Ref to E\/L Mix/);
-        expect(diagram).toHaveAccessibleDescription(/Hadamard to E\/L Mix/);
-        expect(diagram).toHaveAccessibleDescription(/E\/L Mix to Stereo Out/);
-    });
-
-    it('draws the reverse buffer stages rather than falling through to an empty diagram', () => {
-        const labels = labelsFor('reverse');
-        expect(labels).toContain('Reverse Buf');
-        expect(labels).toContain('Grain Flip');
-        expect(labels).toContain('Hann Fade');
-        expect(labels).toContain('Stereo Out');
-    });
-
-    it('gives reverse a different topology from the plate it would otherwise duplicate', () => {
-        const plate = labelsFor('plate');
-        const reverse = labelsFor('reverse');
-        expect(reverse).not.toEqual(plate);
-        expect(reverse).not.toContain('4× Diffuser');
-        expect(plate).not.toContain('Reverse Buf');
-    });
-});
-
-describe('SignalFlowDiagram — shimmer and freeze conditionals', () => {
-    it('does not include Shimmer node when shimmerEnabled is false', () => {
-        const labels = labelsFor('plate', false, false);
-        expect(labels).not.toContain('Shimmer');
-    });
-
-    it('includes Shimmer node when shimmerEnabled is true', () => {
-        const labels = labelsFor('plate', true, false);
-        expect(labels).toContain('Shimmer');
-    });
-
-    it('includes Input node regardless of freeze state', () => {
-        const labels = labelsFor('plate', false, true);
-        expect(labels).toContain('Input');
-    });
-});
-
-describe('SignalFlowDiagram — FDN algorithm distinction', () => {
-    it('shows FDN-8 label for fdn-8 algorithm', () => {
-        const labels = labelsFor('fdn-8');
-        expect(labels).toContain('FDN-8');
-    });
-
-    it('shows FDN-16 label for fdn-16 algorithm', () => {
-        const labels = labelsFor('fdn-16');
-        expect(labels).toContain('FDN-16');
-    });
-
-    it('does not show FDN-8 label when fdn-16 is selected', () => {
-        const labels = labelsFor('fdn-16');
-        expect(labels).not.toContain('FDN-8');
-    });
-});
-
-describe('SignalFlowDiagram — light-theme legibility and layout', () => {
-    it('scales across the available width instead of staying compressed at 65px height', () => {
-        const { container } = render(
-            <SignalFlowDiagram algorithm="fdn-16" shimmerEnabled={false} freezeEnabled={false} />
-        );
-        const svg = within(container).getByRole('img', { name: 'Signal flow diagram' });
-        const className = svg.getAttribute('class') ?? '';
-        expect(className).not.toContain('h-[65px]');
-        expect(className).toContain('w-full');
-        expect(className).toContain('h-auto');
-
-        const nodeLabels = Array.from(svg.querySelectorAll('text')).filter((node) => {
-            const text = node.textContent ?? '';
-            return ['Input', 'Early Ref', 'FDN-16', 'Hadamard', 'Absorptive', 'E/L Mix', 'Stereo Out'].includes(text);
-        });
-        expect(nodeLabels).toHaveLength(7);
-        for (const label of nodeLabels) {
-            expect(Number(label.getAttribute('font-size'))).toBeGreaterThanOrEqual(10);
-        }
-    });
-
-    it('uses semantic theme tokens instead of faint hardcoded colors', () => {
-        const { container } = render(
-            <SignalFlowDiagram algorithm="plate" shimmerEnabled={true} freezeEnabled={true} />
-        );
-        const frame = container.firstElementChild;
-        expect(frame?.getAttribute('class') ?? '').not.toContain('bg-black/[0.16]');
-
-        const markup = container.querySelector('svg')?.outerHTML ?? '';
-        expect(markup).not.toContain('rgba(255,255,255,0.25)');
-        expect(markup).not.toContain('rgba(127,184,196,0.3)');
-        expect(markup).not.toContain('#7fb8c4');
-        expect(markup).toContain('var(--color-accent-cyan)');
-        expect(markup).toContain('var(--color-surface-raised)');
-    });
-
-    it('renders fdn-16 key labels and resolves marker-end on every arrow', () => {
-        const { container } = render(
-            <SignalFlowDiagram algorithm="fdn-16" shimmerEnabled={false} freezeEnabled={false} />
-        );
-        const svg = within(container).getByRole('img', { name: 'Signal flow diagram' });
-        const labels = Array.from(svg.querySelectorAll('text'), (node) => node.textContent ?? '');
-        for (const expected of ['FDN-16', 'Hadamard', 'Absorptive', 'E/L Mix', 'Stereo Out']) {
-            expect(labels).toContain(expected);
-        }
-
-        const markerIds = new Set(Array.from(svg.querySelectorAll('marker'), (marker) => marker.id));
-        const arrows = [...svg.querySelectorAll('[marker-end]')];
-        expect(arrows.length).toBeGreaterThan(0);
-        for (const arrow of arrows) {
-            const ref = arrow.getAttribute('marker-end') ?? '';
-            const match = /^url\(#(.+)\)$/.exec(ref);
-            expect(match).not.toBeNull();
-            expect(markerIds.has(match?.[1] ?? '')).toBe(true);
-        }
+        expect(plateGradId).not.toBe('');
+        expect(springGradId).not.toBe('');
+        expect(plateGradId).not.toBe(springGradId);
+        expect(svgs[1]?.querySelector('g')).toHaveAttribute('clip-path', `url(#${springClipId})`);
     });
 });

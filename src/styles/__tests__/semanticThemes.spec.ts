@@ -151,10 +151,12 @@ const proofChamberSource = [
     'src/modules/ProofChamber/presentations/components/DecayEqPoint.tsx',
     'src/modules/ProofChamber/presentations/components/DecayScreenPicture.tsx',
     'src/modules/ProofChamber/presentations/components/FirstReflectionsPicture.tsx',
+    'src/modules/ProofChamber/presentations/components/IrBrowser.tsx',
     'src/modules/ProofChamber/presentations/components/SignalFlowDiagram.tsx',
     'src/modules/ProofChamber/presentations/views/ProofChamberControls.tsx',
     'src/modules/ProofChamber/presentations/views/ProofChamberPanelSections.tsx',
     'src/modules/ProofChamber/presentations/views/ProofChamberPanelTailSections.tsx',
+    'src/modules/ProofChamber/presentations/views/ProofChamberSignalFlowSection.tsx',
 ]
     .map((path) => readFileSync(resolve(process.cwd(), path), 'utf8'))
     .join('\n');
@@ -1040,7 +1042,7 @@ describe('semantic light theme', () => {
             route: 'ProofChamber',
             source: proofChamberSource,
             utility: 'proof-chamber-window',
-            accents: ['--color-accent-cyan', '--color-accent-peach', '--color-accent-lavender'],
+            accents: ['--color-part-steel', '--color-part-orange', '--color-part-red', '--color-part-lavender'],
             preservedDisplay: '[--color-screen:var(--color-card-floor)]',
             headingTone: 'text-text-name',
         },
