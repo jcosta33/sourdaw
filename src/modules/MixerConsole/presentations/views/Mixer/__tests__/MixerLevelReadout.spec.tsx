@@ -82,8 +82,7 @@ const FIXED_HEIGHT_TOKENS: Record<string, number> = {
     'size-6': 24,
 };
 
-const getTokens = (element: Element): string[] =>
-    element.className.split(/\s+/).filter((token) => token.length > 0);
+const getTokens = (element: Element): string[] => element.className.split(/\s+/).filter((token) => token.length > 0);
 
 const parsePxBracket = (value: string): number => {
     const match = /^\[(-?\d+(?:\.\d+)?)px\]$/.exec(value);
@@ -208,6 +207,13 @@ const parseHorizontalOffset = (element: Element, parentWidth: number): { mode: '
     return { mode, left: baseLeft + marginLeft };
 };
 
+const resolveParentOffsetLeft = (
+    offset: { mode: 'center' | 'parent'; left: number },
+    parentWidth: number
+): number => {
+    return offset.mode === 'center' ? parentWidth / 2 + offset.left : offset.left;
+};
+
 const measureMeterHitGeometry = (channelName: string): MeterHitGeometry => {
     const resetEl = screen.getByRole('button', { name: `Reset peak on ${channelName}` });
     const clearEl = screen.getByRole('button', { name: `Clear clipping on ${channelName}` });
@@ -219,10 +225,14 @@ const measureMeterHitGeometry = (channelName: string): MeterHitGeometry => {
 
     const faderRootEl = rowEl.children[0];
     const meterColumnEl = rowEl.children[1];
+    const faderControlEl = faderRootEl?.firstElementChild;
     const faderCapEl = faderRootEl?.querySelector('[data-role="fader-cap"]');
-    if (!faderRootEl || !meterColumnEl || !faderCapEl) {
-        throw new Error('Expected fader root, fader cap, and meter column elements');
+    if (!faderRootEl || !meterColumnEl || !faderControlEl || !faderCapEl) {
+        throw new Error('Expected fader root, fader control, fader cap, and meter column elements');
     }
+
+    expect(rowEl).toHaveClass('justify-center');
+    expect(faderControlEl).toHaveClass('self-stretch');
 
     const faderRootWidth = parseWidthPx(faderRootEl);
     const meterWidth = parseWidthPx(meterColumnEl);
@@ -235,7 +245,7 @@ const measureMeterHitGeometry = (channelName: string): MeterHitGeometry => {
 
     const capOffset = parseHorizontalOffset(faderCapEl, faderRootWidth);
     const capWidth = parseWidthPx(faderCapEl);
-    const faderCapLeft = faderRoot.left + capOffset.left;
+    const faderCapLeft = faderRoot.left + resolveParentOffsetLeft(capOffset, faderRootWidth);
     const faderCap: HorizontalSpan = { left: faderCapLeft, right: faderCapLeft + capWidth };
 
     const resetOffset = parseHorizontalOffset(resetEl, 0);
@@ -248,12 +258,12 @@ const measureMeterHitGeometry = (channelName: string): MeterHitGeometry => {
     const clearOffset = parseHorizontalOffset(clearEl, meterWidth);
     const clearWidth = parseWidthPx(clearEl);
     const clearHeight = parseHeightPx(clearEl);
-    const clearLeft = meterColumn.left + clearOffset.left;
+    const clearLeft = meterColumn.left + resolveParentOffsetLeft(clearOffset, meterWidth);
     const clear: HorizontalSpan = { left: clearLeft, right: clearLeft + clearWidth };
 
     const clipMarkOffset = parseHorizontalOffset(clipMarkEl, clearWidth);
     const clipMarkWidth = parseWidthPx(clipMarkEl);
-    const clipMarkLeft = clear.left + clipMarkOffset.left;
+    const clipMarkLeft = clear.left + resolveParentOffsetLeft(clipMarkOffset, clearWidth);
     const clipMark: HorizontalSpan = { left: clipMarkLeft, right: clipMarkLeft + clipMarkWidth };
 
     return {

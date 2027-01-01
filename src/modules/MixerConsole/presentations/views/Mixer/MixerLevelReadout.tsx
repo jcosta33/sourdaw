@@ -67,8 +67,9 @@ const ColumnReading = ({ trackId, silent }: { trackId: string | null; silent?: S
     return <LevelMeter trackId={trackId} />;
 };
 
-const meterHitWidthClass = (isMaster: boolean, narrow: boolean): string =>
-    narrow && !isMaster ? 'w-[18px]' : 'w-6';
+const meterHitWidthClass = ({ isMaster, narrow }: { isMaster: boolean; narrow: boolean }): string => {
+    return narrow && !isMaster ? 'w-[18px]' : 'w-6';
+};
 
 type PeakMeterColumnProps = {
     trackId: string | null;
@@ -100,7 +101,7 @@ const PeakMeterColumn = ({
                     onClick={onClearClip}
                     className={cn(
                         'group absolute top-0 -left-1 z-10 h-6 cursor-pointer outline-none',
-                        meterHitWidthClass(isMaster, narrow)
+                        meterHitWidthClass({ isMaster, narrow })
                     )}
                 >
                     <span
@@ -215,7 +216,7 @@ export const MixerLevelReadout = ({
                     onClick={reset}
                     className={cn(
                         'absolute inset-y-0 cursor-pointer outline-none focus-visible:outline-1 focus-visible:outline-offset-1 focus-visible:outline-ring focus-visible:outline-solid forced-colors:focus-visible:outline-[CanvasText]',
-                        meterHitWidthClass(isMaster, narrow),
+                        meterHitWidthClass({ isMaster, narrow }),
                         isMaster ? 'left-[calc(50%+9.5px)]' : 'left-[calc(50%+13px)]'
                     )}
                 />
