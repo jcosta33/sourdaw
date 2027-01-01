@@ -56,6 +56,11 @@ describe('SignalFlowDiagram', () => {
         expect(markup).toContain('var(--color-part-steel)');
         expect(markup).toContain('var(--color-part-lavender)');
         expect(markup).toContain('var(--color-part-ivory)');
+        const grads = Array.from(svg.querySelectorAll('linearGradient'));
+        expect(grads.length).toBeGreaterThan(0);
+        for (const grad of grads) {
+            expect(Number(grad.getAttribute('x1'))).toBeLessThan(Number(grad.getAttribute('x2')));
+        }
     });
 
     it('closes the input, holds gain at 1.000, and suppresses shimmer when Plate Freeze is active', () => {

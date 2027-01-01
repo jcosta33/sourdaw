@@ -178,7 +178,7 @@ export function pushBand(acc: SceneAccumulator, points: readonly [number, number
     const stops = points
         .filter((_, index) => index % 12 === 0 || index === points.length - 1)
         .map((pt) => ({ offset: ((pt[0] - x0) / span).toFixed(4), color: coreShade(pt[3] / 25) }));
-    acc.gradients.push({ id: gradId, x1, y1: 0, x2: x1, y2: 0, gradientUnits: 'userSpaceOnUse', stops });
+    acc.gradients.push({ id: gradId, x1: x0, y1: 0, x2: x1, y2: 0, gradientUnits: 'userSpaceOnUse', stops });
 
     const reversed = [...points].reverse();
     const shape = (col: 2 | 3): string => {
