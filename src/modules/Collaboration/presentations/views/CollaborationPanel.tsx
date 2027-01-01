@@ -223,9 +223,8 @@ export const CollaborationPanel = (): ReactElement | null => {
                             <CollaborationBlock
                                 title="Peers"
                                 description="Everyone currently connected to the shared session."
-                                className="max-h-40 overflow-y-auto"
                             >
-                                <Stack gap={1}>
+                                <Stack gap={1} className="max-h-40 overflow-y-auto">
                                     {state.peers.map((peer) => (
                                         <PeerPresenceRow
                                             key={peer.id}

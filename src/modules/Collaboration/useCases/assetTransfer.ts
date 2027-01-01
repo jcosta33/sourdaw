@@ -264,10 +264,15 @@ export class AssetTransfer {
             this.state.servingHashesByPeer.delete(peerId);
         }
 
-        const inboundHashes: string[] = [];
+        const inboundHashes = new Set<string>();
         for (const [hash, transfer] of this.state.incomingTransfers) {
             if (transfer.peerId === peerId) {
-                inboundHashes.push(hash);
+                inboundHashes.add(hash);
+            }
+        }
+        for (const [hash, attempt] of this.state.receiveAttempts) {
+            if (attempt.partial?.peerId === peerId) {
+                inboundHashes.add(hash);
             }
         }
         for (const hash of inboundHashes) {

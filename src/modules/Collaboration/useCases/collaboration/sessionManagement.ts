@@ -326,7 +326,11 @@ async function endSessionAfterHostRemoval(targetOwner: InstalledSessionOwner): P
                 error: HOST_REMOVED_MESSAGE,
                 quarantinedPeerIds: [],
             });
-            notifyUser(HOST_REMOVED_MESSAGE, 'info');
+            try {
+                notifyUser(HOST_REMOVED_MESSAGE, 'info');
+            } catch (error) {
+                logger.warn('[Collaboration] Failed to notify user of host removal:', error);
+            }
         }
         await settleRetainedSessionTeardown();
     });

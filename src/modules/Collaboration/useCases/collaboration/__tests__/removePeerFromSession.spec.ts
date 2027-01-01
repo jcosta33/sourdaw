@@ -14,6 +14,7 @@ import {
     getCrdtDoc,
     removeCrdtDoc,
     replaceCrdtDocInLineage,
+    runCrdtPersistenceBarrier,
 } from '#/modules/CrdtDocument/useCases';
 import { defaultProjectStoreState, projectStore } from '#/modules/Project/stores';
 import { base64ToBytes, bytesToBase64 } from '#/utils/base64';
@@ -66,6 +67,7 @@ const wire = vi.hoisted(() => ({
     managers: [] as MockPeerManagerRecord[],
     barrierHold: null as PromiseWithResolvers<void> | null,
     barrierEntered: null as PromiseWithResolvers<void> | null,
+    barrierRejectWith: null as Error | null,
 }));
 
 const notifyUserMock = vi.hoisted(() => vi.fn());
@@ -94,6 +96,11 @@ vi.mock('#/modules/CrdtDocument/useCases', async (importOriginal) => ({
             }
             if (wire.barrierHold) {
                 await wire.barrierHold.promise;
+            }
+            if (wire.barrierRejectWith) {
+                const failure = wire.barrierRejectWith;
+                wire.barrierRejectWith = null;
+                throw failure;
             }
             let result: unknown = { status: 'skipped', reason: 'operation-declined', durable: { write: 'none' } };
             await operation({
@@ -265,6 +272,7 @@ describe('removePeerFromSession', () => {
         wire.managers = [];
         wire.barrierHold = null;
         wire.barrierEntered = null;
+        wire.barrierRejectWith = null;
         installRootDocument(buildBaseRoot());
     });
 
@@ -346,6 +354,7 @@ describe('removePeerFromSession', () => {
                 },
             });
 
+            await sessionRuntimePrimitives.captureOwner()?.automergeSync?.flushPersistence();
             await vi.waitFor(() => {
                 const tracks = getCrdtDoc<RootDoc>('root')!.tracks!.tracks.map((track) => track.name);
                 expect(tracks).toEqual(['Drums']);
@@ -372,7 +381,7 @@ describe('removePeerFromSession', () => {
 
             await vi.waitFor(() => {
                 const tracks = getCrdtDoc<RootDoc>('root')!.tracks!.tracks.map((track) => track.name);
-                expect(tracks).toContain('Peer B Track');
+                expect(tracks).toEqual(['Drums', 'Peer B Track']);
             });
             expect(receivedPresence).toHaveLength(1);
             expect(receivedPresence[0]?.peerId).toBe('peer-b');
@@ -449,8 +458,17 @@ describe('removePeerFromSession', () => {
                 if (entry.message.type !== 'crdt-sync' || entry.message.docId !== DOC_ID_ASSET) {
                     continue;
                 }
-                const parsed = JSON.parse(entry.message.data) as { type?: string; hash?: string; attemptToken?: string };
-                if (parsed.type === 'asset.request' && parsed.hash === hash) {
+                const parsed: unknown = JSON.parse(entry.message.data);
+                if (
+                    typeof parsed === 'object' &&
+                    parsed !== null &&
+                    'type' in parsed &&
+                    parsed.type === 'asset.request' &&
+                    'hash' in parsed &&
+                    parsed.hash === hash &&
+                    'attemptToken' in parsed &&
+                    typeof parsed.attemptToken === 'string'
+                ) {
                     return parsed.attemptToken;
                 }
             }
@@ -522,6 +540,95 @@ describe('removePeerFromSession', () => {
                 peerId === 'peer-b' && message.type === 'crdt-sync' && message.docId === DOC_ID_ASSET
         );
         expect(servedToB).toBe(true);
+    });
+
+    it('cancels an in-flight assembleAsset attempt for peer A so onAssetAvailable never fires', async () => {
+        await createSession('Host');
+        const manager = currentManager();
+        await admitJoiner(manager, 'peer-a', 'Ada');
+
+        const assetTransfer = sessionRuntimePrimitives.captureOwner()!.assetTransfer!;
+        const payload = new Uint8Array([1, 2, 3, 4]);
+        const realDigestBuffer = await crypto.subtle.digest('SHA-256', payload);
+        const hash = `sha256:${Array.from(new Uint8Array(realDigestBuffer), (b) => b.toString(16).padStart(2, '0')).join('')}`;
+
+        assetTransfer.requestAsset(hash);
+        const findToken = (): string | undefined => {
+            for (const entry of manager.sent) {
+                if (entry.message.type !== 'crdt-sync' || entry.message.docId !== DOC_ID_ASSET) {
+                    continue;
+                }
+                const parsed: unknown = JSON.parse(entry.message.data);
+                if (
+                    typeof parsed === 'object' &&
+                    parsed !== null &&
+                    'type' in parsed &&
+                    parsed.type === 'asset.request' &&
+                    'hash' in parsed &&
+                    parsed.hash === hash &&
+                    'attemptToken' in parsed &&
+                    typeof parsed.attemptToken === 'string'
+                ) {
+                    return parsed.attemptToken;
+                }
+            }
+            return undefined;
+        };
+        let attemptToken: string | undefined;
+        await vi.waitFor(() => {
+            attemptToken = findToken();
+            expect(attemptToken).toBeDefined();
+        });
+
+        await assetTransfer.handleMessage('peer-a', {
+            type: 'crdt-sync',
+            docId: DOC_ID_ASSET,
+            data: JSON.stringify({
+                type: 'asset.manifest',
+                attemptToken,
+                manifest: {
+                    hash,
+                    size: payload.byteLength,
+                    chunkSize: 4096,
+                    chunkCount: 1,
+                    name: 'kick.wav',
+                    mime: 'audio/wav',
+                },
+            }),
+        });
+
+        const digestEntered = Promise.withResolvers<void>();
+        const digestGate = Promise.withResolvers<ArrayBuffer>();
+        const digestSpy = vi.spyOn(crypto.subtle, 'digest').mockImplementationOnce(() => {
+            digestEntered.resolve();
+            return digestGate.promise;
+        });
+
+        try {
+            const chunkHandle = assetTransfer.handleMessage('peer-a', {
+                type: 'crdt-sync',
+                docId: DOC_ID_ASSET,
+                data: JSON.stringify({
+                    type: 'asset.chunk',
+                    attemptToken,
+                    hash,
+                    index: 0,
+                    data: bytesToBase64(payload),
+                }),
+            });
+
+            await digestEntered.promise;
+            await chunkHandle;
+            await removePeerFromSession('peer-a');
+
+            digestGate.resolve(realDigestBuffer);
+            await Promise.resolve();
+            await Promise.resolve();
+
+            expect(assetTransfer.hasAsset(hash)).toBe(false);
+        } finally {
+            digestSpy.mockRestore();
+        }
     });
 
     it('rejects rejoin attempts from the removed peer or with their old invite ID', async () => {
@@ -678,6 +785,74 @@ describe('removePeerFromSession', () => {
             peers: [],
             connectionStatus: 'disconnected',
         });
+    });
+
+    it('settles teardown even when notifyUser throws and catches teardown rejections on handlePeerRemoved', async () => {
+        let hostDoc = buildBaseRoot();
+        installRootDocument(hostDoc);
+
+        const invite = btoa(
+            JSON.stringify({
+                type: 'offer',
+                peerId: 'host-1',
+                name: 'Host',
+                sessionId: 'session-1',
+                sdp: 'offer-sdp',
+                pendingPeerId: 'pending-joiner',
+            })
+        );
+        await joinSession(invite, 'Ada');
+        const manager = currentManager();
+        const localPeerId = collaborationStore.value!.localPeerId!;
+
+        let hostSyncState = initSyncState();
+        manager.sendCrdtSyncImpl = ({ peerId, message }) => {
+            manager.sent.push({ peerId, message });
+            if (message.type === 'crdt-sync' && message.docId === 'root') {
+                [hostDoc, hostSyncState] = receiveSyncMessage(
+                    clone(hostDoc),
+                    hostSyncState,
+                    base64ToBytes(message.data)
+                );
+                const [nextState, reply] = generateSyncMessage(hostDoc, hostSyncState);
+                hostSyncState = nextState;
+                if (reply) {
+                    queueMicrotask(() => {
+                        manager.callbacks.onMessage({
+                            peerId: 'host-1',
+                            message: { type: 'crdt-sync', docId: 'root', data: bytesToBase64(reply) },
+                        });
+                    });
+                }
+            }
+            return Promise.resolve();
+        };
+
+        connectRemotePeer(manager, 'host-1');
+        await vi.waitFor(() => {
+            expect(collaborationStore.value?.connectionStatus).toBe('connected');
+        });
+
+        notifyUserMock.mockImplementationOnce(() => {
+            throw new Error('notification toast failed');
+        });
+        wire.barrierRejectWith = new Error('persistence barrier failed');
+
+        manager.callbacks.onMessage({
+            peerId: 'host-1',
+            message: { type: 'peer-removed', peerId: localPeerId },
+        });
+
+        await vi.waitFor(() => {
+            expect(collaborationStore.value).toMatchObject({
+                isEnabled: false,
+                connectionStatus: 'disconnected',
+                error: HOST_REMOVED_MESSAGE,
+            });
+        });
+        await sessionRuntimePrimitives.runLifecycle(() => Promise.resolve());
+        expect(runCrdtPersistenceBarrier).toHaveBeenCalled();
+        await expect(sessionRuntimePrimitives.settleRetainedTeardown()).resolves.toBeUndefined();
     });
 
     it('rejects invalid removal requests (no session, non-host, or host target)', async () => {

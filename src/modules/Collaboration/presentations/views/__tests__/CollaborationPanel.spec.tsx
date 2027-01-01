@@ -2,6 +2,7 @@ import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { type CollaborationState } from '../../../useCases/collaborationQueries';
+import { HOST_REMOVED_MESSAGE } from '../../../useCases/collaboration/sessionPeerRoster';
 import { CollaborationPanel } from '../CollaborationPanel';
 
 const mocks = vi.hoisted(() => ({
@@ -335,18 +336,83 @@ describe('CollaborationPanel', () => {
             expect(screen.queryByRole('button', { name: /^Remove / })).not.toBeInTheDocument();
         });
 
-        it('shows the host-removed notice when the session was ended by the host', () => {
+        it('shows Remove only for non-host peers when the local user is the host', () => {
             setState({
-                isEnabled: false,
-                error: 'The host ended your access to this session. You kept your local copy of the project and can continue working alone.',
+                isEnabled: true,
+                isHost: true,
+                peers: [
+                    {
+                        id: 'host-1',
+                        name: 'Host',
+                        color: '#3b82f6',
+                        isConnected: true,
+                        isHost: true,
+                        lastSeen: 0,
+                        latencyMs: null,
+                        syncHealth: 'converging',
+                    },
+                    {
+                        id: 'p2',
+                        name: 'Bea',
+                        color: '#22c55e',
+                        isConnected: true,
+                        isHost: false,
+                        lastSeen: 0,
+                        latencyMs: null,
+                        syncHealth: 'converging',
+                    },
+                ],
             });
             render(<CollaborationPanel />);
 
+            expect(screen.getByRole('button', { name: 'Remove Bea' })).toBeInTheDocument();
+            expect(screen.queryByRole('button', { name: 'Remove Host' })).not.toBeInTheDocument();
+        });
+
+        it('clears the removal confirmation automatically when the peer disappears from peers', () => {
+            setState({
+                isEnabled: true,
+                isHost: true,
+                peers: [
+                    {
+                        id: 'p1',
+                        name: 'Ada',
+                        color: '#ef4444',
+                        isConnected: true,
+                        isHost: false,
+                        lastSeen: 0,
+                        latencyMs: null,
+                        syncHealth: 'converging',
+                    },
+                ],
+            });
+            const { rerender } = render(<CollaborationPanel />);
+
+            fireEvent.click(screen.getByRole('button', { name: 'Remove Ada' }));
             expect(
                 screen.getByText(
-                    'The host ended your access to this session. You kept your local copy of the project and can continue working alone.'
+                    'Remove Ada from this session? Their past edits and their local copy of the project will remain.'
                 )
             ).toBeInTheDocument();
+
+            setState({ isEnabled: true, isHost: true, peers: [] });
+            rerender(<CollaborationPanel />);
+
+            expect(
+                screen.queryByText(
+                    'Remove Ada from this session? Their past edits and their local copy of the project will remain.'
+                )
+            ).not.toBeInTheDocument();
+        });
+
+        it('shows the host-removed notice when the session was ended by the host', () => {
+            setState({
+                isEnabled: false,
+                error: HOST_REMOVED_MESSAGE,
+            });
+            render(<CollaborationPanel />);
+
+            expect(screen.getByText(HOST_REMOVED_MESSAGE)).toBeInTheDocument();
         });
 
         it('generates an invite and shows the invite code row', async () => {

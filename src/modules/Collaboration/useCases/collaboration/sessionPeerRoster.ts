@@ -76,7 +76,9 @@ function handlePeerRemoved(
     if (!isHostPeerOfJoinedSession(peerId) || !localPeerId || message.peerId !== localPeerId) {
         return;
     }
-    void onRemovedByHost?.(owner);
+    void Promise.resolve(onRemovedByHost?.(owner)).catch((error: unknown) => {
+        logger.warn('[Collaboration] Failed to settle teardown after host removal:', error);
+    });
 }
 
 function handleCrdtSyncPeerMessage(
