@@ -83,7 +83,7 @@ test.describe('Export stems mode', () => {
             const dialog = page.getByRole('dialog').filter({ hasText: /Export audio/i });
 
             await dialog.getByTestId('export-mode-stems').click();
-            await expect(dialog.getByTestId('export-mode-stems')).toHaveAttribute('aria-pressed', 'true');
+            await expect(dialog.getByTestId('export-mode-stems')).toBeChecked();
 
             const pickerFilename = capture.pickerFilename;
             await dialog.getByRole('button', { name: 'Export stems' }).click();
@@ -152,15 +152,12 @@ test.describe('Export stems mode', () => {
         await expect(exportMixdown).toBeDisabled();
         await expect(exportMixdown).toHaveAccessibleName('Export mixdown');
         expect(await exportMixdown.getAttribute('aria-describedby')).toBe(await unavailable.getAttribute('id'));
-        await expect(dialog.getByText('Ready in browser', { exact: true })).toHaveCount(0);
-        await expect(dialog.getByText('Ready to export in browser', { exact: true })).toHaveCount(0);
-
-        await dialog.getByRole('button', { name: 'Stems (Slices)' }).click();
+        await dialog.getByRole('radio', { name: 'Stems' }).click();
         await expect(dialog.getByRole('button', { name: 'Export stems', exact: true })).toBeDisabled();
-        await dialog.getByRole('button', { name: 'Render to clip (Inline)' }).click();
+        await dialog.getByRole('radio', { name: 'Render to clip' }).click();
         await expect(dialog.getByRole('button', { name: 'Render to clip', exact: true })).toBeEnabled();
         await expect(dialog).not.toHaveAccessibleDescription(/Save File picker/);
-        await dialog.getByRole('button', { name: 'Mixdown (Whole loaf)' }).click();
+        await dialog.getByRole('radio', { name: 'Mixdown' }).click();
         await expect(exportMixdown).toBeDisabled();
         await expect(dialog).toHaveAccessibleDescription(/Save File picker/);
         await expectNoticeVisible();

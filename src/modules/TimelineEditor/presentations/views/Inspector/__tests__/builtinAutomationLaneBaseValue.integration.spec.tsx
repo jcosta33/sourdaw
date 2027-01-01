@@ -35,7 +35,7 @@ import { defaultExternalPluginParameterState, externalPluginParameterStore } fro
 import { runProjectLoadTransaction, setProjectIdentityTransitionDependencies } from '#/modules/Project/useCases';
 
 import { addAutomationLaneWithBaseValue } from '../../../helpers/addBuiltinAutomationLane';
-import { getAutomatableParams } from '../../../helpers/automationViewHelpers';
+import { getAutomationParameterOptions } from '../../../helpers/automationViewHelpers';
 import { TrackAutomationSection } from '../TrackAutomationSection';
 
 beforeEach(() => {
@@ -164,9 +164,9 @@ describe('Built-in automation lane missing base value reconciliation', () => {
     it('seeds a missing built-in parameter default when adding a lane and undoes/redoes atomically', async () => {
         const track = trackStore.value!.tracks[0]!;
         expect(Object.hasOwn(track.devices[0]!.parameterValues, MISSING_PARAM_ID)).toBe(false);
-        expect(getAutomatableParams(TRACK_ID, track.devices).some((param) => param.id === MISSING_TARGET_ID)).toBe(
-            true
-        );
+        expect(
+            getAutomationParameterOptions(TRACK_ID, track.devices).some((param) => param.id === MISSING_TARGET_ID)
+        ).toBe(true);
 
         const initial = readRoot();
         render(<Inspector />);
@@ -309,5 +309,103 @@ describe('Built-in automation lane missing base value reconciliation', () => {
         await act(() => commandUseCases.undo());
         const afterUndo = readRoot();
         expect(afterUndo.root).toEqual(initial.root);
+    });
+
+    it('creates a send lane once and undoes and redoes it without changing routing', async () => {
+        const source = {
+            ...createTrack({ id: 'source', name: 'Guitar', kind: 'audio' }),
+            sends: [{ busId: 'room', level: 0.4, preFader: false }],
+        };
+        const bus = createTrack({ id: 'room', name: 'Room', kind: 'bus' });
+        setTrackStoreState({ ...defaultTrackState, tracks: [source, bus] });
+        const option = getAutomationParameterOptions(source.id, []).find((candidate) => candidate.id === 'send:room');
+        expect(option).toEqual({ id: 'send:room', name: 'Send: Room', min: 0, max: 1 });
+        if (!option) {
+            throw new Error('Missing send option');
+        }
+
+        addAutomationLaneWithBaseValue(source.id, option.id, option.name);
+        await vi.waitFor(() => {
+            expect(automationStore.value?.lanes).toHaveLength(1);
+        });
+        expect(automationStore.value?.lanes[0]).toMatchObject({
+            trackId: source.id,
+            parameterId: 'send:room',
+            minValue: 0,
+            maxValue: 1,
+            points: [],
+        });
+        addAutomationLaneWithBaseValue(source.id, option.id, option.name);
+        expect(undoHistoryStore.value?.past).toHaveLength(1);
+        await act(() => commandUseCases.undo());
+        expect(automationStore.value?.lanes).toEqual([]);
+        await act(() => commandUseCases.redo());
+        expect(automationStore.value?.lanes).toHaveLength(1);
+        expect(trackStore.value?.tracks.find((track) => track.id === source.id)?.sends).toEqual(source.sends);
+    });
+
+    it('records one undo step when adding a saved-parameter lane via addAutomationLaneWithBaseValue, undoing the lane alone', async () => {
+        const initialGain = trackStore.value!.tracks[0]!.gain;
+        const nextGain = initialGain - 0.3;
+        await act(() =>
+            commandUseCases.executeAppAction({
+                type: 'setTrackGain',
+                payload: { trackId: TRACK_ID, gain: nextGain, expectedGain: initialGain },
+            })
+        );
+        expect(undoHistoryStore.value?.past).toHaveLength(1);
+
+        addAutomationLaneWithBaseValue(TRACK_ID, POPULATED_TARGET_ID, 'Mix');
+        await vi.waitFor(() => {
+            expect(automationStore.value?.lanes.some((lane) => lane.parameterId === POPULATED_TARGET_ID)).toBe(true);
+        });
+
+        expect(undoHistoryStore.value?.past).toHaveLength(2);
+
+        await act(() => commandUseCases.undo());
+        expect(automationStore.value?.lanes).toEqual([]);
+        expect(trackStore.value!.tracks[0]!.gain).toBeCloseTo(nextGain);
+
+        await act(() => commandUseCases.redo());
+        expect(automationStore.value?.lanes.map((lane) => lane.parameterId)).toEqual([POPULATED_TARGET_ID]);
+        expect(trackStore.value!.tracks[0]!.gain).toBeCloseTo(nextGain);
+    });
+
+    it('records one undo step when removing a lane with points from the track inspector, restoring lane and points on undo', async () => {
+        addAutomationLaneWithBaseValue(TRACK_ID, POPULATED_TARGET_ID, 'Mix');
+        await vi.waitFor(() => {
+            expect(automationStore.value?.lanes.some((lane) => lane.parameterId === POPULATED_TARGET_ID)).toBe(true);
+        });
+        const laneId = automationStore.value!.lanes[0]!.id;
+
+        await act(() =>
+            commandUseCases.executeAppAction({
+                type: 'addAutomationPoint',
+                payload: { laneId, beat: 0, value: 0.2, curve: 'linear', tension: 0 },
+            })
+        );
+        await act(() =>
+            commandUseCases.executeAppAction({
+                type: 'addAutomationPoint',
+                payload: { laneId, beat: 4, value: 0.8, curve: 'linear', tension: 0 },
+            })
+        );
+        const pointsBefore = structuredClone(automationStore.value!.lanes[0]!.points);
+        expect(pointsBefore).toHaveLength(2);
+
+        render(<Inspector />);
+        const pastBeforeRemove = undoHistoryStore.value?.past.length ?? 0;
+        fireEvent.click(screen.getByLabelText('Remove lane'));
+
+        expect(automationStore.value?.lanes).toEqual([]);
+        expect(undoHistoryStore.value?.past).toHaveLength(pastBeforeRemove + 1);
+
+        await act(() => commandUseCases.undo());
+        const restoredLane = automationStore.value?.lanes.find((lane) => lane.id === laneId);
+        expect(restoredLane).toBeDefined();
+        expect(restoredLane?.points).toEqual(pointsBefore);
+
+        await act(() => commandUseCases.redo());
+        expect(automationStore.value?.lanes.some((lane) => lane.id === laneId)).toBe(false);
     });
 });

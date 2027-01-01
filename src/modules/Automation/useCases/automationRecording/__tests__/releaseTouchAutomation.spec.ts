@@ -60,13 +60,13 @@ describe('releaseTouchAutomation', () => {
 
         expect(touchActive.has('t1::gain')).toBe(false);
         expect(flushPendingPoints).toHaveBeenCalledTimes(1);
-        expect(flushPendingPoints).toHaveBeenCalledWith('t1::gain');
+        expect(flushPendingPoints).toHaveBeenCalledWith('t1::gain', true);
     });
 
     it('is a no-op on touchActive when the key was not active', () => {
         releaseTouchAutomation('t2', 'pan');
 
-        expect(flushPendingPoints).toHaveBeenCalledWith('t2::pan');
+        expect(flushPendingPoints).toHaveBeenCalledWith('t2::pan', true);
         expect(touchActive.size).toBe(0);
     });
 
@@ -161,6 +161,38 @@ describe('releaseTouchAutomation', () => {
             expect(activeRecording.get('t1::gain')?.lastValue).toBe(expectedLastValue);
         }
     );
+
+    it('resets gesture provenance when the whole buffer is discarded', () => {
+        const authority = captureTouchAutomationRecordingAuthority('t1', 'gain');
+        const point = { beat: 4, value: 0.5, curve: 'linear' as const, tension: 0 };
+        pendingPoints.set('t1::gain', [point]);
+        pendingOwners.set('t1::gain', [authority.owner]);
+        activeRecording.set('t1::gain', {
+            parameterId: 'gain',
+            trackId: 't1',
+            startBeat: 0,
+            lastValue: 0.5,
+            recordingOwner: authority.owner,
+            touchGesture: true,
+            gestureBaseline: [point],
+            gestureLaneSnapshot: {
+                points: [point],
+                origins: [{ kind: 'baseline', baselineSlot: 0 }],
+            },
+        });
+        touchActive.add('t1::gain');
+
+        authority.discard();
+
+        const session = activeRecording.get('t1::gain');
+        expect(session?.lastValue).toBeNull();
+        expect(session?.recordingOwner).toBeUndefined();
+        expect(session?.touchGesture).toBeUndefined();
+        expect(session?.gestureBaseline).toBeUndefined();
+        expect(session?.gestureLaneSnapshot).toBeUndefined();
+        expect(pendingPoints.get('t1::gain')).toEqual([]);
+        expect(touchActive.has('t1::gain')).toBe(false);
+    });
 
     // Mixed producer buffer: every admitted producer supersedes the release
     // authority, but a discard must destroy only the discarding producer's own
@@ -278,7 +310,7 @@ describe('releaseTouchAutomation', () => {
         releaseTouchAutomation('t1', 'gain', producerF);
 
         expect(flushPendingPoints).toHaveBeenCalledTimes(1);
-        expect(flushPendingPoints).toHaveBeenCalledWith('t1::gain');
+        expect(flushPendingPoints).toHaveBeenCalledWith('t1::gain', true);
         expect(touchActive.has('t1::gain')).toBe(false);
         expect(activeRecording.get('t1::gain')?.lastValue).toBeNull();
         expect(pendingAutoMatch.get('t1::gain')).toEqual({ releasedValue: 0.3, startedAtSeconds: null });

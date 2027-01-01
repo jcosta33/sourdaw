@@ -1,15 +1,14 @@
 /**
- * Durable, head-bound review-dossier record (#2999, spec #2995 AC-009/AC-010).
+ * Durable, head-bound review-dossier record.
  *
  * A dossier binds one reviewed head to the stances its review dispatched, the findings the
  * orchestrator accepted or discarded, and the bounded evidence and limitations it publishes. After
- * the review POST lands, the resulting public ids append to the same record (#3375, spec #3367
- * AC-004): one `review-published` binding the review, and one `finding-published` per accepted
- * finding binding its public comment id. Events form a hash chain: every record's digest covers
- * its predecessor, and `headDigest` plus the `dossierDigest` over the header, evidence and
- * limitations bind the record's contents. The chain detects partial edits and inconsistent
- * re-links; it is not an external anchor, so a wholesale re-link that recomputes every digest is
- * not detectable here.
+ * the review POST lands, the resulting public ids append to the same record: one `review-published`
+ * binding the review, and one `finding-published` per accepted finding binding its public comment
+ * id. Events form a hash chain: every record's digest covers its predecessor, and `headDigest` plus
+ * the `dossierDigest` over the header, evidence and limitations bind the record's contents. The
+ * chain detects partial edits and inconsistent re-links; it is not an external anchor, so a
+ * wholesale re-link that recomputes every digest is not detectable here.
  */
 
 import { assertPublicationSafeEvidence } from './evidenceSafety.ts';
@@ -95,15 +94,15 @@ export type ReviewDossierEvent =
     | ({ kind: 'stance-completed' } & CompletedReviewStance)
     | ({ kind: 'finding-accepted' } & AcceptedReviewFinding)
     | { kind: 'finding-discarded'; findingId: string; stance: ReviewDossierStance; reason: string }
-    // The post-publish bindings (#3375, spec #3367 AC-004): once the review POST lands, its public
-    // ids append to the chain so the record binds not just the dispositions but the exact public
-    // records they produced. Records persisted before these kinds existed carry neither.
+    // Post-publish bindings: once the review POST lands, its public ids append to the chain so the
+    // record binds not just the dispositions but the exact public records they produced. Records
+    // persisted before these kinds existed carry neither.
     | { kind: 'review-published'; reviewId: number }
     | { kind: 'finding-published'; findingId: string; reviewId: number; commentId: number }
-    // The orchestrator's delivery authorization (#3376, spec #3367 AC-005): once the acceptance
-    // POST lands, the record binds the acceptance review id to the exact approval review,
-    // evidence-manifest digest, unresolved-thread count, and delivery intent it authorizes.
-    // Records persisted before this kind existed carry none.
+    // The orchestrator's delivery authorization: once the acceptance POST lands, the record binds
+    // the acceptance review id to the exact approval review, evidence-manifest digest,
+    // unresolved-thread count, and delivery intent it authorizes. Records persisted before this
+    // kind existed carry none.
     | {
           kind: 'delivery-authorized';
           reviewId: number;
@@ -112,9 +111,8 @@ export type ReviewDossierEvent =
           unresolvedThreads: number;
           intent: 'deliver';
       }
-    // The escalation reassessment a reviewer publication consumed under the retired threshold gate
-    // (#4584, retired by ADR 0054). Fresh publications no longer write it; records carrying it
-    // keep verifying.
+    // The escalation reassessment a reviewer publication consumed under the retired threshold gate.
+    // Fresh publications no longer write it; records carrying it keep verifying.
     | ReviewReassessedDossierEvent;
 
 export type ReviewDossierEventRecord = ReviewDossierEvent & {
@@ -135,10 +133,9 @@ export type ReviewDossier = {
     limitations: string[];
     recommendation: 'approve' | 'request-changes';
     /**
-     * Historical fields from the retired semantic-review publication duties (ADR 0050, retired by
-     * ADR 0054). Records that carry them keep verifying, digest-covered, byte-identically; fresh
-     * publications no longer write them. Each records an outcome or acknowledgement, never a
-     * verdict, an approval, or merge authority.
+     * Historical fields from the retired semantic-review publication duties. Records that carry them
+     * keep verifying, digest-covered, byte-identically; fresh publications no longer write them.
+     * Each records an outcome or acknowledgement, never a verdict, an approval, or merge authority.
      */
     assessmentImpact?: AssessmentImpact;
     assessmentIgnoredReason?: string;
@@ -274,7 +271,7 @@ function readPublicationSafeString(label: string, value: unknown): string {
     return text;
 }
 
-/** Shared by review.json and dossier readers so every persisted source has the same safe shape. */
+/** Shared by the review and dossier readers so every persisted source has the same safe shape. */
 export function readReviewFindingSources(value: unknown, label: string): ReviewFindingSource[] {
     return readFindingSourceBindings(value, label, readPublicationSafeString);
 }
@@ -664,8 +661,8 @@ export function assembleReviewDossier(input: {
     limitations: readonly string[];
     recommendation: 'approve' | 'request-changes';
     /**
-     * Historical fields: `review:publish` no longer writes them (ADR 0054), but the format keeps
-     * reading and writing them so records that carry them verify and reserialize unchanged.
+     * Historical fields: fresh publication no longer writes them, but the format keeps reading and
+     * writing them so records that carry them verify and reserialize unchanged.
      */
     assessmentImpact?: AssessmentImpact;
     assessmentIgnoredReason?: string;
@@ -708,12 +705,11 @@ export function assembleReviewDossier(input: {
 }
 
 /**
- * Appends post-publication binding events to a persisted dossier (#3375, spec #3367 AC-004). The
- * chain is append-only: unchanged events keep their exact digests because each digest covers only
- * its own payload, sequence, and predecessor, so re-chaining the prefix reproduces it byte for
- * byte. The result is re-validated end to end, so an appended event that contradicts the
- * dispositions — an unknown or repeated finding, a second review, a mismatched review id — fails
- * here rather than persisting.
+ * Appends post-publication binding events to a persisted dossier. The chain is append-only: unchanged
+ * events keep their exact digests because each digest covers only its own payload, sequence, and
+ * predecessor, so re-chaining the prefix reproduces it byte for byte. The result is re-validated
+ * end to end, so an appended event that contradicts the dispositions — an unknown or repeated
+ * finding, a second review, a mismatched review id — fails here rather than persisting.
  */
 export function appendReviewDossierEvents(
     dossier: ReviewDossier,

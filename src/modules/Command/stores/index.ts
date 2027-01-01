@@ -17,6 +17,7 @@ export type { UndoStepStoreState } from './undoStepStore';
 export { undoStore as undoHistoryStore } from './undoStore';
 export type { UndoStoreState as UndoHistoryStoreState } from './undoStore';
 export { undoTreeStore } from './undoTree';
+export { undoNavigationStore } from './undoNavigationStore';
 
 export { registerHandlerMap, getHandlerMap, clearHandlerRegistry } from './handlerRegistry';
 export {
@@ -28,3 +29,4 @@ export {
 } from './midiTransformRegistry';
 export { actionReplayRevisionStore } from './actionReplayRevisionStore';
 export { commandBatchIdempotencyStore } from './commandBatchIdempotencyStore';
+export { pendingHistoryActionsStore } from './pendingHistoryActionsStore';

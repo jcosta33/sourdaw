@@ -70,7 +70,7 @@ describe('the admitted WebLLM libraries and SDK runtime ABI', () => {
         expect(runtimePackage.name).toBe('@mlc-ai/web-runtime');
         expect(runtimePackage.version).toBe(dependencies['@mlc-ai/web-runtime']);
         // These executable identities bind the audited equivalent SDK/runtime constructor, not a second direct pin.
-        expect(sha256(readFileSync(sdkPath))).toBe('5460309cbb350e97fe63c817d73718588976049e7125ef66b657818a0e31818a');
+        expect(sha256(readFileSync(sdkPath))).toBe('2655840c7eb90cd8b310a3e3394a91fae30d20012fd8274e9291d688e88325b5');
         expect(sha256(readFileSync(runtimePath))).toBe(
             '7919d6c599b9b86da020cdd20738bbe4a2e06d5643f79f3907d07a80ca279e62'
         );

@@ -1,5 +1,5 @@
 /**
- * Neutral render-receipt contract for offline section renders. Lives in `src/utils/` so the
+ * Neutral render-receipt contract for offline section renders. Kept in shared utils so the
  * renderer, the handler contract and the run orchestration each depend on one shape rather than on
  * each other. A receipt is caller-scoped telemetry: it carries an owner-local copy of the caller's
  * work identity so a receipt that outlives its lease cannot be mistaken for live evidence, and it

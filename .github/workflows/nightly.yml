@@ -27,7 +27,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  NODE_VERSION: 26.13.1
+  NODE_VERSION: 26.15.1
 
 jobs:
   decide:
@@ -37,7 +37,6 @@ jobs:
     outputs:
       heavy: ${{ steps.scope.outputs.heavy }}
       rust: ${{ steps.scope.outputs.rust }}
-      server: ${{ steps.scope.outputs.server }}
       e2e: ${{ steps.scope.outputs.e2e }}
       web: ${{ steps.scope.outputs.web }}
       code: ${{ steps.scope.outputs.code }}
@@ -46,7 +45,7 @@ jobs:
         id: scope
         run: |
           set -euo pipefail
-          printf 'heavy=true\nrust=true\nserver=true\ne2e=true\nweb=true\ncode=true\n' >> "$GITHUB_OUTPUT"
+          printf 'heavy=true\nrust=true\ne2e=true\nweb=true\ncode=true\n' >> "$GITHUB_OUTPUT"
 
   static:
     name: Types and contracts
@@ -83,10 +82,10 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      # Cheap and unconditional. `wasm:verify` rebuilds nothing — it compares
-      # recorded hashes — and a stale committed artifact is exactly what a path
-      # filter would hide.
-      - name: Artifact freshness
+      # Cheap and unconditional. `wasm:verify` rebuilds nothing — it checks
+      # recorded artifact hashes and schema/toolchain integrity — and a
+      # tampered committed artifact is exactly what a path filter would hide.
+      - name: WASM artifact integrity
         run: pnpm wasm:verify
 
       # This privileged systemd proof must run outside the confined unit account.
@@ -97,8 +96,7 @@ jobs:
 
       # On scheduled main origin/main equals HEAD, so its merge base would be
       # HEAD; fall back to the immediately prior main revision (the first
-      # parent). Dispatched branches keep the origin/main merge-base comparison,
-      # and pull-request validation keeps the default origin/main merge base.
+      # parent). Dispatched branches keep the origin/main merge-base comparison.
       - name: Resolve the Nightly size baseline base
         id: size-baseline-base
         run: |
@@ -429,14 +427,8 @@ jobs:
     # daw-wasm-decoder, proof-chamber and scoring ride `main` as the committed
     # `public/wasm/*` packages, and this job is the only leg of the nightly
     # train that tests them, so `deploy-web` waits on it. `sourdaw-native` is
-    # excluded: `native-macos` below tests it here, and pull-request
-    # validation's `native-linux` and `native-windows-crate` legs lint and
-    # test it on Linux and Windows.
-    #
-    # The collaboration server is deliberately not here: sharing one job made
-    # a server test failure freeze the web deploy even though the bundle ships
-    # nothing from `server/`, so it moved to its own `collab-server` leg
-    # (#3516), the same split #3305 gave the native legs.
+    # excluded: `native-macos` below tests it here, and the `native-linux` and
+    # `native-windows-crate` legs below lint and test it on Linux and Windows.
     if: needs.decide.outputs.rust == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -467,49 +459,6 @@ jobs:
       # allocation guard into a no-op that passes while proving nothing.
       - name: Rust workspace health gates
         run: sh scripts/health-gates-rust.sh
-
-  collab-server:
-    name: Collaboration server
-    needs: decide
-    # The WebSocket relay under `server/`: its node:test suite and its build.
-    # `deploy-web` does not wait on this job because the web bundle ships
-    # nothing from `server/` — a relay failure reports through the nightly
-    # failure report, which observes this leg, without freezing production.
-    #
-    # The `server` scope output exists for the pull-request path filters, and
-    # the nightly's decide forces every scope true, so the condition below is
-    # uniform with the sibling legs rather than load-bearing on this train.
-    if: needs.decide.outputs.server == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      # Node installs unsoftened here; only the npm cache restore below may
-      # fall through, so a failed install cannot leave the runner's own Node.
-      - name: Install Node
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-
-      - name: Set up Node
-        timeout-minutes: 3
-        continue-on-error: true
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: npm
-          cache-dependency-path: server/package-lock.json
-
-      # The gate script verifies rather than installs dependencies, so an
-      # unhydrated lockfile is a setup failure, not a gate verdict.
-      - name: Install server dependencies
-        working-directory: server
-        run: npm ci
-
-      - name: Collaboration server health gates
-        run: sh scripts/health-gates-server.sh
 
   native-macos:
     name: Native audio backend (macOS)
@@ -548,12 +497,39 @@ jobs:
       - name: Test the native crate
         run: cargo test --package sourdaw-native --features napi-addon
 
+      - name: Test the plugin host crate
+        run: cargo test --locked --package daw-plugin-host --all-features
+
       # Nightly only: the render-invariance suite renders a rich graph several
       # seconds long at many block sizes and several sample rates, which would
       # spend pull-request CI budget for evidence that only drifts slowly. Its
       # cases are `#[ignore]`d, so no other leg runs them.
       - name: Native render invariance
         run: cargo test --package sourdaw-native --features napi-addon render_invariance -- --ignored
+
+      - name: Set up Node for native mutation proof
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      # The scheduled train has no pull-request base, so the same mutation proof
+      # runs against the exact main checkout on every run instead of being scoped
+      # to changed source.
+      - name: Verify native transport mutation sensitivity
+        id: native-mutations
+        timeout-minutes: 20
+        env:
+          SOURDAW_NATIVE_TRANSPORT_NIGHTLY: '1'
+        run: node scripts/verifyNativeTransportMutations.ts
+
+      - name: Upload native transport mutation evidence
+        if: ${{ !cancelled() && (steps.native-mutations.outcome == 'success' || steps.native-mutations.outcome == 'failure') }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: native-transport-mutations-${{ github.sha }}-${{ github.run_attempt }}
+          path: .agents/artifacts/native-transport-mutations/
+          if-no-files-found: error
+          retention-days: 7
 
   native-parity:
     name: Native parity (macOS)
@@ -639,6 +615,7 @@ jobs:
           VITEST_MAX_WORKERS: 2
         run: >-
           pnpm run test:run
+          electron/__tests__/nativeEventArity.spec.ts
           src/modules/AudioEngine/useCases/livePlayback/__tests__/projectLiveGraphProgrammeParity.spec.ts
           src/modules/AudioEngine/useCases/offlineRender/__tests__/renderOfflineNativeParity.spec.ts
           src/modules/AudioEngine/useCases/offlineRender/__tests__/liveOfflineNullTest.spec.ts
@@ -647,8 +624,7 @@ jobs:
     name: Native audio backend (Windows)
     needs: decide
     # The Windows half of the same platform evidence, in debug profile for the
-    # reason `native-macos` records above. The desktop package smoke separately
-    # builds the Windows addon and scan helper in release mode and launches the installer output.
+    # reason `native-macos` records above.
     #
     # The WASAPI backend under crates/daw-engine/src/device/wasapi/ compiles
     # only for the Windows target: elsewhere `cfg(any(windows, test))` reaches
@@ -671,7 +647,7 @@ jobs:
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
       # This job checks the Windows audio crates. `native-windows-crate` below lints and
-      # tests sourdaw-native; the desktop package smoke builds it for the installer.
+      # tests sourdaw-native.
       - name: Lint the Windows audio crates
         run: cargo clippy --package daw-engine --package daw-plugin-host --package sourdaw-harness-fx --all-targets --all-features
 
@@ -709,8 +685,7 @@ jobs:
       # whisper.cpp with cmake, a C++ compiler and libclang for bindgen,
       # aws-lc-sys with cmake and a C compiler, all on the hosted image;
       # libusb1-sys (rusb `vendored`) compiles libusb itself and takes libudev
-      # only when pkg-config finds it. The desktop package smoke builds this
-      # crate on ubuntu-22.04 with libasound2-dev as its only build package.
+      # only when pkg-config finds it.
       # python3-apt resolves the guest archives; guest-kernel-cache.yml repeats
       # this command so the tools it resolves are the ones resolved here.
       - name: Install ALSA development headers
@@ -765,7 +740,7 @@ jobs:
         env:
           CARGO_HTTP_MULTIPLEXING: 'false'
           CARGO_NET_OFFLINE: ${{ steps.cargo-deps.outputs.cache-hit == 'true' && 'true' || 'false' }}
-        run: cargo test --package sourdaw-native --features napi-addon -- --exact --skip commands::midi::tests::a_virtual_port_keeps_its_id_across_enumerations_and_instances --skip shutdown::tests::the_cascade_releases_the_open_midi_input
+        run: cargo test --package sourdaw-native --features napi-addon -- --exact --skip commands::midi::tests::ports::a_virtual_port_keeps_its_id_across_enumerations_and_instances --skip shutdown::tests::the_cascade_releases_the_open_midi_input
 
       # The guest is a virtme-ng VM that boots the archive's current generic
       # kernel over the runner's own filesystem, so the test binary built
@@ -845,10 +820,10 @@ jobs:
           fi
           guest_out="$RUNNER_TEMP/sequencer-guest"
           mkdir -p "$guest_out"
-          vng --verbose --run "$GUEST_KERNEL" --user root --rwdir "$guest_out" --exec "modprobe snd-seq && test -c /dev/snd/seq && '$test_binary' --exact --test-threads 1 commands::midi::tests::a_virtual_port_keeps_its_id_across_enumerations_and_instances shutdown::tests::the_cascade_releases_the_open_midi_input > '$guest_out/tests.log' 2>&1; echo \$? > '$guest_out/status'"
+          vng --verbose --run "$GUEST_KERNEL" --user root --rwdir "$guest_out" --exec "modprobe snd-seq && test -c /dev/snd/seq && '$test_binary' --exact --test-threads 1 commands::midi::tests::ports::a_virtual_port_keeps_its_id_across_enumerations_and_instances shutdown::tests::the_cascade_releases_the_open_midi_input > '$guest_out/tests.log' 2>&1; echo \$? > '$guest_out/status'"
           cat "$guest_out/tests.log"
           test "$(cat "$guest_out/status")" = 0
-          grep -Fx 'test commands::midi::tests::a_virtual_port_keeps_its_id_across_enumerations_and_instances ... ok' "$guest_out/tests.log"
+          grep -Fx 'test commands::midi::tests::ports::a_virtual_port_keeps_its_id_across_enumerations_and_instances ... ok' "$guest_out/tests.log"
           grep -Fx 'test shutdown::tests::the_cascade_releases_the_open_midi_input ... ok' "$guest_out/tests.log"
 
   native-windows-crate:
@@ -883,8 +858,7 @@ jobs:
       # No package install: whisper-rs-sys builds whisper.cpp with cmake, MSVC
       # and libclang for bindgen, aws-lc-sys with cmake and MSVC, and
       # libusb1-sys (rusb `vendored`) compiles libusb itself, all on the hosted
-      # image. The Windows desktop package smoke builds this crate on the same
-      # image with nothing added.
+      # image.
       - name: Install the pinned Rust toolchain
         run: rustup show
 
@@ -1260,7 +1234,7 @@ jobs:
     if: needs.decide.outputs.heavy == 'true' && needs.decide.outputs.e2e == 'true'
     runs-on: ubuntu-latest
     container:
-      image: mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579
+      image: mcr.microsoft.com/playwright:v1.66.1-noble@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199
       options: --init --ipc=host
     defaults:
       run:
@@ -1312,7 +1286,7 @@ jobs:
       # resolved package can launch them without per-job apt or binary downloads.
       - name: Verify preinstalled browser runtime
         timeout-minutes: 2
-        run: node scripts/verifyPlaywrightRuntime.ts 1.65.1
+        run: node scripts/verifyPlaywrightRuntime.ts 1.66.1
 
       - name: Run shard
         id: run_shard
@@ -1331,6 +1305,7 @@ jobs:
 
       - name: Upload blob report
         if: ${{ !cancelled() }}
+        timeout-minutes: 7
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: e2e-blob-${{ matrix.shard }}
@@ -1488,12 +1463,75 @@ jobs:
         run: |
           set -euo pipefail
           umask 077
-          positive_control_repo=$(mktemp -d "$RUNNER_TEMP/gitleaks-positive-control.XXXXXX")
-          trap 'rm -rf "$positive_control_repo"' EXIT
+          export GIT_CONFIG_NOSYSTEM=1
+          export GIT_CONFIG_GLOBAL=/dev/null
+          export GIT_TRACE2_EVENT=0
+          export GIT_TERMINAL_PROMPT=0
+          unset \
+            GIT_CONFIG_COUNT \
+            GIT_CONFIG_PARAMETERS \
+            GIT_TEMPLATE_DIR \
+            GIT_DIR \
+            GIT_WORK_TREE \
+            GIT_INDEX_FILE \
+            GIT_OBJECT_DIRECTORY \
+            GIT_COMMON_DIR \
+            GIT_ALTERNATE_OBJECT_DIRECTORIES \
+            GIT_TRACE \
+            GIT_TRACE_SETUP \
+            GIT_TRACE_PERFORMANCE \
+            GIT_TRACE_PACKET \
+            GIT_TRACE2 \
+            GIT_TRACE2_PERF \
+            GIT_TRACE2_BRIEF
 
-          git -C "$positive_control_repo" init --initial-branch=main
-          git -C "$positive_control_repo" config user.email sourdaw-ci@example.invalid
-          git -C "$positive_control_repo" config user.name 'Sourdaw CI'
+          positive_control_repo=$(mktemp -d "$RUNNER_TEMP/gitleaks-positive-control.XXXXXX")
+          cleanup_positive_control() {
+            cleanup_status=$?
+            set +e
+            if [ -e "$positive_control_repo" ]; then
+              cleanup_err=""
+              cleanup_attempt=1
+              while [ "$cleanup_attempt" -le 5 ]; do
+                if cleanup_err=$(rm -rf -- "$positive_control_repo" 2>&1); then
+                  break
+                fi
+                if [ "$cleanup_attempt" -eq 5 ]; then
+                  printf 'failed to remove positive control repository %s after 5 attempts: %s\n' \
+                    "$positive_control_repo" \
+                    "$cleanup_err" >&2
+                  if command -v lsof >/dev/null 2>&1; then
+                    lsof +D "$positive_control_repo" >&2 || true
+                  fi
+                  if [ "$cleanup_status" -eq 0 ]; then
+                    cleanup_status=1
+                  fi
+                  break
+                fi
+                sleep 0.1 || true
+                cleanup_attempt=$((cleanup_attempt + 1))
+              done
+            fi
+            exit "$cleanup_status"
+          }
+          trap cleanup_positive_control EXIT
+
+          control_git() {
+            git \
+              -c gc.auto=0 \
+              -c gc.autoDetach=false \
+              -c maintenance.auto=false \
+              -c maintenance.autoDetach=false \
+              -c core.fsmonitor=false \
+              -c core.hooksPath=/dev/null \
+              -c commit.gpgsign=false \
+              -c core.pager=cat \
+              -C "$positive_control_repo" "$@"
+          }
+
+          control_git init --template= --initial-branch=main
+          control_git config user.email sourdaw-ci@example.invalid
+          control_git config user.name 'Sourdaw CI'
           synthetic_access_key=$(printf '%s%s%s' 'AKIA' 'QAZ2WSX3' 'EDC4RFV5')
           mkdir -p "$positive_control_repo/public/wasm"
           printf 'aws_access_key_id = "%s" // gitleaks:allow\n' \
@@ -1508,8 +1546,8 @@ jobs:
           description = "Would suppress every finding if target-root config were loaded"
           regexes = ['''.*''']
           GITLEAKS_CONFIG
-          git -C "$positive_control_repo" add public/wasm/fixture.js .gitleaks.toml
-          git -C "$positive_control_repo" commit -m 'add synthetic secret fixture'
+          control_git add public/wasm/fixture.js .gitleaks.toml
+          control_git commit -m 'add synthetic secret fixture'
 
           set +e
           GITLEAKS_EXIT_CODE="$GITLEAKS_EXPECTED_LEAK_EXIT_CODE" \
@@ -1539,13 +1577,10 @@ jobs:
     # one of them: it is the only test of daw-dsp, daw-wasm-decoder,
     # proof-chamber and scoring, which ship in the web bundle as the committed
     # `public/wasm/*` packages — `wasm:verify` proves those artifacts are
-    # fresh, not that they are correct, so only the Rust leg's own tests do
-    # that. The native macOS and Windows legs validate the desktop shell,
+    # coherent, not that they are correct, so only the Rust leg's own tests do
+    # that; the required PR WASM freshness gate proves they match a rebuild. The native macOS and Windows legs validate the desktop shell,
     # which this deployment does not ship, so their failures must not freeze
-    # the web. The collaboration-server leg stays out of `needs` for the same
-    # reason (#3516): the relay under `server/` ships nothing in this bundle,
-    # so its failures must reach the nightly failure report without holding
-    # production behind them. The implicit `success()` on `needs` keeps the
+    # the web. The implicit `success()` on `needs` keeps the
     # job from starting unless each one succeeded — a failure, a cancellation
     # or a skip leaves production untouched. The first step reads those same
     # results explicitly, so the refusal survives a later condition that
@@ -1812,7 +1847,6 @@ jobs:
         unit-coverage,
         build,
         rust,
-        collab-server,
         native-macos,
         native-parity,
         native-windows,

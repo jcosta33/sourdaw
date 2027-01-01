@@ -47,11 +47,9 @@ export const ADJUSTMENT_PARAM_MAP: Record<AdjustmentEffectType, Record<string, s
         Size: 'rev-mix',
         'Pre-Delay': 'rev-predelay',
         Damping: 'rev-lowcut',
-        // NOTE: Still no `Decay` entry. `rev-decay` now reaches the DSP (#3731
-        // renders the impulse from it), but these adjustment stopgaps predate
-        // that wiring: Size maps to `rev-mix` and Damping to `rev-lowcut`, so
-        // remapping or adding the Decay knob here is a deliberate follow-up, not
-        // part of this repair. See AdjustmentBusNode.spec.ts.
+        // No `Decay` entry on purpose: these stopgaps map Size to `rev-mix` and
+        // Damping to `rev-lowcut`; adding or remapping the Decay knob is a
+        // separate change.
     },
     delay: {
         Time: 'delay-time',
@@ -90,7 +88,7 @@ function translateParams(effectType: AdjustmentEffectType, params: Record<string
 
 /**
  * Settings a stored adjustment layer never held, set to the value that keeps its old sound. A width layer
- * has no Steep Mono Bass setting and keeps the legacy mono-bass filter (ADR 0067).
+ * has no Steep Mono Bass setting and keeps the legacy mono-bass filter.
  */
 function legacyDeviceDefaults(effectType: AdjustmentEffectType): Record<string, number> {
     if (effectType === 'stereo-width') {
@@ -208,8 +206,7 @@ export class AdjustmentBusNode {
         try {
             source.disconnect(this.inputNode);
         } catch {
-            // Intentionally empty: WebAudio throws if the edge was already
-            // removed; the bookkeeping below still needs to run.
+            // Already-removed edges throw; the bookkeeping below must still run.
         }
         this.sources.delete(source);
     }
@@ -225,8 +222,7 @@ export class AdjustmentBusNode {
             try {
                 this.outputNode.disconnect(this.destination);
             } catch {
-                // Intentionally empty: detaching a stale destination edge throws
-                // if it was already removed; we re-point to `dest` regardless.
+                // Already-removed destination edges throw; re-point to `dest` regardless.
             }
         }
         this.outputNode.connect(dest);
@@ -238,8 +234,7 @@ export class AdjustmentBusNode {
             try {
                 this.outputNode.disconnect(this.destination);
             } catch {
-                // Intentionally empty: WebAudio throws if the destination edge
-                // was already removed; clearing the reference below is enough.
+                // Already-removed destination edges throw; clearing the reference below is enough.
             }
             this.destination = null;
         }
@@ -312,14 +307,13 @@ export class AdjustmentBusNode {
         }
         this.disposed = true;
         // Every disconnect() below is a teardown guard: WebAudio throws when an
-        // edge was already removed (e.g. the node was detached elsewhere). The
-        // empty catches are intentional — there is nothing to recover, and the
-        // remaining teardown steps must still run.
+        // edge was already removed. The empty catches are intentional — there is
+        // nothing to recover, and the remaining teardown steps must still run.
         for (const src of this.sources) {
             try {
                 src.disconnect(this.inputNode);
             } catch {
-                // Intentionally empty: source edge may already be detached.
+                // Already detached.
             }
         }
         this.sources.clear();
@@ -327,48 +321,48 @@ export class AdjustmentBusNode {
             try {
                 this.outputNode.disconnect(this.destination);
             } catch {
-                // Intentionally empty: destination edge may already be detached.
+                // Already detached.
             }
             this.destination = null;
         }
         try {
             this.inputNode.disconnect();
         } catch {
-            // Intentionally empty: input node may already be detached.
+            // Already detached.
         }
         try {
             this.dryGain.disconnect();
         } catch {
-            // Intentionally empty: dry-gain node may already be detached.
+            // Already detached.
         }
         try {
             this.wetGain.disconnect();
         } catch {
-            // Intentionally empty: wet-gain node may already be detached.
+            // Already detached.
         }
         if (this.panNode) {
             try {
                 this.panNode.disconnect();
             } catch {
-                // Intentionally empty: pan node may already be detached.
+                // Already detached.
             }
         }
         if (this.deviceNode) {
             try {
                 this.deviceNode.inputNode.disconnect();
             } catch {
-                // Intentionally empty: device input may already be detached.
+                // Already detached.
             }
             try {
                 this.deviceNode.outputNode.disconnect();
             } catch {
-                // Intentionally empty: device output may already be detached.
+                // Already detached.
             }
             for (const node of this.deviceNode.nodes) {
                 try {
                     node.disconnect();
                 } catch {
-                    // Intentionally empty: internal device node may already be detached.
+                    // Already detached.
                 }
             }
             this.deviceNode.dispose?.();

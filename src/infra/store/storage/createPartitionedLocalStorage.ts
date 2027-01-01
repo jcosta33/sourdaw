@@ -416,11 +416,21 @@ function commitPlan<TPart>(value: unknown, plan: CommitPlan<TPart>, keys: Storag
 }
 
 /** After an indexed commit: the legacy value, then every part key the committed index does not name. */
-function removeSupersededKeys<TPart>(plan: CommitPlan<TPart>, keys: StorageKeys): void {
-    window.localStorage.removeItem(keys.legacyKey);
-    removeItems(
-        readKeysWithPrefix(keys.partKeyPrefix).filter((key) => !plan.parts.has(key.slice(keys.partKeyPrefix.length)))
-    );
+function removeSupersededKeys<TPart>(plan: CommitPlan<TPart>, keys: StorageKeys, hadLegacyValue: boolean): void {
+    if (hadLegacyValue) {
+        window.localStorage.removeItem(keys.legacyKey);
+    }
+    try {
+        removeItems(
+            readKeysWithPrefix(keys.partKeyPrefix).filter(
+                (key) => !plan.parts.has(key.slice(keys.partKeyPrefix.length))
+            )
+        );
+    } catch (error) {
+        logger.error(
+            new Error(`[localStorage] Could not remove obsolete parts for "${keys.indexKey}"`, { cause: error })
+        );
+    }
 }
 
 /** Commits `value` by its plan and returns the parts now committed under the index, none when it went whole under the legacy key. */
@@ -429,10 +439,11 @@ function commitValue<TPart>(
     plan: CommitPlan<TPart>,
     keys: StorageKeys
 ): Map<string, CommittedPart<TPart>> {
+    const hadLegacyValue = window.localStorage.getItem(keys.legacyKey) !== null;
     if (commitPlan(value, plan, keys) === 'legacy') {
         return new Map();
     }
-    removeSupersededKeys(plan, keys);
+    removeSupersededKeys(plan, keys, hadLegacyValue);
     return plan.parts;
 }
 

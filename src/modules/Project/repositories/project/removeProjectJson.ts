@@ -4,12 +4,11 @@ import { storageSupport } from './storageSupport';
 
 /**
  * Clear the active project document from the cache, from IndexedDB, and from
- * the legacy localStorage key that pre-ADR-0013 builds mirrored it to.
+ * the legacy localStorage key that older builds mirrored it to.
  *
- * The cache clear is what callers depend on synchronously. The IndexedDB delete
- * is now an observed transaction; nothing reports this call as a durable
- * outcome, so a failed delete is logged rather than thrown — but it is not
- * swallowed the way the old fire-and-forget delete was.
+ * The cache clear is what callers depend on synchronously. Nothing reports this
+ * call as a durable outcome, so a failed IndexedDB delete is logged rather than
+ * thrown.
  */
 export function removeProjectJson(): void {
     storageSupport.setCachedJson(null);

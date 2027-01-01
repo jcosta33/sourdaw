@@ -89,8 +89,8 @@ const INITIAL_DEFINITIONS: ShortcutDefinition[] = [
         id: 'transport.stopPlayback',
         label: 'Stop Playback / Clear Selection',
         category: 'transport',
-        // Escape: context-dependent (clears selection or stops transport — see
-        // handleKeydown). Enter: always stops transport (DAW convention).
+        // Escape: context-dependent (clears selection or stops transport).
+        // Enter: always stops transport (DAW convention).
         defaultKeys: ['Escape', 'Enter'],
         action: { type: 'callback', id: 'stopPlayback' },
     },
@@ -154,7 +154,6 @@ const INITIAL_DEFINITIONS: ShortcutDefinition[] = [
         defaultKeys: ['shift+n'],
         action: { type: 'appAction', action: { type: 'addTrack', payload: { kind: 'audio' } } },
     },
-    // ── Editing ──────────────────────────────────────────────────────────
     {
         id: 'editing.undo',
         label: 'Undo',
@@ -199,7 +198,6 @@ const INITIAL_DEFINITIONS: ShortcutDefinition[] = [
         defaultKeys: ['Delete', 'Backspace'],
         action: { type: 'callback', id: 'deleteSelection' },
     },
-    // ── Project ──────────────────────────────────────────────────────────
     {
         id: 'project.saveProject',
         label: 'Save Project',
@@ -221,7 +219,6 @@ const INITIAL_DEFINITIONS: ShortcutDefinition[] = [
         defaultKeys: ['mod+,'],
         action: { type: 'callback', id: 'openPreferencesDialog' },
     },
-    // ── Workspace / View ─────────────────────────────────────────────────
     {
         id: 'workspace.toggleSidebar',
         label: 'Toggle Sidebar',
@@ -233,8 +230,7 @@ const INITIAL_DEFINITIONS: ShortcutDefinition[] = [
         id: 'workspace.toggleInspector',
         label: 'Toggle Inspector',
         category: 'view',
-        // `alt+i` preserved from the legacy `Workspace/models/Shortcuts.ts`
-        // store for users who had muscle memory built up before unification.
+        // `alt+i` is kept for muscle memory from before shortcut unification.
         defaultKeys: ['mod+i', 'alt+i'],
         action: { type: 'appAction', action: { type: 'toggleInspector' } },
     },
@@ -242,8 +238,8 @@ const INITIAL_DEFINITIONS: ShortcutDefinition[] = [
         id: 'workspace.toggleMixer',
         label: 'Toggle Mixer',
         category: 'view',
-        // `alt+m` preserved from the legacy Workspace shortcut store. `m`
-        // (without modifier) remains bound to the metronome (see above).
+        // `alt+m` is kept for muscle memory from before shortcut unification.
+        // `m` (without modifier) remains bound to the metronome.
         defaultKeys: ['mod+m', 'alt+m'],
         action: { type: 'callback', id: 'toggleMixer' },
     },
@@ -279,10 +275,10 @@ const INITIAL_DEFINITIONS: ShortcutDefinition[] = [
         id: 'view.zoomIn',
         label: 'Zoom In',
         category: 'view',
-        // §8.16 — bind `Cmd+=` / `Cmd++` explicitly so the browser's built-in
-        // page-zoom shortcut doesn't win. `handleKeydown` returns `true` for
-        // the zoom callbacks and `useGlobalKeyboardShortcuts` calls
-        // `preventDefault()`, which blocks the browser default.
+        // Bind `Cmd+=` / `Cmd++` explicitly so the browser's built-in page-zoom
+        // shortcut doesn't win. `handleKeydown` returns `true` for the zoom
+        // callbacks and `useGlobalKeyboardShortcuts` calls `preventDefault()`,
+        // which blocks the browser default.
         defaultKeys: ['mod+=', 'mod++', '=', '+'],
         action: { type: 'callback', id: 'zoomIn' },
     },
@@ -307,7 +303,7 @@ const INITIAL_DEFINITIONS: ShortcutDefinition[] = [
         defaultKeys: ['mod+a'],
         action: { type: 'callback', id: 'selectAllClips' },
     },
-    // NOTE: there is intentionally no `workspace.clearClipSelection` /
+    // There is intentionally no `workspace.clearClipSelection` /
     // `Escape` definition here. `transport.stopPlayback` already binds
     // `Escape` earlier in this list, and the `handleKeydown` loop returns on
     // the first matching definition — so a second `Escape` entry was dead
@@ -434,7 +430,6 @@ const INITIAL_DEFINITIONS: ShortcutDefinition[] = [
         defaultKeys: ['alt+['],
         action: { type: 'callback', id: 'cycleGhostClipPrev' },
     },
-    // ── AI Generation chords ─────────────────────────────────────────────
     // `g` is a leader key — press `g` then a second key within ~1.5 s to
     // dispatch. Implemented via callback so the chord state machine in
     // handleKeydown can intercept the leader press without dispatching an
@@ -446,12 +441,11 @@ const INITIAL_DEFINITIONS: ShortcutDefinition[] = [
         defaultKeys: ['g'],
         action: { type: 'callback', id: 'aiLeaderKey' },
     },
-    // ── Loop Station pads ────────────────────────────────────────────────
     // Ableton-style 4x8 pad grid. Plain press triggers the matching slot;
     // shift-press starts / re-records it. Rows 1–4 map to QWERTY rows
     // `1..8`, `q..i`, `a..k`, `z..,`. Esc routes through the transport
-    // stopPlayback callback (see handleKeydown) which also stops all
-    // loop station slots when any are active.
+    // stopPlayback callback, which also stops all loop station slots when any
+    // are active.
     ...buildLoopStationPadDefinitions(),
 ];
 

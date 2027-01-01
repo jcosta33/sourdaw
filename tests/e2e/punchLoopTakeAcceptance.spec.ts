@@ -6,8 +6,10 @@ import { chromium, type Page, type TestInfo } from '@playwright/test';
 
 import { expect, test } from './e2eTest';
 import {
+    choose_view_entry,
     hover_track_row,
     launch_new_project,
+    open_playback_options,
     setupWorkspace,
     show_variation_lanes,
     wait_for_launch_first_paint,
@@ -430,7 +432,7 @@ async function exportWav(page: Page): Promise<Buffer> {
         expect(capture.bytesWritten()).toBeGreaterThan(0);
         expect(capture.abortCount()).toBe(0);
         const bytes = await readFile(capture.path);
-        await bakery.getByRole('button', { name: 'Close' }).click();
+        await expect(bakery).toBeHidden({ timeout: 10_000 });
         return bytes;
     } finally {
         await capture.dispose();
@@ -605,7 +607,8 @@ async function reopenRecentProject(page: Page, projectId: string, projectName: s
             /^(saved-active|wrong-active)$/
         );
         await wait_for_workspace_ready(page);
-        await page.getByRole('button', { name: 'Project menu', exact: true }).click();
+        await page.getByTestId('project-name').click();
+        await page.getByRole('menuitem', { name: 'Recent', exact: true }).click();
         const recent = page.getByRole('menuitem').filter({ has: page.getByText(projectName, { exact: true }) });
         await expect(recent).toBeVisible();
         await recent.click();
@@ -1078,6 +1081,7 @@ test('keeps real punch-loop PCM through comp, undo, export and reopen', async ({
         await setupWorkspace(page);
         await launch_new_project(page);
         await page.getByRole('button', { name: 'Untitled Project' }).click();
+        await page.getByRole('menuitem', { name: 'Rename…', exact: true }).click();
         await page.locator('input:focus').fill(PROJECT_NAME);
         await page.locator('input:focus').press('Enter');
 
@@ -1475,6 +1479,7 @@ test('keeps a live take when Pause is immediately followed by New Project', asyn
         await launch_new_project(page);
         await expect(page.getByRole('group', { name: 'Playback controls' })).toBeVisible();
         await page.getByTestId('project-name').click();
+        await page.getByRole('menuitem', { name: 'Rename…', exact: true }).click();
         await page.locator('input:focus').fill(projectName);
         await page.locator('input:focus').press('Enter');
         const projectId = await page.evaluate(async () => {
@@ -1492,7 +1497,7 @@ test('keeps a live take when Pause is immediately followed by New Project', asyn
 
         // Intentionally no recorder, commit, dirty-dot or Save wait between these product gestures.
         await page.getByTestId('transport-play').click();
-        await page.getByRole('button', { name: 'Project menu', exact: true }).click();
+        await page.getByTestId('project-name').click();
         await page.getByTestId('menu-new-project').click();
         const replacementInstalled = async (): Promise<boolean> => {
             const id = await readyProjectId(page);
@@ -1755,7 +1760,9 @@ test('finishes an edited automatic mixed punch at its original sounded out and r
 }, testInfo: TestInfo) => {
     test.setTimeout(180_000);
     const outBeat = 18.03;
+    // The Out field takes bar.beat.tick; in 4/4 the text 4.3.240 names beat 14.5.
     const editedOutBeat = 14.5;
+    const editedOutPosition = '4.3.240';
     expect(bestMicTimecodeMatch(Array<number>(44).fill(0), 0.01)).toBe(-1);
     expect(bestMicTimecodeMatch(Array<number>(44).fill(0.25), 0.01)).toBe(-1);
     expect(
@@ -1792,6 +1799,7 @@ test('finishes an edited automatic mixed punch at its original sounded out and r
         expect(decodeURIComponent(response.headers()['x-sourdaw-root'] ?? '')).toBe(process.cwd());
         await launch_new_project(page);
         await page.getByTestId('project-name').click();
+        await page.getByRole('menuitem', { name: 'Rename…', exact: true }).click();
         await page.locator('input:focus').fill(projectName);
         await page.locator('input:focus').press('Enter');
         const initialProjectId = await readyProjectId(page);
@@ -1839,7 +1847,7 @@ test('finishes an edited automatic mixed punch at its original sounded out and r
             return track.id;
         }, outBeat);
         await expect(page.getByTestId(`track-arm-${midiTrackId}`)).toHaveAttribute('aria-label', 'Disarm Punch keys');
-        await page.getByTestId('toggle-virtual-keyboard').click();
+        await choose_view_entry(page, 'toggle-virtual-keyboard');
         await expect(page.getByRole('region', { name: 'Virtual Piano Keyboard' })).toBeVisible();
         await bindPunchRecordingClockWitness(page, audioTrackId);
         const setupMirror = await automaticPunchProjectOwner(page);
@@ -1871,13 +1879,13 @@ test('finishes an edited automatic mixed punch at its original sounded out and r
             throw new Error('Original punch has no stable producer/output clock reference');
         }
         await page.keyboard.down('g');
-        await page.getByRole('button', { name: 'Punch recording settings', exact: true }).click();
+        const options = await open_playback_options(page);
         const outInput = page.getByTestId('punch-out-beat');
         await expect(outInput).toBeVisible();
-        await outInput.fill(String(editedOutBeat));
+        await outInput.fill(editedOutPosition);
         await outInput.press('Enter');
-        await expect(outInput).toHaveValue(String(editedOutBeat));
-        await outInput.press('Escape');
+        await expect(outInput).toHaveValue(editedOutPosition);
+        await options.close();
         const editedAt = await page.evaluate(async () => {
             const [{ transportStore }, { captureGestureBeat }] = await Promise.all([
                 import('/src/modules/Transport/stores/transportStore.ts'),

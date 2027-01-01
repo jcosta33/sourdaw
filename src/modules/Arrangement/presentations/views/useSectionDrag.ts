@@ -1,12 +1,13 @@
 import { type MouseEvent, useState } from 'react';
 
 import { type ArrangementSection } from '../../models/Marker';
+import { getMinResizedSectionDuration } from '../../models/MarkerSectionBeats';
 
 import { dragSectionTo, isSectionAt, resizeSectionTo } from './sectionActions';
+import { getSectionBox } from './sectionBox';
 import { useWindowDrag } from './useWindowDrag';
 
 const EDGE_ZONE = 6; // px from edge to detect resize handle
-const MIN_DRAGGED_BEATS = 4;
 
 type DragMode = 'move' | 'resize-left' | 'resize-right';
 
@@ -18,12 +19,18 @@ type DragPreview = BeatSpan & { sectionId: string; mode: DragMode };
 function getEdgeAt(
     localX: number,
     section: BeatSpan,
-    view: { pixelsPerBeat: number; scrollX: number }
+    view: { pixelsPerBeat: number; scrollX: number; viewWidth: number }
 ): 'left' | 'right' | null {
-    if (Math.abs(localX - (section.startBeat * view.pixelsPerBeat - view.scrollX)) <= EDGE_ZONE) {
+    const box = getSectionBox(section, view, true);
+    if (!box) {
+        return null;
+    }
+    const leftEdge = section.startBeat * view.pixelsPerBeat - view.scrollX;
+    if (box.isStartInView && Math.abs(localX - leftEdge) <= EDGE_ZONE) {
         return 'left';
     }
-    if (Math.abs(localX - (section.endBeat * view.pixelsPerBeat - view.scrollX)) <= EDGE_ZONE) {
+    const rightEdge = section.endBeat * view.pixelsPerBeat - view.scrollX;
+    if (box.isEndInView && Math.abs(localX - rightEdge) <= EDGE_ZONE) {
         return 'right';
     }
     return null;
@@ -45,28 +52,29 @@ function getDraggedSpan(mode: DragMode, original: BeatSpan, deltaBeats: number):
         const startBeat = Math.max(0, Math.round(original.startBeat + deltaBeats));
         return { startBeat, endBeat: startBeat + (original.endBeat - original.startBeat) };
     }
+    const minDuration = getMinResizedSectionDuration(original.endBeat - original.startBeat);
     if (mode === 'resize-left') {
         const startBeat = Math.max(0, Math.round(original.startBeat + deltaBeats));
         const endBeat = original.endBeat;
-        // Enforce minimum duration
-        if (endBeat - startBeat < MIN_DRAGGED_BEATS) {
-            return { startBeat: endBeat - MIN_DRAGGED_BEATS, endBeat };
+        if (endBeat - startBeat < minDuration) {
+            return { startBeat: Math.max(0, endBeat - minDuration), endBeat };
         }
         return { startBeat, endBeat };
     }
-    const endBeat = Math.max(original.startBeat + MIN_DRAGGED_BEATS, Math.round(original.endBeat + deltaBeats));
-    return { startBeat: original.startBeat, endBeat };
+    const startBeat = Math.max(0, original.startBeat);
+    const endBeat = Math.max(startBeat + minDuration, Math.round(original.endBeat + deltaBeats));
+    return { startBeat, endBeat };
 }
 
 /** A section's move or edge resize by whole beats: previewed live, written once on release. */
-export const useSectionDrag = (pixelsPerBeat: number, scrollX: number) => {
+export const useSectionDrag = (pixelsPerBeat: number, scrollX: number, viewWidth: number) => {
     const [preview, setPreview] = useState<DragPreview | null>(null);
     const [hoverEdgeId, setHoverEdgeId] = useState<string | null>(null);
     const windowDrag = useWindowDrag();
 
     const detectEdge = (event: MouseEvent, section: ArrangementSection): 'left' | 'right' | null => {
         const parentRect = (event.currentTarget.parentElement ?? event.currentTarget).getBoundingClientRect();
-        return getEdgeAt(event.clientX - parentRect.left, section, { pixelsPerBeat, scrollX });
+        return getEdgeAt(event.clientX - parentRect.left, section, { pixelsPerBeat, scrollX, viewWidth });
     };
 
     const start = (event: MouseEvent, section: ArrangementSection): void => {

@@ -122,11 +122,25 @@ describe('AudioDevicePicker', () => {
         });
     });
 
-    it('should show loading state', () => {
-        const { container } = render(<AudioDevicePicker />);
-        expect(
-            container.querySelector('[aria-busy="true"]') || screen.queryByText('Detecting devices...')
-        ).toBeTruthy();
+    it('says inside both disabled fields that it is detecting devices', async () => {
+        render(<AudioDevicePicker />);
+
+        for (const name of ['Audio output device', 'Audio input device']) {
+            const select = screen.getByRole('combobox', { name });
+            expect(select).toBeDisabled();
+            expect(select).toHaveTextContent('Detecting devices...');
+        }
+
+        await waitFor(() => expect(screen.queryByText('Detecting devices...')).not.toBeInTheDocument());
+    });
+
+    it('describes the output field with what the native engine does to the choice', async () => {
+        render(<AudioDevicePicker />);
+
+        expect(screen.getByRole('combobox', { name: 'Audio output device' })).toHaveAccessibleDescription(
+            'While the native audio engine is playing, sound goes to the system default output and this cannot be changed.'
+        );
+        await waitFor(() => expect(screen.getByText('Headphones')).toBeInTheDocument());
     });
 
     it('should have correct aria labels', async () => {

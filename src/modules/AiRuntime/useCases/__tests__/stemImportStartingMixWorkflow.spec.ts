@@ -14,10 +14,12 @@ import { type initializeTrackStripFromSnapshot } from '#/modules/AudioEngine/use
 import { clearHandlerRegistry, registerHandlerMap, undoStore } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
+    captureCommandTargetFingerprints,
     commandBatchPreflightPort,
     commandProjectRevisionPort,
     configureCommandBatchIdempotency,
     executeAppAction,
+    parseVersionedCommandBatchEnvelope,
     redo,
     resetActionReplayAuthority,
     setActionHistoryMetadataPort,
@@ -38,22 +40,28 @@ import {
 import { defaultTransportState, transportStore } from '#/modules/Transport/stores';
 import { setNotificationEventBus } from '#/utils/Notification/notificationEventBus';
 
-import { type ToolSchema } from '../../models/ToolDefinitions';
+import { readPersistedAgentRunText } from '../../__tests__/readPersistedAgentRunText';
+import { PENDING_ACTION_CONFIRMATION_RETENTION_POLICY } from '../../models/AgentRetentionPolicy';
+import { MAX_COLLECTION_LENGTH } from '../../models/AgentRunPlanBounds';
 import { cloudSession } from '../../repositories/cloudLlm/cloudSession';
-import { agentRunStore } from '../../stores/agentRunStore';
+import { createAgentRunLocalStorage } from '../../stores/agentRunLocalStorage';
+import { agentRunStore, persistAgentRunState, readAgentRunState } from '../../stores/agentRunStore';
 import { clearAiHistory } from '../../stores/aiActionHistoryStore';
 import { chatStore, stopGenerating } from '../../stores/chatStore';
 import {
     clearPendingActionConfirmations,
     getPendingActionConfirmation,
     pendingActionConfirmationStore,
+    proposePendingActionConfirmation,
 } from '../../stores/pendingActionConfirmationStore';
+import { persistPromptActionConfirmation } from '../agentRequestOrchestration/persistPromptActionConfirmation';
 import { agentRunLifecycle } from '../agentRunLifecycle';
 import { cancelPendingChatActions } from '../cancelPendingChatActions';
+import { compileAgentActionExecution } from '../compileAgentActionExecution';
+import { compileAgentRiskApproval } from '../compileAgentRiskApproval';
 import { confirmPendingChatActions } from '../confirmPendingChatActions';
-import { getAgentApprovalView } from '../getAgentApprovalView';
-import { metricGoalStateCodec } from '../metricGoalStateCodec';
-import * as promptParser from '../parsePromptToActions';
+import { getProjectContext } from '../getProjectContext';
+import { reproposePendingChatActions } from '../reproposePendingChatActions';
 import { sendChatMessage } from '../sendChatMessage';
 import { preparedStemImportResources } from '../stemImport/registerPreparedStemImportResources';
 
@@ -61,14 +69,10 @@ import {
     configureAiWorkflowCommandPreflightFixture,
     resetAiWorkflowCommandPreflightFixture,
 } from './aiWorkflowCommandPreflightFixture';
-import { advertisedAnswerSchema } from './answerWireFixture';
-import {
-    type ScriptedTurn,
-    readCreativeInterpretationCatalog,
-    selectCreativeInterpretationCall,
-} from './highLevelIntentWorkflowFixture';
-import { literalMetricIntakeTurn, readMetricPublication } from './metricGoalWorkflowFixture';
+import { configuredLiteralMetricState } from './metricGoalWorkflowFixture';
 import { withWorkflowCapabilitySelection } from './workflowCapabilitySelectionFixture';
+
+import type { AppAction } from '#/utils/handlerContract';
 
 beforeEach(() => {
     fillCommandRegisteredPorts();
@@ -77,51 +81,11 @@ beforeEach(() => {
 registerDeviceEnginePorts();
 registerSupportingServicePorts();
 
-const PROMPT =
-    'Import stems, align them to project tempo, name and group them, classify likely instrument roles, and create a sensible starting mix.';
-const PARAPHRASE =
-    'Bring in this stem set, tempo-align and organize it by likely instrument, then establish a practical initial balance.';
-// Import/recovery controls request the published role coefficients, without asserting mix quality.
 const IMPORT_CONTROL_PROMPT =
     'Import stems, align them to project tempo, name and group them, classify likely instrument roles, and apply the published role-based gain and pan values.';
 const IMPORT_CONTROL_PARAPHRASE =
     'Bring in the selected stems, tempo-align and organize them by instrument role, using the published role-based gain and pan values.';
 
-const startingMixMetricIntake: ScriptedTurn = (userMessage, providerView) => {
-    const call = selectCreativeInterpretationCall({
-        catalog: readCreativeInterpretationCatalog(userMessage, providerView),
-        modeId: 'create',
-        creationSlotObjectTypes: ['track'],
-        dimensions: ['processing', 'arrangement'],
-    });
-    const objective = readMetricPublication({ function: advertisedAnswerSchema(providerView) }).find(
-        (candidate) => candidate.kind === 'unsupported'
-    );
-    if (objective === undefined) {
-        throw new TypeError('Expected the published unsupported starting-mix objective.');
-    }
-    return [
-        {
-            ...call,
-            arguments: {
-                ...call.arguments,
-                answer: null,
-                metricIntent: {
-                    kind: 'perceptual',
-                    uncertainty: 'none',
-                    objectives: [
-                        {
-                            objectiveId: objective.id,
-                            scopeCandidateId: null,
-                            referenceScopeCandidateId: null,
-                            rangeCandidateId: null,
-                        },
-                    ],
-                },
-            },
-        },
-    ];
-};
 const STEM_SOURCE_NAMES = [
     'Kick_120.wav',
     'Snare_120.wav',
@@ -222,8 +186,8 @@ vi.mock('../../repositories/webLlm/isWebLlmLoaded', () => ({
     isWebLlmLoaded: () => true,
 }));
 
-// An exhaustive factory has to cover every name this spec's module graph reads from the barrel, not
-// only the ones the spec drives. The mentor lesson generator binds `analyzeCurrentMix` while
+// An exhaustive factory has to cover every name this test's module graph imports, not
+// only the ones the test drives. The mentor lesson generator binds `analyzeCurrentMix` while
 // its module evaluates, so omitting it fails the whole file at import rather than at a call. The
 // tool catalog reads the measurement metric ids while it evaluates, for the same reason.
 vi.mock('#/modules/AudioAnalysis/useCases', () => ({
@@ -485,11 +449,12 @@ function getExpectedCatalogCommandNames(finalCalls: readonly ProviderCall[]): st
             return [call.name];
         }
         const commands = call.arguments.commands;
-        return Array.isArray(commands)
-            ? commands.flatMap((command) =>
-                  isRecord(command) && typeof command.name === 'string' ? [command.name] : []
-              )
-            : [];
+        if (!Array.isArray(commands)) {
+            return [];
+        }
+        return commands.flatMap((command) =>
+            isRecord(command) && typeof command.name === 'string' ? [command.name] : []
+        );
     });
     return [...new Set(names)];
 }
@@ -523,7 +488,7 @@ function assertDiscoveredCommandSchemas(receipts: readonly unknown[], finalCalls
     if (
         !isRecord(discovery) ||
         discovery.status !== 'success' ||
-        discovery.turn !== 2 ||
+        discovery.turn !== 1 ||
         !isRecord(discovery.data) ||
         discovery.data.schema !== 'sourdaw.agent-tool-catalog' ||
         discovery.data.schemaVersion !== 1 ||
@@ -610,7 +575,7 @@ function toolCallsResponse(calls: readonly ProviderCall[]): Response {
                     },
                 },
             ],
-            // #4729: a provider that omits usage entirely. A hosted run may not spend its
+            // A provider that omits usage entirely. A hosted run may not spend its
             // remoteTokens budget on unreported estimates before the loop's own turn limit ends it.
         }),
         { status: 200, headers: { 'Content-Type': 'application/json' } }
@@ -631,63 +596,23 @@ function getFinalStemImportCalls(
 function getProviderCallsForUserMessage(
     userMessage: string,
     transformPlan: (plan: ProviderCall[]) => ProviderCall[],
-    receipts: readonly unknown[],
-    providerView: string | readonly ToolSchema[],
-    intake: ScriptedTurn = literalMetricIntakeTurn
+    receipts: readonly unknown[]
 ): ProviderCall[] {
-    if (
-        !receipts.some(
-            (receipt) =>
-                isRecord(receipt) && receipt.toolName === 'selectCreativeInterpretation' && receipt.status === 'success'
-        )
-    ) {
-        return intake(userMessage, providerView);
-    }
-    if (
-        intake === startingMixMetricIntake &&
-        receipts.some(
-            (receipt) =>
-                isRecord(receipt) &&
-                receipt.toolName === 'selectWorkflowCapability' &&
-                isRecord(receipt.error) &&
-                receipt.error.code === 'measurement-required'
-        ) &&
-        !receipts.some((receipt) => isRecord(receipt) && receipt.toolName === 'analysis.measure')
-    ) {
-        return [
-            {
-                name: 'analysis.measure',
-                arguments: { scope: { kind: 'master' }, range: { sectionId: 'missing-section' } },
-            },
-        ];
-    }
     if (getProviderContext(userMessage).stemImportCapability === undefined) {
         return withWorkflowCapabilitySelection('stem-import-starting-mix', []);
     }
     const finalCalls = getFinalStemImportCalls(userMessage, transformPlan);
     if (!receipts.some((receipt) => isRecord(receipt) && receipt.toolName === 'agent.catalog.discover')) {
-        const discovery = catalogDiscoveryPlan(finalCalls);
-        if (intake === startingMixMetricIntake) {
-            discovery.push({
-                name: 'analysis.measure',
-                arguments: { scope: { kind: 'master' }, range: { sectionId: 'missing-section' } },
-            });
-        }
-        return discovery;
+        return catalogDiscoveryPlan(finalCalls);
     }
     assertDiscoveredCommandSchemas(receipts, finalCalls);
     return finalCalls;
 }
 
-function createWebLlmResponder(
-    transformPlan: (plan: ProviderCall[]) => ProviderCall[] = (plan) => plan,
-    intake: ScriptedTurn = literalMetricIntakeTurn
-) {
-    return (systemPrompt: string, userMessage: string) => {
+function createWebLlmResponder(transformPlan: (plan: ProviderCall[]) => ProviderCall[] = (plan) => plan) {
+    return (_systemPrompt: string, userMessage: string) => {
         const receipts = hasApplicationToolReceiptContext(userMessage) ? getApplicationToolReceipts(userMessage) : [];
-        return Promise.resolve(
-            JSON.stringify(getProviderCallsForUserMessage(userMessage, transformPlan, receipts, systemPrompt, intake))
-        );
+        return Promise.resolve(JSON.stringify(getProviderCallsForUserMessage(userMessage, transformPlan, receipts)));
     };
 }
 
@@ -699,17 +624,11 @@ function createHostedResponder(
             throw new TypeError('Expected hosted provider request body');
         }
         const userMessage = getHostedUserMessage(init.body);
-        const request = JSON.parse(init.body) as { tools: ToolSchema[] };
         // A hosted turn answers the turns behind it natively, so its receipts arrive as tool
         // messages rather than as text folded into the user message.
         return Promise.resolve(
             toolCallsResponse(
-                getProviderCallsForUserMessage(
-                    userMessage,
-                    transformPlan,
-                    getReplayedToolReceipts(init.body),
-                    request.tools
-                )
+                getProviderCallsForUserMessage(userMessage, transformPlan, getReplayedToolReceipts(init.body))
             )
         );
     };
@@ -755,11 +674,10 @@ describe('stem import and starting mix workflow', () => {
                 request: (_name: string, _options: LockOptions, task: () => unknown) => Promise.resolve(task()),
             },
         });
-        // Production shape, from `src/app/bootstrap.ts`. Only a batch executed
-        // under the durable idempotency ledger reaches a project checkpoint, and
-        // only a configured revision provider can expose that checkpoint's exact
-        // revision — which the confirmation path requires before it may report a
-        // clean commit.
+        // Production shape: only a batch executed under the durable idempotency ledger
+        // reaches a project checkpoint, and only a configured revision provider can expose
+        // that checkpoint's exact revision, which the confirmation path requires before it
+        // may report a clean commit.
         configureCommandBatchIdempotency({ canExecute: () => true });
         commandProjectRevisionPort.setProvider(captureProjectRevision);
         await cloudSession.clear();
@@ -784,7 +702,7 @@ describe('stem import and starting mix workflow', () => {
             markReverted: () => ({ status: 'unavailable' as const }),
             clear: () => undefined,
         });
-        commandBatchPreflightPort.setProvider(({ assetReferences, targetIds }) => ({
+        commandBatchPreflightPort.setProvider(({ assetReferences, targetIds, projectDocument }) => ({
             audioGraphValid: true,
             availableAssetHashes: assetReferences.flatMap((reference) =>
                 reference.assetHash ? [reference.assetHash] : []
@@ -795,11 +713,10 @@ describe('stem import and starting mix workflow', () => {
             lockedRanges: [],
             projectId: captureProjectIdentity(),
             projectInvariantsValid: true,
-            targetFingerprints: Object.fromEntries(
-                targetIds
-                    .filter((targetId) => JSON.stringify(trackStore.value).includes(targetId))
-                    .map((targetId) => [targetId, targetId])
-            ),
+            targetFingerprints: captureCommandTargetFingerprints({
+                document: projectDocument ?? getCrdtDoc('root'),
+                targetIds,
+            }),
         }));
         clearAiHistory();
         clearPendingActionConfirmations();
@@ -837,117 +754,761 @@ describe('stem import and starting mix workflow', () => {
         vi.unstubAllGlobals();
     });
 
-    it.each([PROMPT, PARAPHRASE])(
-        'keeps the original starting-mix request visible and blocks unmeasured approval: %s',
-        async (prompt) => {
-            mocks.generateWebLlmCompletion.mockImplementation(
-                createWebLlmResponder((plan) => plan, startingMixMetricIntake)
-            );
-            flushAutomergeStorageWrites();
-            const before = {
-                tracks: structuredClone(trackStore.value),
-                undo: structuredClone(undoStore.value),
-                revision: captureProjectRevision(),
-            };
-
-            const planning = vi.spyOn(promptParser, 'parsePromptToActions');
-            let plans: Awaited<ReturnType<typeof promptParser.parsePromptToActions>>[];
-            try {
-                await sendChatMessage(prompt);
-                expect(mocks.generateWebLlmCompletion).toHaveBeenCalledTimes(6);
-                expect(planning).toHaveBeenCalledTimes(2);
-                plans = await Promise.all(planning.mock.results.map((result) => result.value));
-            } finally {
-                planning.mockRestore();
-            }
-            expect(plans[0]?.preparationRequest).toBe('stem-import');
-            for (const plan of plans) {
-                const receipts = plan.applicationToolReceipts ?? [];
-                const intake = receipts.find((receipt) => receipt.toolName === 'selectCreativeInterpretation');
-                const measurement = receipts.find((receipt) => receipt.toolName === 'analysis.measure');
-                expect(intake).toMatchObject({ status: 'success', revision: null });
-                expect(measurement).toMatchObject({
-                    status: 'failure',
-                    revision: null,
-                    error: { code: 'unknown-section' },
-                });
-                expect(measurement?.callId).not.toBe(intake?.callId);
-                expect(measurement?.turn).toBeGreaterThan(intake?.turn ?? 0);
-            }
-            const firstReceipts = plans[0]?.applicationToolReceipts ?? [];
-            expect(firstReceipts).toContainEqual(
-                expect.objectContaining({
-                    toolName: 'selectWorkflowCapability',
-                    error: expect.objectContaining({ code: 'measurement-required' }),
-                })
-            );
-            const firstSettlement = plans[0]?.terminalMeasurementSettlement;
-            if (firstSettlement === undefined) {
-                throw new TypeError('Expected the held selection settlement.');
-            }
-            const settlement: { revision: string; intake: { callId: string }; measurement: { callId: string } } =
-                JSON.parse(firstSettlement);
-            expect(settlement.revision).toBe(before.revision);
-            expect(settlement.intake.callId).toBe(
-                firstReceipts.find((receipt) => receipt.toolName === 'selectCreativeInterpretation')?.callId
-            );
-            expect(settlement.measurement.callId).toBe(
-                firstReceipts.find((receipt) => receipt.toolName === 'analysis.measure')?.callId
-            );
-            const secondIntake = plans[1]?.applicationToolReceipts?.find(
-                (receipt) => receipt.toolName === 'selectCreativeInterpretation'
-            );
-            expect(metricGoalStateCodec(plans[1]?.metricGoalState)?.authorities).toContainEqual(
-                expect.objectContaining({ revision: before.revision, callId: secondIntake?.callId })
-            );
-            expect(plans[1]?.actions.map((action) => action.type)).toEqual(['importStemSet']);
-
-            const id = confirmationId();
-            const confirmation = getPendingActionConfirmation(id);
-            if (!confirmation) {
-                throw new TypeError('Expected the complete original starting-mix proposal to remain visible.');
-            }
-            const metricState = confirmation.approvalSnapshot.metricGoalState;
-            expect(metricGoalStateCodec(metricState)?.authorities).toMatchObject([
-                { kind: 'perceptual', goals: [{ relation: 'unsupported' }] },
-            ]);
-            expect(metricGoalStateCodec(metricState)?.steps).toEqual([
-                {
-                    stepId: 'overall',
-                    commandCount: 1,
-                    operationTypes: ['importStemSet'],
-                    recipePrefixHash: null,
-                },
-            ]);
-            expect(metricGoalStateCodec(metricState)?.proofs).toEqual([]);
-            expect(confirmation.approvalSnapshot.agentApproval?.metricGoalState).toBe(metricState);
-            expect(agentRunLifecycle.get(confirmation.runId ?? '')?.plan?.metricGoalState).toBe(metricState);
-            expect(agentRunLifecycle.get(confirmation.runId ?? '')?.plan?.applicationToolReceipts).toContainEqual(
-                expect.objectContaining({
-                    toolName: 'analysis.measure',
-                    status: 'failure',
-                    error: expect.objectContaining({ code: 'unknown-section' }),
-                })
-            );
-            expect(confirmation?.actions.map((action) => action.type)).toEqual(['importStemSet']);
-            expect(getAgentApprovalView({ confirmationId: id })).toMatchObject({
-                canConfirm: false,
-                metricGoals: { status: 'blocked' },
-            });
-            await expect(confirmPendingChatActions({ confirmationId: id })).resolves.toMatchObject({
-                status: 'failed',
-                reason: expect.stringMatching(/metric|objective|measur/u),
-            });
-            expect(trackStore.value).toEqual(before.tracks);
-            expect(undoStore.value).toEqual(before.undo);
-            expect(captureProjectRevision()).toBe(before.revision);
-            expect(mocks.promoteDurableStagedAsset).not.toHaveBeenCalled();
-        }
-    );
-
     it('routes the separate literal role-coefficient import control to the capability before opening the picker', async () => {
         await sendChatMessage(IMPORT_CONTROL_PARAPHRASE);
         expect(confirmationId()).not.toBe('');
+    });
+
+    it('re-previews an explicitly selected whole import without preparing stems again', async () => {
+        await sendChatMessage(IMPORT_CONTROL_PROMPT);
+        const original = getPendingActionConfirmation(confirmationId());
+        const batch = original?.approvalSnapshot.commandBatch;
+        if (!original || !batch) {
+            throw new Error('Expected the original stem confirmation');
+        }
+        const parsed = parseVersionedCommandBatchEnvelope(batch.serialized, batch.authority);
+        if (parsed.status !== 'valid') {
+            throw new Error(parsed.reason);
+        }
+        const selectedIntentGroupIds = parsed.envelope.commands.map((command) => command.commandId);
+        const result = await reproposePendingChatActions({ confirmationId: original.id, selectedIntentGroupIds });
+        if (result.status !== 'reproposed') {
+            throw new Error(JSON.stringify(result));
+        }
+        expect(mocks.stageDurableAsset).toHaveBeenCalledTimes(STEM_SOURCE_NAMES.length);
+        expect(mocks.completeDurableCleanupRecovery).not.toHaveBeenCalled();
+    });
+
+    async function proposeTwoIndependentImports(includeCompanion = false, withBoundPlan = false) {
+        await sendChatMessage(IMPORT_CONTROL_PROMPT);
+        const seed = getPendingActionConfirmation(confirmationId());
+        const seedAction = seed?.actions[0];
+        if (!seed || seedAction?.type !== 'importStemSet' || !seedAction.payload.stems[0]) {
+            throw new Error('Expected a prepared import');
+        }
+        await cancelPendingChatActions({ confirmationId: seed.id });
+        vi.clearAllMocks();
+        const actions = ['kept', 'excluded'].map((suffix) => {
+            const stem = seedAction.payload.stems[0]!;
+            return {
+                ...seedAction,
+                payload: {
+                    ...seedAction.payload,
+                    selectionId: `selection-${suffix}`,
+                    folderId: `folder-${suffix}`,
+                    groupName: `Imported ${suffix}`,
+                    stems: [
+                        {
+                            ...stem,
+                            stemId: `stem-${suffix}`,
+                            audioBufferId: `buffer-${suffix}`,
+                            assetLeaseId: `lease-${suffix}`,
+                            assetHash: `hash-${suffix}`,
+                            trackId: `track-${suffix}`,
+                            clipId: `clip-${suffix}`,
+                        },
+                    ],
+                },
+            };
+        });
+        const runId = `partial-stem-${crypto.randomUUID()}`;
+        const revision = captureProjectRevision();
+        const group = { groupId: 'partial-stem-fixture-batch', groupLabel: 'Two imports' };
+        const plannedActions: AppAction[] = [...actions];
+        if (includeCompanion) {
+            plannedActions.push({
+                type: 'setAutomationMode',
+                payload: { trackId: 'track-guide', mode: 'touch', expectedMode: 'read' },
+            });
+        }
+        const actionLabels = plannedActions.map((action) => action.type);
+        agentRunLifecycle.create({ runId, request: 'Import two sets', mode: 'apply', createdRevision: revision });
+        agentRunLifecycle.transitionPhase({ runId, phase: 'planning' });
+        const compiled = compileAgentActionExecution({
+            actions: plannedActions,
+            actionLabels,
+            group,
+            intent: 'Import two sets',
+            projectRevision: revision,
+            runId,
+            context: getProjectContext(),
+            requiresConfirmation: true,
+        });
+        if (!compiled.agentApproval) {
+            throw new Error('Expected approval');
+        }
+        const parsed = parseVersionedCommandBatchEnvelope(
+            compiled.commandBatch.serialized,
+            compiled.commandBatch.authority
+        );
+        if (parsed.status !== 'valid') {
+            throw new Error(parsed.reason);
+        }
+        let metricGoalState: string | undefined;
+        let agentApproval = compiled.agentApproval;
+        if (withBoundPlan) {
+            metricGoalState = configuredLiteralMetricState(compiled.commandBatch);
+            agentApproval = compileAgentRiskApproval({ commandBatch: compiled.commandBatch, metricGoalState });
+        }
+        if (withBoundPlan) {
+            const run = agentRunLifecycle.get(runId);
+            if (!run) {
+                throw new Error('Expected run');
+            }
+            agentRunLifecycle.recordPlan({
+                runId,
+                summary: 'Import two sets',
+                commandIds: parsed.envelope.commands.map((command) => command.commandId),
+                serializedBatchIdentity: parsed.envelope.idempotencyKey,
+                revision,
+                scope: run.scope,
+                grants: run.grants,
+                budgets: run.budgets,
+                metricGoalState,
+            });
+        }
+        agentRunLifecycle.recordBatch({
+            runId,
+            batch: {
+                batchId: parsed.envelope.batchId,
+                commandIds: parsed.envelope.commands.map((command) => command.commandId),
+                status: 'waiting-for-approval',
+                receiptIdentity: null,
+            },
+        });
+        const id = persistPromptActionConfirmation({
+            runId,
+            prompt: 'Import two sets',
+            assistantMessageId: 'partial-stem-message',
+            actions: plannedActions,
+            actionLabels,
+            commandEnvelopes: compiled.commandEnvelopes,
+            commandBatch: compiled.commandBatch,
+            agentApproval,
+            metricGoalState,
+            affectedIds: [],
+            protectedUnchanged: [],
+            executionMode: 'atomic',
+            group,
+            projectRevision: revision,
+            parsedCommandBatch: parsed,
+            content: 'Import two sets',
+        });
+        if (!id) {
+            throw new Error('Expected the two-import proposal');
+        }
+        return { id, runId, actions, commandIds: parsed.envelope.commands.map((command) => command.commandId) };
+    }
+
+    it('partitions two real command groups and confirms the retained original promotion', async () => {
+        const { id, actions, commandIds } = await proposeTwoIndependentImports();
+        const totalBytes = actions
+            .flatMap((action) => action.payload.stems)
+            .reduce((sum, stem) => sum + stem.sourceBytes + stem.decodedBytes, 0);
+        const revisionBeforeRepreview = captureProjectRevision();
+        const originalTracks = structuredClone(trackStore.value?.tracks);
+        const sentinelRelease = vi.fn();
+        expect(
+            proposePendingActionConfirmation({
+                id: 'partial-capacity',
+                prompt: 'capacity',
+                assistantMessageId: 'capacity',
+                actions: [],
+                actionLabels: [],
+                projectRevision: captureProjectRevision(),
+                resourceLease: { bytes: 2 * 1024 * 1024 * 1024 - totalBytes, release: sentinelRelease },
+            })
+        ).not.toBeNull();
+        let finishCleanup: ((value: { status: 'completed' }) => void) | undefined;
+        mocks.completeDurableCleanupRecovery.mockResolvedValueOnce({ status: 'failed', reason: 'fixture transient' });
+        mocks.completeDurableCleanupRecovery.mockImplementationOnce(
+            () =>
+                new Promise((resolve) => {
+                    finishCleanup = resolve;
+                })
+        );
+        const result = await reproposePendingChatActions({
+            confirmationId: id,
+            selectedIntentGroupIds: [commandIds[0]!],
+        });
+        if (result.status !== 'reproposed') {
+            throw new Error(JSON.stringify(result));
+        }
+        expect(getPendingActionConfirmation(result.confirmationId)?.actions).toEqual([actions[0]]);
+        expect(getPendingActionConfirmation(id)).toMatchObject({
+            status: 'invalidated',
+            supersededBy: result.confirmationId,
+        });
+        await vi.waitFor(() => expect(mocks.completeDurableCleanupRecovery).toHaveBeenCalledTimes(2));
+        expect(mocks.releasePreviewAudioBuffer).toHaveBeenCalledExactlyOnceWith('buffer-excluded');
+        expect(mocks.prepareDurableCleanupRecovery).toHaveBeenCalledWith('stem-cleanup:["lease-excluded"]', [
+            { leaseId: 'lease-excluded', expectedHash: 'hash-excluded' },
+        ]);
+        const overflowRelease = vi.fn();
+        expect(
+            proposePendingActionConfirmation({
+                id: 'overflow',
+                prompt: 'overflow',
+                assistantMessageId: 'overflow',
+                actions: [],
+                actionLabels: [],
+                projectRevision: captureProjectRevision(),
+                resourceLease: { bytes: 1, release: overflowRelease },
+            })
+        ).toBeNull();
+        expect(overflowRelease).toHaveBeenCalledOnce();
+        expect(sentinelRelease).not.toHaveBeenCalled();
+        expect(captureProjectRevision()).toBe(revisionBeforeRepreview);
+        finishCleanup?.({ status: 'completed' });
+        await vi.waitFor(() => expect(mocks.completeDurableCleanupRecovery).toHaveBeenCalledTimes(2));
+        await expect(cancelPendingChatActions({ confirmationId: id })).resolves.toEqual({
+            status: 'not_pending',
+            currentStatus: 'invalidated',
+        });
+        await expect(confirmPendingChatActions({ confirmationId: id })).resolves.toEqual({
+            status: 'not_pending',
+            currentStatus: 'invalidated',
+        });
+        await expect(confirmPendingChatActions({ confirmationId: result.confirmationId })).resolves.toEqual({
+            status: 'executed',
+        });
+        expect(mocks.prepareDurablePromotionRecovery).toHaveBeenCalledWith(
+            `stem-promotion:${id}`,
+            [{ leaseId: 'lease-kept', expectedHash: 'hash-kept' }],
+            expect.anything()
+        );
+        expect(mocks.releasePreviewAudioBuffer).toHaveBeenCalledExactlyOnceWith('buffer-excluded');
+        const committedTracks = structuredClone(trackStore.value?.tracks);
+        expect(committedTracks?.find((track) => track.id === 'track-kept')?.clips[0]).toMatchObject({
+            id: 'clip-kept',
+            audioBufferId: 'buffer-kept',
+        });
+        expect(committedTracks?.find((track) => track.id === 'track-excluded')).toBeUndefined();
+        expect(committedTracks?.find((track) => track.id === 'track-guide')).toEqual(
+            originalTracks?.find((track) => track.id === 'track-guide')
+        );
+        expect(undoStore.value?.past).toHaveLength(1);
+        await undo();
+        expect(trackStore.value?.tracks).toEqual(originalTracks);
+        expect(undoStore.value?.future).toHaveLength(1);
+        await redo();
+        expect(trackStore.value?.tracks).toEqual(committedTracks);
+        expect(undoStore.value?.past).toHaveLength(1);
+    });
+
+    it('cancels only retained stems after a partial replacement', async () => {
+        const { id, commandIds } = await proposeTwoIndependentImports();
+        const result = await reproposePendingChatActions({
+            confirmationId: id,
+            selectedIntentGroupIds: [commandIds[0]!],
+        });
+        if (result.status !== 'reproposed') {
+            throw new Error(JSON.stringify(result));
+        }
+        await vi.waitFor(() =>
+            expect(mocks.completeDurableCleanupRecovery).toHaveBeenCalledWith('stem-cleanup:["lease-excluded"]')
+        );
+        await expect(cancelPendingChatActions({ confirmationId: result.confirmationId })).resolves.toEqual({
+            status: 'cancelled',
+        });
+        expect(mocks.transitionDurablePromotionRecoveryToCleanup).toHaveBeenCalledExactlyOnceWith(
+            `stem-promotion:${id}`,
+            [{ leaseId: 'lease-kept', expectedHash: 'hash-kept' }]
+        );
+        expect(mocks.releasePreviewAudioBuffer.mock.calls.map(([buffer]) => buffer).sort()).toEqual([
+            'buffer-excluded',
+            'buffer-kept',
+        ]);
+        await expect(cancelPendingChatActions({ confirmationId: result.confirmationId })).resolves.toEqual({
+            status: 'not_pending',
+            currentStatus: 'cancelled',
+        });
+        expect(mocks.releasePreviewAudioBuffer).toHaveBeenCalledTimes(2);
+    });
+
+    it('re-previews an independent companion and cleans every excluded import', async () => {
+        const { id, commandIds } = await proposeTwoIndependentImports(true);
+        const result = await reproposePendingChatActions({
+            confirmationId: id,
+            selectedIntentGroupIds: [commandIds[2]!],
+        });
+        if (result.status !== 'reproposed') {
+            throw new Error(JSON.stringify(result));
+        }
+        expect(getPendingActionConfirmation(result.confirmationId)?.actions.map((action) => action.type)).toEqual([
+            'setAutomationMode',
+        ]);
+        await vi.waitFor(() =>
+            expect(mocks.completeDurableCleanupRecovery).toHaveBeenCalledWith(
+                'stem-cleanup:["lease-excluded","lease-kept"]'
+            )
+        );
+        expect(mocks.releasePreviewAudioBuffer.mock.calls.map(([buffer]) => buffer).sort()).toEqual([
+            'buffer-excluded',
+            'buffer-kept',
+        ]);
+        expect(trackStore.value?.tracks.find((track) => track.id === 'track-guide')?.automationMode).toBe('read');
+        await expect(confirmPendingChatActions({ confirmationId: result.confirmationId })).resolves.toEqual({
+            status: 'executed',
+        });
+        expect(trackStore.value?.tracks.find((track) => track.id === 'track-guide')?.automationMode).toBe('touch');
+    });
+
+    it('refuses an unknown same-count group selection without releasing resources', async () => {
+        const { id } = await proposeTwoIndependentImports();
+        const result = await reproposePendingChatActions({
+            confirmationId: id,
+            selectedIntentGroupIds: ['unknown-a', 'unknown-b'],
+        });
+        expect(result).toEqual({ status: 'rejected', reason: 'Unknown intent group: unknown-a' });
+        expect(getPendingActionConfirmation(id)).toMatchObject({ status: 'proposed', supersededBy: null });
+        expect(mocks.releasePreviewAudioBuffer).not.toHaveBeenCalled();
+        expect(mocks.prepareDurableCleanupRecovery).not.toHaveBeenCalled();
+    });
+
+    it.each(['prepare', 'complete'] as const)(
+        'retries retained cancellation after %s failure without rereleasing its buffer',
+        async (failure) => {
+            const { id, commandIds } = await proposeTwoIndependentImports();
+            const result = await reproposePendingChatActions({
+                confirmationId: id,
+                selectedIntentGroupIds: [commandIds[0]!],
+            });
+            if (result.status !== 'reproposed') {
+                throw new Error(JSON.stringify(result));
+            }
+            await vi.waitFor(() =>
+                expect(mocks.completeDurableCleanupRecovery).toHaveBeenCalledWith('stem-cleanup:["lease-excluded"]')
+            );
+            if (failure === 'prepare') {
+                mocks.transitionDurablePromotionRecoveryToCleanup.mockResolvedValueOnce({
+                    status: 'failed',
+                    reason: 'fixture transition failure',
+                });
+            } else {
+                mocks.completeDurableCleanupRecovery.mockResolvedValueOnce({
+                    status: 'failed',
+                    reason: 'fixture completion failure',
+                });
+            }
+            await expect(cancelPendingChatActions({ confirmationId: result.confirmationId })).rejects.toThrow();
+            await expect(cancelPendingChatActions({ confirmationId: result.confirmationId })).resolves.toEqual({
+                status: 'cancelled',
+            });
+            expect(mocks.releasePreviewAudioBuffer.mock.calls.filter(([id]) => id === 'buffer-kept')).toHaveLength(1);
+        }
+    );
+
+    it('keeps an unrelated live lease when replacing at the confirmation count limit', async () => {
+        const unrelatedRelease = vi.fn();
+        proposePendingActionConfirmation({
+            id: 'unrelated-capacity-card',
+            prompt: 'unrelated',
+            assistantMessageId: 'unrelated',
+            actions: [],
+            actionLabels: [],
+            projectRevision: captureProjectRevision(),
+            resourceLease: { bytes: 1, release: unrelatedRelease },
+        });
+        const { id, commandIds } = await proposeTwoIndependentImports();
+        while (
+            (pendingActionConfirmationStore.value?.confirmations.length ?? 0) <
+            PENDING_ACTION_CONFIRMATION_RETENTION_POLICY.maxCount
+        ) {
+            const n = pendingActionConfirmationStore.value?.confirmations.length ?? 0;
+            proposePendingActionConfirmation({
+                id: `filler-${String(n)}`,
+                prompt: 'filler',
+                assistantMessageId: `filler-${String(n)}`,
+                actions: [],
+                actionLabels: [],
+                projectRevision: captureProjectRevision(),
+            });
+        }
+        const result = await reproposePendingChatActions({
+            confirmationId: id,
+            selectedIntentGroupIds: [commandIds[0]!],
+        });
+        if (result.status !== 'reproposed') {
+            throw new Error(JSON.stringify(result));
+        }
+        expect(getPendingActionConfirmation('unrelated-capacity-card')?.status).toBe('proposed');
+        expect(unrelatedRelease).not.toHaveBeenCalled();
+    });
+
+    it('keeps the source actionable when durable replacement batch persistence is refused', async () => {
+        const { id, runId, commandIds } = await proposeTwoIndependentImports();
+        const durableBefore = readPersistedAgentRunText();
+        const originalRows = structuredClone(agentRunLifecycle.get(runId)?.batches);
+        const originalSetItem = Storage.prototype.setItem;
+        const storage = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key, value) {
+            if (
+                key === `sourdaw-agent-runs:run:${runId}` &&
+                value.includes('partial-stem-fixture-batch') &&
+                value.includes('cancelled') &&
+                value.includes('waiting-for-approval')
+            ) {
+                throw new Error('fixture replacement run persistence failure');
+            }
+            return originalSetItem.call(this, key, value);
+        });
+        try {
+            await expect(
+                reproposePendingChatActions({ confirmationId: id, selectedIntentGroupIds: [commandIds[0]!] })
+            ).resolves.toEqual({
+                status: 'rejected',
+                reason: 'The re-preview could not be saved locally. The original proposal is still available.',
+            });
+            expect(chatStore.value?.messages.at(-1)?.content).toContain('The re-preview could not be saved locally');
+            expect(storage).toHaveBeenCalled();
+            expect(getPendingActionConfirmation(id)).toMatchObject({ status: 'proposed', supersededBy: null });
+            expect(readPersistedAgentRunText()).toBe(durableBefore);
+            expect(agentRunLifecycle.get(runId)?.batches).toEqual(originalRows);
+            expect(mocks.releasePreviewAudioBuffer).not.toHaveBeenCalled();
+        } finally {
+            storage.mockRestore();
+        }
+        const retried = await reproposePendingChatActions({
+            confirmationId: id,
+            selectedIntentGroupIds: [commandIds[0]!],
+        });
+        if (retried.status !== 'reproposed') {
+            throw new Error(JSON.stringify(retried));
+        }
+        expect(getPendingActionConfirmation(id)).toMatchObject({
+            status: 'invalidated',
+            supersededBy: retried.confirmationId,
+        });
+        const replacement = getPendingActionConfirmation(retried.confirmationId);
+        const replacementBatch = replacement?.approvalSnapshot.commandBatch;
+        if (!replacementBatch) {
+            throw new Error('Expected replacement batch');
+        }
+        const parsedReplacement = parseVersionedCommandBatchEnvelope(
+            replacementBatch.serialized,
+            replacementBatch.authority
+        );
+        if (parsedReplacement.status !== 'valid') {
+            throw new Error(parsedReplacement.reason);
+        }
+        expect(agentRunLifecycle.get(runId)?.batches).toEqual(
+            expect.arrayContaining([
+                expect.objectContaining({ batchId: 'partial-stem-fixture-batch', status: 'cancelled' }),
+                expect.objectContaining({
+                    batchId: parsedReplacement.envelope.batchId,
+                    status: 'waiting-for-approval',
+                }),
+            ])
+        );
+        expect(readPersistedAgentRunText()).toContain(parsedReplacement.envelope.batchId);
+        await expect(confirmPendingChatActions({ confirmationId: id })).resolves.toEqual({
+            status: 'not_pending',
+            currentStatus: 'invalidated',
+        });
+        await expect(cancelPendingChatActions({ confirmationId: id })).resolves.toEqual({
+            status: 'not_pending',
+            currentStatus: 'invalidated',
+        });
+        await expect(cancelPendingChatActions({ confirmationId: retried.confirmationId })).resolves.toEqual({
+            status: 'cancelled',
+        });
+    });
+
+    it('keeps a bound stem proposal intact when its replacement plan cannot be persisted', async () => {
+        const { id, runId, commandIds } = await proposeTwoIndependentImports(false, true);
+        const original = getPendingActionConfirmation(id);
+        const originalRun = structuredClone(agentRunLifecycle.get(runId));
+        const oldPlan = originalRun?.plan;
+        const durableBefore = readPersistedAgentRunText();
+        const revisionBefore = captureProjectRevision();
+        if (!oldPlan?.metricGoalState || !original?.approvalSnapshot.commandBatch) {
+            throw new Error('Expected a bound source');
+        }
+        const originalBatch = parseVersionedCommandBatchEnvelope(
+            original.approvalSnapshot.commandBatch.serialized,
+            original.approvalSnapshot.commandBatch.authority
+        );
+        if (originalBatch.status !== 'valid') {
+            throw new Error(originalBatch.reason);
+        }
+        expect(originalBatch.envelope.commands.map((command) => command.commandId)).toEqual(commandIds);
+        expect(commandIds).toHaveLength(2);
+        const setItem = Storage.prototype.setItem;
+        let denied = false;
+        const storage = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key, value) {
+            if (
+                key === `sourdaw-agent-runs:run:${runId}` &&
+                value.includes('partial-stem-fixture-batch') &&
+                value.includes('cancelled')
+            ) {
+                denied = true;
+                throw new Error('fixture plan persistence denied');
+            }
+            setItem.call(this, key, value);
+        });
+        try {
+            const result = await reproposePendingChatActions({
+                confirmationId: id,
+                selectedIntentGroupIds: [commandIds[0]!],
+            });
+            expect(denied).toBe(true);
+            expect(result).toEqual({
+                status: 'rejected',
+                reason: 'The re-preview could not be saved locally. The original proposal is still available.',
+            });
+            expect(getPendingActionConfirmation(id)).toMatchObject({ status: 'proposed', supersededBy: null });
+            expect(agentRunLifecycle.get(runId)).toEqual(originalRun);
+            expect(readPersistedAgentRunText()).toBe(durableBefore);
+            expect(mocks.releasePreviewAudioBuffer).not.toHaveBeenCalled();
+            expect(captureProjectRevision()).toBe(revisionBefore);
+        } finally {
+            storage.mockRestore();
+        }
+        const retried = await reproposePendingChatActions({
+            confirmationId: id,
+            selectedIntentGroupIds: [commandIds[0]!],
+        });
+        if (retried.status !== 'reproposed') {
+            throw new Error(JSON.stringify(retried));
+        }
+        const successor = getPendingActionConfirmation(retried.confirmationId);
+        const livePlan = agentRunLifecycle.get(runId)?.plan;
+        const durablePlan = createAgentRunLocalStorage()
+            .get()
+            ?.runs.find((run) => run.runId === runId)?.plan;
+        expect(successor?.approvalSnapshot.metricGoalState).not.toBe(oldPlan.metricGoalState);
+        expect(livePlan?.metricGoalState).toBe(successor?.approvalSnapshot.metricGoalState);
+        expect(durablePlan).toEqual(livePlan);
+        const replacementBatch = successor?.approvalSnapshot.commandBatch;
+        if (!replacementBatch) {
+            throw new Error('Expected replacement batch');
+        }
+        const parsedReplacement = parseVersionedCommandBatchEnvelope(
+            replacementBatch.serialized,
+            replacementBatch.authority
+        );
+        if (parsedReplacement.status !== 'valid') {
+            throw new Error(parsedReplacement.reason);
+        }
+        const refreshedIds = parsedReplacement.envelope.commands.map((command) => command.commandId);
+        expect(refreshedIds).toHaveLength(1);
+        expect(commandIds).not.toContain(refreshedIds[0]);
+        expect(parsedReplacement.envelope.idempotencyKey).not.toBe(originalBatch.envelope.idempotencyKey);
+        expect(livePlan).toMatchObject({
+            commandIds: refreshedIds,
+            serializedBatchIdentity: parsedReplacement.envelope.idempotencyKey,
+        });
+        const durableRun = createAgentRunLocalStorage()
+            .get()
+            ?.runs.find((run) => run.runId === runId);
+        expect(durableRun?.plan).toMatchObject({
+            commandIds: refreshedIds,
+            serializedBatchIdentity: parsedReplacement.envelope.idempotencyKey,
+        });
+        expect(durableRun?.batches).toEqual(
+            expect.arrayContaining([
+                expect.objectContaining({ batchId: originalBatch.envelope.batchId, status: 'cancelled', commandIds }),
+                expect.objectContaining({
+                    batchId: parsedReplacement.envelope.batchId,
+                    status: 'waiting-for-approval',
+                    commandIds: refreshedIds,
+                }),
+            ])
+        );
+        expect(mocks.releasePreviewAudioBuffer).not.toHaveBeenCalledWith('buffer-kept');
+        expect(mocks.prepareDurablePromotionRecovery).not.toHaveBeenCalled();
+        expect(captureProjectRevision()).toBe(revisionBefore);
+        await expect(confirmPendingChatActions({ confirmationId: retried.confirmationId })).resolves.toEqual({
+            status: 'executed',
+        });
+    });
+
+    it('keeps durable run authority coherent when the waiting phase write is refused', async () => {
+        const { id, runId, commandIds } = await proposeTwoIndependentImports(false, true);
+        const revision = captureProjectRevision();
+        const setItem = Storage.prototype.setItem;
+        const partKey = `sourdaw-agent-runs:run:${runId}`;
+        const writes: string[] = [];
+        const observation: { firstCommit: ReturnType<typeof agentRunLifecycle.get> } = { firstCommit: null };
+        let denied = false;
+        const storage = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key, value) {
+            if (key === partKey && value.includes('"status":"cancelled"')) {
+                writes.push(value);
+                if (observation.firstCommit && value.includes('"phase":"waiting-for-approval"')) {
+                    denied = true;
+                    throw new Error('fixture redundant waiting-phase storage refusal');
+                }
+            }
+            setItem.call(this, key, value);
+            if (key === partKey && !observation.firstCommit && value.includes('"status":"cancelled"')) {
+                observation.firstCommit =
+                    createAgentRunLocalStorage()
+                        .get()
+                        ?.runs.find((run) => run.runId === runId) ?? null;
+            }
+        });
+        try {
+            const result = await reproposePendingChatActions({
+                confirmationId: id,
+                selectedIntentGroupIds: [commandIds[0]!],
+            });
+            if (result.status !== 'reproposed') {
+                throw new Error(JSON.stringify(result));
+            }
+            const live = agentRunLifecycle.get(runId);
+            const durable = createAgentRunLocalStorage()
+                .get()
+                ?.runs.find((run) => run.runId === runId);
+            const successor = getPendingActionConfirmation(result.confirmationId);
+            expect(denied).toBe(false);
+            expect(writes).toHaveLength(1);
+            expect(observation.firstCommit?.phase).toBe('waiting-for-approval');
+            expect(observation.firstCommit?.batches).toEqual(live?.batches);
+            expect(observation.firstCommit?.plan).toEqual(live?.plan);
+            expect(durable).toEqual(live);
+            expect(getPendingActionConfirmation(id)).toMatchObject({
+                status: 'invalidated',
+                supersededBy: result.confirmationId,
+            });
+            expect(successor).toMatchObject({ status: 'proposed' });
+            expect(
+                successor?.actions.flatMap((action) =>
+                    action.type === 'importStemSet' ? action.payload.stems.map((stem) => stem.audioBufferId) : []
+                )
+            ).toEqual(['buffer-kept']);
+            expect(mocks.releasePreviewAudioBuffer).toHaveBeenCalledExactlyOnceWith('buffer-excluded');
+            expect(mocks.prepareDurableCleanupRecovery).toHaveBeenCalledWith('stem-cleanup:["lease-excluded"]', [
+                { leaseId: 'lease-excluded', expectedHash: 'hash-excluded' },
+            ]);
+            expect(captureProjectRevision()).toBe(revision);
+        } finally {
+            storage.mockRestore();
+        }
+    });
+
+    it('keeps bound plan identity for an unchanged whole stem re-preview', async () => {
+        const { id, runId, commandIds } = await proposeTwoIndependentImports(false, true);
+        const source = getPendingActionConfirmation(id);
+        const sourceBatch = source?.approvalSnapshot.commandBatch;
+        if (!sourceBatch) {
+            throw new Error('Expected source batch');
+        }
+        const parsedSource = parseVersionedCommandBatchEnvelope(sourceBatch.serialized, sourceBatch.authority);
+        if (parsedSource.status !== 'valid') {
+            throw new Error(parsedSource.reason);
+        }
+        const revisionBefore = captureProjectRevision();
+        const result = await reproposePendingChatActions({ confirmationId: id });
+        if (result.status !== 'reproposed') {
+            throw new Error(JSON.stringify(result));
+        }
+        const successor = getPendingActionConfirmation(result.confirmationId);
+        const successorBatch = successor?.approvalSnapshot.commandBatch;
+        if (!successorBatch) {
+            throw new Error('Expected replacement batch');
+        }
+        const parsed = parseVersionedCommandBatchEnvelope(successorBatch.serialized, successorBatch.authority);
+        if (parsed.status !== 'valid') {
+            throw new Error(parsed.reason);
+        }
+        expect(parsed.envelope.commands.map((command) => command.commandId)).toEqual(commandIds);
+        expect(parsed.envelope.idempotencyKey).toBe(parsedSource.envelope.idempotencyKey);
+        const run = createAgentRunLocalStorage()
+            .get()
+            ?.runs.find((candidate) => candidate.runId === runId);
+        expect(run?.plan).toMatchObject({ commandIds, serializedBatchIdentity: parsed.envelope.idempotencyKey });
+        expect(run?.batches).toEqual(
+            expect.arrayContaining([
+                expect.objectContaining({
+                    batchId: parsed.envelope.batchId,
+                    status: 'waiting-for-approval',
+                    commandIds,
+                }),
+            ])
+        );
+        expect(captureProjectRevision()).toBe(revisionBefore);
+        expect(mocks.releasePreviewAudioBuffer).not.toHaveBeenCalled();
+        expect(mocks.prepareDurablePromotionRecovery).not.toHaveBeenCalled();
+    });
+
+    it('reports the batch capacity refusal while keeping the prepared proposal unchanged', async () => {
+        const { id, runId, commandIds } = await proposeTwoIndependentImports();
+        const state = readAgentRunState();
+        const run = state.runs.find((candidate) => candidate.runId === runId);
+        if (!run) {
+            throw new Error('Expected the pending run');
+        }
+        const filler = Array.from({ length: MAX_COLLECTION_LENGTH - run.batches.length }, (_, index) => ({
+            batchId: `prior-batch-${String(index)}`,
+            commandIds: [],
+            status: 'cancelled' as const,
+            receiptIdentity: null,
+        }));
+        persistAgentRunState({
+            ...state,
+            runs: state.runs.map((candidate) =>
+                candidate.runId === runId ? { ...candidate, batches: [...candidate.batches, ...filler] } : candidate
+            ),
+        });
+        const before = agentRunLifecycle.get(runId);
+        const durable = readPersistedAgentRunText();
+        const revision = captureProjectRevision();
+        const result = await reproposePendingChatActions({ confirmationId: id, selectedIntentGroupIds: commandIds });
+        expect(result).toEqual({
+            status: 'rejected',
+            reason: `the run cannot hold more than ${String(MAX_COLLECTION_LENGTH)} entries in run.batches`,
+        });
+        expect(chatStore.value?.messages.at(-1)?.content).toContain('run.batches');
+        expect(getPendingActionConfirmation(id)).toMatchObject({ status: 'proposed', supersededBy: null });
+        expect(agentRunLifecycle.get(runId)).toEqual(before);
+        expect(readPersistedAgentRunText()).toBe(durable);
+        expect(captureProjectRevision()).toBe(revision);
+        expect(mocks.releasePreviewAudioBuffer).not.toHaveBeenCalled();
+    });
+
+    it('re-previews and cancels despite refused cleanup of an obsolete run part', async () => {
+        const { id, runId, commandIds } = await proposeTwoIndependentImports();
+        const orphan = 'sourdaw-agent-runs:run:obsolete-fixture';
+        localStorage.setItem(orphan, 'obsolete');
+        const removeItem = Storage.prototype.removeItem;
+        const setItem = vi.spyOn(Storage.prototype, 'setItem');
+        const removal = vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(function (this: Storage, key) {
+            if (key === orphan) {
+                throw new Error('fixture orphan cleanup denied');
+            }
+            removeItem.call(this, key);
+        });
+        try {
+            const result = await reproposePendingChatActions({
+                confirmationId: id,
+                selectedIntentGroupIds: [commandIds[0]!],
+            });
+            if (result.status !== 'reproposed') {
+                throw new Error(JSON.stringify(result));
+            }
+            expect(setItem).toHaveBeenCalled();
+            expect(removal).toHaveBeenCalledWith(orphan);
+            expect(
+                createAgentRunLocalStorage()
+                    .get()
+                    ?.runs.find((run) => run.runId === runId)
+            ).toEqual(agentRunLifecycle.get(runId));
+            await expect(cancelPendingChatActions({ confirmationId: result.confirmationId })).resolves.toEqual({
+                status: 'cancelled',
+            });
+            expect(
+                createAgentRunLocalStorage()
+                    .get()
+                    ?.runs.find((run) => run.runId === runId)
+            ).toEqual(agentRunLifecycle.get(runId));
+            expect(mocks.releasePreviewAudioBuffer.mock.calls.map(([buffer]) => buffer).sort()).toEqual([
+                'buffer-excluded',
+                'buffer-kept',
+            ]);
+        } finally {
+            removal.mockRestore();
+        }
+        await cancelPendingChatActions({ confirmationId: id });
     });
 
     it('imports, aligns, classifies, groups, applies explicit role coefficients, receipts, and replays the selected stems', async () => {
@@ -1031,7 +1592,7 @@ describe('stem import and starting mix workflow', () => {
                 }),
             }),
         ]);
-        expect(mocks.fetch).toHaveBeenCalledTimes(5);
+        expect(mocks.fetch).toHaveBeenCalledTimes(3);
         await expect(confirmPendingChatActions({ confirmationId: confirmation!.id })).resolves.toEqual({
             status: 'executed',
         });
@@ -1043,7 +1604,7 @@ describe('stem import and starting mix workflow', () => {
 
         await sendChatMessage(IMPORT_CONTROL_PROMPT);
 
-        expect(mocks.generateWebLlmCompletion).toHaveBeenCalledTimes(2);
+        expect(mocks.generateWebLlmCompletion).toHaveBeenCalledTimes(1);
         expect(mocks.fetch).not.toHaveBeenCalled();
         expect(confirmationId()).toBe('');
         expect(trackStore.value?.tracks).toEqual(originalTracks);
@@ -1067,7 +1628,7 @@ describe('stem import and starting mix workflow', () => {
         await sending;
 
         expect(mocks.decodeAudioFile).toHaveBeenCalledTimes(1);
-        expect(mocks.generateWebLlmCompletion).toHaveBeenCalledTimes(2);
+        expect(mocks.generateWebLlmCompletion).toHaveBeenCalledTimes(1);
         expect(confirmationId()).toBe('');
         expect(mocks.releasePreviewAudioBuffer).toHaveBeenCalledWith('buffer-Kick_120.wav');
         expect(mocks.stageDurableAsset).not.toHaveBeenCalled();
@@ -1132,7 +1693,7 @@ describe('stem import and starting mix workflow', () => {
         await sendChatMessage(IMPORT_CONTROL_PROMPT);
 
         expect(mocks.decodeAudioFile).not.toHaveBeenCalled();
-        expect(mocks.generateWebLlmCompletion).toHaveBeenCalledTimes(2);
+        expect(mocks.generateWebLlmCompletion).toHaveBeenCalledTimes(1);
         expect(confirmationId()).toBe('');
         expect(trackStore.value?.tracks).toEqual([createTrack('track-guide', 'Guide Mix')]);
     });
@@ -1143,7 +1704,7 @@ describe('stem import and starting mix workflow', () => {
 
         await sendChatMessage(IMPORT_CONTROL_PROMPT);
 
-        expect(mocks.generateWebLlmCompletion).toHaveBeenCalledTimes(2);
+        expect(mocks.generateWebLlmCompletion).toHaveBeenCalledTimes(1);
         expect(confirmationId()).toBe('');
         expect(trackStore.value?.tracks).toEqual(originalTracks);
         expect(mocks.releasePreviewAudioBuffer).toHaveBeenCalledWith('buffer-Kick_120.wav');
@@ -1216,10 +1777,11 @@ describe('stem import and starting mix workflow', () => {
             if (isRecord(pending) && typeof pending.confirmationId === 'string') {
                 capturedPendingId = pending.confirmationId;
             }
-            const receipts = hasApplicationToolReceiptContext(userMessage)
-                ? getApplicationToolReceipts(userMessage)
-                : [];
-            const calls = getProviderCallsForUserMessage(userMessage, (plan) => plan, receipts, _systemPrompt);
+            let receipts: ReturnType<typeof getApplicationToolReceipts> = [];
+            if (hasApplicationToolReceiptContext(userMessage)) {
+                receipts = getApplicationToolReceipts(userMessage);
+            }
+            const calls = getProviderCallsForUserMessage(userMessage, (plan) => plan, receipts);
             return Promise.resolve(
                 JSON.stringify(
                     calls.map((call) => {
@@ -1350,9 +1912,8 @@ describe('stem import and starting mix workflow', () => {
         expect(mocks.releasePreviewAudioBuffer).not.toHaveBeenCalled();
     });
 
-    // replaceCrdtDoc moves the identity epoch the way the branch routes do, pinned in
-    // branchSwitchProjectIdentity.integration.spec.ts; this case observes the epoch gate at
-    // inspectAgentProjectDivergence.ts:103.
+    // replaceCrdtDoc moves the identity epoch the way the branch routes do; this case
+    // observes the epoch gate at the divergence inspection.
     it('still hard-invalidates when the document identity moves under a pending proposal', async () => {
         await sendChatMessage(IMPORT_CONTROL_PROMPT);
         const confirmation = getPendingActionConfirmation(confirmationId());

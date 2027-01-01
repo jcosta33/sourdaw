@@ -94,8 +94,8 @@ function normalizeGeneratedToolPlanningOutcome(value: unknown): ToolPlanningOutc
 /**
  * Drops `null`-valued arguments for properties the advertised (unprojected) tool
  * schema leaves optional, before a tool-call event reaches `admitEvent`'s
- * `matchesJsonSchema` check. OpenAI's strict projection (`projectOpenAiStrictToolSchema.ts`)
- * forces every optional property into `required` and nullable AT EVERY NESTING DEPTH, so a
+ * `matchesJsonSchema` check. OpenAI's strict projection forces every optional property into
+ * `required` and nullable at every nesting depth, so a
  * conforming strict reply carries an explicit `null` for an argument the caller never meant
  * to set — including inside array-of-object properties like `command.batch.propose`'s
  * `items` — but `admitEvent` validates against the source schema's non-nullable type, which

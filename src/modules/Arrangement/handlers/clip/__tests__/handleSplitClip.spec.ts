@@ -4,11 +4,13 @@ import { LEGACY_MIDI_PROBABILITY_SEED, midiStore } from '#/modules/MIDI/stores';
 import { defaultTransportState, timeSignatureMapStore, transportStore } from '#/modules/Transport/stores';
 import { type AppAction } from '#/utils/handlerContract';
 
+import { ClipDummy } from '../../../__tests__/ClipDummy';
 import { TrackDummy } from '../../../__tests__/TrackDummy';
 import { type Clip } from '../../../models/Track';
 import { handleSplitClip } from '../handleSplitClip';
 
 const mocks = vi.hoisted(() => ({
+    preferences: { snapToZeroCrossing: true },
     getNextAppActionClipId: vi.fn(),
     prepareClipSplit: vi.fn(),
     splitClip: vi.fn(),
@@ -18,6 +20,8 @@ const mocks = vi.hoisted(() => ({
     resolveZeroCrossingPosition:
         vi.fn<typeof import('../../../useCases/timelineInteractions/snapToZeroCrossing').resolveZeroCrossingPosition>(),
 }));
+
+vi.mock('#/modules/Preferences/stores', () => ({ preferencesStore: { value: mocks.preferences } }));
 
 vi.mock('../../../useCases/clip/getNextAppActionClipId', () => ({
     getNextAppActionClipId: mocks.getNextAppActionClipId,
@@ -49,6 +53,7 @@ describe('handleSplitClip', () => {
 
     beforeEach(() => {
         vi.clearAllMocks();
+        mocks.preferences.snapToZeroCrossing = true;
         transportStore.set(defaultTransportState);
         timeSignatureMapStore.set({ changes: [] });
         mocks.getNextAppActionClipId.mockReturnValue('right-clip');
@@ -248,6 +253,23 @@ describe('handleSplitClip', () => {
             reKeyedTakeLanes,
             prepared: mocks.prepareClipSplit.mock.results[0]?.value,
         });
+    });
+
+    it('admits the requested position when zero-crossing snapping is disabled', () => {
+        mocks.preferences.snapToZeroCrossing = false;
+        const sourceClip = ClipDummy.create({ id: 'c1', trackId: 't1', startBeat: 0, endBeat: 8 });
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [TrackDummy.create({ id: 't1', clips: [sourceClip] })],
+            selectedTrackId: null,
+        });
+        mocks.prepareClipSplit.mockReturnValue(null);
+
+        handleSplitClip.describe({ type: 'splitClip', payload: { clipId: 'c1', beat: 4 } });
+
+        expect(mocks.resolveZeroCrossingPosition).not.toHaveBeenCalled();
+        expect(mocks.prepareClipSplit).toHaveBeenCalledWith(
+            expect.objectContaining({ admittedSplitPosition: { beat: 4 } })
+        );
     });
 
     it('is undoable and reports conflicts', () => {
@@ -515,5 +537,132 @@ describe('handleSplitClip', () => {
         });
 
         expect(description.label).toBe('Split clip "Waltz" at 4.1.1');
+    });
+
+    it('admitForwardDispatch refuses locked clips or frozen tracks and admits unlocked clips on unfrozen tracks', () => {
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [
+                TrackDummy.create({
+                    id: 't-open',
+                    clips: [
+                        ClipDummy.create({
+                            id: 'open-clip',
+                            trackId: 't-open',
+                            startBeat: 0,
+                            endBeat: 4,
+                        }),
+                        ClipDummy.create({
+                            id: 'locked-clip',
+                            trackId: 't-open',
+                            startBeat: 4,
+                            endBeat: 8,
+                            locked: true,
+                        }),
+                    ],
+                }),
+                TrackDummy.create({
+                    id: 't-frozen',
+                    frozen: true,
+                    clips: [
+                        ClipDummy.create({
+                            id: 'frozen-clip',
+                            trackId: 't-frozen',
+                            startBeat: 0,
+                            endBeat: 4,
+                        }),
+                    ],
+                }),
+            ],
+            selectedTrackId: null,
+        });
+
+        expect(
+            handleSplitClip.admitForwardDispatch?.({ type: 'splitClip', payload: { clipId: 'locked-clip', beat: 6 } })
+        ).toContain('locked');
+        expect(
+            handleSplitClip.admitForwardDispatch?.({ type: 'splitClip', payload: { clipId: 'frozen-clip', beat: 2 } })
+        ).toContain('frozen');
+        expect(
+            handleSplitClip.admitForwardDispatch?.({ type: 'splitClip', payload: { clipId: 'open-clip', beat: 2 } })
+        ).toBeNull();
+    });
+
+    it('validate and validationRefusalReason refuse locked clips and frozen tracks and admit unlocked clips', () => {
+        const openClip = ClipDummy.create({
+            id: 'open-clip',
+            trackId: 't-open',
+            startBeat: 0,
+            endBeat: 4,
+        });
+        const lockedClip = ClipDummy.create({
+            id: 'locked-clip',
+            trackId: 't-open',
+            startBeat: 4,
+            endBeat: 8,
+            locked: true,
+        });
+        const frozenClip = ClipDummy.create({
+            id: 'frozen-clip',
+            trackId: 't-frozen',
+            startBeat: 0,
+            endBeat: 4,
+        });
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [
+                TrackDummy.create({ id: 't-open', clips: [openClip, lockedClip] }),
+                TrackDummy.create({ id: 't-frozen', frozen: true, clips: [frozenClip] }),
+            ],
+            selectedTrackId: null,
+        });
+
+        const lockedAction: Extract<AppAction, { type: 'splitClip' }> = {
+            type: 'splitClip',
+            payload: { clipId: 'locked-clip', beat: 6 },
+        };
+        const lockedContext = { actions: [lockedAction], actionIndex: 0 };
+        expect(handleSplitClip.validate?.(lockedAction, lockedContext)).toBe(false);
+        expect(handleSplitClip.validationRefusalReason?.(lockedAction, lockedContext)).toContain('locked');
+
+        const frozenAction: Extract<AppAction, { type: 'splitClip' }> = {
+            type: 'splitClip',
+            payload: { clipId: 'frozen-clip', beat: 2 },
+        };
+        const frozenContext = { actions: [frozenAction], actionIndex: 0 };
+        expect(handleSplitClip.validate?.(frozenAction, frozenContext)).toBe(false);
+        expect(handleSplitClip.validationRefusalReason?.(frozenAction, frozenContext)).toContain('frozen');
+
+        const emptyMidi = {
+            notes: { present: false, value: [] },
+            controlChanges: { present: false, value: [] },
+            pitchBends: { present: false, value: [] },
+        };
+        mocks.prepareClipSplit.mockReturnValueOnce({
+            adjustedMediaSplit: 2,
+            previous: {
+                trackId: 't-open',
+                leftClip: openClip,
+                rightClip: null,
+                rightClipIndex: 1,
+                sourceMidi: emptyMidi,
+                rightMidi: emptyMidi,
+            },
+            next: {
+                trackId: 't-open',
+                leftClip: { ...openClip, endBeat: 2 },
+                rightClip: { ...openClip, id: 'right-clip', startBeat: 2 },
+                rightClipIndex: 1,
+                sourceMidi: emptyMidi,
+                rightMidi: emptyMidi,
+            },
+            rightClipId: 'right-clip',
+            targetNoteIds: [],
+        });
+        const openAction: Extract<AppAction, { type: 'splitClip' }> = {
+            type: 'splitClip',
+            payload: { clipId: 'open-clip', beat: 2 },
+        };
+        const openContext = { actions: [openAction], actionIndex: 0 };
+        expect(handleSplitClip.validate?.(openAction, openContext)).toBe(true);
+        expect(handleSplitClip.validationRefusalReason?.(openAction, openContext)).toBeNull();
     });
 });

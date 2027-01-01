@@ -2,6 +2,8 @@
 
 Real-time audio processing graph, CPAL/WASAPI device drivers, audio thread priority management, and lock-free host communication.
 
+VST is a registered trademark of Steinberg Media Technologies GmbH.
+
 ## Domain Ownership
 
 - Owns OS audio device streams (CPAL / Windows IAudioClient3/WASAPI; ADR 0027), audio callback loops, and real-time graph dispatch.
@@ -10,7 +12,7 @@ Real-time audio processing graph, CPAL/WASAPI device drivers, audio thread prior
 
 ## Real-Time Invariants (Hard)
 
-- **Zero Allocation & Zero Locks**: Audio render callbacks (`audio_thread.rs`) must execute with zero heap allocations, zero mutex locks, and zero blocking syscalls (`assert_no_alloc` in debug tests).
+- **Zero Allocation & Zero Locks**: Audio render callbacks (`audio_thread/`) must execute with zero heap allocations, zero mutex locks, and zero blocking syscalls (`assert_no_alloc` in debug tests).
 - **Headroom over Latency**: SPSC ring buffers must decouple the audio callback from asynchronous command processing, so control-thread work never blocks the callback and no queued command is silently dropped.
 - **One clock**: every plugin the engine hosts runs inline on the audio callback, inside the chain that holds it. A hosted instance is registered homed detached — releasing it from a chain returns it to a placement that runs nowhere — and nothing renders it on a second cadence.
 - **Teardown Order**: Audio streams must stop and drain before dropping downstream DSP nodes or CLAP plugin instances.
@@ -24,7 +26,7 @@ Real-time audio processing graph, CPAL/WASAPI device drivers, audio thread prior
   timing a DAW is allowed to invent.
 - **Events reach a plugin in non-decreasing time**: every event a device is handed in one call is
   stamped no earlier than the one before it, because that is what CLAP requires of a host and what a
-  VST3 processor reads its sample offsets as. That order is a property of the block a device is
+  VST® 3 processor reads its sample offsets as. That order is a property of the block a device is
   handed, so it is the block's own frame of reference the stamps are measured in: a chain device is
   handed one span at a time and its stamps run from the span's first frame, while a master insert
   drains once per callback over the whole buffer and its stamps run from the callback's. Notes
@@ -55,9 +57,10 @@ Real-time audio processing graph, CPAL/WASAPI device drivers, audio thread prior
   still, moves away from it, turns back before reaching it, or the clear takes that frame out of the
   arrangement altogether — so nothing is going to render that note-off, and the instrument would
   hold the key until something unrelated happened to release it. The release is a note-off at the
-  head of whatever renders next, on the seam for a loop wrap. A note played live is not released: it
-  has no timeline position and no scheduled note-off, so a key the player is holding stays held
-  exactly as it does on hardware.
+  head of whatever renders next, on the seam for a loop wrap. A stop while rolling or a deliberate
+  locate while playing also releases live notes at the head of the next block. A loop wrap leaves
+  live notes held because the player's hands have not moved. A clear answers only stored notes
+  after the drain settles. Live pedals likewise remain under the player's foot across these edges.
 - **A clear releases once the drain has settled, and only against what the store then holds**: a
   producer rewrites a bar by clearing it and scheduling the replacement in one drain, so a note-off
   a clear strips is as often a release being moved as one being deleted, and a release taken at the
@@ -298,11 +301,3 @@ Real-time audio processing graph, CPAL/WASAPI device drivers, audio thread prior
   of the routing graph. Gain, pan, mute, solo, bypass and transport do not. A bypass of a body that
   declares its own figure dirties it through that figure, not through the bypass: the bypass moves
   what the device declares, and it is the moved declaration that re-aims the pass.
-
-## Verification
-
-Nightly owns the complete unit suite and its coverage; PR CI owns the broader crate suites. Locally run only the exact changed spec or filtered Rust test.
-
-```bash
-pnpm guard --profile focused -- pnpm cargo:test --package daw-engine <filter>
-```

@@ -167,7 +167,7 @@ function addTrackRoles(
         if (!composition.input.trackIds.includes(entry.trackId)) {
             return refuse('trackRoles', 'A trackRoles entry names a track the project does not hold.');
         }
-        if (entry.role === 'unknown' || !CANONICAL_TRACK_ROLES.some((role) => role === entry.role)) {
+        if (entry.role === 'unknown' || !(CANONICAL_TRACK_ROLES as readonly string[]).includes(entry.role)) {
             return refuse('trackRoles', 'A trackRoles entry names a role outside the canonical track roles.');
         }
         if (requestedTrackIds.has(entry.trackId)) {

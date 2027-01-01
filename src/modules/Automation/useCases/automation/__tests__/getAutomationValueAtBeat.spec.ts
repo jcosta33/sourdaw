@@ -256,11 +256,9 @@ describe('getAutomationValueAtBeat — declared-range clamp', () => {
     it('clamps a smooth-curve overshoot to the lane declared maxValue', () => {
         // Points chosen so the Catmull-Rom curve through the [2,4] segment
         // overshoots above the lane's declared maxValue of 1. Sampling the
-        // segment (fraction 0..1 in 0.0002 steps) found the peak at beat
-        // ~3.173 with a raw (pre-clamp) value of ~1.0749 — an overshoot of
-        // ~0.075 above maxValue. Beat 3.2 sits on that overshooting shoulder
-        // with a raw value of 1.0748 (measured against the unmodified
-        // evaluator), safely past maxValue.
+        // segment finds the peak near beat 3.17 with a raw (pre-clamp) value
+        // of ~1.0749. Beat 3.2 sits on that overshooting shoulder with a raw
+        // value of 1.0748, safely past maxValue.
         automationStore.set({
             lanes: [lane('l1', [point(0, 0.2), point(2, 0.95, 'smooth'), point(4, 1.0), point(6, 0.2)])],
         });
@@ -276,16 +274,15 @@ describe('getAutomationValueAtBeat — declared-range clamp', () => {
     });
 
     /**
-     * The live half of the `+6 dB` fader headroom on a *legacy* gain lane.
+     * The live behaviour for the `+6 dB` fader headroom on a *legacy* gain lane.
      *
      * Such a lane stores `maxValue: 1` and keeps it — the scalar is durable
      * CRDT state, and a sanitizer that rewrote it would read as document
      * corruption — so the ceiling is derived here instead. That derivation is
      * load-bearing rather than cosmetic: `paintDrawPoint` already draws into
      * the headroom, and the offline path clamps the same lane with
-     * `clampFaderGain` (`automationScheduling.ts`). Clamping on the stored `1`
-     * here would play a point drawn at `1.5` back at unity while exporting it
-     * at `1.5` — the live-versus-offline divergence #789 exists to close.
+     * `clampFaderGain`. Clamping on the stored `1` here would play a point
+     * drawn at `1.5` back at unity while exporting it at `1.5`.
      */
     it('plays a legacy gain lane back at the point drawn into its headroom', () => {
         automationStore.set({
@@ -311,10 +308,9 @@ describe('getAutomationValueAtBeat — declared-range clamp', () => {
      * project saved before this change play louder on being opened: Catmull-Rom
      * overshoots between control points by construction, and a gain lane riding
      * near unity would have that overshoot flattened at `FADER_MAX_GAIN`
-     * instead of at the `1` the lane declares. These are the same points the
-     * suite's declared-range case uses, on a legacy gain lane — every one at or
-     * below unity, so nothing on this lane asks for headroom and nothing may be
-     * given any.
+     * instead of at the `1` the lane declares. Every point here is at or below
+     * unity, so nothing on this lane asks for headroom and nothing may be given
+     * any.
      */
     it('plays a legacy smooth gain lane no louder than the lane declares', () => {
         automationStore.set({
@@ -363,10 +359,10 @@ describe('getAutomationValueAtBeat — declared-range clamp', () => {
     });
 
     /**
-     * A gain lane with `minValue < 0` is a decibel lane — `automationScheduling`
-     * reads exactly that predicate and applies `dbToGain`. Its `maxValue: 1`
-     * means `+1 dB`, so reinterpreting it as the linear fader ceiling would
-     * hand back `+1.995 dB`: a number in the wrong unit.
+     * A gain lane with `minValue < 0` is a decibel lane — the scheduler reads
+     * exactly that predicate and applies `dbToGain`. Its `maxValue: 1` means
+     * `+1 dB`, so reinterpreting it as the linear fader ceiling would hand back
+     * `+1.995 dB`: a number in the wrong unit.
      */
     it('never reinterprets a decibel gain lane ceiling as a linear one', () => {
         automationStore.set({

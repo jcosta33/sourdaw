@@ -104,7 +104,7 @@ export function setTrackOutput(
             sourceId: trackId,
             targetId: outputId,
             tracks: getAllTracks(),
-            sidechainRoutes: getAllSidechainRoutes(),
+            sidechainRoutes: getAllSidechainRoutes('routing-edges'),
         })
     ) {
         logger.warn(
@@ -125,6 +125,7 @@ export function setTrackOutput(
         } else {
             applyTrackOutputRuntimeGraphDelta(trackId, outputId);
         }
+        // The route a solo is heard through may have moved.
         applySoloLogic();
         runtimeEffectFinalized = true;
     }

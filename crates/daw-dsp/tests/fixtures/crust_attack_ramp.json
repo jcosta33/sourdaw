@@ -1,0 +1,9 @@
+[
+    { "sampleRate": 48000, "lookahead": 2, "truePeak": true, "attack": 50, "samples": 90 },
+    { "sampleRate": 48000, "lookahead": 2, "truePeak": false, "attack": 50, "samples": 96 },
+    { "sampleRate": 44100, "lookahead": 2, "truePeak": true, "attack": 50, "samples": 82 },
+    { "sampleRate": 96000, "lookahead": 2, "truePeak": true, "attack": 50, "samples": 186 },
+    { "sampleRate": 48000, "lookahead": 0, "truePeak": true, "attack": 50, "samples": 0 },
+    { "sampleRate": 48000, "lookahead": 10, "truePeak": true, "attack": 0.5, "samples": 24 },
+    { "sampleRate": 384000, "lookahead": 10, "truePeak": false, "attack": 50, "samples": 2048 }
+]

@@ -13,7 +13,7 @@ import { triggerLiveNoteOn, triggerLiveNoteOff } from '#/modules/MIDI/useCases';
 
 /**
  * MIDI channel passed to the live-note use cases. 0 = omni: the AudioEngine routes the
- * note to the currently selected track (see MIDI/useCases/triggerLiveNoteOn.ts).
+ * note to the currently selected track.
  */
 export const OMNI_CHANNEL = 0;
 export const LIVE_NOTE_FAILURE_MESSAGE = 'Note could not be played.';
@@ -46,8 +46,7 @@ const startKeyboardNote = (midiNote: number, context: NotesContext): void => {
             if (context.pendingNoteOnAttemptsRef.current.get(midiNote) === attempt) {
                 context.pendingNoteOnAttemptsRef.current.delete(midiNote);
             }
-            // A note played: the engine has recovered, so clear any lingering failure
-            // banner and restore the keyboard-shortcut hint.
+            // A note played: the engine has recovered, so clear any lingering failure status.
             context.setLiveNoteStatus(null);
         } catch (error: unknown) {
             logger.warn('[MIDI] Virtual keyboard note-on failed:', error);

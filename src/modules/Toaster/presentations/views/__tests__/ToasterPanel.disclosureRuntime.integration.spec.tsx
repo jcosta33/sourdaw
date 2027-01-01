@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
@@ -10,7 +10,7 @@ import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
-import { type Track, trackStore } from '#/modules/Arrangement/stores';
+import { resolveEligibleDeviceWriteTarget, type Track, trackStore } from '#/modules/Arrangement/stores';
 import { getArrangementHandlers } from '#/modules/Arrangement/useCases';
 import { configureAudioDeviceRuntimeSink } from '#/modules/AudioEngine/useCases';
 import { leaveSession } from '#/modules/Collaboration/useCases';
@@ -19,6 +19,7 @@ import * as commandUseCases from '#/modules/Command/useCases';
 import { agentProjectRepairStateStore } from '#/modules/CrdtDocument/stores';
 import {
     createCrdtDoc,
+    getCrdtDoc,
     registerCrdtStorageRuntime,
     removeCrdtDoc,
     resetCrdtProjectAuthority,
@@ -38,12 +39,24 @@ import {
 
 import { createDefaultKit } from '../../../models/ToasterKit';
 import { fromToasterKitState, toToasterKitState } from '../../../models/ToasterKitState';
-import { registerToasterDevice, resetToasterDeviceLifecycleState, toasterStore } from '../../../stores/toasterStore';
+import {
+    registerToasterDevice,
+    resetToasterDeviceLifecycleState,
+    toasterStore,
+    updatePad,
+} from '../../../stores/toasterStore';
 import { getToasterHandlers } from '../../../useCases/getToasterHandlers';
+import { getToasterPadCapabilities } from '../../../useCases/getToasterPadCapabilities';
 import { getToasterPatternGrooveStatus } from '../../../useCases/getToasterPatternGrooveStatus';
+import { getToasterPresetKit } from '../../../useCases/getToasterPresetKit';
 import { initToasterKitPersistence } from '../../../useCases/initToasterKitPersistence';
 import { activeNoteRepeatSessions } from '../../../useCases/noteRepeatState';
+import { projectToasterKitToEngineMessages } from '../../../useCases/projectToasterKitToEngineMessages';
+import { selectToasterFactoryKit } from '../../../useCases/selectToasterFactoryKit';
+import { startNoteRepeat } from '../../../useCases/startNoteRepeat';
+import { stopNoteRepeat } from '../../../useCases/stopNoteRepeat';
 import { stopSequencer } from '../../../useCases/stopSequencer';
+import { setToasterPadParam } from '../../../useCases/toasterParamBridge/setToasterPadParam';
 import { ToasterPanel } from '../ToasterPanel';
 
 beforeEach(() => {
@@ -137,8 +150,15 @@ function track(): Track {
         followChordTrack: false,
     };
 }
-function view(value: 'Kits' | 'Pad' | 'Pattern' | 'Mixer'): void {
-    fireEvent.click(screen.getByRole('button', { name: value }));
+/** Shows a section: the sequence box's two views are tabs, and Kits is a key that opens the list over them. */
+function view(value: 'Kits' | 'Pattern' | 'Mixer'): void {
+    fireEvent.click(screen.getByRole(value === 'Kits' ? 'button' : 'tab', { name: value }));
+}
+async function choosePattern(name: string): Promise<void> {
+    fireEvent.keyDown(screen.getByRole('button', { name: /, choose pattern$/ }), { key: 'Enter' });
+    await act(async () => {
+        fireEvent.click(screen.getByRole('menuitemradio', { name }));
+    });
 }
 function selectedState() {
     const state = toasterStore.value?.[DEVICE_ID];
@@ -255,6 +275,7 @@ describe('Toaster sections keep the real performance connected', () => {
         cleanup();
         stopSequencer(DEVICE_ID);
         stopSequencer(OTHER_ID);
+        vi.useRealTimers();
         raf.mockRestore();
         toasterStore.set({});
         resetToasterDeviceLifecycleState();
@@ -266,7 +287,6 @@ describe('Toaster sections keep the real performance connected', () => {
         projectStore.set(defaultProjectStoreState);
         configureAutomergeStoragePort(null);
         removeCrdtDoc('root');
-        vi.useRealTimers();
     });
     it('reaches an independent B from the factory kit and persists its edit and morph controls', async ({
         onTestFailed,
@@ -298,9 +318,9 @@ describe('Toaster sections keep the real performance connected', () => {
         mark('render complete');
         view('Pattern');
         mark('Pattern mounted');
-        expect(screen.getByText('Copy selected pattern as B', { selector: 'button' })).toBeEnabled();
+        expect(screen.getByRole('button', { name: 'Copy as B' })).toBeEnabled();
         mark('copy B pending');
-        fireEvent.click(screen.getByText('Copy selected pattern as B', { selector: 'button' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Copy as B' }));
         await waitFor(() => expect(selectedState().kit.patterns).toHaveLength(2));
         mark('copy B committed');
         expect(selectedState().kit.activePatternId).toBe('A1');
@@ -308,13 +328,14 @@ describe('Toaster sections keep the real performance connected', () => {
         expect(target).toHaveValue('B1');
         fireEvent.change(target, { target: { value: '' } });
         await waitFor(() => expect(selectedState().kit.morph?.targetPatternId).toBeNull());
-        expect(screen.getByText('Morph off', { selector: 'button' })).toBeDisabled();
+        // With no B chosen there is no morph key to press at all.
+        expect(screen.queryByRole('button', { name: /^Morph o/ })).not.toBeInTheDocument();
         fireEvent.change(target, { target: { value: 'B1' } });
         await waitFor(() => expect(selectedState().kit.morph?.targetPatternId).toBe('B1'));
-        expect(screen.getByText('Morph off', { selector: 'button' })).toBeEnabled();
+        expect(screen.getByRole('button', { name: 'Morph off' })).toBeEnabled();
 
         mark('select B pending');
-        fireEvent.click(screen.getByText('Pattern B1', { selector: 'button' }));
+        await choosePattern('Pattern B1');
         await waitFor(() => expect(selectedState().kit.activePatternId).toBe('B1'));
         mark('select B committed');
         mark('B step edit pending');
@@ -322,20 +343,24 @@ describe('Toaster sections keep the real performance connected', () => {
         await waitFor(() => expect(selectedState().kit.patterns[1]?.tracks[0]?.steps[1]?.active).toBe(true));
         mark('B step edit observed');
         expect(selectedState().kit.patterns[0]?.tracks[0]?.steps[1]?.active).toBe(false);
-        expect(screen.getByText('Morph off', { selector: 'button' })).toBeDisabled();
+        const morphKey = screen.getByRole('button', { name: 'Morph off' });
+        expect(morphKey).toBeDisabled();
+        expect(within(morphKey).getByText('Off')).toHaveClass('text-text-secondary!');
+        expect(morphKey).not.toHaveClass('text-text-secondary!');
 
         mark('select A pending');
-        fireEvent.click(screen.getByText('Pattern A1', { selector: 'button' }));
+        await choosePattern('Pattern A1');
         await waitFor(() => expect(selectedState().kit.activePatternId).toBe('A1'));
         mark('select A committed');
         mark('enable morph pending');
-        fireEvent.click(screen.getByText('Morph off', { selector: 'button' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Morph off' }));
         await waitFor(() => expect(selectedState().kit.morph?.enabled).toBe(true));
         mark('enable morph committed');
         mark('position pending');
-        fireEvent.change(screen.getByLabelText('Position 0%', { selector: 'input[type=range]' }), {
-            target: { value: '0.5' },
-        });
+        const position = screen.getByRole('spinbutton', { name: 'Morph position' });
+        expect(position).toHaveValue('0%');
+        fireEvent.change(position, { target: { value: '50' } });
+        fireEvent.keyDown(position, { key: 'Enter' });
         await waitFor(() => expect(selectedState().kit.morph?.position).toBe(0.5));
         mark('position committed');
         mark('saved state and restored UI pending');
@@ -353,46 +378,84 @@ describe('Toaster sections keep the real performance connected', () => {
         });
         expect(selectedState().kit.patterns[1]?.tracks[0]?.steps[1]?.active).toBe(true);
         expect(screen.getByLabelText('Morph B target', { selector: 'select' })).toHaveValue('B1');
-        expect(screen.getByText('Morph on', { selector: 'button' })).toBeEnabled();
-        expect(screen.getByLabelText('Position 50%', { selector: 'input[type=range]' })).toHaveValue('0.5');
+        expect(screen.getByRole('button', { name: 'Morph on' })).toBeEnabled();
+        expect(screen.getByRole('spinbutton', { name: 'Morph position' })).toHaveValue('50%');
         mark('saved state and restored UI complete');
         // Multiple bounded waits and section updates share this overall deadline.
     }, 10_000);
     it('routes a step velocity drag to the selected pattern track only', async () => {
+        const state = selectedState();
+        const kit = {
+            ...state.kit,
+            patterns: state.kit.patterns.map((pattern, patternIndex) => {
+                if (patternIndex !== 0) {
+                    return pattern;
+                }
+                return {
+                    ...pattern,
+                    tracks: pattern.tracks.map((track) => {
+                        if (track.padIndex !== 0) {
+                            return track;
+                        }
+                        return {
+                            ...track,
+                            steps: track.steps.map((step, stepIndex) =>
+                                stepIndex === 1 ? { ...step, velocity: 0.65 } : step
+                            ),
+                        };
+                    }),
+                };
+            }),
+        };
+        act(() => toasterStore.set({ ...toasterStore.value, [DEVICE_ID]: { ...state, kit } }));
         render(<ToasterPanel deviceId={DEVICE_ID} />);
         view('Pattern');
         const before = selectedState().kit.patterns[0];
         const cell = screen.getByTestId('toaster-step-0-1');
         fireEvent.keyDown(cell, { key: 'Enter' });
         expect(selectedState().kit.patterns[0]?.tracks[0]?.steps[1]?.active).toBe(true);
+        expect(selectedState().kit.patterns[0]?.tracks[0]?.steps[1]?.velocity).toBe(0.65);
         fireEvent.pointerDown(cell, { clientY: 50, pointerId: 1, altKey: true });
         const row = cell.parentElement;
         expect(row).not.toBeNull();
         if (!row) {
             throw new Error('Step row is missing');
         }
-        fireEvent.pointerMove(row, { clientY: 30, pointerId: 1 });
-        await waitFor(() => expect(selectedState().kit.patterns[0]?.tracks[0]?.steps[1]?.velocity).toBeCloseTo(0.7));
+        fireEvent.pointerMove(row, { clientY: 70, pointerId: 1 });
+        await waitFor(() => expect(selectedState().kit.patterns[0]?.tracks[0]?.steps[1]?.velocity).toBeCloseTo(0.45));
         expect(selectedState().kit.patterns[0]?.tracks[0]?.steps[0]).toEqual(before?.tracks[0]?.steps[0]);
         expect(selectedState().kit.patterns[0]?.tracks[1]).toEqual(before?.tracks[1]);
-        expect(cell).toHaveAccessibleName(/velocity 70%/);
+        expect(cell).toHaveAccessibleName(/velocity 45%/);
+    });
+    it('draws the chosen pad swatch of a former colour in its replacement', () => {
+        const state = selectedState();
+        const pads = state.kit.pads.map((pad) => (pad.id === 0 ? { ...pad, color: '#E06060' } : pad));
+        toasterStore.set({ ...toasterStore.value, [DEVICE_ID]: { ...state, kit: { ...state.kit, pads } } });
+        render(<ToasterPanel deviceId={DEVICE_ID} />);
+
+        // The chosen pad's name is drawn in its colour.
+        const name = screen.getByRole('heading', { name: 'Kick' });
+        expect(name.style.getPropertyValue('--pad')).toBe('#9d3c38');
     });
     it('keeps the pad grid mounted when navigating sections', () => {
         render(<ToasterPanel deviceId={DEVICE_ID} />);
         const pad = screen.getByTestId('toaster-pad-0');
-        for (const section of ['Pad', 'Pattern', 'Mixer', 'Kits']) {
-            fireEvent.click(screen.getByRole('button', { name: section }));
+        for (const section of ['Mixer', 'Pattern'] as const) {
+            view(section);
             expect(screen.getByTestId('toaster-pad-0')).toBe(pad);
-            expect(screen.getByRole('button', { name: section })).toHaveAttribute('aria-pressed', 'true');
+            expect(screen.getByRole('tab', { name: section })).toHaveAttribute('aria-selected', 'true');
         }
+        view('Kits');
+        expect(screen.getByTestId('toaster-pad-0')).toBe(pad);
+        expect(screen.getByRole('button', { name: 'Kits' })).toHaveAttribute('aria-expanded', 'true');
     });
     it('exposes each task section while keeping performance controls available', () => {
         render(<ToasterPanel deviceId={DEVICE_ID} />);
+        view('Kits');
         expect(screen.getByRole('textbox', { name: 'Search Toaster kits' })).toBeInTheDocument();
         for (const name of ['Swing', 'Master', 'Space', 'Spray', 'Bits', 'Dust']) {
             expect(screen.getByRole('slider', { name })).toBeInTheDocument();
         }
-        view('Pad');
         expect(screen.getByRole('slider', { name: 'Hit' })).toBeInTheDocument();
         view('Pattern');
         expect(screen.getByTestId('toaster-step-0-0')).toBeInTheDocument();
@@ -423,6 +486,628 @@ describe('Toaster sections keep the real performance connected', () => {
             stopReconciliation();
         };
     }
+    it.each(['acoustic-bread', 'jazz-brush'] as const)(
+        '%s closed FM hat keeps 16 Levels decay hits in its audible range',
+        async (presetId) => {
+            const disposeProject = await prepareMasterProject();
+            try {
+                await act(async () => {
+                    await selectToasterFactoryKit(DEVICE_ID, presetId);
+                });
+                const kit = selectedState().kit;
+                const padIndex = kit.pads.findIndex((pad) => pad.engineType === 'hihat-fm-closed');
+                expect(padIndex).toBeGreaterThanOrEqual(0);
+                const base = structuredClone(kit.pads[padIndex]);
+                const chunk = structuredClone(trackStore.value?.tracks[0]?.devices[0]?.deviceState);
+                expect(fromToasterKitState(chunk).pads[padIndex]).toEqual(base);
+                const history = structuredClone(commandUseCases.captureUndoHistory());
+                render(<ToasterPanel deviceId={DEVICE_ID} />);
+                fireEvent.click(screen.getByTestId(`toaster-pad-${padIndex}`));
+                expect(screen.getByTestId(`toaster-pad-${padIndex}`)).toHaveAttribute('aria-pressed', 'true');
+                view('Pattern');
+                fireEvent.click(screen.getByRole('button', { name: '16 Levels mode' }));
+                fireEvent.change(screen.getByRole('combobox', { name: '16 Levels target' }), {
+                    target: { value: 'decay' },
+                });
+                const cap = (0.06 - 0.01) / 0.79;
+                current.noteOn.mockClear();
+                for (const index of [0, 7, 15]) {
+                    current.scheduleHit.mockClear();
+                    const cell = screen.getByTestId(`toaster-pad-${index}`);
+                    fireEvent.mouseDown(cell, { button: 0 });
+                    fireEvent.mouseUp(cell);
+                    expect.soft(current.scheduleHit).toHaveBeenCalledExactlyOnceWith({
+                        pad: padIndex,
+                        velocity: 127,
+                        sampleFrame: 0,
+                        padParams: [{ name: 'decay', value: (cap * (index + 1)) / 16 }],
+                    });
+                }
+                fireEvent.click(screen.getByRole('button', { name: 'Note repeat mode' }));
+                vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+                let audioTime = 0;
+                engine.getAudioTime.mockImplementation(() => audioTime);
+                for (const index of [0, 7, 15]) {
+                    current.scheduleHit.mockClear();
+                    const cell = screen.getByTestId(`toaster-pad-${index}`);
+                    fireEvent.mouseDown(cell, { button: 0 });
+                    const hit = {
+                        pad: padIndex,
+                        velocity: 127,
+                        sampleFrame: 0,
+                        padParams: [{ name: 'decay', value: (cap * (index + 1)) / 16 }],
+                    };
+                    expect.soft(current.scheduleHit).toHaveBeenCalledExactlyOnceWith(hit);
+                    audioTime += 0.125;
+                    act(() => {
+                        vi.advanceTimersByTime(125);
+                    });
+                    expect.soft(current.scheduleHit).toHaveBeenCalledTimes(2);
+                    expect.soft(current.scheduleHit).toHaveBeenLastCalledWith(hit);
+                    fireEvent.mouseUp(cell);
+                }
+                expect(current.noteOn).not.toHaveBeenCalled();
+                expect(selectedState().kit.pads[padIndex]).toEqual(base);
+                expect(trackStore.value?.tracks[0]?.devices[0]?.deviceState).toEqual(chunk);
+                expect(commandUseCases.captureUndoHistory()).toEqual(history);
+                fireEvent.click(screen.getByRole('button', { name: '16 Levels mode' }));
+                fireEvent.click(screen.getByRole('button', { name: 'Note repeat mode' }));
+                current.noteOn.mockClear();
+                const ordinary = screen.getByTestId(`toaster-pad-${padIndex}`);
+                fireEvent.mouseDown(ordinary, { button: 0 });
+                fireEvent.mouseUp(ordinary);
+                expect(current.noteOn).toHaveBeenCalledExactlyOnceWith(padIndex, 100);
+                expect(selectedState().kit.pads[padIndex]).toEqual(base);
+                expect(trackStore.value?.tracks[0]?.devices[0]?.deviceState).toEqual(chunk);
+                expect(commandUseCases.captureUndoHistory()).toEqual(history);
+            } finally {
+                disposeProject();
+            }
+        }
+    );
+
+    it('open FM hat levels 1 and 4 span its physical decay floor', async () => {
+        const disposeProject = await prepareMasterProject();
+        try {
+            await act(async () => {
+                await selectToasterFactoryKit(DEVICE_ID, 'acoustic-bread');
+            });
+            const kit = selectedState().kit;
+            const padIndex = kit.pads.findIndex((pad) => pad.engineType === 'hihat-fm-open');
+            expect(padIndex).toBeGreaterThanOrEqual(0);
+            const base = structuredClone(kit.pads[padIndex]);
+            const chunk = structuredClone(trackStore.value?.tracks[0]?.devices[0]?.deviceState);
+            expect(fromToasterKitState(chunk).pads[padIndex]).toEqual(base);
+            const history = structuredClone(commandUseCases.captureUndoHistory());
+            render(<ToasterPanel deviceId={DEVICE_ID} />);
+            fireEvent.click(screen.getByTestId(`toaster-pad-${padIndex}`));
+            expect(screen.getByTestId(`toaster-pad-${padIndex}`)).toHaveAttribute('aria-pressed', 'true');
+            view('Pattern');
+            fireEvent.click(screen.getByRole('button', { name: '16 Levels mode' }));
+            fireEvent.change(screen.getByRole('combobox', { name: '16 Levels target' }), {
+                target: { value: 'decay' },
+            });
+            const floor = (0.25 - 0.01) / 0.79;
+            for (const index of [0, 3]) {
+                current.scheduleHit.mockClear();
+                const cell = screen.getByTestId(`toaster-pad-${index}`);
+                fireEvent.mouseDown(cell, { button: 0 });
+                fireEvent.mouseUp(cell);
+                expect.soft(current.scheduleHit).toHaveBeenCalledExactlyOnceWith({
+                    pad: padIndex,
+                    velocity: 127,
+                    sampleFrame: 0,
+                    padParams: [{ name: 'decay', value: floor + ((1 - floor) * (index + 1)) / 16 }],
+                });
+            }
+            expect(selectedState().kit.pads[padIndex]).toEqual(base);
+            expect(trackStore.value?.tracks[0]?.devices[0]?.deviceState).toEqual(chunk);
+            expect(commandUseCases.captureUndoHistory()).toEqual(history);
+        } finally {
+            disposeProject();
+        }
+    });
+
+    it('keeps a held 16 Levels repeat temporary while a base edit persists', async () => {
+        const disposeProject = await prepareMasterProject();
+        try {
+            await act(async () => {
+                updatePad(DEVICE_ID, 0, { decay: 0.43 });
+            });
+            await waitFor(() =>
+                expect(fromToasterKitState(trackStore.value?.tracks[0]?.devices[0]?.deviceState).pads[0]?.decay).toBe(
+                    0.43
+                )
+            );
+            const beforeChunk = structuredClone(trackStore.value?.tracks[0]?.devices[0]?.deviceState);
+            const beforeHistory = structuredClone(commandUseCases.captureUndoHistory());
+            render(<ToasterPanel deviceId={DEVICE_ID} />);
+            view('Pattern');
+            fireEvent.click(screen.getByRole('button', { name: '16 Levels mode' }));
+            fireEvent.change(screen.getByRole('combobox', { name: '16 Levels target' }), {
+                target: { value: 'decay' },
+            });
+            fireEvent.click(screen.getByRole('button', { name: 'Note repeat mode' }));
+            vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+            const pad = screen.getByTestId('toaster-pad-2');
+            fireEvent.mouseDown(pad, { button: 0 });
+            await act(async () => {
+                await Promise.resolve();
+            });
+            expect.soft(selectedState().kit.pads[0]?.decay).toBe(0.43);
+            expect.soft(trackStore.value?.tracks[0]?.devices[0]?.deviceState).toEqual(beforeChunk);
+            expect.soft(commandUseCases.captureUndoHistory()).toEqual(beforeHistory);
+            expect.soft(current.scheduleHit).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    pad: 0,
+                    velocity: 127,
+                    sampleFrame: 0,
+                    padParams: [{ name: 'decay', value: 3 / 16 }],
+                })
+            );
+            expect.soft(current.noteOn).not.toHaveBeenCalled();
+            expect.soft(other.scheduleHit).not.toHaveBeenCalled();
+            expect.soft(other.noteOn).not.toHaveBeenCalled();
+            expect.soft(current.setPadParam).not.toHaveBeenCalled();
+            expect.soft(engine.writeNativeBuiltinParameters).not.toHaveBeenCalled();
+            const initialHit = current.scheduleHit.mock.calls[0]?.[0];
+
+            await act(async () => {
+                setToasterPadParam(DEVICE_ID, 0, 'decay', 0.72);
+            });
+            flushFrame();
+            expect(current.setPadParam).toHaveBeenCalledWith(0, 'decay', 0.72);
+            const editedChunk = structuredClone(trackStore.value?.tracks[0]?.devices[0]?.deviceState);
+            const editedHistory = structuredClone(commandUseCases.captureUndoHistory());
+            expect(fromToasterKitState(editedChunk).pads[0]?.decay).toBe(0.72);
+            act(() => {
+                vi.advanceTimersByTime(125);
+            });
+            expect.soft(current.scheduleHit).toHaveBeenCalledTimes(2);
+            expect.soft(current.scheduleHit.mock.calls[1]?.[0]).toEqual(initialHit);
+            expect.soft(trackStore.value?.tracks[0]?.devices[0]?.deviceState).toEqual(editedChunk);
+            expect.soft(commandUseCases.captureUndoHistory()).toEqual(editedHistory);
+            fireEvent.click(screen.getByRole('button', { name: '16 Levels mode' }));
+            act(() => {
+                vi.advanceTimersByTime(500);
+            });
+            expect.soft(current.scheduleHit).toHaveBeenCalledTimes(2);
+            fireEvent.mouseUp(pad);
+            fireEvent.click(screen.getByRole('button', { name: 'Note repeat mode' }));
+            const rootPad = screen.getByTestId('toaster-pad-0');
+            fireEvent.mouseDown(rootPad, { button: 0 });
+            fireEvent.mouseUp(rootPad);
+            expect(current.noteOn).toHaveBeenCalledWith(0, 100);
+            expect(other.scheduleHit).not.toHaveBeenCalled();
+            expect(other.noteOn).not.toHaveBeenCalled();
+            expect(trackStore.value?.tracks[0]?.devices[0]?.deviceState).toEqual(editedChunk);
+            expect(commandUseCases.captureUndoHistory()).toEqual(editedHistory);
+            expect(selectedState().kit.pads[0]?.decay).toBe(0.72);
+            expect(fromToasterKitState(trackStore.value?.tracks[0]?.devices[0]?.deviceState).pads[0]?.decay).toBe(0.72);
+        } finally {
+            disposeProject();
+        }
+    });
+
+    function effectiveEngine(kit: ReturnType<typeof createDefaultKit>): number | undefined {
+        return projectToasterKitToEngineMessages({ kit }).findLast(
+            (message) => message.type === 'padParam' && message.pad === 0 && message.name === 'engine_type'
+        )?.value;
+    }
+
+    it('drops a held decay lock after a committed factory kit replacement', async () => {
+        const disposeProject = await prepareMasterProject();
+        try {
+            const before = structuredClone(selectedState().kit);
+            const historyBefore = commandUseCases.captureUndoHistory().past.length;
+            render(<ToasterPanel deviceId={DEVICE_ID} />);
+            view('Pattern');
+            fireEvent.click(screen.getByRole('button', { name: '16 Levels mode' }));
+            fireEvent.change(screen.getByRole('combobox', { name: '16 Levels target' }), {
+                target: { value: 'decay' },
+            });
+            fireEvent.click(screen.getByRole('button', { name: 'Note repeat mode' }));
+            vi.useFakeTimers();
+            const pad = screen.getByTestId('toaster-pad-2');
+            fireEvent.mouseDown(pad, { button: 0 });
+            expect(current.scheduleHit).toHaveBeenCalledWith(
+                expect.objectContaining({ pad: 0, velocity: 127, padParams: [{ name: 'decay', value: 3 / 16 }] })
+            );
+            startNoteRepeat(OTHER_ID, 0, 127, 120, '1/16', { name: 'decay', value: 0.5 });
+            other.scheduleHit.mockClear();
+            await act(async () => {
+                await selectToasterFactoryKit(DEVICE_ID, '808-classic');
+            });
+            const replacement = selectedState().kit;
+            expect(replacement.name).not.toBe(before.name);
+            expect(commandUseCases.captureUndoHistory().past.length).toBeGreaterThan(historyBefore);
+            expect(fromToasterKitState(trackStore.value?.tracks[0]?.devices[0]?.deviceState)).toEqual(replacement);
+            expect(effectiveEngine(replacement)).toBe(effectiveEngine(before));
+            expect(effectiveEngine(before)).toBeDefined();
+            expect(activeNoteRepeatSessions.get(DEVICE_ID)).toMatchObject({
+                padIndex: 0,
+                velocity: 127,
+            });
+            expect.soft(activeNoteRepeatSessions.get(DEVICE_ID)?.lock).toBeUndefined();
+            current.scheduleHit.mockClear();
+            current.noteOn.mockClear();
+            engine.getAudioTime.mockReturnValue(0.125);
+            act(() => {
+                vi.advanceTimersByTime(125);
+            });
+            expect.soft(current.noteOn).toHaveBeenCalledExactlyOnceWith(0, 127);
+            expect.soft(current.scheduleHit).not.toHaveBeenCalled();
+            expect(other.scheduleHit).toHaveBeenCalledWith(
+                expect.objectContaining({ pad: 0, velocity: 127, padParams: [{ name: 'decay', value: 0.5 }] })
+            );
+            fireEvent.mouseUp(pad);
+        } finally {
+            stopNoteRepeat(OTHER_ID);
+            disposeProject();
+        }
+    });
+
+    it.each(['engine-change', 'hat-closes'] as const)(
+        'keeps a held lock across a scalar publication but drops it after %s',
+        async (change) => {
+            const disposeProject = await prepareMasterProject();
+            function verifyOpenHat(): void {
+                expect(effectiveEngine(selectedState().kit)).toBe(17);
+            }
+            try {
+                if (change === 'hat-closes') {
+                    const initial = structuredClone(selectedState().kit);
+                    const initialPad = initial.pads[0];
+                    if (!initialPad) {
+                        throw new Error('Expected pad 0');
+                    }
+                    initialPad.engineParams = { engine_type: 17, open: 1 };
+                    await act(async () => {
+                        await commandUseCases.executeAppAction({
+                            type: 'setDeviceState',
+                            payload: { deviceId: DEVICE_ID, state: toToasterKitState(initial) },
+                        });
+                    });
+                    verifyOpenHat();
+                }
+                render(<ToasterPanel deviceId={DEVICE_ID} />);
+                view('Pattern');
+                fireEvent.click(screen.getByRole('button', { name: '16 Levels mode' }));
+                fireEvent.change(screen.getByRole('combobox', { name: '16 Levels target' }), {
+                    target: { value: 'decay' },
+                });
+                fireEvent.click(screen.getByRole('button', { name: 'Note repeat mode' }));
+                vi.useFakeTimers();
+                const pad = screen.getByTestId('toaster-pad-2');
+                fireEvent.mouseDown(pad, { button: 0 });
+                expect(current.scheduleHit).toHaveBeenCalledWith(
+                    expect.objectContaining({ pad: 0, velocity: 127, padParams: [{ name: 'decay', value: 3 / 16 }] })
+                );
+                const scalarKit = structuredClone(selectedState().kit);
+                const scalarPad = scalarKit.pads[0];
+                if (!scalarPad) {
+                    throw new Error('Expected pad 0');
+                }
+                scalarPad.decay = 0.72;
+                await act(async () => {
+                    await commandUseCases.executeAppAction({
+                        type: 'setDeviceState',
+                        payload: { deviceId: DEVICE_ID, state: toToasterKitState(scalarKit) },
+                    });
+                });
+                expect(selectedState().kit.pads[0]?.decay).toBe(0.72);
+                expect(fromToasterKitState(trackStore.value?.tracks[0]?.devices[0]?.deviceState).pads[0]?.decay).toBe(
+                    0.72
+                );
+                current.scheduleHit.mockClear();
+                current.noteOn.mockClear();
+                engine.getAudioTime.mockReturnValue(0.125);
+                act(() => {
+                    vi.advanceTimersByTime(125);
+                });
+                expect(current.noteOn).not.toHaveBeenCalled();
+                expect(current.scheduleHit).toHaveBeenCalledExactlyOnceWith(
+                    expect.objectContaining({ pad: 0, velocity: 127, padParams: [{ name: 'decay', value: 3 / 16 }] })
+                );
+                const changedKit = structuredClone(selectedState().kit);
+                const changedPad = changedKit.pads[0];
+                if (!changedPad) {
+                    throw new Error('Expected pad 0');
+                }
+                expect(getToasterPadCapabilities(changedKit, changedPad).hit).toBe(true);
+                const oldEngine = effectiveEngine(changedKit);
+                function verifyEngineChange(pad: NonNullable<(typeof changedKit.pads)[number]>): void {
+                    expect(oldEngine).toBe(13);
+                    pad.engineParams.engine_type = 14;
+                    expect(effectiveEngine(changedKit)).not.toBe(oldEngine);
+                    expect(getToasterPadCapabilities(changedKit, pad).hit).toBe(true);
+                }
+                function verifyHatCloses(pad: NonNullable<(typeof changedKit.pads)[number]>): void {
+                    expect(oldEngine).toBe(17);
+                    pad.engineParams.open = 0;
+                    expect(effectiveEngine(changedKit)).toBe(oldEngine);
+                    expect(getToasterPadCapabilities(changedKit, pad).hit).toBe(false);
+                }
+                if (change === 'engine-change') {
+                    verifyEngineChange(changedPad);
+                } else {
+                    verifyHatCloses(changedPad);
+                }
+                await act(async () => {
+                    await commandUseCases.executeAppAction({
+                        type: 'setDeviceState',
+                        payload: { deviceId: DEVICE_ID, state: toToasterKitState(changedKit) },
+                    });
+                });
+                expect(selectedState().kit.pads[0]?.engineParams).toEqual(changedPad.engineParams);
+                expect(
+                    fromToasterKitState(trackStore.value?.tracks[0]?.devices[0]?.deviceState).pads[0]?.engineParams
+                ).toEqual(changedPad.engineParams);
+                expect(activeNoteRepeatSessions.get(DEVICE_ID)).toMatchObject({
+                    padIndex: 0,
+                    velocity: 127,
+                });
+                expect.soft(activeNoteRepeatSessions.get(DEVICE_ID)?.lock).toBeUndefined();
+                current.noteOn.mockClear();
+                current.scheduleHit.mockClear();
+                engine.getAudioTime.mockReturnValue(0.25);
+                act(() => {
+                    vi.advanceTimersByTime(125);
+                });
+                expect.soft(current.noteOn).toHaveBeenCalledExactlyOnceWith(0, 127);
+                expect.soft(current.scheduleHit).not.toHaveBeenCalled();
+                fireEvent.mouseUp(pad);
+            } finally {
+                disposeProject();
+            }
+        }
+    );
+
+    it.each(['commit', 'rollback', 'validation-rollback', 'post-commit'] as const)(
+        'handles a new held Repeat across a gated factory batch: %s',
+        async (phase) => {
+            const disposeProject = await prepareMasterProject();
+            const entered = Promise.withResolvers<void>();
+            const release = Promise.withResolvers<void>();
+            let batch: ReturnType<typeof commandUseCases.executeAppActionBatch> | undefined;
+            const refuseCandidate = vi.fn(() => 'Diagnostic candidate refusal');
+            try {
+                const track = trackStore.value?.tracks[0];
+                const device = track?.devices.find((item) => item.id === DEVICE_ID);
+                const preset = getToasterPresetKit('808-classic');
+                if (!track || !device || !preset) {
+                    throw new Error('Expected Toaster and factory kit');
+                }
+                const trackId = track.id;
+                const presetName = preset.name;
+                const before = device.deviceState ?? null;
+                const replacement = toToasterKitState(preset);
+                const after = { ...replacement, data: { ...before?.data, ...replacement.data } };
+                function publishedChunk() {
+                    const root = getCrdtDoc<{ tracks: { tracks: Track[] } }>('root');
+                    const published = root?.tracks.tracks
+                        .find((item) => item.id === trackId)
+                        ?.devices.find((item) => item.id === DEVICE_ID);
+                    if (!published) {
+                        throw new Error('Expected published Toaster device');
+                    }
+                    return published.deviceState ?? null;
+                }
+                expect(publishedChunk()).toEqual(before);
+                const oldKit = structuredClone(selectedState().kit);
+                expect(effectiveEngine(oldKit)).toBeDefined();
+                expect(effectiveEngine(preset)).toBe(effectiveEngine(oldKit));
+                const oldHistory = structuredClone(commandUseCases.captureUndoHistory());
+                const newKit = fromToasterKitState(after);
+                const oldPad = oldKit.pads[14];
+                const newPad = newKit.pads[14];
+                if (!oldPad || !newPad) {
+                    throw new Error('Expected diagnostic pads');
+                }
+                expect(oldPad.name).toBe('Perc 1');
+                expect(newPad.name).toBe('Low FM Block');
+                const projectedEngine = projectToasterKitToEngineMessages({ kit: newKit }).findLast(
+                    (message) => message.type === 'padParam' && message.pad === 14 && message.name === 'engine_type'
+                );
+                if (!projectedEngine || projectedEngine.type !== 'padParam') {
+                    throw new Error('Expected replacement pad engine projection');
+                }
+                const projectedName = projectedEngine.name;
+                const projectedValue = projectedEngine.value;
+                const oldEngine = projectToasterKitToEngineMessages({ kit: oldKit }).findLast(
+                    (message) => message.type === 'padParam' && message.pad === 14 && message.name === 'engine_type'
+                );
+                if (!oldEngine || oldEngine.type !== 'padParam') {
+                    throw new Error('Expected original pad engine projection');
+                }
+                expect(projectedEngine.value).not.toBe(oldEngine.value);
+                async function gate(): Promise<void> {
+                    entered.resolve();
+                    await release.promise;
+                }
+                registerHandlerMap({
+                    setTempo: {
+                        undoable: false,
+                        requiresAbortCompensation: false,
+                        describe: () => ({ label: 'Diagnostic gate' }),
+                        validate: () => true,
+                        execute: async () => {
+                            if (phase === 'post-commit') {
+                                return { status: 'written', afterCommit: gate, afterAmbiguousCommit: () => {} };
+                            }
+                            await gate();
+                            if (phase === 'rollback') {
+                                return { status: 'conflict' };
+                            }
+                            if (phase === 'validation-rollback') {
+                                return {
+                                    status: 'written',
+                                    commitValidation: {
+                                        documentId: 'root',
+                                        beforeCommit: () => null,
+                                        validateDocument: refuseCandidate,
+                                        release: () => {},
+                                    },
+                                };
+                            }
+                            return { status: 'written' };
+                        },
+                    },
+                });
+                const factory = {
+                    type: 'setToasterFactoryKit',
+                    payload: {
+                        trackId: track.id,
+                        deviceId: DEVICE_ID,
+                        deviceIds: track.devices.map((item) => item.id),
+                        before,
+                        after,
+                        label: 'Load kit',
+                    },
+                } as const;
+                const sibling = { type: 'setTempo', payload: { bpm: 120 } } as const;
+                const actions = phase === 'post-commit' ? [sibling, factory] : [factory, sibling];
+                current.setParam.mockClear();
+                current.setPadParam.mockClear();
+                other.setParam.mockClear();
+                other.setPadParam.mockClear();
+                const pending = commandUseCases.executeAppActionBatch(actions);
+                batch = pending;
+                const reachedGate = await Promise.race([entered.promise.then(() => true), pending.then(() => false)]);
+                expect(reachedGate).toBe(true);
+                const visible = trackStore.value?.tracks[0]?.devices.find((item) => item.id === DEVICE_ID);
+                function verifyPublishedAtGate(): void {
+                    expect(publishedChunk()).toEqual(after);
+                    expect(visible?.deviceState).toEqual(after);
+                    expect(selectedState().kit).toEqual(fromToasterKitState(after));
+                    expect(selectedState().kit.name).toBe(presetName);
+                    expect(current.setPadParam).toHaveBeenCalledWith(14, projectedName, projectedValue);
+                }
+                function verifyStagedAtGate(): void {
+                    expect(publishedChunk()).toEqual(before);
+                    expect(visible?.deviceState).toEqual(after);
+                    expect(selectedState().kit).toEqual(oldKit);
+                    expect(current.setParam).not.toHaveBeenCalled();
+                    expect(current.setPadParam).not.toHaveBeenCalled();
+                    expect(other.setParam).not.toHaveBeenCalled();
+                    expect(other.setPadParam).not.toHaveBeenCalled();
+                }
+                if (phase === 'post-commit') {
+                    verifyPublishedAtGate();
+                } else {
+                    verifyStagedAtGate();
+                }
+                expect(visible?.id).toBe(DEVICE_ID);
+                expect(resolveEligibleDeviceWriteTarget(DEVICE_ID)).toMatchObject({
+                    status: 'eligible',
+                    trackId: track.id,
+                    deviceId: DEVICE_ID,
+                });
+                render(<ToasterPanel deviceId={DEVICE_ID} />);
+                const expectedName = phase === 'post-commit' ? newPad.name : oldPad.name;
+                expect(screen.getByRole('button', { name: `Trigger ${expectedName}` })).toBeInTheDocument();
+                expect(screen.getByTestId('toaster-pad-0')).toHaveAttribute('aria-pressed', 'true');
+                view('Pattern');
+                fireEvent.click(screen.getByRole('button', { name: '16 Levels mode' }));
+                fireEvent.change(screen.getByRole('combobox', { name: '16 Levels target' }), {
+                    target: { value: 'decay' },
+                });
+                fireEvent.click(screen.getByRole('button', { name: 'Note repeat mode' }));
+                vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+                const pad = screen.getByTestId('toaster-pad-2');
+                fireEvent.mouseDown(pad, { button: 0 });
+                const lock = { name: 'decay', value: 3 / 16 };
+                expect(current.scheduleHit).toHaveBeenCalledWith(
+                    expect.objectContaining({ pad: 0, velocity: 127, padParams: [lock] })
+                );
+                const held = activeNoteRepeatSessions.get(DEVICE_ID);
+                expect(held).toMatchObject({ padIndex: 0, velocity: 127, lock });
+                release.resolve();
+                await act(async () => {
+                    await pending;
+                });
+                const outcome = await pending;
+                function verifyRefusal(): void {
+                    expect(refuseCandidate).toHaveBeenCalledOnce();
+                }
+                function verifyRollback(): void {
+                    expect(outcome).toMatchObject({ status: 'conflicted' });
+                    expect(publishedChunk()).toEqual(before);
+                    expect(
+                        trackStore.value?.tracks[0]?.devices.find((item) => item.id === DEVICE_ID)?.deviceState ?? null
+                    ).toEqual(before);
+                    expect(commandUseCases.captureUndoHistory()).toEqual(oldHistory);
+                    expect(selectedState().kit).toEqual(oldKit);
+                    expect(current.setParam).not.toHaveBeenCalled();
+                    expect(current.setPadParam).not.toHaveBeenCalled();
+                    expect(other.setParam).not.toHaveBeenCalled();
+                    expect(other.setPadParam).not.toHaveBeenCalled();
+                    expect(held?.lock).toEqual(lock);
+                }
+                function verifyCommit(): void {
+                    expect(outcome).toMatchObject({ status: 'committed' });
+                    expect(publishedChunk()).toEqual(after);
+                    expect(
+                        trackStore.value?.tracks[0]?.devices.find((item) => item.id === DEVICE_ID)?.deviceState
+                    ).toEqual(after);
+                    expect(selectedState().kit).toEqual(fromToasterKitState(after));
+                    expect(selectedState().kit.name).toBe(presetName);
+                    expect(current.setPadParam).toHaveBeenCalledWith(14, projectedName, projectedValue);
+                    expect(activeNoteRepeatSessions.get(DEVICE_ID)).toBe(held);
+                }
+                function verifyRetainedLock(): void {
+                    expect(held?.lock).toEqual(lock);
+                }
+                function verifyClearedLock(): void {
+                    expect.soft(held?.lock).toBeUndefined();
+                }
+                if (phase === 'validation-rollback') {
+                    verifyRefusal();
+                }
+                if (phase === 'rollback' || phase === 'validation-rollback') {
+                    verifyRollback();
+                } else {
+                    verifyCommit();
+                    if (phase === 'post-commit') {
+                        verifyRetainedLock();
+                    } else {
+                        verifyClearedLock();
+                    }
+                }
+                current.noteOn.mockClear();
+                current.scheduleHit.mockClear();
+                engine.getAudioTime.mockReturnValue(0.125);
+                act(() => {
+                    vi.advanceTimersByTime(125);
+                });
+                function verifyOrdinaryTick(): void {
+                    expect.soft(current.noteOn).toHaveBeenCalledExactlyOnceWith(0, 127);
+                    expect.soft(current.scheduleHit).not.toHaveBeenCalled();
+                }
+                function verifyLockedTick(): void {
+                    expect(current.scheduleHit).toHaveBeenCalledExactlyOnceWith(
+                        expect.objectContaining({ pad: 0, velocity: 127, padParams: [lock] })
+                    );
+                }
+                if (phase === 'commit') {
+                    verifyOrdinaryTick();
+                } else {
+                    verifyLockedTick();
+                }
+                fireEvent.mouseUp(pad);
+            } finally {
+                release.resolve();
+                try {
+                    if (batch) {
+                        await batch;
+                    }
+                } finally {
+                    disposeProject();
+                }
+            }
+        }
+    );
+
     it('keeps Master connected to the real owning action in sections and isolates device identities', async () => {
         const disposeProject = await prepareMasterProject();
         try {
@@ -436,7 +1121,8 @@ describe('Toaster sections keep the real performance connected', () => {
                     trackStore.value?.tracks[0]?.devices.find((device) => device.id === DEVICE_ID)?.deviceState?.data
                 ).toHaveProperty('kit.masterGain', 0)
             );
-            view('Pattern');
+            view('Mixer');
+            expect(screen.getByRole('tab', { name: 'Mixer' })).toHaveAttribute('aria-selected', 'true');
             fireEvent.keyDown(screen.getByRole('slider', { name: 'Master' }), { key: 'End' });
             await waitFor(() => expect(selectedState().kit.masterGain).toBe(2));
             expect(current.setParam).toHaveBeenLastCalledWith('master_gain', 2);
@@ -617,7 +1303,7 @@ describe('Toaster sections keep the real performance connected', () => {
         const revision = settlePendingProjectWritesAndCaptureRevision();
         const history = undoStore.value;
         vi.clearAllMocks();
-        for (const section of ['Pad', 'Pattern', 'Mixer', 'Kits'] as const) {
+        for (const section of ['Mixer', 'Pattern', 'Kits'] as const) {
             view(section);
         }
         expect(selectedState()).toBe(state);
@@ -636,7 +1322,9 @@ describe('Toaster sections keep the real performance connected', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Note repeat mode' }));
         fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
         expect(selectedState().isPlaying).toBe(false);
-        expect(screen.getByText(/Play sounds the pattern live only/)).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Play' })).toHaveAccessibleDescription(
+            /Play sounds the pattern live only/
+        );
     });
     it('stops a playing pattern when the selected pattern groove becomes unavailable', async () => {
         const previousGroove = grooveTemplateStore.value;
@@ -729,7 +1417,7 @@ describe('Toaster sections keep the real performance connected', () => {
         const releasesAtPlay = current.allNotesOff.mock.calls.length;
         fireEvent.click(screen.getByRole('button', { name: 'Note repeat mode' }));
         const pad = screen.getByTestId('toaster-pad-2');
-        const viewControl = screen.getByRole('button', { name: 'Pattern' });
+        const viewControl = screen.getByRole('tab', { name: 'Pattern' });
 
         act(() => pad.focus());
         fireEvent.keyDown(pad, { key: ' ' });

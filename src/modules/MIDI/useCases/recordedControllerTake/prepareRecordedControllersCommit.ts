@@ -71,6 +71,45 @@ function clearCapturedSeeds(clipId: string, seeds: readonly (readonly unknown[] 
     }
 }
 
+function isCommitOwnerValid(input: {
+    clipId: string;
+    root: ReturnType<typeof captureProjectRootIdentity>;
+    buffer: RecordedControllerBuffer | undefined;
+    currentBuffer: RecordedControllerBuffer | undefined;
+    carried: ReturnType<typeof recordedControllerTakeState.carriedOverClips.get>;
+}): boolean {
+    const state = recordedControllerTakeState;
+    if (captureProjectRootIdentity() !== input.root) {
+        return false;
+    }
+    if (input.buffer !== undefined && input.currentBuffer !== input.buffer) {
+        return false;
+    }
+    if (state.committedClipIds.has(input.clipId)) {
+        return false;
+    }
+    return state.carriedOverClips.get(input.clipId) === input.carried;
+}
+
+function finalizeBufferState(
+    clipId: string,
+    carried: ReturnType<typeof recordedControllerTakeState.carriedOverClips.get>,
+    hasSuffix: boolean
+): void {
+    const state = recordedControllerTakeState;
+    if (!hasSuffix) {
+        state.buffers.delete(clipId);
+    }
+    if (carried) {
+        state.carriedOverClips.delete(clipId);
+    }
+    if (carried || hasSuffix) {
+        state.openedClipIds.delete(clipId);
+    } else {
+        state.committedClipIds.add(clipId);
+    }
+}
+
 /** Plan once; publication alone consumes this captured owner's runtime prefix. */
 export function prepareRecordedControllersCommit(input: Parameters<typeof planRecordedControllers>[0]) {
     const clipId = input.clip.id;
@@ -83,32 +122,38 @@ export function prepareRecordedControllersCommit(input: Parameters<typeof planRe
     const ccIds = buffer?.cc.map((row) => row.id) ?? [];
     const bendIds = buffer?.pitchBend.map((row) => row.id) ?? [];
     const stateAfterDeclared = carried?.declared?.stateAfter;
+    const commitToken = Symbol(clipId);
+    state.preparedCommitClipIds.set(clipId, commitToken);
     let finished = false;
+
+    function release(): void {
+        if (state.preparedCommitClipIds.get(clipId) === commitToken) {
+            state.preparedCommitClipIds.delete(clipId);
+        }
+    }
 
     async function finish(): Promise<void> {
         if (finished) {
             return;
         }
         finished = true;
+        release();
+        const currentBuffer = state.buffers.get(clipId);
         if (
-            captureProjectRootIdentity() !== root ||
-            state.buffers.get(clipId) !== buffer ||
-            state.carriedOverClips.get(clipId) !== carried
+            !isCommitOwnerValid({ clipId, root, buffer, currentBuffer, carried }) ||
+            !hasCapturedPrefix(currentBuffer, ccIds, bendIds)
         ) {
             return;
         }
-        if (!hasCapturedPrefix(buffer, ccIds, bendIds)) {
-            return;
-        }
-        const hasSuffix = consumeBufferPrefix({ clipId, buffer, ccIds, bendIds, carried, stateAfterDeclared });
-        if (carried) {
-            state.carriedOverClips.delete(clipId);
-        }
-        if (carried || hasSuffix) {
-            state.openedClipIds.delete(clipId);
-        } else {
-            state.committedClipIds.add(clipId);
-        }
+        const hasSuffix = consumeBufferPrefix({
+            clipId,
+            buffer: currentBuffer,
+            ccIds,
+            bendIds,
+            carried,
+            stateAfterDeclared,
+        });
+        finalizeBufferState(clipId, carried, hasSuffix);
         clearCapturedSeeds(clipId, seeds);
         if (hasSuffix && transportStore.value?.isRecording !== true) {
             await endRecordedControllerTake();
@@ -119,5 +164,6 @@ export function prepareRecordedControllersCommit(input: Parameters<typeof planRe
         rows,
         write: () => writeRecordedControllerRows({ clipId, ...rows }),
         finish,
+        release,
     };
 }

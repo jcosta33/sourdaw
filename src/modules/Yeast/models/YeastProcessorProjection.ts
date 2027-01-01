@@ -16,7 +16,7 @@ export type YeastProcessorProjection = YeastProcessorProjectionItem[];
  * `MidiRack.topologyMatches` applies the same rule to the processors the worker
  * runs and settles the rack (note-offs, processor resets) when it fails, so a
  * caller deciding whether delivering a projection would settle the worker uses
- * this. `MidiRack.spec.ts` pins the two to agree.
+ * this. The two must agree.
  */
 export function sameYeastProcessorTopology(
     left: readonly YeastProcessorProjectionItem[],

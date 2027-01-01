@@ -1,19 +1,16 @@
 //! Allocation guards for every `#[wasm_bindgen]` render export in this crate.
 //!
-//! `crates/daw-dsp/AGENTS.md` states the RT contract as "allocation-free audio
-//! path, proven by `assert_no_alloc` tests". Before this file that claim was
-//! carried by three families (toaster, grinder, scoring) plus two `proof`
-//! stages; bacteria, fermenter, gluten, grand_boule, knead and levain had a
-//! guard on `set_param_by_id` or nothing at all, so an allocation added to
-//! their render paths shipped silently. On `wasm32` an allocation that grows
-//! linear memory calls `memory.grow()` on the audio thread.
+//! The RT contract is that the audio path allocates nothing and locks nothing;
+//! these `assert_no_alloc` tests prove the allocation half. On `wasm32` an
+//! allocation that grows linear memory calls `memory.grow()` on the audio
+//! thread.
 //!
-//! Each test here drives its engine into a *configured, audibly active* state
-//! (asserted by a non-silence / signal-changed check outside the guard) and
-//! then runs the real block loop inside `assert_no_alloc`. Driving the engine
-//! matters: several engines early-return when every stage is at its default,
-//! so a guard around an unconfigured instance would pass without executing the
-//! DSP it claims to cover.
+//! Each render-export guard here drives its engine into a *configured, audibly
+//! active* state (asserted by a non-silence / signal-changed check outside the
+//! guard) and then runs the real block loop inside `assert_no_alloc`. Driving
+//! the engine matters: several engines early-return when every stage is at its
+//! default, so a guard around an unconfigured instance would pass without
+//! executing the DSP it claims to cover.
 //!
 //! The interceptor only exists in debug builds — `assert_no_alloc`'s
 //! `disable_release` feature is on by default, so in release
@@ -227,8 +224,7 @@ fn bacteria_process_does_not_allocate_with_codec_and_distortion_engaged() {
     // Prove the codec stage was actually engaged rather than gated off. An
     // identically-driven instance with the codec disabled must produce a
     // different signal; if the two match, the guard above ran over a stage
-    // that was never switched on and this test would pass for the wrong
-    // reason — which is how the first draft of it passed.
+    // that was never switched on and this test would pass for the wrong reason.
     let mut without_codec = BacteriaInstance::new(SAMPLE_RATE);
     without_codec.set_param("bandCount", 3.0);
     without_codec.set_param("band0_distortionEnabled", 1.0);
@@ -321,6 +317,55 @@ fn bacteria_granular_process_does_not_allocate_with_grains_sounding() {
     );
 }
 
+/// The drawn Custom curve rebuilds its lookup table on the render thread, on
+/// the first sample after a handle moves.
+#[test]
+fn bacteria_custom_curve_rebuilds_without_allocating() {
+    use daw_dsp::bacteria::BacteriaInstance;
+
+    let mut instance = BacteriaInstance::new(SAMPLE_RATE);
+    instance.set_param("bandCount", 1.0);
+    instance.set_param("band0_distortionEnabled", 1.0);
+    instance.set_param("band0_distortionMode", 8.0);
+    instance.set_param("band0_drive", 40.0);
+    instance.set_param("band0_driveCurveDrawn", 1.0);
+    instance.set_param("band0_driveCurveY1", 1.0);
+    instance.set_param("mix", 1.0);
+    instance.process(BLOCK as u32);
+
+    let mut outputs = [0.0_f32; 2];
+    assert_no_alloc(|| {
+        for (pass, handle_y) in [1.0_f32, -1.0].into_iter().enumerate() {
+            instance.set_param("band0_driveCurveY1", handle_y);
+            instance.set_param("band0_driveCurveY2", handle_y);
+            for block in 0..GUARDED_BLOCKS {
+                // SAFETY: input buffers are 4096 samples (`BacteriaInstance::new`),
+                // never resized, and `BLOCK` (128) is within them.
+                unsafe {
+                    fill_input(
+                        instance.get_input_left_ptr(),
+                        instance.get_input_right_ptr(),
+                        BLOCK,
+                        block * BLOCK,
+                    );
+                }
+                let out = instance.process(BLOCK as u32);
+                // SAFETY: `out` is the 4096-sample output-left buffer and
+                // `BLOCK - 1` is within it.
+                let last = unsafe { out.add(BLOCK - 1) };
+                // SAFETY: `last` is in bounds of that initialised buffer and
+                // nothing has written the instance since `process` returned.
+                outputs[pass] = unsafe { *last };
+            }
+        }
+    });
+
+    assert!(
+        (outputs[0] - outputs[1]).abs() > 1e-4,
+        "both curves rendered {outputs:?}, so the change of curve never reached the table"
+    );
+}
+
 /// The Smudge distortion mode is the second transform in this engine that runs
 /// over a scratch frame — a 2048-point overlap-add STFT per channel, firing
 /// every 512 samples — and it is not reached by the test above, which leaves
@@ -338,7 +383,7 @@ fn bacteria_smudge_mode_does_not_allocate() {
     let mut instance = BacteriaInstance::new(SAMPLE_RATE);
     instance.set_param("bandCount", 1.0);
     instance.set_param("band0_distortionEnabled", 1.0);
-    instance.set_param("band0_distortionMode", 7.0); // smudge
+    instance.set_param("band0_distortionMode", 7.0);
     instance.set_param("band0_drive", 40.0);
     instance.set_param("mix", 1.0);
 
@@ -376,8 +421,7 @@ fn bacteria_smudge_mode_does_not_allocate() {
 
     // The measured block is refilled like every other one. Leaving the stale
     // input in place would compare this block against a *different* block of
-    // the reference below, and the two would then diverge whatever mode ran —
-    // which is how the first draft of this test passed with smudge removed.
+    // the reference below, and the two would then diverge whatever mode ran.
     const MEASURE_BLOCK: usize = 8 + SMUDGE_BLOCKS;
     // SAFETY: input buffers are 4096 samples (`BacteriaInstance::new`), never
     // resized, and `BLOCK` (128) is within them.
@@ -400,9 +444,9 @@ fn bacteria_smudge_mode_does_not_allocate() {
          exercise its DSP"
     );
 
-    // Prove the guarded region ran *smudge* and not the soft-clip fallback the
-    // mode used to land on. An identically-driven instance left on soft-clip
-    // must produce a different signal.
+    // Prove the guarded region ran *smudge* and not the soft-clip fallback. An
+    // identically-driven instance left on soft-clip must produce a different
+    // signal.
     let mut soft_clip = BacteriaInstance::new(SAMPLE_RATE);
     soft_clip.set_param("bandCount", 1.0);
     soft_clip.set_param("band0_distortionEnabled", 1.0);
@@ -440,8 +484,8 @@ fn bacteria_smudge_mode_does_not_allocate() {
 
 /// `note_on` is not a render export, but it runs on the audio thread: the
 /// native host drains its command ring inside the process callback, and the
-/// worklet dispatches port messages on the render thread. Since a note now
-/// routes through `crumbs::modes` to build its trigger params, an allocation
+/// worklet dispatches port messages on the render thread. A note routes through
+/// `crumbs::modes` to build its trigger params, so an allocation
 /// added to any of the three mapping functions would land there — a `Vec` for
 /// a marker search, a clone of a `PadConfig` — and `process` guards would not
 /// see it.
@@ -501,7 +545,7 @@ fn crumbs_note_on_does_not_allocate_in_any_mode() {
     assert_no_alloc(|| {
         // More notes than the 128-voice pool holds, so voice stealing and the
         // choke pass are inside the guard as well as the mapping.
-        // `SetActiveSample` is in the loop because selecting a sample now
+        // `SetActiveSample` is in the loop because selecting a sample
         // looks the frame count up in the pool and feeds both mode defaults.
         for round in 0..200_u8 {
             engine.handle_command(CrumbsCommand::SetActiveSample(sample_id));
@@ -581,11 +625,10 @@ fn crumbs_pad_audition_attack_and_release_do_not_allocate() {
 /// messages on the render thread — so filing a sample in the pool is an
 /// audio-thread operation whatever its name suggests.
 ///
-/// It used to grow the pool's slot vector with a push loop, which allocates
-/// (audit F4). Nothing else guards it: every other crumbs test in this file
-/// pools its samples *before* arming the interceptor, which is exactly the
-/// shape that let the allocation live in a "management thread" path that the
-/// audio thread reaches on every sample load.
+/// Nothing else guards it: every other crumbs test in this file pools its
+/// samples *before* arming the interceptor, which is exactly the shape that
+/// would hide an allocation in a "management thread" path that the audio thread
+/// reaches on every sample load.
 ///
 /// The `Arc`s and their PCM are built outside the guard, because that half is
 /// genuinely the sender's work: the command carries a pointer, and the audio
@@ -665,11 +708,8 @@ fn crumbs_process_does_not_allocate_with_a_sample_playing() {
     // Engage the filter as well: it is bypassed at the shipped 20 kHz default,
     // so leaving it there would exclude the SVF from the guarded path.
     //
-    // `filterResonance` reads Q, so this was written as `0.4` back when the
-    // setter clamped a Q reading into 0–1: 8.3 is the Q that 0.4 resolved to
-    // (`0.5 + 0.4 × 19.5`), i.e. the same filter state this guard has always
-    // run against, restated in the parameter's real units. In Q it would have
-    // been below the knob's 0.5 floor and pinned to the least resonant setting.
+    // `filterResonance` is in Q; 8.3 is above the knob's 0.5 floor, so the
+    // filter is engaged rather than pinned to its least resonant setting.
     instance.set_param("filterCutoff", 2_000.0);
     instance.set_param("filterResonance", 8.3);
 
@@ -744,9 +784,8 @@ fn crumbs_voice_stealing_does_not_allocate() {
     // A steal hands the incoming note a voice that came fresh out of the pool
     // and `trigger` reconfigures it, so anything that sizes per-voice storage
     // from a parameter would allocate right there — and only at a value where
-    // the setter has real work to do. Fermenter shipped exactly that trap: its
-    // unison oscillator grew a buffer in `set_voices`, and the guard missed it
-    // because it ran at the default unison of 1, where the early return fires.
+    // the setter has real work to do. A guard at the default sees the early
+    // return and misses it.
     //
     // Crumbs has no such parameter today — `CrumbsVoice` owns no heap storage
     // at all, which `crumbs::engine`'s `needs_drop` assertion enforces at
@@ -754,9 +793,7 @@ fn crumbs_voice_stealing_does_not_allocate() {
     // check. It still costs nothing to steal with the filter engaged, the
     // envelope shaped and eight stacked voices per note-on instead of one.
     //
-    // `filterResonance` is in Q; 8.3 is the Q the previous literal `0.4`
-    // resolved to under the old clamp-as-normalised setter, so the guarded
-    // filter state is unchanged.
+    // `filterResonance` is in Q; 8.3 is above the knob's 0.5 floor.
     instance.set_param("filterCutoff", 2_000.0);
     instance.set_param("filterResonance", 8.3);
     instance.set_param("attack", 0.05);
@@ -877,15 +914,15 @@ fn crust_process_does_not_allocate_while_limiting() {
     instance.set_param("ceiling", -1.0);
     instance.set_param("lookahead", 5.0);
     instance.set_param("true_peak", 1.0);
-    instance.set_param("multi_band", 2.0); // 5 bands
-    instance.set_param("stereo_mode", 1.0); // mid/side
+    instance.set_param("multi_band", 2.0);
+    instance.set_param("stereo_mode", 1.0);
     instance.set_param("sat_enabled", 1.0);
     instance.set_param("sat_algorithm", 2.0);
     instance.set_param("sat_drive", 9.0);
     instance.set_param("sat_mix", 60.0);
     instance.set_param("oversampling", 32.0);
     instance.set_param("sc_hpf_enabled", 1.0);
-    instance.set_param("dither", 3.0); // noise-shaped
+    instance.set_param("dither", 3.0);
     instance.set_param("output_bit_depth", 16.0);
 
     // SAFETY: both pointers are `CrustInstance`'s input buffers, which
@@ -906,6 +943,7 @@ fn crust_process_does_not_allocate_while_limiting() {
     assert_all_finite(&warmup, "crust");
 
     assert_no_alloc(|| {
+        instance.set_param("reset_loudness", 1.0);
         for block in 0..GUARDED_BLOCKS {
             // SAFETY: input buffers are 4096 samples (`CrustInstance::new`),
             // never resized, and `BLOCK` (128) is within them.
@@ -935,6 +973,47 @@ fn crust_process_does_not_allocate_while_limiting() {
         "crust applied {:.2} dB of gain reduction, so the guarded region ran a \
          limiter that was never limiting",
         instance.get_gr_db()
+    );
+}
+
+#[test]
+fn crust_scheduled_mix_process_does_not_allocate() {
+    use daw_dsp::crust::CrustInstance;
+    let mut instance = CrustInstance::new(SAMPLE_RATE);
+    instance.set_param("sat_enabled", 1.0);
+    instance.set_param("sat_drive", 12.0);
+    instance.set_param("sat_mix", 50.0);
+    // SAFETY: the input pointers each reference 4096 frames; BLOCK is 128.
+    unsafe {
+        fill_input(
+            instance.get_input_left_ptr(),
+            instance.get_input_right_ptr(),
+            BLOCK,
+            0,
+        );
+    }
+    // SAFETY: the mix pointer references 4096 frames; BLOCK is 128, and
+    // the resulting slice is used before the instance is accessed again.
+    unsafe {
+        std::slice::from_raw_parts_mut(instance.get_sat_mix_automation_ptr(), BLOCK).fill(50.0);
+    }
+    instance.process_with_sat_mix_automation(BLOCK as u32, 0);
+    assert_no_alloc(|| {
+        for _ in 0..GUARDED_BLOCKS {
+            instance.process_with_sat_mix_automation(BLOCK as u32, 0);
+        }
+    });
+    // SAFETY: the returned output has 4096 frames and is not mutated while read.
+    let out = unsafe {
+        read_output(
+            instance.process_with_sat_mix_automation(BLOCK as u32, 0),
+            BLOCK,
+        )
+    };
+    assert_all_finite(&out, "crust scheduled mix");
+    assert!(
+        peak(&out) > 1e-4,
+        "scheduled processing must exercise audio"
     );
 }
 
@@ -1090,14 +1169,11 @@ fn fermenter_scheduled_note_offsets_do_not_allocate() {
 /// Eight steals per block also exhausts all 16 crossfade slots well inside the
 /// first 10 ms fade, covering the slot-recycling branch.
 ///
-/// Unison is set above 1 deliberately, and it is the whole point of the guard
-/// rather than incidental configuration. A steal hands the incoming note a
-/// `Voice` taken from `steal_tails`, which `Voice::new` built with a
-/// single-element unison `Vec`; `note_on` then calls `set_unison(count, ..)` on
-/// it, and `UnisonOsc::set_voices` grows that `Vec`. At the default unison of 1
-/// the early return fires and nothing happens, so a guard left at the default
-/// exercises the steal path and still reports clean while `process` allocates
-/// for every user who ever turned unison up.
+/// Unison is set above 1 deliberately: a steal hands the incoming note a
+/// `Voice` whose `UnisonOsc` starts with one voice, and `note_on` then calls
+/// `set_unison(count, ..)` on it. `UnisonOsc::new` reserves capacity for the
+/// whole accepted 1–16 range, so `set_voices` resizes within existing storage;
+/// this guard pins that resize as allocation-free.
 #[test]
 fn fermenter_voice_stealing_does_not_allocate() {
     use daw_dsp::fermenter::FermenterInstance;
@@ -1108,10 +1184,10 @@ fn fermenter_voice_stealing_does_not_allocate() {
     instance.set_param("amp_sustain", 1.0);
     instance.set_param("amp_release", 2.0);
     instance.set_param("unison_voices", 8.0);
-    // Glide armed, so the guarded note-ons take the portamento branch. Left at
-    // the default 0 this test never entered it, and the glide path — which
-    // reads the synth-level last-played pitch and seeds each stolen voice from
-    // it — had never been under the allocation interceptor at all.
+    // Glide armed, so the guarded note-ons take the portamento branch. At the
+    // default 0 this test never enters it; the glide path — which reads the
+    // synth-level last-played pitch and seeds each stolen voice from it — would
+    // stay outside the allocation interceptor.
     instance.set_param("portamento", 3.0);
 
     // Saturate the 16-slot pool outside the guard, so every guarded note-on is
@@ -1156,15 +1232,13 @@ fn fermenter_voice_stealing_does_not_allocate() {
     );
 }
 
-/// Raising the unison count while voices sound, which allocated before the
-/// crossfade-slot work and does not now.
+/// Raising the unison count while voices sound.
 ///
-/// This is not the steal regression above — it fails on `main` too. Automating
-/// or sweeping `unison_voices` reaches `UnisonOsc::set_voices` for every
-/// sounding voice, and a `Vec` sized for the count it happens to hold has to
-/// grow every time the knob goes up. Reserving the full `clamp(1, 16)` range at
-/// construction closes both paths, so the pre-existing one is pinned here
-/// rather than left to be rediscovered.
+/// Automating or sweeping `unison_voices` reaches `UnisonOsc::set_voices` for
+/// every sounding voice, and a `Vec` sized for the count it happens to hold has
+/// to grow every time the knob goes up. Reserving the full `clamp(1, 16)` range
+/// at construction closes that path, so it is pinned here rather than left to
+/// be rediscovered.
 #[test]
 fn fermenter_unison_sweep_does_not_allocate() {
     use daw_dsp::fermenter::FermenterInstance;
@@ -1274,8 +1348,8 @@ fn gluten_process_does_not_allocate_while_compressing() {
 /// same level and each topology takes a fast route that runs *one* gain path
 /// and copies it — so the guard above, which sits at the default, never
 /// executes the second channel's ballistics at all. The branch that only runs
-/// below link 1 is the newer code and the one with two envelopes to keep, so
-/// it is the branch that needs the allocation claim.
+/// below link 1 has two envelopes to keep, so it is the branch that needs the
+/// allocation claim.
 #[test]
 fn gluten_process_does_not_allocate_with_an_unlinked_detector() {
     use daw_dsp::gluten::GlutenInstance;
@@ -1408,15 +1482,102 @@ fn gluten_process_does_not_allocate_with_lookahead_on_every_topology() {
     }
 }
 
+/// Bypassed Gluten still meters the signal it passes through.
+///
+/// The guards above all run the compressor, so the early-return bypass branch
+/// (and its gain-matched variant) was never inside `assert_no_alloc`. Bypass
+/// reads the block to update its meters, so both branches carry the same
+/// no-allocation claim.
+#[test]
+fn gluten_bypass_does_not_allocate() {
+    use daw_dsp::gluten::GlutenInstance;
+
+    let mut instance = GlutenInstance::new(SAMPLE_RATE);
+    instance.set_param("threshold", -24.0);
+    instance.set_param("ratio", 8.0);
+    instance.set_param("attack", 5.0);
+    instance.set_param("release", 100.0);
+    instance.set_param("gain_match_bypass", 1.0);
+
+    // A compressing block fills the loudness the gain-matched bypass reads, so
+    // the compensation really applies inside the guard.
+    for block in 0..2 {
+        // SAFETY: both pointers are `GlutenInstance`'s input buffers, which
+        // `GlutenInstance::new` allocates at 4096 samples and nothing resizes;
+        // `BLOCK` (128) is within them.
+        unsafe {
+            fill_input(
+                instance.get_input_left_ptr(),
+                instance.get_input_right_ptr(),
+                BLOCK,
+                block * BLOCK,
+            );
+        }
+        // SAFETY: `process` returns the output-left buffer, allocated at 4096
+        // samples in `GlutenInstance::new` and never resized; `BLOCK` (128) is
+        // within it and nothing touches the instance until the read finishes.
+        let warmup = unsafe { read_output(instance.process(BLOCK as u32), BLOCK) };
+        assert_all_finite(&warmup, "gluten bypass warm-up");
+    }
+    assert!(
+        instance.get_gr_db() < -1.0,
+        "gluten did not compress before bypass, so gain-matched bypass has no loudness to match"
+    );
+
+    instance.set_param("bypass", 1.0);
+    assert_no_alloc(|| {
+        for block in 0..GUARDED_BLOCKS {
+            // SAFETY: input buffers are 4096 samples (`GlutenInstance::new`),
+            // never resized, and `BLOCK` (128) is within them.
+            unsafe {
+                fill_input(
+                    instance.get_input_left_ptr(),
+                    instance.get_input_right_ptr(),
+                    BLOCK,
+                    (block + 2) * BLOCK,
+                );
+            }
+            instance.process(BLOCK as u32);
+        }
+    });
+
+    instance.set_param("gain_match_bypass", 0.0);
+    assert_no_alloc(|| {
+        for block in 0..GUARDED_BLOCKS {
+            // SAFETY: input buffers are 4096 samples (`GlutenInstance::new`),
+            // never resized, and `BLOCK` (128) is within them.
+            unsafe {
+                fill_input(
+                    instance.get_input_left_ptr(),
+                    instance.get_input_right_ptr(),
+                    BLOCK,
+                    (block + 2 + GUARDED_BLOCKS) * BLOCK,
+                );
+            }
+            instance.process(BLOCK as u32);
+        }
+    });
+
+    // SAFETY: `process` returns the 4096-sample output-left buffer
+    // (`GlutenInstance::new`); `BLOCK` (128) is within it and nothing touches
+    // the instance until the read finishes.
+    let out = unsafe { read_output(instance.process(BLOCK as u32), BLOCK) };
+    assert_all_finite(&out, "gluten bypass");
+    assert!(peak(&out) > 1e-4, "gluten bypass fell silent");
+    assert_eq!(instance.get_gr_db(), 0.0, "gluten bypass reduction");
+    assert!(
+        instance.get_input_db() > -100.0,
+        "gluten bypass does not meter the signal passing through"
+    );
+}
+
 /// Driven at **non-default** calibration on purpose.
 ///
 /// `cc_smoothing_ms` defaults to 0, and at 0 `advance_sustain_smoothing`
 /// early-returns before it computes anything — the coefficient path this
 /// guard exists to cover never runs, and neither does the damper retune it
-/// feeds. Three GrandBoule guards in this file used to sit at that default,
-/// which is the same shape as the voice-stealing guard that ran at unison 1
-/// and the other default-blind guards this crate has collected: the assertion
-/// is green because the code under it never executed.
+/// feeds. A guard at that default would be green because the code under it
+/// never executed.
 ///
 /// So: a real smoothing constant, a calibrated lift point, one key released
 /// under a moving pedal (a held key short-circuits `damper_bandwidth_for_key`
@@ -1880,28 +2041,28 @@ fn stage_two_mic_levain_zones(instance: &mut daw_dsp::levain::LevainInstance, sa
     let frame_count = LEVAIN_RT_FRAMES;
     for mic_id in 0..LEVAIN_RT_MICS as u8 {
         instance.add_zone(
-            u32::from(mic_id), // zone_id
-            sample_id,         // sample_id
-            0,                 // articulation_id
-            69,                // root_note
-            0.0,               // tune_cents
-            0,                 // lo_key
-            127,               // hi_key
-            0,                 // lo_vel
-            127,               // hi_vel
-            0,                 // rr_pos
-            1,                 // rr_len
-            mic_id,            // mic_id
-            false,             // is_release
-            1,                 // loop_mode: forward, so a held note never runs out of sample
-            0,                 // loop_start
-            frame_count,       // loop_end
-            0,                 // loop_crossfade
-            0.0,               // gain_db
-            0.005,             // attack
-            0.1,               // decay
-            1.0,               // sustain
-            0.3,               // release
+            u32::from(mic_id),
+            sample_id,
+            0,
+            69,
+            0.0,
+            0,
+            127,
+            0,
+            127,
+            0,
+            1,
+            mic_id,
+            false,
+            1, // loop_mode: forward, so a held note never runs out of sample
+            0,
+            frame_count,
+            0,
+            0.0,
+            0.005,
+            0.1,
+            1.0,
+            0.3,
         );
     }
 }
@@ -2173,9 +2334,8 @@ fn levain_note_lifecycle_does_not_allocate_on_slurs_and_note_offs() {
 /// zone map, the old transition store or the old PCM pool fails here.
 ///
 /// The staged bank carries more transitions than a fresh `Vec` holds without
-/// regrowing (the original `LegatoTransitionStore::add` push allocated 48
-/// bytes), shares its PCM pool with a second instance as production followers
-/// do, and replaces a bank that is sounding two held notes.
+/// regrowing, shares its PCM pool with a second instance as production
+/// followers do, and replaces a bank that is sounding two held notes.
 #[test]
 fn levain_bank_commit_with_a_transition_does_not_allocate() {
     use daw_dsp::levain::LevainInstance;
@@ -2201,7 +2361,7 @@ fn levain_bank_commit_with_a_transition_does_not_allocate() {
     stage_two_mic_levain_zones(&mut instance, sounding_sample);
     // The sounding bank owns a transition store with heap storage, so a commit
     // that dropped it would free here.
-    instance.add_legato_transition(2, 0, 3, sounding_sample, 20.0);
+    instance.add_legato_transition(2, 0, 3, sounding_sample, 20.0, None);
     assert!(instance.build_zone_map(1, LEVAIN_RT_MICS));
     assert!(instance.commit_sample_bank());
     instance.note_on(60, 100);
@@ -2220,7 +2380,7 @@ fn levain_bank_commit_with_a_transition_does_not_allocate() {
     assert!(instance.attach_sample_bank("levain-commit-guard-shared-bank"));
     stage_two_mic_levain_zones(&mut instance, shared_sample);
     for interval in 0..TRANSITIONS {
-        instance.add_legato_transition(interval - 3, 0, 3, shared_sample, 20.0);
+        instance.add_legato_transition(interval - 3, 0, 3, shared_sample, 20.0, None);
     }
     assert!(instance.build_zone_map(1, LEVAIN_RT_MICS));
 
@@ -2290,13 +2450,12 @@ fn levain_bank_abort_does_not_allocate() {
     let warmup = unsafe { read_output(instance.process(BLOCK as u32), BLOCK) };
     assert_all_finite(&warmup, "levain bank abort");
 
-    // An owner's staged bank: its own PCM, a built zone map and a transition.
     instance.begin_sample_bank("cello");
     let staged_sample = instance
         .add_sample(levain_rt_sample(), LEVAIN_RT_FRAMES, 1, SAMPLE_RATE)
         .expect("test sample should fit the bank");
     stage_two_mic_levain_zones(&mut instance, staged_sample);
-    instance.add_legato_transition(2, 0, 3, staged_sample, 20.0);
+    instance.add_legato_transition(2, 0, 3, staged_sample, 20.0, None);
     assert!(instance.build_zone_map(1, LEVAIN_RT_MICS));
 
     let mut aborted = false;
@@ -2311,11 +2470,10 @@ fn levain_bank_abort_does_not_allocate() {
     while !instance.release_retired_bank(2) {}
     assert!(!instance.has_retired_bank());
 
-    // A follower's staged bank: the pool is the owner's published one.
     instance.begin_sample_bank("viola");
     assert!(instance.attach_sample_bank("levain-abort-guard-shared-bank"));
     stage_two_mic_levain_zones(&mut instance, shared_sample);
-    instance.add_legato_transition(2, 0, 3, shared_sample, 20.0);
+    instance.add_legato_transition(2, 0, 3, shared_sample, 20.0, None);
     assert!(instance.build_zone_map(1, LEVAIN_RT_MICS));
 
     let mut aborted = false;

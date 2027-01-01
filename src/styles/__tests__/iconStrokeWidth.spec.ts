@@ -2,7 +2,7 @@
  * Every Lucide icon and every 16x16 `icon-line` drawing strokes its shapes at 1.2px at any drawn size, without
  * scaling the stroke with the icon. An ordinary svg keeps its own stroke.
  *
- * This compiles `main.css` with the installed Tailwind and matches the compiled selector against rendered shapes.
+ * This compiles the stylesheet with the installed Tailwind and matches the compiled selector against rendered shapes.
  * jsdom does not resolve `@layer` in its cascade, so the claim is asserted on the compiled rule's selector and body.
  */
 
@@ -16,10 +16,12 @@ import { ChevronLeft, Circle } from 'lucide-react';
 import { compile } from 'tailwindcss';
 import { describe, expect, it } from 'vitest';
 
+import { readStylesheet } from '../testing/readStylesheet';
+
 const stylesDirectory = resolve(process.cwd(), 'src/styles');
 const tailwindStylesheet = resolve(process.cwd(), 'node_modules/tailwindcss/index.css');
 
-const compiler = await compile(readFileSync(resolve(stylesDirectory, 'main.css'), 'utf8'), {
+const compiler = await compile(readStylesheet('src/styles/main.css'), {
     base: stylesDirectory,
     loadStylesheet: (id, base) => {
         const path = id === 'tailwindcss' ? tailwindStylesheet : resolve(base, id);

@@ -220,6 +220,8 @@ const OFFLINE_DEVICE_HYDRATION: Record<NativeDspDeviceType, HydrateOfflineDevice
     },
     'dutch-oven': null,
     'native-scoring': null,
+    // Its clip pitch state is not device setup: the offline scheduler posts it,
+    // with the render's song clock, to each Knead strip it builds.
     knead: null,
     'transient-shaper': null,
 };

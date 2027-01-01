@@ -52,6 +52,35 @@ const CHROMATIC_PATTERN: readonly number[] = SCALE_PATTERNS.chromatic!;
 
 export const KEY_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 
+const FLAT_MAJOR_KEY_ROOTS = new Set([1, 3, 5, 8, 10]); // Db, Eb, F, Ab, Bb
+
+/** Offset in semitones from a scale root to its relative major root; omitted for neutral/symmetric scales. */
+const RELATIVE_MAJOR_OFFSETS: ReadonlyMap<string, number> = new Map([
+    ['major', 0],
+    ['pentatonicMajor', 0],
+    ['minor', 3],
+    ['harmonicMinor', 3],
+    ['melodicMinor', 3],
+    ['pentatonicMinor', 3],
+    ['blues', 3],
+    ['dorian', 10],
+    ['phrygian', 8],
+    ['lydian', 7],
+    ['mixolydian', 5],
+]);
+
+/** Returns true when a project key signature uses flats (e.g. F major, F minor, C minor, G dorian). */
+export function keyUsesFlats(keyRoot: number, scaleName: string): boolean {
+    const offset = RELATIVE_MAJOR_OFFSETS.get(scaleName);
+    if (offset === undefined || !Number.isFinite(keyRoot)) {
+        return false;
+    }
+
+    const normalizedRoot = ((Math.trunc(keyRoot) % 12) + 12) % 12;
+    const relativeMajor = (normalizedRoot + offset) % 12;
+    return FLAT_MAJOR_KEY_ROOTS.has(relativeMajor);
+}
+
 export function quantizeCentsToScale(cents: number, root: number, scaleName: string): number {
     const pattern = getScalePattern(scaleName) ?? CHROMATIC_PATTERN;
     const pc = (((Math.round(cents / 100) - root) % 12) + 12) % 12;
@@ -82,6 +111,29 @@ export function quantizeCentsToScale(cents: number, root: number, scaleName: str
     }
 
     return cents + actualDiff;
+}
+
+const OCTAVE_STEPS = Array.from({ length: 12 }, (_, step) => step);
+
+/**
+ * The semitone of the scale nearest to a pitch, in cents; the lower one when two are as near. A pitch or root
+ * that no semitone of the scale can be counted from gives the pitch back.
+ */
+export function nearestScaleSemitoneCents(cents: number, root: number, scaleName: string): number {
+    const pattern = getScalePattern(scaleName) ?? CHROMATIC_PATTERN;
+    const isInScale = (semitone: number): boolean => pattern.includes((((semitone - root) % 12) + 12) % 12);
+
+    // A scale repeats every octave, so what one octave each way does not hold is not there.
+    const below = OCTAVE_STEPS.map((step) => Math.floor(cents / 100) - step).find(isInScale);
+    const above = OCTAVE_STEPS.map((step) => Math.ceil(cents / 100) + step).find(isInScale);
+    if (below === undefined || above === undefined) {
+        return cents;
+    }
+
+    if (above * 100 - cents < cents - below * 100) {
+        return above * 100;
+    }
+    return below * 100;
 }
 
 export function quantizeMidiNoteToScale(note: number, root: number, scaleName: string): number {

@@ -2,6 +2,8 @@ import { type AppActionType } from '#/utils/handlerContract';
 
 import { type CommandApplicationAssignedId } from '../models/VersionedCommandEnvelope';
 
+import { isYeastProcessorApplicationId } from './isYeastProcessorApplicationId';
+
 function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -42,6 +44,18 @@ function readIdList(source: CommandArguments, list: string): CommandApplicationA
 type HandlerMintedIdReader = (argumentsValue: CommandArguments) => CommandApplicationAssignedId[];
 
 const noHandlerMintedIds = null;
+
+function readGlobalTimeReplayPlanIds(argumentsValue: CommandArguments): CommandApplicationAssignedId[] {
+    const replayPlan = argumentsValue.replayPlan;
+    if (!isRecord(replayPlan)) {
+        return [];
+    }
+    const midi = isRecord(replayPlan.midi) ? replayPlan.midi : null;
+    return [
+        ...readListedIds(replayPlan, 'replayPlan.', 'clips', 'targetClipId'),
+        ...readListedIds(midi, 'replayPlan.midi.', 'notes', 'targetNoteId'),
+    ];
+}
 
 /**
  * Commands whose arguments are derived from project state when they compile, so the ids they
@@ -84,6 +98,9 @@ const HANDLER_MINTED_ID_READERS: { readonly [Type in AppActionType]: HandlerMint
     setTempo: noHandlerMintedIds,
     restoreTempoEdit: noHandlerMintedIds,
     editTempoMap: (argumentsValue) => {
+        if (isRecord(argumentsValue.edit) && argumentsValue.edit.type === 'remove') {
+            return [];
+        }
         const plan = argumentsValue.rowPlan;
         if (!isRecord(plan) || !Array.isArray(plan.before) || !Array.isArray(plan.after)) {
             return [];
@@ -211,6 +228,7 @@ const HANDLER_MINTED_ID_READERS: { readonly [Type in AppActionType]: HandlerMint
     removeShortMidiOverlaps: noHandlerMintedIds,
     createDrumPreviewBranches: noHandlerMintedIds,
     deleteDrumPreviewBranches: noHandlerMintedIds,
+    pruneUnreachableYeastRacks: noHandlerMintedIds,
     copyMidiArticulations: noHandlerMintedIds,
     restoreMidiClipNotes: noHandlerMintedIds,
     quantizeNoteLengths: noHandlerMintedIds,
@@ -231,6 +249,7 @@ const HANDLER_MINTED_ID_READERS: { readonly [Type in AppActionType]: HandlerMint
     importMidiFile: noHandlerMintedIds,
     normalizeClip: noHandlerMintedIds,
     relinkClipAudioSources: noHandlerMintedIds,
+    setClipDenoiseAudio: noHandlerMintedIds,
     reverseClip: noHandlerMintedIds,
     restoreReversedClip: noHandlerMintedIds,
     glueClips: (argumentsValue) => [
@@ -289,6 +308,7 @@ const HANDLER_MINTED_ID_READERS: { readonly [Type in AppActionType]: HandlerMint
     thinAutomation: noHandlerMintedIds,
     quantizeAutomation: noHandlerMintedIds,
     restoreAutomationLanePoints: noHandlerMintedIds,
+    recordHostedParameterTouch: noHandlerMintedIds,
     restoreAutomationPointPresence: noHandlerMintedIds,
     loadPreset: noHandlerMintedIds,
     restorePresetDeviceChain: noHandlerMintedIds,
@@ -302,6 +322,8 @@ const HANDLER_MINTED_ID_READERS: { readonly [Type in AppActionType]: HandlerMint
     restoreClipLoopLength: noHandlerMintedIds,
     createGrooveTemplate: noHandlerMintedIds,
     renameGrooveTemplate: noHandlerMintedIds,
+    editMixerSnapshot: noHandlerMintedIds,
+    applyMixerSnapshot: noHandlerMintedIds,
     restoreGrooveTemplateName: noHandlerMintedIds,
     deleteGrooveTemplate: noHandlerMintedIds,
     restoreDeletedGrooveTemplate: noHandlerMintedIds,
@@ -330,9 +352,9 @@ const HANDLER_MINTED_ID_READERS: { readonly [Type in AppActionType]: HandlerMint
     clearSolos: noHandlerMintedIds,
     restoreTrackSoloStates: noHandlerMintedIds,
     setTrackNotes: noHandlerMintedIds,
-    deleteTime: noHandlerMintedIds,
+    deleteTime: readGlobalTimeReplayPlanIds,
     insertTime: noHandlerMintedIds,
-    duplicateTimeRange: noHandlerMintedIds,
+    duplicateTimeRange: readGlobalTimeReplayPlanIds,
     restoreTimeOperationState: noHandlerMintedIds,
     restoreTrackHeights: noHandlerMintedIds,
     restoreTrackGroupMemberships: noHandlerMintedIds,
@@ -417,6 +439,7 @@ const HANDLER_MINTED_ID_READERS: { readonly [Type in AppActionType]: HandlerMint
     searchSamples: noHandlerMintedIds,
     createCompGroup: noHandlerMintedIds,
     togglePunchRecording: noHandlerMintedIds,
+    editLoopStationSlot: noHandlerMintedIds,
     toggleLoopRecord: noHandlerMintedIds,
     triggerScene: noHandlerMintedIds,
     nextSetlistItem: noHandlerMintedIds,
@@ -470,13 +493,26 @@ const HANDLER_MINTED_ID_READERS: { readonly [Type in AppActionType]: HandlerMint
     setYeastProcessorParam: noHandlerMintedIds,
     setYeastArpPattern: noHandlerMintedIds,
     setYeastProcessorBypass: noHandlerMintedIds,
-    addYeastProcessor: noHandlerMintedIds,
+    addYeastProcessor: (argumentsValue) => {
+        if (
+            argumentsValue.restore !== undefined ||
+            !isYeastProcessorApplicationId(argumentsValue.processorId) ||
+            argumentsValue.processorId === argumentsValue.deviceId
+        ) {
+            return [];
+        }
+        return readStringId(argumentsValue, 'processorId', 'processorId');
+    },
     removeYeastProcessor: noHandlerMintedIds,
     reorderYeastProcessor: noHandlerMintedIds,
     commitRecording: noHandlerMintedIds,
     discardRecording: noHandlerMintedIds,
     restoreRecording: noHandlerMintedIds,
     appendOverdubControllers: noHandlerMintedIds,
+    addMidiFx: noHandlerMintedIds,
+    removeMidiFx: noHandlerMintedIds,
+    bypassMidiFx: noHandlerMintedIds,
+    updateMidiFxParam: noHandlerMintedIds,
     removeOverdubControllers: noHandlerMintedIds,
 };
 

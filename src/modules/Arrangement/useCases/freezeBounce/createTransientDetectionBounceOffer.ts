@@ -10,6 +10,7 @@ import { type Clip } from '../../models/Track';
 import { trackStore } from '../../stores/trackStore';
 import { getTakeLaneForTrack } from '../comping/getTakeLaneForTrack';
 import { regionsOverlap } from '../comping/regionsOverlap';
+import { resolveEffectiveCompRegions } from '../comping/resolveEffectiveCompRegions';
 
 import { AUTO_TAIL_SECONDS } from './renderOffline';
 import { resolveBounceSpan } from './resolveBounceSpan';
@@ -26,9 +27,9 @@ type ReadableBounce = { kind: 'readable'; trackId: string; clip: Clip };
 
 /**
  * Whether bouncing the clip's track would print the clip into a file detection can read. A bounce
- * leaves out a muted clip and prints the chosen take where a comp covers the clip. It bakes the
- * track fader, so a fader at zero prints silence. It prints the active lane from its first clip to
- * its last, and its tail can add to that.
+ * leaves out a muted clip and prints the chosen take where a comp or selected take covers the clip.
+ * It bakes the track fader, so a fader at zero prints silence. It prints the active lane from its
+ * first clip to its last, and its tail can add to that.
  */
 function findReadableBounce(
     clipId: string
@@ -44,7 +45,8 @@ function findReadableBounce(
     if (track.gain <= 0) {
         return { kind: 'fader-zero' };
     }
-    const compRegions = getTakeLaneForTrack(track.id)?.activeCompRegions ?? [];
+    const lane = getTakeLaneForTrack(track.id);
+    const compRegions = lane ? resolveEffectiveCompRegions(lane, track.clips) : [];
     if (compRegions.some((region) => regionsOverlap(region, clip))) {
         return { kind: 'unreadable' };
     }

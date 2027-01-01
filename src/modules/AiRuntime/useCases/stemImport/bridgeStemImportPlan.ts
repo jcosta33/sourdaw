@@ -15,7 +15,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function isAllowedRole(value: string, allowedRoles: readonly StemImportRole[]): value is StemImportRole {
-    return allowedRoles.some((role) => role === value);
+    return (allowedRoles as readonly string[]).includes(value);
 }
 
 function validateStemAssignments(

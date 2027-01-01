@@ -1,14 +1,14 @@
 /**
  * The page realm's side of the per-quantum cost harness.
  *
- * `index.html` installs `window.runQuantumCostTable`, whose rows are produced
- * by `quantumCostProcessor.js` from the recipes in `deviceRecipes.js`. All of
- * that is plain JavaScript the runner drives from Node, so the shapes that
- * cross the realm boundary are declared here and `run.mjs` reaches them with a
- * JSDoc type import.
+ * The page installs `window.runQuantumCostTable`, whose rows are produced by
+ * the worklet processor from the device recipes. All of that is plain
+ * JavaScript the runner drives from Node, so the shapes that cross the realm
+ * boundary are declared here and the runner reaches them with a JSDoc type
+ * import.
  *
  * This module is declaration-only on purpose: the entry point it types is an
- * inline page script, so there is no `.mjs` file for it to sit beside.
+ * inline page script, so there is no separate module for it to sit beside.
  *
  * Nothing executes it, so it is deliberately outside the Grand Boule
  * measurement census and the release-proof tracked set: it cannot move a

@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import { captureProjectRootIdentity, createCrdtDoc, removeCrdtDoc } from '#/modules/CrdtDocument/useCases';
 import { desktopInvoke } from '#/utils/desktopBridge';
 
+import { setAudioDeviceRuntimeSink } from '../../../engine/audioDeviceRuntimeSink';
 import {
     nativeEnginePlayheadFeed,
     pollNativeEnginePlayheadOnce,
@@ -51,6 +53,7 @@ describe('dated native recording capture through the real parser and feed', () =
     });
 
     beforeEach(() => {
+        setAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
         stopNativeEnginePlayheadFeed();
         nativeEnginePlayheadFeed.inFlightEpoch = null;
         nativeLiveGraphSession.captureAdmissions = [];
@@ -63,6 +66,7 @@ describe('dated native recording capture through the real parser and feed', () =
     });
     afterEach(() => {
         stopNativeEnginePlayheadFeed();
+        setAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
         nativeLiveGraphSession.audibleCarrier = false;
         vi.restoreAllMocks();
     });
@@ -103,6 +107,25 @@ describe('dated native recording capture through the real parser and feed', () =
             expect(later.snapshot.uncertaintySeconds).toBe(first.snapshot.uncertaintySeconds);
             expect(later.snapshot.calibrationAgeSeconds).toBeCloseTo(0.2 + lag, 10);
             expect(later.snapshot.songSeconds + sourceOrigin - later.snapshot.contextSeconds).toBeCloseTo(5.09, 10);
+        }
+    );
+
+    it.each(['estimated', 'degraded'] as const)(
+        'preserves measured %s local uncertainty separately from renderer calibration',
+        async (quality) => {
+            const reading = payload();
+            await poll(
+                { ...reading, captureClock: { ...reading.captureClock, quality, uncertaintySeconds: 0.00025 } },
+                100,
+                100.004
+            );
+            const read = createNativeRecordingCaptureClock(root).read(context);
+            if (read.carrier !== 'native' || read.status !== 'available') {
+                throw new Error('Missing measured clock');
+            }
+            expect(read.snapshot.localUncertaintySeconds).toBe(0.00025);
+            expect(read.snapshot.uncertaintySeconds).toBeCloseTo(0.001, 10);
+            expect(read.snapshot.quality).toBe(quality);
         }
     );
 

@@ -1,10 +1,7 @@
 import { Container } from '#/infra/di/Container';
 
-// Canonical home for the dialog-service payload contracts (ADR 0011 W6.1).
-// src/utils must not import from src/modules, so these live here; both the
-// producers (confirmUser / notifyUser / promptUser) and the consumers
-// (#/infra/dialogService use cases) import them from this module, and
-// Workspace's WorkspaceEvents re-exports them for its own event map.
+// These dialog-service payload contracts live in utils because utils must not
+// import from modules; producers and consumers both import them from here.
 export type NotificationAction = {
     label: string;
     /** Revalidate the captured target immediately before execution. */
@@ -24,20 +21,37 @@ export type NotifyPayload = {
     action?: NotificationAction;
 };
 
-/**
- * Payload for the async confirmation dialog event (§183.1 / §196.1). Carries a
- * correlation id and a resolver callback: the ConfirmDialog subscribes, renders
- * an Ok/Cancel modal, and invokes `resolve(ok)`. The caller awaits a Promise
- * wrapping this round-trip, so the audio thread is never blocked by a
- * synchronous `window.confirm`.
- */
-export type ConfirmPayload = {
-    id: string;
-    message: string;
+/** One of several things that go. Two may bear one name, so the id tells them apart. */
+type NamedLoss = { id: string; name: string };
+
+/** What goes: one thing in words, or several by name. */
+type ConfirmRemoval = { detail?: string } & ({ what: string; names?: never } | { what?: never; names: NamedLoss[] });
+
+/** What an act takes away and whether undo brings it back: the two fixed lines of a confirmation. */
+export type ConfirmFate = {
+    removes: ConfirmRemoval;
+    /** A second loss the same act brings, listed under the first. */
+    alsoRemoves?: { what: string; detail?: string };
+    undo: string;
+};
+
+/** A confirmation explains itself in running text or in its two fixed lines, never both. */
+export type ConfirmQuestion = (
+    { message: string; fate?: never } | { message?: never; title: string; fate: ConfirmFate }
+) & {
     title?: string;
     confirmLabel?: string;
     cancelLabel?: string;
     variant?: 'default' | 'danger';
+};
+
+/**
+ * Payload for the async confirmation dialog event. Carries a correlation id and
+ * a resolver callback. The caller awaits a Promise wrapping this round-trip, so
+ * the audio thread is never blocked by a synchronous `window.confirm`.
+ */
+export type ConfirmPayload = ConfirmQuestion & {
+    id: string;
     resolve: (ok: boolean) => void;
 };
 

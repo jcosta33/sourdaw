@@ -269,7 +269,7 @@ export function escapeRegExp(text: string): string {
 
 /**
  * The pid of a child of this process whose command line contains `marker` (the lane's
- * `electron/out/main.js`), or null. Lets the runner learn Electron's pid as soon as it is
+ * Electron entry), or null. Lets the runner learn Electron's pid as soon as it is
  * spawned, before Playwright's launch resolves. Restricted to direct children, so another
  * lane's Electron is never matched.
  */

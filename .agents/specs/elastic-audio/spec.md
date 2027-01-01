@@ -2,7 +2,7 @@
 type: spec
 id: SPEC-elastic-audio
 title: Elastic audio — transient-aware time stretch
-status: draft
+status: in-progress
 owner: The Sourdaw team
 sources:
   - .agents/specs/elastic-audio/

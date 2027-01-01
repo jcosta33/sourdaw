@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { CRUST_DESCRIPTOR } from '../../../models/PluginDescriptors/CrustDescriptor';
 import { createTrack } from '../../../models/Track';
 import { trackStore } from '../../../stores/trackStore';
 import { applyDeviceChainRuntimeDelta } from '../applyDeviceChainRuntimeDelta';
@@ -63,6 +64,10 @@ vi.mock('#/modules/CrdtDocument/useCases', async (importOriginal) => {
         getCrdtDoc: actual.getCrdtDoc,
     };
 });
+
+const CRUST_PARAMETER_IDS = CRUST_DESCRIPTOR.parameters
+    .map(({ id }) => id)
+    .sort((left, right) => left.localeCompare(right));
 
 function seedTrack(): Track {
     const track = createTrack({ id: 'audio-1', kind: 'audio', name: 'Audio' });
@@ -609,7 +614,7 @@ describe('applyDeviceChainRuntimeDelta', () => {
                     after: expect.objectContaining({
                         devices: [
                             { id: eq.id, type: eq.type, parameterIds: ['frequency'] },
-                            { id: crust.id, type: 'crust', parameterIds: ['ceiling'] },
+                            { id: crust.id, type: 'crust', parameterIds: CRUST_PARAMETER_IDS },
                         ],
                     }),
                 })
@@ -715,7 +720,7 @@ describe('applyDeviceChainRuntimeDelta', () => {
                 operation: 'replace-device-chain',
                 before: expect.objectContaining({ devices: [] }),
                 after: expect.objectContaining({
-                    devices: [{ id: 'crust', type: 'crust', parameterIds: ['ceiling'] }],
+                    devices: [{ id: 'crust', type: 'crust', parameterIds: CRUST_PARAMETER_IDS }],
                 }),
             })
         );
@@ -727,7 +732,7 @@ describe('applyDeviceChainRuntimeDelta', () => {
         ).toMatchObject({ application: 'discharged' });
         expect(mocks.applyRuntimeGraphDelta).not.toHaveBeenCalled();
         expect(mocks.matchesRuntimeDeviceChainTopology).toHaveBeenLastCalledWith(
-            expect.objectContaining({ devices: [{ id: 'crust', type: 'crust', parameterIds: ['ceiling'] }] })
+            expect.objectContaining({ devices: [{ id: 'crust', type: 'crust', parameterIds: CRUST_PARAMETER_IDS }] })
         );
     });
 

@@ -27,13 +27,16 @@ const FAUST_RENAME_VERSION_BUMPS: Readonly<Record<string, string>> = {
     'faust-lufs-meter': 'descriptor-v1:6b8d7980',
     // The widener's rename and its Steep Mono Bass switch (ADR 0068, issue 7693) both feed this one version.
     'faust-stereo-widener': 'descriptor-v1:a10cc8ca',
-    'faust-de-esser': 'descriptor-v1:d2abdc9c',
+    // The de-esser's rename and its Listen switch (#10213) both feed this one version.
+    'faust-de-esser': 'descriptor-v1:f41b85ce',
 };
 
-// Grinder command replay depends on Channel and Engine Mode automation admission
-// and the defaults used to undo a first edit of either microphone position.
+// Grinder command replay depends on Channel and Engine Mode automation admission,
+// the defaults used to undo a first edit of either microphone position, and #10051's
+// implicit pedal-chain order defaults (writing an absent order key can now undo
+// back to absence).
 const GRINDER_CONTRACT_VERSION_BUMP: Readonly<Record<string, string>> = {
-    grinder: 'descriptor-v1:2772d80e',
+    grinder: 'descriptor-v1:d80d2669',
 };
 
 // Spring guidance and retiring inert breakdown depth both change Bacteria’s
@@ -46,7 +49,10 @@ const INTENTIONAL_DESCRIPTOR_VERSION_BUMPS: Readonly<Record<string, string>> = {
     proof: 'descriptor-v1:e1e0d77a',
     // Gluten Lookahead is unavailable for latency-changing automation.
     gluten: 'descriptor-v1:03cf88ff',
-    bacteria: 'descriptor-v1:68a92455',
+    // Bacteria records its immutable Linear crossover revision at creation, and
+    // the value each panel control and drive curve holds before it is first saved.
+    // Its guidance says what the custom distortion mode plays.
+    bacteria: 'descriptor-v1:ae5340a3',
     // Crust True Peak and Lookahead are unavailable for latency-changing automation.
     crust: 'descriptor-v1:391f1e97',
     // The compressor declares its Auto Makeup switch (ADR 0064).
@@ -57,10 +63,15 @@ const INTENTIONAL_DESCRIPTOR_VERSION_BUMPS: Readonly<Record<string, string>> = {
     'native-scoring': 'descriptor-v1:52d4d0f1',
     // The stereo widener declares its Steep Mono Bass switch (ADR 0067).
     'builtin-stereo-widener': 'descriptor-v1:79aea814',
-    // Fermenter model 5 (SEM) uses Q damping (1/Q) rather than 2 - value.
-    fermenter: 'descriptor-v1:c7a69f07',
+    // Fermenter model 5 (SEM) uses Q damping (1/Q) rather than 2 - value, and Grain
+    // Density reads in grains per second as "/s".
+    fermenter: 'descriptor-v1:c53c6646',
+    // FM routing declares its four choices and preserves fractional selection.
+    'faust-fm-synth': 'descriptor-v1:57b679d9',
     // #8748 documents the electric piano's 0.45 per-voice headroom scale in ELECTRIC_PIANO_GUIDANCE.
     'faust-rhodes': 'descriptor-v1:0a8866b4',
+    // The gain utility declares its Invert Phase switch (#10213).
+    'faust-gain-utility': 'descriptor-v1:b5810593',
 };
 
 const BASELINE_DESCRIPTOR_VERSION_PINS: Readonly<Record<string, string>> = {
@@ -108,6 +119,12 @@ const BASELINE_DESCRIPTOR_VERSION_PINS: Readonly<Record<string, string>> = {
     'faust-fm-synth': 'descriptor-v1:a198b63c',
     // Supersaw Unison declares the gain control note velocity writes (#4991).
     'faust-supersaw-unison': 'descriptor-v1:521524c5',
+    // The remaining shipped Faust instrument families declare their compiled controls (#9746).
+    'faust-minimoog-lead': 'descriptor-v1:c240ec9f',
+    'faust-acid-bass-303': 'descriptor-v1:aeddec63',
+    'faust-morphing-synth': 'descriptor-v1:45c50e0d',
+    'faust-additive-synth': 'descriptor-v1:ac575af5',
+    'faust-physical-model-string': 'descriptor-v1:a7a4cb77',
     'builtin-synth-mellotron': 'descriptor-v1:71cf9d31',
     'builtin-synth-strings': 'descriptor-v1:11f074db',
     'builtin-synth-808bass': 'descriptor-v1:274a35d6',
@@ -193,7 +210,16 @@ describe('getDeviceContractVersionForCommand', () => {
     });
 
     it('resolves the faust instrument types shipped by presets and templates', () => {
-        for (const deviceType of ['faust-rhodes', 'faust-fm-synth', 'faust-supersaw-unison']) {
+        for (const deviceType of [
+            'faust-rhodes',
+            'faust-fm-synth',
+            'faust-supersaw-unison',
+            'faust-minimoog-lead',
+            'faust-acid-bass-303',
+            'faust-morphing-synth',
+            'faust-additive-synth',
+            'faust-physical-model-string',
+        ]) {
             const descriptor = getPluginById(deviceType);
             if (!descriptor) {
                 throw new Error(`Expected a plugin descriptor for ${deviceType}`);
@@ -203,6 +229,40 @@ describe('getDeviceContractVersionForCommand', () => {
             );
             expect(getDeviceContractVersionForCommand(deviceType)).toMatch(/^descriptor-v1:[0-9a-f]{8}$/);
         }
+    });
+
+    it.each([
+        ['faust-minimoog-lead', 'glide', 0.1],
+        ['faust-acid-bass-303', 'lfo_rate', 4],
+        ['faust-morphing-synth', 'morph', 0.4],
+        ['faust-additive-synth', 'rolloff', 2],
+        ['faust-physical-model-string', 'damping', 0.4],
+    ])('captures a version when a %s inspector edit names its device', (deviceType, paramId, value) => {
+        const track = createTrack({
+            id: 'track-lead',
+            initialAlternativeId: 'alternative-lead',
+            kind: 'midi',
+            name: 'Lead',
+        });
+        track.devices = [
+            {
+                bypassed: false,
+                id: 'device-under-test',
+                name: 'Instrument',
+                parameterValues: {},
+                type: deviceType,
+            },
+        ];
+        trackStore.set({ selectedTrackId: null, tracks: [track] });
+        commandDeviceVersionsPort.setDeviceTypeResolver(getDeviceTypesForCommandDeviceIds);
+        commandDeviceVersionsPort.setResolver(getDeviceContractVersionForCommand);
+
+        expect(
+            commandDeviceVersionsPort.capture({
+                argumentsValue: { deviceId: 'device-under-test', paramId, value },
+                operation: 'setDeviceParameter',
+            })
+        ).toEqual({ [deviceType]: expect.stringMatching(/^descriptor-v1:[0-9a-f]{8}$/) });
     });
 
     it('pins the full descriptor registry and limits version changes to approved guidance updates', () => {

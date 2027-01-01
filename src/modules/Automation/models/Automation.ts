@@ -103,10 +103,9 @@ export function createAutomationLaneWithId({
     maxValue?: number;
     clipId?: string;
 }): AutomationLane {
-    return {
+    const lane: AutomationLane = {
         id,
         trackId,
-        clipId,
         parameterId,
         parameterName,
         points: [],
@@ -117,4 +116,8 @@ export function createAutomationLaneWithId({
         minValue,
         maxValue,
     };
+    if (clipId !== undefined) {
+        lane.clipId = clipId;
+    }
+    return lane;
 }

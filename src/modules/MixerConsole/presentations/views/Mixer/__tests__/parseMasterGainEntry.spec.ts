@@ -20,11 +20,23 @@ describe('parseMasterGainEntry', () => {
     });
 
     it.each([
+        { input: '−6', gain: dbToGain(-6) },
+        { input: '  −6 dB  ', gain: dbToGain(-6) },
+        { input: '−60', gain: dbToGain(-60) },
+        { input: '−∞', gain: 0 },
+        { input: '−inf', gain: 0 },
+    ])('reads the true minus of $input as it reads a hyphen', ({ input, gain }) => {
+        expect(parseMasterGainEntry(input)).toBe(gain);
+    });
+
+    it.each([
         '',
         '  ',
         '-61',
         '-120',
         '-60.0001',
+        '−61',
+        '−−6',
         '+7',
         '6.0001 dB',
         'NaN',

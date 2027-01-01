@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { createAfterExtract, verifyStagedElectronLegalFiles, type AfterPackContext } from '../flipElectronFuses';
 
 import type { ElectronRuntimeContract } from '../electronRuntimeContract';
+import type { ElectronFfmpegExtractContext, ReplaceExtractedElectronFfmpeg } from '../patentFreeElectronFfmpeg';
 
 const roots: string[] = [];
 
@@ -15,7 +16,13 @@ function digest(value: string): string {
     return createHash('sha256').update(value).digest('hex');
 }
 
-function fixture(): { root: string; context: AfterPackContext; contract: ElectronRuntimeContract } {
+function fixture(): {
+    root: string;
+    context: AfterPackContext;
+    contract: ElectronRuntimeContract;
+    replaceFfmpeg: ReplaceExtractedElectronFfmpeg;
+    ffmpegContexts: ElectronFfmpegExtractContext[];
+} {
     const root = mkdtempSync(join(tmpdir(), 'sourdaw-electron-legal-'));
     roots.push(root);
     const contract: ElectronRuntimeContract = {
@@ -49,6 +56,9 @@ function fixture(): { root: string; context: AfterPackContext; contract: Electro
                 arch: 'arm64',
                 archive: 'electron-v1.2.3-darwin-arm64.zip',
                 sha256: digest('archive'),
+                ffmpegArchive: 'ffmpeg-v1.2.3-darwin-arm64.zip',
+                ffmpegArchiveSha256: digest('darwin-ffmpeg-archive'),
+                ffmpegSha256: digest('darwin-ffmpeg'),
                 noticesSha256: digest('darwin-arm64-notices'),
             },
             {
@@ -56,6 +66,9 @@ function fixture(): { root: string; context: AfterPackContext; contract: Electro
                 arch: 'x64',
                 archive: 'electron-v1.2.3-linux-x64.zip',
                 sha256: digest('linux-archive'),
+                ffmpegArchive: 'ffmpeg-v1.2.3-linux-x64.zip',
+                ffmpegArchiveSha256: digest('linux-ffmpeg-archive'),
+                ffmpegSha256: digest('linux-ffmpeg'),
                 noticesSha256: digest('linux-x64-notices'),
             },
             {
@@ -63,6 +76,9 @@ function fixture(): { root: string; context: AfterPackContext; contract: Electro
                 arch: 'arm64',
                 archive: 'electron-v1.2.3-linux-arm64.zip',
                 sha256: digest('linux-arm64-archive'),
+                ffmpegArchive: 'ffmpeg-v1.2.3-linux-arm64.zip',
+                ffmpegArchiveSha256: digest('linux-arm64-ffmpeg-archive'),
+                ffmpegSha256: digest('linux-arm64-ffmpeg'),
                 noticesSha256: digest('linux-arm64-notices'),
             },
             {
@@ -70,13 +86,22 @@ function fixture(): { root: string; context: AfterPackContext; contract: Electro
                 arch: 'x64',
                 archive: 'electron-v1.2.3-win32-x64.zip',
                 sha256: digest('windows-archive'),
+                ffmpegArchive: 'ffmpeg-v1.2.3-win32-x64.zip',
+                ffmpegArchiveSha256: digest('win32-ffmpeg-archive'),
+                ffmpegSha256: digest('win32-ffmpeg'),
                 noticesSha256: digest('win32-x64-notices'),
             },
         ],
     };
+    const ffmpegContexts: ElectronFfmpegExtractContext[] = [];
     return {
         root,
         contract,
+        ffmpegContexts,
+        replaceFfmpeg: (context) => {
+            ffmpegContexts.push(context);
+            return Promise.resolve();
+        },
         context: {
             appOutDir: join(root, 'out'),
             electronPlatformName: 'darwin',
@@ -120,15 +145,16 @@ describe('Electron legal-file staging', () => {
         { platform: 'linux', arch: 1, source: 'resources', final: 'resources', notices: 'linux-x64-notices' },
         { platform: 'linux', arch: 3, source: 'resources', final: 'resources', notices: 'linux-arm64-notices' },
     ])('stages and verifies post-cleanup files for $platform', async ({ platform, arch, source, final, notices }) => {
-        const { context, contract } = fixture();
+        const { context, contract, replaceFfmpeg, ffmpegContexts } = fixture();
         const target = { ...context, electronPlatformName: platform, arch };
         writePostCleanupFiles(target, notices);
 
-        await createAfterExtract(contract)(target);
+        await createAfterExtract(contract, replaceFfmpeg)(target);
 
         const legal = join(target.appOutDir, source, 'legal');
         expect(readFileSync(join(legal, 'electron-LICENSE.txt'), 'utf8')).toBe('license');
         expect(readFileSync(join(legal, 'electron-LICENSES.chromium.html'), 'utf8')).toBe(notices);
+        expect(ffmpegContexts).toEqual([target]);
         if (platform === 'darwin') {
             renameSync(join(target.appOutDir, 'Electron.app'), join(target.appOutDir, 'Sourdaw.app'));
         }
@@ -137,22 +163,26 @@ describe('Electron legal-file staging', () => {
     });
 
     it.each(['LICENSE.electron.txt', 'LICENSES.chromium.html'])('rejects altered upstream %s', async (name) => {
-        const { context, contract } = fixture();
+        const { context, contract, replaceFfmpeg, ffmpegContexts } = fixture();
         const source = writePostCleanupFiles(context);
         writeFileSync(join(source, name), 'different');
 
-        await expect(createAfterExtract(contract)(context)).rejects.toThrow(`${name} does not match Electron 1.2.3`);
+        await expect(createAfterExtract(contract, replaceFfmpeg)(context)).rejects.toThrow(
+            `${name} does not match Electron 1.2.3`
+        );
+        expect(ffmpegContexts).toEqual([]);
     });
 
     it.each(['LICENSE.electron.txt', 'LICENSES.chromium.html'])('rejects missing upstream %s', async (name) => {
-        const { context, contract } = fixture();
+        const { context, contract, replaceFfmpeg, ffmpegContexts } = fixture();
         const source = writePostCleanupFiles(context);
         unlinkSync(join(source, name));
 
-        await expect(createAfterExtract(contract)(context)).rejects.toMatchObject({
+        await expect(createAfterExtract(contract, replaceFfmpeg)(context)).rejects.toMatchObject({
             code: 'ENOENT',
             path: join(source, name),
         });
+        expect(ffmpegContexts).toEqual([]);
     });
 
     it('rejects legal files changed after extraction', async () => {
@@ -172,9 +202,10 @@ describe('Electron legal-file staging', () => {
         { platform: 'mas', arch: 3 },
         { platform: 'freebsd', arch: 1 },
     ])('rejects unpinned $platform/$arch', async ({ platform, arch }) => {
-        const { context, contract } = fixture();
+        const { context, contract, replaceFfmpeg, ffmpegContexts } = fixture();
         await expect(
-            createAfterExtract(contract)({ ...context, electronPlatformName: platform, arch })
+            createAfterExtract(contract, replaceFfmpeg)({ ...context, electronPlatformName: platform, arch })
         ).rejects.toThrow(`Electron legal-file contract has no ${platform}/${String(arch)} target`);
+        expect(ffmpegContexts).toEqual([]);
     });
 });

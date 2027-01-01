@@ -1,11 +1,13 @@
 import { trackStore } from '#/modules/Arrangement/stores';
 import { stageClipAudioAsset } from '#/modules/Arrangement/useCases';
 import { cacheAudioBuffer, discardDecodedAudioFile } from '#/modules/AudioEngine/useCases';
-import { getAssetTransfer } from '#/modules/Collaboration/useCases';
+import { getAssetTransfer, SharedAssetSizeError } from '#/modules/Collaboration/useCases';
 import { executeAppActionBatch } from '#/modules/Command/useCases';
+import { captureProjectTransitionAuthority } from '#/modules/Project/useCases';
 import { resolveAgentCatalogCandidate } from '#/modules/SampleLibrary/useCases';
 import { DEFAULT_TEMPO_BPM, transportStore } from '#/modules/Transport/stores';
 import { getAudioBufferContentAddress } from '#/utils/agentRenderReceipt';
+import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { type AgentAuditionReceipt, type AgentAuditionRejectionReason } from './auditionAgentCatalogCandidate';
 import { readCatalogCandidateBuffer } from './readCatalogCandidateBuffer';
@@ -32,7 +34,12 @@ import { readCatalogCandidateBuffer } from './readCatalogCandidateBuffer';
 const SECONDS_PER_MINUTE = 60;
 
 type AssetTransfer = ReturnType<typeof getAssetTransfer>;
-type StagedAsset = Awaited<ReturnType<NonNullable<AssetTransfer>['stageLocalAsset']>>;
+type StagedAsset = Awaited<ReturnType<NonNullable<AssetTransfer>['stageLocalAsset']>> & {
+    getRefusal?: () => string | null;
+    release?: () => void;
+    promote?: () => boolean;
+    warning?: string;
+};
 type BatchResult = Awaited<ReturnType<typeof executeAppActionBatch>>;
 
 type ApplyAgentAuditionCandidateInput = {
@@ -102,6 +109,7 @@ type AddClipPayload = {
 };
 
 type PlacementPlan = {
+    readonly canCommitProject: () => boolean;
     readonly buffer: AudioBuffer;
     readonly residentBufferId: string | undefined;
     readonly trackId: string;
@@ -149,7 +157,7 @@ async function stageAuditionedAsset(
     assetTransfer: AssetTransfer,
     verified: Extract<VerifiedAudio, { status: 'verified' }>,
     clipName: string
-): Promise<StagedAsset | 'failed' | undefined> {
+): Promise<StagedAsset | { failure: string } | undefined> {
     try {
         if (verified.file) {
             return await assetTransfer?.stageLocalAsset(verified.file, verified.file.name);
@@ -157,8 +165,8 @@ async function stageAuditionedAsset(
         // A resident buffer has no file to stage, so its PCM is encoded and
         // staged the way a timeline drop of the same sample does.
         return (await stageClipAudioAsset(verified.buffer, clipName)) ?? undefined;
-    } catch {
-        return 'failed';
+    } catch (error) {
+        return { failure: error instanceof SharedAssetSizeError ? error.message : '' };
     }
 }
 
@@ -188,7 +196,11 @@ function releasePreparedMedia(plan: PlacementPlan, audioBufferId: string | undef
         discardDecodedAudioFile(audioBufferId);
     }
     if (plan.staged) {
-        plan.assetTransfer?.releaseStagedAsset(plan.staged.leaseId);
+        if (plan.staged.release) {
+            plan.staged.release();
+        } else {
+            plan.assetTransfer?.releaseStagedAsset(plan.staged.leaseId);
+        }
     }
 }
 
@@ -203,6 +215,7 @@ function readThrownDetail(error: unknown): string {
  */
 async function attemptPlacement(plan: PlacementPlan): Promise<PlacementAttempt> {
     let audioBufferId: string | undefined;
+    let refusalReported = false;
     try {
         audioBufferId = plan.residentBufferId ?? cacheAudioBuffer({ buffer: plan.buffer });
         const batchResult = await executeAppActionBatch(
@@ -212,6 +225,20 @@ async function attemptPlacement(plan: PlacementPlan): Promise<PlacementAttempt> 
                 groupLabel: `Place auditioned sample: ${plan.clipName}`,
                 source: 'ai',
                 requireCompensation: true,
+                shouldExecute: () => {
+                    if (!plan.canCommitProject()) {
+                        return false;
+                    }
+                    const refusal = plan.staged?.getRefusal?.();
+                    if (refusal) {
+                        if (!refusalReported) {
+                            notifyUser(refusal, 'error');
+                            refusalReported = true;
+                        }
+                        return false;
+                    }
+                    return true;
+                },
             }
         );
         return { status: 'dispatched', audioBufferId, batchResult };
@@ -226,6 +253,9 @@ function finalizeStagedAsset(plan: PlacementPlan): boolean {
         return false;
     }
     try {
+        if (plan.staged.promote) {
+            return plan.staged.promote();
+        }
         plan.assetTransfer?.promoteStagedAsset(plan.staged.leaseId);
         return true;
     } catch {
@@ -244,16 +274,41 @@ function retainsPlacedMedia(result: BatchResult): boolean {
     return result.status === 'committed' || result.status === 'committed-with-warning' || result.status === 'ambiguous';
 }
 
+function releaseAuditionStage(staged: StagedAsset | { failure: string } | undefined, transfer: AssetTransfer): void {
+    if (staged && 'failure' in staged) {
+        return;
+    }
+    if (!staged) {
+        return;
+    }
+    if (staged.release) {
+        staged.release();
+        return;
+    }
+    transfer?.releaseStagedAsset(staged.leaseId);
+}
+
+function auditionStageFailure(failure: string): ApplyAgentAuditionCandidateResult {
+    if (failure) {
+        return { status: 'rejected', reason: 'asset-staging-failed', detail: failure };
+    }
+    return { status: 'rejected', reason: 'asset-staging-failed' };
+}
+
 export async function applyAgentAuditionCandidate({
     receipt,
     trackId,
     startBeat,
 }: ApplyAgentAuditionCandidateInput): Promise<ApplyAgentAuditionCandidateResult> {
+    const canCommitProject = captureProjectTransitionAuthority().isCurrent;
     if (!isAudioTrack(trackId)) {
         return { status: 'rejected', reason: 'track-not-audio' };
     }
 
     const verified = await verifyAuditionedAudio(receipt);
+    if (!canCommitProject()) {
+        return { status: 'rejected', reason: 'project-write-refused' };
+    }
     if (verified.status === 'rejected') {
         return { status: 'rejected', reason: verified.reason };
     }
@@ -261,11 +316,19 @@ export async function applyAgentAuditionCandidate({
     const assetTransfer = getAssetTransfer();
     const clipName = receipt.candidate.displayName;
     const staged = await stageAuditionedAsset(assetTransfer, verified, clipName);
-    if (staged === 'failed') {
-        return { status: 'rejected', reason: 'asset-staging-failed' };
+    if (!canCommitProject()) {
+        releaseAuditionStage(staged, assetTransfer);
+        return { status: 'rejected', reason: 'project-write-refused' };
+    }
+    if (staged && 'failure' in staged) {
+        return auditionStageFailure(staged.failure);
+    }
+    if (staged?.warning) {
+        notifyUser(staged.warning, 'warning');
     }
 
     const plan: PlacementPlan = {
+        canCommitProject,
         buffer: verified.buffer,
         residentBufferId: verified.residentBufferId,
         trackId,

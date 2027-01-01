@@ -12,11 +12,8 @@ import {
 import { createLoopbackAddTracksProposalToolCalls, startLoopbackOpenAiProvider } from './loopbackOpenAiProvider';
 
 /**
- * Two controls the final audit found with zero e2e hits:
- *
- * 1. PromptBar's `aria-label="Cancel AI processing"` button
- *    (src/modules/WorkspaceShell/presentations/views/PromptBar.tsx). It renders
- *    only while `usePromptExecution().isProcessing` is true and no preview is
+ * 1. The prompt bar's `aria-label="Cancel AI processing"` button renders only
+ *    while `usePromptExecution().isProcessing` is true and no preview is
  *    pending. That state is NOT deterministically reachable in e2e:
  *
  *    - Submitting a deterministic-parser command (compound fast path, e.g.
@@ -25,29 +22,25 @@ import { createLoopbackAddTracksProposalToolCalls, startLoopbackOpenAiProvider }
  *      React commits the confirmation preview (or the executed result)
  *      directly and the intermediate processing render never becomes
  *      observable.
- *    - Confirming a multi-action preview runs the 32-action batch the same
- *      way: verified empirically — the batch commits completely with the bar
- *      already back at idle, so the control never mounts for Playwright.
- *    - The only route that holds `isProcessing` open is real LLM inference
- *      (`generateToolPlanningOutcome`), which needs a downloaded on-device
- *      model — network/disk-gated, not deterministic.
+ *    - Confirming a multi-action preview runs the batch the same way: the
+ *      batch commits completely with the bar already back at idle, so the
+ *      control never mounts for Playwright.
+ *    - The only route that holds `isProcessing` open is real provider inference
+ *      (hosted or on-device), which is network- or disk-gated and not
+ *      deterministic; this spec stays on deterministic local routes.
  *
- *    So this spec holds the honest contract instead: along every
- *    deterministic prompt-bar route (idle, review awaiting, review-cancelled,
+ *    So this spec holds the honest contract instead: along every deterministic
+ *    prompt-bar route (idle, review awaiting, review-cancelled,
  *    batch-confirmed), the control stays unmounted while the prompt pipeline
- *    demonstrably works (the awaiting-review indicator mounts, cancelling it
- *    unmounts the indicator, the confirmed batch lands its tracks and success
- *    notice).
+ *    demonstrably works.
  *
- * 2. LaunchScreen's `aria-label="Open recent project <name>"` cards
- *    (src/modules/WorkspaceShell/presentations/views/LaunchScreen.tsx). They
- *    render only when `getRecentProjects()` finds sanitized entries under the
- *    `sourdaw-recent-projects` localStorage key (superjson-serialized — see
- *    `createLocalStorage` in src/infra/store/storage). A fresh e2e profile has
- *    none, so the spec asserts both the empty state and the seeded state. The
- *    seeded entry points at a key with no stored project, so opening it fails
- *    deterministically with the `Failed to open "<name>"` notice and returns
- *    to the launch home view.
+ * 2. The launch screen's `aria-label="Open recent project <name>"` cards render
+ *    only when recent-project entries exist under the `sourdaw-recent-projects`
+ *    localStorage key (superjson-serialized). A fresh e2e profile has none, so
+ *    the spec asserts both the empty state and the seeded state. The seeded
+ *    entry points at a key with no stored project, so opening it fails
+ *    deterministically with the `Failed to open "<name>"` notice and returns to
+ *    the launch home view.
  */
 
 const CANCEL_PROCESSING = (page: Page): Locator => page.getByRole('button', { name: 'Cancel AI processing' });
@@ -73,8 +66,6 @@ test.describe('PromptBar cancel-processing control', () => {
             const agent_confirm = page.getByRole('button', { name: 'Confirm agent actions' });
             const agent_cancel = page.getByRole('button', { name: 'Cancel agent actions' });
 
-            // Idle contract: nothing is processing or awaiting review, so the
-            // control does not mount and the input is interactive.
             await expect(input).toBeVisible();
             await expect(input).toBeEnabled();
             await expect(CANCEL_PROCESSING(page)).toHaveCount(0);
@@ -82,38 +73,24 @@ test.describe('PromptBar cancel-processing control', () => {
             await expect(agent_confirm).toHaveCount(0);
             await expect(agent_cancel).toHaveCount(0);
 
-            // Multi-action proposal through the admitted loopback provider:
-            // three addTrack actions require confirmation. The prompt bar raises
-            // the review and hands the actions to the Agent surface rather than
-            // rendering its own confirm/cancel controls.
             await input.fill('create 3 audio tracks');
             await input.press('Enter');
 
             await expect(awaiting_review).toBeVisible({ timeout: 15_000 });
             await expect(review_in_agent).toBeVisible();
-            // The Agent surface's controls mount only after the review route is
-            // taken, so neither is reachable before it.
             await expect(agent_confirm).toHaveCount(0);
             await expect(agent_cancel).toHaveCount(0);
-            // The review replaces the main bar, so the processing cancel cannot
-            // coexist with the approval controls.
             await expect(CANCEL_PROCESSING(page)).toHaveCount(0);
 
             await review_in_agent.click();
             await expect(agent_cancel).toBeVisible({ timeout: 15_000 });
 
-            // Cancelling the review settles it: the approval controls unmount, the
-            // bar returns to idle, and the processing cancel still never mounts.
             await agent_cancel.click();
 
             await expect(awaiting_review).toHaveCount(0);
             await expect(CANCEL_PROCESSING(page)).toHaveCount(0);
             await expect(input).toBeEnabled();
 
-            // The confirmed route executes for real: the review's batch commits,
-            // the AiChangeToast (role="status") reports the success, the tracks land
-            // in the track list — and the processing control remains unmounted
-            // once settled.
             await input.fill('create 12 audio tracks');
             await input.press('Enter');
 
@@ -155,10 +132,10 @@ test.describe('PromptBar cancel-processing control', () => {
     test('idle prompt bar after a completed command shows no cancel-processing control', async ({ page }) => {
         const input = page.getByTestId('prompt-input');
 
-        // An exact preset command ("Add MIDI Track" → one addTrack, no
+        // An exact preset command ("Add MIDI Track" — one addTrack, no
         // confirmation needed) executes synchronously and settles before the
-        // processing state could ever paint — the honest idle contract is that
-        // the control never lingers and the input resets.
+        // processing state could ever paint, so the control never lingers and
+        // the input resets.
         await input.fill('Add MIDI Track');
         await input.press('Enter');
 
@@ -169,24 +146,17 @@ test.describe('PromptBar cancel-processing control', () => {
 });
 
 test.describe('LaunchScreen recent-project cards', () => {
-    test('ambient glows respect reduced motion', async ({ page }) => {
+    test('nothing on the start screen moves, with or without reduced motion', async ({ page }) => {
         await page.emulateMedia({ reducedMotion: 'no-preference' });
         await setupWorkspace(page);
         const launch = page.getByLabel('Sourdaw — start a project');
         await expect(launch).toBeVisible({ timeout: LAUNCH_SCREEN_FIRST_PAINT_TIMEOUT_MS });
-        const glows = launch.locator('[aria-hidden="true"] > div[style*="animation-duration"]');
-        await expect(glows).toHaveCount(3);
-        await expect
-            .poll(() =>
-                glows.evaluateAll((elements) => elements.map((element) => getComputedStyle(element).animationName))
-            )
-            .toEqual(['pulse', 'pulse', 'pulse']);
+        await expect(page.locator('#launch-new-project')).toBeVisible();
+        const movingElements = (): Promise<number> =>
+            launch.evaluate((element) => element.getAnimations({ subtree: true }).length);
+        await expect.poll(movingElements).toBe(0);
         await page.emulateMedia({ reducedMotion: 'reduce' });
-        await expect
-            .poll(() =>
-                glows.evaluateAll((elements) => elements.map((element) => getComputedStyle(element).animationName))
-            )
-            .toEqual(['none', 'none', 'none']);
+        await expect.poll(movingElements).toBe(0);
     });
 
     test('fresh profile renders no recent-project cards', async ({ page }) => {
@@ -195,16 +165,14 @@ test.describe('LaunchScreen recent-project cards', () => {
         const launch_screen = page.getByLabel('Sourdaw — start a project');
         await expect(launch_screen).toBeVisible({ timeout: LAUNCH_SCREEN_FIRST_PAINT_TIMEOUT_MS });
 
-        // No `sourdaw-recent-projects` entry exists, so the whole recents block
-        // (list plus cards) stays unmounted while the primary actions render.
         await expect(page.getByRole('list', { name: 'Recent projects' })).toHaveCount(0);
         await expect(page.getByRole('button', { name: /^Open recent project / })).toHaveCount(0);
         await expect(page.locator('#launch-new-project')).toBeVisible();
     });
 
     test('seeded recent renders its card and reports a failed open for a missing project', async ({ page }) => {
-        // Mirror the superjson form `createLocalStorage` parses: an array of
-        // { name, key, updatedAt } entries under the app's recents key.
+        // The recents store parses an array of { name, key, updatedAt } entries
+        // serialized with superjson.
         const seeded = superjsonStringify([
             { name: 'Recent Mix', key: 'e2e-missing-recent-project', updatedAt: Date.now() },
         ]);

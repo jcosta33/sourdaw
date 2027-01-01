@@ -21,6 +21,7 @@ vi.mock('#/modules/AudioEngine/useCases', () => ({
 }));
 
 vi.mock('#/modules/PluginHost/useCases', () => ({
+    captureExternalPluginAttachment: () => null,
     beginProjectSessionPluginRetirement: mocks.beginProjectSessionPluginRetirement,
 }));
 

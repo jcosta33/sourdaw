@@ -1,11 +1,7 @@
-/**
- * Melody generation algorithm.
- * Accepts an optional seed for deterministic, reproducible output.
- */
+/** Deterministic generation: the same seed reproduces the same output. */
 
 import { createSeededRandom, generateSeed } from '#/utils/SeededRandom/SeededRandom';
 
-// Canonical type unions live in `AiGeneration/models/GenerationStyles`.
 import type { MelodyScaleType, MelodyStyle } from '../../models/GenerationStyles';
 
 /**
@@ -76,8 +72,7 @@ const SCALE_INTERVALS: Record<MelodyScaleType, readonly number[]> = {
  * from the {@link SCALE_INTERVALS} table itself so the two cannot drift.
  * `SCALE_INTERVALS` is a `Record<MelodyScaleType, …>`, so its keys are exactly the
  * union — the handler layer derives `VALID_SCALES` from this. Named
- * `MELODY_SCALE_TYPES` to mirror {@link MELODY_STYLES} and stay distinct from the
- * pattern-template `SCALE_TYPES` in `models/MidiPatternType.ts`.
+ * `MELODY_SCALE_TYPES` to stay distinct from the pattern-template `SCALE_TYPES`.
  */
 export const MELODY_SCALE_TYPES = Object.keys(SCALE_INTERVALS) as MelodyScaleType[];
 
@@ -313,11 +308,10 @@ export function generateMelody(options: GenerateMelodyOptions): {
         position += slot.duration;
     }
 
-    // §14.3 / G7 — low-density runs can turn every rhythm slot into a rest,
-    // producing an empty clip that looks identical to a generator failure.
-    // Guarantee a seed note on the downbeat so the user always sees audible
-    // output; they can still retune density to replace it with something
-    // richer.
+    // Low-density runs can turn every rhythm slot into a rest, producing an
+    // empty clip that looks identical to a generator failure. Guarantee a seed
+    // note on the downbeat so the user always sees audible output; they can
+    // still retune density to replace it with something richer.
     if (notes.length === 0 && totalBeats > 0) {
         const seedDuration = Math.min(1, totalBeats);
         notes.push({

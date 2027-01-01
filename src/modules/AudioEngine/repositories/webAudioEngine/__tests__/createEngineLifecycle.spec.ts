@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { nativeMasterFeedProcessorUrl } from '../../../engine/workletProcessorUrls';
 import { createEngineLifecycle, type EngineLifecyclePorts } from '../createEngineLifecycle';
 
 import type { TrackNode } from '../../../engine/TrackNode';
@@ -19,7 +20,7 @@ vi.mock('../createMasterSection', () => ({
     },
 }));
 
-function createContextStub(addModule: () => Promise<void> = () => Promise.resolve()) {
+function createContextStub(addModule: (url: string) => Promise<void> = () => Promise.resolve()) {
     return {
         state: 'suspended' as AudioContextState,
         audioWorklet: { addModule: vi.fn(addModule) },
@@ -91,6 +92,35 @@ describe('createEngineLifecycle', () => {
         expect(lifecycle.isWorkletReady()).toBe(true);
         expect(lifecycle.lastInitError()).toBeNull();
         expect(mocks.masters[0]?.wireMeter).toHaveBeenCalledOnce();
+    });
+
+    it('registers nativeMasterFeedProcessorUrl among the five worklet modules on initialize', async () => {
+        const context = createContextStub();
+        const lifecycle = createLifecycle(context);
+
+        await expect(lifecycle.initialize()).resolves.toBeUndefined();
+
+        expect(context.audioWorklet.addModule).toHaveBeenCalledWith(nativeMasterFeedProcessorUrl);
+        expect(context.audioWorklet.addModule).toHaveBeenCalledTimes(5);
+        expect(lifecycle.isWorkletReady()).toBe(true);
+    });
+
+    it('resolves initialize and keeps the live Web Audio graph when only the native feed worklet fails to load', async () => {
+        const context = createContextStub((url: string) => {
+            if (url === nativeMasterFeedProcessorUrl) {
+                return Promise.reject(new Error('native feed worklet 404'));
+            }
+            return Promise.resolve();
+        });
+        const lifecycle = createLifecycle(context);
+
+        await expect(lifecycle.initialize()).resolves.toBeUndefined();
+
+        expect(lifecycle.isFallback()).toBe(false);
+        expect(lifecycle.isWorkletReady()).toBe(true);
+        expect(lifecycle.lastInitError()).toBeNull();
+        expect(mocks.masters[0]?.wireMeter).toHaveBeenCalledOnce();
+        expect(mocks.notifyUser).not.toHaveBeenCalled();
     });
 
     it('rejects an initialization in flight when the engine is disposed, without wiring the meter', async () => {

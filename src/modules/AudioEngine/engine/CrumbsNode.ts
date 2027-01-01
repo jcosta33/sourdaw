@@ -2,13 +2,10 @@
  * CrumbsNode — AudioWorkletNode wrapper for the Crumbs sampler/slicer engine.
  *
  * Creates and manages the WASM-powered worklet, forwarding note, parameter and
- * sample messages over the MessagePort. Follows `LevainNode`, which is the
- * other sample-fed instrument in this family.
+ * sample messages over the MessagePort.
  *
- * Crumbs' native host loads samples off disk; a worklet has no file API at all,
- * so PCM is transferred in over the port instead (`addSample`). See
- * `crumbsProcessor.ts` for why that is the right shape for rendering rather
- * than a degraded one.
+ * A worklet has no file API, so PCM is transferred in over the port instead
+ * (`addSample`).
  */
 
 import { raceAbortSignal } from '#/infra/audioWorklet/raceAbortSignal';
@@ -16,6 +13,7 @@ import { createReadyHandshake, ensureWorkletRegistered, fetchWasmModule } from '
 import { logger } from '#/infra/logger/appLogger';
 
 import { STEREO_CHANNEL_COUNT } from '../models/ChannelLaw';
+import { type CrumbsNoteOnOptions } from '../models/NoteInputRequests';
 import crumbsProcessorUrl from '../worklets/crumbsProcessor.ts?worker&url';
 
 const DEFAULT_WASM_URL = '/wasm/daw-dsp/daw_dsp_bg.wasm';
@@ -23,17 +21,21 @@ const DEFAULT_WASM_URL = '/wasm/daw-dsp/daw_dsp_bg.wasm';
 export type CrumbsNodeResult = {
     workletNode: AudioWorkletNode;
     /**
-     * `(note, velocity, sampleFrame?, channel?)` — the melodic slot order the
-     * other pitched instruments publish, which is what both callers use:
-     * `bindMelodicNotes` in the offline factory table, and `scheduleMidiNotes`
-     * through `crumbsControls`. It is *not* Toaster's pad order
-     * (`pad, velocity, midiNote?, sampleFrame?`); writing that here silently
-     * fed `sampleFrame` into a slot Crumbs discards and the MPE channel into
-     * `sampleFrame`, so every scheduled note lost its placement. All four slots
-     * are `number`, so nothing but this signature holds the distinction.
+     * `(note, velocity, sampleFrame?, channelOrOptions?)` — the melodic slot order the
+     * other pitched instruments publish: `bindMelodicNotes` and
+     * `scheduleMidiNotes` through `crumbsControls`. It is *not* Toaster's pad
+     * order (`pad, velocity, midiNote?, sampleFrame?`); writing that here fed
+     * the MPE channel into `sampleFrame` and every scheduled note lost its
+     * placement. A live source may give its channel and voice identity in the
+     * last slot's object; a legacy channel stays numeric.
      */
-    noteOn: (note: number, velocity: number, sampleFrame?: number, channel?: number) => void;
-    noteOff: (note: number, sampleFrame?: number) => void;
+    noteOn: (
+        note: number,
+        velocity: number,
+        sampleFrame?: number,
+        channelOrOptions?: number | CrumbsNoteOnOptions
+    ) => void;
+    noteOff: (note: number, sampleFrame?: number, channel?: number, voiceId?: number) => void;
     startPadAudition: (note: number, velocity: number) => (() => void) | undefined;
     allNotesOff: () => void;
     allSoundOff: () => void;
@@ -47,8 +49,8 @@ export type CrumbsNodeResult = {
 };
 
 export function isCrumbsDevice(deviceType: string): boolean {
-    // The catalog id carries the `builtin-` prefix (`CrumbsDescriptor`). It is
-    // matched exactly rather than by prefix, so the offline registry's
+    // The catalog id carries the `builtin-` prefix. It is matched exactly
+    // rather than by prefix, so the offline registry's
     // `builtin-` WebAudio arm keeps every other `builtin-*` id.
     return deviceType === 'builtin-crumbs';
 }
@@ -125,18 +127,48 @@ export async function createCrumbsNode(
     // `prepareOfflineCrumbs` for a render). Nothing is loaded eagerly here:
     // which sample a device plays is project state, not a node default.
 
-    // `channel` is accepted and dropped: `CrumbsEngine` allocates and releases
-    // voices by pitch and has no MPE member-channel concept, which is also why
-    // Crumbs sounds no expression in `LiveNoteControlsByDeviceType`. Taking the parameter
-    // keeps the melodic slot order intact for callers that pass it.
-    const noteOn = (note: number, velocity: number, sampleFrame?: number, _channel?: number): void => {
+    const noteOn = (
+        note: number,
+        velocity: number,
+        sampleFrame?: number,
+        channelOrOptions?: number | CrumbsNoteOnOptions
+    ): void => {
         if (!bypassed) {
-            node.port.postMessage({ type: 'noteOn', note, velocity, sampleFrame });
+            const message: {
+                type: 'noteOn';
+                note: number;
+                velocity: number;
+                sampleFrame?: number;
+                channel?: number;
+                voiceId?: number;
+            } = { type: 'noteOn', note, velocity, sampleFrame };
+            const channel = typeof channelOrOptions === 'number' ? channelOrOptions : channelOrOptions?.channel;
+            const voiceId = typeof channelOrOptions === 'number' ? undefined : channelOrOptions?.voiceId;
+            if (channel !== undefined) {
+                message.channel = channel;
+            }
+            if (voiceId !== undefined) {
+                message.voiceId = voiceId;
+            }
+            node.port.postMessage(message);
         }
     };
 
-    const noteOff = (note: number, sampleFrame?: number): void => {
-        node.port.postMessage({ type: 'noteOff', note, sampleFrame });
+    const noteOff = (note: number, sampleFrame?: number, channel?: number, voiceId?: number): void => {
+        const message: {
+            type: 'noteOff';
+            note: number;
+            sampleFrame?: number;
+            channel?: number;
+            voiceId?: number;
+        } = { type: 'noteOff', note, sampleFrame };
+        if (channel !== undefined) {
+            message.channel = channel;
+        }
+        if (voiceId !== undefined) {
+            message.voiceId = voiceId;
+        }
+        node.port.postMessage(message);
     };
 
     const startPadAudition = (note: number, velocity: number): (() => void) | undefined => {
@@ -187,7 +219,7 @@ export async function createCrumbsNode(
         try {
             node.disconnect();
         } catch {
-            // already disconnected
+            // Already disconnected.
         }
     };
 

@@ -1,10 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 /**
- * Audit RT-10 — Grand Boule's ring-buffer starvation is the one dropout the
- * engine genuinely detects on the worklet side: when the engine Worker has not
- * published a full quantum, the processor outputs silence. It used to do that
- * with no trace at all. Now it bumps the shared dropout counters.
+ * Grand Boule's ring-buffer starvation is the one dropout the engine genuinely
+ * detects on the worklet side: when the engine Worker has not published a full
+ * quantum, the processor outputs silence and bumps the shared dropout counters.
  *
  * These specs drive the real processor, not a stand-in: a fed ring must leave
  * the tally at zero, a starved ring must increment it, and the pre-roll gap
@@ -38,7 +37,8 @@ vi.stubGlobal('sampleRate', 48_000);
 const FIRST_QUANTUM_FRAME = 12_800;
 let nextQuantumFrame = FIRST_QUANTUM_FRAME;
 
-// Mirrors DROPOUT_IDX in engine/dropoutCounter.ts (worklet stays isolated).
+// Mirrors the main-thread dropout slot indices (`DROPOUT_IDX`); the worklet
+// stays isolated.
 const BLOCKS_IDX = 0;
 const SILENT_FRAMES_IDX = 1;
 const LAST_FRAME_IDX = 2;
@@ -184,7 +184,7 @@ describe('GrandBouleProcessor dropout counting (audit RT-10)', () => {
         const proc = await loadProcessor();
         proc.port.onmessage?.({ data: { type: 'init', sab: ring.sab, dropoutSab, countPreRollStarvation: true } });
 
-        // Ring never delivers anything at all. Under the pre-roll rule this is
+        // Ring never delivers anything at all. Without the flag this would be
         // the one case that reports zero — the counter is still waiting for a
         // first delivery to license it — which is exactly the outcome of an
         // export whose engine worker never got a turn. A render has no pre-roll:

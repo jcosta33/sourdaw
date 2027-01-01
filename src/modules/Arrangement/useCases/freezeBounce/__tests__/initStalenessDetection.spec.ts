@@ -236,6 +236,37 @@ describe('initStalenessDetection', () => {
         unsub();
     });
 
+    it('marks a take frozen under bakeVersion 4 stale before Knead pitch edits print', async () => {
+        // Version 4 froze a track without its clip Knead edits. The same project
+        // now plays and exports those edits, so an existing take must be re-frozen
+        // even though staleness detection records its first sighting without hashing.
+        const unsub = initStalenessDetection();
+
+        const preKneadEditsTrack = {
+            id: 't1',
+            sends: [],
+            midiFx: [],
+            freezeState: {
+                status: 'frozen',
+                sourceContentHash: 'mock-hash',
+                renderSettings: { ...CURRENT_RENDER_SETTINGS, bakeVersion: 4 },
+            },
+            clips: [],
+            devices: [],
+        };
+        trackStore.set({ tracks: [preKneadEditsTrack as any], selectedTrackId: null });
+        await vi.waitFor(() => expect(updateTrack).toHaveBeenCalledTimes(1));
+
+        expect(digestFreezePrintInput).not.toHaveBeenCalled();
+        const call = vi.mocked(updateTrack).mock.calls[0];
+        if (!call) {
+            throw new Error('expected the version 4 take to be marked stale');
+        }
+        expect(call[0]).toBe('t1');
+        expect(call[1](preKneadEditsTrack as any).freezeState.status).toBe('stale');
+        unsub();
+    });
+
     it('sets status to stale if frozen track content hash changes', async () => {
         // Initial state with a frozen track
         trackStore.set({

@@ -60,8 +60,8 @@ pub struct MidiNoteStore {
 
 impl MidiNoteStore {
     /// Build an empty store, with its memory. Control thread only: these are
-    /// the only allocations the store ever makes (ADR 0020), which is why it
-    /// ships boxed on the command that registers the instrument it belongs to.
+    /// the only allocations the store ever makes, which is why it ships boxed
+    /// on the command that registers the instrument it belongs to.
     pub fn new() -> Box<Self> {
         Self::with_capacity(MIDI_NOTE_STORE_CAPACITY)
     }
@@ -173,7 +173,7 @@ fn is_frame_ordered(notes: &[TimedMidiNote]) -> bool {
 /// `out` is the store's own scratch: reserved at the store's capacity,
 /// emptied by the caller, and only ever asked to hold a total the caller has
 /// already admitted against the free capacity. So nothing here reallocates,
-/// which is what lets a merge run on the audio thread at all (ADR 0020).
+/// which is what lets a merge run on the audio thread at all.
 fn merge_frame_ordered_runs(
     out: &mut Vec<TimedMidiNote>,
     stored: &[TimedMidiNote],
@@ -214,7 +214,7 @@ const NOTES_PER_CHANNEL: u8 = 128;
 ///
 /// Inline and fixed: the audio thread sets and clears bits on every delivery
 /// and walks a whole set on a stop, a locate and a loop wrap, so a set that
-/// allocated or hashed would put that work inside the deadline (ADR 0020).
+/// allocated or hashed would put that work inside the deadline.
 ///
 /// The scheduler keeps two per device — the notes its store has sounded and
 /// not yet released, and the keys a player is holding live — plus one for the
@@ -311,6 +311,7 @@ mod tests {
                 absolute_occurrence_index: 0,
                 articulation_id: None,
                 message: crate::plugin_slot::MidiChannelMessage::Note,
+                voice_id: None,
             },
         }
     }

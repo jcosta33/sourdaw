@@ -1,10 +1,10 @@
 import { type Page } from '@playwright/test';
 
 import { test, expect } from './e2eTest';
-import { launch_new_project, setupWorkspace } from './e2eUtils';
+import { choose_view_entry, launch_new_project, setupWorkspace } from './e2eUtils';
 
 async function openPreferencesAi(page: Page): Promise<void> {
-    await page.getByTestId('toggle-preferences').click();
+    await choose_view_entry(page, 'toggle-preferences');
     const dialog = page.getByRole('dialog');
     await dialog.waitFor({ state: 'visible' });
     await dialog.getByRole('button', { name: 'AI', exact: true }).click();
@@ -36,7 +36,7 @@ test.describe('Preferences — AI execution backend', () => {
         await backend.selectOption('webllm');
         await expect(backend).toHaveValue('webllm');
 
-        await dialog.getByRole('button', { name: 'Done', exact: true }).click();
+        await dialog.getByRole('button', { name: 'Close', exact: true }).click();
         await expect(dialog).toHaveCount(0);
 
         await openPreferencesAi(page);

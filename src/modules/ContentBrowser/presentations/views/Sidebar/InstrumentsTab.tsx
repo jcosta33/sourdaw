@@ -13,6 +13,7 @@ import {
 } from './instrumentsTab/InstrumentsTabViews';
 import { type SelectedInstrumentTrack, useInstrumentPresetActions } from './instrumentsTab/useInstrumentPresetActions';
 import { type SidebarPanelActions, type SidebarRoute } from './SidebarTypes';
+import { useRouteReturnFocus } from './useRouteReturnFocus';
 
 export type InstrumentsTabProps = {
     selectedTrackId: string | null;
@@ -22,6 +23,8 @@ export type InstrumentsTabProps = {
     onToggleFavorite: (id: string) => void;
     preview: PreviewHandle;
     currentRoute: SidebarRoute;
+    /** Durable opener row id from the browser's per-tab route stack. */
+    openedBy?: string | null;
     pushRoute: (route: SidebarRoute) => void;
     panelActions?: SidebarPanelActions;
 };
@@ -34,10 +37,12 @@ export const InstrumentsTab = ({
     onToggleFavorite,
     preview,
     currentRoute,
+    openedBy,
     pushRoute,
     panelActions,
 }: InstrumentsTabProps): ReactElement => {
-    const actions = useInstrumentPresetActions({ selectedTrackId, selectedTrack, panelActions });
+    const actions = useInstrumentPresetActions({ selectedTrackId, selectedTrack, panelActions, preview });
+    const openRoute = useRouteReturnFocus(currentRoute, 'instruments', pushRoute, openedBy);
     const factoryPresets = getFactoryPresets();
     const userPresets = getUserPresets();
     const catalog = deriveInstrumentCatalog(factoryPresets, userPresets, searchQuery, actions.userPresetsVersion);
@@ -48,7 +53,7 @@ export const InstrumentsTab = ({
         favorites,
         onToggleFavorite,
         preview,
-        pushRoute,
+        pushRoute: openRoute,
         actions,
     };
 

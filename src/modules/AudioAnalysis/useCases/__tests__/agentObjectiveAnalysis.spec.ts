@@ -498,6 +498,15 @@ describe('analyzeAgentRenderReceipt — level, loudness and spectral measurement
         expect(Math.abs(metric(receipt, 'samplePeak') - -90)).toBeLessThan(0.01);
     });
 
+    it('keeps a dynamic range figure for a render below -70 dBFS throughout', () => {
+        const faint = sineChannel(-80, SAMPLE_RATE * 2);
+        const receipt = analyze([faint, faint]);
+
+        // A steady sine: its frame peak sits 3 dB above its frame RMS.
+        expect(metric(receipt, 'dynamicRangeEstimate')).toBeCloseTo(3, 0);
+        expect(Math.abs(metric(receipt, 'samplePeak') - -80)).toBeLessThan(0.01);
+    });
+
     it('reports material too short to gate as too short, not as silent', () => {
         const fragment = sineChannel(-23, 100);
         const receipt = analyze([fragment, fragment]);
@@ -506,8 +515,8 @@ describe('analyzeAgentRenderReceipt — level, loudness and spectral measurement
         expect(entry(receipt, 'shortTermLoudnessMax')).toEqual({ status: 'unavailable', reason: 'too-short' });
         expect(entry(receipt, 'momentaryLoudnessMax')).toEqual({ status: 'unavailable', reason: 'too-short' });
         expect(entry(receipt, 'spectralCentroid')).toEqual({ status: 'unavailable', reason: 'too-short' });
-        // `measureProgramAudio` reads no frame at this length and returns a
-        // dynamic range of 0, which is a missing measurement, not a flat render.
+        // No frame is read at this length, so there is no dynamic range figure,
+        // which is a different answer from a flat render's 0.
         expect(entry(receipt, 'dynamicRangeEstimate')).toEqual({ status: 'unavailable', reason: 'too-short' });
     });
 

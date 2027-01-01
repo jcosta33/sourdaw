@@ -2,12 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createControlledLockManager } from '#/infra/testing/createControlledLockManager';
 
-import {
-    AUDIO_BUFFER_DATABASE_NAME,
-    AUDIO_BUFFER_METADATA_STORE,
-    AUDIO_BUFFER_PCM_STORE,
-} from '../../models/AudioBufferStorageSchema';
-import { audioBufferCache } from '../audioBufferCache';
+import { AUDIO_BUFFER_METADATA_STORE, AUDIO_BUFFER_PCM_STORE } from '../../models/AudioBufferStorageSchema';
+import { audioBufferCache, openAudioBufferCacheDatabase } from '../audioBufferCache';
 import { setDurableAudioBufferOwnershipProvider } from '../durableAudioBufferOwnership';
 
 import { flushIndexedDbTasks, installFakeAudioIndexedDb } from './fakeAudioBufferIndexedDb';
@@ -35,14 +31,6 @@ function makeContext(): BaseAudioContext {
     } as unknown as BaseAudioContext;
 }
 
-function openAudioDb(): Promise<IDBDatabase> {
-    return new Promise((resolve, reject) => {
-        const req = indexedDB.open(AUDIO_BUFFER_DATABASE_NAME);
-        req.onsuccess = () => resolve(req.result);
-        req.onerror = () => reject(req.error ?? new Error('Failed to open audio IndexedDB'));
-    });
-}
-
 function writeIdbRow(db: IDBDatabase, id: string, data: unknown, metadata: unknown): Promise<void> {
     return new Promise((resolve, reject) => {
         const tx = db.transaction([AUDIO_BUFFER_PCM_STORE, AUDIO_BUFFER_METADATA_STORE], 'readwrite');
@@ -54,6 +42,8 @@ function writeIdbRow(db: IDBDatabase, id: string, data: unknown, metadata: unkno
 }
 
 describe('audioBufferCache binary export capture', () => {
+    let indexedDb: ReturnType<typeof installFakeAudioIndexedDb>;
+
     beforeEach(() => {
         vi.stubGlobal('navigator', { ...navigator, locks: createControlledLockManager().locks });
         const nativeClone = structuredClone;
@@ -77,10 +67,14 @@ describe('audioBufferCache binary export capture', () => {
         });
         setDurableAudioBufferOwnershipProvider(() => Promise.resolve([]));
         installTestAudioBufferConstructor();
-        installFakeAudioIndexedDb();
+        indexedDb = installFakeAudioIndexedDb();
     });
 
-    afterEach(() => {
+    afterEach(async () => {
+        await flushIndexedDbTasks(4);
+        if (indexedDb.liveConnectionCount() > 0) {
+            indexedDb.fireAbnormalClose();
+        }
         vi.unstubAllGlobals();
         vi.restoreAllMocks();
     });
@@ -98,7 +92,7 @@ describe('audioBufferCache binary export capture', () => {
         const legacySamples = new Float32Array([0.5, -0.6, 0.7, -0.8]);
         const blobSamples = new Float32Array([0.25, 0.5, -0.25, -0.5]);
         const blobBytes = new Uint8Array(blobSamples.buffer.slice(0));
-        const db = await openAudioDb();
+        const db = await openAudioBufferCacheDatabase();
         await writeIdbRow(
             db,
             'evicted-legacy',
@@ -128,7 +122,6 @@ describe('audioBufferCache binary export capture', () => {
                 persistenceRevision: 'rev-blob-1',
             }
         );
-        db.close();
 
         const captured = await audioBufferCache.captureBuffersForExport([
             'resident-frozen',
@@ -155,6 +148,69 @@ describe('audioBufferCache binary export capture', () => {
         expect(Array.from(await captured['evicted-blob']!.readChannelSlice(0, 1, 3))).toEqual(
             Array.from(blobSamples.subarray(1, 4))
         );
+    });
+
+    it('refuses a captured stored reader after the same ID gains a new source', async () => {
+        const samples = new Float32Array([0.2, -0.3, 0.4]);
+        audioBufferCache.set('reader-setup', makeAudioBuffer([new Float32Array([0])]));
+        await flushIndexedDbTasks(4);
+        const db = await openAudioBufferCacheDatabase();
+        await writeIdbRow(
+            db,
+            'replaced-export',
+            {
+                sampleRate: 48_000,
+                numberOfChannels: 1,
+                channelData: [samples],
+                sizeInBytes: samples.byteLength,
+                lastAccessed: Date.now(),
+            },
+            { lastAccessed: Date.now(), sizeInBytes: samples.byteLength }
+        );
+
+        const captured = await audioBufferCache.captureBuffersForExport(['replaced-export']);
+        const reader = captured['replaced-export'];
+        expect(reader).toBeDefined();
+        expect(Array.from(await reader!.readChannelSlice(0, 0, samples.length))).toEqual(Array.from(samples));
+        audioBufferCache.set('replaced-export', makeAudioBuffer([new Float32Array([0.9, 0.8, 0.7])]));
+        expect(() => reader!.readChannelSlice(0, 0, samples.length)).toThrow('Stored PCM export was superseded');
+    });
+
+    it('rejects an in-flight stored channel read when its source is replaced', async () => {
+        const samples = new Float32Array([0.125, -0.25, 0.5]);
+        audioBufferCache.set('async-reader-setup', makeAudioBuffer([new Float32Array([0])]));
+        await flushIndexedDbTasks(4);
+        const db = await openAudioBufferCacheDatabase();
+        await writeIdbRow(
+            db,
+            'replaced-during-read',
+            {
+                format: 'blob-pcm-v1',
+                sampleRate: 48_000,
+                numberOfChannels: 1,
+                channelBlobs: [new Blob([new Uint8Array(samples.buffer)])],
+                sizeInBytes: samples.byteLength,
+                lastAccessed: Date.now(),
+            },
+            { lastAccessed: Date.now(), sizeInBytes: samples.byteLength, persistenceRevision: 'rev-held-reader' }
+        );
+        const captured = await audioBufferCache.captureBuffersForExport(['replaced-during-read']);
+        const reader = captured['replaced-during-read'];
+        expect(reader).toBeDefined();
+
+        const entered = Promise.withResolvers<void>();
+        const release = Promise.withResolvers<void>();
+        const readArrayBuffer = Blob.prototype.arrayBuffer;
+        vi.spyOn(Blob.prototype, 'arrayBuffer').mockImplementation(async function (this: Blob) {
+            entered.resolve();
+            await release.promise;
+            return readArrayBuffer.call(this);
+        });
+        const reading = Promise.resolve(reader!.readChannelSlice(0, 0, samples.length));
+        await entered.promise;
+        audioBufferCache.set('replaced-during-read', makeAudioBuffer([new Float32Array([0.9, 0.8, 0.7])]));
+        release.resolve();
+        await expect(reading).rejects.toThrow('Stored PCM export was superseded');
     });
 
     it('preserves decodedFreezeProjectIds on importBuffers without base64', async () => {

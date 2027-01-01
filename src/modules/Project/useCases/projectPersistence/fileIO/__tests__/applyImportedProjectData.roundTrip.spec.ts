@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
+import { fillCommittedLoopSlotsPort } from '#/app/__tests__/fillCommittedLoopSlotsPort';
 import { fillTransportRegisteredPorts } from '#/app/__tests__/fillTransportRegisteredPorts';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { registerProjectLifecycle } from '#/app/registerProjectLifecycle';
@@ -29,6 +30,7 @@ import {
 } from '../../../../stores/arrangementStore';
 import { defaultProjectStoreState, projectStore } from '../../../../stores/projectStore';
 import { hydrateArrangementStoreFromProjectData } from '../../helpers/hydrateArrangementStoreFromProjectData';
+import { normalizeLegacyProjectData } from '../../helpers/normalizeLegacyProjectData';
 import { resetModuleStoresToDefault } from '../../helpers/resetModuleStoresToDefault';
 import { runProjectLoadTransaction } from '../../helpers/runProjectLoadTransaction';
 import { unsavedClosedTakes } from '../../helpers/unsavedClosedTakes';
@@ -36,6 +38,8 @@ import { setProjectIdentityTransitionDependencies } from '../../projectIdentityT
 import { saveProject } from '../../saveProject/saveProject';
 import { applyImportedProjectData } from '../applyImportedProjectData';
 import { serializeProjectMidi } from '../serializeProjectMidi';
+
+fillCommittedLoopSlotsPort();
 
 registerDeviceEnginePorts();
 
@@ -152,6 +156,7 @@ vi.mock('#/modules/Arrangement/useCases', async (importOriginal) => {
 // builds its tool catalog from Command exports the Command mock below omits.
 vi.mock('#/modules/AiRuntime/useCases', () => ({ cancelActiveAgentRuns: vi.fn() }));
 vi.mock('#/modules/Command/useCases', () => ({
+    executeUserAppActionBatch: vi.fn(),
     commitUndoEntry: vi.fn(),
     createUndoEntry: vi.fn(),
     commitRedoInverseCapture: vi.fn(),
@@ -179,6 +184,8 @@ vi.mock('#/modules/Command/useCases', () => ({
     syncActionReplayMetadata: vi.fn(),
 }));
 vi.mock('#/modules/CrdtDocument/useCases', () => ({
+    subscribeToProjectStoreProjections: vi.fn(() => () => undefined),
+    getBranchesLostOnReplacement: () => ({ lost: [] }),
     projectRevisionMatchesLiveWithinProjection: vi.fn(() => {
         throw new Error('Unexpected selection render admission in this fixture');
     }),
@@ -193,10 +200,12 @@ vi.mock('#/modules/CrdtDocument/useCases', () => ({
     >(() => () => undefined),
     hasForeignPendingProjectWrites: vi.fn(() => false),
     captureDurableDocumentWitness: vi.fn(() => ''),
+    capturePendingProjectWriteWitness: vi.fn(() => ''),
     captureProjectMutationAuthorization: vi.fn(() => () => true),
     captureProjectRootIdentity: vi.fn<() => string>(() => 'root-identity'),
     captureProjectIdentity: vi.fn<() => string>(() => `document-identity-${crdtAuthority.epoch}`),
     readOwnedProjectPublications: vi.fn(() => []),
+    whenProjectLoadsSettled: () => Promise.resolve(),
     captureRootDocumentHeads: vi.fn(() => []),
     readRootListItemWritesSince: vi.fn(() => ({ status: 'absent' as const })),
     captureProjectRevision: vi.fn(),
@@ -226,6 +235,8 @@ vi.mock('#/modules/CrdtDocument/useCases', () => ({
     endBranchSession: vi.fn(),
     runCrdtPersistenceBarrier: vi.fn(),
     sanitizeIncomingCrdtDocument: vi.fn(),
+    readDocumentOrigins: vi.fn(() => []),
+    packageRootDocument: vi.fn(),
     setupProjectionBridge: vi.fn(),
     startCrdtAutoSave,
     subscribeToCrdtChanges: vi.fn(),
@@ -398,6 +409,34 @@ function makeProject(): ProjectData {
         history: { checkpoints: [] },
     };
 }
+
+function makeOriginalVersion1RootProject(): {
+    version: 1;
+    name: string;
+    createdAt: number;
+    updatedAt: number;
+    tracks: { tracks: ProjectTrack[]; selectedTrackId: string };
+    transport: ProjectData['transport'];
+    audioBuffers?: NonNullable<ProjectData['audioBuffers']>;
+} {
+    return {
+        version: 1,
+        name: 'Legacy Song',
+        createdAt: 10,
+        updatedAt: 20,
+        tracks: {
+            tracks: [baseTrack('track-audio', [audioClip('clip-a', 'buf-1')])],
+            selectedTrackId: 'track-audio',
+        },
+        transport: makeProject().transport,
+    };
+}
+
+const legacyEmbeddedPcm = {
+    sampleRate: 48_000,
+    numberOfChannels: 2,
+    channelData: ['left-channel', 'right-channel'],
+};
 
 function frozenMidiTakeLanes(): NonNullable<ProjectData['takeLanes']> {
     return {
@@ -1882,6 +1921,38 @@ describe('applyImportedProjectData round-trip hydration', () => {
             legacy.timeSignatureMap.changes
         );
         expect(setSidechainRoutes).toHaveBeenCalledWith(legacy.sidechainRoutes);
+    });
+
+    it('keeps embedded audio buffers when normalizing the original version-1 root shape', async () => {
+        const legacy = makeOriginalVersion1RootProject();
+        legacy.audioBuffers = { 'buf-1': legacyEmbeddedPcm };
+
+        const normalized = normalizeLegacyProjectData(legacy);
+
+        expect(normalized).toMatchObject({ audioBuffers: { 'buf-1': legacyEmbeddedPcm } });
+        await expect(applyImportedProjectData({ data: normalized })).resolves.toBe(true);
+    });
+
+    it('imports the embedded audio buffers of the original version-1 root shape', async () => {
+        const legacy = makeOriginalVersion1RootProject();
+        legacy.audioBuffers = { 'buf-1': legacyEmbeddedPcm };
+
+        await expect(applyImportedProjectData({ data: legacy })).resolves.toBe(true);
+
+        expect(importCachedAudioBuffers).toHaveBeenCalledWith(
+            expect.objectContaining({ buffers: { 'buf-1': legacyEmbeddedPcm } })
+        );
+    });
+
+    it('does not add audioBuffers when normalizing the original version-1 root shape without embedded audio', () => {
+        const legacy = makeOriginalVersion1RootProject();
+
+        const normalized = normalizeLegacyProjectData(legacy);
+
+        if (typeof normalized !== 'object' || normalized === null) {
+            throw new Error('Expected normalizeLegacyProjectData to return the legacy project');
+        }
+        expect(Object.hasOwn(normalized, 'audioBuffers')).toBe(false);
     });
 
     it('preserves saved arrangements already present on the legacy root shape', async () => {

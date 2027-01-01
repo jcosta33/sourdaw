@@ -15,9 +15,10 @@ export type RunOfflineInstrumentSetupInput = {
     applyPatch?: (patch: Record<string, unknown>) => void;
     /** The chain's injected logger, so a swallowed failure is still reported. */
     logger: { warn: (message: string) => void };
+    onFailure?: (error: unknown) => void;
     /**
      * The render's cancellation signal, when this chain belongs to a render
-     * that owns user cancellation (#4440). `undefined` for callers that do not
+     * that owns user cancellation. `undefined` for callers that do not
      * (the freeze path): they keep the deadline-only backstop.
      */
     signal?: AbortSignal;
@@ -33,49 +34,39 @@ function exportCancelled(): Error {
  *
  * Both halves are load-bearing.
  *
- * The deadline exists because nothing below here was cancellable: the sample fetch
- * is a bare `await`, `renderWithTimeout` only guards `startRendering` much later,
- * and `renderOffline` releases the render lock in a `finally`. A response that
- * never settles therefore never released the lock, and every subsequent export —
- * mixdown or stems, both take the same lock — failed with "an export is already in
- * progress" until the app was reloaded. A stalled network now ends the load
- * instead of bricking exporting.
+ * The deadline exists because the sample fetch is a bare `await` and the render
+ * lock is released in a `finally`: a response that never settles never released
+ * the lock, and every later export — mixdown or stems, both take the same lock —
+ * failed with "an export is already in progress" until the app was reloaded.
  *
- * The deadline remains a backstop; cancellation is the `signal` (#4440). A render
- * that owns user cancellation — mixdown or stems, via
- * `beginExportCancellationScope` — threads its scope's signal in here, and
- * Cancel aborts an in-flight fetch at the moment it fires: before the setup
- * starts (no new work), while it pends (the fetch's own signal aborts), or after
- * it resolves (the late result is discarded). Cancellation then propagates as
- * `Export cancelled` rather than degrading the device, so the render never
- * reports success over work the user stopped. Callers without a signal — the
- * freeze path — keep the deadline-only behaviour this function always had.
+ * The deadline remains a backstop; cancellation is the `signal`. A render that
+ * owns user cancellation — mixdown or stems, via `beginExportCancellationScope`
+ * — threads its scope's signal in here, and Cancel aborts an in-flight fetch at
+ * the moment it fires: before the setup starts (no new work), while it pends
+ * (the fetch's own signal aborts), or after it resolves (the late result is
+ * discarded). Cancellation then propagates as `Export cancelled` rather than
+ * degrading the device, so the render never reports success over work the user
+ * stopped. Callers without a signal keep the deadline-only behaviour.
  *
  * The catch exists because throwing here is worse than failing. The call site is
  * inside the chain's device-creation `try`, so an exception is caught there,
  * logged, and the device is skipped with a `continue`. Its entry — and with it
- * `instrumentControls` — never reaches the caller, and `scheduleTrackClips` reads
- * that absence as "this track has no instrument" and falls through to
+ * `instrumentControls` — never reaches the caller, and `scheduleTrackClips`
+ * reads that absence as "this track has no instrument" and falls through to
  * `getSynthParamsFromDevices`, whose builtin default is a sawtooth at 0.3 gain.
  * An orchestral part then bounces as a synth lead while the export reports
  * success. Degrading to an unconfigured-but-present node means the track renders
  * silent instead, which is a symptom a user reports rather than one they ship.
  * Silence is recoverable; a plausible wrong instrument is not.
  *
- * Do not read that catch as Levain's live failure path — it is not, and assuming
- * so will mislead you. `prepareOfflineLevain` delegates to `autoLoadLevainSamples`,
- * which catches its own load failures, records them on the device's panel and
- * resolves normally; a broken Levain manifest therefore never reaches here. This
- * catch is defence in depth for the seam itself: the next device type wired onto
- * `prepareOfflineInstrument` gets the guarantee without having to rediscover why
- * it is needed. `buildDeviceChainOfflineInstrumentSetup.spec.ts` pins it with a
- * sink that rejects outright.
+ * The caller can surface the degraded device to the musician.
  */
 export async function runOfflineInstrumentSetup({
     device,
     port,
     applyPatch,
     logger,
+    onFailure,
     prepare,
     signal,
     refuseFailure,
@@ -120,6 +111,7 @@ export async function runOfflineInstrumentSetup({
         logger.warn(
             `Offline setup failed for ${device.type} (${device.id}); it will render silent rather than be replaced: ${String(error)}`
         );
+        onFailure?.(error);
     } finally {
         signal?.removeEventListener('abort', callerAborts);
         clearTimeout(deadline);

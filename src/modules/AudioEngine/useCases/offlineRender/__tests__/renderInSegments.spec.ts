@@ -26,6 +26,7 @@ const SAMPLE_RATE = 48_000;
 type SegmentedContextHarness = {
     offlineCtx: OfflineAudioContext;
     buffer: AudioBuffer;
+    clock: { currentTime: number; state: AudioContextState };
     /** Advance the simulated render to the checkpoint scheduled at `seconds`. */
     reachCheckpoint: (seconds: number) => Promise<void>;
     /** Settle `startRendering()` as a real context would once the tail is rendered. */
@@ -57,12 +58,19 @@ function createSegmentedContext(durationSeconds: number, sampleRate: number = SA
         sampleRate,
     } as AudioBuffer;
 
+    const clock: { currentTime: number; state: AudioContextState } = { currentTime: 0, state: 'running' };
     let resumeCount = 0;
     let closeCount = 0;
     let resolveRender: ((rendered: AudioBuffer) => void) | null = null;
     let rejectRender: ((error: Error) => void) | null = null;
 
     const offlineCtx = {
+        get currentTime() {
+            return clock.currentTime;
+        },
+        get state() {
+            return clock.state;
+        },
         sampleRate,
         length: Math.ceil(durationSeconds * sampleRate),
         suspend: (seconds: number): Promise<void> =>
@@ -71,6 +79,7 @@ function createSegmentedContext(durationSeconds: number, sampleRate: number = SA
             }),
         resume: (): Promise<void> => {
             resumeCount += 1;
+            clock.state = 'running';
             return Promise.resolve();
         },
         startRendering: (): Promise<AudioBuffer> =>
@@ -80,6 +89,7 @@ function createSegmentedContext(durationSeconds: number, sampleRate: number = SA
             }),
         close: (): Promise<void> => {
             closeCount += 1;
+            clock.state = 'closed';
             for (const checkpoint of checkpoints.values()) {
                 if (!checkpoint.settled) {
                     checkpoint.settled = true;
@@ -94,6 +104,7 @@ function createSegmentedContext(durationSeconds: number, sampleRate: number = SA
     return {
         offlineCtx,
         buffer,
+        clock,
         reachCheckpoint: async (seconds: number): Promise<void> => {
             const checkpoint = checkpoints.get(seconds);
             if (!checkpoint) {
@@ -101,6 +112,8 @@ function createSegmentedContext(durationSeconds: number, sampleRate: number = SA
                     `no checkpoint scheduled at ${seconds}s (scheduled: ${[...checkpoints.keys()].join(', ')})`
                 );
             }
+            clock.currentTime = seconds;
+            clock.state = 'suspended';
             checkpoint.settled = true;
             checkpoint.resolve();
             await Promise.resolve();
@@ -267,6 +280,83 @@ describe('renderInSegments', () => {
     // for elapsed time while it was still producing checkpoints. They pinned
     // the defect; they are rewritten, not deleted.
     describe('the render deadline measures progress, not elapsed time', () => {
+        it('accepts a render advancing between checkpoints without reporting UI progress early', async () => {
+            vi.useFakeTimers();
+            const harness = createSegmentedContext(3);
+            const progress = vi.fn();
+            const rendering = renderInSegments({
+                offlineCtx: harness.offlineCtx,
+                durationSeconds: 3,
+                timeoutMs: 60_000,
+                segmentSeconds: 1,
+                onRenderProgress: progress,
+            });
+            const outcome = rendering.catch((error: unknown) => error);
+
+            for (let poll = 1; poll <= 12; poll += 1) {
+                harness.clock.currentTime = poll / 16;
+                await vi.advanceTimersByTimeAsync(NO_PROGRESS_POLL_MS);
+            }
+
+            expect(progress).not.toHaveBeenCalled();
+            expect(harness.closeCount()).toBe(0);
+            await harness.reachCheckpoint(1);
+            await harness.reachCheckpoint(2);
+            await harness.finishRendering();
+            expect(await outcome).toBe(harness.buffer);
+            expect(progress.mock.calls).toEqual([[1 / 3], [2 / 3]]);
+        });
+
+        it('rejects after exactly ten flat observations following real progress', async () => {
+            vi.useFakeTimers();
+            const harness = createSegmentedContext(3);
+            const rendering = renderInSegments({
+                offlineCtx: harness.offlineCtx,
+                durationSeconds: 3,
+                timeoutMs: 60_000,
+                segmentSeconds: 1,
+            });
+            const rejected = expect(rendering).rejects.toThrow(/10 polls/);
+
+            harness.clock.currentTime = 0.5;
+            await vi.advanceTimersByTimeAsync(NO_PROGRESS_POLL_MS);
+            const observations = [NaN, Infinity, -Infinity, 0.25, 0.5, 0.4, 0.5];
+            for (const time of observations) {
+                harness.clock.currentTime = time;
+                await vi.advanceTimersByTimeAsync(NO_PROGRESS_POLL_MS);
+            }
+
+            harness.clock.state = 'closed';
+            harness.clock.currentTime = 10;
+            await vi.advanceTimersByTimeAsync(2 * NO_PROGRESS_POLL_MS);
+            expect(harness.closeCount()).toBe(0);
+            await vi.advanceTimersByTimeAsync(NO_PROGRESS_POLL_MS);
+
+            await rejected;
+            expect(harness.closeCount()).toBe(1);
+            expect(harness.resumeCount()).toBe(0);
+        });
+
+        it('does not count a checkpoint clock value again on the next poll', async () => {
+            vi.useFakeTimers();
+            const harness = createSegmentedContext(3);
+            const rendering = renderInSegments({
+                offlineCtx: harness.offlineCtx,
+                durationSeconds: 3,
+                timeoutMs: 60_000,
+                segmentSeconds: 1,
+            });
+            const rejected = expect(rendering).rejects.toThrow(/10 polls/);
+
+            await harness.reachCheckpoint(1);
+            await vi.advanceTimersByTimeAsync(9 * NO_PROGRESS_POLL_MS);
+            expect(harness.closeCount()).toBe(0);
+            await vi.advanceTimersByTimeAsync(NO_PROGRESS_POLL_MS);
+            await rejected;
+            expect(harness.closeCount()).toBe(1);
+            expect(harness.resumeCount()).toBe(1);
+        });
+
         it('never aborts a render whose checkpoints keep arriving, however long it has run', async () => {
             vi.useFakeTimers();
             const harness = createSegmentedContext(6);

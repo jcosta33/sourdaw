@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { logger } from '#/infra/logger/appLogger';
+import { readThemeToken, THEMES } from '#/styles/testing/themeTokens';
 
 import { DDSP_INSTRUMENT_CATALOG } from '../../../models/DdspInstrumentCatalog';
 import { type ModelRegistryState } from '../../../stores/modelRegistryStore';
@@ -86,6 +87,31 @@ describe('ModelManagerPanel', () => {
         use_case_mocks.downloadModel.mockResolvedValue(undefined);
         use_case_mocks.removeDdspInstrument.mockResolvedValue(undefined);
         use_case_mocks.removeModel.mockResolvedValue(undefined);
+    });
+
+    it.each([
+        [50, 'bg-[var(--color-accent-steel)]'],
+        [80, 'bg-[var(--color-accent-steel)]'],
+        [81, 'bg-[var(--color-accent-orange)]'],
+    ])('shows the storage fill color at %i%% usage', (percent, fillClass) => {
+        mocks.registryState = { ...create_base_registry(), storageUsedBytes: (2 * 1024 ** 3 * percent) / 100 };
+
+        render(<ModelManagerPanel />);
+
+        const storageBar = screen.getByRole('progressbar', { name: `Storage used: ${percent}% of 2 GB` });
+        const fill = storageBar.firstElementChild;
+        expect(fill).toHaveClass(fillClass);
+
+        const token = Array.from(fill?.classList ?? [])
+            .map((className) => /^bg-\[var\((--[\w-]+)\)\]$/u.exec(className)?.[1])
+            .find((name) => name !== undefined);
+        if (token === undefined) {
+            throw new Error('Storage fill has no theme token');
+        }
+
+        for (const theme of THEMES) {
+            expect(readThemeToken(theme, token)).toMatch(/^#[\da-f]{6}$/iu);
+        }
     });
 
     it('hides every DDSP surface when release admission is disabled', () => {
@@ -184,6 +210,7 @@ describe('ModelManagerPanel', () => {
         render(<ModelManagerPanel />);
 
         fireEvent.click(screen.getByRole('button', { name: 'Remove Flute from storage' }));
+        expect(screen.getByText('Removing…')).toHaveClass('text-text-secondary!');
 
         expect(await screen.findByRole('alert', { name: 'Flute remove failed' })).toBeInTheDocument();
         fireEvent.click(screen.getByRole('button', { name: 'Retry removing Flute' }));

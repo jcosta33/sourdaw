@@ -1,5 +1,5 @@
 /**
- * The webview security boundary of the Electron shell (AC-003).
+ * The webview security boundary of the Electron shell.
  *
  * Pins the four things the Electron shell decides for itself and that are
  * each silent when wrong:
@@ -11,13 +11,10 @@
  *   frame URL rather than only with the honest one,
  * - the navigation lockdown: `will-navigate` denies off-origin, and
  *   `windowOpenHandler` denies every target.
- *
- * The command sets are pinned in `commands.spec.ts`, where they are re-derived
- * from Rust.
  */
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 
 import { net, protocol } from 'electron';
 import { JSDOM } from 'jsdom';
@@ -31,13 +28,15 @@ import {
     decideWindowOpen,
     FILE_SYSTEM_PERMISSION,
     isNavigationAllowed,
+    LEGAL_DOCUMENTS,
     trustedFrameGuard,
 } from '../security.js';
 
 import { scanProductionSources, WHOLE_TREE_SCAN_TIMEOUT_MS } from './productionTypescript.js';
 
-// `protocol.ts` imports Electron's `app`, `net` and `protocol` at load time.
-// `vi.mock` is hoisted above the imports, so the real module is never reached.
+// Protocol registration imports Electron's `app`, `net` and `protocol` at load
+// time. `vi.mock` is hoisted above the imports, so the real module is never
+// reached.
 vi.mock('electron', () => ({
     app: { isPackaged: false, getAppPath: () => '/app' },
     net: { fetch: vi.fn() },
@@ -45,7 +44,6 @@ vi.mock('electron', () => ({
 }));
 
 const DEV_SERVER = 'http://localhost:5173';
-const MAGENTA_DDSP_CSP_SOURCE = 'https://storage.googleapis.com/magentadata/js/checkpoints/ddsp/';
 const indexHtml = readFileSync(join(import.meta.dirname, '../../index.html'), 'utf8');
 const origins = [APP_ORIGIN, DEV_SERVER];
 
@@ -83,11 +81,10 @@ describe('the production Content-Security-Policy', () => {
     const directives = parseCsp(PRODUCTION_CSP);
 
     it('admits no eval and no inline script', () => {
-        // `blob:` is required, not merely `'self'`: `@grame/faustwasm`
-        // (`node_modules/@grame/faustwasm/dist/esm/index.js`) imports its
-        // compiler module from a `URL.createObjectURL` blob and registers every
-        // Faust processor through `audioWorklet.addModule(blobUrl)`, a load
-        // `script-src` governs. A blob URL is never same-origin under that
+        // `blob:` is required, not merely `'self'`: `@grame/faustwasm` imports
+        // its compiler module from a `URL.createObjectURL` blob and registers
+        // every Faust processor through `audioWorklet.addModule(blobUrl)`, a
+        // load `script-src` governs. A blob URL is never same-origin under that
         // directive, so without this source adding a Faust device fails in a
         // packaged build and nowhere else.
         expect(directives.get('script-src')).toEqual(["'self'", "'wasm-unsafe-eval'", 'blob:']);
@@ -98,7 +95,7 @@ describe('the production Content-Security-Policy', () => {
         expect(themeScript?.getAttribute('src')).toBe('/themePrepaint.js');
         // The classic async script cannot block the parser from reaching the
         // static recovery markup. Its hidden-root insertion observer preserves
-        // the no-dark-flash contract without waiting for the entry module.
+        // the no-dark-flash contract without waiting for renderer startup.
         expect(themeScript?.getAttribute('type')?.toLowerCase()).toBe('text/javascript');
         expect(themeScript?.getAttribute('type')?.toLowerCase()).not.toBe('module');
         expect(themeScript?.hasAttribute('async')).toBe(true);
@@ -138,10 +135,11 @@ describe('the production Content-Security-Policy', () => {
             // a user-run OpenAI-compatible LLM server (a hosted https provider
             // streams through the native gateway over IPC, which no CSP directive
             // governs), Hugging Face plus its CDN redirect hosts for Kokoro/WebLLM
-            // model artifacts, raw.githubusercontent.com for the MLC wasm runtime,
-            // and only the exact Magenta DDSP checkpoint path whose artifacts are
-            // sha256-pinned. A host with no consumer stays out, and a bare `https:`
-            // is an open exfiltration channel that must never return.
+            // model artifacts, and raw.githubusercontent.com for the MLC wasm
+            // runtime. Magenta checkpoint origins are absent because DDSP
+            // checkpoint downloads are withheld from release. A host with no
+            // consumer stays out, and a bare `https:` is an open exfiltration
+            // channel that must never return.
             expect(directives.get('connect-src')).toEqual([
                 "'self'",
                 'http://localhost:*',
@@ -150,7 +148,6 @@ describe('the production Content-Security-Policy', () => {
                 'https://*.huggingface.co',
                 'https://*.hf.co',
                 'https://raw.githubusercontent.com',
-                MAGENTA_DDSP_CSP_SOURCE,
             ]);
             for (const broadSource of [
                 'https://storage.googleapis.com',
@@ -159,6 +156,7 @@ describe('the production Content-Security-Policy', () => {
                 'https://*.googleapis.com',
                 'https://storage.googleapis.com/magentadata/js/checkpoints/',
                 'https://storage.googleapis.com/magentadata/js/checkpoints/ddsp/*',
+                'https://storage.googleapis.com/magentadata/js/checkpoints/ddsp/',
             ]) {
                 expect(directives.get('connect-src')).not.toContain(broadSource);
             }
@@ -173,9 +171,10 @@ describe('the production Content-Security-Policy', () => {
         }
     );
 
-    it('keeps the exact Magenta DDSP egress source aligned with release admission', () => {
+    it('refuses the Magenta DDSP checkpoint origin while release admission is closed', () => {
         const connectSources = new Set<string>(directives.get('connect-src') ?? []);
-        expect(connectSources.has(MAGENTA_DDSP_CSP_SOURCE)).toBe(MODEL_RELEASE_ADMISSION.ddsp);
+        expect(MODEL_RELEASE_ADMISSION.ddsp).toBe(false);
+        expect(connectSources.has('https://storage.googleapis.com/magentadata/js/checkpoints/ddsp/')).toBe(false);
     });
 
     it('closes the directives an injected document would reach for', () => {
@@ -298,7 +297,7 @@ describe('the sender-origin check every handler runs', () => {
     });
     // The export the shell installs, not a re-statement of it. Composing the
     // check here instead would leave the one line that actually guards every
-    // handler unreachable by any spec, and these assertions would be observing
+    // handler unreachable by any test, and these assertions would be observing
     // a copy of it.
     const guard = trustedFrameGuard(() => origins);
     const handler = withTrustedSender('test_command', guard, () => 'ran');
@@ -387,5 +386,75 @@ describe('the navigation lockdown', () => {
         expect(decideWindowOpen('file:///etc/passwd')).toEqual({ action: 'deny', openExternally: false });
         expect(decideWindowOpen('javascript:alert(1)')).toEqual({ action: 'deny', openExternally: false });
         expect(decideWindowOpen('not a url')).toEqual({ action: 'deny', openExternally: false });
+    });
+
+    it('opens every allowlisted legal document locally without a query or fragment', () => {
+        for (const name of LEGAL_DOCUMENTS) {
+            expect(decideWindowOpen(`${APP_ORIGIN}/legal/${name}`)).toEqual({
+                action: 'deny',
+                openExternally: false,
+                legalDocument: name,
+            });
+        }
+    });
+
+    it('refuses to open non-allowlisted, traversal, wrong-host or query-tagged legal URLs locally', () => {
+        const rejectedAppUrls = [
+            `${APP_ORIGIN}/legal/../package.json`,
+            `${APP_ORIGIN}/legal/%2e%2e/package.json`,
+            `${APP_ORIGIN}/legal/sub/THIRD-PARTY-NOTICES.md`,
+            `${APP_ORIGIN}/legal/llama-3.1-license.txt`,
+            `${APP_ORIGIN}/legal/TRADEMARKS.md`,
+            `${APP_ORIGIN}/legal/Llama-3.1-LICENSE.txt?raw=1`,
+            `${APP_ORIGIN}/legal/Llama-3.1-LICENSE.txt#top`,
+            'app://other/legal/THIRD-PARTY-NOTICES.md',
+            'app://other/legal/Llama-3.1-LICENSE.txt',
+        ];
+        for (const url of rejectedAppUrls) {
+            const decision = decideWindowOpen(url);
+            expect(decision).toEqual({ action: 'deny', openExternally: false });
+            expect(decision.legalDocument).toBeUndefined();
+        }
+
+        // Non-app origins never open locally; an ordinary https target follows the external-browser rule.
+        const offOrigin = decideWindowOpen('https://sourdaw/legal/Llama-3.1-LICENSE.txt');
+        expect(offOrigin).toEqual({ action: 'deny', openExternally: true });
+        expect(offOrigin.legalDocument).toBeUndefined();
+    });
+
+    it('keeps renderer window.open legal literals and the allowlist in sync with shipped files', () => {
+        const repoRoot = resolve(import.meta.dirname, '../..');
+        for (const name of LEGAL_DOCUMENTS) {
+            const filePath = join(repoRoot, 'public', 'legal', name);
+            expect(existsSync(filePath)).toBe(true);
+            expect(statSync(filePath).isFile()).toBe(true);
+        }
+
+        const viewFiles = [
+            'src/modules/WorkspaceShell/presentations/views/Prompt/ModelLegalLinks.tsx',
+            'src/modules/WorkspaceShell/presentations/views/StatusBar.tsx',
+        ];
+        const literals: string[] = [];
+        for (const viewFile of viewFiles) {
+            const source = readFileSync(join(repoRoot, viewFile), 'utf8');
+            for (const match of source.matchAll(/window\.open\(\s*['"](\/legal\/[^'"]+)['"]/gu)) {
+                if (match[1] !== undefined) {
+                    literals.push(match[1]);
+                }
+            }
+        }
+
+        expect(literals.length).toBeGreaterThanOrEqual(4);
+        for (const literal of literals) {
+            const basename = literal.slice('/legal/'.length);
+            expect(decideWindowOpen(`${APP_ORIGIN}${literal}`)).toEqual({
+                action: 'deny',
+                openExternally: false,
+                legalDocument: basename,
+            });
+            const filePath = join(repoRoot, 'public', 'legal', basename);
+            expect(existsSync(filePath)).toBe(true);
+            expect(statSync(filePath).isFile()).toBe(true);
+        }
     });
 });

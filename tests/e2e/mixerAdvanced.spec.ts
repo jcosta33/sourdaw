@@ -22,31 +22,26 @@ test.describe('Mixer Advanced', () => {
         expect(channel_count).toBeGreaterThanOrEqual(2);
     });
 
-    test('Can cycle channel width and label updates', async ({ page }) => {
-        const width_button = page.getByRole('button', { name: /Channel width/i });
-        const label_before = await width_button.getAttribute('aria-label');
-        await width_button.click();
-        await page.waitForTimeout(300);
-        const label_after = await width_button.getAttribute('aria-label');
-        expect(label_after).not.toBe(label_before);
+    test('Can set the channel width', async ({ page }) => {
+        await page.getByRole('button', { name: 'Mixer options' }).click();
+        const wide = page.getByRole('menuitemradio', { name: 'Wide' });
+        await expect(wide).not.toBeChecked();
+        await wide.click();
+        await expect(wide).toBeChecked();
     });
 
-    test('Can save a mixer snapshot (recall button reflects saved state)', async ({ page }) => {
-        const save_button = page.getByRole('button', { name: 'Save mixer snapshot' });
-        await save_button.click();
-        await page.waitForTimeout(500);
+    test('Can save a mixer snapshot (recall entry reflects saved state)', async ({ page }) => {
+        const options = page.getByRole('button', { name: 'Mixer options' });
+        await options.click();
+        await page.getByRole('menuitem', { name: 'Save Snapshot' }).click();
 
-        // After saving, the recall control is present and reflects at least one snapshot.
-        const recall_button = page.getByRole('button', { name: 'Recall mixer snapshot' });
-        await expect(recall_button).toBeVisible({ timeout: 5000 });
-        // The recall button label or nearby count reflects the saved snapshot.
-        const recall_label = await recall_button.getAttribute('aria-label');
-        expect(recall_label).toMatch(/Recall/i);
+        await options.click();
+        await expect(page.getByRole('menuitem', { name: 'Recall Snapshot' })).toBeEnabled();
     });
 
-    test('AI Mix Health Analysis button is present', async ({ page }) => {
-        const analyze_button = page.getByRole('button', { name: 'AI Mix Health Analysis' });
-        await expect(analyze_button).toBeVisible();
+    test('Mix Health entry is present', async ({ page }) => {
+        await page.getByRole('button', { name: 'Mixer options' }).click();
+        await expect(page.getByRole('menuitem', { name: 'Mix Health' })).toBeVisible();
     });
 
     test('Master channel strip has a fader or gain control', async ({ page }) => {
@@ -64,7 +59,7 @@ test.describe('Mixer Advanced', () => {
     test('Can close the mixer via bottom dock toggle', async ({ page }) => {
         const mixer = page.getByRole('region', { name: 'Mixer panel' });
         await expect(mixer).toBeVisible();
-        await page.getByRole('button', { name: 'Close bottom dock' }).click();
+        await page.getByRole('button', { name: 'Toggle bottom dock' }).click();
         await expect(mixer).toBeHidden();
     });
 });

@@ -113,7 +113,9 @@ impl Envelope {
             EnvState::Sustain => self.sustain_level,
             EnvState::Release => {
                 self.level += self.release_coeff * (0.0 - self.level);
-                if self.level < 1e-8 {
+                // The Levain release envelope idles at this same -100 dBFS
+                // floor: far below audibility, unlike the old -160 dB tail.
+                if self.level < 1e-5 {
                     self.level = 0.0;
                     self.state = EnvState::Idle;
                 }
@@ -128,8 +130,9 @@ impl Envelope {
     }
 }
 
-/// Convert time in seconds to one-pole coefficient.
-/// Targets ~99.3% convergence in the given time.
+/// Convert a time constant in seconds to a one-pole coefficient.
+/// The stage covers ~63.2% of the distance to its target in the given time,
+/// and ~99.3% in five times it.
 #[inline]
 fn time_to_coeff(time_s: f32, sample_rate: f32) -> f32 {
     let samples = time_s * sample_rate;
@@ -272,5 +275,79 @@ mod tests {
         assert_eq!(time_to_coeff(-1.0, 48_000.0), 1.0);
         assert_eq!(time_to_coeff(1.0e-5, 48_000.0), 1.0);
         assert_eq!(time_to_coeff(0.001, 48_000.0).to_bits(), 0x3ca8_e6c0);
+    }
+
+    #[test]
+    fn time_to_coeff_is_one_time_constant_not_a_99_3_percent_settle_time() {
+        let sample_rate = 48_000.0_f32;
+        let time_s = 0.01_f32;
+        let coeff = super::time_to_coeff(time_s, sample_rate);
+        let one_time_constant = (time_s * sample_rate) as usize;
+
+        let mut level = 0.0_f32;
+        for _ in 0..one_time_constant {
+            level += coeff * (1.0 - level);
+        }
+        let expected_at_one = 1.0 - (-1.0_f32).exp();
+        assert!(
+            (level - expected_at_one).abs() < 1.0e-3,
+            "one time constant reached {level}, expected {expected_at_one}"
+        );
+
+        for _ in 0..one_time_constant * 4 {
+            level += coeff * (1.0 - level);
+        }
+        let expected_at_five = 1.0 - (-5.0_f32).exp();
+        assert!(
+            (level - expected_at_five).abs() < 1.0e-3,
+            "five time constants reached {level}, expected {expected_at_five}"
+        );
+    }
+
+    #[test]
+    fn release_ends_below_audibility_without_shortening_the_audible_tail() {
+        for (sample_rate, release) in [(48_000.0_f32, 0.3_f32), (96_000.0, 4.0)] {
+            let mut env = super::Envelope::new(sample_rate);
+            env.set_params(0.001, 0.001, 1.0, release);
+            env.note_on();
+            for _ in 0..(sample_rate * 0.05) as usize {
+                env.tick();
+            }
+            env.note_off();
+
+            let release_samples = release * sample_rate;
+            for _ in 0..(release_samples * 4.0) as usize {
+                env.tick();
+            }
+            assert!(
+                env.is_active(),
+                "release ended within four time constants at {sample_rate} Hz / {release} s"
+            );
+            let expected = (-4.0_f32).exp();
+            let actual = env.get_level();
+            assert!(
+                (actual - expected).abs() < expected * 0.05,
+                "audible tail at four time constants was {actual}, expected {expected} \
+                 at {sample_rate} Hz / {release} s"
+            );
+
+            let limit = (release_samples * 12.0) as usize;
+            let mut elapsed = 0_usize;
+            let mut last_level = env.get_level();
+            while env.is_active() && elapsed < limit {
+                last_level = env.get_level();
+                env.tick();
+                elapsed += 1;
+            }
+            assert!(
+                !env.is_active(),
+                "release still active after {limit} samples at {sample_rate} Hz / {release} s"
+            );
+            assert_eq!(env.get_level(), 0.0);
+            assert!(
+                last_level < 1.0e-4,
+                "release ended at {last_level}, not below an inaudible level"
+            );
+        }
     }
 }

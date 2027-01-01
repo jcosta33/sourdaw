@@ -1,0 +1,461 @@
+import { type Track } from '#/modules/Arrangement/stores';
+
+import { getAudioDeviceRuntimeSink } from '../../engine/audioDeviceRuntimeSink';
+import {
+    type AudioGraphCommand,
+    type AudioGraphDevice,
+    type AudioGraphScheduleMidiCommand,
+} from '../../models/AudioGraphBackend';
+import { type NativeGraphTransport } from '../../repositories/nativeGraph/nativeGraphTransport';
+import { probeNativeGraphTransport } from '../../repositories/nativeGraph/probeNativeGraphTransport';
+import { type LatencyCompensationInput } from '../latencyCompensation/compensation/LatencyCompensationInput';
+import { projectDeviceForNativeBody } from '../livePlayback/projectDeviceForNativeBody';
+
+import { affectsTrack } from './affectsTrack';
+import { buildNativeSubgraphGraphCommands } from './buildNativeSubgraphGraphCommands';
+import { captureOfflineRenderSessionSource } from './captureOfflineRenderSessionSource';
+import { captureOfflineSchedulingInput } from './captureOfflineSchedulingInput';
+import { type OfflineSubgraphSource } from './captureOfflineSubgraphInput';
+import { type captureSubgraphRenderInput } from './captureSubgraphRenderInput';
+import { collectWiredSidechainDetectorRoutes } from './collectWiredSidechainDetectorRoutes';
+import { createScheduleTally } from './createScheduleTally';
+import { inspectRenderedPreEdge } from './hasPreEdgeSoundInBuffer';
+import { isTrackMutedWithVca } from './isTrackMutedWithVca';
+import { nativeEngineHostedStripIds } from './nativeEngineHostedStripIds';
+import { nativeProgrammeHeadFrames } from './nativeProgrammeHeadFrames';
+import { projectStripTrack, type TargetMixerDisposition } from './projectStripTrack';
+import { readNativeOfflineHostedRuntime } from './readNativeOfflineHostedRuntime';
+import { readOfflineAdjustmentLayerSnapshot } from './readOfflineAdjustmentLayerSnapshot';
+import { renderOfflineWithNativeEngine } from './renderOfflineWithNativeEngine';
+import { resolveMuteHonoringTrackIds } from './resolveMuteHonoringTrackIds';
+import { type NativeProgrammeHooksInput } from './resolveNativeProgrammeHooks';
+import { type NativeStripLanePolicy } from './resolveNativeStripLanes';
+import { resolvePrintReachability } from './resolvePrintReachability';
+import { type OfflineRenderContext } from './resolveRenderContext';
+import { type OfflineRenderGateModulator, selectOfflineRenderEngine } from './selectOfflineRenderEngine';
+import { subgraphAudioTracks } from './subgraphAudioTracks';
+import { type OfflineScheduleTally } from './types';
+
+type CapturedSubgraphInput = Awaited<ReturnType<typeof captureSubgraphRenderInput>>['captured'];
+type NativeScheduling = NonNullable<Parameters<typeof renderOfflineWithNativeEngine>[0]['captured']>['scheduling'];
+
+type RenderNativeSubgraphOfflineInput = Readonly<{
+    targetTrackId: string;
+    renderTracks: readonly Track[];
+    midiOnlyTrackIds?: readonly string[];
+    printTrackIds: readonly string[];
+    includeInserts: boolean;
+    includeAutomation: boolean;
+    includeSends: boolean;
+    targetMixer: TargetMixerDisposition;
+    includeTargetVca: boolean;
+    cropPrintedLatency: boolean | undefined;
+    shiftFrames: number;
+    source: OfflineSubgraphSource | undefined;
+    capturedInput: CapturedSubgraphInput | null;
+    latency: LatencyCompensationInput;
+    renderContext: OfflineRenderContext;
+    baseFrameCount: number;
+    historyFrameCount: number;
+    outputFrameCount: number;
+    sampleRate: number;
+    projectTracks: readonly Track[];
+    onProgress?: (fraction: number) => void;
+    onWarning?: (message: string) => void;
+    onScheduled?: (tally: OfflineScheduleTally) => void;
+    onRenderedEdge?: (edge: { hasPreEdgeSound: boolean; preEdgeMatchesMicroFadeOut: boolean }) => void;
+    abortSignal?: AbortSignal;
+}>;
+
+type SubgraphContributors = Readonly<{
+    contributingTrackIds: ReadonlySet<string>;
+    honorMutedTrackIds: ReadonlySet<string>;
+}>;
+
+type SubgraphGraphCommands = Readonly<{
+    stripCommands: readonly AudioGraphCommand[];
+    routingCommands: readonly AudioGraphCommand[];
+}>;
+
+type ExecuteNativeSubgraphInput = Readonly<{
+    input: RenderNativeSubgraphOfflineInput;
+    transport: NativeGraphTransport;
+    nativeTracks: readonly Track[];
+    graphCommands: SubgraphGraphCommands;
+    nativeDevices: Map<string, AudioGraphDevice>;
+    scheduling: NativeScheduling;
+    contributors: SubgraphContributors;
+    frameCount: number;
+}>;
+
+type NativeSubgraphRenderOutput = Readonly<{ rawBuffer: AudioBuffer; tally: OfflineScheduleTally }>;
+
+function projectNativeSubgraphTrack(input: RenderNativeSubgraphOfflineInput, track: Track): Track {
+    const isTarget = track.id === input.targetTrackId;
+    const projected = projectStripTrack({
+        track,
+        isTarget,
+        includeInserts: input.includeInserts,
+        includeAutomation: input.includeAutomation,
+        targetMixer: input.targetMixer,
+    });
+    if (!isTarget || input.includeSends) {
+        return projected;
+    }
+    return { ...projected, sends: [] };
+}
+
+function buildNativeSubgraphTracks(input: RenderNativeSubgraphOfflineInput): Track[] {
+    return subgraphAudioTracks(input.renderTracks, input.targetTrackId, input.midiOnlyTrackIds).map((track) =>
+        projectNativeSubgraphTrack(input, track)
+    );
+}
+
+function buildNativeMidiProgrammeTracks(input: RenderNativeSubgraphOfflineInput): Track[] | undefined {
+    if (!input.midiOnlyTrackIds || input.midiOnlyTrackIds.length === 0) {
+        return undefined;
+    }
+    return input.renderTracks.map((track) => projectNativeSubgraphTrack(input, track));
+}
+
+function resolveSubgraphScheduling(input: RenderNativeSubgraphOfflineInput): NativeScheduling {
+    let base: NativeScheduling;
+    if (input.capturedInput === null) {
+        const session = input.source?.session ?? captureOfflineRenderSessionSource();
+        base = {
+            ...captureOfflineSchedulingInput(
+                subgraphAudioTracks(input.renderTracks, input.targetTrackId, input.midiOnlyTrackIds),
+                input.source?.project
+            ),
+            modulators: session.modulators,
+        };
+    } else {
+        base = input.capturedInput.scheduling;
+    }
+    return { ...base, latency: input.latency };
+}
+
+function readSubgraphHostedRuntime(input: RenderNativeSubgraphOfflineInput) {
+    if (input.capturedInput === null) {
+        return readNativeOfflineHostedRuntime();
+    }
+    return readNativeOfflineHostedRuntime(input.capturedInput.loadedExternalInstanceIds);
+}
+
+function readSubgraphLoadedInstanceIds(input: RenderNativeSubgraphOfflineInput): Set<string> {
+    if (input.capturedInput === null) {
+        return new Set<string>();
+    }
+    return input.capturedInput.loadedExternalInstanceIds;
+}
+
+function resolveSubgraphContributors(input: RenderNativeSubgraphOfflineInput): SubgraphContributors {
+    const { latency, targetTrackId, includeSends, projectTracks } = input;
+    const renderTracks = subgraphAudioTracks(input.renderTracks, targetTrackId, input.midiOnlyTrackIds);
+    const wiredDetectorRoutes = collectWiredSidechainDetectorRoutes({ tracks: renderTracks, routes: latency.routes });
+    const honorMutedTrackIds = resolveMuteHonoringTrackIds(wiredDetectorRoutes);
+    const printedTrackIds = new Set([targetTrackId, ...input.printTrackIds]);
+    const renderTrackIds = new Set(renderTracks.map((track) => track.id));
+    const contributingTrackIds = resolvePrintReachability({
+        tracks: renderTracks,
+        honorMuted: (trackId) => honorMutedTrackIds.has(trackId),
+        isMuted: (track) => isTrackMutedWithVca(track, projectTracks),
+        sendsRendered: (trackId) => trackId !== targetTrackId || includeSends,
+        detectorRoutes: wiredDetectorRoutes,
+        resolveOutputRoute: (track) => {
+            if (printedTrackIds.has(track.id)) {
+                return { kind: 'prints' };
+            }
+            if (renderTrackIds.has(track.outputId)) {
+                return { kind: 'strip', trackId: track.outputId };
+            }
+            return { kind: 'outside-render' };
+        },
+    });
+    return { contributingTrackIds, honorMutedTrackIds };
+}
+
+function automatedSubgraphTrackIds(input: RenderNativeSubgraphOfflineInput): Set<string> {
+    const ids = new Set<string>();
+    for (const track of subgraphAudioTracks(input.renderTracks, input.targetTrackId, input.midiOnlyTrackIds)) {
+        if (track.id !== input.targetTrackId || input.includeAutomation) {
+            ids.add(track.id);
+        }
+    }
+    return ids;
+}
+
+function isAutomatedMapping(mapping: unknown, automatedIds: ReadonlySet<string>): boolean {
+    if (typeof mapping !== 'object' || mapping === null || !('targetTrackId' in mapping)) {
+        return false;
+    }
+    const targetId = Reflect.get(mapping, 'targetTrackId');
+    return typeof targetId === 'string' && automatedIds.has(targetId);
+}
+
+function selectSubgraphGateModulators(
+    input: RenderNativeSubgraphOfflineInput,
+    modulators: NativeScheduling['modulators']
+): OfflineRenderGateModulator[] {
+    const automatedIds = automatedSubgraphTrackIds(input);
+    const enabledModulators = modulators.filter((modulator) => modulator.enabled);
+    const scopedModulators = enabledModulators.map((modulator) => ({
+        name: modulator.name,
+        enabled: modulator.enabled,
+        mappings: modulator.mappings.filter((mapping) => isAutomatedMapping(mapping, automatedIds)),
+    }));
+    return scopedModulators.filter((modulator) => modulator.mappings.length > 0);
+}
+
+function subgraphTrackReceivesLayers(input: RenderNativeSubgraphOfflineInput, trackId: string): boolean {
+    return !(trackId === input.targetTrackId && (input.targetMixer === 'keepLive' || !input.includeAutomation));
+}
+
+function selectSubgraphGateLayers(input: RenderNativeSubgraphOfflineInput) {
+    const layers = input.capturedInput?.adjustmentLayers ?? readOfflineAdjustmentLayerSnapshot();
+    const allTrackIds = input.projectTracks.map((track) => track.id);
+    const receivingTrackIds = subgraphAudioTracks(input.renderTracks, input.targetTrackId, input.midiOnlyTrackIds)
+        .filter((track) => subgraphTrackReceivesLayers(input, track.id))
+        .map((track) => track.id);
+    return layers.filter(
+        (layer) => layer.enabled && receivingTrackIds.some((trackId) => affectsTrack(layer, trackId, allTrackIds))
+    );
+}
+
+function projectSubgraphDevice(device: Track['devices'][number], projectOnly: boolean) {
+    const sink = getAudioDeviceRuntimeSink();
+    return projectDeviceForNativeBody(device, {
+        nativeSampleBankKey: sink.nativeSampleBankKey,
+        nativeModAssignments: sink.nativeModAssignments,
+        projectNativeDeviceState: (stateInput) => sink.projectNativeDeviceState({ ...stateInput, projectOnly }),
+    });
+}
+
+function projectSubgraphNativeDevices(
+    nativeTracks: readonly Track[],
+    projectOnly: boolean
+): Map<string, AudioGraphDevice> {
+    return new Map(
+        nativeTracks.flatMap((track) =>
+            track.devices.map((device) => [device.id, projectSubgraphDevice(device, projectOnly)] as const)
+        )
+    );
+}
+
+function buildSubgraphGraphCommands(
+    input: RenderNativeSubgraphOfflineInput,
+    nativeTracks: readonly Track[],
+    contributors: SubgraphContributors
+): SubgraphGraphCommands {
+    const projectOnly = input.source !== undefined;
+    return buildNativeSubgraphGraphCommands({
+        renderableTracks: nativeTracks,
+        projectTracks: input.projectTracks,
+        targetTrackId: input.targetTrackId,
+        printTrackIds: input.printTrackIds,
+        includeAutomation: input.includeAutomation,
+        includeTargetVca: input.includeTargetVca,
+        contributingTrackIds: contributors.contributingTrackIds,
+        honorMutedTrackIds: contributors.honorMutedTrackIds,
+        projectDevice: (device) => projectSubgraphDevice(device, projectOnly),
+    });
+}
+
+function countScheduledNoteOns(commands: readonly AudioGraphScheduleMidiCommand[]): number {
+    let count = 0;
+    for (const command of commands) {
+        for (const note of command.notes) {
+            if ('isNoteOn' in note && note.isNoteOn) {
+                count += 1;
+            }
+        }
+    }
+    return count;
+}
+
+function buildSubgraphProgrammeHooks(
+    tally: OfflineScheduleTally,
+    tallyStartSeconds: number
+): NativeProgrammeHooksInput {
+    return {
+        onBufferScheduled: (buffer, playbacks) => {
+            if (playbacks.some((playback) => playback.rawIterEndSec > tallyStartSeconds)) {
+                tally.scheduledBuffers.push(buffer);
+            }
+        },
+        onMidiNotesScheduled: (commands) => {
+            tally.scheduledNotes += countScheduledNoteOns(commands);
+        },
+    };
+}
+
+function resolveSubgraphStripLanePolicy(input: RenderNativeSubgraphOfflineInput): NativeStripLanePolicy {
+    const excludedMixerTrackIds = new Set<string>();
+    const excludedAllTrackIds = new Set<string>();
+    if (!input.includeAutomation) {
+        excludedAllTrackIds.add(input.targetTrackId);
+    } else if (input.targetMixer === 'keepLive') {
+        excludedMixerTrackIds.add(input.targetTrackId);
+    }
+    return { excludedAllTrackIds, excludedMixerTrackIds };
+}
+
+async function executeNativeSubgraphRender(
+    execute: ExecuteNativeSubgraphInput
+): Promise<NativeSubgraphRenderOutput | null> {
+    const { input, nativeTracks, graphCommands, nativeDevices, scheduling, contributors, transport, frameCount } =
+        execute;
+    const { renderContext } = input;
+    const projectPpqEndpoints = renderContext.projectPpqEndpoints;
+    const resolveTempoAtBeat = renderContext.resolveTempoAtBeat;
+    if (!resolveTempoAtBeat) {
+        return null;
+    }
+    const tally = createScheduleTally(input.latency, input.shiftFrames / input.sampleRate);
+    let result: Awaited<ReturnType<typeof renderOfflineWithNativeEngine>>;
+    try {
+        result = await renderOfflineWithNativeEngine({
+            transport,
+            captured: {
+                renderContext,
+                scheduling,
+                nativeDevices,
+                loadedExternalInstanceIds: readSubgraphLoadedInstanceIds(input),
+                acquireNativeSampleBank: getAudioDeviceRuntimeSink().acquireNativeSampleBank,
+            },
+            graphCommands,
+            stripLanePolicy: resolveSubgraphStripLanePolicy(input),
+            cancelOnExportFlag: false,
+            programmeHooks: buildSubgraphProgrammeHooks(tally, input.historyFrameCount / input.sampleRate),
+            sampleRate: input.sampleRate,
+            frameCount,
+            durationSeconds: (input.baseFrameCount + input.shiftFrames) / input.sampleRate,
+            // Subgraph renders omit regionEndSeconds so clips and notes play on into the tail.
+            regionEndSeconds: undefined,
+            masterGainValue: 1,
+            defaultTempo: renderContext.defaultTempo,
+            changes: renderContext.changes,
+            projectPpqEndpoints,
+            resolveTempoAtBeat,
+            renderableTracks: nativeTracks,
+            midiProgrammeTracks: buildNativeMidiProgrammeTracks(input),
+            honorMuted: false,
+            projectTracks: input.projectTracks,
+            scheduledTracks: nativeTracks,
+            contributingTrackIds: contributors.contributingTrackIds,
+            soloGatedByTrackId: new Map(),
+            vcaMultiplierByTrackId: new Map(nativeTracks.map((track) => [track.id, 1])),
+            hostedPluginRuntime: readSubgraphHostedRuntime(input),
+            printsCompensationHead: true,
+            onWarning: input.onWarning,
+            // Progress is dispatched only on delivery below, never before a possible decline.
+            abortSignal: input.abortSignal,
+        });
+    } catch (error: unknown) {
+        if (input.abortSignal?.aborted) {
+            throw new Error('Render aborted', { cause: error });
+        }
+        throw error;
+    }
+    if (result.outcome !== 'rendered') {
+        return null;
+    }
+    return { rawBuffer: result.buffer, tally };
+}
+
+function sliceNativeWindow(buffer: AudioBuffer, startFrame: number, length: number): AudioBuffer {
+    const output = new AudioBuffer({
+        length,
+        numberOfChannels: buffer.numberOfChannels,
+        sampleRate: buffer.sampleRate,
+    });
+    for (let channel = 0; channel < buffer.numberOfChannels; channel++) {
+        const source = buffer.getChannelData(channel);
+        const copyStart = Math.max(0, startFrame);
+        const copyEnd = Math.min(source.length, startFrame + length);
+        if (copyEnd <= copyStart) {
+            continue;
+        }
+        output.copyToChannel(source.subarray(copyStart, copyEnd), channel, copyStart - startFrame);
+    }
+    return output;
+}
+
+function deliverNativeSubgraphWindow(
+    input: RenderNativeSubgraphOfflineInput,
+    output: NativeSubgraphRenderOutput,
+    compensationHeadFrameCount: number
+): AudioBuffer {
+    const windowStartInNative = compensationHeadFrameCount + input.historyFrameCount;
+    const headOffsetFrames = input.cropPrintedLatency === true ? 0 : input.shiftFrames;
+    input.onRenderedEdge?.(inspectRenderedPreEdge(output.rawBuffer, windowStartInNative));
+    input.onScheduled?.(output.tally);
+    const window = sliceNativeWindow(
+        output.rawBuffer,
+        windowStartInNative - headOffsetFrames,
+        input.outputFrameCount + headOffsetFrames
+    );
+    input.onProgress?.(1);
+    return window;
+}
+
+/**
+ * Native subgraph print for freeze and bounce (#9692). Runs the same native
+ * engine selection and native programme builder as Mixdown, constrained to the
+ * target strip plus the caller's print buses, and shaped by freeze/bounce's
+ * mixer, insert and automation rules. Returns `null` whenever native is
+ * unavailable, gated off, or declines, so the caller's Web Audio render runs.
+ */
+export async function renderNativeSubgraphOffline(
+    input: RenderNativeSubgraphOfflineInput
+): Promise<AudioBuffer | null> {
+    if (input.baseFrameCount <= 0 || input.outputFrameCount <= 0) {
+        return null;
+    }
+    // Short-circuit before any uncaptured scheduling/PCM copy on browser or absent bridge.
+    const availability = await probeNativeGraphTransport();
+    if (!availability.available) {
+        return null;
+    }
+    const nativeTracks = buildNativeSubgraphTracks(input);
+    const scheduling = resolveSubgraphScheduling(input);
+    const contributors = resolveSubgraphContributors(input);
+    const compensationHeadFrameCount = nativeProgrammeHeadFrames(
+        input.latency,
+        nativeEngineHostedStripIds(nativeTracks),
+        input.sampleRate
+    );
+    const frameCount = input.baseFrameCount + compensationHeadFrameCount;
+    const selection = await selectOfflineRenderEngine({
+        frameCount,
+        renderableTracks: nativeTracks,
+        scheduledTracks: nativeTracks,
+        midiProgrammeTracks: buildNativeMidiProgrammeTracks(input),
+        gainEnvelopes: scheduling.gainEnvelopes,
+        sidechainRoutes: input.latency.routes,
+        modulators: selectSubgraphGateModulators(input, scheduling.modulators),
+        adjustmentLayers: selectSubgraphGateLayers(input),
+        projectTrackIds: input.projectTracks.map((track) => track.id),
+        projectTracks: input.projectTracks,
+        hostedPluginRuntime: readSubgraphHostedRuntime(input),
+    });
+    if (selection.engine !== 'native/offline') {
+        return null;
+    }
+    const graphCommands = buildSubgraphGraphCommands(input, nativeTracks, contributors);
+    const nativeDevices = projectSubgraphNativeDevices(nativeTracks, input.source !== undefined);
+    const output = await executeNativeSubgraphRender({
+        input,
+        transport: selection.transport,
+        nativeTracks,
+        graphCommands,
+        nativeDevices,
+        scheduling,
+        contributors,
+        frameCount,
+    });
+    if (output === null) {
+        return null;
+    }
+    return deliverNativeSubgraphWindow(input, output, compensationHeadFrameCount);
+}

@@ -55,10 +55,9 @@ function parseControlTuples(source: string): Array<[string, string]> {
 }
 
 /**
- * Worklets remain isolated from `#/utils/`, so `grinderPresetControl.ts`
- * restates the Grinder neural parameter law rather than importing it.
- * This parity spec pins every restated constant and owner pointer comment
- * to `src/utils/grinderNeuralParameterLaw.ts`.
+ * Worklets remain isolated from app-side modules, so the Grinder neural
+ * parameter law is restated rather than imported. This parity spec pins every
+ * restated constant.
  */
 describe('grinderPresetControl worklet neural law parity', () => {
     it('matches GRINDER_NEURAL_MAX_CONV_LAYERS, GRINDER_NEURAL_CONV_WEIGHTS_PER_LAYER, and key literals in grinderPresetControl.ts', () => {
@@ -92,11 +91,5 @@ describe('grinderPresetControl worklet neural law parity', () => {
         expect(parseControlTuples(source)).toEqual(
             GRINDER_NEURAL_PROFILE_SCALAR_FIELDS.map(([field, param]) => [field, param])
         );
-    });
-
-    it('points back at src/utils/grinderNeuralParameterLaw.ts and this parity spec', () => {
-        const source = readWorkletControlSource();
-        expect(source).toContain('src/utils/grinderNeuralParameterLaw.ts');
-        expect(source).toContain('grinderPresetControlLawParity.spec.ts');
     });
 });

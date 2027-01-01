@@ -19,10 +19,11 @@ import { trackStore } from '#/modules/Arrangement/stores';
 
 import { type YeastProcessorInfo, type YeastState } from '../models/YeastState';
 
-import { createYeastAutomergeStorage, defaultYeastState, LEGACY_SHARED_RACK_DEVICE_ID } from './yeastAutomergeStorage';
+import { createYeastAutomergeStorage } from './yeastAutomergeStorage';
+import { defaultYeastState, LEGACY_SHARED_RACK_DEVICE_ID } from './yeastRackSlotFormat';
 
 export type { YeastProcessorInfo, YeastProcessorType, YeastState } from '../models/YeastState';
-export { LEGACY_SHARED_RACK_DEVICE_ID } from './yeastAutomergeStorage';
+export { LEGACY_SHARED_RACK_DEVICE_ID } from './yeastRackSlotFormat';
 
 // Single source for the empty rack: the store seeds with it and the storage
 // adapter projects it when the document has no `yeast` slot (audit CC-2).
@@ -210,6 +211,24 @@ export function writeYeastRackForDevice(deviceId: string, processors: readonly Y
  */
 export function readAllYeastRacks(): YeastState[] {
     return readAllYeastRackEntries().map((entry) => entry.state);
+}
+
+/**
+ * Retire the racks stored under `deviceIds` from the document slot. The caller says which racks no
+ * track, device or undo entry can reach any more; the write records no device edit and authors no
+ * undo entry, so it only drops stored truth the musician can no longer see or restore.
+ */
+export function removeYeastRacks(deviceIds: readonly string[]): void {
+    if (deviceIds.length === 0) {
+        return;
+    }
+    const state = yeastStore.value;
+    if (!state) {
+        return;
+    }
+    yeastStorageView.withRacksRemoved(deviceIds, () => {
+        yeastStore.set(state);
+    });
 }
 
 /**

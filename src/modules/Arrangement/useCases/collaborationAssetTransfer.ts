@@ -27,9 +27,9 @@ type CollaborationAssetTransfer = {
 let registeredTransfer: CollaborationAssetTransfer | null = null;
 
 /**
- * Arrangement and Transport may not import Collaboration, which orbits them,
- * so the composition root (`#/app/registerSupportingServicePorts`) fills this
- * once at boot, before anything can import audio or start playback.
+ * This module and the transport layer may not import the collaboration layer,
+ * which orbits them, so the composition root fills this once at boot, before
+ * anything can import audio or start playback.
  */
 export const collaborationAssetTransfer = {
     /**

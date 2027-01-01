@@ -88,11 +88,21 @@ describe('DawSwatchButton', () => {
         expect(swatchClasses(active).filter((name) => name.startsWith('hover:ring'))).toEqual(hoverRing);
     });
 
-    it('gives a chosen chip of the swatch row the same ring and gap as a chosen swatch', () => {
-        const ringClasses = (classes: string[]) => classes.filter((name) => name.startsWith('ring-')).sort();
+    const CHOSEN_SHADOW = /shadow-\[inset_0_0_0_1\.5px_var\((--[\w-]+)\),inset_0_0_0_4px_var\((--[\w-]+)\)\]/;
 
-        expect(ringClasses(rowChipClasses(true))).toEqual(ringClasses(swatchClasses(true)));
-        expect(ringClasses(rowChipClasses(false))).toEqual([]);
+    // The two colours of a chosen chip of the swatch row: the line at its edge and the gap inside it.
+    const chosenChipColors = (theme: Theme): { line: string; gap: string } => {
+        const classes = rowChipClasses(true).join(' ');
+        const [, line, gap] = CHOSEN_SHADOW.exec(classes) ?? [];
+        if (!line || !gap) {
+            throw new Error(`no chosen shadow in ${classes}`);
+        }
+        return { line: readThemeToken(theme, line), gap: readThemeToken(theme, gap) };
+    };
+
+    it('gives only a chosen chip of the swatch row the inner line and gap', () => {
+        expect(rowChipClasses(true).join(' ')).toMatch(CHOSEN_SHADOW);
+        expect(rowChipClasses(false).filter((name) => name.startsWith('shadow-'))).toEqual([]);
     });
 
     it.each([
@@ -103,13 +113,13 @@ describe('DawSwatchButton', () => {
     });
 
     it.each(THEMES)(
-        'gives the swatch row’s chosen ring at least 3:1 on its gap and the menu ground in the %s theme',
+        'gives the swatch row’s chosen line at least 3:1 on its gap and the menu ground in the %s theme',
         (theme) => {
-            const classes = rowChipClasses(true);
-            const against = [gapColor(theme, classes), ...menuGrounds.map((name) => readThemeToken(theme, name))];
+            const { line, gap } = chosenChipColors(theme);
+            const against = [gap, ...menuGrounds.map((name) => readThemeToken(theme, name))];
 
             for (const ground of against) {
-                expect(contrastRatio(ringColor(theme, classes), ground)).toBeGreaterThanOrEqual(3);
+                expect(contrastRatio(line, ground)).toBeGreaterThanOrEqual(3);
             }
         }
     );

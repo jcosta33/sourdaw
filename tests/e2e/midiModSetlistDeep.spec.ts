@@ -1,5 +1,6 @@
 import { expect, test } from './e2eTest';
 import { launch_from_template, launch_new_project, setupWorkspace } from './e2eUtils';
+import { pianoRollTool } from './helpers/pianoRollToolbar';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 
@@ -41,10 +42,10 @@ test.describe('MIDI editor — note operations', () => {
     });
 
     test('Chord-stamp-mode toggle is reachable from the MIDI editor', async ({ page }) => {
-        const chord = page.getByRole('button', { name: 'Toggle chord stamp mode' });
-        const before = await chord.getAttribute('aria-pressed');
+        const chord = pianoRollTool(page, 'Chord');
+        const before = await chord.getAttribute('aria-checked');
         await chord.click();
-        await expect(chord).not.toHaveAttribute('aria-pressed', before ?? '');
+        await expect(chord).not.toHaveAttribute('aria-checked', before ?? '');
     });
 });
 
@@ -113,8 +114,8 @@ test.describe('Loop station — arm/disarm', () => {
     });
 
     test('Arming presses the Arm button and reveals the slots grid', async ({ page }) => {
-        await add_track(page, 'MIDI');
-        const arm = page.getByRole('button', { name: 'Arm loop station', exact: true });
+        await add_track(page, 'Audio');
+        const arm = page.getByRole('button', { name: 'Arm keys', exact: true });
         await expect(arm).toHaveAttribute('aria-pressed', 'false');
 
         await arm.click();
@@ -139,16 +140,16 @@ test.describe('Crust limiter device', () => {
 
     test('Add-device menu lists Crust and adding it inserts a Crust device card', async ({ page }) => {
         const inspector = page.getByRole('complementary', { name: 'Inspector panel' });
+        await expect(inspector.getByRole('button', { name: /^Bypass Synth$/i })).toBeVisible();
+        const devices_before = await inspector.getByRole('button', { name: /^Bypass /i }).count();
+
         await inspector.getByRole('button', { name: 'Add device' }).click();
 
         // The menu advertises Crust among the effects.
         const crust_item = page.getByRole('menuitem', { name: /^Crust$/ });
         await expect(crust_item).toBeVisible();
 
-        const devices_before = await inspector.getByRole('button', { name: /^Bypass /i }).count();
-
         await crust_item.click();
-        await page.waitForTimeout(800);
 
         // Crust now ships — a Crust device card is added to the chain.
         const crust_bypass = inspector.getByRole('button', { name: /^Bypass Crust$/i });

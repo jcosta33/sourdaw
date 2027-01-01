@@ -69,6 +69,7 @@ vi.mock('../../../stores/markerStore', async (importOriginal) => {
 import { TrackDummy } from '../../../__tests__/TrackDummy';
 import { executeGlobalTimeOperation, UnrecoveredGlobalTimeStateError } from '../executeGlobalTimeOperation';
 import { executeUndoableInsertTime } from '../executeUndoableInsertTime';
+import { prepareGlobalTimeOperationReplayPlan } from '../prepareGlobalTimeOperationReplayPlan';
 import { prepareTimeOperationStateRestore } from '../prepareTimeOperationStateRestore';
 import { setTimeOperationDependencies } from '../timeOperationDependencies';
 import { timeOperationStateCodec } from '../timeOperationStateCodec';
@@ -341,6 +342,42 @@ describe('executeGlobalTimeOperation', () => {
         expect(Object.is(replacementTrackState?.tracks[0]?.pan, -0)).toBe(true);
     });
 
+    it('prepares a delete replay plan without writing project state', () => {
+        const span = createClip({ id: 'span', startBeat: 0, endBeat: 10 });
+        setStates({
+            tracks: [createTrack('track-1', 'midi', [span])],
+            markers: [{ id: 'marker', beat: 4, name: 'Marker', color: '' }],
+        });
+        const dependencies = registerDependencies();
+        vi.spyOn(crypto, 'randomUUID').mockReturnValue('77777777-7777-4777-8777-777777777777');
+        const beforeTrack = structuredClone(mocks.trackState.value);
+        const beforeMarker = structuredClone(mocks.markerState.value);
+
+        const plan = prepareGlobalTimeOperationReplayPlan({ type: 'delete', startBeat: 2, endBeat: 6 });
+
+        expect(plan).toEqual({
+            version: 1,
+            operation: { type: 'delete', startBeat: 2, endBeat: 6 },
+            clips: [
+                {
+                    role: 'delete-right',
+                    sourceTrackId: 'track-1',
+                    sourceClipId: 'span',
+                    targetClipId: 'clip-dt-77777777-7777-4777-8777-777777777777',
+                },
+            ],
+            midi: { version: 1, notes: [] },
+        });
+        expect(mocks.trackState.value).toEqual(beforeTrack);
+        expect(mocks.markerState.value).toEqual(beforeMarker);
+        expect(mocks.writeDepths).toEqual([]);
+        expect(mocks.setTrackState).not.toHaveBeenCalled();
+        expect(mocks.setMarkerState).not.toHaveBeenCalled();
+        expect(dependencies.automation.apply).not.toHaveBeenCalled();
+        expect(dependencies.transport.apply).not.toHaveBeenCalled();
+        expect(dependencies.midi.apply).not.toHaveBeenCalled();
+    });
+
     it('rejects exact redo after a marker changes post-undo', () => {
         const clip = createClip({ id: 'clip-1', startBeat: 5, endBeat: 7 });
         setStates({
@@ -472,19 +509,19 @@ describe('executeGlobalTimeOperation', () => {
                 role: 'delete-right',
                 sourceTrackId: 'track-1',
                 sourceClipId: 'span',
-                targetClipId: 'clip-dt-11111111',
+                targetClipId: 'clip-dt-11111111-1111-4111-8111-111111111111',
             },
             {
                 role: 'delete-discard',
                 sourceTrackId: 'track-1',
                 sourceClipId: 'left',
-                targetClipId: 'clip-dt-discard-22222222',
+                targetClipId: 'clip-dt-discard-22222222-2222-4222-8222-222222222222',
             },
             {
                 role: 'delete-right',
                 sourceTrackId: 'track-1',
                 sourceClipId: 'right',
-                targetClipId: 'clip-dt-33333333',
+                targetClipId: 'clip-dt-33333333-3333-4333-8333-333333333333',
             },
         ]);
         expect(dependencies.prepareMidiGlobalTimeTransaction).toHaveBeenCalledWith(
@@ -496,24 +533,24 @@ describe('executeGlobalTimeOperation', () => {
                     splits: [
                         {
                             sourceClipId: 'span',
-                            newClipId: 'clip-dt-11111111',
+                            newClipId: 'clip-dt-11111111-1111-4111-8111-111111111111',
                             splitBeat: 7,
                             discardBeforeBeat: 3,
                         },
                         {
                             sourceClipId: 'left',
-                            newClipId: 'clip-dt-discard-22222222',
+                            newClipId: 'clip-dt-discard-22222222-2222-4222-8222-222222222222',
                             splitBeat: 1,
                             discardBeforeBeat: 1,
                         },
                         {
                             sourceClipId: 'right',
-                            newClipId: 'clip-dt-33333333',
+                            newClipId: 'clip-dt-33333333-3333-4333-8333-333333333333',
                             splitBeat: 2,
                             discardBeforeBeat: 2,
                         },
                     ],
-                    removeClipIds: ['inside', 'clip-dt-discard-22222222', 'right'],
+                    removeClipIds: ['inside', 'clip-dt-discard-22222222-2222-4222-8222-222222222222', 'right'],
                 },
             })
         );

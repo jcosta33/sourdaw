@@ -364,7 +364,17 @@ export function claimTrackerIssue(
     token: string = randomUUID()
 ): void {
     assertValidToken(token);
-    const initial = readIssueNativeState(issue, gh);
+
+    let initial: IssueNativeState;
+    try {
+        initial = readIssueNativeState(issue, gh);
+    } catch (error) {
+        fail(
+            `issue #${issue} initial native read failed: ${errorMessage(error)}; ` +
+                'this invocation did not post a claim comment or update native status; ' +
+                `retry pnpm issue:claim ${issue} only after verifying access and custody`
+        );
+    }
     assertClaimableNativeState(issue, initial);
 
     const commentId = postClaimToken(issue, token, gh);
@@ -497,24 +507,46 @@ export type ClaimCliDeps = {
     withLease: (operation: () => void) => void;
 };
 
-function realClaimCliDeps(runtime: TrustedClaimRuntime): ClaimCliDeps {
+export type ClaimLauncherBindingIo = {
+    realpath: (path: string) => string;
+    readFile: (path: string) => string;
+    authorizationEnv: () => NodeJS.ProcessEnv;
+    originMainBlob: typeof originMainBlob;
+    assertBinding: typeof assertTrustedClaimLauncherBinding;
+};
+
+const productionClaimLauncherBindingIo: ClaimLauncherBindingIo = {
+    realpath: realpathSync,
+    readFile: (path) => readFileSync(path, 'utf8'),
+    authorizationEnv: githubAuthorizationGitEnv,
+    originMainBlob,
+    assertBinding: assertTrustedClaimLauncherBinding,
+};
+
+export function bindClaimLauncher(
+    runtime: TrustedClaimRuntime,
+    io: ClaimLauncherBindingIo = productionClaimLauncherBindingIo
+): void {
     const executingFile = fileURLToPath(import.meta.url);
+    io.assertBinding({
+        resolvedCwd: io.realpath(process.cwd()),
+        resolvedPrimaryRoot: io.realpath(runtime.primaryRoot),
+        executingFile,
+        executingSource: io.readFile(executingFile),
+        originSource: io.originMainBlob(
+            'scripts/claimTrackerIssue.ts',
+            process.cwd(),
+            io.authorizationEnv(),
+            runtime.gitPath,
+            runtime.originCommit
+        ),
+    });
+}
+
+function realClaimCliDeps(runtime: TrustedClaimRuntime): ClaimCliDeps {
     return {
         authenticate: () => authenticateOrchestratorSession(),
-        bindLauncher: () =>
-            assertTrustedClaimLauncherBinding({
-                resolvedCwd: realpathSync(process.cwd()),
-                resolvedPrimaryRoot: realpathSync(runtime.primaryRoot),
-                executingFile,
-                executingSource: readFileSync(executingFile, 'utf8'),
-                originSource: originMainBlob(
-                    'scripts/claimTrackerIssue.ts',
-                    process.cwd(),
-                    githubAuthorizationGitEnv(),
-                    runtime.gitPath,
-                    runtime.originCommit
-                ),
-            }),
+        bindLauncher: () => bindClaimLauncher(runtime),
         createGh: (session) => (ghArgs) => spawnCapture('gh', ghArgs, { cwd: runtime.primaryRoot, env: session.env }),
         log: (message) => console.log(message),
         withLease: (operation) => withRepositoryTrackerMutationLease(runtime.primaryRoot, operation),

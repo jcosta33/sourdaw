@@ -29,7 +29,7 @@ describe('quality lint configuration', () => {
         expect(ruleNames(config).toSorted()).toEqual(qualityRuleIds.toSorted());
         expect(
             Array.from(otherRules)
-                .filter((name) => qualityRuleIds.some((rule) => rule === name))
+                .filter((name) => (qualityRuleIds as readonly string[]).includes(name))
                 .sort()
         ).toEqual(['eslint/complexity', 'eslint/max-depth', 'eslint/max-lines-per-function']);
     });
@@ -37,7 +37,7 @@ describe('quality lint configuration', () => {
     it('registers the real craft rules as known ESLint directive names without enabling them twice', async () => {
         const config = await new ESLint().calculateConfigForFile('tests/e2e/smoke.spec.ts');
 
-        expect(config?.plugins?.['sourdaw-craft']?.rules?.['no-fixed-test-sleep']?.create).toBeTypeOf('function');
+        expect(config?.plugins['sourdaw-craft']?.rules?.['no-fixed-test-sleep']?.create).toBeTypeOf('function');
         expect(config?.rules).not.toHaveProperty('sourdaw-craft/no-fixed-test-sleep');
     });
 });

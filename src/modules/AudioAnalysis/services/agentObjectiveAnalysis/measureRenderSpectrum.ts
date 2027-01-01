@@ -1,9 +1,16 @@
-import Meyda from 'meyda';
-
 import { FREQUENCY_RANGES, type FrequencyBand } from '../../models/MixComparisonTypes';
+
+import {
+    addFrameMagnitudeSpectrum,
+    createFrameMagnitudeSpectrumWorkspace,
+    type FrameMagnitudeSpectrumWorkspace,
+} from './fftSpectrum';
 
 /**
  * Spectral centroid, rolloff and per-band energy of a render.
+ *
+ * Uses an 8192-point Hann-windowed multi-frame FFT (~5.86 Hz bin spacing at
+ * 48 kHz) that never mutates `Meyda` singletons.
  *
  * Every frame is measured from the elementwise sum of the per-channel amplitude
  * spectra. Channel 0 alone describes half a stereo render — a hard-panned tone
@@ -15,38 +22,20 @@ import { FREQUENCY_RANGES, type FrequencyBand } from '../../models/MixComparison
  * its own definition asks for. The centroid reads the summed amplitudes, so it
  * is the balance point of the render's mean magnitude spectrum. The rolloff and
  * the band shares read the summed squares, because energy is what adds across
- * frames: squaring an amplitude that was already summed over frames raises a
- * band's share to the square of the number of frames it sounds in, which would
- * let a faint tone held for two hundred frames outweigh a full-scale one.
+ * frames.
  *
- * Both accumulate rather than average per-frame figures. Averaging would weigh
- * every frame alike however little it carries, so a lead-in at -120 dBFS would
- * pull the centroid of a render that is otherwise a single loud tone.
- *
- * Each frame is measured with its own mean subtracted, per channel. Meyda
- * windows every frame, and a window spreads a constant offset over the lowest
- * bins instead of leaving it in bin 0, so dropping bin 0 alone would still let
- * a DC offset read as a sub-bass tone the render never sounds. Bin 0 stays out
- * of all three figures as well, because DC is a level the receipt reports on
- * its own and not a frequency.
- *
- * The last frame ends at the render's length rather than starting where the
- * stepped frames left off, so it overlaps the frame before it. That overlap
- * buys a whole window over real samples: a frame padded out to length instead
- * cuts the window at the pad boundary, and the step there leaks broadband
- * amplitude across every bin. The band shares and the rolloff square that leak
- * away, but the centroid weighs it linearly, so a padded frame moves the
- * centroid of a pure tone by hundreds of hertz in proportion to how far up the
- * window the padding begins.
- *
- * Frames at digital silence are skipped rather than accumulated. Meyda returns
- * an all-zero spectrum for them, which contributes nothing, but skipping keeps
- * a render whose every frame is empty distinguishable from one that was
- * measured.
+ * Each frame is measured with its own mean subtracted over real samples before
+ * Hann windowing and zero-padding, so a DC offset never leaks into sub-bass
+ * bins. Bin 0 stays out of all three figures as well, because DC is a level
+ * reported on its own.
  */
 
-/** 2048 samples: ~23 Hz resolution at 48 kHz, and the window `Meyda.extract` uses. */
-export const SPECTRUM_FRAME = 2048;
+/** 8192 samples: ~5.86 Hz resolution at 48 kHz. */
+export const SPECTRUM_FRAME = 8192;
+/** Minimum render length for a spectral measurement (2048 samples). */
+export const MIN_SPECTRUM_FRAME = 2048;
+/** 75% overlap hop for 8192-sample frames. */
+const SPECTRUM_HOP = 2048;
 /** Share of a render's energy that lies below the rolloff frequency. */
 const ROLLOFF_ENERGY_FRACTION = 0.85;
 /** Bin 0 carries DC, not a frequency: every figure here starts above it. */
@@ -69,83 +58,92 @@ export type MeasureRenderSpectrumInput = {
 
 /** The two weightings the readings need: amplitudes for the centroid, squares for energy. */
 type SpectrumAccumulation = {
-    readonly amplitude: Float64Array;
+    readonly interiorAmplitude: Float64Array;
+    readonly fallbackAmplitude: Float64Array;
     readonly energy: Float64Array;
 };
 
 /**
- * Stepped frames over the render, then one final frame ending at its length.
- * Stepping alone reaches only a whole number of frames, leaving the samples
- * past the last one unmeasured, and no render is obliged to be a whole number
- * of frames long. The final frame overlaps the one before it by up to a frame
- * less one sample, which is the same treatment the windowed loudness meters
- * give their own trailing samples.
+ * Frame start offsets for a render of `length` samples.
+ *
+ * For renders >= 8192 samples, uses 75%-overlap (hop 2048) frames including
+ * boundary frames so energy at the start and end of a buffer is weighted on
+ * par with interior samples. For shorter renders in `[2048, 8192)`, uses
+ * 2048-sample frames stepped by 2048 plus a trailing frame ending at `length`,
+ * zero-padded to 8192 for bin resolution.
  */
-function frameStartOffsets(length: number): readonly number[] {
-    const starts: number[] = [];
-    for (let offset = 0; offset + SPECTRUM_FRAME <= length; offset += SPECTRUM_FRAME) {
-        starts.push(offset);
+function frameLayout(length: number): { readonly offsets: readonly number[]; readonly windowLength: number } {
+    if (length < SPECTRUM_FRAME) {
+        const offsets: number[] = [];
+        for (let offset = 0; offset + MIN_SPECTRUM_FRAME <= length; offset += MIN_SPECTRUM_FRAME) {
+            offsets.push(offset);
+        }
+        const finalStart = length - MIN_SPECTRUM_FRAME;
+        if (finalStart > (offsets[offsets.length - 1] ?? 0)) {
+            offsets.push(finalStart);
+        }
+        return { offsets, windowLength: MIN_SPECTRUM_FRAME };
     }
-    const finalStart = length - SPECTRUM_FRAME;
-    if (finalStart > (starts[starts.length - 1] ?? 0)) {
-        starts.push(finalStart);
+
+    const offsets: number[] = [];
+    for (let offset = -SPECTRUM_FRAME + SPECTRUM_HOP; offset < length; offset += SPECTRUM_HOP) {
+        offsets.push(offset);
     }
-    return starts;
+    return { offsets, windowLength: SPECTRUM_FRAME };
 }
 
-/**
- * The frame's own samples with their mean removed. Writing into a fresh frame
- * leaves the caller's channel as it was.
- */
-function frameSamples(channel: Float32Array, offset: number): Float32Array {
+/** The scratch one render measurement writes its per-frame spectra through. */
+type FrameSpectrumSumTarget = {
+    readonly workspace: FrameMagnitudeSpectrumWorkspace;
+    readonly summed: Float64Array;
+};
+
+/** Sums one frame's per-channel amplitude spectra into `summed` and returns their total. */
+function sumChannelSpectra(
+    channels: readonly Float32Array[],
+    offset: number,
+    windowLength: number,
+    { workspace, summed }: FrameSpectrumSumTarget
+): number | null {
+    summed.fill(0);
     let total = 0;
-    for (let index = 0; index < SPECTRUM_FRAME; index++) {
-        total += channel[offset + index] ?? 0;
-    }
-    const mean = total / SPECTRUM_FRAME;
-
-    const frame = new Float32Array(SPECTRUM_FRAME);
-    for (let index = 0; index < SPECTRUM_FRAME; index++) {
-        frame[index] = (channel[offset + index] ?? 0) - mean;
-    }
-    return frame;
-}
-
-/** The summed amplitude spectrum of one frame, or `null` when no channel yielded one. */
-function sumChannelSpectra(channels: readonly Float32Array[], offset: number): Float64Array | null {
-    let summed: Float64Array | null = null;
     for (const channel of channels) {
-        const features = Meyda.extract(['amplitudeSpectrum'], frameSamples(channel, offset));
-        const spectrum = features?.amplitudeSpectrum;
-        if (!spectrum) {
-            continue;
-        }
-        summed ??= new Float64Array(spectrum.length);
-        for (let bin = 0; bin < summed.length; bin++) {
-            summed[bin] = (summed[bin] ?? 0) + (spectrum[bin] ?? 0);
-        }
+        total += addFrameMagnitudeSpectrum(
+            summed,
+            { channel, offset, windowLength, fftSize: SPECTRUM_FRAME },
+            workspace
+        );
     }
-    return summed;
+    return Number.isFinite(total) && total > 0 ? total : null;
 }
 
 function amplitudeTotal(spectrum: Float64Array): number {
     let total = 0;
-    for (const amplitude of spectrum) {
-        total += amplitude;
+    for (let bin = FIRST_TONAL_BIN; bin < spectrum.length; bin++) {
+        total += spectrum[bin] ?? 0;
     }
     return total;
 }
 
 /** Adds one frame's spectrum to both accumulations, starting them when there are none. */
-function accumulateFrame(accumulated: SpectrumAccumulation | null, frame: Float64Array): SpectrumAccumulation {
+function accumulateFrame(
+    accumulated: SpectrumAccumulation | null,
+    frame: Float64Array,
+    isInterior: boolean
+): SpectrumAccumulation {
     const running = accumulated ?? {
-        amplitude: new Float64Array(frame.length),
+        interiorAmplitude: new Float64Array(frame.length),
+        fallbackAmplitude: new Float64Array(frame.length),
         energy: new Float64Array(frame.length),
     };
+    const { interiorAmplitude, fallbackAmplitude, energy } = running;
     for (let bin = 0; bin < frame.length; bin++) {
         const amplitude = frame[bin] ?? 0;
-        running.amplitude[bin] = (running.amplitude[bin] ?? 0) + amplitude;
-        running.energy[bin] = (running.energy[bin] ?? 0) + amplitude ** 2;
+        if (isInterior) {
+            interiorAmplitude[bin] = (interiorAmplitude[bin] ?? 0) + amplitude;
+        }
+        fallbackAmplitude[bin] = (fallbackAmplitude[bin] ?? 0) + amplitude;
+        energy[bin] = (energy[bin] ?? 0) + amplitude * amplitude;
     }
     return running;
 }
@@ -222,52 +220,41 @@ function bandEnergyProfile(energy: Float64Array, sampleRate: number): Record<Fre
 }
 
 /**
- * Returns `null` when the render is shorter than one analysis frame, or when
- * every frame it does have carries nothing but a constant — a spectrum measured
- * over zero frames is not a flat spectrum, it is no measurement. Since the
- * final frame ends at the render's length, no audio is left out by length: a
- * render at or above one frame reads null only when mean removal empties every
- * frame, which is a render with no sound in it. The caller distinguishes the
- * two cases by the render's own length.
+ * Returns `null` when the render is shorter than `MIN_SPECTRUM_FRAME`, or when
+ * every frame carries nothing but a constant.
  */
 export function measureRenderSpectrum({
     channels,
     length,
     sampleRate,
 }: MeasureRenderSpectrumInput): RenderSpectrumReadings | null {
-    if (length < SPECTRUM_FRAME || channels.length === 0) {
+    if (length < MIN_SPECTRUM_FRAME || channels.length === 0) {
         return null;
     }
 
-    // Meyda reads its sample rate and window size off the module singleton;
-    // both are restored below to the values this call found them at.
-    const previousSampleRate = Meyda.sampleRate;
-    const previousBufferSize = Meyda.bufferSize;
+    const { offsets, windowLength } = frameLayout(length);
+    const workspace = createFrameMagnitudeSpectrumWorkspace(SPECTRUM_FRAME);
+    const summed = new Float64Array((SPECTRUM_FRAME >> 1) + 1);
+    const target = { workspace, summed };
     let accumulated: SpectrumAccumulation | null = null;
 
-    try {
-        Meyda.sampleRate = sampleRate;
-        Meyda.bufferSize = SPECTRUM_FRAME;
-        for (const offset of frameStartOffsets(length)) {
-            const spectrum = sumChannelSpectra(channels, offset);
-            if (!spectrum) {
-                continue;
-            }
-            const amplitudeSum = amplitudeTotal(spectrum);
-            if (!Number.isFinite(amplitudeSum) || amplitudeSum <= 0) {
-                continue;
-            }
-            accumulated = accumulateFrame(accumulated, spectrum);
+    for (const offset of offsets) {
+        const total = sumChannelSpectra(channels, offset, windowLength, target);
+        if (total === null) {
+            continue;
         }
-    } finally {
-        Meyda.sampleRate = previousSampleRate;
-        Meyda.bufferSize = previousBufferSize;
+        const isInterior = offset >= 0 && offset + windowLength <= length;
+        accumulated = accumulateFrame(accumulated, summed, isInterior);
     }
 
     if (!accumulated) {
         return null;
     }
-    const centroid = centroidHz(accumulated.amplitude, sampleRate);
+    const interiorTonal = amplitudeTotal(accumulated.interiorAmplitude);
+    const fallbackTonal = amplitudeTotal(accumulated.fallbackAmplitude);
+    const centroidSource =
+        interiorTonal >= 0.05 * fallbackTonal ? accumulated.interiorAmplitude : accumulated.fallbackAmplitude;
+    const centroid = centroidHz(centroidSource, sampleRate);
     const bandEnergy = bandEnergyProfile(accumulated.energy, sampleRate);
     if (centroid === null || !bandEnergy) {
         return null;

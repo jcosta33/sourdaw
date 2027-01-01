@@ -3,13 +3,17 @@ import { type ReactElement } from 'react';
 import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '#/components/ui/tooltip';
-import { removeAutomationLane } from '#/modules/Automation/useCases';
 import { MidiLearnButton } from '#/modules/ControlSurface/presentations/views';
 import { cn } from '#/utils/Styles/cn';
 
 import { type DeviceParameterView as DeviceParameter } from '../../../../models/PluginDescriptorViewTypes';
 import { type Device } from '../../../../models/TrackViewTypes';
+import {
+    LEARN_KEY_LEADING_CLASS_NAME,
+    LEARN_KEY_TRAILING_CLASS_NAME,
+} from '../../../components/Inspector/learnKeyClassNames';
 import { addAutomationLaneWithBaseValue } from '../../../helpers/addBuiltinAutomationLane';
+import { removeAutomationLaneWithUndo } from '../../../helpers/removeAutomationLaneWithUndo';
 
 import { type DeviceAutomationLane } from './deviceParameterValueModel';
 
@@ -47,7 +51,7 @@ const DeviceParameterActions = ({
                             )}
                             onClick={() => {
                                 if (activeLane) {
-                                    removeAutomationLane(activeLane.id);
+                                    removeAutomationLaneWithUndo(activeLane.id);
                                 } else {
                                     addAutomationLaneWithBaseValue(trackId, targetId, param.name);
                                 }
@@ -79,7 +83,7 @@ type DeviceParameterHeaderProps = {
     param: DeviceParameter;
     device: Device;
     trackId: string;
-    displayValue: string;
+    display: { value: string; unit: string };
     isDiscrete: boolean;
     isStacked: boolean;
     targetId: string;
@@ -90,7 +94,7 @@ export const DeviceParameterHeader = ({
     param,
     device,
     trackId,
-    displayValue,
+    display,
     isDiscrete,
     isStacked,
     targetId,
@@ -102,11 +106,16 @@ export const DeviceParameterHeader = ({
                 <label className="min-w-0 flex-1 truncate text-label font-medium text-foreground" title={param.name}>
                     {param.name}
                 </label>
-                <Row gap={1.5} shrink={false} className="ml-auto mt-0.5">
+                {/* The automation key is drawn to the edge; without it the learn key ends the row. */}
+                <Row
+                    gap={1.5}
+                    shrink={false}
+                    className={cn('ml-auto mt-0.5', !param.automatable && LEARN_KEY_TRAILING_CLASS_NAME)}
+                >
                     {isDiscrete ? null : (
                         <span className="shrink-0 font-mono text-value tabular-nums text-muted-foreground">
-                            {displayValue}
-                            {param.unit ? ` ${param.unit}` : ''}
+                            {display.value}
+                            {display.unit ? ` ${display.unit}` : ''}
                         </span>
                     )}
                     <DeviceParameterActions
@@ -121,17 +130,17 @@ export const DeviceParameterHeader = ({
         );
     }
     return (
-        <Stack justify="center" grow gap={1.5} className="min-w-0 overflow-hidden">
+        <Stack justify="center" grow gap={1.5} className="min-w-0">
             <label className="w-full min-w-0 truncate text-label font-medium text-foreground" title={param.name}>
                 {param.name}
             </label>
             {!isDiscrete ? (
                 <span className="min-w-0 truncate font-mono text-value tabular-nums text-muted-foreground">
-                    {displayValue}
-                    {param.unit ? ` ${param.unit}` : ''}
+                    {display.value}
+                    {display.unit ? ` ${display.unit}` : ''}
                 </span>
             ) : null}
-            <Row gap={1.5} wrap className="mt-0.5">
+            <Row gap={1.5} wrap className={cn('mt-0.5', LEARN_KEY_LEADING_CLASS_NAME)}>
                 <DeviceParameterActions
                     param={param}
                     device={device}

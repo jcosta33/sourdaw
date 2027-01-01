@@ -14,6 +14,8 @@ It explains:
 
 This document is the source of truth for **Rust backend topology and runtime/backend responsibility boundaries**.
 
+VST is a registered trademark of Steinberg Media Technologies GmbH.
+
 It complements:
 
 - `DAW System Architecture` — system-level invariants and runtime model
@@ -57,34 +59,34 @@ The Rust backend should mirror the system architecture, not replace it.
 │ - singleton wiring and teardown order                             │
 │ - payload translation                                             │
 │ - host seams for events, streams, and plugin windows              │
-└───────────────┬─────────────────────────────┬─────────────────────┘
-                │                             │
-                │ depends on                  │ depends on
-                ▼                             ▼
-┌───────────────────────┐          ┌───────────────────────────────┐
-│       daw-core        │          │         daw-engine            │
-│ shared types, ids,    │          │ RT + non-RT engine runtime    │
-│ project models,       │          │ graph, schedule, commands     │
-│ transport, routing    │          │ meters, transport execution   │
-└───────────────────────┘          └───────────────────────────────┘
-                │                             │
-                │                             │
-                ▼                             ▼
-┌───────────────────────┐          ┌───────────────────────────────┐
-│        daw-dsp        │          │       daw-plugin-host         │
-│ pure DSP algorithms   │          │ native plugin hosting,        │
-│ math, filters, etc.   │          │ scanning, editors, lifecycle  │
-└───────────────────────┘          └───────────────────────────────┘
-                │                             │
-                └──────────────┬──────────────┘
-                               ▼
-                     ┌───────────────────────┐
-                     │        daw-io         │
-                     │ files, codecs, MIDI,  │
-                     │ dictation, external   │
-                     │ native I/O            │
-                     └───────────────────────┘
+└──────────────────────────────┬────────────────────────────────────┘
+                               │ workspace path dependencies
 ```
+
+The UI, shell, and bridge layers are conceptual; they show how the desktop reaches the backend, not
+the Cargo dependency graph. The Cargo workspace graph is the table below, which lists all 12
+workspace members and their path dependencies, read from the manifests.
+
+| Crate                  | Depends on (workspace path dependencies)                                                                   |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `daw-core`             | — (leaf)                                                                                                   |
+| `daw-collab`           | `daw-core`                                                                                                 |
+| `daw-engine`           | `daw-dsp`, `proof-chamber`, `scoring`                                                                      |
+| `daw-dsp`              | — (leaf)                                                                                                   |
+| `daw-io`               | — (leaf)                                                                                                   |
+| `daw-wasm-decoder`     | `daw-io`                                                                                                   |
+| `daw-plugin-host`      | — (leaf)                                                                                                   |
+| `proof-chamber`        | — (leaf)                                                                                                   |
+| `scoring`              | `daw-dsp`                                                                                                  |
+| `sourdaw-harness-fx`   | `daw-plugin-host` (dev)                                                                                    |
+| `sourdaw-harness-tone` | `daw-plugin-host` (dev)                                                                                    |
+| `sourdaw-native`       | `daw-core`, `daw-collab`, `daw-engine`, `daw-dsp`, `daw-plugin-host`, `daw-io`; `sourdaw-harness-fx` (dev) |
+
+Leaves: `daw-core`, `daw-dsp`, `daw-io`, `daw-plugin-host`, `proof-chamber`. The three `(dev)` edges
+exist only in `[dev-dependencies]`: the two harness crates are built as real plugin files for
+tests, and `sourdaw-native` builds `sourdaw-harness-fx` for its offline-render tests.
+`sourdaw-native` also repeats `daw-engine` and `daw-plugin-host` under dev-dependencies with
+test-only features, but both are normal dependencies too.
 
 ---
 
@@ -121,7 +123,11 @@ For a professional DAW backend, the sweet spot is usually **4–6 crates**.
 Not one monolith.
 Not 20 tiny crates.
 
-> **Sourdaw today:** the five below plus a small set of extra crates. Each extra crate exists to isolate one concern the core five don't own — a WASM-only build target, the collaboration stack, the shell-facing surface, or a test fixture — never as a place for business rules or project truth to leak into. See `crates/sourdaw-native/AGENTS.md` for its boundary rules.
+> **Sourdaw today:** a 12-member workspace — the five core crates below plus the shell-facing
+> `sourdaw-native` and other members that isolate the collaboration stack, WASM or dual-target
+> device packages, the browser decoder, and test harnesses. None is a place for business rules or
+> project truth to leak into. See §2's workspace table for the current dependency authority and
+> `crates/sourdaw-native/AGENTS.md` for its boundary rules.
 
 A practical default is:
 
@@ -164,29 +170,28 @@ The goal is to create crate boundaries only where dependency/runtime differences
 
 This is the foundation crate.
 
-It contains:
+It currently exposes two modules, `ids` and `tuning` (`crates/daw-core/src/lib.rs`):
 
-- IDs
-- units/newtypes
-- shared data models
-- project model fragments
-- transport/routing/automation model types
-- shared enums/events
-- DTO-like domain-neutral shared shapes
+- ID newtypes: `TrackId`, `ClipId`, `PluginId`, `PluginInstanceId`, and `BusId` — serde-transparent
+  string newtypes.
+- Tuning primitives: the A4 anchor and 12-TET constants, `TuningTable`, and the Scala scale
+  types/parser in `tuning::scala`.
+
+It does not hold project, transport, routing, or automation models. Project truth is the TypeScript
+Automerge document; the native timeline and transport maps live in `daw-engine`.
 
 It should contain **only data types and light supporting logic**.
 
 ### Good contents
 
+The current module tree:
+
 ```text
-ids.rs
-units.rs
-project.rs
-transport.rs
-routing.rs
-automation.rs
-midi.rs
-events.rs
+src/
+  lib.rs
+  ids.rs
+  tuning.rs
+  tuning/scala.rs
 ```
 
 ### Bad contents
@@ -223,15 +228,18 @@ It contains:
 ### Typical contents
 
 ```text
-lib.rs
-audio_thread.rs
-graph.rs
-commands.rs
-meters.rs
-transport.rs
-schedule.rs
-disk_stream.rs
-processors/
+src/
+  lib.rs
+  audio_thread/        # RT callback and stream, control-side handle, liveness, capture
+  scheduler/           # lock-free command ring, graph commands, schedule execution
+  timeline/            # tracks, clips, buses, automation, routing and PDC
+  transport_map.rs     # tempo/time-signature maps and loop region for the audio thread
+  plugin_slot.rs       # NativePlugin seam for hosted plugins on the RT thread
+  midi/                # note store, live controllers, MIDI clock, MPE
+  midi_fx/             # arpeggiator, probability, MIDI effect chain
+  offline.rs           # deterministic offline rendering over the same scheduler
+  pdc.rs               # plugin delay compensation
+  device/              # CPAL / WASAPI device seam
 ```
 
 ### Rule
@@ -244,16 +252,18 @@ The engine crate must not depend on the desktop shell or its IPC.
 
 ## 5.3 `daw-dsp`
 
-This crate contains pure DSP algorithms.
+This crate contains the Rust-built device DSP engines and the pure DSP algorithms they build on.
 
-Examples:
+Examples from the current module tree:
 
-- filters
-- dynamics
-- delay/reverb math
-- resampling wrappers
-- waveform/peak generation
-- utility DSP
+- Rust-built device engines: `fermenter/` (synth), `toaster/` (drum machine), `grand_boule/`
+  (piano), `levain/` (sampler), `knead/` (real-time pitch manipulation), `grinder/`
+  (amp/cabinet/neural capture), `crumbs/` (sample playback suite), and `bacteria/`
+  (multi-effects).
+- Dynamics, limiting, and mastering: `crust/` (true-peak limiter, bands, oversampling,
+  saturator), `gluten/` (bus compressor), and `proof/` (mastering chain and metering, including
+  `proof/true_peak.rs` and `proof/metering/`).
+- Shared primitives and parameter laws: `primitives/` and `params.rs`.
 
 ### Rule
 
@@ -330,21 +340,20 @@ It deserves its own crate because:
 
 ## 5.5 `daw-io`
 
-This crate owns nontrivial native I/O.
+This crate currently exposes only `audio_decode` (`crates/daw-io/src/lib.rs`): symphonia-backed
+audio file decoding into `DecodedAudio` or interleaved PCM, plus its decode error type.
 
-Examples:
+It does not own project file read/write, MIDI I/O, or dictation:
 
-- project file read/write
-- audio codec decode/encode
-- MIDI I/O
-- dictation/audio capture support
-- filesystem workflows
-- import/export helpers
+- `.sdaw` bundle persistence is in `daw-collab` (`crates/daw-collab/src/persistence.rs`).
+- MIDI command bodies are in `sourdaw-native/src/commands/midi.rs`.
+- Dictation/speech command bodies are under `sourdaw-native/src/commands/speech/`.
 
 ### Rule
 
 This is not a “misc” crate.
-It is specifically for external/native I/O concerns that do not belong in the engine or bridge.
+It is specifically for native audio codec decoding that does not belong in the engine or bridge.
+The other external I/O above lives with its current owner.
 
 ---
 
@@ -392,13 +401,11 @@ The DAW’s DDD modules usually map to **Rust modules inside crates**, not one c
 Example:
 
 ```text
-daw-core/
+daw-engine/
   src/
-    project.rs
-    transport.rs
-    routing.rs
-    automation.rs
-    midi.rs
+    scheduler/
+    timeline/
+    transport_map.rs
 ```
 
 not:
@@ -439,22 +446,23 @@ Use:
 ### Example
 
 ```rust
-// daw-engine/src/lib.rs
-mod audio_thread;
-mod graph;
-mod commands;
-mod meters;
-pub mod processors;
+// daw-engine/src/lib.rs (abridged to a representative subset)
+pub mod audio_thread;
+pub mod scheduler;
+pub mod timeline;
+pub mod transport_map;
+mod meter; // internal peak-hold state
 
 pub struct EngineHandle {
     // ...
 }
 
 impl EngineHandle {
-    pub fn new(...) -> Self { ... }
-    pub fn play(&self) { ... }
-    pub fn stop(&self) { ... }
-    pub fn seek(&self, position: Beats) { ... }
+    pub fn new() -> Result<Self, EngineBootError> { /* ... */ }
+    pub fn send_graph_batch(&mut self, ops: Vec<GraphCommand>) -> Result<(), GraphBatchError> { /* ... */ }
+    pub fn set_effect_param(&mut self, id: usize, param: &str, value: f32) -> Result<(), CommandError> { /* ... */ }
+    pub fn meter_snapshot(&mut self) -> MeterSnapshot { /* ... */ }
+    pub fn transport_position_snapshot(&mut self) -> TransportPositionSnapshot { /* ... */ }
 }
 ```
 
@@ -462,7 +470,9 @@ impl EngineHandle {
 
 Expose the smallest stable surface possible.
 
-Other crates should interact with `daw-engine` through something like `EngineHandle`, not by importing internal graph or audio-thread machinery.
+Other crates should interact with `daw-engine` through its stable integration API (for example
+`EngineHandle` and the public scheduler and plugin traits), not through its private graph or
+audio-thread internals.
 
 ---
 
@@ -554,12 +564,11 @@ A good backend engine usually exposes a non-RT-facing handle such as:
 
 ```text
 EngineHandle
-  - play()
-  - stop()
-  - seek()
-  - set_parameter(...)
-  - swap_schedule(...)
-  - get_meter_data()
+  - new() -> Result<Self, EngineBootError>
+  - send_graph_batch(Vec<GraphCommand>) -> Result<(), GraphBatchError>
+  - set_effect_param(id, param, value) -> Result<(), CommandError>
+  - meter_snapshot() -> MeterSnapshot
+  - transport_position_snapshot() -> TransportPositionSnapshot
 ```
 
 This handle:
@@ -741,17 +750,34 @@ The bridge usually needs one application state object.
 Good example:
 
 ```text
-AppState
-  - engine handle
-  - project manager / persistence manager
-  - plugin host manager
-  - event/relay channels
+NativeSingletons
+  - AppState
+      - engine handle (starts lazily; owns the audio thread)
+      - active plugin instances
+      - engine-owned plugin instances
+      - plugin registry
+      - open plugin editor-window records and their teardown handshake
+      - decoded timeline sample pool (and Levain sample banks)
+      - retired engine-owned runtimes awaiting off-callback release
+  - collaboration state
+  - LAN link state
+  - MIDI state
+  - push state
+  - dictation state
+  - Crumbs state
+  - provider gateway state
+  - event sink
 ```
+
+`AppState` is in `crates/sourdaw-native/src/state/app.rs`; `NativeSingletons` groups it with the
+other native states in `crates/sourdaw-native/src/lib.rs`.
 
 ### Rule
 
 App state should store handles/managers for native capabilities.
 It should not become a giant business-domain state object duplicating the frontend’s project truth.
+Project truth stays in the TypeScript/CRDT document; the decoded sample pool and registries are
+runtime resources keyed from it, not a second project model.
 
 ---
 
@@ -853,82 +879,49 @@ Shell wrapper tests should mostly verify:
 ## 17.1 Workspace layout
 
 ```text
-my-daw/
-├── Cargo.toml
+sourdaw/
+├── Cargo.toml                  # workspace root
 ├── crates/
-│   ├── daw-core/
-│   │   └── src/
-│   │       ├── lib.rs
-│   │       ├── ids.rs
-│   │       ├── units.rs
-│   │       ├── project.rs
-│   │       ├── transport.rs
-│   │       ├── routing.rs
-│   │       ├── automation.rs
-│   │       ├── midi.rs
-│   │       └── events.rs
-│   ├── daw-engine/
-│   │   └── src/
-│   │       ├── lib.rs
-│   │       ├── audio_thread.rs
-│   │       ├── graph.rs
-│   │       ├── schedule.rs
-│   │       ├── commands.rs
-│   │       ├── meters.rs
-│   │       └── processors/
-│   ├── daw-dsp/
-│   │   └── src/
-│   │       ├── lib.rs
-│   │       ├── filters.rs
-│   │       ├── dynamics.rs
-│   │       ├── delay.rs
-│   │       ├── reverb.rs
-│   │       └── waveform.rs
-│   ├── daw-plugin-host/         # contract in § 5.4; no file list, it drifts
-│   ├── daw-io/
-│   │   └── src/
-│   │       ├── lib.rs
-│   │       ├── project_file.rs
-│   │       ├── audio_decode.rs
-│   │       ├── audio_encode.rs
-│   │       ├── midi_io.rs
-│   │       └── dictation.rs
-│   └── sourdaw-native/
-│       └── src/
-│           ├── lib.rs
-│           ├── state.rs
-│           ├── shutdown.rs
-│           ├── events.rs
-│           ├── addon/
-│           ├── host/
-│           └── commands/
-│               ├── mod.rs
-│               ├── plugins.rs
-│               ├── midi.rs
-│               └── filesystem.rs
-└── electron/
-    ├── main.ts
-    ├── preload.ts
-    ├── router.ts
-    └── commands.ts
+│   ├── daw-core/               # ID newtypes and tuning primitives (ids + tuning)
+│   ├── daw-collab/             # Automerge document store, .sdaw bundle persistence, LAN discovery
+│   ├── daw-engine/             # RT audio thread, lock-free scheduler, timeline graph, transport map, plugin slot
+│   ├── daw-dsp/                # Rust-built device DSP engines and shared DSP primitives
+│   ├── daw-io/                 # audio codec decode only
+│   ├── daw-wasm-decoder/       # WASM wrapper over daw-io decoding for the browser
+│   ├── daw-plugin-host/        # CLAP/VST3 discovery, hosting, parameter access, editor lifecycle
+│   ├── proof-chamber/          # Dutch Oven reverb engine (dual-target)
+│   ├── scoring/                # chromatic tuner (dual-target)
+│   ├── sourdaw-harness-fx/     # deterministic CLAP/VST3 test effect (test fixture)
+│   ├── sourdaw-harness-tone/   # self-sounding CLAP test plugin (test fixture)
+│   └── sourdaw-native/         # shell-facing command bodies, state/singletons, Node addon
+└── electron/                   # desktop shell (main, preload, IPC router)
 ```
+
+Each crate's public surface is its `src/lib.rs`; the one-line responsibilities above are the
+contract, not a file inventory.
 
 ---
 
 ## 18. What belongs where: quick lookup table
 
-| Problem                                        | Put it in                 |
-| ---------------------------------------------- | ------------------------- |
-| TrackId, ClipId, Beats, Decibels               | `daw-core`                |
-| Project state shape                            | `daw-core`                |
-| Engine handle and RT command protocol          | `daw-engine`              |
-| Audio-thread callback                          | `daw-engine`              |
-| Pure filter/reverb/compressor math             | `daw-dsp`                 |
-| Plugin scanning/instantiation/editor lifecycle | `daw-plugin-host`         |
-| MIDI I/O / project files / codecs              | `daw-io`                  |
-| native command bodies                          | `sourdaw-native/commands` |
-| frontend-safe meter stream relay               | `sourdaw-native/events`   |
-| app-wide native handles/managers               | `sourdaw-native/state`    |
+| Problem                                                               | Put it in                                                                                                                                                    |
+| --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| TrackId, ClipId, PluginId, PluginInstanceId, BusId, tuning primitives | `daw-core`                                                                                                                                                   |
+| Project truth / project state shape                                   | TypeScript `CrdtDocument` (Automerge); native DTOs cross command boundaries                                                                                  |
+| Engine handle and RT command protocol                                 | `daw-engine`                                                                                                                                                 |
+| Audio-thread callback                                                 | `daw-engine`                                                                                                                                                 |
+| Rust-built device DSP                                                 | `daw-dsp`; `proof-chamber` and `scoring` for those devices                                                                                                   |
+| Faust-compiled built-in effects and instruments                       | `registerFaustDSP` in `PluginHost/useCases/faustEngine/` and `Synth/useCases/proSynthInstruments.ts`; descriptors in `Arrangement/models/PluginDescriptors/` |
+| Pure filter/dynamics math and metering                                | `daw-dsp`                                                                                                                                                    |
+| Plugin scanning/instantiation/editor lifecycle                        | `daw-plugin-host`                                                                                                                                            |
+| Audio codec decode                                                    | `daw-io`                                                                                                                                                     |
+| Browser audio decode wrapper                                          | `daw-wasm-decoder`                                                                                                                                           |
+| `.sdaw` bundle persistence                                            | `daw-collab`                                                                                                                                                 |
+| MIDI / dictation command bodies                                       | `sourdaw-native/commands` (`midi.rs`, `speech/`)                                                                                                             |
+| native command bodies                                                 | `sourdaw-native/commands`                                                                                                                                    |
+| frontend-safe meter snapshot (transport-position payload)             | `sourdaw-native/commands/engine_transport.rs`                                                                                                                |
+| host-agnostic event push and response streams                         | `sourdaw-native/events`                                                                                                                                      |
+| app-wide native handles/managers                                      | `sourdaw-native/state`                                                                                                                                       |
 
 ---
 

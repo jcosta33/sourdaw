@@ -75,7 +75,14 @@ const expectedByFlag = {
         'setProductionBrief',
         'setProjectTuning',
     ],
-    sourceMutation: ['commitPitchEdit', 'normalizeClip', 'reverseClip', 'enableWarping', 'setClipWarpState'],
+    sourceMutation: [
+        'commitPitchEdit',
+        'normalizeClip',
+        'reverseClip',
+        'enableWarping',
+        'setClipWarpState',
+        'setClipDenoiseAudio',
+    ],
     externalEffect: [
         'renderProjectSections',
         'importStemSet',

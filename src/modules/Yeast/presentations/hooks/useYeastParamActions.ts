@@ -14,11 +14,10 @@ import { GROOVE_AMOUNT_PARAM, setYeastProcessorParam } from '../../useCases/setY
  * undo group. One drag is one gesture and one undo unit; two drags in quick
  * succession read as one musical move. Without the window a knob correction
  * minutes later would merge into a stale group and one undo would revert two
- * unrelated moves. Same rule the mixer strip faders use.
+ * unrelated moves.
  */
 const SETTLE_COALESCE_WINDOW_MS = 500;
 
-/** One gesture display slot, keyed by `processorId:paramId`. */
 function paramKey(processorId: string, paramId: string): string {
     return `${processorId}:${paramId}`;
 }
@@ -47,20 +46,17 @@ export type YeastParamActions = {
      * `setYeastProcessorParam` action once, with `expectedValue` read at
      * commit time. One drag lands as one Automerge write and one undo entry.
      *
-     * The verb is deliberately NOT `set…Param`: the Arrangement knob census
-     * (`declaredRangeVsKnobTravel.spec.ts`) reads a `set…Param('id', …)` call
-     * shape in a panel's source as a binding to that device descriptor's
-     * parameter, and Yeast knobs drive per-processor rack parameters the
-     * device descriptor does not declare — that shape would move every
-     * converted knob from the census's honest `unbound` count into phantom
-     * stray bindings.
+     * The verb is deliberately NOT `set…Param`: the Arrangement's source scan
+     * reads that call shape as a binding to the device descriptor's parameter,
+     * while Yeast knobs drive per-processor rack parameters the descriptor does
+     * not declare — using it would report them as bound when they are not.
      */
     applyParam: (processorId: string, paramId: string, value: number, isTransient?: boolean) => void;
     /**
      * The groove-amount knob's route. Transient samples preview exactly like
      * `setParam`; the settle dispatches `setYeastGrooveTemplate`, whose own
      * `assignGrooveTemplate` action is the ONE undo entry for the gesture —
-     * the param action must never fire for this parameter beside it (#2111).
+     * the param action must never fire for this parameter beside it.
      */
     setGrooveAmount: (
         processorId: string,
@@ -78,9 +74,9 @@ function previewYeastParam(processorId: string, name: string, value: number): vo
 /**
  * Presentation facade binding Yeast knobs to the guarded, undoable param
  * actions. Gesture display state and settle coalescing live here, mirroring
- * `useChannelStripActions`: the strip writes truth once per gesture, keeps the
- * knob drawing the thumb value until the write lands, and merges gestures that
- * follow within the coalescing window into one undo group.
+ * the channel strip: truth is written once per gesture, the knob keeps drawing
+ * the thumb value until the write lands, and gestures that follow within the
+ * coalescing window merge into one undo group.
  */
 export function useYeastParamActions(): YeastParamActions {
     const [gestureValues, setGestureValues] = useState<ReadonlyMap<string, number>>(new Map());
@@ -95,8 +91,7 @@ export function useYeastParamActions(): YeastParamActions {
     };
 
     /** Drops the overlay only if no newer sample has taken over the slot — a
-     *  still-in-flight commit must never clobber the gesture that replaced it
-     *  (the strip's `settleContinuation`, keyed per parameter). */
+     *  still-in-flight commit must never clobber the gesture that replaced it. */
     const settleDisplay = (key: string): void => {
         const settledToken = displayTokens.current.get(key);
         setGestureValues((previous) => {

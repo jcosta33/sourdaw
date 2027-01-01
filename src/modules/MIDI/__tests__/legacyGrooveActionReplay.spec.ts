@@ -18,6 +18,18 @@ describe('legacy groove action replay', () => {
     afterEach(() => clearHandlerRegistry());
 
     it('replays the persisted Straight alias through the current assignment handler', async () => {
+        grooveTemplateStore.set({
+            ...structuredClone(defaultGrooveTemplateState),
+            assignments: [
+                {
+                    consumerType: 'clip',
+                    consumerId: 'legacy-macro-clip',
+                    templateId: 'swing-light',
+                    amount: 0.5,
+                },
+            ],
+        });
+
         await executeAppAction({
             type: 'assignGrooveTemplate',
             payload: {
@@ -34,5 +46,19 @@ describe('legacy groove action replay', () => {
             templateId: 'groove-straight',
             amount: 1,
         });
+    });
+
+    it('leaves an unassigned clip unassigned when replaying the persisted Straight alias', async () => {
+        await executeAppAction({
+            type: 'assignGrooveTemplate',
+            payload: {
+                consumerType: 'clip',
+                consumerId: 'legacy-macro-clip',
+                templateId: 'straight',
+                amount: 1,
+            },
+        });
+
+        expect(grooveTemplateStore.value?.assignments).toEqual([]);
     });
 });

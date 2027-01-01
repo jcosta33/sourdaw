@@ -42,7 +42,7 @@ describe('useThemeSynchronization', () => {
         expect(document.documentElement).toHaveClass('light');
         expect(document.documentElement).not.toHaveClass('dark');
         expect(document.documentElement.style.colorScheme).toBe('light');
-        expect(document.querySelector('meta[name="theme-color"]')).toHaveAttribute('content', '#d8d1c7');
+        expect(document.querySelector('meta[name="theme-color"]')).toHaveAttribute('content', '#bdb8b1');
 
         mocks.preferences.current = { theme: 'dark' };
         act(() => {

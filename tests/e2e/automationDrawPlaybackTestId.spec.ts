@@ -1,7 +1,7 @@
 import { type Page } from '@playwright/test';
 
 import { expect, test } from './e2eTest';
-import { launch_from_template, setupWorkspace } from './e2eUtils';
+import { launch_from_template, open_playback_options, setupWorkspace } from './e2eUtils';
 
 async function openBottomTab(page: Page, name: string): Promise<void> {
     const dock = page.getByRole('button', { name: 'Toggle bottom dock' });
@@ -70,6 +70,7 @@ test.describe('Automation lanes on EDM template', () => {
     });
 
     test('solo mode SIP is checked while the automation tab is open', async ({ page }) => {
+        await open_playback_options(page);
         const sip = page.getByTestId('solo-mode-sip');
         await expect(sip).toBeVisible();
         await expect(sip).toHaveAttribute('aria-checked', 'true');

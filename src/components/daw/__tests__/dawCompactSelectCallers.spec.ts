@@ -114,7 +114,8 @@ describe('DawCompactSelect callers', () => {
         expect(addsSurface(selectTagsIn(wrapper)[0] ?? '')).toBe(false);
     });
 
-    it('finds no caller that adds a surface class to DawCompactSelect', () => {
+    // It runs git over the working tree and reads each caller, which can outlast the default limit on a busy machine.
+    it('finds no caller that adds a surface class to DawCompactSelect', { timeout: 30_000 }, () => {
         const callers = selectCallerFiles();
 
         expect(callers.length).toBeGreaterThan(0);

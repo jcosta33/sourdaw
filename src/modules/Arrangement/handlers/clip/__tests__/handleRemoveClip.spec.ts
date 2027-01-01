@@ -109,6 +109,7 @@ vi.mock('#/modules/CrdtDocument/useCases', () => ({
 vi.mock('#/modules/MIDI/useCases', async () => {
     const actual = await vi.importActual<typeof import('#/modules/MIDI/useCases')>('#/modules/MIDI/useCases');
     return {
+        getNotesForClip: vi.fn(() => []),
         isExactMidiClipDataActionSnapshot: actual.isExactMidiClipDataActionSnapshot,
         decodeMidiClipDataSnapshots: actual.decodeMidiClipDataSnapshots,
         getMidiStoreState: mocks.getMidiStoreState,

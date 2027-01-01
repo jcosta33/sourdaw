@@ -3,7 +3,6 @@ import { type PluginDescriptor } from '../DeviceParameterTypes';
 import { BUILTIN_EFFECT_DESCRIPTORS_GUIDANCE } from './BuiltinEffectDescriptorsGuidance';
 import { applyDescriptorGuidance } from './DescriptorGuidance';
 
-/** Built-in effect plugin descriptors (EQ, Compressor, Reverb, Delay, etc.) */
 const BUILTIN_EFFECT_DESCRIPTOR_DATA: PluginDescriptor[] = [
     {
         id: 'builtin-eq',
@@ -222,7 +221,7 @@ const BUILTIN_EFFECT_DESCRIPTOR_DATA: PluginDescriptor[] = [
             },
             // On adds the gain the browser's compressor derives from threshold,
             // knee and ratio. A new device starts off; a stored device without
-            // the value reads as on (`StoredDeviceParameterMigration`, ADR 0064).
+            // the value reads as on.
             {
                 id: 'comp-auto-makeup',
                 deviceId: 'builtin-compressor',
@@ -248,7 +247,7 @@ const BUILTIN_EFFECT_DESCRIPTOR_DATA: PluginDescriptor[] = [
         hasCustomUI: false,
         platform: 'both',
         // The audible tail is the impulse response, which `applyReverbParams`
-        // re-renders from the live Size/Decay/Damping shape (#3731); the decay
+        // re-renders from the live Size/Decay/Damping shape; the decay
         // envelope reaches its -60 dB point at the end of the rendered buffer,
         // so exports must reserve exactly that decay span. The declaration
         // therefore tracks `rev-decay` (default 2 s, matching the historical
@@ -604,10 +603,9 @@ const BUILTIN_EFFECT_DESCRIPTOR_DATA: PluginDescriptor[] = [
                 defaultValue: 0.5,
                 // `applyPhaserParams` assigns this to the sweep
                 // `OscillatorNode.frequency`, which accepts any rate down to a
-                // stopped LFO at 0 Hz. The old 0.1 was the knob's floor, and it
-                // sat above values this repo already ships (Nebula Drift's
-                // 0.05/0.06 and an 0.08 automation point,
-                // `synth-pad-dark-drone`'s 0.05).
+                // stopped LFO at 0 Hz. Values as low as 0.05 already ship
+                // (Nebula Drift's 0.05/0.06 and an 0.08 automation point,
+                // `synth-pad-dark-drone`'s 0.05), so the floor is 0.
                 minValue: 0,
                 maxValue: 10,
                 unit: 'Hz',
@@ -767,7 +765,7 @@ const BUILTIN_EFFECT_DESCRIPTOR_DATA: PluginDescriptor[] = [
             },
             // On adds the gain the browser's compressor derives from the
             // threshold. A new device starts off; a stored device without the
-            // value reads as on (`StoredDeviceParameterMigration`, ADR 0064).
+            // value reads as on.
             {
                 id: 'lim-auto-makeup',
                 deviceId: 'builtin-limiter',
@@ -1202,7 +1200,7 @@ const BUILTIN_EFFECT_DESCRIPTOR_DATA: PluginDescriptor[] = [
             },
             // On cuts the side 24 dB/oct below Mono Bass with no boost at the crossover. A new
             // device starts on; a stored device without the value reads as off, the old
-            // resonant 12 dB/oct filter (`StoredDeviceParameterMigration`, ADR 0067).
+            // resonant 12 dB/oct filter.
             {
                 id: 'width-mono-bass-steep',
                 deviceId: 'builtin-stereo-widener',

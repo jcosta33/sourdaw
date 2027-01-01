@@ -4,7 +4,7 @@
  * value type exists at compile time only.
  */
 export class DependencyToken<TValue> {
-    declare private readonly value: TValue;
+    declare readonly value: TValue;
 
     constructor(
         readonly name: string,

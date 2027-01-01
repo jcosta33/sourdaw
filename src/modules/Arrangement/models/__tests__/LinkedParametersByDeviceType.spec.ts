@@ -63,6 +63,31 @@ describe('linkedDeviceParameterValues', () => {
         );
     });
 
+    it.each([
+        { type: 0, character: 0 },
+        { type: 1, character: 0.003 },
+        { type: 2, character: 0.008 },
+    ])('gives the Color the shipped engine derives from VCA type $type', ({ type, character }) => {
+        const setup: [string, number][] = [
+            ['topology', 0],
+            ['range', 60],
+        ];
+        const linked = linkedDeviceParameterValues('gluten', 'vcaType', type);
+
+        expect(linked).toEqual({ vcaCharacter: character });
+        const linkedWrites = Object.entries(linked).map(
+            ([name, value]) =>
+                [name.replaceAll(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`), value] as [string, number]
+        );
+        expect(
+            largestDifference(render([...setup, ['vca_type', type]]), render([...setup, ...linkedWrites]))
+        ).toBeLessThan(1e-5);
+    });
+
+    it('gives the Color of the truncated VCA type the engine keeps', () => {
+        expect(linkedDeviceParameterValues('gluten', 'vcaType', 1.9)).toEqual({ vcaCharacter: 0.003 });
+    });
+
     it('gives nothing for any other parameter or device', () => {
         expect(linkedDeviceParameterValues('gluten', 'threshold', -12)).toEqual({});
         expect(linkedDeviceParameterValues('crust', 'amount', 50)).toEqual({});

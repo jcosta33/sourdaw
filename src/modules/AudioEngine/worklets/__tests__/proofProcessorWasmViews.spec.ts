@@ -1,15 +1,15 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-// End-to-end proof, at the AudioWorkletProcessor level, that the RT-1/RT-7 fix
-// holds inside a real processor `process()` loop (Proof is the exemplar — four
-// WASM-memory views: two inputs, two outputs):
+// End-to-end proof, at the AudioWorkletProcessor level, inside a real processor
+// `process()` loop (Proof is the exemplar — four WASM-memory views: two inputs,
+// two outputs):
 //   (a) steady-state blocks allocate no Float32Array over WASM memory, and
 //   (b) after a simulated memory.grow() (buffer detached + replaced) the views
 //       are rebuilt and read correct bytes from the new buffer without faulting.
 //
-// The worklet globals and the daw_dsp.js WASM module are shimmed off-thread the
-// same way the sibling processor specs do it, except the fake memory here holds a
-// *mutable* buffer so growth can be simulated.
+// The worklet globals and the generated wasm-bindgen module are shimmed
+// off-thread here, except the fake memory holds a *mutable* buffer so growth can
+// be simulated.
 
 const registry = new Map<string, new (...args: unknown[]) => ProofProcessorLike>();
 

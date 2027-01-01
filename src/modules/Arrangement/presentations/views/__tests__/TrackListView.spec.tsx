@@ -262,7 +262,7 @@ describe('TrackListView', () => {
             expect(screen.queryByTestId('track-t2')).toBeNull();
             expect(screen.getByTestId('track-t1')).toBeInTheDocument();
 
-            const readToggle = () => screen.getByRole('menuitemcheckbox', { name: 'Show hidden tracks (1)' });
+            const readToggle = () => screen.getByRole('menuitemcheckbox', { name: 'Show Hidden Tracks (1)' });
             openTrackOptions('Track options, 1 hidden track');
             expect(readToggle()).toHaveAttribute('aria-checked', 'false');
             fireEvent.click(readToggle());
@@ -290,7 +290,7 @@ describe('TrackListView', () => {
         renderWithTooltip(<TrackListView />);
 
         openTrackOptions();
-        fireEvent.click(screen.getByRole('menuitem', { name: 'Select master track' }));
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Select Master Track' }));
 
         expect(selectTrack).toHaveBeenCalledWith('master');
     });
@@ -300,12 +300,13 @@ describe('TrackListView', () => {
         expect(screen.getByRole('grid')).toHaveAttribute('aria-label', 'Track list');
     });
 
-    it('reserves scrollbar gutter on the track list scroll container', () => {
+    it('gives the rows the whole width of a list that still scrolls, with no bar or gutter of its own', () => {
         renderWithTooltip(<TrackListView />);
         const grid = screen.getByRole('grid', { name: 'Track list' });
         const scroller = grid.parentElement;
         expect(scroller).toHaveAttribute('role', 'presentation');
-        expect(scroller).toHaveClass('overflow-y-auto', 'overflow-x-hidden', '[scrollbar-gutter:stable]');
+        expect(scroller).toHaveClass('overflow-y-auto', 'overflow-x-hidden', '[scrollbar-width:none]!');
+        expect(scroller).not.toHaveClass('[scrollbar-gutter:stable]');
     });
 
     // No row draws a ring while the scroll area or the grid itself holds focus, and the browser would
@@ -407,9 +408,9 @@ describe('TrackListView', () => {
         expect(container.firstChild).toHaveClass('h-full');
     });
 
-    it('should have border styling', () => {
+    it('draws no right border, which would double the first grid line', () => {
         const { container } = renderWithTooltip(<TrackListView />);
-        expect(container.firstChild).toHaveClass('border-r');
+        expect(container.firstChild).not.toHaveClass('border-r');
     });
 
     it('coalesces a burst of scroll events to one store write per frame (finding #49)', () => {
@@ -1211,7 +1212,7 @@ describe('TrackListView', () => {
         const { setTrackHeight } = await import('#/modules/Preferences/useCases');
         renderWithTooltip(<TrackListView />);
         openTrackOptions();
-        fireEvent.click(screen.getByRole('menuitem', { name: 'Track height: Normal' }));
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Track Height: Normal' }));
         // 'normal' -> next in [compact, normal, large] = 'large'.
         expect(setTrackHeight).toHaveBeenCalledWith('large');
     });
@@ -1220,7 +1221,7 @@ describe('TrackListView', () => {
         const { executeUserAppAction } = await import('#/modules/Command/useCases');
         renderWithTooltip(<TrackListView />);
         openTrackOptions();
-        fireEvent.click(screen.getByRole('menuitem', { name: 'Add folder' }));
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Add Folder' }));
         // The undoable `createFolder` action, not the bare use case (#4617).
         expect(executeUserAppAction).toHaveBeenCalledWith({
             type: 'createFolder',
@@ -1271,7 +1272,7 @@ describe('TrackListView', () => {
         const { injectPromptDraft, submitAdmittedPromptRequest } = await import('#/modules/AiRuntime/useCases');
         renderWithTooltip(<TrackListView />);
         openTrackOptions();
-        fireEvent.click(screen.getByRole('menuitem', { name: 'Auto-organize with AI' }));
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Auto-Organize with AI…' }));
         await waitFor(() => {
             expect(injectPromptDraft).toHaveBeenCalledWith(expect.stringContaining('Auto-organize'));
         });

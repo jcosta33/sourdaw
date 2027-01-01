@@ -347,6 +347,7 @@ describe('arrangement clip-editing session replay contracts (#8312 slice 2)', ()
         reloadSavedProject();
         expect((await undo()).headConsumed).toBe(true);
         expect(findClip(CLIP_1)?.loopEnabled).toBeUndefined();
+        expect(findClip(CLIP_1)?.loopLength).toBeUndefined();
         expect(Object.hasOwn(findClip(CLIP_1) ?? {}, 'loopOriginBeat')).toBe(false);
 
         reloadSavedProject();
@@ -354,6 +355,7 @@ describe('arrangement clip-editing session replay contracts (#8312 slice 2)', ()
         await redo();
         expect(findClip(CLIP_1)?.loopEnabled).toBe(true);
         expect(findClip(CLIP_1)?.loopOriginBeat).toBe(mintedAnchor);
+        expect(findClip(CLIP_1)?.loopLength).toBe(4);
 
         await executeAppAction({ type: 'setClipLoop', payload: { clipId: CLIP_1, enabled: false } });
         reloadSavedProject();
@@ -371,11 +373,17 @@ describe('arrangement clip-editing session replay contracts (#8312 slice 2)', ()
         await redo();
         expect(findClip(CLIP_1)?.loopLength).toBe(1);
 
+        // The enable stored loopLength 4 (#8996); undoing the length edits and
+        // the disable restores it, and only undoing the enable removes it.
         expect((await undo()).headConsumed).toBe(true);
+        expect((await undo()).headConsumed).toBe(true);
+        expect(findClip(CLIP_1)?.loopLength).toBe(4);
+        expect((await undo()).headConsumed).toBe(true);
+        expect(findClip(CLIP_1)?.loopLength).toBe(4);
         expect((await undo()).headConsumed).toBe(true);
         expect(findClip(CLIP_1)?.loopLength).toBeUndefined();
-        expect((await undo()).headConsumed).toBe(true);
-        expect((await undo()).headConsumed).toBe(true);
+        expect(findClip(CLIP_1)?.loopEnabled).toBeUndefined();
+        expect(Object.hasOwn(findClip(CLIP_1) ?? {}, 'loopOriginBeat')).toBe(false);
         expect((await undo()).headConsumed).toBe(true);
         expect(findTrackColor(MIDI_TRACK_ID)).toBe(sentinelColor);
     });

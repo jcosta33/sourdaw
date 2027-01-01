@@ -12,8 +12,10 @@ import { takeLaneStore } from '../stores/takeLaneStore';
 import { buildRoutingPatchesForRemoval } from './buildRoutingPatchesForRemoval';
 import { compRegionInterval } from './comping/compRegionInterval';
 import { getTrackStoreState } from './getTrackStoreState';
+import { trackLoopOwnership } from './trackLoopOwnership';
 
-// Local structural shapes (AGENTS.md model isolation). These match the minimum
+// Local structural shapes (docs/architecture/03-typescript-module.md
+// §Model isolation across modules). These match the minimum
 // guarantees of MIDI's store entries — used purely to produce inverse-action snapshots.
 type MidiNoteEntry = { readonly id: string };
 type MidiCcEntry = { readonly id: string };
@@ -89,6 +91,11 @@ function attachVcaMemberPatches(
     return snapshot;
 }
 
+function captureCommittedLoopSlots(trackId: string): Pick<RestoreTrackPayloadSnapshot, 'committedLoopSlots'> {
+    const committedLoopSlots = trackLoopOwnership.readForTrack(trackId)?.snapshot(trackId) ?? [];
+    return committedLoopSlots.length > 0 ? { committedLoopSlots: structuredClone(committedLoopSlots) } : {};
+}
+
 /**
  * Snapshot everything `removeTrack` deletes for one track, so the inverse action
  * (`restoreTrack`) can replay it. Must run pre-execute, before the track is removed.
@@ -156,6 +163,7 @@ export function captureTrackRemovalSnapshot(
         {
             trackId,
             trackSnapshot,
+            ...captureCommittedLoopSlots(trackId),
             trackName: track.name,
             trackKind: track.kind,
             trackGain: track.gain,

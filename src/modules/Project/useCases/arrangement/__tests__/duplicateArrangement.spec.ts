@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 
+import { fillCommittedLoopSlotsPort } from '#/app/__tests__/fillCommittedLoopSlotsPort';
 import { markerStore, trackStore } from '#/modules/Arrangement/stores';
 import { createTrack } from '#/modules/Arrangement/useCases';
 
@@ -9,9 +10,13 @@ import {
     defaultArrangementStoreState,
     type ArrangementStoreState,
 } from '../../../stores/arrangementStore';
+import { projectLoadFailureStore } from '../../../stores/projectLoadFailureStore';
+import { defaultProjectStoreState, projectStore } from '../../../stores/projectStore';
 import { duplicateArrangement } from '../duplicateArrangement';
 import { loadSnapshot } from '../loadSnapshot';
 import { switchArrangement } from '../switchArrangement';
+
+fillCommittedLoopSlotsPort();
 
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/AudioEngine/useCases')>()),
@@ -30,6 +35,8 @@ vi.mock('#/modules/Transport/useCases', async (importOriginal) => ({
 const ARRANGEMENT_ID_PATTERN = /^arr-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 function seed(): void {
+    projectStore.set({ ...structuredClone(defaultProjectStoreState), loading: false });
+    projectLoadFailureStore.set(null);
     arrangementStore.set(structuredClone(defaultArrangementStoreState));
     loadSnapshot(defaultArrangementStoreState.arrangements[0]!);
 }

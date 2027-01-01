@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useRef, useState, type ReactElement } from 'react';
+import { Suspense, lazy, useEffect, useLayoutEffect, useRef, useState, type ReactElement, type RefObject } from 'react';
 
 import { Row, Stack } from '#/components/layout';
 import { focusLandmarkIfUnfocused } from '#/components/ui/dialog';
@@ -28,6 +28,7 @@ import { ProjectLoadingOverlay } from '../../components/ProjectLoadingOverlay';
 import { useAppEventHandlers } from '../../hooks/useAppEventHandlers';
 import { LaunchScreen } from '../LaunchScreen';
 import { ShortcutHelp } from '../ShortcutHelp';
+import { UnlitTitleStrip } from '../Transport/UnlitTitleStrip';
 
 import type { PreferencesSection } from '#/modules/Preferences/events';
 
@@ -64,6 +65,72 @@ const LazyPanelFallback = (): ReactElement => (
         <span className="sr-only">Loading…</span>
     </Row>
 );
+
+/**
+ * The collaboration panel, mounted in the shell's middle row so the header cannot cover it. The wrapper lies
+ * over the row and lets the pointer through, so neither the panel nor the error fallback takes a place in the
+ * row's flex layout. A panel taller than the row scrolls, so its lowest controls stay reachable; the limit
+ * names the panel's role so that the fallbacks keep their own size.
+ */
+export const ShellCollaborationPanel = ({ open }: { open: boolean }): ReactElement | null =>
+    open ? <CollaborationPanelLayer /> : null;
+
+/** The focused element, when its focus shows: a key put it there, so the key opened what is opening. */
+const readKeyboardFocus = (): HTMLElement | null => {
+    const focused = document.activeElement;
+    if (focused instanceof HTMLElement && focused.matches(':focus-visible')) {
+        return focused;
+    }
+    return null;
+};
+
+type FocusPanelOnArrivalProps = {
+    layerRef: RefObject<HTMLDivElement | null>;
+    opener: HTMLElement | null;
+};
+
+// Beside the lazy panel inside its Suspense boundary, so this effect waits for the panel to be there.
+const FocusPanelOnArrival = ({ layerRef, opener }: FocusPanelOnArrivalProps): null => {
+    useEffect(() => {
+        // Whoever has moved on while the panel loaded keeps their place.
+        if (opener !== null && (document.activeElement === opener || document.activeElement === document.body)) {
+            layerRef.current?.querySelector<HTMLElement>('[role="dialog"]')?.focus();
+        }
+    }, [layerRef, opener]);
+    return null;
+};
+
+// The panel comes before the status bar in the page, so Tab from the key that opens it cannot reach it.
+const CollaborationPanelLayer = (): ReactElement => {
+    // Read as the panel opens: by the time the lazy panel arrives, focus may be elsewhere.
+    const [opener] = useState(readKeyboardFocus);
+    const layerRef = useRef<HTMLDivElement>(null);
+
+    // A layout effect: its cleanup still finds focus inside the panel that is about to leave the page.
+    useLayoutEffect(() => {
+        const layer = layerRef.current;
+        return () => {
+            if (opener?.isConnected && layer?.contains(document.activeElement)) {
+                opener.focus();
+            }
+        };
+    }, [opener]);
+
+    return (
+        <div
+            ref={layerRef}
+            className="pointer-events-none absolute inset-0 *:pointer-events-auto [&>[role=dialog]]:max-h-[calc(100%-3rem)] [&>[role=dialog]]:overflow-y-auto"
+            data-testid="shell-collaboration-layer"
+        >
+            <ErrorBoundary variant="inline">
+                <Suspense fallback={<LazyPanelFallback />}>
+                    <CollaborationPanelLazy />
+                    <FocusPanelOnArrival layerRef={layerRef} opener={opener} />
+                </Suspense>
+            </ErrorBoundary>
+        </div>
+    );
+};
 
 type ShellDialogsInput = {
     collaborationPanelOpen: boolean;
@@ -147,7 +214,6 @@ type AppShellDialogsProps = {
     showAlphaNotice: boolean;
     showLaunch: boolean;
     launchExiting: boolean;
-    collaborationPanelOpen: boolean;
     branchManagerOpen: boolean;
 };
 
@@ -156,17 +222,9 @@ export const AppShellDialogs = ({
     showAlphaNotice,
     showLaunch,
     launchExiting,
-    collaborationPanelOpen,
     branchManagerOpen,
 }: AppShellDialogsProps): ReactElement => (
     <>
-        {collaborationPanelOpen ? (
-            <ErrorBoundary>
-                <Suspense fallback={<LazyPanelFallback />}>
-                    <CollaborationPanelLazy />
-                </Suspense>
-            </ErrorBoundary>
-        ) : null}
         {branchManagerOpen ? (
             <ErrorBoundary>
                 <Suspense fallback={<LazyPanelFallback />}>
@@ -247,13 +305,14 @@ export const AppShellGlobalChannels = ({
             {/* Loading overlay for returning-user project load — sibling outside
                 `inert` shell root, mounted before failure overlay so load failure
                 keeps focus if both are ever present. */}
-            {isProjectLoading ? <ProjectLoadingOverlay /> : null}
+            {isProjectLoading ? <ProjectLoadingOverlay titleStrip={<UnlitTitleStrip />} /> : null}
 
             {projectLoadFailure ? (
                 <ProjectLoadFailureOverlay
                     message={projectLoadFailure.message}
                     projectName={projectLoadFailure.projectName}
                     onReload={() => window.location.reload()}
+                    titleStrip={<UnlitTitleStrip />}
                 />
             ) : null}
         </>

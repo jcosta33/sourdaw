@@ -3,12 +3,12 @@
 //! The engine's `style` write is a macro that also selects a topology
 //! (`load_style`: Glue and Pump select the VCA, Punch the FET, Smooth the
 //! Opto), so every Gluten record reaches the engine `style` first, then
-//! `topology` (`loadGlutenPatchWithAudio.ts`, `orderDeviceParametersForReplay`
-//! via `DEVICE_PATCH_PRECEDENCE.gluten`, and `GLUTEN_MACRO_KEYS` in the native
+//! `topology` (`orderDeviceParametersForReplay` via
+//! `PATCH_REPLAY_BY_TYPE.gluten`, and `GLUTEN_MACRO_KEYS` in the native
 //! scheduler). The factory "Diode Master" preset stores `topology: 'diode'`
-//! with `style: 'glue'` (`glutenPresets.ts` `inferStyle`), and a user who
-//! clicks a topology button writes only `topology`, leaving `style` as it was.
-//! The panel shows the stored topology, so the engine must run it.
+//! with `style: 'glue'` (`inferStyle`), and a user who clicks a topology
+//! button writes only `topology`, leaving `style` as it was. The panel shows
+//! the stored topology, so the engine must run it.
 
 #![allow(clippy::unwrap_used, reason = "tests assert by unwrapping")]
 
@@ -82,9 +82,8 @@ fn max_delta(left: &[f32], right: &[f32]) -> f32 {
         .fold(0.0_f32, f32::max)
 }
 
-/// The "Diode Master" factory preset, in the exact order
-/// `loadGlutenPatchWithAudio` pushes it, with engine names from
-/// `GlutenDspParamNames.ts`. `style` is `None` to omit the write.
+/// The "Diode Master" factory preset, in the exact order the loader pushes it,
+/// using the engine's parameter names. `style` is `None` to omit the write.
 fn diode_master(topology: f32, style: Option<f32>) -> impl Fn(&mut GlutenInstance) {
     move |i: &mut GlutenInstance| {
         if let Some(style) = style {

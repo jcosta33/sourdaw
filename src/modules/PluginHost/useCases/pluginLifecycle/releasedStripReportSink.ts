@@ -2,9 +2,9 @@
  * One strip's chain as an unload left it, as the sink this use case forwards
  * to reads it.
  *
- * The repository's own DTO for the native reply's `reports` entries stays
- * inside `repositories/pluginBridge/unloadPlugin`, like every other bridge
- * shape; `forwardReleasedStripReports` maps onto this one, field by field.
+ * The bridge's own DTO for the native reply's `reports` entries stays inside the
+ * bridge, like every other bridge shape; `forwardReleasedStripReports` maps onto
+ * this one, field by field.
  */
 export type ReleasedStripReport = {
     kind: 'track' | 'bus';
@@ -24,10 +24,8 @@ export type ReleasedStripReportSink = (reports: readonly ReleasedStripReport[]) 
  * one narrowing to perform — AudioEngine's own native chain mirror — not a
  * broadcast.
  *
- * A holder object rather than a bare mutable export, mirroring
- * `externalPluginParameterEditObservers`'s non-function export: ephemeral
- * runtime state that the composition root wires at startup, never project
- * truth, so it lives beside the use cases that read and write it rather than
- * behind a `services/` file that could never depend on either.
+ * A holder object rather than a bare mutable export: ephemeral runtime state
+ * that the composition root wires at startup, never project truth, so it lives
+ * beside the use cases that read and write it.
  */
 export const releasedStripReportSink: { current: ReleasedStripReportSink | null } = { current: null };

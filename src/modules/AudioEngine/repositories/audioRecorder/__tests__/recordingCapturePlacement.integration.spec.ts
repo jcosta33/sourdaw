@@ -65,6 +65,7 @@ import { notifyUser } from '#/utils/Notification/notifyUser';
 import { type AudioEngine } from '../../../models/AudioEngineState';
 import { stoppedEngineTransportPosition } from '../../../models/EngineTransportPosition';
 import { readRecordingPublication } from '../../../models/RecordingRingProtocol';
+import { WAV_HEADER_BYTES } from '../../../models/RecordingWavLimits';
 import { audioBufferCache, clearRuntimeAudioBufferCache } from '../../../stores/audioBufferCache';
 import { audioRecordingStore } from '../../../stores/audioRecordingStore';
 import { importWorkletProcessor } from '../../../testing/importWorkletProcessor';
@@ -548,8 +549,29 @@ describe('real recorder first-frame capture placement', () => {
                     if (data.type === 'stop' && this.sab && this.tempFile) {
                         const captured = publication(this.sab);
                         const pcm = new Float32Array(this.sab, RECORDING_RING_CONTROL_BYTES, captured.sampleCount);
-                        const wav = new ArrayBuffer(44 + pcm.byteLength);
-                        new Float32Array(wav, 44).set(pcm);
+                        const wav = new ArrayBuffer(WAV_HEADER_BYTES + pcm.byteLength);
+                        const headerView = new DataView(wav, 0, WAV_HEADER_BYTES);
+                        const frameBytes = Float32Array.BYTES_PER_ELEMENT;
+                        headerView.setUint32(0, 0x52494646, false); // "RIFF"
+                        headerView.setUint32(4, WAV_HEADER_BYTES - 8 + pcm.byteLength, true);
+                        headerView.setUint32(8, 0x57415645, false); // "WAVE"
+                        headerView.setUint32(12, 0x666d7420, false); // "fmt "
+                        headerView.setUint32(16, 18, true);
+                        headerView.setUint16(20, 3, true); // IEEE float
+                        headerView.setUint16(22, 1, true);
+                        headerView.setUint32(24, context.sampleRate, true);
+                        headerView.setUint32(28, context.sampleRate * frameBytes, true);
+                        headerView.setUint16(32, frameBytes, true);
+                        headerView.setUint16(34, 32, true);
+                        headerView.setUint16(36, 0, true); // cbSize
+                        headerView.setUint32(38, 0x66616374, false); // "fact"
+                        headerView.setUint32(42, 4, true);
+                        headerView.setUint32(46, captured.sampleCount, true);
+                        headerView.setUint32(50, 0x64617461, false); // "data"
+                        headerView.setUint32(54, pcm.byteLength, true);
+                        new Uint8Array(wav, WAV_HEADER_BYTES).set(
+                            new Uint8Array(pcm.buffer, pcm.byteOffset, pcm.byteLength)
+                        );
                         hardware.recordingBackings.set(this.tempFile, wav);
                         this.finalized = {
                             type: 'finalized',
@@ -1053,7 +1075,7 @@ describe('real recorder first-frame capture placement', () => {
             if (!backing) {
                 throw new Error('The recording worker stand-in did not finalize the processor PCM');
             }
-            const rawPcm = new Float32Array(backing, 44);
+            const rawPcm = new Float32Array(backing.slice(WAV_HEADER_BYTES));
             const validPcm = new Float32Array(stopFrames).fill(beforeStop);
             if (silentQuantum) {
                 validPcm.fill(0, 128, 256);

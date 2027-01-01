@@ -8,15 +8,15 @@ import { fileURLToPath } from 'node:url';
 import { KOKORO_ARTIFACTS } from '../tests/e2e/kokoroFixtureArtifacts.ts';
 
 /**
- * Downloads the pinned Kokoro artifacts the real-model E2E spec verifies into a directory, so CI
- * restores them from cache and the spec reads them through SOURDAW_KOKORO_FIXTURE_DIR instead of
- * fetching inside its test timeout. A file already present with the pinned size and sha256 is kept.
+ * Downloads the pinned Kokoro artifacts the real-model E2E tests verify into a directory, so CI
+ * restores them from cache and the tests read them through SOURDAW_KOKORO_FIXTURE_DIR instead of
+ * fetching inside their timeout. A file already present with the pinned size and sha256 is kept.
  *
- *   SOURDAW_KOKORO_FIXTURE_DIR=<dir> node scripts/prefetchKokoroFixtures.ts
+ * Run with SOURDAW_KOKORO_FIXTURE_DIR set to the directory to fill.
  */
 
 // Every attempt and backoff for both artifacts (2 × (4 × 90 s + 30 s) = 13 min) must fit inside
-// the 15-minute timeout of the workflows' Prefetch Kokoro fixtures step, or the retries never run.
+// the 15-minute timeout of the CI step that runs it, or the retries never run.
 const ATTEMPTS = 4;
 const ATTEMPT_TIMEOUT_MS = 90_000;
 const RETRY_DELAY_MS = 5_000;

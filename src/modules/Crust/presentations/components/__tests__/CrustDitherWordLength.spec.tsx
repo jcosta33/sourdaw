@@ -8,54 +8,67 @@ import {
     effectiveCrustOutputBitDepth,
     impliedCrustDitherBitDepth,
 } from '../../../models/CrustPatch';
-import { CrustControlZone } from '../CrustControlZone';
+import { CRUST_HIT_AT_REST } from '../../helpers/crustHitMoves';
+import { CrustRoutingView } from '../CrustRoutingView';
 
-function selectSection(name: string): void {
-    fireEvent.change(screen.getByRole('combobox', { name: 'Crust section' }), { target: { value: name } });
-}
-
-function renderDitherZone(
+function renderDitherRows(
     patch: Partial<CrustPatch>,
     setParam = vi.fn<(key: keyof CrustPatch, value: unknown) => void>()
 ) {
-    const props = {
-        setParam,
-        lufsIntegrated: -14.2,
-        lufsShortTerm: -13.6,
-        lufsMomentary: -12.1,
-        lra: 4.5,
-        truepeakMax: -0.8,
-        grDb: -2.3,
-    };
-    const rendered = render(<CrustControlZone {...props} patch={{ ...DEFAULT_CRUST_PATCH, ...patch }} />);
-    selectSection('Dither');
+    const view = (shown: Partial<CrustPatch>) => (
+        <CrustRoutingView
+            setParam={setParam}
+            patch={{ ...DEFAULT_CRUST_PATCH, ...shown }}
+            sampleRate={48_000}
+            hit={CRUST_HIT_AT_REST}
+            onMoveHit={vi.fn()}
+        />
+    );
+    const rendered = render(view(patch));
+
     return {
         ...rendered,
         setParam,
-        rerenderPatch: (nextPatch: Partial<CrustPatch>) =>
-            rendered.rerender(<CrustControlZone {...props} patch={{ ...DEFAULT_CRUST_PATCH, ...nextPatch }} />),
+        rerenderPatch: (nextPatch: Partial<CrustPatch>) => rendered.rerender(view(nextPatch)),
     };
 }
 
-describe('CrustControlZone dither word length', () => {
-    it('hides output bit-depth chips and fixed-depth note when dither is off', () => {
-        renderDitherZone({ dither: 'off', outputBitDepth: 24 });
+function describedReason(control: HTMLElement): HTMLElement | null {
+    return document.getElementById(control.getAttribute('aria-describedby') ?? '');
+}
 
-        expect(screen.queryByRole('group', { name: 'Output bit depth' })).not.toBeInTheDocument();
-        expect(screen.queryByRole('button', { name: '16-bit' })).not.toBeInTheDocument();
+describe('Crust Routing view dither word length', () => {
+    it('keeps the bit-depth keys in place, locked with the reason, when dither is off', () => {
+        const { setParam } = renderDitherRows({ dither: 'off', outputBitDepth: 24 });
+
+        const group = screen.getByRole('group', { name: 'Output bit depth' });
+
+        expect(within(group).getByRole('button', { name: '24-bit' })).toHaveAttribute('aria-pressed', 'true');
+        for (const chip of within(group).getAllByRole('button')) {
+            expect(chip).toHaveAttribute('aria-disabled', 'true');
+            expect(chip).not.toBeDisabled();
+            expect(describedReason(chip)).toHaveTextContent('Choose a dither first.');
+            fireEvent.click(chip);
+        }
+        expect(setParam).not.toHaveBeenCalled();
         expect(screen.queryByText(/Fixed at/)).not.toBeInTheDocument();
     });
 
+    it.each(['off', 'tpdf16', 'powr1'] as const)('prints a quiet Bit depth label beside the keys for %s', (dither) => {
+        renderDitherRows({ dither });
+
+        const label = screen.getByText('Bit depth');
+
+        expect(label).toBeVisible();
+        expect(label).toHaveClass('text-xs', 'text-text-tertiary', 'whitespace-nowrap');
+        expect(label.parentElement).toContainElement(screen.getByRole('group', { name: 'Output bit depth' }));
+    });
+
     it('locks output bit depth to 16-bit for tpdf16 even when stored outputBitDepth is 24', () => {
-        const { setParam } = renderDitherZone({ dither: 'tpdf16', outputBitDepth: 24 });
+        const { setParam } = renderDitherRows({ dither: 'tpdf16', outputBitDepth: 24 });
 
         const group = screen.getByRole('group', { name: 'Output bit depth' });
         const expectedNote = 'Fixed at 16-bit by TPDF 16-bit.';
-        const describedById = group.getAttribute('aria-describedby');
-        expect(describedById).toBeTruthy();
-        const note = document.getElementById(describedById ?? '');
-        expect(note).toHaveTextContent(expectedNote);
-        expect(note).toHaveClass('text-muted-foreground');
 
         const chip16 = within(group).getByRole('button', { name: '16-bit' });
         const chip24 = within(group).getByRole('button', { name: '24-bit' });
@@ -68,7 +81,7 @@ describe('CrustControlZone dither word length', () => {
         for (const chip of [chip16, chip24, chip32]) {
             expect(chip).toHaveAttribute('aria-disabled', 'true');
             expect(chip).not.toBeDisabled();
-            expect(chip).toHaveAttribute('title', expectedNote);
+            expect(describedReason(chip)).toHaveTextContent(expectedNote);
             fireEvent.click(chip);
         }
         expect(setParam).not.toHaveBeenCalled();
@@ -77,15 +90,10 @@ describe('CrustControlZone dither word length', () => {
     it.each([16, 32] as const)(
         'locks output bit depth to 24-bit for tpdf24 when stored outputBitDepth is %i',
         (storedDepth) => {
-            const { setParam } = renderDitherZone({ dither: 'tpdf24', outputBitDepth: storedDepth });
+            const { setParam } = renderDitherRows({ dither: 'tpdf24', outputBitDepth: storedDepth });
 
             const group = screen.getByRole('group', { name: 'Output bit depth' });
             const expectedNote = 'Fixed at 24-bit by TPDF 24-bit.';
-            const describedById = group.getAttribute('aria-describedby');
-            expect(describedById).toBeTruthy();
-            const note = document.getElementById(describedById ?? '');
-            expect(note).toHaveTextContent(expectedNote);
-            expect(note).toHaveClass('text-muted-foreground');
 
             const chip16 = within(group).getByRole('button', { name: '16-bit' });
             const chip24 = within(group).getByRole('button', { name: '24-bit' });
@@ -98,7 +106,7 @@ describe('CrustControlZone dither word length', () => {
             for (const chip of [chip16, chip24, chip32]) {
                 expect(chip).toHaveAttribute('aria-disabled', 'true');
                 expect(chip).not.toBeDisabled();
-                expect(chip).toHaveAttribute('title', expectedNote);
+                expect(describedReason(chip)).toHaveTextContent(expectedNote);
                 fireEvent.click(chip);
             }
             expect(setParam).not.toHaveBeenCalled();
@@ -108,10 +116,9 @@ describe('CrustControlZone dither word length', () => {
     it.each(['powr1', 'powr2', 'powr3'] as const)(
         'keeps output bit-depth chips interactive and matches stored depth for %s',
         (dither) => {
-            const { setParam } = renderDitherZone({ dither, outputBitDepth: 24 });
+            const { setParam } = renderDitherRows({ dither, outputBitDepth: 24 });
 
             const group = screen.getByRole('group', { name: 'Output bit depth' });
-            expect(group).not.toHaveAttribute('aria-describedby');
             expect(screen.queryByText(/Fixed at/)).not.toBeInTheDocument();
 
             const chip16 = within(group).getByRole('button', { name: '16-bit' });
@@ -124,6 +131,7 @@ describe('CrustControlZone dither word length', () => {
 
             for (const chip of [chip16, chip24, chip32]) {
                 expect(chip).not.toHaveAttribute('aria-disabled');
+                expect(chip).not.toHaveAttribute('aria-describedby');
             }
 
             fireEvent.click(chip16);
@@ -137,7 +145,7 @@ describe('CrustControlZone dither word length', () => {
     );
 
     it('restores the preserved stored outputBitDepth when switching powr2 → tpdf16 → powr2', () => {
-        const { rerenderPatch } = renderDitherZone({ dither: 'powr2', outputBitDepth: 32 });
+        const { rerenderPatch } = renderDitherRows({ dither: 'powr2', outputBitDepth: 32 });
 
         expect(screen.getByRole('button', { name: '32-bit' })).toHaveAttribute('aria-pressed', 'true');
         expect(screen.getByRole('button', { name: '32-bit' })).not.toHaveAttribute('aria-disabled');

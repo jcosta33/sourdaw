@@ -1,8 +1,10 @@
 import { type MidiNote } from '../../../models/MidiNoteViewTypes';
 import { type ClipPlacement, resolveAudibleNoteWindow } from '../../helpers/audibleNoteWindow';
 import {
-    NOTE_INSET_X,
+    HIT_NOTE_INSET_X,
     type PianoRollLassoPath,
+    getHitNoteWidth,
+    getPaintedNoteLeft,
     getPaintedNoteWidth,
     getVisiblePitches,
 } from '../../helpers/pianoRollConstants';
@@ -16,6 +18,8 @@ export type PianoRollDragPreview = {
     pitchDelta: number;
     durationOverride?: Map<string, number>;
     beatOverride?: Map<string, { beat: number; duration: number }>;
+    /** A held note whose id the gesture cannot know yet. */
+    isHeld?: (note: Pick<MidiNote, 'pitch' | 'startBeat'>) => boolean;
 } | null;
 
 type RenderClip = {
@@ -47,7 +51,7 @@ export type PianoRollClipWindow = NonNullable<ReturnType<typeof resolveAudibleNo
 
 /** True when a note's painted span overlaps the visible slice at all. */
 export function isSpanVisible(startBeat: number, duration: number, beatWidth: number, view: ViewportRange): boolean {
-    const startPx = startBeat * beatWidth + NOTE_INSET_X;
+    const startPx = getPaintedNoteLeft(startBeat, beatWidth);
     const width = getPaintedNoteWidth(duration * beatWidth);
     return startPx <= view.rightPx && startPx + width >= view.leftPx;
 }
@@ -81,20 +85,20 @@ function testNoteList(noteList: MidiNote[], ownerClipId: string, geometry: HitTe
         const nx = note.startBeat * geometry.beatWidth;
         const ny = row * geometry.rowHeight;
         const nw = note.duration * geometry.beatWidth;
-        const paintedLeft = nx + NOTE_INSET_X;
-        const paintedWidth = getPaintedNoteWidth(nw);
-        const paintedRight = paintedLeft + paintedWidth;
-        const edgeWidth = Math.min(8, paintedWidth / 4);
+        const hitLeft = nx + HIT_NOTE_INSET_X;
+        const hitWidth = getHitNoteWidth(nw);
+        const hitRight = hitLeft + hitWidth;
+        const edgeWidth = Math.min(8, hitWidth / 4);
         if (
             geometry.x >= nx &&
-            geometry.x <= Math.max(nx + nw, paintedRight) &&
+            geometry.x <= Math.max(nx + nw, hitRight) &&
             geometry.y >= ny &&
             geometry.y <= ny + geometry.rowHeight
         ) {
-            if (geometry.x <= paintedLeft + edgeWidth) {
+            if (geometry.x <= hitLeft + edgeWidth) {
                 return { note, edge: 'left', ownerClipId };
             }
-            if (geometry.x >= paintedRight - edgeWidth) {
+            if (geometry.x >= hitRight - edgeWidth) {
                 return { note, edge: 'right', ownerClipId };
             }
             return { note, edge: 'body', ownerClipId };
@@ -264,7 +268,9 @@ function lassoEnclosesNote(input: LassoNoteInput): boolean {
     const nw = note.duration * beatWidth;
     const nxMax = nx + nw;
     const nyMax = ny + rowHeight;
-    if (nxMax < bounds.minX || nx > bounds.maxX || nyMax < bounds.minY || ny > bounds.maxY) {
+    // A row that only touches the lasso's top is out: a lasso stopped at the ruler runs along the
+    // bottom of the row hidden above it.
+    if (nxMax < bounds.minX || nx > bounds.maxX || nyMax <= bounds.minY || ny > bounds.maxY) {
         return false;
     }
     const samples: Array<[number, number]> = [

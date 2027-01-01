@@ -5,12 +5,15 @@ import {
     bacteriaStore,
     DEFAULT_BACTERIA_STATE,
     getBacteriaState,
+    getHydratedBacteriaDeviceState,
+    isBacteriaPatchHydrated,
     setBacteriaParam,
     setBacteriaBandParam,
     setBacteriaUiLevel,
     setBacteriaActiveBand,
     setBacteriaActiveModule,
     loadBacteriaPatch,
+    markBacteriaPatchHydrated,
     updateBacteriaMeters,
     type BacteriaState,
 } from '../bacteriaStore';
@@ -31,12 +34,12 @@ beforeEach(() => {
 });
 
 describe('DEFAULT_BACTERIA_STATE', () => {
-    it('seeds meters at silence, six zeroed band levels, and the default patch/module', () => {
+    it('seeds every meter at silence, with the default patch and module', () => {
         expect(DEFAULT_BACTERIA_STATE).toEqual({
             patch: DEFAULT_PATCH,
             inputDb: -100,
             outputDb: -100,
-            bandLevels: [0, 0, 0, 0, 0, 0],
+            bandLevels: [-100, -100, -100, -100, -100, -100],
             latency: 0,
             activeBand: 0,
             uiLevel: 1,
@@ -211,9 +214,9 @@ describe('loadBacteriaPatch', () => {
             latency: 128,
             activeBand: 2,
             uiLevel: 3,
-            patch: { ...DEFAULT_PATCH, name: 'Old patch' },
+            patch: { ...DEFAULT_PATCH, name: 'Old patch', bandCount: 3 },
         });
-        const nextPatch = { ...DEFAULT_PATCH, name: 'Loaded patch', mix: 0.42 };
+        const nextPatch = { ...DEFAULT_PATCH, name: 'Loaded patch', mix: 0.42, bandCount: 3 };
 
         loadBacteriaPatch(DEVICE_A, nextPatch);
 
@@ -224,6 +227,23 @@ describe('loadBacteriaPatch', () => {
         expect(bacteriaStore.value?.[DEVICE_A]?.latency).toBe(128);
         expect(bacteriaStore.value?.[DEVICE_A]?.activeBand).toBe(2);
         expect(bacteriaStore.value?.[DEVICE_A]?.uiLevel).toBe(3);
+    });
+
+    it('moves the selected band into the loaded patch when the patch has fewer bands', () => {
+        seed(DEVICE_A, { activeBand: 4, patch: { ...DEFAULT_PATCH, bandCount: 6 } });
+
+        loadBacteriaPatch(DEVICE_A, { ...DEFAULT_PATCH, bandCount: 2 });
+
+        expect(bacteriaStore.value?.[DEVICE_A]?.activeBand).toBe(1);
+        expect(bacteriaStore.value?.[DEVICE_A]?.patch.bandCount).toBe(2);
+    });
+
+    it('moves a selected band beyond a one-band patch to Band 1', () => {
+        seed(DEVICE_A, { activeBand: 2, patch: { ...DEFAULT_PATCH, bandCount: 3 } });
+
+        loadBacteriaPatch(DEVICE_A, { ...DEFAULT_PATCH, bandCount: 1 });
+
+        expect(bacteriaStore.value?.[DEVICE_A]?.activeBand).toBe(0);
     });
 
     it('creates a default instance and sets the patch when the deviceId is unknown', () => {
@@ -269,5 +289,30 @@ describe('updateBacteriaMeters', () => {
         updateBacteriaMeters(DEVICE_A, -1, -2);
 
         expect(bacteriaStore.value?.[DEVICE_A]?.patch.name).toBe('Kept patch');
+    });
+});
+
+describe('isBacteriaPatchHydrated / markBacteriaPatchHydrated', () => {
+    it('tracks hydration and deviceState per device and clears both when the device leaves bacteriaStore', () => {
+        seed(DEVICE_A);
+        seed(DEVICE_B);
+        const deviceStateA = { version: 1, data: { snapshots: [] } };
+        expect(isBacteriaPatchHydrated(DEVICE_A)).toBe(false);
+        expect(isBacteriaPatchHydrated(DEVICE_B)).toBe(false);
+        expect(getHydratedBacteriaDeviceState(DEVICE_A)).toBeUndefined();
+
+        markBacteriaPatchHydrated(DEVICE_A, deviceStateA);
+        expect(isBacteriaPatchHydrated(DEVICE_A)).toBe(true);
+        expect(isBacteriaPatchHydrated(DEVICE_B)).toBe(false);
+        expect(getHydratedBacteriaDeviceState(DEVICE_A)).toBe(deviceStateA);
+
+        const keptState = bacteriaStore.value?.[DEVICE_B];
+        if (!keptState) {
+            throw new Error('Expected DEVICE_B in bacteriaStore');
+        }
+        bacteriaStore.set({ [DEVICE_B]: keptState });
+
+        expect(isBacteriaPatchHydrated(DEVICE_A)).toBe(false);
+        expect(getHydratedBacteriaDeviceState(DEVICE_A)).toBeUndefined();
     });
 });

@@ -504,10 +504,10 @@ describe('glue, crossfade, and loop session validators (#8312 slice 2)', () => {
     });
 
     it('validates setClipLoop and setClipLoopLength edge cases', () => {
-        const loopEntry = (expected: Record<string, unknown>, replacement: Record<string, unknown>) =>
+        const loopEntry = (expected: Record<string, unknown>, replacement: Record<string, unknown>, enabled = true) =>
             isSetClipLoopSessionEntry(
                 asEntry({
-                    action: { type: 'setClipLoop', payload: { clipId: 'c1', enabled: true } },
+                    action: { type: 'setClipLoop', payload: { clipId: 'c1', enabled } },
                     inverseAction: { type: 'restoreClipLoop', payload: { clipId: 'c1', expected, replacement } },
                     redoAction: {
                         type: 'restoreClipLoop',
@@ -549,10 +549,47 @@ describe('glue, crossfade, and loop session validators (#8312 slice 2)', () => {
                 { present: true, enabled: true, loopOriginBeat: 0 },
                 { present: false, enabled: false, loopOriginBeat: null }
             )
+        ).toBe(true);
+        expect(
+            loopEntry(
+                { present: true, enabled: false, loopOriginBeat: 0 },
+                { present: true, enabled: true, loopOriginBeat: 0 },
+                false
+            )
+        ).toBe(true);
+        expect(
+            loopEntry(
+                { present: true, enabled: false, loopOriginBeat: null },
+                { present: true, enabled: true, loopOriginBeat: null },
+                false
+            )
+        ).toBe(true);
+        expect(
+            loopEntry(
+                { present: true, enabled: false, loopOriginBeat: null },
+                { present: true, enabled: true, loopOriginBeat: 0 },
+                false
+            )
+        ).toBe(false);
+        expect(
+            loopEntry(
+                { present: true, enabled: false, loopOriginBeat: 4 },
+                { present: true, enabled: true, loopOriginBeat: 0 },
+                false
+            )
+        ).toBe(false);
+        expect(
+            loopEntry(
+                { present: true, enabled: true, loopOriginBeat: null },
+                { present: false, enabled: false, loopOriginBeat: null }
+            )
         ).toBe(false);
         expect(
             loopEntry({ present: true, enabled: true }, { present: false, enabled: false, loopOriginBeat: null })
         ).toBe(true);
+        expect(loopEntry({ present: true, enabled: true, loopOriginBeat: 0 }, { present: false, enabled: false })).toBe(
+            false
+        );
         expect(
             isRestoreClipLoopLengthPayload({
                 clipId: 'c1',
@@ -562,5 +599,48 @@ describe('glue, crossfade, and loop session validators (#8312 slice 2)', () => {
         ).toBe(false);
         expect(lenEntry(4)).toBe(true);
         expect(lenEntry(2)).toBe(false);
+    });
+
+    it('validates optional loopLength snapshots on a setClipLoop replay (#8996)', () => {
+        const loopEntry = (expected: Record<string, unknown>, replacement: Record<string, unknown>, enabled = true) =>
+            isSetClipLoopSessionEntry(
+                asEntry({
+                    action: { type: 'setClipLoop', payload: { clipId: 'c1', enabled } },
+                    inverseAction: { type: 'restoreClipLoop', payload: { clipId: 'c1', expected, replacement } },
+                    redoAction: {
+                        type: 'restoreClipLoop',
+                        payload: { clipId: 'c1', expected: replacement, replacement: expected },
+                    },
+                })
+            );
+        const previous = { present: false, enabled: false, loopOriginBeat: null };
+        expect(loopEntry({ present: true, enabled: true, loopLength: 4 }, { ...previous, loopLength: null })).toBe(
+            true
+        );
+        expect(
+            loopEntry(
+                { present: true, enabled: false, loopLength: 4 },
+                { present: true, enabled: true, loopOriginBeat: 1, loopLength: null },
+                false
+            )
+        ).toBe(false);
+        expect(loopEntry({ present: true, enabled: true, loopLength: 4 }, previous)).toBe(false);
+        expect(loopEntry({ present: true, enabled: true, loopLength: 4 }, { ...previous, loopLength: 4 })).toBe(false);
+        expect(
+            loopEntry({ present: true, enabled: false }, { present: true, enabled: true, loopOriginBeat: 1 }, false)
+        ).toBe(true);
+        for (const loopLength of [0, -1, Number.NaN, Number.POSITIVE_INFINITY, '4']) {
+            expect(loopEntry({ present: true, enabled: true, loopLength }, { ...previous, loopLength: null })).toBe(
+                false
+            );
+        }
+        expect(loopEntry({ present: true, enabled: true }, { ...previous, loopLength: 0 })).toBe(false);
+        expect(
+            isRestoreClipLoopPayload({
+                clipId: 'c1',
+                expected: { present: true, enabled: true, loopLength: 0 },
+                replacement: { present: false, enabled: false },
+            })
+        ).toBe(false);
     });
 });

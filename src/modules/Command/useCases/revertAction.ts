@@ -111,6 +111,7 @@ async function revertActionImpl(entryId: string): RevertActionOutput {
                 source: entry.source,
                 groupLabel: `Reverted: ${entry.label}`,
                 onCommitted: discardRedoFuture,
+                forwardOrigin: 'revert',
             })
         );
     } catch (error) {

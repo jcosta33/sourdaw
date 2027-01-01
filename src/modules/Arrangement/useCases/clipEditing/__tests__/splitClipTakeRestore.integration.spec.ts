@@ -28,6 +28,7 @@ import { createTake, createTakeLane, type TakeLane } from '../../../models/TakeL
 import { takeLaneStore } from '../../../stores/takeLaneStore';
 import { trackStore } from '../../../stores/trackStore';
 import { getArrangementHandlers } from '../../../useCases/getArrangementHandlers';
+import { resolveClipsWithComping } from '../../../useCases/resolveComping';
 import { splitClipWithUndo } from '../splitClipWithUndo';
 
 beforeEach(() => {
@@ -176,6 +177,53 @@ describe('splitClipWithUndo take restore', () => {
             [0, 4, originalLane.takes[0]!.id],
             [4, 8, mintedTake.id],
         ]);
+    });
+
+    it('keeps a peer-selected right fragment selected and promoted through split undo and redo', async () => {
+        const parentTake = { ...createTake('clip-1', 'Full take', 0, 8, 4), selected: false };
+        takeLaneStore.set({ lanes: [{ ...createTakeLane('track-1'), takes: [parentTake] }] });
+        flushAutomergeStorageWrites();
+
+        await executeAppAction({ type: 'splitClip', payload: { clipId: 'clip-1', beat: 4 } }, { source: 'manual' });
+        const splitRightClipId = rightClipId();
+        const splitLane = structuredClone(lane());
+        const leftTake = splitLane.takes.find((take) => take.clipId === 'clip-1');
+        const rightTake = splitLane.takes.find((take) => take.clipId === splitRightClipId);
+        if (!leftTake || !rightTake) {
+            throw new Error('Expected both split fragments to keep their takes');
+        }
+
+        // A peer selects only the right fragment; no local history entry names it.
+        takeLaneStore.set({
+            lanes: [
+                {
+                    ...splitLane,
+                    takes: splitLane.takes.map((take) => ({ ...take, selected: take.id === rightTake.id })),
+                },
+            ],
+        });
+        flushAutomergeStorageWrites();
+
+        await undo();
+        flushAutomergeStorageWrites();
+
+        expect(lane().takes).toEqual([{ ...parentTake, selected: true }]);
+        expect(
+            resolveClipsWithComping('track-1', trackStore.value?.tracks[0]?.clips ?? []).map((clip) => [
+                clip.startBeat,
+                clip.endBeat,
+                clip.audioOffsetBeats,
+            ])
+        ).toEqual([[0, 8, 4]]);
+
+        await redo();
+        flushAutomergeStorageWrites();
+
+        expect(
+            lane()
+                .takes.filter((take) => take.selected)
+                .map((take) => take.id)
+        ).toEqual([leftTake.id, rightTake.id]);
     });
 
     it('retires a right-half take on split undo and reinstates it on redo, through the command handler (#4521)', async () => {

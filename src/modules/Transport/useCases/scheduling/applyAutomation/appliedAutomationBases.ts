@@ -1,3 +1,7 @@
+import { automationState } from './automationState';
+
+export const reassertedModulationLeaves = new Map<string, Set<string>>();
+
 /**
  * The device-parameter values the live automation pass actually wrote
  * on the current tick, indexed `deviceId → parameterId → value`.
@@ -30,8 +34,13 @@
  */
 export const appliedAutomationBases = new Map<string, Map<string, number>>();
 
-/** Empty every per-device map in place, keeping the maps themselves allocated. */
+/** Clear this tick’s mixer readings and device bases, retaining the per-device maps. */
 export function clearAppliedAutomationBases(): void {
+    automationState.appliedMixerGains.clear();
+    automationState.appliedMixerPans.clear();
+    reassertedModulationLeaves.clear();
+    automationState.deliveredLanes.clear();
+    automationState.deliveredLaneSnapshot = undefined;
     for (const byParameter of appliedAutomationBases.values()) {
         byParameter.clear();
     }

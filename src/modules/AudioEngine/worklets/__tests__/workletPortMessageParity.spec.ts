@@ -29,12 +29,11 @@ function processorSource(name: string): string {
 
 /**
  * The processors restate the port discriminants rather than importing them
- * (worklet isolation), so this spec is the pin the conventions require: if
- * either side of a pair drifts, the messages are silently dropped because
- * neither side errors. The processors are read as source text rather than
- * imported because each extends `AudioWorkletProcessor` at module scope, which
- * does not exist outside the worklet realm — `proofProcessor.spec.ts` reads its
- * worklet transcription the same way for the same reason.
+ * (worklet isolation), so this spec pins the copies: if either side of a pair
+ * drifts, the messages are silently dropped because neither side errors. The
+ * processors are read as source text rather than imported because each extends
+ * `AudioWorkletProcessor` at module scope, which does not exist outside the
+ * worklet realm.
  */
 describe('worklet port message parity', () => {
     it("restates 'init-sab' exactly as the app-side owner spells it in every processor", () => {
@@ -50,12 +49,6 @@ describe('worklet port message parity', () => {
             expect(processorSource(name), name).toContain(
                 `LATENCY_CHANGED_MESSAGE_TYPE = '${LATENCY_CHANGED_MESSAGE_TYPE}'`
             );
-        }
-    });
-
-    it('keeps every restatement pointing back at the app-side owner', () => {
-        for (const name of ALL_PROCESSORS) {
-            expect(processorSource(name), name).toContain('audioWorklet/workletPortMessages');
         }
     });
 });

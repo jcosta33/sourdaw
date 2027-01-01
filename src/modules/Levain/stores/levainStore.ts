@@ -1,16 +1,16 @@
 /**
  * Levain instrument state store.
  * Holds the current patch, selected instrument, articulation state, and UI level.
- * Reactive — UI subscribes via useStore from #/infra/store/useStore.
+ * Reactive — UI subscribes via useStore.
  * Keyed by deviceId.
  *
- * This store is a pure reactive state container. Engine calls belong in
- * useCases/levainParamBridge.ts. Previously this store had a circular
- * dependency with levainParamBridge — that has been removed.
+ * This store is a pure reactive state container. Engine calls belong in use
+ * cases.
  */
 
 import { createStore } from '#/infra/store/createStore';
 
+import { type LevainBankSummary, type LevainLoadFailure } from '../models/LevainBankSummary';
 import {
     type LevainPatch,
     type ArticulationType,
@@ -29,10 +29,15 @@ export type LevainState = {
     sampleLoadProgress: number | null;
     /**
      * Non-null when the most recent sample load failed. Surfaced in the panel.
-     * Optional so existing `LevainState` literals (e.g. loading-spinner defaults)
-     * that predate this field still satisfy the type without being updated.
+     * Optional so existing `LevainState` literals that do not set it still
+     * satisfy the type.
      */
     sampleLoadError?: string | null;
+    /**
+     * Non-null when the last export's or freeze's own copy of the bank failed to load. Only a later such load
+     * that succeeds clears it: the render goes on without the samples, so this is the musician's one notice.
+     */
+    offlineLoadError?: string | null;
     activeVoices: number;
     peakL: number;
     peakR: number;
@@ -45,6 +50,13 @@ export type LevainState = {
      * sounding that bank. The Stage card renders only non-null positions.
      */
     loadedMicPositions: readonly (MicPositionType | null)[] | null;
+    /**
+     * The recordings the panel pictures: those of the bank the engine last committed, or, with none committed,
+     * those of the bank loading now, once its manifest is read. Null when neither is known.
+     */
+    loadedBank: LevainBankSummary | null;
+    /** Whether the engine sounds `loadedBank`. If not, its picture fills as the bank loads. */
+    loadedBankSounds: boolean;
 };
 
 export const defaultLevainState: LevainState = {
@@ -53,23 +65,37 @@ export const defaultLevainState: LevainState = {
     engineReady: false,
     sampleLoadProgress: null,
     sampleLoadError: null,
+    offlineLoadError: null,
     activeVoices: 0,
     peakL: 0,
     peakR: 0,
     currentArticulationDisplay: 'Long',
     loadedMicPositions: null,
+    loadedBank: null,
+    loadedBankSounds: false,
 };
 
 type LevainInstances = Record<string, LevainState>;
+
+/** The failure to report now. A render's waits while a live load runs or has failed. */
+export function shownLoadFailure(state: LevainState): LevainLoadFailure | null {
+    const liveError = state.sampleLoadError ?? null;
+    if (liveError !== null) {
+        return { of: 'live-bank', message: liveError };
+    }
+
+    const renderError = state.offlineLoadError ?? null;
+    if (renderError === null || state.sampleLoadProgress !== null) {
+        return null;
+    }
+    return { of: 'render', message: renderError };
+}
 
 export const levainStore = createStore<LevainInstances>({
     initialData: {},
 });
 
-// ---------------------------------------------------------------------------
-// State update functions — pure store mutations, no engine calls.
-// Engine sync is handled exclusively in useCases/levainParamBridge.ts.
-// ---------------------------------------------------------------------------
+// Pure store mutations, no engine calls; engine sync lives in the param bridge.
 
 // Mutators no-op when the device has no registered entry. Seeding a default
 // entry here would resurrect a phantom instance after unregisterLevainDevice
@@ -104,6 +130,16 @@ export function setSampleLoadProgress(deviceId: string, progress: number | null)
     // Starting a fresh load (progress becomes a number) clears any prior error.
     const sampleLoadError = progress === null ? state.sampleLoadError : null;
     levainStore.set({ ...instances, [deviceId]: { ...state, sampleLoadProgress: progress, sampleLoadError } });
+}
+
+/** Leaves the live load's progress and error as they are. */
+export function setOfflineLoadError(deviceId: string, error: string | null): void {
+    const instances = levainStore.value ?? {};
+    const state = instances[deviceId];
+    if (!state || (state.offlineLoadError ?? null) === error) {
+        return;
+    }
+    levainStore.set({ ...instances, [deviceId]: { ...state, offlineLoadError: error } });
 }
 
 export function setSampleLoadError(deviceId: string, error: string | null): void {
@@ -154,8 +190,7 @@ export function setMacro(deviceId: string, index: number, value: number): void {
 }
 
 /**
- * Update a mic position in the store.
- * Engine sync is the caller's responsibility — use levainParamBridge for that.
+ * Update a mic position in the store. Engine sync is the caller's responsibility.
  */
 export function updateMicPosition(deviceId: string, index: number, updates: Partial<MicPositionState>): void {
     const instances = levainStore.value ?? {};
@@ -187,8 +222,8 @@ export function updateMicPosition(deviceId: string, index: number, updates: Part
 /**
  * Record the mic positions the currently-loaded bank carries, keyed by engine
  * index. Cleared to null when a new load starts, so the panel never shows a
- * stale bank's controls while a different one is loading. `levainParamBridge`
- * keeps its own record of the bank the engine last actually committed,
+ * stale bank's controls while a different one is loading. The param bridge keeps
+ * its own record of the bank the engine last actually committed,
  * independent of this field: on a successful load this is set to the loaded
  * names, and on a failed load it is set to that committed record (or null
  * when nothing was ever committed) rather than cleared, because the engine
@@ -202,6 +237,15 @@ export function setLoadedMicPositions(deviceId: string, positions: readonly (Mic
         return;
     }
     levainStore.set({ ...instances, [deviceId]: { ...state, loadedMicPositions: positions } });
+}
+
+export function setLoadedBank(deviceId: string, loadedBank: LevainBankSummary | null, loadedBankSounds: boolean): void {
+    const instances = levainStore.value ?? {};
+    const state = instances[deviceId];
+    if (!state || (state.loadedBank === loadedBank && state.loadedBankSounds === loadedBankSounds)) {
+        return;
+    }
+    levainStore.set({ ...instances, [deviceId]: { ...state, loadedBank, loadedBankSounds } });
 }
 
 export function setEngineReady(deviceId: string, ready: boolean): void {

@@ -8,10 +8,13 @@
 
 import { beforeAll, beforeEach, describe, expect, expectTypeOf, it, vi } from 'vitest';
 
+import { canonicalJson } from '#/utils/canonicalDigest';
+
 async function loadFreshModules() {
     vi.resetModules();
     const [
         arrangement,
+        arrangementPorts,
         arrangementStores,
         bacteria,
         crust,
@@ -35,6 +38,7 @@ async function loadFreshModules() {
         app,
     ] = await Promise.all([
         import('#/modules/Arrangement/useCases'),
+        import('#/modules/Arrangement/ports'),
         import('#/modules/Arrangement/stores'),
         import('#/modules/Bacteria/useCases'),
         import('#/modules/Crust/useCases'),
@@ -59,6 +63,7 @@ async function loadFreshModules() {
     ]);
     return {
         arrangement,
+        arrangementPorts,
         arrangementStores,
         bacteria,
         crust,
@@ -87,9 +92,9 @@ type FreshModules = Awaited<ReturnType<typeof loadFreshModules>>;
 
 let modules: FreshModules;
 
-// The first load transforms many whole module barrels, which can outlast the
-// default hook timeout on a cold cache; each later fresh load reuses that work.
-const WARM_UP_TIMEOUT_MS = 60_000;
+// The first load transforms many whole module barrels: it took from 40 s to more
+// than 60 s on a loaded Mac. Each later fresh load reuses that work.
+const WARM_UP_TIMEOUT_MS = 180_000;
 
 beforeAll(async () => {
     await loadFreshModules();
@@ -127,7 +132,7 @@ describe('registerDeviceEnginePorts before registration', () => {
     });
 
     it('refuses every MIDI, panic, swing, attachment and model port read and names the registering function', () => {
-        const { audioEngine, transport, midi } = modules;
+        const { arrangement, arrangementPorts, audioEngine, transport, midi } = modules;
         const reads: [string, () => unknown][] = [
             ['processorCaller', () => transport.liveMidiProcessor.read('processorCaller')],
             ['panicCaller', () => transport.notePanicParticipants.read('panicCaller')],
@@ -137,6 +142,10 @@ describe('registerDeviceEnginePorts before registration', () => {
             ['synthVoiceCaller', () => audioEngine.builtinSynthVoice.read('synthVoiceCaller')],
             ['velocityCaller', () => midi.velocityCalibration.read('velocityCaller')],
             ['articulationCaller', () => midi.articulationIdResolvers.read('articulationCaller', 'levain')],
+            [
+                'bacteriaProjectionCaller',
+                () => arrangementPorts.bacteriaModAssignmentsProjectionPort.read('bacteriaProjectionCaller'),
+            ],
         ];
 
         for (const [caller, read] of reads) {
@@ -144,6 +153,20 @@ describe('registerDeviceEnginePorts before registration', () => {
                 new RegExp(`^${caller}: .*registerDeviceEnginePorts\\(\\) from #/app/registerDeviceEnginePorts`)
             );
         }
+        expect(() =>
+            arrangement.createTrackFreezeSourceSignature({
+                clips: [],
+                devices: [
+                    {
+                        id: 'bacteria-port-spec',
+                        type: 'bacteria',
+                        parameterValues: {},
+                        bypassed: false,
+                        deviceState: { version: 1, data: { modAssignments: [] } },
+                    },
+                ],
+            })
+        ).toThrow(/^createTrackFreezeSourceSignature: .*registerDeviceEnginePorts\(\)/);
     });
 
     it('refuses every project save, template and track-role port read and names the registering function', () => {
@@ -277,6 +300,31 @@ describe('registerDeviceEnginePorts after registration', () => {
         expect(modules.audioEngine.readAudioEngine()).toBe(engine);
     });
 
+    it('answers the Bacteria freeze projection with the owner resolver and signs a Bacteria chunk through it', () => {
+        const { arrangement, arrangementPorts, bacteria } = modules;
+        expect(arrangementPorts.bacteriaModAssignmentsProjectionPort.read('spec')).toBe(
+            bacteria.resolveNativeBacteriaModAssignments
+        );
+        const chunk = {
+            version: 1,
+            data: {
+                modAssignments: [{ sourceId: 'macro1', targetParam: 'band0_gain', amount: 0.4, bipolar: false }],
+            },
+        };
+        const device = { id: 'bacteria-port-spec', type: 'bacteria', parameterValues: {}, bypassed: false };
+        const absent = arrangement.createTrackFreezeSourceSignature({ clips: [], devices: [device] });
+        const signed = arrangement.createTrackFreezeSourceSignature({
+            clips: [],
+            devices: [{ ...device, deviceState: chunk }],
+        });
+        const mapped = bacteria.resolveNativeBacteriaModAssignments(chunk);
+        if (mapped === null) {
+            throw new Error('Expected the Bacteria owner to map the chunk');
+        }
+
+        expect(signed).toBe(`${absent}:${canonicalJson(mapped)}`);
+    });
+
     it("answers Fermenter's native body vocabulary exactly as Fermenter's own mapping does", () => {
         const { audioEngine, fermenter } = modules;
         const vocabulary = audioEngine.nativeBodyVocabularyRegistry.read('spec', 'fermenter');
@@ -305,6 +353,99 @@ describe('registerDeviceEnginePorts after registration', () => {
         expect(projected[fermenter.mapFermenterParamToDspParam({ paramId: 'macro2' })]).toBe(0.75);
         expect(projected).not.toHaveProperty('presetName');
         expect(projected).toEqual(fermenter.mapFermenterPatchToDspPatch({ patch: values }));
+    });
+
+    it("admits Fermenter's complete panel defaults for the engine", () => {
+        const { audioEngine, fermenter } = modules;
+        const parameterValues = {};
+
+        const admitted = audioEngine.engineParameterAdmissionRegistry.resolve({
+            type: 'fermenter',
+            parameterValues,
+        });
+
+        expect(admitted).toEqual(fermenter.readFermenterEngineParameterValues({ parameterValues: {} }));
+        expect(admitted).toMatchObject({
+            eqLowFreq: 100,
+            eqHighFreq: 8000,
+            delayTime: 375,
+            delayFeedback: 0.35,
+            chorusRate: 1.2,
+            chorusDepth: 0.4,
+            phaserRate: 0.5,
+            compThreshold: -20,
+            unisonDetune: 15,
+            unisonSpread: 0.7,
+            ksBrightness: 0.7,
+            fmRatio1: 1,
+            fmRatio2: 2,
+            fmRatio3: 3,
+            fmRatio4: 4,
+            fmLevel1: 1,
+            fmLevel2: 0.8,
+            fmLevel3: 0.5,
+            fmLevel4: 0.3,
+        });
+        expect(
+            audioEngine.engineParameterAdmissionRegistry.resolve({
+                type: 'Fermenter',
+                parameterValues: { eqLowFreq: 240, filterCutoff: 700 },
+            })
+        ).toMatchObject({ eqLowFreq: 240, filterCutoff: 700, eqHighFreq: 8000 });
+    });
+
+    it("admits Bacteria's resting band values beside what the project stores", () => {
+        const { audioEngine } = modules;
+        const restingBand = {
+            gain: 0,
+            solo: 0,
+            mute: 0,
+            convolutionIr: -1,
+            driveCurveDrawn: 0,
+            driveCurveX1: 0.21,
+            driveCurveY1: -1,
+            driveCurveX2: -0.21,
+            driveCurveY2: 1,
+        };
+        const resting = Object.fromEntries(
+            [0, 1, 2, 3, 4, 5].flatMap((band) =>
+                Object.entries(restingBand).map(([key, value]) => [`band${band}_${key}`, value] as const)
+            )
+        );
+
+        const admitted = audioEngine.engineParameterAdmissionRegistry.resolve({
+            type: 'Bacteria',
+            parameterValues: { band0_drive: 40, band1_driveCurveX1: 0.5 },
+        });
+
+        expect(admitted).toEqual({ ...resting, band0_drive: 40, band1_driveCurveX1: 0.5 });
+    });
+
+    it('keeps the parameterValues identity for a device type with no admission', () => {
+        const { audioEngine } = modules;
+        const parameterValues = { cutoff: 2400 };
+
+        expect(audioEngine.engineParameterAdmissionRegistry.resolve({ type: 'grand-boule', parameterValues })).toBe(
+            parameterValues
+        );
+    });
+
+    it('refuses a configure call that names the same device type in two letter cases', () => {
+        const { audioEngine, fermenter } = modules;
+        const admission = fermenter.readFermenterEngineParameterValues;
+
+        expect(() =>
+            audioEngine.engineParameterAdmissionRegistry.configure({
+                fermenter: admission,
+                Fermenter: admission,
+            })
+        ).toThrow(/'Fermenter' and 'fermenter'.*same device type 'fermenter'/);
+        expect(
+            audioEngine.engineParameterAdmissionRegistry.resolve({
+                type: 'fermenter',
+                parameterValues: {},
+            })
+        ).toEqual(fermenter.readFermenterEngineParameterValues({ parameterValues: {} }));
     });
 
     it("answers Fermenter's automation writer with Fermenter's runtime write and engine names", () => {
@@ -341,7 +482,7 @@ describe('registerDeviceEnginePorts after registration', () => {
         expect(libraryFermenterPresets).toEqual(expected);
     });
 
-    it("answers Yeast's live block processing and rack processors exactly as Yeast does", () => {
+    it("answers Yeast's live block processing, prepared-output acceptance and rack processors exactly as Yeast does", () => {
         const { transport, yeast, yeastStores } = modules;
         const processor = transport.liveMidiProcessor.read('spec');
         const deviceId = 'yeast-port-spec';
@@ -352,6 +493,7 @@ describe('registerDeviceEnginePorts after registration', () => {
         yeastStores.yeastStore.set({ processors, uiLevel: 1 });
 
         expect(processor.processBlock).toBe(yeast.processYeastMidi);
+        expect(processor.acceptPreparedOutputNotes).toBe(yeast.acceptYeastPreparedOutputNotes);
         expect(processor.readRackProcessors(deviceId)).toBe(yeastStores.readYeastRack(deviceId).processors);
         expect(processor.readRackProcessors(deviceId)).toEqual(processors);
         expect(processor.readRackProcessors('yeast-without-rack')).toEqual(
@@ -591,6 +733,7 @@ describe('registerDeviceEnginePorts after registration', () => {
         const { audioEngine, synth } = modules;
         const voice = audioEngine.builtinSynthVoice.read('spec');
 
+        expect(voice.scheduleAutomatedNote).toBe(synth.scheduleAutomatedNote);
         expect(voice.scheduleNote).toBe(synth.scheduleNote);
         expect(voice.scheduleNoteOffline).toBe(synth.scheduleNoteOffline);
         expect(voice.scheduleKitNote).toBe(synth.scheduleKitNote);
@@ -600,7 +743,7 @@ describe('registerDeviceEnginePorts after registration', () => {
     });
 
     it('treats a repeated registration as a no-op', () => {
-        const { arrangement, audioEngine, transport, midi, project, app } = modules;
+        const { arrangement, arrangementPorts, audioEngine, transport, midi, project, app } = modules;
         const vocabulary = audioEngine.nativeBodyVocabularyRegistry.read('spec', 'fermenter');
         const writer = transport.deviceRuntimeParameterWriters.read('spec', 'fermenter');
         const sources = arrangement.deviceFactoryPresetSources.read('spec');
@@ -616,6 +759,7 @@ describe('registerDeviceEnginePorts after registration', () => {
         const content = project.templateDeviceContent.read('spec');
         const voices = project.storedDrumVoices.read('spec');
         const synthVoice = audioEngine.builtinSynthVoice.read('spec');
+        const bacteriaProjection = arrangementPorts.bacteriaModAssignmentsProjectionPort.read('spec');
 
         expect(() => app.registerDeviceEnginePorts()).not.toThrow();
 
@@ -634,10 +778,11 @@ describe('registerDeviceEnginePorts after registration', () => {
         expect(project.templateDeviceContent.read('spec')).toBe(content);
         expect(project.storedDrumVoices.read('spec')).toBe(voices);
         expect(audioEngine.builtinSynthVoice.read('spec')).toBe(synthVoice);
+        expect(arrangementPorts.bacteriaModAssignmentsProjectionPort.read('spec')).toBe(bacteriaProjection);
     });
 
     it('refuses a registration that differs from the registered one', () => {
-        const { arrangement, audioEngine, transport, fermenter } = modules;
+        const { arrangement, arrangementPorts, audioEngine, transport, fermenter } = modules;
 
         expect(() =>
             audioEngine.nativeBodyVocabularyRegistry.configure({
@@ -661,6 +806,17 @@ describe('registerDeviceEnginePorts after registration', () => {
                 { module: 'Fermenter', presets: fermenter.getFermenterFactoryPresets },
             ])
         ).toThrow(/source 'Fermenter' differs/);
+        expect(() => arrangementPorts.bacteriaModAssignmentsProjectionPort.configure(() => null)).toThrow(
+            /bacteriaModAssignmentsProjectionPort\.configure: .*differs/
+        );
+        expect(arrangementPorts.bacteriaModAssignmentsProjectionPort.read('spec')).toBe(
+            modules.bacteria.resolveNativeBacteriaModAssignments
+        );
+        expect(() =>
+            audioEngine.engineParameterAdmissionRegistry.configure({
+                fermenter: () => ({}),
+            })
+        ).toThrow(/admission for 'fermenter' differs/);
     });
 
     it('refuses a MIDI, panic, swing, attachment or model registration that differs from the registered one', () => {
@@ -672,6 +828,7 @@ describe('registerDeviceEnginePorts after registration', () => {
             transport.liveMidiProcessor.configure({
                 processBlock: yeast.processYeastMidi,
                 readRackProcessors: () => [],
+                acceptPreparedOutputNotes: () => {},
             })
         ).toThrow(/liveMidiProcessor\.configure: .*differs/);
         expect(() =>
@@ -711,6 +868,12 @@ describe('registerDeviceEnginePorts after registration', () => {
         expect(() => audioEngine.builtinSynthVoice.configure({ ...voice, getDrumKitDefByIndex: () => null })).toThrow(
             /builtinSynthVoice\.configure: .*differs/
         );
+        expect(() =>
+            audioEngine.builtinSynthVoice.configure({
+                ...voice,
+                scheduleAutomatedNote: voice.scheduleAutomatedNote.bind(voice),
+            })
+        ).toThrow(/builtinSynthVoice\.configure: .*differs/);
         expect(audioEngine.builtinSynthVoice.read('spec')).toBe(voice);
     });
 

@@ -162,7 +162,7 @@ function seedYeastSlot(slot: Record<string, unknown>): void {
     yeastStore.hydrate();
 }
 
-/** The offline device wiring `src/app/bootstrap.ts` installs, so device setup runs as it does in the app. */
+/** The offline device wiring the app installs, so device setup runs as it does in the app. */
 function installAppDeviceSink(): void {
     configureAudioDeviceRuntimeSink({
         ...createNoopAudioDeviceRuntimeSink(),
@@ -273,7 +273,7 @@ function expectReleased(preview: Preview): void {
     expect(() => preview.workspace.getProjectDocument()).toThrow('Command preview has been released');
 }
 
-/** The Yeast rack reads `src/app/bootstrap.ts` hands the offline capture. */
+/** The Yeast rack the app bootstrap hands the offline capture. */
 function installAppYeastRacks(): void {
     configureOfflineYeastMidiProcessing({
         createProcessor: () => () => [],
@@ -287,7 +287,7 @@ function installAppYeastRacks(): void {
     });
 }
 
-/** The tempo-map integrator `src/app/bootstrap.ts` injects; every offline capture measures through it. */
+/** The tempo-map integrator the app injects; every offline capture measures through it. */
 function installAppPpqProjection(): void {
     configureOfflinePpqEndpointProjection({ project: projectPpqEndpoints, resolveTempoAtBeat });
 }
@@ -482,7 +482,6 @@ describe('renderAgentPreviewMeasurementScope', () => {
         const preview = openPreview(() => setTracks(withVocal(currentTracks(), { gain: LIVE_GAIN / 2 })));
         engine.renderTrackSubgraphOffline.mockImplementation((request: SubgraphRequest) => {
             if (request.source !== undefined) {
-                // A collaborator's edit lands while the preview renders.
                 setTracks(withVocal(currentTracks(), { gain: 0.3 }));
                 flushAutomergeStorageWrites();
             }

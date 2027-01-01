@@ -9,7 +9,10 @@
 import { type ReactElement, useRef, useEffect } from 'react';
 
 import { type ClosedProps } from '#/components/closedProps';
+import { useFontRevision } from '#/components/useFontRevision';
 import { resolveToken } from '#/utils/UI/resolveToken';
+
+import { visualizerFont, visualizerLabelColor } from './visualizerText';
 
 type DelayTapsProps = {
     time: number; // ms, delay time
@@ -53,7 +56,7 @@ const readDelayTapsPalette = (): DelayTapsPalette => ({
     bgTop: resolveToken('--color-bg-well', '#0e0c0b'),
     bgBottom: resolveToken('--color-bg-panelInset', '#070503'),
     accentCyan: resolveToken('--color-accent-cyan', '#7fb8c4'),
-    labelColor: resolveToken('--color-text-secondary', '#a3a3a3'),
+    labelColor: visualizerLabelColor(),
     gridColor: resolveToken('--color-meter-grid', 'rgba(255, 255, 255, 0.08)'),
     dryBarColor: resolveToken('--color-meter-peakHold', 'rgba(255, 255, 255, 0.4)'),
 });
@@ -159,7 +162,7 @@ const drawDelayTaps = (
     ctx.fillStyle = palette.dryBarColor;
     ctx.fillRect(pad, pad + plotH - dryBarH, barWidth, dryBarH);
     ctx.fillStyle = palette.labelColor;
-    ctx.font = '6px monospace';
+    ctx.font = visualizerFont('sans');
     ctx.textAlign = 'center';
     ctx.fillText('D', pad + barWidth / 2, pad + plotH - dryBarH - 2);
 
@@ -180,15 +183,15 @@ const drawDelayTaps = (
     ctx.setLineDash([]);
 
     ctx.fillStyle = palette.labelColor;
-    ctx.font = '7px monospace';
+    ctx.font = visualizerFont('mono');
     ctx.textAlign = 'right';
     ctx.fillText(`${Math.round(time)}ms`, width - pad, height - 2);
 
     if (showDragHint) {
         ctx.fillStyle = palette.labelColor;
-        ctx.font = '7px monospace';
+        ctx.font = visualizerFont('sans');
         ctx.textAlign = 'center';
-        ctx.fillText('drag to adjust', width / 2, pad + 8);
+        ctx.fillText('Drag to adjust', width / 2, pad + 8);
     }
 
     return {
@@ -251,6 +254,7 @@ export const DelayTaps = ({
     const isInteractive = !!onParamChange;
     const firstTapXRef = useRef(0);
     const envelopeYRef = useRef(0);
+    const fontRevision = useFontRevision();
 
     useEffect(() => {
         const canvas = canvasRef.current;
@@ -264,7 +268,7 @@ export const DelayTaps = ({
             firstTapXRef.current = hitPoints.firstTapX;
             envelopeYRef.current = hitPoints.envelopeY;
         });
-    }, [time, feedback, mix, width, height, isInteractive]);
+    }, [time, feedback, mix, width, height, isInteractive, fontRevision]);
 
     const handlePointerDown = (event: React.PointerEvent<HTMLCanvasElement>) => {
         const canvas = canvasRef.current;

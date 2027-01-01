@@ -15,8 +15,6 @@ export type UpdateDevicePatchFn = typeof updateDevicePatch;
 export type PersistDeviceParamFn = typeof bacteriaParameterPersistencePort.write;
 export type ResolveEligibleDeviceWriteTargetFn = typeof resolveEligibleDeviceWriteTarget;
 
-// §33.2 — Shared rAF-batch primitive; replaces the per-bridge
-// pendingUpdates / latestValues Map pair.
 export type BacteriaBatchEntry = { deviceId: string; key: string; value: number };
 export const paramBatcher: RafBatcher<BacteriaBatchEntry> = createRafBatcher<BacteriaBatchEntry>();
 
@@ -27,7 +25,7 @@ export const paramBatcher: RafBatcher<BacteriaBatchEntry> = createRafBatcher<Bac
  *   - `bands`           — array; pushed per-band with a `band{i}_` prefix
  *   - `modAssignments`  — structured routing rows; pushed as one table through
  *     the patch door (`updateDevicePatch`), which the scalar door cannot spell
- *   - `snapshots`       — UI/persistence-only XY-morph metadata (see BacteriaPatch.ts)
+ *   - `snapshots`       — UI/persistence-only XY-morph metadata
  *   - `morphX`/`morphY` — the morph pad's crosshair position. Morphing is
  *     resolved in the UI and reaches the engine through the ordinary scalar
  *     params it interpolates (see `interpolateMorphSnapshot`), so the position
@@ -52,9 +50,18 @@ export const NON_SCALAR_GLOBAL_KEYS = new Set<keyof BacteriaPatch>([
  * Per-band keys a morph corner does not carry. `convolutionIr` chooses one
  * physical body, and there is no body between wood and metal: interpolated, the
  * index would land on whichever body it rounds to and switch it mid-gesture.
- * It still travels every other route a scalar does.
+ * A drive curve is one drawing: its handles only mean something together with
+ * the flag that says it was drawn, so a corner carries none of the five.
+ * All of them still travel every other route a scalar does.
  */
-export const NON_MORPHED_BAND_KEYS = new Set<keyof BacteriaBand>(['convolutionIr']);
+export const NON_MORPHED_BAND_KEYS = new Set<keyof BacteriaBand>([
+    'convolutionIr',
+    'driveCurveDrawn',
+    'driveCurveX1',
+    'driveCurveY1',
+    'driveCurveX2',
+    'driveCurveY2',
+]);
 
 export const DISTORTION_MODE_INDEX = {
     'soft-clip': 0,
@@ -99,9 +106,8 @@ const GRAIN_WINDOW_LOOKUP: ReadonlyMap<string, number> = new Map(Object.entries(
 const CROSSOVER_MODE_LOOKUP: ReadonlyMap<string, number> = new Map(Object.entries(CROSSOVER_MODE_INDEX));
 const ROUTING_MODE_LOOKUP: ReadonlyMap<string, number> = new Map(Object.entries(ROUTING_MODE_INDEX));
 
-// String-valued patch fields that are intentionally not audio params, so
-// encodePatchValue returning null for them is expected (not a misconfiguration).
-// `name` is the patch label.
+// Intentionally non-audio string fields: encodePatchValue returning null for
+// them is expected, not a misconfiguration.
 const NON_AUDIO_STRING_KEYS = new Set<string>(['name']);
 
 export function encodePatchValue(key: string, value: unknown): number | null {
@@ -141,10 +147,9 @@ export function encodePatchValue(key: string, value: unknown): number | null {
         return encodeBacteriaBody(value);
     }
 
-    // An unrecognized string-valued key silently never reaches the engine.
-    // Warn (DEV-only via the console writer) unless the key is a known
-    // non-audio field, so a newly added string param surfaces during dev
-    // instead of being dropped without a trace.
+    // An unrecognized string-valued key would silently never reach the engine.
+    // Warn unless the key is a known non-audio field so a new string param
+    // surfaces during dev instead of being dropped without a trace.
     if (!NON_AUDIO_STRING_KEYS.has(key)) {
         logger.warn(
             `[bacteriaParamBridge] encodePatchValue: no encoding for string key "${key}" (value "${value}"); ` +

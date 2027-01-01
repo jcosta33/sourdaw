@@ -6,10 +6,10 @@ type DeviceStateCopiers = Readonly<Record<string, DeviceStateCopier>>;
 let registeredCopiers: DeviceStateCopiers | null = null;
 
 /**
- * Some devices keep state outside the track, in their own module's document slot keyed by device id (a
- * Yeast rack). Arrangement may not import those modules, so the composition root
- * (`#/app/registerDeviceStateCopiers`) fills one copier per device type once at boot, before any
- * command can run.
+ * Some devices keep state outside the track, in their own module's document
+ * slot keyed by device id (a Yeast rack). Arrangement may not import those
+ * modules, so the composition root fills one copier per device type once at
+ * boot, before any command can run.
  */
 export function setDeviceStateCopiers(copiers: DeviceStateCopiers): void {
     registeredCopiers = copiers;

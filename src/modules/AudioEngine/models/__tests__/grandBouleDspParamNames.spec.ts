@@ -11,9 +11,9 @@ import { GRAND_BOULE_DSP_PARAM_NAMES, mapGrandBouleParamToDspParam } from '../Gr
  * is the native path's. They address the same `set_param` on the same engine, so
  * a name in one and not the other is a parameter that moves on one transport and
  * does nothing on the other — silently, because `set_param` ignores a name it
- * does not know rather than refusing it. Only a spec can catch that: `worklets/`
- * is isolated from the module runtime by `deps:validate`, so neither table can
- * be derived from the other.
+ * does not know rather than refusing it. Only a test can catch that: worklet
+ * code is isolated from the module runtime, so neither table can be derived from
+ * the other.
  */
 describe('Grand Boule DSP parameter names', () => {
     it('names every parameter the worklet names, and no other', () => {
@@ -28,11 +28,10 @@ describe('Grand Boule DSP parameter names', () => {
     });
 
     /**
-     * `builtin_named_parameter` (`crates/sourdaw-native/src/commands/graph.rs`)
-     * refuses a key that is not lowercase ASCII, digits and underscores, and
-     * that refusal takes the whole `write-device-parameter` batch with it. Every
-     * name this table produces therefore has to satisfy the shape before it is
-     * ever sent.
+     * `builtin_named_parameter` refuses a key that is not lowercase ASCII, digits
+     * and underscores, and that refusal takes the whole `write-device-parameter`
+     * batch with it. Every name this table produces therefore has to satisfy the
+     * shape before it is ever sent.
      */
     it('produces only names the engine parameter carrier admits', () => {
         for (const name of Object.values(GRAND_BOULE_DSP_PARAM_NAMES)) {

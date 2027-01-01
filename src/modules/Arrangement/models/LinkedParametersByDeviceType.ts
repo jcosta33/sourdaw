@@ -12,16 +12,32 @@ type LinkedLaw = (value: number) => Readonly<Record<string, number>>;
 type LinkedLaws = ReadonlyMap<string, LinkedLaw>;
 
 /**
- * Gluten's Amount, as `GlutenEngine::set_param("amount")` computes it
- * (`crates/daw-dsp/src/gluten/engine.rs`). The ratio is not limited here: the
- * engine and the panel each limit it for the Diode.
+ * Gluten's Amount, as `GlutenEngine::set_param("amount")` computes it. The
+ * ratio is not limited here: the engine and the panel each limit it for the
+ * Diode.
  */
 function glutenAmount(value: number): Readonly<Record<string, number>> {
     const amount = Math.min(100, Math.max(0, value)) / 100;
     return { threshold: -5 - 35 * amount, ratio: 2 + 6 * amount };
 }
 
-/** Exhaustive over the vocabulary, so a new built-in device has to say what it sets along (ADR 0063). */
+/**
+ * Gluten's VCA Type presets the Color the engine writes along with it: Ideal
+ * keeps it at 0, THAT 2181 at 0.003 and DBX 202 at 0.008. The engine truncates
+ * the position to a type before choosing the preset.
+ */
+function glutenVcaType(value: number): Readonly<Record<string, number>> {
+    const type = Math.min(2, Math.max(0, Math.trunc(value)));
+    if (type === 0) {
+        return { vcaCharacter: 0 };
+    }
+    if (type === 1) {
+        return { vcaCharacter: 0.003 };
+    }
+    return { vcaCharacter: 0.008 };
+}
+
+/** Exhaustive over the vocabulary, so a new built-in device has to say what it sets along. */
 const LINKED_LAWS_BY_DEVICE_TYPE: { readonly [Type in BuiltinDeviceType]: LinkedLaws | null } = {
     'builtin-eq': null,
     'builtin-compressor': null,
@@ -57,7 +73,10 @@ const LINKED_LAWS_BY_DEVICE_TYPE: { readonly [Type in BuiltinDeviceType]: Linked
     levain: null,
     'builtin-crumbs': null,
     'grand-boule': null,
-    gluten: new Map([['amount', glutenAmount]]),
+    gluten: new Map([
+        ['amount', glutenAmount],
+        ['vcaType', glutenVcaType],
+    ]),
     crust: null,
     bacteria: null,
     grinder: null,

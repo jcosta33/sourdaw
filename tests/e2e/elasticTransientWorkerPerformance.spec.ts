@@ -1474,10 +1474,11 @@ test('saved 82 sensitivity seeds first Worker Detect on a new clip after complet
         .poll(async () =>
             page.evaluate(async () => {
                 const { elasticAudioStore } = await import('/src/modules/ElasticAudio/stores/index.ts');
-                return elasticAudioStore.value?.detected;
+                return elasticAudioStore.value?.redetectingClipId;
             })
         )
-        .toBe(true);
+        .toBeNull();
+    await expect(page.getByTestId('elastic-quantize-button')).toBeEnabled();
     // setupWorkspace's page-local init script clears storage at navigation. A new Page
     // receives only the viewport context script, so its literal reload preserves real settings.
     const reloaded = await page.context().newPage();
@@ -1536,6 +1537,8 @@ test('saved 82 sensitivity seeds first Worker Detect on a new clip after complet
     const preferences = reloaded.getByRole('dialog', { name: 'Preferences' });
     await expect(preferences).toBeVisible();
     await preferences.getByRole('button', { name: 'Reset Defaults' }).click();
+    await reloaded.getByRole('alertdialog').getByRole('button', { name: 'Reset', exact: true }).click();
+    await expect(reloaded.getByRole('alertdialog')).toHaveCount(0);
     await reloaded.keyboard.press('Escape');
     await expect(panel.getByRole('slider', { name: 'Transient detection sensitivity' })).toHaveAttribute(
         'aria-valuenow',

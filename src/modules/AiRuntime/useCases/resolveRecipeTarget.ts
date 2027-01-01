@@ -7,9 +7,9 @@ type MixRecipeCatalog = ReturnType<typeof getMixRecipeCatalog>;
 type RecipeRole = MixRecipeCatalog['roles'][number];
 
 /**
- * A folder only changes the view; its devices sit outside its child tracks' signal path
- * (docs/manual/02-concepts.md:42), so the recipe tools refuse a folder target instead of
- * offering device work the planner could never apply there.
+ * A folder only changes the view; its devices sit outside its child tracks' signal path,
+ * so the recipe tools refuse a folder target instead of offering device work the planner
+ * could never apply there.
  */
 export const FOLDER_TARGET_WARNING =
     "This target is a folder; it only changes the view and does not process its child tracks' audio. Target those tracks or a bus instead.";

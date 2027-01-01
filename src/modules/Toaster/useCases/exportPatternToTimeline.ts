@@ -4,6 +4,7 @@ import { captureProjectIdentity } from '#/modules/CrdtDocument/useCases';
 import { getSettledProjectIdentity } from '#/modules/Project/stores';
 import { playheadPositionRef } from '#/modules/Transport/stores';
 
+import { getTrackStepCount } from '../models/GetTrackStepCount';
 import { type Pattern } from '../models/ToasterKit';
 import { toasterStore } from '../stores/toasterStore';
 
@@ -66,7 +67,7 @@ function prepareBakeActions({
         // Polymetric tracks use their own step count; the clip spans the pad's
         // full loop length in beats derived from that grid (meter-aware — no
         // hard-coded 4 beats/bar).
-        const numSteps = track.stepsOverride ?? totalSteps;
+        const numSteps = getTrackStepCount(track, totalSteps);
         const hasActiveSteps = track.steps.slice(0, numSteps).some((step) => step.active);
         if (!hasActiveSteps) {
             continue;

@@ -1,11 +1,5 @@
 /**
- * Clip warp-marker store.
- *
- * Previously a bare module-level `Map<string, WarpState>` with no CRDT slot and
- * no subscription surface — warp markers vanished on save/reload, and an open
- * WaveformEditor only refreshed on clip switch or its own handlers. Now a
- * `Store<Record<clipId, WarpState>>` on the `warpStates` root slot, mirroring
- * `gainEnvelopeStore`.
+ * Clip warp-marker store on the `warpStates` root slot.
  */
 import { createStore } from '#/infra/store/createStore';
 import { createAutomergeStorage } from '#/infra/store/storage/createAutomergeStorage';
@@ -43,8 +37,8 @@ export function getWarpState(clipId: string): WarpState {
  * TypeScript's excess-property check only fires on object literals assigned
  * to a typed slot, never on property reads off an already-typed parameter.
  * Add a field to `WarpState` without adding it here and this object literal
- * stops satisfying the annotation, so `pnpm typecheck` breaks at this line
- * until `isDefaultWarpState` below is updated to compare it too.
+ * stops satisfying the annotation, so the compiler breaks at this line until
+ * `isDefaultWarpState` below is updated to compare it too.
  */
 export const warpStateFieldsCheckedByIsDefaultWarpState: Record<keyof WarpState, true> = {
     enabled: true,
@@ -55,8 +49,8 @@ export const warpStateFieldsCheckedByIsDefaultWarpState: Record<keyof WarpState,
 
 /**
  * Whether a `WarpState` value actually differs from `defaultWarpState`,
- * field by field. See `warpStateFieldsCheckedByIsDefaultWarpState` above for
- * the compile-time guarantee that a forgotten field cannot ship silently.
+ * field by field. `warpStateFieldsCheckedByIsDefaultWarpState` is the
+ * compile-time guarantee that a forgotten field cannot ship silently.
  */
 export function isDefaultWarpState(state: WarpState): boolean {
     return (
@@ -70,8 +64,8 @@ export function isDefaultWarpState(state: WarpState): boolean {
 /**
  * Whether a clip carries warp state a user actually added — not merely
  * whether the store has an entry for it. A write that leaves the state
- * value-identical to `defaultWarpState` is stored as absent (see
- * {@link setWarpState}), matching `readClipSatelliteEntry`.
+ * value-identical to `defaultWarpState` is stored as absent by
+ * {@link setWarpState}, matching `readClipSatelliteEntry`.
  */
 export function hasNonDefaultWarpState(clipId: string): boolean {
     const state = getStoredWarpState(clipId);
@@ -145,9 +139,9 @@ const WARP_MARKER_ORIGINS = new Set(['user', 'transient-auto', 'grid-snap']);
 
 /**
  * A row as it persists — `WarpState` shape with the stretch mode not yet
- * mapped onto the canonical set. Projects and documents written before
- * ADR 0024 carry `beats`, `complex` or `texture`; {@link copySanitizedWarpState}
- * maps them via `decodeStretchMode`, so in-memory state is always canonical.
+ * mapped onto the canonical set. Older projects and documents carry `beats`,
+ * `complex` or `texture`; {@link copySanitizedWarpState} maps them via
+ * `decodeStretchMode`, so in-memory state is always canonical.
  */
 type PersistedWarpState = Omit<WarpState, 'stretchMode'> & { stretchMode: string };
 
@@ -261,8 +255,8 @@ function copySanitizedWarpMarker(marker: WarpMarker): WarpMarker {
 
 /**
  * Copy a persisted state field by field, mapping the stretch mode onto the
- * canonical ADR 0024 set (`decodeStretchMode`). Returns `undefined` for a
- * mode that does not decode — such a row is dropped, never stored.
+ * canonical set (`decodeStretchMode`). Returns `undefined` for a mode that
+ * does not decode — such a row is dropped, never stored.
  */
 function copySanitizedWarpState(state: PersistedWarpState): WarpState | undefined {
     const stretchMode = decodeStretchMode(state.stretchMode);
@@ -336,9 +330,8 @@ function isExactWarpStateStoreState(value: unknown): value is WarpStateStoreStat
  * document holds the same states already keyed by clip id. Returns the
  * argument itself when it already decodes exactly, so `createStore` does not
  * write a sanitized copy back over a shared document.
- * Exported so the raw-projection-loss spec can register the slot exactly as
- * the store module does: same doc id, slot, inbound sanitizer and declared
- * discards.
+ * Exported so the raw-projection-loss guard can register the slot exactly as
+ * the store does: same doc id, slot, inbound sanitizer and declared discards.
  */
 export function sanitizeWarpStateStoreState(value: unknown): WarpStateStoreState {
     if (isExactWarpStateStoreState(value)) {
@@ -366,7 +359,7 @@ export function sanitizeWarpStateStoreState(value: unknown): WarpStateStoreState
 }
 
 /** A plain object as a key-value record, or `undefined` for anything else — the
- *  guard shape every document read in this file goes through. */
+ *  guard shape every document read here goes through. */
 function asPlainRecord(value: unknown): Record<string, unknown> | undefined {
     if (value === null || typeof value !== 'object' || Array.isArray(value)) {
         return undefined;
@@ -376,7 +369,7 @@ function asPlainRecord(value: unknown): Record<string, unknown> | undefined {
 
 /**
  * The raw slot with the content the sanitizer maps away named: each row's
- * legacy pre-ADR 0024 stretch-mode id is rewritten onto the canonical value
+ * legacy stretch-mode id is rewritten onto the canonical value
  * `decodeStretchMode` returns — the raw-side mirror of
  * {@link copySanitizedWarpState} — and nothing else is touched.
  *
@@ -386,9 +379,7 @@ function asPlainRecord(value: unknown): Record<string, unknown> | undefined {
  * projection-loss detector reports every such row as unrecoverable content
  * loss and holds the project in repair-required — every action and every save
  * refused, including the save that would rewrite the document with canonical
- * ids, while the repair re-projects into the same mapped-away id forever. That
- * is the permanent-false-loss class ADR 0040's `discardsRaw` amendment exists
- * for.
+ * ids, while the repair re-projects into the same mapped-away id forever.
  *
  * The rewrite runs through the same `decodeStretchMode` the sanitizer reads,
  * so the declaration cannot drift from the mapping. One of the sanitizer's
@@ -433,16 +424,14 @@ export function discard_warp_states_raw_keys(raw: unknown): unknown {
 }
 
 const warpStateStorage = createAutomergeStorage<WarpStateStoreState>(DOC_PREFIX_ROOT, 'warpStates', {
-    // Legacy documents carry pre-ADR 0024 stretch-mode ids the sanitizer
-    // maps onto the canonical set; the declaration keeps that mapping from
-    // reading as unrecoverable content loss (see
-    // `discard_warp_states_raw_keys`).
+    // Legacy documents carry stretch-mode ids the sanitizer maps onto the
+    // canonical set; the declaration keeps that mapping from reading as
+    // unrecoverable content loss.
     //
     // A document without the `warpStates` slot still resets the store to
-    // empty rather than back-writing this replica's cache (audit CC-2).
-    // Warp states are keyed by clip id, which is not unique across
-    // projects, so a stale entry would attach to an unrelated clip in the
-    // incoming project.
+    // empty rather than back-writing this replica's cache. Warp states are
+    // keyed by clip id, which is not unique across projects, so a stale entry
+    // would attach to an unrelated clip in the incoming project.
     discardsRaw: discard_warp_states_raw_keys,
     hydrateMissing: () => ({ states: {} }),
 });
@@ -482,9 +471,9 @@ export function __resetWarpStatesForTest(): void {
 
 /**
  * Map-shaped read/write surface over {@link warpStateStore}. Kept so existing
- * callers and specs that used the old module-level `Map` keep compiling; every
- * mutating method ends in {@link setWarpState} / {@link removeWarpState}, so
- * there is no second persistence path.
+ * callers that used the old module-level `Map` keep compiling; every mutating
+ * method ends in {@link setWarpState} / {@link removeWarpState}, so there is
+ * no second persistence path.
  */
 export const warpStates = {
     get(clipId: string): WarpState | undefined {

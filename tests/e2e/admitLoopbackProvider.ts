@@ -26,9 +26,8 @@ type SetAiBackendPreferenceModule = {
  * cases, so admission is decided by `configureCloudProvider` and the backend
  * chain rather than by anything the test fakes.
  *
- * The dynamic `/src/...` imports only resolve under the dev server the browser
- * specs run against; the packaged app admits the same endpoint through the
- * Preferences UI instead (`scripts/proveDesktopAgentWorkspace.ts`).
+ * The dynamic imports only resolve under the dev server; the packaged app
+ * admits the same endpoint through the Preferences UI instead.
  */
 export async function admitLoopbackProvider(page: Page, provider: LoopbackOpenAiProvider): Promise<void> {
     await page.evaluate(

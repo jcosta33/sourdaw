@@ -21,7 +21,7 @@ test.describe('Timeline Navigation & Editing Surface', () => {
         // The adjustment layer strip shows once the project holds a layer.
         await expect(adj_layers).toHaveCount(0);
         await page.getByRole('button', { name: 'Add track' }).click();
-        await page.getByRole('menuitem', { name: 'Add adjustment layer' }).click();
+        await page.getByRole('menuitem', { name: 'Add Adjustment Layer' }).click();
         await page.getByRole('menuitem', { name: 'Volume', exact: true }).click();
 
         // The section bar shows once the project holds a section.
@@ -78,9 +78,8 @@ test.describe('Timeline Navigation & Editing Surface', () => {
 
     const playheadBeats = async (page: import('@playwright/test').Page): Promise<number> => {
         const text = (await page.getByTestId('transport-playhead').textContent()) ?? '';
-        // The readout prefixes the first segment with its unit label ("Bars2.4.000"); the
-        // spec's inverse of the display contract skips it and reads the three numbers.
-        const match = /^\D*(\d+)\.(\d+)\.(\d+)$/.exec(text.trim());
+        // The readout is bar.beat.tick alone; this is the spec's inverse of that display contract.
+        const match = /^(\d+)\.(\d+)\.(\d+)$/.exec(text.trim());
         if (match === null) {
             throw new Error(`playhead readout is not bar.beat.tick: "${text.trim()}"`);
         }

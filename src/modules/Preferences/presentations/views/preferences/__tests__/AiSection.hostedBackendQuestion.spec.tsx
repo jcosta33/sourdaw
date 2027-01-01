@@ -9,8 +9,8 @@ import type { hostedLlmProviderStatusStore } from '#/modules/AiRuntime/stores';
 
 type HostedProviderStatus = typeof hostedLlmProviderStatusStore.value;
 
-// The mocks mirror AiSection.spec.tsx, except that the backend preference store reads the same
-// live value as `useStore`, so a case can move the selector while a save is pending.
+// The backend preference store reads the same live value as `useStore`, so a case can move the
+// selector while a save is pending.
 const mocks = vi.hoisted(() => ({
     admission: { webLlm: true },
     backendPreference: { value: 'auto' },
@@ -54,8 +54,7 @@ vi.mock('#/modules/AiRuntime/stores', () => ({
 }));
 
 // This tuple literal mirrors HOSTED_REASONING_EFFORTS, and the thinking minimum mirrors
-// HOSTED_ANTHROPIC_THINKING_MIN_BUDGET_TOKENS, both in
-// src/modules/AiRuntime/models/HostedLlmProvider.ts; keep them equal.
+// HOSTED_ANTHROPIC_THINKING_MIN_BUDGET_TOKENS; keep them equal.
 vi.mock('#/modules/AiRuntime/useCases', () => ({
     configureCloudProvider: mocks.configureCloudProvider,
     getDefaultHostedAnthropicModel: () => mocks.catalogModelA.value,

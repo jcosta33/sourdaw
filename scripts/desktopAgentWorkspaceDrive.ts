@@ -5,15 +5,10 @@
  * comparing and reverting it from the workspace's own controls.
  *
  * Nothing here reaches past a surface a musician has. The packaged renderer
- * cannot dynamic-import `/src/...` the way the browser E2E does, and the
+ * cannot dynamic-import app source the way the browser E2E does, and the
  * preload exposes no test hook, so provider admission goes through the
- * Preferences form — which is the same `configureCloudProvider` call the
- * browser proof makes, reached the way a user reaches it.
- *
- * Split from `proveDesktopAgentWorkspace.ts` to keep that CLI under the
- * repository's per-file line budget; this file drives a live `Page`, so it is
- * not unit-testable without Playwright. The pure parts the CLI owns — argument
- * parsing, the verdict, the record — carry their own spec.
+ * Preferences form — the same `configureCloudProvider` call the browser E2E
+ * makes, reached the way a user reaches it.
  */
 
 import { type Locator, type Page } from 'playwright';
@@ -33,10 +28,10 @@ const PROJECT_CHANGE_TIMEOUT_MS = 20_000;
 /** The proposal round trips through the admitted provider, so it is allowed longer than a plain UI step. */
 const PROPOSAL_TIMEOUT_MS = 30_000;
 
-/** `AgentWorkspace.tsx` — the bottom-dock surface's own root, already carried by the shipped renderer. */
+/** The bottom-dock workspace surface's root, already carried by the shipped renderer. */
 const AGENT_WORKSPACE_SELECTOR = '[data-testid="agent-workspace"]';
 
-/** `AgentApprovalSection.tsx` names the card's commit control; the chat panel's own Confirm reads plain "Confirm". */
+/** The workspace card's commit control; the chat panel's own Confirm reads plain "Confirm". */
 const WORKSPACE_CONFIRM_NAME = 'Confirm agent actions';
 
 /** Multi-action apply prompt planned through the admitted loopback provider to raise a confirmation proposal. */
@@ -111,13 +106,14 @@ async function waitForTrackCount(page: Page, expected: number): Promise<string> 
 
 /**
  * Admits the loopback endpoint through the Preferences form, in the order the
- * browser proof's own use-case calls make: the provider is configured first
+ * app's use-case calls require: the provider is configured first
  * and the backend preference is switched to `cloud` only once the section
  * reports the endpoint configured, so the preference is never set against a
  * provider that does not exist yet.
  */
 async function admitProviderThroughPreferences(page: Page, provider: LoopbackOpenAiProvider): Promise<string> {
-    await page.locator('[aria-label="Open Preferences"]').click({ timeout: STEP_TIMEOUT_MS });
+    await page.locator('[data-testid="view-menu"]').click({ timeout: STEP_TIMEOUT_MS });
+    await page.locator('[data-testid="toggle-preferences"]').click({ timeout: STEP_TIMEOUT_MS });
     const dialog = page.getByRole('dialog', { name: 'Preferences' });
     await dialog.getByRole('button', { name: 'AI', exact: true }).click({ timeout: STEP_TIMEOUT_MS });
 
@@ -131,7 +127,7 @@ async function admitProviderThroughPreferences(page: Page, provider: LoopbackOpe
     await configured.waitFor({ state: 'visible', timeout: STEP_TIMEOUT_MS });
 
     await dialog.getByLabel('AI execution backend').selectOption('cloud');
-    await dialog.getByRole('button', { name: 'Done', exact: true }).click({ timeout: STEP_TIMEOUT_MS });
+    await dialog.getByRole('button', { name: 'Close', exact: true }).click({ timeout: STEP_TIMEOUT_MS });
     await dialog.waitFor({ state: 'detached', timeout: STEP_TIMEOUT_MS });
 
     return `cloud backend on ${provider.baseUrl} with model ${provider.model}`;
@@ -141,7 +137,7 @@ async function admitProviderThroughPreferences(page: Page, provider: LoopbackOpe
 async function openChatComposer(page: Page): Promise<Locator> {
     const composer = page.locator('[aria-label="Chat message input"]');
     if ((await composer.count()) === 0) {
-        await page.locator('[aria-label="Toggle AI chat panel"]').click({ timeout: STEP_TIMEOUT_MS });
+        await page.locator('[aria-label="Agent: toggle AI chat panel"]').click({ timeout: STEP_TIMEOUT_MS });
     }
     await composer.waitFor({ state: 'visible', timeout: STEP_TIMEOUT_MS });
     return composer;
@@ -166,33 +162,11 @@ async function completeChatAnswer(page: Page, provider: LoopbackOpenAiProvider):
         .filter({ hasText: 'The project has' })
         .waitFor({ state: 'visible', timeout: STEP_TIMEOUT_MS });
 
-    const [firstBody, intakeBody, secondBody] = provider.completionRequests;
-    if (
-        provider.completionRequests.length !== 3 ||
-        firstBody === undefined ||
-        intakeBody === undefined ||
-        secondBody === undefined
-    ) {
-        throw new Error(`expected three tool-planning requests, saw ${String(provider.completionRequests.length)}`);
+    const [firstBody, secondBody] = provider.completionRequests;
+    if (provider.completionRequests.length !== 2 || firstBody === undefined || secondBody === undefined) {
+        throw new Error(`expected two tool-planning requests, saw ${String(provider.completionRequests.length)}`);
     }
     const first = JSON.parse(firstBody) as { model: string; tools: Array<{ function: { name: string } }> };
-    const intake = JSON.parse(intakeBody) as {
-        messages: Array<{ role: string; tool_call_id?: string; content: string }>;
-    };
-    const intakeReceipt = intake.messages.find(
-        (message) => message.role === 'tool' && message.tool_call_id === 'loopback-intake'
-    );
-    if (intakeReceipt === undefined) {
-        throw new Error('missing dynamic intake receipt');
-    }
-    const admitted = JSON.parse(intakeReceipt.content) as { callId: string; toolName: string; status: string };
-    if (
-        admitted.callId !== 'loopback-intake' ||
-        admitted.toolName !== 'selectAnswerInterpretation' ||
-        admitted.status !== 'success'
-    ) {
-        throw new Error('missing successful correlated dynamic intake receipt');
-    }
     const second = JSON.parse(secondBody) as {
         model: string;
         tools: Array<{ function: { name: string } }>;
@@ -204,7 +178,7 @@ async function completeChatAnswer(page: Page, provider: LoopbackOpenAiProvider):
     if (
         first.model !== provider.model ||
         second.model !== provider.model ||
-        !first.tools.some((tool) => tool.function.name === 'selectAnswerInterpretation') ||
+        !first.tools.some((tool) => tool.function.name === 'project_query') ||
         !second.tools.some((tool) => tool.function.name === 'answer_respond') ||
         receipt === undefined
     ) {
@@ -244,7 +218,7 @@ async function proposeThreeTracks(page: Page): Promise<number> {
 async function openAgentWorkspace(page: Page): Promise<string> {
     const tablist = page.locator('[role="tablist"][aria-label="Bottom dock"]');
     if ((await tablist.count()) === 0) {
-        await page.locator('[aria-label="Toggle bottom dock"]').click({ timeout: STEP_TIMEOUT_MS });
+        await page.locator('[aria-label="Mixer: toggle bottom dock"]').click({ timeout: STEP_TIMEOUT_MS });
     }
     await tablist.getByRole('tab', { name: 'Agent', exact: true }).click({ timeout: STEP_TIMEOUT_MS });
     await agentWorkspace(page).waitFor({ state: 'visible', timeout: STEP_TIMEOUT_MS });
@@ -276,9 +250,8 @@ async function toggleComparisonTo(page: Page, side: 'A' | 'B', expectedTracks: n
  * claim about the workspace either way.
  */
 async function recordLaunchSteps(steps: ProofStep[], page: Page): Promise<void> {
-    // Two waits with a `STEP_TIMEOUT_MS` budget each — the same two the
-    // latency harness bounds separately — so the step that merges them gets
-    // both budgets rather than cutting the second one short.
+    // Two waits with a `STEP_TIMEOUT_MS` budget each, so the step that merges
+    // them gets both budgets rather than cutting the second one short.
     await recordStep(
         steps,
         'launch',
@@ -300,7 +273,7 @@ async function recordLaunchSteps(steps: ProofStep[], page: Page): Promise<void> 
 
     // `dismissOnboardingTour` settles on the browser panel's Effects tab
     // when the tour never appears, so the panel has to be showing before it is
-    // asked — the same order the latency harness uses.
+    // asked.
     await recordStep(steps, 'launch', 'show the browser panel', async () => {
         const panel = page.locator('[aria-label="Browser panel"]');
         if ((await panel.count()) === 0) {

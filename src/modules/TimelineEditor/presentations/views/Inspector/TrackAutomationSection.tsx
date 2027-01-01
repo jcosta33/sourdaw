@@ -12,17 +12,21 @@ import { useStore } from '#/infra/store/useStore';
 import { trackStore } from '#/modules/Arrangement/stores';
 import { getAutomationDeviceDescriptor, getDeviceAutomationUnavailableReason } from '#/modules/Arrangement/useCases';
 import { automationStore } from '#/modules/Automation/stores';
-import { toggleAutomationVisibility, removeAutomationLane } from '#/modules/Automation/useCases';
+import { toggleAutomationVisibility } from '#/modules/Automation/useCases';
 import { executeUserAppAction, executeUserAppActionBatch } from '#/modules/Command/useCases';
 import { externalPluginParameterStore, defaultExternalPluginParameterState } from '#/modules/PluginHost/stores';
 import { refreshExternalPluginParameters } from '#/modules/PluginHost/useCases';
 import { captureProjectTransitionAuthority } from '#/modules/Project/useCases';
 import { createDeviceAutomationTargetId, resolveDeviceAutomationTargetIndex } from '#/utils/automationDeviceTarget';
+import { cn } from '#/utils/Styles/cn';
+import { MENU_ENTRY_CLASS_NAME, MENU_ENTRY_TONE_CLASS_NAME, MENU_PANEL_CLASS_NAME } from '#/utils/Styles/menuShape';
+import { READABLE_WHEN_UNAVAILABLE_CLASS_NAME } from '#/utils/Styles/readableText';
 
 import { type Track } from '../../../models/TrackViewTypes';
 import { SurfaceCard } from '../../components/Inspector/SurfaceCard';
 import { buildMissingBuiltinBaseValueAction } from '../../helpers/addBuiltinAutomationLane';
 import { findEquivalentAutomationLane } from '../../helpers/automationViewHelpers';
+import { removeAutomationLaneWithUndo } from '../../helpers/removeAutomationLaneWithUndo';
 
 type TrackAutomationSectionProps = {
     track: Track;
@@ -167,7 +171,11 @@ const TrackAutomation = ({ track }: TrackAutomationSectionProps): ReactElement =
                 size="bare"
                 type="button"
                 role="menuitem"
-                className="flex w-full items-center justify-start gap-2 px-3 py-1.5 text-left text-xs text-foreground hover:bg-accent/50"
+                className={cn(
+                    MENU_ENTRY_CLASS_NAME,
+                    MENU_ENTRY_TONE_CLASS_NAME,
+                    'flex w-full items-center justify-start gap-2 text-left hover:bg-accent/50'
+                )}
                 disabled={Boolean(existing) || Boolean(reason) || pending}
                 onClick={() => {
                     void addLane(parameterId, parameterName);
@@ -176,11 +184,16 @@ const TrackAutomation = ({ track }: TrackAutomationSectionProps): ReactElement =
                 <span className="min-w-0 whitespace-normal">
                     {label}
                     {reason ? (
-                        <span className="block text-[10px] text-muted-foreground">Unavailable: {reason}</span>
+                        <span className={cn('block text-[10px]', READABLE_WHEN_UNAVAILABLE_CLASS_NAME)}>
+                            Unavailable: {reason}
+                        </span>
                     ) : null}
                 </span>
                 {existing ? (
-                    <span className="ml-auto text-[9px] text-muted-foreground" title={existing.parameterName}>
+                    <span
+                        className={cn('ml-auto text-[9px]', READABLE_WHEN_UNAVAILABLE_CLASS_NAME)}
+                        title={existing.parameterName}
+                    >
                         Existing lane
                     </span>
                 ) : null}
@@ -229,7 +242,7 @@ const TrackAutomation = ({ track }: TrackAutomationSectionProps): ReactElement =
                             sideOffset={4}
                             role="menu"
                             aria-label="Add automation lane"
-                            className="daw-floating-surface w-48 p-0 py-1"
+                            className={cn('daw-floating-surface w-48 p-0', MENU_PANEL_CLASS_NAME)}
                         >
                             <DawMenuSectionLabel>Track</DawMenuSectionLabel>
                             {parameterButton('gain', 'Gain')}
@@ -298,7 +311,7 @@ const TrackAutomation = ({ track }: TrackAutomationSectionProps): ReactElement =
                                         </p>
                                     ) : null}
                                 </div>
-                                <Row align="stretch" gap={0.5} shrink={false}>
+                                <Row align="stretch" gap={0.5} shrink={false} className="-mr-1.5">
                                     <Button
                                         variant="ghost"
                                         size="icon-xs"
@@ -320,7 +333,7 @@ const TrackAutomation = ({ track }: TrackAutomationSectionProps): ReactElement =
                                         className="h-6 w-6"
                                         aria-label="Remove lane"
                                         onClick={() => {
-                                            removeAutomationLane(lane.id);
+                                            removeAutomationLaneWithUndo(lane.id);
                                         }}
                                     >
                                         <Trash2 className="size-3 text-muted-foreground" />
@@ -331,7 +344,7 @@ const TrackAutomation = ({ track }: TrackAutomationSectionProps): ReactElement =
                     })}
                 </div>
             ) : (
-                <div className="mx-1">
+                <div>
                     <DawEmptyState
                         compact
                         title="No automation lanes yet"

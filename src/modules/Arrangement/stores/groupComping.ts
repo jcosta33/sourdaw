@@ -1,6 +1,5 @@
 /**
  * Group comping store — multi-track comp groups.
- * Extracted from groupCompingUseCases.ts.
  */
 import { createStore } from '#/infra/store/createStore';
 
@@ -40,8 +39,8 @@ export const groupCompingStore = createStore<GroupCompingState>({
     initialData: { groups: [], activeGroupId: null, defaultCrossfade: 0.125 },
 });
 
-// §122.1 — UUID instead of module-level counters that reset on HMR
-// and collide across sequential creates after a reload.
+// UUID instead of module-level counters that reset on HMR and collide across
+// sequential creates after a reload.
 export function getNextGroupId(): string {
     return `grp-${crypto.randomUUID()}`;
 }

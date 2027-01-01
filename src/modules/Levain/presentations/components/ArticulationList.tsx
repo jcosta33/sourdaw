@@ -1,15 +1,14 @@
 /**
  * ArticulationList — visual grid of articulation cards.
  *
- * Level 2: full-width grid for quick switching.
- * Level 3+: compact sidebar list.
+ * Supports the detailed grid and the sidebar.
  */
 import { type ReactElement } from 'react';
 
 import { DawPluginChip } from '#/components/daw/DawPluginChip';
 import { Grid, Stack } from '#/components/layout';
 
-import { type ArticulationEntry, type ArticulationType } from '../../models/LevainPatch';
+import { offeredArticulations, type ArticulationEntry, type ArticulationType } from '../../models/LevainPatch';
 
 type ArticulationListProps = {
     articulations: ArticulationEntry[];
@@ -25,11 +24,11 @@ const midiNoteToName = (note: number): string => {
 };
 
 export const ArticulationList = ({ articulations, current, grid, onSelect }: ArticulationListProps): ReactElement => {
-    const enabled = articulations.filter((a) => a.enabled);
+    const enabled = offeredArticulations(articulations);
 
     if (grid) {
         return (
-            <Grid cols={3} gap={1.5} className="p-2">
+            <Grid cols={3} gap={1.5}>
                 {enabled.map((art) => {
                     const isActive = art.type === current;
                     return (
@@ -39,7 +38,6 @@ export const ArticulationList = ({ articulations, current, grid, onSelect }: Art
                             active={isActive}
                             aria-pressed={isActive}
                             tone="amber"
-                            caps={false}
                             shape="soft"
                             className="flex flex-col gap-0.5 px-2 py-2"
                             onClick={() => onSelect(art.type)}
@@ -72,7 +70,6 @@ export const ArticulationList = ({ articulations, current, grid, onSelect }: Art
                         active={isActive}
                         aria-pressed={isActive}
                         tone="amber"
-                        caps={false}
                         className="flex w-full items-center justify-between px-2 py-1 text-dense"
                         onClick={() => onSelect(art.type)}
                     >

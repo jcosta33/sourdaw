@@ -10,25 +10,21 @@ import { initSync, GrinderInstance } from '../daw_dsp.js';
  * Welds the two independently-computed halves of the Grinder automation SAB
  * layout against the **shipped** binary.
  *
- * `grinderProcessor.ts` writes a flat `f32` region — a header of one value-count
+ * The worklet processor writes a flat `f32` region — a header of one value-count
  * per automatable parameter, then one `MAX_GRINDER_BLOCK_SIZE` block of values
  * per parameter, the value region starting at *the number of automatable
  * parameters*. Rust reads it back with the identical formula, deriving its own
- * base from `GRINDER_AUTOMATABLE_PARAM_CONTRACT.len()`
- * (`crates/daw-dsp/src/grinder/{params,engine}.rs`). Neither language checks the
- * other, and the TS view is *smaller* than Rust's `Vec`, so a disagreement stays
- * in bounds and is silently wrong rather than trapping.
+ * base from `GRINDER_AUTOMATABLE_PARAM_CONTRACT.len()`. Neither language checks
+ * the other, and the TS view is *smaller* than Rust's `Vec`, so a disagreement
+ * stays in bounds and is silently wrong rather than trapping.
  *
- * The TS base was a literal `11`. Nothing red if a twelfth contract entry moved
- * Rust's base to 12 — the existing specs read the mock buffer through the same
- * literal, so both sides of every assertion moved together. This spec removes
- * that freedom: the layout is computed here from the contract exactly as
- * production computes it, and the verdict comes from the real engine.
+ * The layout is computed here from the contract exactly as production computes
+ * it, and the verdict comes from the real engine, so a contract entry added
+ * without its Rust counterpart reds every row: a one-slot base disagreement
+ * misaligns all of them at once.
  *
- * The population is the contract file itself, never a list in this spec, so a
- * twelfth entry is exercised the moment it is added — and until the matching
- * Rust entry ships in a rebuilt `daw_dsp_bg.wasm`, *every* row reds, because a
- * one-slot base disagreement misaligns all of them at once.
+ * The population is the contract itself, never a list in this spec, so a new
+ * entry is exercised the moment it is added.
  */
 
 const FRAMES = 128;
@@ -145,8 +141,8 @@ describe('checked-in Grinder WASM automation buffer layout', () => {
         // number. A base one slot off does not throw and does not render
         // garbage — the value lands where Rust never looks, Rust reads the
         // untouched `0.0` beside it, `clamp` accepts it, and the parameter
-        // silently collapses to its minimum. That is why the literal `11` could
-        // have survived a twelfth contract entry with every existing spec green.
+        // silently collapses to its minimum. A one-slot base disagreement would
+        // have survived a contract addition with every existing spec green.
         const [firstParam] = grinderAudioParamContract;
         if (!firstParam) {
             throw new Error('the Grinder AudioParam contract must not be empty');

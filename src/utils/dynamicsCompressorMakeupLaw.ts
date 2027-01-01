@@ -8,10 +8,8 @@
  * and no control on the node removes it. At threshold −20 dB, knee 6 dB and
  * ratio 4 it is about +7.85 dB.
  *
- * This is a port of that law, read from
- * `third_party/blink/renderer/platform/audio/dynamics_compressor.cc`
- * (`Process`, `UpdateStaticCurveParameters`, `KAtSlope`, `KneeCurve`,
- * `Saturate`) and `audio_utilities.cc` (`DecibelsToLinear`,
+ * This ports Chromium's own law (`Process`, `UpdateStaticCurveParameters`,
+ * `KAtSlope`, `KneeCurve`, `Saturate`, `DecibelsToLinear`,
  * `LinearToDecibels`). Blink computes in single precision, so every step is
  * rounded with `Math.fround` where the C++ stores a `float`; the bisection in
  * `KAtSlope` branches on those rounded slopes, and doing it in double
@@ -20,7 +18,7 @@
  * The audio path never evaluates this: the built-in compressor and limiter
  * cancel the gain by measuring it on a twin node (`applyAutoMakeupSwitch`),
  * so it follows automation on every render quantum. This port is what the panel
- * draws and what the measurement specs predict against.
+ * draws from.
  */
 
 const f = Math.fround;

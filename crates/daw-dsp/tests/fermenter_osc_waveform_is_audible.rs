@@ -259,7 +259,7 @@ fn the_unison_bank_follows_the_osc_waveform_setting() {
 /// This is the path that used to render `PolyBlepOsc::pulse` unconditionally:
 /// `PolyBlepOsc` held no waveform, so all four settings produced a square, and
 /// three of the four rows below failed on h2 or h3. It is reached only at
-/// `unison_voices == 1` — see the module header.
+/// `unison_voices == 1`.
 #[test]
 fn the_analog_engine_renders_its_own_harmonic_series_per_waveform() {
     for case in &WAVEFORM_CASES {
@@ -281,8 +281,8 @@ fn the_analog_engine_renders_its_own_harmonic_series_per_waveform() {
 /// They would be entailed rather than checked: the identity below says this
 /// render is bit-for-bit the engine-0 unison-4 render, and
 /// `the_unison_bank_follows_the_osc_waveform_setting` already puts that render
-/// through the bounds. An assertion that cannot reach a verdict the file does
-/// not already hold is decoration — see ADR 0015.
+/// through the bounds. An assertion that cannot reach a verdict the other tests
+/// do not already hold is decoration.
 #[test]
 fn above_one_unison_voice_the_analog_engine_renders_the_wavetable_bank() {
     for case in &WAVEFORM_CASES {

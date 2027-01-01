@@ -13,7 +13,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function isCategory(value: unknown): value is FactorySampleCategory {
-    return CATEGORIES.some((category) => category === value);
+    return typeof value === 'string' && (CATEGORIES as readonly string[]).includes(value);
 }
 
 function isOptionalFinite(value: unknown): value is number | undefined {

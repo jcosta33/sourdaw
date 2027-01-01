@@ -1,16 +1,19 @@
 /**
- * Humanizer — per-note timing and velocity variation using Gaussian distribution.
- * Makes mechanical MIDI feel more like a live performance.
+ * Per-note timing and velocity variation using a Gaussian distribution, so
+ * mechanical MIDI feels more like a live performance.
  */
 
+import {
+    applyHumanizerParameter,
+    createHumanizerParameters,
+    resetHumanizerParameters,
+} from '../../models/HumanizerParameters';
 import { type MidiEvent, type TransportInfo } from '../../models/MidiEvent';
 import { BaseMidiProcessor } from '../BaseMidiProcessor';
 import { BoundedNoteVoiceQueue } from '../BoundedNoteVoiceQueue';
 import { gaussianLcg } from '../lcgRandom';
 
 import type { YeastPreviewDecisionSink } from '../YeastPreviewSidecar';
-
-type HumanizePreset = 'tight' | 'loose' | 'drunk' | 'rushed' | 'laidBack';
 
 /**
  * Upper bound for identity and legacy timing state. Capacity exhaustion clears
@@ -19,9 +22,8 @@ type HumanizePreset = 'tight' | 'loose' | 'drunk' | 'rushed' | 'laidBack';
  */
 const MAX_TRACKED_NOTES = 16 * 128;
 
-// FNV-1a 32-bit constants, restated from their owner in
-// `src/utils/canonicalDigest.ts` because worker processors stay isolated from
-// app-side imports (the same restatement discipline the worklet processors use).
+// FNV-1a 32-bit constants restated because worker processors stay isolated
+// from app-side imports; both copies must stay equal.
 const FNV_1A_OFFSET_BASIS = 0x811c9dc5;
 const FNV_1A_PRIME = 0x01000193;
 
@@ -34,20 +36,10 @@ function hashIdentity(value: string): number {
     return hash & 0x7fffffff;
 }
 
-const PRESETS: Record<HumanizePreset, { timingMeanMs: number; timingSigmaMs: number; velSigma: number }> = {
-    tight: { timingMeanMs: 0, timingSigmaMs: 3, velSigma: 5 },
-    loose: { timingMeanMs: 0, timingSigmaMs: 10, velSigma: 10 },
-    drunk: { timingMeanMs: 2, timingSigmaMs: 18, velSigma: 15 },
-    rushed: { timingMeanMs: -5, timingSigmaMs: 6, velSigma: 5 },
-    laidBack: { timingMeanMs: 8, timingSigmaMs: 5, velSigma: 5 },
-};
-
 export class Humanizer extends BaseMidiProcessor {
     readonly name = 'Humanizer';
 
-    private timingMeanMs = 0;
-    private timingSigmaMs = 5;
-    private velSigma = 8;
+    private parameters = createHumanizerParameters();
     private rngState = 0xcafe;
     private noteTimingVoices = new BoundedNoteVoiceQueue<number>(MAX_TRACKED_NOTES);
     private noteInstanceTimingMap = new Map<string, number>();
@@ -69,13 +61,17 @@ export class Humanizer extends BaseMidiProcessor {
                 let velocityOffsetValue: number;
                 if (event.noteInstanceId) {
                     const identity = `${this.id}\u0000${event.trackId ?? ''}\u0000${event.noteInstanceId}`;
-                    const timingResult = gaussianLcg(hashIdentity(identity), this.timingMeanMs, this.timingSigmaMs);
-                    const velocityResult = gaussianLcg(timingResult.state, 0, this.velSigma);
+                    const timingResult = gaussianLcg(
+                        hashIdentity(identity),
+                        this.parameters.timingMeanMs,
+                        this.parameters.timingSigmaMs
+                    );
+                    const velocityResult = gaussianLcg(timingResult.state, 0, this.parameters.velSigma);
                     timingOffsetMs = timingResult.value;
                     velocityOffsetValue = velocityResult.value;
                 } else {
-                    timingOffsetMs = this.gaussian(this.timingMeanMs, this.timingSigmaMs);
-                    velocityOffsetValue = this.gaussian(0, this.velSigma);
+                    timingOffsetMs = this.gaussian(this.parameters.timingMeanMs, this.parameters.timingSigmaMs);
+                    velocityOffsetValue = this.gaussian(0, this.parameters.velSigma);
                 }
                 const timingOffsetSamples = Math.round(timingOffsetMs * 0.001 * transport.sampleRate);
                 const velocityOffset = Math.round(velocityOffsetValue);
@@ -190,32 +186,10 @@ export class Humanizer extends BaseMidiProcessor {
     }
 
     protected resetParams(): void {
-        this.timingMeanMs = 0;
-        this.timingSigmaMs = 5;
-        this.velSigma = 8;
+        resetHumanizerParameters(this.parameters);
     }
 
     setParam(name: string, value: number): void {
-        switch (name) {
-            case 'timing_mean_ms':
-                this.timingMeanMs = Math.max(-30, Math.min(30, value));
-                break;
-            case 'timing_sigma_ms':
-                this.timingSigmaMs = Math.max(0, Math.min(30, value));
-                break;
-            case 'vel_sigma':
-                this.velSigma = Math.max(0, Math.min(30, value));
-                break;
-            case 'preset': {
-                const preset = (['tight', 'loose', 'drunk', 'rushed', 'laidBack'] as const)[Math.round(value)];
-                if (preset) {
-                    const param = PRESETS[preset];
-                    this.timingMeanMs = param.timingMeanMs;
-                    this.timingSigmaMs = param.timingSigmaMs;
-                    this.velSigma = param.velSigma;
-                }
-                break;
-            }
-        }
+        applyHumanizerParameter(this.parameters, name, value);
     }
 }

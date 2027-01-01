@@ -1,15 +1,10 @@
-/**
- * Use case: drum kit note scheduling.
- * Delegates to factoryDrumKits for kit data and scheduleNote for audio scheduling.
- */
-
 import { type BuiltinSynthParams } from '../models/BuiltinSynthTypes';
 import { type OfflineSumConnector } from '../models/OfflineSumConnector';
 
 import { scheduleNote } from './scheduleNote';
 
-// Synth-local shape (AGENTS.md §95 — model isolation). Structurally compatible
-// with AudioEngine's DrumKit model; no cross-module model import.
+// Synth-local shape, structurally compatible with AudioEngine's DrumKit model;
+// no cross-module model import.
 export type DrumKitVoice = {
     name: string;
     pitchRange: [number, number];

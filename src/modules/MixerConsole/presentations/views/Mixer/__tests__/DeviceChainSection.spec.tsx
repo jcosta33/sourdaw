@@ -1,12 +1,14 @@
-import { render, screen, fireEvent } from '@testing-library/react';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { act, render, screen, fireEvent } from '@testing-library/react';
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
+
+import { logger } from '#/infra/logger/appLogger';
 
 import { DeviceChainSection } from '../DeviceChainSection';
 
 import type { Device, Track } from '../../../../models/TrackViewTypes';
 
 // Minimal local stand-in for Arrangement's PluginDescriptor — this module must not deep-import
-// another module's models (AGENTS.md layer boundaries); only the fields the component reads.
+// another module's models; only the fields the component reads.
 type PluginStub = { id: string; name: string };
 
 const mocks = vi.hoisted(() => ({
@@ -18,7 +20,10 @@ const mocks = vi.hoisted(() => ({
     compileReorderDevicesAction: vi.fn(),
     getPlatformPlugins: vi.fn<() => PluginStub[]>(() => []),
     openInspector: vi.fn(),
+    notifyUser: vi.fn(),
 }));
+
+vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: mocks.notifyUser }));
 
 vi.mock('#/modules/Arrangement/useCases', () => ({
     selectTrack: mocks.selectTrack,
@@ -31,6 +36,7 @@ vi.mock('#/modules/Arrangement/useCases', () => ({
 
 vi.mock('#/modules/Command/useCases', () => ({
     isAppActionConflictError: vi.fn(() => false),
+    isAppActionCommittedError: vi.fn(() => false),
     commitUndoEntry: vi.fn(),
     createUndoEntry: vi.fn(),
     resetActionReplayAuthority: () => {
@@ -92,10 +98,62 @@ const makeDevice = (overrides: Partial<Device> = {}): Device => ({
     ...overrides,
 });
 
+const threeDevices = (): Device[] => [
+    makeDevice({ id: 'dev-1', name: 'Delay' }),
+    makeDevice({ id: 'dev-2', name: 'Chorus' }),
+    makeDevice({ id: 'dev-3', name: 'EQ' }),
+];
+
+const threeDevicesWithout = (...ids: string[]): Device[] => threeDevices().filter((device) => !ids.includes(device.id));
+
+const arpeggiator: Track['midiFx'][number] = {
+    id: 'fx1',
+    name: 'Arpeggiator',
+    type: 'arp',
+    bypassed: false,
+    parameterValues: {},
+};
+
+/** A MIDI track whose one device follows its MIDI effects in the list. */
+const midiTrack = (midiFx: Track['midiFx']): Track => ({
+    ...baseTrack,
+    kind: 'midi',
+    midiFx,
+    devices: [makeDevice()],
+});
+
+const row = (name: string): HTMLElement => screen.getByRole('button', { name });
+
+const openRowMenu = (name: string): void => {
+    fireEvent.contextMenu(row(name));
+};
+
+const chooseInRowMenu = (name: string, entry: string): void => {
+    openRowMenu(name);
+    fireEvent.click(screen.getByRole('menuitem', { name: entry }));
+};
+
+const chooseInKeyboardRowMenu = (name: string, entry: string): void => {
+    row(name).focus();
+    fireEvent.keyDown(row(name), { key: 'F10', shiftKey: true });
+    fireEvent.click(screen.getByRole('menuitem', { name: entry }));
+};
+
+const openAddMenu = (trackName: string): void => {
+    fireEvent.pointerDown(screen.getByRole('button', { name: `Add effect to ${trackName}` }), {
+        button: 0,
+        ctrlKey: false,
+    });
+};
+
 describe('DeviceChainSection', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         mocks.getPlatformPlugins.mockReturnValue([]);
+    });
+
+    afterEach(() => {
+        vi.useRealTimers();
     });
 
     it('selects the track and opens the inspector when a device is clicked', () => {
@@ -126,19 +184,19 @@ describe('DeviceChainSection', () => {
 
         fireEvent.doubleClick(screen.getByText('Delay').closest('button')!);
 
-        // The bypassDevice action is undoable; the raw use-case write this
-        // replaced never entered history.
+        // The bypassDevice action is undoable; a raw use-case write would never
+        // enter history.
         expect(mocks.executeUserAppAction).toHaveBeenCalledWith({
             type: 'bypassDevice',
             payload: { deviceId: 'dev-9', bypassed: true },
         });
     });
 
-    it('consumes the removeDevice outcome from its remove button', () => {
+    it('consumes the removeDevice outcome from its menu', () => {
         const track: Track = { ...baseTrack, devices: [makeDevice({ id: 'dev-9', name: 'Chorus' })] };
         render(<DeviceChainSection track={track} />);
 
-        fireEvent.click(screen.getByLabelText('Remove Chorus'));
+        chooseInRowMenu('Chorus', 'Remove');
 
         expect(mocks.executeRemoveDeviceAction).toHaveBeenCalledWith('dev-9');
         expect(mocks.executeUserAppAction).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'removeDevice' }));
@@ -172,35 +230,335 @@ describe('DeviceChainSection', () => {
         expect(mocks.executeUserAppAction).toHaveBeenCalledWith(action);
     });
 
-    it('lists built-in plugins and MIDI FX after "+ add", dispatches the addDevice action on choice, and closes on cancel without dispatching', () => {
+    it('lists built-in plugins and MIDI FX from the plus button, dispatches the addDevice action on choice, and closes on Escape without dispatching', () => {
         mocks.getPlatformPlugins.mockReturnValue([{ id: 'plug-1', name: 'Delay Line' }]);
         const track: Track = { ...baseTrack, id: 'track-7' };
         render(<DeviceChainSection track={track} />);
 
-        expect(screen.queryByText('+ Delay Line')).not.toBeInTheDocument();
-        fireEvent.click(screen.getByText('+ add'));
+        expect(screen.queryByRole('menuitem', { name: 'Delay Line' })).not.toBeInTheDocument();
+        openAddMenu('Track 1');
 
-        expect(screen.getByText('+ Delay Line')).toBeInTheDocument();
-        expect(screen.getByText('♪ Chord Generator')).toBeInTheDocument();
+        expect(screen.getByRole('group', { name: 'Effects' })).toBeInTheDocument();
+        expect(screen.getByRole('group', { name: 'MIDI effects' })).toBeInTheDocument();
+        expect(screen.getByRole('menuitem', { name: 'Delay Line' })).toBeInTheDocument();
+        expect(screen.getByRole('menuitem', { name: 'Chord Generator' })).toBeInTheDocument();
 
-        fireEvent.click(screen.getByText('cancel'));
-        expect(screen.queryByText('+ Delay Line')).not.toBeInTheDocument();
+        fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
+        expect(screen.queryByRole('menuitem', { name: 'Delay Line' })).not.toBeInTheDocument();
         expect(mocks.executeAddDeviceAction).not.toHaveBeenCalled();
 
-        fireEvent.click(screen.getByText('+ add'));
-        fireEvent.click(screen.getByText('+ Delay Line'));
+        openAddMenu('Track 1');
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Delay Line' }));
 
-        // By id, not by the label on the button: `addDevice` matches on name
+        // By id, not by the label of the entry: `addDevice` matches on name
         // *or* id, and three catalog names are carried by two plugins each. The
         // guarded dispatch door consumes a committed-degraded runtime outcome
         // instead of leaking it as an unhandled rejection.
         expect(mocks.executeAddDeviceAction).toHaveBeenCalledWith('track-7', 'plug-1');
-        expect(screen.queryByText('+ Delay Line')).not.toBeInTheDocument();
+        expect(screen.queryByRole('menuitem', { name: 'Delay Line' })).not.toBeInTheDocument();
 
-        // The MIDI FX menu passes the factory NAME (its id is not a catalog
+        // The MIDI FX entry passes the factory NAME (its id is not a catalog
         // device type), exactly as the raw call did.
-        fireEvent.click(screen.getByText('+ add'));
-        fireEvent.click(screen.getByText('♪ Chord Generator'));
+        openAddMenu('Track 1');
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Chord Generator' }));
         expect(mocks.executeAddDeviceAction).toHaveBeenLastCalledWith('track-7', 'Chord Generator');
+    });
+
+    it('adds a MIDI effect slot of the chosen type on a MIDI track', () => {
+        const track: Track = { ...baseTrack, id: 'midi-7', kind: 'midi', midiFx: [] };
+        render(<DeviceChainSection track={track} />);
+
+        expect(screen.queryByRole('menuitem', { name: 'Velocity' })).not.toBeInTheDocument();
+        openAddMenu('Track 1');
+        fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
+        expect(mocks.executeUserAppAction).not.toHaveBeenCalled();
+
+        openAddMenu('Track 1');
+        expect(screen.getByRole('menuitem', { name: 'Arpeggiator' })).toBeInTheDocument();
+        expect(screen.getByRole('menuitem', { name: 'Probability' })).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Velocity' }));
+
+        expect(mocks.executeUserAppAction).toHaveBeenCalledWith({
+            type: 'addMidiFx',
+            payload: { trackId: 'midi-7', fxType: 'velocity', name: 'Velocity' },
+        });
+        expect(screen.queryByRole('menuitem', { name: 'Velocity' })).not.toBeInTheDocument();
+    });
+
+    it.each([
+        {
+            what: 'a reorder',
+            change: () => chooseInRowMenu('Chorus', 'Move Up'),
+            message: 'The device could not be moved in the project.',
+        },
+        {
+            what: 'a device bypass',
+            change: () => fireEvent.doubleClick(row('Chorus')),
+            message: 'The device bypass could not be changed in the project.',
+        },
+        {
+            what: 'adding a MIDI effect',
+            change: () => {
+                openAddMenu('Track 1');
+                fireEvent.click(screen.getByRole('menuitem', { name: 'Velocity' }));
+            },
+            message: 'The MIDI effect could not be added to the project.',
+        },
+    ])('reports and logs $what that fails before it is committed', async ({ change, message }) => {
+        const errorLog = vi.spyOn(logger, 'error').mockImplementation(() => undefined);
+        const failure = new Error('The storage refused the write.');
+        mocks.compileReorderDevicesAction.mockReturnValue({ type: 'reorderDevices', payload: { trackId: 'track-1' } });
+        mocks.executeUserAppAction.mockRejectedValueOnce(failure);
+        render(<DeviceChainSection track={{ ...baseTrack, kind: 'midi', devices: threeDevices() }} />);
+
+        change();
+
+        await vi.waitFor(() => {
+            expect(mocks.notifyUser).toHaveBeenCalledExactlyOnceWith(message, 'error');
+        });
+        expect(errorLog).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ cause: failure }));
+        errorLog.mockRestore();
+    });
+
+    it('offers no MIDI effect slot types on a track that is not MIDI', () => {
+        render(<DeviceChainSection track={baseTrack} />);
+
+        openAddMenu('Track 1');
+
+        expect(screen.queryByRole('menuitem', { name: 'Arpeggiator' })).not.toBeInTheDocument();
+        expect(screen.queryByRole('menuitem', { name: 'Velocity' })).not.toBeInTheDocument();
+        expect(screen.queryByRole('menuitem', { name: 'Probability' })).not.toBeInTheDocument();
+    });
+
+    it('opens a device row menu with Shift+F10 and inspects the device from it', () => {
+        const track: Track = { ...baseTrack, devices: [makeDevice({ id: 'dev-9', name: 'Chorus' })] };
+        render(<DeviceChainSection track={track} />);
+
+        row('Chorus').focus();
+        fireEvent.keyDown(row('Chorus'), { key: 'F10', shiftKey: true });
+        expect(screen.getByRole('menu', { name: 'Chorus actions' })).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Open in Inspector' }));
+
+        expect(mocks.selectDevice).toHaveBeenCalledWith('dev-9');
+        expect(mocks.openInspector).toHaveBeenCalledTimes(1);
+        expect(screen.queryByRole('menu', { name: 'Chorus actions' })).not.toBeInTheDocument();
+        expect(row('Chorus')).toHaveFocus();
+    });
+
+    it('says that a bypassed device row is bypassed and offers to enable it', () => {
+        const track: Track = { ...baseTrack, devices: [makeDevice({ id: 'dev-9', name: 'Chorus', bypassed: true })] };
+        render(<DeviceChainSection track={track} />);
+
+        expect(row('Chorus')).toHaveAccessibleDescription('Bypassed');
+        chooseInRowMenu('Chorus', 'Enable');
+
+        expect(mocks.executeUserAppAction).toHaveBeenCalledWith({
+            type: 'bypassDevice',
+            payload: { deviceId: 'dev-9', bypassed: false },
+        });
+    });
+
+    it('moves a device up and down from its menu through the reorder action that dragging uses', async () => {
+        const action = { type: 'reorderDevices', payload: { trackId: 'track-1' } };
+        mocks.compileReorderDevicesAction.mockReturnValue(action);
+        render(<DeviceChainSection track={{ ...baseTrack, devices: threeDevices() }} />);
+
+        chooseInRowMenu('Chorus', 'Move Up');
+        expect(mocks.compileReorderDevicesAction).toHaveBeenLastCalledWith('track-1', 'dev-2', 'dev-1');
+        await vi.waitFor(() => {
+            expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+        });
+        chooseInRowMenu('Chorus', 'Move Down');
+        expect(mocks.compileReorderDevicesAction).toHaveBeenLastCalledWith('track-1', 'dev-2', 'dev-3');
+        expect(mocks.executeUserAppAction).toHaveBeenCalledTimes(2);
+        expect(mocks.executeUserAppAction).toHaveBeenLastCalledWith(action);
+    });
+
+    it('disables the move that would leave the chain', () => {
+        render(<DeviceChainSection track={{ ...baseTrack, devices: threeDevices() }} />);
+
+        openRowMenu('Delay');
+        expect(screen.getByRole('menuitem', { name: 'Move Up' })).toBeDisabled();
+        expect(screen.getByRole('menuitem', { name: 'Move Down' })).toBeEnabled();
+        fireEvent.keyDown(document, { key: 'Escape' });
+
+        openRowMenu('EQ');
+        expect(screen.getByRole('menuitem', { name: 'Move Up' })).toBeEnabled();
+        expect(screen.getByRole('menuitem', { name: 'Move Down' })).toBeDisabled();
+    });
+
+    it.each([
+        { removed: 'Chorus', removedId: 'dev-2', focused: 'EQ' },
+        { removed: 'EQ', removedId: 'dev-3', focused: 'Chorus' },
+    ])('moves focus to $focused after removing $removed from the keyboard', ({ removed, removedId, focused }) => {
+        const { rerender } = render(<DeviceChainSection track={{ ...baseTrack, devices: threeDevices() }} />);
+
+        chooseInKeyboardRowMenu(removed, 'Remove');
+        rerender(<DeviceChainSection track={{ ...baseTrack, devices: threeDevicesWithout(removedId) }} />);
+
+        expect(row(focused)).toHaveFocus();
+    });
+
+    it('moves focus to the plus button after removing the only insert from the keyboard', () => {
+        const { rerender } = render(<DeviceChainSection track={{ ...baseTrack, devices: [makeDevice()] }} />);
+
+        chooseInKeyboardRowMenu('Delay', 'Remove');
+        rerender(<DeviceChainSection track={baseTrack} />);
+
+        expect(screen.getByRole('button', { name: 'Add effect to Track 1' })).toHaveFocus();
+    });
+
+    it('forgets a pointer removal that was refused when the row later leaves from outside', async () => {
+        const { rerender } = render(<DeviceChainSection track={{ ...baseTrack, devices: threeDevices() }} />);
+
+        chooseInRowMenu('Chorus', 'Remove');
+        // The removal settles with the row still in place.
+        await act(() => Promise.resolve());
+        expect(row('Chorus')).toHaveFocus();
+        rerender(<DeviceChainSection track={{ ...baseTrack, devices: threeDevicesWithout('dev-2') }} />);
+
+        expect(row('EQ')).toHaveFocus();
+    });
+
+    it.each([
+        { holder: 'the row', hold: () => row('Chorus').focus() },
+        { holder: 'its menu', hold: () => openRowMenu('Chorus') },
+    ])('hands the focus to the next row when a row leaves from outside while $holder holds it', ({ hold }) => {
+        const { rerender } = render(<DeviceChainSection track={{ ...baseTrack, devices: threeDevices() }} />);
+
+        hold();
+        rerender(<DeviceChainSection track={{ ...baseTrack, devices: threeDevicesWithout('dev-2') }} />);
+
+        expect(row('EQ')).toHaveFocus();
+    });
+
+    it('hands the focus past the rows that leave together with the focused one', () => {
+        const { rerender } = render(<DeviceChainSection track={{ ...baseTrack, devices: threeDevices() }} />);
+
+        row('Chorus').focus();
+        rerender(<DeviceChainSection track={{ ...baseTrack, devices: threeDevicesWithout('dev-2', 'dev-3') }} />);
+
+        expect(row('Delay')).toHaveFocus();
+    });
+
+    it('leaves the focus where it is when a row without it leaves', () => {
+        const section = (devices: Device[]) => (
+            <>
+                <input aria-label="Elsewhere" />
+                <DeviceChainSection track={{ ...baseTrack, devices }} />
+            </>
+        );
+        const { rerender } = render(section(threeDevices()));
+
+        screen.getByRole('textbox', { name: 'Elsewhere' }).focus();
+        rerender(section(threeDevicesWithout('dev-2')));
+        expect(screen.getByRole('textbox', { name: 'Elsewhere' })).toHaveFocus();
+
+        row('EQ').focus();
+        rerender(section(threeDevicesWithout('dev-1', 'dev-2')));
+        expect(row('EQ')).toHaveFocus();
+    });
+
+    it.each([
+        { holder: 'the row', hold: () => row('Arpeggiator').focus() },
+        { holder: 'its menu', hold: () => openRowMenu('Arpeggiator') },
+        {
+            holder: 'its parameter editor',
+            hold: () => {
+                fireEvent.click(row('Arpeggiator'));
+                screen.getByRole('slider', { name: /Arpeggiator 1 rate/i }).focus();
+            },
+        },
+    ])('hands the focus on when a MIDI effect leaves from outside while $holder holds it', ({ hold }) => {
+        vi.useFakeTimers();
+        const { rerender } = render(<DeviceChainSection track={midiTrack([arpeggiator])} />);
+
+        hold();
+        rerender(<DeviceChainSection track={midiTrack([])} />);
+        // The editor settles its own focus a timer later.
+        act(() => {
+            vi.runOnlyPendingTimers();
+        });
+
+        expect(row('Delay')).toHaveFocus();
+    });
+
+    it.each([
+        {
+            insert: 'a device',
+            name: 'Delay',
+            before: { ...baseTrack, devices: [makeDevice()] },
+            after: { ...baseTrack, devices: [makeDevice({ bypassed: true })] },
+        },
+        {
+            insert: 'a MIDI effect',
+            name: 'Arpeggiator',
+            before: midiTrack([arpeggiator]),
+            after: midiTrack([{ ...arpeggiator, bypassed: true }]),
+        },
+    ])('keeps the focus in the menu of $insert that is bypassed from outside', ({ name, before, after }) => {
+        const { rerender } = render(<DeviceChainSection track={before} />);
+
+        openRowMenu(name);
+        screen.getByRole('menuitem', { name: 'Bypass' }).focus();
+        rerender(<DeviceChainSection track={after} />);
+
+        expect(screen.getByRole('menuitem', { name: 'Enable' })).toHaveFocus();
+    });
+
+    it.each([
+        { control: 'the plus button', reach: () => screen.getByRole('button', { name: 'Add effect to Track 1' }) },
+        {
+            control: 'a parameter editor',
+            reach: () => {
+                fireEvent.click(row('Arpeggiator'));
+                return screen.getByRole('slider', { name: /Arpeggiator 1 rate/i });
+            },
+        },
+    ])('keeps a context menu asked for on $control from the strip around it', ({ reach }) => {
+        const onStripContextMenu = vi.fn();
+        const onStripKeyDown = vi.fn();
+        render(
+            <div onContextMenu={onStripContextMenu} onKeyDown={onStripKeyDown}>
+                <DeviceChainSection track={midiTrack([arpeggiator])} />
+            </div>
+        );
+        const control = reach();
+
+        expect(fireEvent.contextMenu(control)).toBe(false);
+        expect(fireEvent.keyDown(control, { key: 'ContextMenu' })).toBe(false);
+        expect(fireEvent.keyDown(control, { key: 'F10', shiftKey: true })).toBe(false);
+        expect(onStripContextMenu).not.toHaveBeenCalled();
+        expect(onStripKeyDown).not.toHaveBeenCalled();
+
+        fireEvent.keyDown(control, { key: 'a' });
+        expect(onStripKeyDown).toHaveBeenCalledTimes(1);
+    });
+
+    it('tells a row has more actions, by right-click and by Shift+F10', () => {
+        render(<DeviceChainSection track={{ ...baseTrack, devices: [makeDevice()] }} />);
+
+        expect(row('Delay')).toHaveAttribute('aria-keyshortcuts', 'Shift+F10 Delete Backspace');
+        expect(row('Delay')).toHaveAttribute(
+            'title',
+            'Delay — click to inspect, double-click to bypass, right-click for more actions'
+        );
+    });
+
+    it('keeps the events of a row, its menu and the add menu away from the strip around them', () => {
+        const onStripEvent = vi.fn();
+        render(
+            <div onClick={onStripEvent} onContextMenu={onStripEvent} onDoubleClick={onStripEvent}>
+                <DeviceChainSection track={{ ...baseTrack, devices: [makeDevice()] }} />
+            </div>
+        );
+
+        fireEvent.click(row('Delay'));
+        fireEvent.doubleClick(row('Delay'));
+        chooseInRowMenu('Delay', 'Bypass');
+        openAddMenu('Track 1');
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Chord Generator' }));
+
+        expect(onStripEvent).not.toHaveBeenCalled();
     });
 });

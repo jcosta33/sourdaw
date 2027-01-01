@@ -28,7 +28,7 @@ The native audio, DSP and plugin-hosting bodies, plus the Node addon that expose
 
 ## Real-time invariants (hard)
 
-- The audio path is the render callback in `crates/daw-engine/src/audio_thread.rs`, whichever
+- The audio path is the render callback in `crates/daw-engine/src/audio_thread/`, whichever
   platform stream the device seam (`crate::device`) drives it from: **no heap allocation, no locks,
   no IPC**, scratch buffers preallocated (`host/native_bridge.rs`).
 - No host seam may be called from the audio callback. Every one allocates, serializes, or reaches
@@ -50,8 +50,10 @@ The native audio, DSP and plugin-hosting bodies, plus the Node addon that expose
   hops again until its own control timeout, then refuses with `TimedOut`. A visit that is itself
   on the UI thread (an OS window close, the quit cascade) retries the try with short sleeps for at
   most `UI_THREAD_SEAM_WAIT` (50 ms, above one block's plugin processing time), then refuses. A caller
-  serving every instance on a timer (the editor drains) also bounds the hop to its tick's budget, so a stalled shell thread costs that budget rather than the hop deadline, and
-  retries an unreached instance at doubling intervals with one log line per run of failures
+  serving every instance on a timer (the editor drains) bounds the initial dequeue by
+  `EDITOR_DRAIN_HOP_DEADLINE` (50 ms). Re-hops clip that deadline to the remaining
+  `ASK_CONTROL_TIMEOUT` for asks or `DRAIN_CONTROL_TIMEOUT` for resizes (both 50 ms).
+  It retries an unreached instance at doubling intervals with one log line per run of failures
   (`EditorDrainRetry`), because every attempt spends the tick that carries every plugin's parameter
   events.
 - A hosted plugin processes only the audio the engine renders, on the engine's own callback, and no

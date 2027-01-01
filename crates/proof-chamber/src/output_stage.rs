@@ -1,16 +1,16 @@
-//! Wet-path tone and width, shared by every Dutch Oven algorithm.
+//! Wet-path tone filters shared by every Dutch Oven algorithm, plus the stereo width matrix.
 //!
 //! `high_cut`, `low_cut` and `width` are not properties of a reverberation
 //! topology. They are a two-filter, one-matrix stage sitting on the wet signal
 //! *after* the tank has produced it, and they mean the same thing whether that
 //! tank is a Dattorro plate, a feedback delay network or a dispersive spring.
-//! The plate owned all three privately, so the descriptor advertised three
-//! controls that only one of four selectable algorithms answered to.
+//! A control that lives privately in one engine is answered by only that
+//! engine, while the descriptor advertises it on every algorithm.
 //!
-//! This is the same extraction `early_reflections.rs` performed for
-//! `early_late` in #1481, and for the same reason: a control the panel renders
-//! on every algorithm must mean one thing across the device, which it cannot
-//! do while its only implementation is a private field of one engine.
+//! This is the same extraction that gave `early_late` one implementation, and
+//! for the same reason: a control offered on several algorithms must mean
+//! the same thing across the device, which it cannot do while its only
+//! implementation is a private field of one engine.
 //!
 //! RT-safe: `new` allocates nothing beyond the struct itself, and `set_param`
 //! and `process` are branch-and-arithmetic over four one-pole states.
@@ -19,8 +19,8 @@ use std::f32::consts::TAU;
 
 /// Descriptor defaults for the three controls, kept here rather than at each
 /// call site so four engines cannot disagree about what an untouched Dutch
-/// Oven sounds like. They mirror `NativeDspDescriptors.ts`'s `dutch-oven`
-/// entries and the plate's historical constructor values.
+/// Oven sounds like. They are the descriptor values and the plate's historical
+/// constructor values.
 pub const DEFAULT_HIGH_CUT_HZ: f32 = 12_000.0;
 pub const DEFAULT_LOW_CUT_HZ: f32 = 80.0;
 pub const DEFAULT_WIDTH: f32 = 1.0;
@@ -128,16 +128,16 @@ impl OutputStage {
     /// mid/side matrix only means something on an engine that produces two
     /// different channels — so each engine spells its own `"width"` arm, and
     /// an engine with a mono wet path simply has none. Accepting `width` in
-    /// this shared file would also make it look reachable from every engine to
-    /// `descriptorEngineParamWeld.spec.ts`, which resolves shared sources
-    /// against all of them.
+    /// this shared stage would make every engine appear to answer to it in a
+    /// scan that treats shared arms as reachable everywhere, which would be
+    /// false for the mono engines.
     pub fn set_param(&mut self, name: &str, value: f32) -> bool {
         match name {
             "high_cut" => {
-                // The clamped value, not the raw one. The plate used to derive
-                // the coefficient from the unclamped argument while storing the
-                // clamped one in a field nothing read, so an out-of-range write
-                // moved the filter somewhere the declared range does not reach.
+                // The clamped value, not the raw one. Deriving the coefficient
+                // from the unclamped argument would let an out-of-range write
+                // move the filter somewhere the declared range does not reach,
+                // which no control can describe.
                 let freq = value.clamp(HIGH_CUT_RANGE.0, HIGH_CUT_RANGE.1);
                 self.high_cut_l.set_freq(freq, self.sample_rate);
                 self.high_cut_r.set_freq(freq, self.sample_rate);

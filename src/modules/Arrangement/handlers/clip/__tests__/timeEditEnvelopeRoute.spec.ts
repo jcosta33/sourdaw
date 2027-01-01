@@ -34,6 +34,7 @@ import {
     removeCrdtDoc,
     resetCrdtProjectAuthority,
 } from '#/modules/CrdtDocument/useCases';
+import { midiStore } from '#/modules/MIDI/stores';
 import {
     isValidMidiTimeStateRestorePlan,
     prepareMidiGlobalTimeTransaction,
@@ -69,6 +70,86 @@ function clipEnd(clipId: string): number | undefined {
 function projectEnd(): number {
     const ends = (trackStore.value?.tracks ?? []).flatMap((track) => track.clips.map((clip) => clip.endBeat));
     return Math.max(...ends);
+}
+
+const SEED_NOTES = [
+    { id: 'note-early', pitch: 67, startBeat: 1, duration: 1, velocity: 80 },
+    { id: 'note-long', pitch: 60, startBeat: 4, duration: 16, velocity: 100 },
+    { id: 'note-late', pitch: 64, startBeat: 20, duration: 4, velocity: 90 },
+] as const;
+
+function createdClipIds(): string[] {
+    const clips = (trackStore.value?.tracks ?? []).flatMap((track) => track.clips);
+    const ids = clips.map((clip) => clip.id);
+    return ids.filter((id) => id !== 'clip-1').toSorted();
+}
+
+function noteIds(): string[] {
+    const state = midiStore.value;
+    if (state === null) {
+        throw new Error('Expected seeded MIDI state');
+    }
+    const ids = Object.values(state.notesByClipId).flatMap((notes) => notes.map((note) => note.id));
+    return ids.toSorted();
+}
+
+function installEnvelopePorts(key: string, baseRevision: string): void {
+    commandProjectRevisionPort.setProvider(() => baseRevision);
+    commandBatchPreflightPort.setProvider(({ targetIds }) => ({
+        audioGraphValid: true,
+        availableAssetHashes: [],
+        availableAudioBufferIds: [],
+        lockedRanges: [],
+        projectId: `project-${key}`,
+        projectInvariantsValid: true,
+        targetFingerprints: Object.fromEntries(targetIds.map((targetId) => [targetId, `present:${targetId}`])),
+    }));
+}
+
+/** One serialized command, compiled into two batch envelopes for two runs of the same edit. */
+function serializeTimeEditCommand(action: AppAction, baseRevision: string): string {
+    return serializeVersionedCommandEnvelope(
+        migrateLegacyAppActionToVersionedCommandEnvelope({ action, normalizedProjectRevision: baseRevision })
+    );
+}
+
+function timeEditBatchRunner(
+    commands: readonly string[],
+    key: string,
+    baseRevision: string
+): () => Promise<Awaited<ReturnType<typeof executeVersionedCommandBatchEnvelope>>> {
+    installEnvelopePorts(key, baseRevision);
+    const batch = compileVersionedCommandBatchEnvelope({
+        baseRevision,
+        batchId: `batch-${key}`,
+        commands,
+        intent: 'Edit time',
+        mode: 'commit',
+        projectId: `project-${key}`,
+        runId: `run-${key}`,
+    });
+    return () => {
+        installEnvelopePorts(key, baseRevision);
+        return executeVersionedCommandBatchEnvelope({
+            approvalBinding: issueCommandApprovalBinding({
+                authority: batch.authority,
+                serialized: batch.serialized,
+                validate: () => ({ status: 'valid' }),
+            }),
+            authority: batch.authority,
+            serialized: batch.serialized,
+        });
+    };
+}
+
+function resetToSeededProject(): void {
+    clearUndoHistory();
+    resetActionReplayAuthority();
+    resetCrdtProjectAuthority('time edit envelope replay');
+    removeCrdtDoc('root');
+    createCrdtDoc('root');
+    registerCrdtStorageRuntime();
+    seedProject({ withNotes: true });
 }
 
 async function runThroughEnvelope(actions: AppAction[], key: string) {
@@ -108,7 +189,9 @@ async function runThroughEnvelope(actions: AppAction[], key: string) {
     });
 }
 
-function seedProject(options: { locked?: boolean; frozen?: boolean; tailClip?: boolean } = {}): void {
+function seedProject(
+    options: { locked?: boolean; frozen?: boolean; tailClip?: boolean; withNotes?: boolean } = {}
+): void {
     const clips = [
         ClipDummy.create({
             id: 'clip-1',
@@ -142,12 +225,19 @@ function seedProject(options: { locked?: boolean; frozen?: boolean; tailClip?: b
         selectedTrackId: null,
         ghostClips: [],
     });
+    midiStore.set({
+        notesByClipId: options.withNotes ? { 'clip-1': structuredClone([...SEED_NOTES]) } : {},
+        ccByClipId: {},
+        pitchBendByClipId: {},
+        migratedAbsoluteNoteClipIds: options.withNotes ? ['clip-1'] : [],
+    });
     flushAutomergeStorageWrites();
 }
 
 const DELETE: AppAction = { type: 'deleteTime', payload: { startBeat: 8, endBeat: 16 } };
 const INSERT: AppAction = { type: 'insertTime', payload: { atBeat: 8, durationBeats: 4 } };
 const DUPLICATE: AppAction = { type: 'duplicateTimeRange', payload: { startBeat: 8, endBeat: 16 } };
+const DUPLICATE_WHOLE: AppAction = { type: 'duplicateTimeRange', payload: { startBeat: 0, endBeat: 32 } };
 
 describe('global time edits through the versioned envelope and action batch routes', () => {
     beforeEach(() => {
@@ -200,20 +290,49 @@ describe('global time edits through the versioned envelope and action batch rout
         Container.clear();
     });
 
-    // A delete, insert or duplicate draws fresh ids for what it creates, so it has no executable descriptor
-    // (#8054) and only the action batch route runs it; a meter change runs through the envelope.
+    // An insert still draws fresh ids for what it creates, so it has no executable descriptor (#8080)
+    // and only the action batch route runs it; a meter change or a pinned delete/duplicate runs through
+    // the envelope.
+    it('has no executable descriptor for insert and is refused by the versioned envelope route', async () => {
+        expect(isExecutableAppActionType(INSERT.type)).toBe(false);
+        await expect(runThroughEnvelope([structuredClone(INSERT)], 'refused')).rejects.toThrow(NOT_DETERMINISTIC);
+        expect(clipEnd('clip-1')).toBe(32);
+    });
+
     it.each([
         ['delete', DELETE],
-        ['insert', INSERT],
         ['duplicate', DUPLICATE],
-    ])(
-        'has no executable descriptor for a %s and is refused by the versioned envelope route',
-        async (_name, action) => {
-            expect(isExecutableAppActionType(action.type)).toBe(false);
-            await expect(runThroughEnvelope([structuredClone(action)], 'refused')).rejects.toThrow(NOT_DETERMINISTIC);
-            expect(clipEnd('clip-1')).toBe(32);
-        }
-    );
+    ])('has an executable descriptor for %s', (_name, action) => {
+        expect(isExecutableAppActionType(action.type)).toBe(true);
+    });
+
+    describe('replaying a prepared time edit on an identical project', () => {
+        it.each([
+            ['delete', DELETE],
+            ['duplicate', DUPLICATE_WHOLE],
+        ] as const)('creates the same clip and note ids on replay for a %s time edit', async (_name, action) => {
+            seedProject({ withNotes: true });
+            const baseRevision = captureProjectRevision();
+            const command = serializeTimeEditCommand(structuredClone(action), baseRevision);
+            const firstRun = timeEditBatchRunner([command], `replay-first-${_name}`, baseRevision);
+            const secondRun = timeEditBatchRunner([command], `replay-second-${_name}`, baseRevision);
+            const seededNotes = noteIds();
+
+            expect(await firstRun()).toMatchObject({ status: 'committed' });
+            const firstClips = createdClipIds();
+            const firstNotes = noteIds();
+
+            resetToSeededProject();
+            expect(await secondRun()).toMatchObject({ status: 'committed' });
+            const secondClips = createdClipIds();
+            const secondNotes = noteIds();
+
+            expect(firstClips).toHaveLength(1);
+            expect(secondClips).toEqual(firstClips);
+            expect(firstNotes).not.toEqual(seededNotes);
+            expect(secondNotes).toEqual(firstNotes);
+        });
+    });
 
     it('commits a delete of eight beats, closing the gap so the clip ends eight beats earlier', async () => {
         const result = await executeAppActionBatch([DELETE]);

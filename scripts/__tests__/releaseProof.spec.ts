@@ -72,6 +72,7 @@ vi.mock('fflate', async (importOriginal) => {
 
 import { readReleaseInventory, type ReleaseInventory } from '../checkReleaseInventory';
 import { ELECTRON_RUNTIME_CONTRACT, type ElectronRuntimeContract } from '../electronRuntimeContract';
+import { STAGED_ELECTRON_FFMPEG_PATH } from '../patentFreeElectronFfmpeg';
 import {
     ELECTRON_FFMPEG_BUILD_INPUTS,
     RELEASE_PROOF_ARCHIVE_LIMITS,
@@ -98,6 +99,9 @@ const WEBLLM_PACKAGED_PATH_LIST_DIGEST = '6862bf9fc5a4d088afba2a707ffe179ab2862b
 const fixtureRoots: string[] = [];
 const electronRepository = 'https://example.test/electron/electron';
 const ffmpegRepository = 'https://example.test/chromium/ffmpeg';
+const faustRepository = 'https://example.test/faust/faust';
+const faustlibrariesRepository = 'https://example.test/faust/faustlibraries';
+const lamejsRepository = 'https://example.test/lamejs/lamejs';
 
 type SourceRepositoryTemplate = {
     ffmpegSource: string;
@@ -369,10 +373,7 @@ function createDesktopZip(fixture: Fixture, archiveDirectory: string, options: D
                 : packagedFfmpegBytes
         );
     }
-    const runtimeFfmpeg = join(
-        fixture.root,
-        'node_modules/electron/dist/Electron.app/Contents/Frameworks/Electron Framework.framework/Versions/A/Libraries/libffmpeg.dylib'
-    );
+    const runtimeFfmpeg = join(fixture.root, STAGED_ELECTRON_FFMPEG_PATH);
     if (options.runtimeFfmpeg !== 'missing') {
         write(
             runtimeFfmpeg,
@@ -691,7 +692,7 @@ function refreshSourceArchiveHash(fixture: Fixture): string {
 }
 
 function embeddedPythonHelper(name: string): string {
-    const source = readFileSync(join(workspaceRoot, 'scripts/releaseProof.ts'), 'utf8');
+    const source = readFileSync(join(workspaceRoot, 'scripts/release-proof/publication-scripts.ts'), 'utf8');
     const delimiter = String.fromCharCode(96);
     const opening = `const ${name} = String.raw${delimiter}`;
     const start = source.indexOf(opening);
@@ -806,9 +807,80 @@ async function createCorrespondingSourceFixture() {
             revision: git(ffmpegSource, ['rev-parse', 'HEAD']),
         },
     };
+    const faustSource = createRepository(base, 'faust', faustRepository, {
+        'COPYING.txt': 'fixture Faust LGPL text\n',
+        Makefile: 'all:\n',
+        'build/Makefile': 'VERSION := 2.90.19\nwasmlib:\n',
+        'build/emcc/CMakeLists.txt': 'set(CMAKE_CXX_COMPILER em++)\n',
+    });
+    const initialFaustCommit = git(faustSource, ['rev-parse', 'HEAD']);
+    execFileSync('git', ['update-index', '--add', '--cacheinfo', `160000,${initialFaustCommit},libraries`], {
+        cwd: faustSource,
+    });
+    execFileSync(
+        'git',
+        ['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.test', 'commit', '-qm', 'Add submodule gitlink'],
+        { cwd: faustSource }
+    );
+    const faustlibrariesSource = createRepository(base, 'faustlibraries', faustlibrariesRepository, {
+        'README.md': 'fixture Faust libraries\n',
+        Makefile: 'all:\n',
+        'all.lib': 'import("library.lib");\n',
+    });
+    const lamejsSource = createRepository(base, 'lamejs', lamejsRepository, {
+        LICENSE: 'fixture lamejs LGPL text\n',
+        'package.json': JSON.stringify({
+            name: '@breezystack/lamejs',
+            version: '1.2.7',
+            scripts: { build: 'vite build' },
+        }),
+        'pnpm-lock.yaml': "lockfileVersion: '6.0'\n",
+        'vite.config.ts': 'export default {};\n',
+        'src/js/index.js': 'export class Mp3Encoder {}\n',
+    });
+    const faustRevision = git(faustSource, ['rev-parse', 'HEAD']);
+    const faustlibrariesRevision = git(faustlibrariesSource, ['rev-parse', 'HEAD']);
+    const lamejsRevision = git(lamejsSource, ['rev-parse', 'HEAD']);
+    const sourcesJson = JSON.stringify({
+        schemaVersion: 1,
+        components: [
+            {
+                id: 'faustwasm',
+                sources: [
+                    {
+                        id: 'faust-core',
+                        repository: faustRepository,
+                        revision: faustRevision,
+                        archive: `https://example.test/faust-${faustRevision}.tar.gz`,
+                        relationship: 'embedded-version-match',
+                    },
+                    {
+                        id: 'faust-libraries',
+                        repository: faustlibrariesRepository,
+                        revision: faustlibrariesRevision,
+                        archive: `https://example.test/faustlibraries-${faustlibrariesRevision}.tar.gz`,
+                        relationship: 'embedded-library-match',
+                    },
+                ],
+            },
+            {
+                id: 'lamejs',
+                sources: [
+                    {
+                        id: 'lamejs',
+                        repository: lamejsRepository,
+                        revision: lamejsRevision,
+                        archive: `https://example.test/lamejs-${lamejsRevision}.tar.gz`,
+                        relationship: 'npm-gitHead',
+                    },
+                ],
+            },
+        ],
+    });
     const root = createRepository(base, 'sourdaw', 'https://example.test/sourdaw', {
         'package.json': JSON.stringify({ devDependencies: { electron: runtimeContract.specifier } }),
         'public/legal/ELECTRON-SOURCES.json': JSON.stringify(runtimeContract),
+        'public/legal/SOURCES.json': sourcesJson,
         'path/member': 'directory sibling\n',
         'path.txt': 'file sibling\n',
         'script.sh': '#!/bin/sh\nexit 0\n',
@@ -817,20 +889,43 @@ async function createCorrespondingSourceFixture() {
     symlinkSync('path/member', join(root, 'link-to-member'));
     const revision = commit(root, 'Executable and relative link');
     const candidate = join(base, 'candidate');
-    await assembleCorrespondingSourceProof(root, candidate, electronSource, ffmpegSource, runtimeContract);
-    return { base, root, candidate, electronSource, ffmpegSource, runtimeContract, expectedRevision: revision };
+    await assembleCorrespondingSourceProof(root, candidate, electronSource, ffmpegSource, runtimeContract, {
+        faust: faustSource,
+        faustlibraries: faustlibrariesSource,
+        lamejs: lamejsSource,
+    });
+    return {
+        base,
+        root,
+        candidate,
+        electronSource,
+        ffmpegSource,
+        faustSource,
+        faustlibrariesSource,
+        lamejsSource,
+        runtimeContract,
+        expectedRevision: revision,
+    };
 }
 
 type SourceProofFixtureManifest = {
     sourceRevision: string;
     chromium: ElectronRuntimeContract['chromium'];
     sources: Record<
-        'sourdaw' | 'electron' | 'ffmpeg',
-        { archivePath: string; archiveSha256: string; treeSha1: string }
+        'sourdaw' | 'electron' | 'ffmpeg' | 'faust' | 'faustlibraries' | 'lamejs',
+        {
+            archivePath: string;
+            commitPath: string;
+            treeObjectsPath: string;
+            archiveSha256: string;
+            treeSha1: string;
+            revision: string;
+        }
     >;
     buildInputs: Record<string, string>;
     ffmpegPatches: string[];
     recipes: Record<'win32-x64' | 'linux-x64', unknown>;
+    lgplRecipes: unknown;
 };
 
 function sourceProofFixtureManifest(candidate: string): SourceProofFixtureManifest {
@@ -869,13 +964,26 @@ describe('Windows and Linux corresponding source proof', { timeout: 30_000 }, ()
     });
 
     it('keeps partial evidence private on an upstream identity failure and preserves an existing output', async () => {
-        const { base, root, electronSource, ffmpegSource, runtimeContract } = await createCorrespondingSourceFixture();
+        const {
+            base,
+            root,
+            electronSource,
+            ffmpegSource,
+            faustSource,
+            faustlibrariesSource,
+            lamejsSource,
+            runtimeContract,
+        } = await createCorrespondingSourceFixture();
         write(join(ffmpegSource, 'libavcodec/codec.c'), 'int codec(void) { return 2; }\n');
         commit(ffmpegSource, 'Advance FFmpeg checkout beyond the pinned revision');
         const output = join(base, 'second-candidate');
         const siblings = readdirSync(base).sort();
         const assemble = () =>
-            assembleCorrespondingSourceProof(root, output, electronSource, ffmpegSource, runtimeContract);
+            assembleCorrespondingSourceProof(root, output, electronSource, ffmpegSource, runtimeContract, {
+                faust: faustSource,
+                faustlibraries: faustlibrariesSource,
+                lamejs: lamejsSource,
+            });
 
         await expect(assemble()).rejects.toThrow('FFmpeg source checkout HEAD does not match the pinned revision');
         expect(existsSync(output)).toBe(false);
@@ -890,13 +998,30 @@ describe('Windows and Linux corresponding source proof', { timeout: 30_000 }, ()
 
     it('admits the source-only candidate through check-source and refuses it through check', async () => {
         const { candidate, root, runtimeContract, expectedRevision } = await createCorrespondingSourceFixture();
-
         await expect(
             runReleaseProofCli(['check-source', '--candidate', candidate], root, runtimeContract)
         ).resolves.toBe(`corresponding source proof valid: ${expectedRevision}\n`);
-        await expect(runReleaseProofCli(['check', '--candidate', candidate], root, runtimeContract)).rejects.toThrow(
-            'release-proof.json: file is missing or unsafe'
-        );
+        const stagedBytes = Buffer.from('staged non-proprietary dylib fixture');
+        write(join(root, STAGED_ELECTRON_FFMPEG_PATH), stagedBytes);
+        const checkContract: ElectronRuntimeContract = {
+            ...runtimeContract,
+            targets: runtimeContract.targets.map((target) => {
+                if (target.platform !== 'darwin' || target.arch !== 'arm64') {
+                    return target;
+                }
+                return { ...target, ffmpegSha256: createHash('sha256').update(stagedBytes).digest('hex') };
+            }),
+        };
+        let networkCalls = 0;
+        const offlineFetcher: typeof fetch = () => {
+            networkCalls += 1;
+            throw new Error('unexpected FFmpeg network fetch during staged cache hit');
+        };
+
+        await expect(
+            runReleaseProofCli(['check', '--candidate', candidate], root, checkContract, { fetcher: offlineFetcher })
+        ).rejects.toThrow('release-proof.json: file is missing or unsafe');
+        expect(networkCalls).toBe(0);
     });
 
     it('rejects an Electron archive from another commit tree even when the candidate refreshes its digests', async () => {
@@ -978,6 +1103,174 @@ describe('Windows and Linux corresponding source proof', { timeout: 30_000 }, ()
                 'corresponding source candidate file census contains missing or unreferenced files',
             ])
         );
+    });
+
+    it('archives the pinned Faust, Faust libraries and lamejs source trees in the candidate and manifest', async () => {
+        const fixture = await createCorrespondingSourceFixture();
+        const claim = sourceProofFixtureManifest(fixture.candidate);
+        for (const [key, checkout, prefix] of [
+            ['faust', fixture.faustSource, 'faust'],
+            ['faustlibraries', fixture.faustlibrariesSource, 'faustlibraries'],
+            ['lamejs', fixture.lamejsSource, 'lamejs'],
+        ] as const) {
+            const revision = git(checkout, ['rev-parse', 'HEAD']);
+            const source = claim.sources[key];
+            expect(source.revision).toBe(revision);
+            expect(source.archivePath).toBe(`source/${prefix}-${revision}.tar.gz`);
+            expect(source.commitPath).toBe(`source/${prefix}-${revision}.commit`);
+            expect(source.treeObjectsPath).toBe(`source/${prefix}-${revision}.trees`);
+            expect(source.treeSha1).toBe(git(checkout, ['rev-parse', 'HEAD^{tree}']));
+            expect(existsSync(join(fixture.candidate, source.archivePath))).toBe(true);
+            expect(existsSync(join(fixture.candidate, source.commitPath))).toBe(true);
+            expect(existsSync(join(fixture.candidate, source.treeObjectsPath))).toBe(true);
+        }
+        expect(git(fixture.faustSource, ['ls-tree', 'HEAD', 'libraries'])).toMatch(
+            /^160000 commit [0-9a-f]{40}\tlibraries$/u
+        );
+        expect(claim.lgplRecipes).toMatchObject({
+            faust: {
+                layout: 'Extract or check out the faust source as <work>/faust and the faustlibraries source into its libraries submodule directory <work>/faust/libraries.',
+                configureAndBuild: 'mkdir -p <work>/faust/build/lib && make -C <work>/faust/build wasmlib',
+            },
+            lamejs: { build: 'pnpm build', buildEntry: './src/js/index.js' },
+        });
+        expect(await validateCorrespondingSourceProof(fixture)).toEqual([]);
+    });
+
+    it('rejects a tampered tree-objects pack or a missing tree-objects pack', async () => {
+        const fixture = await createCorrespondingSourceFixture();
+        const claim = sourceProofFixtureManifest(fixture.candidate);
+        const packPath = join(fixture.candidate, claim.sources.faust.treeObjectsPath);
+        truncateSync(packPath, 10);
+        expect(await validateCorrespondingSourceProof(fixture)).toContain(
+            'Faust compiler source archive contents do not match the pinned commit tree'
+        );
+        rmSync(packPath);
+        expect(await validateCorrespondingSourceProof(fixture)).not.toEqual([]);
+    });
+
+    it('rejects a tree-objects pack with an appended unreachable non-tree frame', async () => {
+        const fixture = await createCorrespondingSourceFixture();
+        const claim = sourceProofFixtureManifest(fixture.candidate);
+        const packPath = join(fixture.candidate, claim.sources.faust.treeObjectsPath);
+        const pack = readFileSync(packPath);
+        const badLength = Buffer.alloc(4);
+        badLength.writeUInt32BE(3);
+        // Append a framing-valid non-tree frame while keeping all real tree frames intact.
+        const corrupted = Buffer.concat([pack, badLength, Buffer.from([1, 2, 3])]);
+        expect(corrupted.length).toBe(pack.length + 7);
+        write(packPath, corrupted);
+        expect(await validateCorrespondingSourceProof(fixture)).toContain(
+            'Faust compiler source archive contents do not match the pinned commit tree'
+        );
+    });
+
+    it('rejects a Faust source archive swapped to another commit tree even when manifest digests are refreshed', async () => {
+        const fixture = await createCorrespondingSourceFixture();
+        const claim = sourceProofFixtureManifest(fixture.candidate);
+        write(join(fixture.faustSource, 'compiler/extra.cc'), 'int extra(void) { return 1; }\n');
+        const changedRevision = commit(fixture.faustSource, 'Advance Faust compiler tree');
+        const archive = join(fixture.candidate, claim.sources.faust.archivePath);
+        execFileSync(
+            'git',
+            [
+                'archive',
+                '--format=tar.gz',
+                `--prefix=faust-${claim.sources.faust.revision}/`,
+                `--output=${archive}`,
+                changedRevision,
+            ],
+            { cwd: fixture.faustSource }
+        );
+        claim.sources.faust.archiveSha256 = hash(archive);
+        claim.sources.faust.treeSha1 = git(fixture.faustSource, ['rev-parse', 'HEAD^{tree}']);
+        writeJson(join(fixture.candidate, SOURCE_PROOF_MANIFEST), claim);
+        expect(await validateCorrespondingSourceProof(fixture)).toContain(
+            'Faust compiler source archive contents do not match the pinned commit tree'
+        );
+    });
+
+    it('rejects a missing lamejs source archive', async () => {
+        const fixture = await createCorrespondingSourceFixture();
+        const claim = sourceProofFixtureManifest(fixture.candidate);
+        rmSync(join(fixture.candidate, claim.sources.lamejs.archivePath));
+        expect(await validateCorrespondingSourceProof(fixture)).toContain('lamejs source archive is missing or unsafe');
+    });
+
+    it('refuses assembly from an unpinned lamejs checkout', async () => {
+        const fixture = await createCorrespondingSourceFixture();
+        write(join(fixture.lamejsSource, 'src/js/extra.js'), 'export const extra = 1;\n');
+        commit(fixture.lamejsSource, 'Advance lamejs checkout beyond the pinned revision');
+        const output = join(fixture.base, 'unpinned-lamejs-candidate');
+        await expect(
+            assembleCorrespondingSourceProof(
+                fixture.root,
+                output,
+                fixture.electronSource,
+                fixture.ffmpegSource,
+                fixture.runtimeContract,
+                {
+                    faust: fixture.faustSource,
+                    faustlibraries: fixture.faustlibrariesSource,
+                    lamejs: fixture.lamejsSource,
+                }
+            )
+        ).rejects.toThrow('lamejs source checkout HEAD does not match the pinned revision');
+        expect(existsSync(output)).toBe(false);
+    });
+
+    it('passes the three LGPL checkouts through assemble-source CLI flags', async () => {
+        const fixture = await createCorrespondingSourceFixture();
+        const output = join(fixture.base, 'cli-source-candidate');
+        await expect(
+            runReleaseProofCli(
+                [
+                    'assemble-source',
+                    '--output',
+                    output,
+                    '--electron-source',
+                    fixture.electronSource,
+                    '--ffmpeg-source',
+                    fixture.ffmpegSource,
+                    '--faust-source',
+                    fixture.faustSource,
+                    '--faustlibraries-source',
+                    fixture.faustlibrariesSource,
+                    '--lamejs-source',
+                    fixture.lamejsSource,
+                ],
+                fixture.root,
+                fixture.runtimeContract
+            )
+        ).resolves.toBe(`corresponding source proof assembled: ${fixture.expectedRevision}\n`);
+        await expect(
+            runReleaseProofCli(['check-source', '--candidate', output], fixture.root, fixture.runtimeContract)
+        ).resolves.toBe(`corresponding source proof valid: ${fixture.expectedRevision}\n`);
+    });
+
+    it('refuses assemble-source when an LGPL checkout flag is missing', async () => {
+        const fixture = await createCorrespondingSourceFixture();
+        const output = join(fixture.base, 'missing-flag-candidate');
+        await expect(
+            runReleaseProofCli(
+                [
+                    'assemble-source',
+                    '--output',
+                    output,
+                    '--electron-source',
+                    fixture.electronSource,
+                    '--ffmpeg-source',
+                    fixture.ffmpegSource,
+                    '--faust-source',
+                    fixture.faustSource,
+                    '--faustlibraries-source',
+                    fixture.faustlibrariesSource,
+                ],
+                fixture.root,
+                fixture.runtimeContract
+            )
+        ).rejects.toThrow('--lamejs-source is required');
+        expect(existsSync(output)).toBe(false);
     });
 });
 

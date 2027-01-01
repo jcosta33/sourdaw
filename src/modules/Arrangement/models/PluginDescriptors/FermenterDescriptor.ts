@@ -55,7 +55,7 @@ const FERMENTER_PARAMS: readonly PluginParamDef[] = [
     { id: 'ksBrightness', label: 'Brightness', min: 0.1, max: 1, default: 0.7, unit: '' },
 
     // Granular
-    { id: 'grainDensity', label: 'Density', min: 1, max: 100, default: 20, unit: 'g/s' },
+    { id: 'grainDensity', label: 'Density', min: 1, max: 100, default: 20, unit: '/s' },
     { id: 'grainSize', label: 'Size', min: 5, max: 500, default: 50, unit: 'ms' },
     { id: 'grainPosition', label: 'Position', min: 0, max: 1, default: 0, unit: '' },
     { id: 'grainSpray', label: 'Spray', min: 0, max: 1, default: 0.1, unit: '' },

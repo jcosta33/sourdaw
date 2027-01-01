@@ -1,18 +1,17 @@
-//! Audit #4591 — one non-finite input sample must not silence the reverb for
-//! the rest of the session. The input scrub in `process_outputs` maps a
-//! non-finite input sample to silence before any engine state can see it; a
-//! NaN that reaches a delay line instead keeps recirculating in the tank, and
-//! the wet path stays dead for the rest of the session while the dry blend
-//! keeps sounding normal.
+//! One non-finite input sample must not silence the reverb for the rest of the
+//! session. The input scrub in `process_outputs` maps a non-finite input sample
+//! to silence before any engine state can see it; a NaN that reaches a delay
+//! line instead keeps recirculating in the tank, and the wet path stays dead
+//! for the rest of the session while the dry blend keeps sounding normal.
 //!
-//! That defect shape dictates where this audit may look. The algorithm sweep
+//! That defect shape dictates where this guard may look. The algorithm sweep
 //! runs at mix 1.0, where the dry path has zero weight and the output is the
 //! wet path alone: at any lower mix the dry blend alone crosses every level
 //! this file asserts, so a reverted scrub — wet dead, dry healthy — would
 //! pass unnoticed. The zero-mix case keeps its own subject, that the dry
 //! signal itself must survive a poisoned block untouched.
 //!
-//! The audit measures the whole recovery window three ways, because each
+//! The guard measures the whole recovery window three ways, because each
 //! bound alone admits a wedge: one peak aggregated across every block on both
 //! channels (an engine silent for 700 of the 750 blocks that leaks audio in
 //! the last one has not recovered), a bound on the first block allowed to
@@ -76,7 +75,7 @@ const END_LIVENESS_BLOCKS: usize = 8;
 /// onset is not a delay-line path but its grain scheduler. An engine that has
 /// not produced above-threshold audio one longest-path later has not
 /// recovered late — its tank is still recirculating the poison, which is the
-/// defect this audit exists to catch. 160 blocks keeps that verdict clear of
+/// defect this guard exists to catch. 160 blocks keeps that verdict clear of
 /// the window's end, where the liveness filter runs.
 const FIRST_RECOVERY_BLOCK_LIMIT: usize = 160;
 
@@ -95,7 +94,7 @@ const FIRST_RECOVERY_BLOCK_LIMIT: usize = 160;
 /// liveness filter runs.
 const REVERSE_WET_ONSET_BLOCK_LIMIT: usize = 575;
 
-/// Wire id of the reverse-envelope engine — see `lib.rs`'s algorithm table.
+/// Wire id of the reverse-envelope engine.
 const REVERSE_ALGORITHM: f32 = 6.0;
 
 /// The first-recovery bound for one algorithm: the tank algorithms' longest
@@ -123,7 +122,6 @@ fn channel_peak(samples: &[f32]) -> f32 {
         .fold(0.0_f32, |peak, sample| peak.max(sample.abs()))
 }
 
-/// Both output-channel peaks of one block.
 fn stereo_output_peak(instance: &mut ProofChamberInstance) -> (f32, f32) {
     let left_ptr = instance.get_left_ptr();
     let right_ptr = instance.get_right_ptr();
@@ -138,7 +136,6 @@ fn stereo_output_peak(instance: &mut ProofChamberInstance) -> (f32, f32) {
     (channel_peak(left), channel_peak(right))
 }
 
-/// What one poisoned-input run produced across the whole recovery window.
 struct Recovery {
     /// Largest output sample either channel reached in any recovery block.
     left_peak: f32,

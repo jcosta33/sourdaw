@@ -1,5 +1,7 @@
 import { type ReactElement } from 'react';
 
+import { cn } from '#/utils/Styles/cn';
+
 import { type AutomationLane } from '../../../models/AutomationViewTypes';
 import { LANE_HEIGHT } from '../../helpers/automationViewHelpers';
 
@@ -13,7 +15,7 @@ import {
     useAutomationLaneState,
 } from './automationLaneRow/useAutomationLaneInteractions';
 import {
-    automationLaneRowClassName,
+    AUTOMATION_LANE_ROW_CLASS,
     buildAutomationLaneControlsProps,
     buildAutomationLaneGraphProps,
     buildAutomationLaneHeaderProps,
@@ -27,6 +29,7 @@ type AutomationLaneRowProps = {
     pixelsPerBeat: number;
     scrollX: number;
     containerWidth: number;
+    onCollapse?: () => void;
 };
 
 export const AutomationLaneRow = ({
@@ -35,6 +38,7 @@ export const AutomationLaneRow = ({
     pixelsPerBeat,
     scrollX,
     containerWidth,
+    onCollapse,
 }: AutomationLaneRowProps): ReactElement => {
     const state = useAutomationLaneState();
     const { view, currentValueRef } = useAutomationLaneView({
@@ -43,7 +47,6 @@ export const AutomationLaneRow = ({
         pixelsPerBeat,
         scrollX,
         containerWidth,
-        state,
     });
     const refs = useAutomationLaneRefs(lane.id);
     const { svgRef, rowRef } = refs;
@@ -58,7 +61,7 @@ export const AutomationLaneRow = ({
 
     return (
         <div
-            className={automationLaneRowClassName(view.isDisabled)}
+            className={cn(AUTOMATION_LANE_ROW_CLASS, view.isDisabled && 'opacity-50')}
             style={{ height: LANE_HEIGHT }}
             role="group"
             aria-label={`${lane.parameterName} automation lane`}
@@ -70,11 +73,16 @@ export const AutomationLaneRow = ({
             onContextMenu={interactions.handleContextMenu}
             ref={rowRef}
         >
-            <AutomationLaneHeader {...buildAutomationLaneHeaderProps(lane, view)} currentValueRef={currentValueRef} />
+            <AutomationLaneHeader
+                {...buildAutomationLaneHeaderProps(lane, view)}
+                currentValueRef={currentValueRef}
+                onCollapse={onCollapse}
+            />
             <AutomationLaneControls {...buildAutomationLaneControlsProps(lane, state, interactions)} />
             <AutomationLaneGraph
                 {...buildAutomationLaneGraphProps({ lane, view, state, interactions })}
                 svgRef={svgRef}
+                isCollapsible={onCollapse !== undefined}
             />
             {state.contextMenu !== null ? (
                 <AutomationContextMenu
