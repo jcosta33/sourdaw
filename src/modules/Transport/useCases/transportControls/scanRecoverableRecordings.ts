@@ -8,12 +8,20 @@ import {
     type RecoverableRecordingTakeItem,
 } from '../../stores/recoveredRecordingsStore';
 
-function notifyFoundRecoverableTakes(takesCount: number, hadTakesForProject: boolean, silent: boolean): void {
-    if (silent || takesCount === 0 || hadTakesForProject) {
+function notifyFoundRecoverableTakes({
+    count,
+    hadTakesForProject,
+    silent,
+}: {
+    count: number;
+    hadTakesForProject: boolean;
+    silent: boolean;
+}): void {
+    if (silent || count === 0 || hadTakesForProject) {
         return;
     }
-    let countLabel = `${String(takesCount)} unfinished recordings were found from a previous session.`;
-    if (takesCount === 1) {
+    let countLabel = `${String(count)} unfinished recordings were found from a previous session.`;
+    if (count === 1) {
         countLabel = '1 unfinished recording was found from a previous session.';
     }
     notifyUser(`${countLabel} Recover or discard it from the project bar.`, 'warning');
@@ -40,6 +48,6 @@ export async function scanRecoverableRecordings(
         return [];
     }
     recoveredRecordingsStore.set({ projectId, takes });
-    notifyFoundRecoverableTakes(takes.length, hadTakesForProject, options?.silent === true);
+    notifyFoundRecoverableTakes({ count: takes.length, hadTakesForProject, silent: options?.silent === true });
     return takes;
 }
