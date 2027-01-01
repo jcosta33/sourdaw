@@ -1572,12 +1572,20 @@ describe('advanceSetlistItemEnd', () => {
 
         transportRuntime.loopStart = 0;
         transportRuntime.loopEnd = 8;
-        updateSetlistItem('a', { estimatedDuration: -1 });
+        seed({
+            autoAdvance: false,
+            currentIndex: 0,
+            items: [makeItem({ id: 'a', autoStop: true, estimatedDuration: -1 })],
+        });
         advanceSetlistItemEnd();
         expect(setlistItemEndStore.value?.blockedByLoop).toBe(false);
 
         // Paused (startBeat !== null, isPlaying: false) loop toggle updates blockedByLoop.
-        updateSetlistItem('a', { estimatedDuration: 10 });
+        seed({
+            autoAdvance: false,
+            currentIndex: 0,
+            items: [makeItem({ id: 'a', autoStop: true, estimatedDuration: 10 })],
+        });
         transportRuntime.isLooping = false;
         armAtBeat(0);
         setPlaying(false);
