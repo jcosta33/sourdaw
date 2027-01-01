@@ -347,7 +347,7 @@ describe('TunerPanel', () => {
         expect(screen.getByText('Tracking')).toBeInTheDocument();
         expect(queryNoteReadout('A4')).toBeInTheDocument();
         expect(screen.getByText('+0.0 ct')).toBeInTheDocument();
-        expect(screen.getByText(/440\.0 Hz/)).toBeInTheDocument();
+        expect(screen.getByText('440.0 Hz', { exact: false, selector: 'text' })).toBeInTheDocument();
         expect(screen.getByText('target 440.0 Hz')).toBeInTheDocument();
         expect(screen.getByText('Confidence 95%')).toBeInTheDocument();
     });
@@ -428,6 +428,7 @@ describe('TunerPanel', () => {
             if (!draw) {
                 throw new Error('Needle frame missing');
             }
+            stroke.mockClear();
             draw(0);
             expect(stroke).toHaveBeenCalledTimes(2);
             stroke.mockClear();
@@ -445,7 +446,7 @@ describe('TunerPanel', () => {
         fixtureState.confidence = Math.fround(0.30000004);
         render(<TunerPanel deviceId={mockDeviceId} />);
         expect(queryNoteReadout('A4')).toBeInTheDocument();
-        expect(screen.getByText(/440\.0 Hz/)).toBeInTheDocument();
+        expect(screen.getByText('440.0 Hz', { exact: false, selector: 'text' })).toBeInTheDocument();
     });
 
     it('clamps an above-range confidence to 100% on the confidence readout', () => {
