@@ -10,6 +10,7 @@ import {
     updateAutomationPoint,
     setAutomationPointTension,
     startAutomationPointDrag,
+    flushPendingGainRecordingHistory,
     beginDrawSession,
     paintDrawPoint,
     endDrawSession,
@@ -226,6 +227,7 @@ export const onTensionMouseDown = (
                 return;
             }
             const finalTension = currentTension;
+            flushPendingGainRecordingHistory(lane.id);
             pushUndoEntry(
                 'Change automation tension',
                 () => restore(finalTension, initialTension),
@@ -353,6 +355,23 @@ function pushPointMoveUndo({
     });
 }
 
+function findUniqueDraggedPoint(
+    lane: AutomationLane,
+    pointBeat: number,
+    pointId: string | undefined
+): AutomationPoint | undefined {
+    const candidates = lane.points.filter((point) => {
+        if (pointId !== undefined) {
+            return pointId.length > 0 && point.id === pointId;
+        }
+        return Math.abs(point.beat - pointBeat) < 0.05;
+    });
+    if (candidates.length !== 1) {
+        return undefined;
+    }
+    return candidates[0];
+}
+
 export const onPointMouseDown = (
     pointBeat: number,
     event: ReactMouseEvent,
@@ -379,16 +398,7 @@ export const onPointMouseDown = (
         return noopCancel;
     }
 
-    const candidates = lane.points.filter((point) => {
-        if (pointId !== undefined) {
-            return pointId.length > 0 && point.id === pointId;
-        }
-        return Math.abs(point.beat - pointBeat) < 0.05;
-    });
-    if (candidates.length !== 1) {
-        return noopCancel;
-    }
-    const origPoint = candidates[0];
+    const origPoint = findUniqueDraggedPoint(lane, pointBeat, pointId);
     if (!origPoint) {
         return noopCancel;
     }
@@ -461,5 +471,6 @@ export const applyCurveSelect = (laneId: string, beat: number, curve: Automation
         return { ...point, curve, tension: point.tension || 0.5 };
     });
     writePointShapes(laneId, shapes);
+    flushPendingGainRecordingHistory(laneId);
     pushPointShapeUndo('Change automation curve', laneId, pointsBefore);
 };

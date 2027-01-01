@@ -2,6 +2,7 @@ import { pushUndoEntry } from '#/modules/Command/useCases';
 
 import { automationStore } from '../../stores/automationStore';
 import { findFollowerLaneRefusal } from '../automation/findFollowerLaneRefusal';
+import { flushPendingGainRecordingHistory } from '../automationRecording/flushPendingGainRecordingHistory';
 
 export function deleteSelectedPoints(laneId: string, selectedBeats: number[]): void {
     const state = automationStore.value;
@@ -22,6 +23,7 @@ export function deleteSelectedPoints(laneId: string, selectedBeats: number[]): v
         lanes: state.lanes.map((length) => (length.id === laneId ? { ...length, points: remainingPoints } : length)),
     });
 
+    flushPendingGainRecordingHistory(laneId);
     pushUndoEntry(
         'Delete automation points',
         () => {

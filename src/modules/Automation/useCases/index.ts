@@ -14,6 +14,7 @@ export { getClipAutomationMoveState } from './automation/getClipAutomationMoveSt
 export { deleteAutomationTimeRange } from './automation/deleteAutomationTimeRange';
 export { recordAutomationValue } from './automationRecording/recordAutomationValue';
 export { captureAutomationRecordingRollback } from './automationRecording/captureAutomationRecordingRollback';
+export { flushPendingGainRecordingHistory } from './automationRecording/flushPendingGainRecordingHistory';
 export { hasPendingGainRecordingHistory } from './automationRecording/hasPendingGainRecordingHistory';
 export { setAutomationRecordingDependencies } from './automationRecording/recordingDependencies';
 export { setModulationDependencies } from './modulation/modulationDependencies';

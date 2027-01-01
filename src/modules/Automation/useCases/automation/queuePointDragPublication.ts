@@ -9,10 +9,7 @@ import {
 import { isRecord } from '#/utils/structuralEquality';
 
 import { findRawAutomationLane } from '../../services/findRawAutomationLane';
-import { captureOrdinaryGainHistoryPrefix } from '../automationRecording/captureOrdinaryGainHistoryPrefix';
-import { commitRecordingLaneHistory } from '../automationRecording/commitRecordingLaneHistory';
-import { laneBaselines } from '../automationRecording/recordingSessionState';
-import { finalizedGainHistoryEpochs, writePassCompBaselines } from '../automationRecording/writePassCompBaselines';
+import { flushPendingGainRecordingHistory } from '../automationRecording/flushPendingGainRecordingHistory';
 
 type PendingPointDragPublication = {
     laneId: string;
@@ -71,29 +68,6 @@ function isEntryPublished(entry: PendingPointDragPublication): boolean {
     return isRecord(target) && target.beat === entry.finalBeat && target.value === entry.finalValue;
 }
 
-function finalizePendingGainHistory(laneId: string): void {
-    const segment = writePassCompBaselines.get(laneId);
-    if (segment === undefined) {
-        return;
-    }
-    const completeOrdinaryPrefix = captureOrdinaryGainHistoryPrefix(laneId, {
-        points: segment.beforePoints,
-        comp: segment.beforeComp,
-    });
-    writePassCompBaselines.delete(laneId);
-    laneBaselines.delete(laneId);
-    completeOrdinaryPrefix?.();
-    commitRecordingLaneHistory([
-        {
-            laneId,
-            beforePoints: segment.beforePoints,
-            afterPoints: segment.afterPoints,
-            comp: { before: segment.beforeComp, after: segment.afterComp },
-        },
-    ]);
-    finalizedGainHistoryEpochs.set(laneId, (finalizedGainHistoryEpochs.get(laneId) ?? 0) + 1);
-}
-
 function flushLaneIfPublished(
     laneId: string,
     entries: PendingPointDragPublication[],
@@ -112,7 +86,7 @@ function flushLaneIfPublished(
         return;
     }
     pendingByLane.delete(laneId);
-    finalizePendingGainHistory(laneId);
+    flushPendingGainRecordingHistory(laneId);
     for (const entry of surviving) {
         entry.onPublished();
     }
@@ -144,7 +118,7 @@ function ensureSubscribed(): void {
 
 export function queuePointDragPublication(entry: PendingPointDragPublication): void {
     if (getCrdtDoc(DOC_PREFIX_ROOT) === undefined && entry.laneObjectId === undefined) {
-        finalizePendingGainHistory(entry.laneId);
+        flushPendingGainRecordingHistory(entry.laneId);
         entry.onPublished();
         return;
     }
@@ -153,7 +127,7 @@ export function queuePointDragPublication(entry: PendingPointDragPublication): v
     }
     const existing = pendingByLane.get(entry.laneId);
     if ((!existing || existing.length === 0) && isEntryPublished(entry)) {
-        finalizePendingGainHistory(entry.laneId);
+        flushPendingGainRecordingHistory(entry.laneId);
         entry.onPublished();
         return;
     }

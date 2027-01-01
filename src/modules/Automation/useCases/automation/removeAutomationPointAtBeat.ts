@@ -13,6 +13,12 @@ import { getAutomationStoreState } from '../getAutomationStoreState';
 import { findFollowerLaneRefusal } from './findFollowerLaneRefusal';
 
 type RemovePointAction = Extract<AppAction, { type: 'removeAutomationPoint' }>;
+type RemovalPlan = {
+    firstIndex: number;
+    batchActions: RemovePointAction[] | null;
+    expectedBeatGroup: readonly AutomationPointSnapshot[] | null;
+};
+
 const CHANGED_WARNING = 'The automation lane changed while its point removal was waiting.';
 
 function readLaneObjectId(laneId: string) {
@@ -57,6 +63,30 @@ function beatGroupMatches(laneId: string, beat: number, expectedPoints: readonly
     );
 }
 
+function resolveRemovalPlan(
+    laneId: string,
+    expectedPoints: readonly AutomationPointSnapshot[],
+    firstBeat: number
+): RemovalPlan | null {
+    const lane = getAutomationStoreState()?.lanes.find((candidate) => candidate.id === laneId);
+    if (!lane) {
+        return null;
+    }
+    const firstIndex = lane.points.findIndex((point) => point.beat === firstBeat);
+    if (firstIndex < 0) {
+        return null;
+    }
+    const batchActions = buildUniqueIdRemovals(laneId, lane.points, expectedPoints);
+    let expectedBeatGroup: readonly AutomationPointSnapshot[] | null = null;
+    if (expectedPoints.length > 1 && batchActions === null) {
+        expectedBeatGroup = expectedPoints;
+        if (!beatGroupMatches(laneId, firstBeat, expectedBeatGroup)) {
+            return null;
+        }
+    }
+    return { firstIndex, batchActions, expectedBeatGroup };
+}
+
 function findPointRemovalRefusal(
     laneId: string,
     rootIdentity: string,
@@ -93,30 +123,22 @@ export async function removeAutomationPointAtBeat(
     }
     const rootIdentity = captureProjectRootIdentity();
     const laneObjectId = readLaneObjectId(laneId);
-    const lane = getAutomationStoreState()?.lanes.find((candidate) => candidate.id === laneId);
-    const firstIndex = lane?.points.findIndex((point) => point.beat === firstExpected.beat) ?? -1;
-    let batchActions: RemovePointAction[] | null = null;
-    if (lane) {
-        batchActions = buildUniqueIdRemovals(laneId, lane.points, expectedPoints);
-    }
-    let expectedBeatGroup: readonly AutomationPointSnapshot[] | null = null;
-    if (expectedPoints.length > 1 && batchActions === null) {
-        expectedBeatGroup = expectedPoints;
-    }
-    if (firstIndex < 0 || (expectedBeatGroup !== null && !beatGroupMatches(laneId, firstExpected.beat, expectedBeatGroup))) {
+    const plan = resolveRemovalPlan(laneId, expectedPoints, firstExpected.beat);
+    if (!plan) {
         notifyUser(CHANGED_WARNING, 'warning');
         return;
     }
+
     function findPreExecuteRefusal(): string | null {
-        return findPointRemovalRefusal(laneId, rootIdentity, laneObjectId, expectedBeatGroup);
+        return findPointRemovalRefusal(laneId, rootIdentity, laneObjectId, plan?.expectedBeatGroup ?? null);
     }
 
     function findCommitRefusal(): string | null {
         return findPointRemovalRefusal(laneId, rootIdentity, laneObjectId, null);
     }
 
-    if (batchActions !== null) {
-        await executeUserAppActionBatch(batchActions, {
+    if (plan.batchActions !== null) {
+        await executeUserAppActionBatch(plan.batchActions, {
             skipUndo: true,
             skipMacroRecording: true,
             authorizeFirstHandler: findPreExecuteRefusal,
@@ -126,7 +148,10 @@ export async function removeAutomationPointAtBeat(
     }
 
     await executeUserAppAction(
-        { type: 'removeAutomationPoint', payload: { laneId, pointIndex: firstIndex, expectedPoint: firstExpected } },
+        {
+            type: 'removeAutomationPoint',
+            payload: { laneId, pointIndex: plan.firstIndex, expectedPoint: firstExpected },
+        },
         {
             skipUndo: true,
             skipMacroRecording: true,

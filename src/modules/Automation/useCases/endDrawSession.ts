@@ -4,6 +4,7 @@ import { automationStore } from '../stores/automationStore';
 
 import { findFollowerLaneRefusal } from './automation/findFollowerLaneRefusal';
 import { abortActiveDrawSession, automationDrawModeState } from './automationDrawMode';
+import { flushPendingGainRecordingHistory } from './automationRecording/flushPendingGainRecordingHistory';
 import { flushPendingDrawState } from './flushPendingDrawState';
 
 /**
@@ -31,6 +32,7 @@ export function endDrawSession(): void {
     const currentLane = state?.lanes.find((lane) => lane.id === laneId);
     const currentPoints = currentLane ? [...currentLane.points] : [];
 
+    flushPendingGainRecordingHistory(laneId);
     pushUndoEntry(
         'Draw automation',
         () => {
