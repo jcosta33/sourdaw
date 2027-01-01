@@ -422,6 +422,28 @@ describe('NotificationToast', () => {
 
         expect(within(toast).getByRole('status')).toHaveTextContent('Downloaded.');
     });
+
+    it('does not requeue a superseded notice when its refused action emits a replacement with the same message and level', async () => {
+        const replacementAction = { label: 'Replacement', isValid: () => true, execute: vi.fn(() => true) };
+        const toast = await showNotice({
+            label: 'Try again',
+            isValid: () => true,
+            execute: () => {
+                notify('Too long to detect', 'error', replacementAction);
+                return false;
+            },
+        });
+
+        await act(async () => {
+            fireEvent.click(within(toast).getByRole('button', { name: 'Try again' }));
+        });
+
+        expect(within(getToast()).getByRole('button', { name: 'Replacement' })).toBeInTheDocument();
+        expect(getToast()).not.toHaveTextContent('1 more notice waiting');
+
+        fireEvent.click(getDismiss());
+        expect(queryToast()).not.toBeInTheDocument();
+    });
 });
 
 describe('NotificationToast over a modal dialog', () => {

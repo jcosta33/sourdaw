@@ -19,6 +19,7 @@ export type AppNotification = {
     actionStatus: NotificationActionStatus;
     runningActionIndex?: number;
     actionFeedback?: string;
+    superseded?: boolean;
     /** Counts the times the same queued notice was raised, so that each one is announced. */
     told: number;
 };
@@ -106,10 +107,14 @@ function replaceQueued(
     notification: AppNotification,
     history: AppNotification[]
 ): NotificationState {
+    const nextHistory =
+        notification.id === queued.id
+            ? history
+            : history.map((entry) => (entry.id === queued.id ? { ...entry, superseded: true } : entry));
     return {
         ...state,
         items: state.items.map((existing) => (existing === queued ? notification : existing)),
-        history,
+        history: nextHistory,
         shownId: state.shownId === queued.id ? notification.id : state.shownId,
     };
 }
@@ -278,6 +283,14 @@ function requeueUnread(state: NotificationState, id: string): NotificationState 
     return { ...updated, items: [...updated.items, unread] };
 }
 
+function canRequeueFailedAction(state: NotificationState, id: string): boolean {
+    const entry = state.history.find((candidate) => candidate.id === id);
+    if (!entry || entry.superseded) {
+        return false;
+    }
+    return !state.items.some((item) => item.message === entry.message && item.level === entry.level);
+}
+
 function recordActionStatus(
     id: string,
     actionStatus: NotificationActionStatus,
@@ -291,7 +304,7 @@ function recordActionStatus(
             actionFeedback,
             runningActionIndex,
         }));
-        if (actionStatus === 'failed' || actionStatus === 'refused') {
+        if ((actionStatus === 'failed' || actionStatus === 'refused') && canRequeueFailedAction(recorded, id)) {
             return requeueUnread(recorded, id);
         }
         return recorded;

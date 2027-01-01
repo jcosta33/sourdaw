@@ -47,7 +47,7 @@ function collectNoticeActions(notice: AppNotification): IndexedNoticeAction[] {
                 action,
                 actionIndex: offset + 1,
                 variant: 'ghost',
-                key: `secondary-${action.label}`,
+                key: `secondary-${offset}-${action.label}`,
             });
         }
     }

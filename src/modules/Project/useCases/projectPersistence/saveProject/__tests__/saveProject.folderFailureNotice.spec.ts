@@ -6,6 +6,7 @@ import { type NotificationAction } from '#/utils/Notification/notificationEventB
 import { CURRENT_PROJECT_VERSION, type ProjectData } from '../../../../models/ProjectData';
 import { projectLoadFailureStore } from '../../../../stores/projectLoadFailureStore';
 import { folderSaveFailureNotice } from '../folderSaveFailureNotice';
+import { ProjectSnapshotSupersededError } from '../ProjectSnapshotSupersededError';
 import { saveProject } from '../saveProject';
 
 import type { ensureCachedAudioBuffersDurable } from '#/modules/AudioEngine/useCases';
@@ -239,6 +240,21 @@ function makeDirectoryHandle(name: string): FileSystemDirectoryHandle {
     } as unknown as FileSystemDirectoryHandle;
 }
 
+type NotifyCall = [
+    message: string,
+    level?: 'info' | 'success' | 'warning' | 'error',
+    action?: NotificationAction,
+    secondaryActions?: readonly NotificationAction[],
+];
+
+function readNotifyCall(index: number): NotifyCall {
+    const call = mocks.notifyUser.mock.calls[index];
+    if (!call) {
+        throw new Error(`Expected notifyUser call at index ${index}`);
+    }
+    return call;
+}
+
 describe('saveProject folder save failure notices', () => {
     beforeEach(() => {
         vi.clearAllMocks();
@@ -303,7 +319,7 @@ describe('saveProject folder save failure notices', () => {
             expect.objectContaining({ dirty: true, identityPersistencePending: false })
         );
         expect(mocks.notifyUser).toHaveBeenCalledOnce();
-        const [message, level, primary, secondary] = mocks.notifyUser.mock.calls[0]!;
+        const [message, level, primary, secondary] = readNotifyCall(0);
         expect(message).toBe('Saved in the browser. The project folder could not be reached.');
         expect(level).toBe('warning');
         expect(primary?.label).toBe('Choose folder');
@@ -332,7 +348,7 @@ describe('saveProject folder save failure notices', () => {
         expect(mocks.writeNamedProjectJsonByKey).not.toHaveBeenCalled();
         expect(mocks.projectStoreValue.value?.dirty).toBe(true);
         expect(mocks.notifyUser).toHaveBeenCalledOnce();
-        const [message, level, primary, secondary] = mocks.notifyUser.mock.calls[0]!;
+        const [message, level, primary, secondary] = readNotifyCall(0);
         expect(message).toBe(
             'Could not save to folder "Studio Mixes" — permission was withdrawn. Your changes are still unsaved for this folder.'
         );
@@ -367,7 +383,7 @@ describe('saveProject folder save failure notices', () => {
 
         expect(mocks.writeNamedProjectJsonByKey).not.toHaveBeenCalled();
         expect(mocks.projectStoreValue.value?.dirty).toBe(true);
-        const [message, level, primary, secondary] = mocks.notifyUser.mock.calls[0]!;
+        const [message, level, primary, secondary] = readNotifyCall(0);
         expect(message).toBe(
             'Could not save to folder "External SSD" — the drive or folder is not connected. Your changes are still unsaved for this folder.'
         );
@@ -384,7 +400,7 @@ describe('saveProject folder save failure notices', () => {
 
         expect(mocks.writeNamedProjectJsonByKey).not.toHaveBeenCalled();
         expect(mocks.projectStoreValue.value?.dirty).toBe(true);
-        const [message, level, primary, secondary] = mocks.notifyUser.mock.calls[0]!;
+        const [message, level, primary, secondary] = readNotifyCall(0);
         expect(message).toBe(
             'Could not save to folder "Backup Drive" — the drive is full. Your changes are still unsaved for this folder.'
         );
@@ -453,7 +469,7 @@ describe('saveProject folder save failure notices', () => {
 
         await expect(saveProject()).resolves.toBe(false);
 
-        const [, , , secondary] = mocks.notifyUser.mock.calls[0]!;
+        const [, , , secondary] = readNotifyCall(0);
         const chooseAnother = secondary?.[0];
         if (!chooseAnother) {
             throw new Error('Expected Choose another folder secondary action');
@@ -491,7 +507,7 @@ describe('saveProject folder save failure notices', () => {
 
         await expect(saveProject()).resolves.toBe(false);
 
-        const [, , primary, secondary] = mocks.notifyUser.mock.calls[0]!;
+        const [, , primary, secondary] = readNotifyCall(0);
         if (!primary || !secondary?.[1]) {
             throw new Error('Expected Try again and Download copy actions');
         }
@@ -520,5 +536,91 @@ describe('saveProject folder save failure notices', () => {
         await expect(saveProject()).resolves.toBe(false);
 
         expect(mocks.notifyUser).not.toHaveBeenCalled();
+    });
+
+    it('deduplicates repeated bookmark-unreadable background autosave warnings', async () => {
+        mocks.loadProjectDirectoryRoot.mockRejectedValue(new Error('Project directory binding is invalid'));
+
+        await expect(saveProject()).resolves.toBe(false);
+        await expect(saveProject()).resolves.toBe(false);
+
+        expect(mocks.notifyUser).toHaveBeenCalledTimes(1);
+    });
+
+    it('unwraps AggregateError for ProjectSnapshotSupersededError and Error.cause for disk-full classification', async () => {
+        mocks.loadProjectDirectoryRoot.mockResolvedValue(makeDirectoryHandle('Studio Mixes'));
+        mocks.projectDirectoryWrite.mockRejectedValueOnce(
+            new AggregateError([new ProjectSnapshotSupersededError()], 'folder write aborted')
+        );
+
+        await expect(saveProject()).resolves.toBe(false);
+        expect(mocks.notifyUser).not.toHaveBeenCalled();
+
+        mocks.projectDirectoryWrite.mockRejectedValueOnce(
+            new Error('wrapper', { cause: new DOMException('Quota', 'QuotaExceededError') })
+        );
+
+        await expect(saveProject()).resolves.toBe(false);
+        expect(mocks.notifyUser).toHaveBeenCalledOnce();
+        const [message] = readNotifyCall(0);
+        expect(message).toBe(
+            'Could not save to folder "Studio Mixes" — the drive is full. Your changes are still unsaved for this folder.'
+        );
+    });
+
+    it('resets deduplication when captureProjectIdentity changes across close and reopen of the same projectId', async () => {
+        mocks.loadProjectDirectoryRoot.mockResolvedValue(makeDirectoryHandle('External SSD'));
+        mocks.projectDirectoryWrite.mockRejectedValue(new DOMException('Entry not found', 'NotFoundError'));
+
+        mocks.captureProjectIdentity.mockReturnValue('session-identity-1');
+        await expect(saveProject()).resolves.toBe(false);
+        await expect(saveProject()).resolves.toBe(false);
+        expect(mocks.notifyUser).toHaveBeenCalledTimes(1);
+
+        mocks.captureProjectIdentity.mockReturnValue('session-identity-2');
+        await expect(saveProject()).resolves.toBe(false);
+        expect(mocks.notifyUser).toHaveBeenCalledTimes(2);
+    });
+
+    it('suppresses folder failure notices for a non-outgoing save when the project switches mid-openProjectDirectory', async () => {
+        const gate = Promise.withResolvers<void>();
+        mocks.captureProjectIdentity.mockReturnValue('session-before-switch');
+        mocks.loadProjectDirectoryRoot.mockResolvedValue(makeDirectoryHandle('External SSD'));
+        mocks.openProjectDirectory.mockImplementationOnce(async () => {
+            await gate.promise;
+            throw new DOMException('Permission denied', 'NotAllowedError');
+        });
+
+        const saving = saveProject();
+        await vi.waitFor(() => expect(mocks.openProjectDirectory).toHaveBeenCalledOnce());
+
+        mocks.captureProjectIdentity.mockReturnValue('session-after-switch');
+        gate.resolve();
+
+        await expect(saving).resolves.toBe(false);
+        expect(mocks.notifyUser).not.toHaveBeenCalled();
+    });
+
+    it('cancelling the picker on Choose another folder with no bound folder returns false without writing named browser copy', async () => {
+        const cachedRoot = makeDirectoryHandle('Broken Drive');
+        mocks.cachedProjectDirectoryRoot.mockReturnValue(cachedRoot);
+        mocks.loadProjectDirectoryRoot.mockResolvedValueOnce(cachedRoot);
+        mocks.projectDirectoryWrite.mockRejectedValueOnce(new DOMException('Entry not found', 'NotFoundError'));
+
+        await expect(saveProject()).resolves.toBe(false);
+
+        const [, , , secondary] = readNotifyCall(0);
+        const chooseAnother = secondary?.[0];
+        if (!chooseAnother) {
+            throw new Error('Expected Choose another folder secondary action');
+        }
+
+        // Now no folder is bound, and the user cancels the picker.
+        mocks.loadProjectDirectoryRoot.mockResolvedValueOnce(null);
+        mocks.beginProjectDirectorySelection.mockRejectedValueOnce(new DOMException('Aborted', 'AbortError'));
+
+        await expect(chooseAnother.execute()).resolves.toBe(false);
+        expect(mocks.writeNamedProjectJsonByKey).not.toHaveBeenCalled();
+        expect(mocks.projectStoreValue.value?.dirty).toBe(true);
     });
 });

@@ -31,23 +31,53 @@ const REASON_DETAIL: Record<Exclude<ProjectFolderFailureReason, 'unknown'>, stri
     'disk-full': 'the drive is full',
 };
 
-let lastFailureNotice: { projectId: string; key: string } | null = null;
+let lastFailureNotice: { sessionIdentity: string; key: string } | null = null;
+
+function readStringProperty(target: object, key: string): string {
+    const value: unknown = Reflect.get(target, key);
+    return typeof value === 'string' ? value : '';
+}
 
 function readErrorFields(error: unknown): { name: string; code: string; message: string } {
-    if (error instanceof Error) {
-        const code = 'code' in error && typeof error.code === 'string' ? error.code : '';
-        return { name: error.name, code, message: error.message };
-    }
     if (typeof error === 'object' && error !== null) {
-        const name = 'name' in error && typeof error.name === 'string' ? error.name : '';
-        const code = 'code' in error && typeof error.code === 'string' ? error.code : '';
-        const message = 'message' in error && typeof error.message === 'string' ? error.message : '';
-        return { name, code, message };
+        return {
+            name: readStringProperty(error, 'name'),
+            code: readStringProperty(error, 'code'),
+            message: readStringProperty(error, 'message'),
+        };
     }
     return { name: '', code: '', message: typeof error === 'string' ? error : '' };
 }
 
-function classifyReason(error: unknown): ProjectFolderFailureReason {
+function collectErrorChain(error: unknown): unknown[] {
+    const chain: unknown[] = [];
+    const visited = new Set<unknown>();
+    const queue: unknown[] = [error];
+
+    while (queue.length > 0) {
+        const current = queue.shift();
+        if (current === undefined || current === null || visited.has(current)) {
+            continue;
+        }
+        visited.add(current);
+        chain.push(current);
+
+        if (typeof current !== 'object') {
+            continue;
+        }
+        const cause: unknown = Reflect.get(current, 'cause');
+        if (cause !== undefined && cause !== null) {
+            queue.push(cause);
+        }
+        const nested: unknown = Reflect.get(current, 'errors');
+        if (Array.isArray(nested)) {
+            queue.push(...nested);
+        }
+    }
+    return chain;
+}
+
+function classifySingleReason(error: unknown): ProjectFolderFailureReason {
     const { name, code, message } = readErrorFields(error);
     if (name === 'NotAllowedError' || name === 'SecurityError' || PERMISSION_MESSAGE_RE.test(message)) {
         return 'permission-denied';
@@ -61,6 +91,16 @@ function classifyReason(error: unknown): ProjectFolderFailureReason {
     return 'unknown';
 }
 
+function classifyReason(error: unknown): ProjectFolderFailureReason {
+    for (const candidate of collectErrorChain(error)) {
+        const reason = classifySingleReason(candidate);
+        if (reason !== 'unknown') {
+            return reason;
+        }
+    }
+    return 'unknown';
+}
+
 function isProjectStillOpen(projectId: string): boolean {
     return (
         projectStore.value?.projectId === projectId &&
@@ -69,11 +109,11 @@ function isProjectStillOpen(projectId: string): boolean {
     );
 }
 
-function claimFailureNotice(projectId: string, key: string, explicitUserSave: boolean): boolean {
-    if (!explicitUserSave && lastFailureNotice?.projectId === projectId && lastFailureNotice.key === key) {
+function claimFailureNotice(sessionIdentity: string, key: string, explicitUserSave: boolean): boolean {
+    if (!explicitUserSave && lastFailureNotice?.sessionIdentity === sessionIdentity && lastFailureNotice.key === key) {
         return false;
     }
-    lastFailureNotice = { projectId, key };
+    lastFailureNotice = { sessionIdentity, key };
     return true;
 }
 
@@ -115,12 +155,13 @@ function formatWriteFailureMessage(folderName: string, reason: ProjectFolderFail
 
 function reportLinkUnreadable(input: {
     projectId: string;
+    sessionIdentity: string;
     explicitUserSave: boolean;
     chooseFolder: () => Promise<boolean>;
     downloadCopy: () => Promise<ExportProjectFileOutcome>;
 }): void {
-    const { projectId, explicitUserSave, chooseFolder, downloadCopy } = input;
-    if (!claimFailureNotice(projectId, 'bookmark-unreadable', explicitUserSave)) {
+    const { projectId, sessionIdentity, explicitUserSave, chooseFolder, downloadCopy } = input;
+    if (!claimFailureNotice(sessionIdentity, 'bookmark-unreadable', explicitUserSave)) {
         return;
     }
     notifyUser(
@@ -133,6 +174,7 @@ function reportLinkUnreadable(input: {
 
 function reportWriteFailure(input: {
     projectId: string;
+    sessionIdentity: string;
     folderName: string;
     reason: ProjectFolderFailureReason;
     explicitUserSave: boolean;
@@ -140,8 +182,17 @@ function reportWriteFailure(input: {
     chooseAnotherFolder: () => Promise<boolean>;
     downloadCopy: () => Promise<ExportProjectFileOutcome>;
 }): void {
-    const { projectId, folderName, reason, explicitUserSave, retrySave, chooseAnotherFolder, downloadCopy } = input;
-    if (!claimFailureNotice(projectId, `write:${reason}:${folderName}`, explicitUserSave)) {
+    const {
+        projectId,
+        sessionIdentity,
+        folderName,
+        reason,
+        explicitUserSave,
+        retrySave,
+        chooseAnotherFolder,
+        downloadCopy,
+    } = input;
+    if (!claimFailureNotice(sessionIdentity, `write:${reason}:${folderName}`, explicitUserSave)) {
         return;
     }
     notifyUser(
@@ -155,14 +206,15 @@ function reportWriteFailure(input: {
     );
 }
 
-function clear(projectId?: string): void {
-    if (!projectId || lastFailureNotice?.projectId === projectId) {
+function clear(sessionIdentity?: string): void {
+    if (!sessionIdentity || lastFailureNotice?.sessionIdentity === sessionIdentity) {
         lastFailureNotice = null;
     }
 }
 
 export const folderSaveFailureNotice = {
     classifyReason,
+    collectErrorChain,
     reportLinkUnreadable,
     reportWriteFailure,
     clear,

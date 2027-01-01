@@ -14,26 +14,34 @@ import { ProjectSnapshotSupersededError } from './ProjectSnapshotSupersededError
 
 const { bindProjectDirectoryRoot, loadProjectDirectoryRoot, openProjectDirectory } = projectDirectoryBinding;
 
-export type DirectoryCommitOutcome = 'none' | 'written' | 'bookmark-unreadable';
+export type DirectoryCommitOutcome = 'none' | 'written' | 'bookmark-unreadable' | 'selection-cancelled';
 
 type DirectoryRootSelection =
     | { status: 'none' }
     | { status: 'selected'; root: FileSystemDirectoryHandle }
-    | { status: 'bookmark-unreadable'; error: unknown };
+    | { status: 'bookmark-unreadable'; error: unknown }
+    | { status: 'selection-cancelled' };
 
-async function selectProjectDirectoryRoot(
-    projectId: string,
-    selectedRoot: Promise<FileSystemDirectoryHandle> | null
-): Promise<DirectoryRootSelection> {
+async function selectProjectDirectoryRoot(input: {
+    projectId: string;
+    selectedRoot: Promise<FileSystemDirectoryHandle> | null;
+    requireFolderSelection: boolean;
+}): Promise<DirectoryRootSelection> {
+    const { projectId, selectedRoot, requireFolderSelection } = input;
     if (selectedRoot) {
         try {
             return { status: 'selected', root: await selectedRoot };
         } catch (error) {
             // A dismissed or unavailable picker is not a failed save: the named project save
             // is what Save wrote before project folders existed, and a folder already bound
-            // to this project is still its folder of record.
+            // to this project is still its folder of record unless the caller required a new choice.
             logger.warn('[saveProject] Project folder was not selected:', error);
+            if (requireFolderSelection) {
+                return { status: 'selection-cancelled' };
+            }
         }
+    } else if (requireFolderSelection) {
+        return { status: 'selection-cancelled' };
     }
     try {
         const root = await loadProjectDirectoryRoot(projectId);
@@ -45,10 +53,13 @@ async function selectProjectDirectoryRoot(
 }
 
 function isSaveContinuationError(error: unknown): boolean {
-    return (
-        error instanceof ProjectSnapshotSupersededError ||
-        (error instanceof Error && error.message.startsWith('[saveProject]'))
-    );
+    return folderSaveFailureNotice
+        .collectErrorChain(error)
+        .some(
+            (candidate) =>
+                candidate instanceof ProjectSnapshotSupersededError ||
+                (candidate instanceof Error && candidate.message.startsWith('[saveProject]'))
+        );
 }
 
 async function runFolderStep<Result>(folderName: string, step: () => Promise<Result>): Promise<Result> {
@@ -67,6 +78,7 @@ export async function commitProjectDirectory({
     createdAt,
     recentKey,
     selectedRoot,
+    requireFolderSelection,
     built,
     assertSnapshotContinuation,
 }: {
@@ -74,10 +86,11 @@ export async function commitProjectDirectory({
     createdAt: number;
     recentKey: string;
     selectedRoot: Promise<FileSystemDirectoryHandle> | null;
+    requireFolderSelection: boolean;
     built: NonNullable<Awaited<ReturnType<typeof buildProjectData>>>;
     assertSnapshotContinuation: () => void;
 }): Promise<DirectoryCommitOutcome> {
-    const selection = await selectProjectDirectoryRoot(projectId, selectedRoot);
+    const selection = await selectProjectDirectoryRoot({ projectId, selectedRoot, requireFolderSelection });
     if (selection.status !== 'selected') {
         // No folder was offered, chosen or bound, so the named save is the whole save;
         // an unreadable bookmark falls back to the named browser save and warns after commit.

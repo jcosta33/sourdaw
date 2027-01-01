@@ -65,36 +65,40 @@ function assertRecentKeyOwnedByProject(recentKey: string, projectId: string | un
     }
 }
 
-function applyLockedSnapshotResult(input: {
-    folderOutcome: DirectoryCommitOutcome;
+type LockedSnapshotContext = {
+    persistedProject: ProjectStoreState;
     projectId: string;
+    sessionIdentity: string;
+    recentKey: string;
+    folderSave: boolean;
+    selectedRoot: Promise<FileSystemDirectoryHandle> | null;
+    requireFolderSelection: boolean;
+    built: Awaited<ReturnType<typeof buildPreparedProjectSaveData>>['built'];
     settledTakesAtSnapshot: number;
     everyPluginCaptured: boolean;
     pluginEditsAtCapture: number;
     outgoing: OutgoingSave | undefined;
     explicitUserSave: boolean;
-}): boolean {
-    const {
-        folderOutcome,
-        projectId,
-        settledTakesAtSnapshot,
-        everyPluginCaptured,
-        pluginEditsAtCapture,
-        outgoing,
-        explicitUserSave,
-    } = input;
+    isCurrent: () => boolean;
+};
+
+function canNotifyFolderFailure(outgoing: OutgoingSave | undefined, isCurrent: () => boolean): boolean {
+    return shouldNotifyOutgoingSaveFailure(outgoing) && isCurrent() && projectLoadFailureStore.value === null;
+}
+
+function applyLockedSnapshotResult(
+    folderOutcome: Exclude<DirectoryCommitOutcome, 'selection-cancelled'>,
+    context: LockedSnapshotContext
+): boolean {
     const latest = projectStore.value!;
     if (folderOutcome === 'bookmark-unreadable') {
-        projectStore.set({
-            ...latest,
-            dirty: true,
-            identityPersistencePending: false,
-        });
-        unsavedClosedTakes.markSavedThrough(settledTakesAtSnapshot);
-        if (shouldNotifyOutgoingSaveFailure(outgoing)) {
+        projectStore.set({ ...latest, dirty: true, identityPersistencePending: false });
+        unsavedClosedTakes.markSavedThrough(context.settledTakesAtSnapshot);
+        if (canNotifyFolderFailure(context.outgoing, context.isCurrent)) {
             folderSaveFailureNotice.reportLinkUnreadable({
-                projectId,
-                explicitUserSave,
+                projectId: context.projectId,
+                sessionIdentity: context.sessionIdentity,
+                explicitUserSave: context.explicitUserSave,
                 chooseFolder: () => saveProject({ requestFolderSelection: true, forceFolderSelection: true }),
                 downloadCopy: exportProjectFile,
             });
@@ -102,88 +106,102 @@ function applyLockedSnapshotResult(input: {
         return false;
     }
 
-    folderSaveFailureNotice.clear(projectId);
+    folderSaveFailureNotice.clear(context.sessionIdentity);
     // The CRDT snapshot and named project file establish the same
     // durable project identity and exact PCM set. A plugin edit
     // missing from it keeps the project dirty for the next save.
     projectStore.set({
         ...latest,
-        dirty: !everyPluginCaptured || pluginStateEditCount.read() !== pluginEditsAtCapture,
+        dirty: !context.everyPluginCaptured || pluginStateEditCount.read() !== context.pluginEditsAtCapture,
         identityPersistencePending: false,
     });
-    unsavedClosedTakes.markSavedThrough(settledTakesAtSnapshot);
+    unsavedClosedTakes.markSavedThrough(context.settledTakesAtSnapshot);
     return true;
+}
+
+async function prepareLockedSnapshotDurability(input: {
+    scope: Parameters<Parameters<typeof withProjectAudioStorageLock>[0]>[0];
+    admittedPreflightReceipt: AudioDurabilityReceipt;
+    releasePreflightReceipt: () => void;
+    persistedProject: ProjectStoreState;
+    recentKey: string;
+    requiredAudioBufferIds: readonly string[];
+    assertSnapshotContinuation: (audioDurabilityReceipt?: AudioDurabilityReceipt) => void;
+    onReceiptAcquired: (receipt: AudioDurabilityReceipt) => void;
+}): Promise<AudioDurabilityReceipt> {
+    const {
+        scope,
+        admittedPreflightReceipt,
+        releasePreflightReceipt,
+        persistedProject,
+        recentKey,
+        requiredAudioBufferIds,
+        assertSnapshotContinuation,
+        onReceiptAcquired,
+    } = input;
+    // A writer can publish its pending source after this Save
+    // queued but before it acquired the lock. Reject that
+    // receipt before awaiting any writer queued behind us.
+    assertSnapshotContinuation(admittedPreflightReceipt);
+    admittedPreflightReceipt.release();
+    releasePreflightReceipt();
+    const audioDurability = await ensureSaveAudioBuffersDurable(requiredAudioBufferIds, scope);
+    if (audioDurability.status !== 'durable') {
+        throw new Error('[saveProject] Required audio PCM could not be made durable');
+    }
+    onReceiptAcquired(audioDurability);
+    assertSnapshotContinuation(audioDurability);
+
+    assertRecentKeyOwnedByProject(recentKey, persistedProject.projectId);
+    const existingSnapshotProjectId = readNamedSnapshotProjectId(await readNamedProjectJson(recentKey));
+    assertSnapshotContinuation(audioDurability);
+    if (existingSnapshotProjectId !== undefined && existingSnapshotProjectId !== persistedProject.projectId) {
+        throw new Error('[saveProject] Named snapshot key belongs to a different project');
+    }
+    return audioDurability;
 }
 
 async function commitLockedProjectSnapshot(input: {
     scope: Parameters<Parameters<typeof withProjectAudioStorageLock>[0]>[0];
     admittedPreflightReceipt: AudioDurabilityReceipt;
     releasePreflightReceipt: () => void;
-    persistedProject: ProjectStoreState;
-    projectId: string;
-    recentKey: string;
-    folderSave: boolean;
-    selectedRoot: Promise<FileSystemDirectoryHandle> | null;
-    built: Awaited<ReturnType<typeof buildPreparedProjectSaveData>>['built'];
-    settledTakesAtSnapshot: number;
-    everyPluginCaptured: boolean;
-    pluginEditsAtCapture: number;
-    outgoing: OutgoingSave | undefined;
-    explicitUserSave: boolean;
+    context: LockedSnapshotContext;
     assertSnapshotContinuation: (audioDurabilityReceipt?: AudioDurabilityReceipt) => void;
 }): Promise<boolean> {
-    const {
-        scope,
-        admittedPreflightReceipt,
-        releasePreflightReceipt,
-        persistedProject,
-        projectId,
-        recentKey,
-        folderSave,
-        selectedRoot,
-        built,
-        settledTakesAtSnapshot,
-        everyPluginCaptured,
-        pluginEditsAtCapture,
-        outgoing,
-        explicitUserSave,
-        assertSnapshotContinuation,
-    } = input;
+    const { scope, admittedPreflightReceipt, releasePreflightReceipt, context, assertSnapshotContinuation } = input;
+    const { persistedProject, recentKey, built } = context;
     let audioDurabilityReceipt: AudioDurabilityReceipt | undefined;
     try {
-        // A writer can publish its pending source after this Save
-        // queued but before it acquired the lock. Reject that
-        // receipt before awaiting any writer queued behind us.
-        assertSnapshotContinuation(admittedPreflightReceipt);
-        admittedPreflightReceipt.release();
-        releasePreflightReceipt();
-        const audioDurability = await ensureSaveAudioBuffersDurable(built.requiredAudioBufferIds, scope);
-        if (audioDurability.status !== 'durable') {
-            throw new Error('[saveProject] Required audio PCM could not be made durable');
-        }
-        audioDurabilityReceipt = audioDurability;
-        assertSnapshotContinuation(audioDurabilityReceipt);
-
-        assertRecentKeyOwnedByProject(recentKey, persistedProject.projectId);
-        const existingSnapshotProjectId = readNamedSnapshotProjectId(await readNamedProjectJson(recentKey));
-        assertSnapshotContinuation(audioDurabilityReceipt);
-        if (existingSnapshotProjectId !== undefined && existingSnapshotProjectId !== persistedProject.projectId) {
-            throw new Error('[saveProject] Named snapshot key belongs to a different project');
-        }
+        audioDurabilityReceipt = await prepareLockedSnapshotDurability({
+            scope,
+            admittedPreflightReceipt,
+            releasePreflightReceipt,
+            persistedProject,
+            recentKey,
+            requiredAudioBufferIds: built.requiredAudioBufferIds,
+            assertSnapshotContinuation,
+            onReceiptAcquired: (receipt) => {
+                audioDurabilityReceipt = receipt;
+            },
+        });
 
         await persistCrdtProject();
         assertSnapshotContinuation(audioDurabilityReceipt);
 
         let folderOutcome: DirectoryCommitOutcome = 'none';
-        if (folderSave) {
+        if (context.folderSave) {
             folderOutcome = await commitProjectDirectory({
                 projectId: persistedProject.projectId!,
                 createdAt: persistedProject.createdAt,
                 recentKey,
-                selectedRoot,
+                selectedRoot: context.selectedRoot,
+                requireFolderSelection: context.requireFolderSelection,
                 built,
                 assertSnapshotContinuation: () => assertSnapshotContinuation(audioDurabilityReceipt),
             });
+        }
+        if (folderOutcome === 'selection-cancelled') {
+            return false;
         }
 
         // Awaited, so a rejected transaction reaches the catch below
@@ -196,15 +214,7 @@ async function commitLockedProjectSnapshot(input: {
         addToRecentProjects(built.data.meta.name, recentKey, built.data.meta.projectId);
         assertSnapshotContinuation(audioDurabilityReceipt);
 
-        return applyLockedSnapshotResult({
-            folderOutcome,
-            projectId,
-            settledTakesAtSnapshot,
-            everyPluginCaptured,
-            pluginEditsAtCapture,
-            outgoing,
-            explicitUserSave,
-        });
+        return applyLockedSnapshotResult(folderOutcome, context);
     } finally {
         audioDurabilityReceipt?.release();
     }
@@ -373,7 +383,13 @@ export function saveProject({
         identity: captureProjectIdentity(),
         shouldContinue: outgoingProject.shouldContinue,
     };
-    const save = runSaveAfter(latestSave, selectedRoot, outgoing, explicitUserSave);
+    const save = runSaveAfter({
+        predecessor: latestSave,
+        selectedRoot,
+        outgoing,
+        explicitUserSave,
+        requireFolderSelection: forceFolderSelection,
+    });
     latestSave = save;
     // Only a save still in flight is waited on: once it settles, fulfilled or
     // rejected, the next save starts at once.
@@ -389,12 +405,14 @@ export function saveProject({
     return save.then((saved) => saved);
 }
 
-async function runSaveAfter(
-    predecessor: Promise<boolean> | undefined,
-    selectedRoot: Promise<FileSystemDirectoryHandle> | null,
-    outgoing: OutgoingSave | undefined,
-    explicitUserSave: boolean
-): Promise<boolean> {
+async function runSaveAfter(input: {
+    predecessor: Promise<boolean> | undefined;
+    selectedRoot: Promise<FileSystemDirectoryHandle> | null;
+    outgoing: OutgoingSave | undefined;
+    explicitUserSave: boolean;
+    requireFolderSelection: boolean;
+}): Promise<boolean> {
+    const { predecessor, selectedRoot, outgoing, explicitUserSave, requireFolderSelection } = input;
     if (predecessor) {
         // Only the order matters here; the predecessor's own caller receives
         // its result, rejection included, through the promise it was handed.
@@ -404,7 +422,12 @@ async function runSaveAfter(
             logger.warn('[saveProject] Predecessor save rejected before queued save began', error);
         }
     }
-    return persistProjectSnapshot(selectedRoot, outgoing, explicitUserSave);
+    return persistProjectSnapshot({
+        selectedRoot,
+        outgoing,
+        explicitUserSave,
+        requireFolderSelection,
+    });
 }
 
 function shouldNotifyOutgoingSaveFailure(outgoing: OutgoingSave | undefined): boolean {
@@ -414,10 +437,12 @@ function shouldNotifyOutgoingSaveFailure(outgoing: OutgoingSave | undefined): bo
 function handlePersistProjectFailure(input: {
     error: unknown;
     projectId: string | undefined;
+    sessionIdentity: string;
     outgoing: OutgoingSave | undefined;
     explicitUserSave: boolean;
+    isCurrent: () => boolean;
 }): false {
-    const { error, projectId, outgoing, explicitUserSave } = input;
+    const { error, projectId, sessionIdentity, outgoing, explicitUserSave, isCurrent } = input;
     if (error instanceof ProjectSnapshotSupersededError && !explicitUserSave) {
         logger.warn(
             '[saveProject] Background snapshot was superseded by newer edits; the project stays dirty for the next save.',
@@ -427,9 +452,10 @@ function handlePersistProjectFailure(input: {
     }
     if (error instanceof ProjectFolderSaveError) {
         logger.warn('[saveProject] Project folder persistence failed:', error.cause ?? error);
-        if (shouldNotifyOutgoingSaveFailure(outgoing) && projectId) {
+        if (canNotifyFolderFailure(outgoing, isCurrent) && projectId) {
             folderSaveFailureNotice.reportWriteFailure({
                 projectId,
+                sessionIdentity,
                 folderName: error.folderName,
                 reason: error.reason,
                 explicitUserSave,
@@ -447,16 +473,22 @@ function handlePersistProjectFailure(input: {
     return false;
 }
 
-function captureSaveOwnership(outgoing: OutgoingSave | undefined): () => boolean {
+function captureSaveOwnership(outgoing: OutgoingSave | undefined): {
+    sessionIdentity: string;
+    isCurrent: () => boolean;
+} {
     const identity = captureProjectIdentity();
-    return () => {
-        if (captureProjectIdentity() !== identity) {
-            return false;
-        }
-        if (outgoing) {
-            return outgoing.identity === identity && outgoing.shouldContinue();
-        }
-        return projectStore.value?.loading === false;
+    return {
+        sessionIdentity: identity,
+        isCurrent: () => {
+            if (captureProjectIdentity() !== identity) {
+                return false;
+            }
+            if (outgoing) {
+                return outgoing.identity === identity && outgoing.shouldContinue();
+            }
+            return projectStore.value?.loading === false;
+        },
     };
 }
 
@@ -546,11 +578,47 @@ function assertSavedProjectCurrent(
     return { project: current, projectId: current.projectId };
 }
 
-async function persistProjectSnapshot(
-    selectedRoot: Promise<FileSystemDirectoryHandle> | null,
-    outgoing: OutgoingSave | undefined,
-    explicitUserSave: boolean
-): Promise<boolean> {
+async function persistWithAudioDurabilityLock(context: LockedSnapshotContext): Promise<boolean> {
+    const assertSnapshotContinuation = createSnapshotContinuationAssertion(
+        context.persistedProject,
+        context.built.snapshotRevision,
+        context.isCurrent
+    );
+
+    let preflightReceipt: AudioDurabilityReceipt | undefined;
+    try {
+        assertSnapshotContinuation();
+        const preflight = await ensureSaveAudioBuffersDurable(context.built.requiredAudioBufferIds);
+        if (preflight.status !== 'durable') {
+            throw new Error('[saveProject] Required audio PCM could not be made durable');
+        }
+        preflightReceipt = preflight;
+        assertSnapshotContinuation(preflightReceipt);
+
+        const admittedPreflightReceipt = preflightReceipt;
+        return await withProjectAudioStorageLock((scope) =>
+            commitLockedProjectSnapshot({
+                scope,
+                admittedPreflightReceipt,
+                releasePreflightReceipt: () => {
+                    preflightReceipt = undefined;
+                },
+                context,
+                assertSnapshotContinuation,
+            })
+        );
+    } finally {
+        preflightReceipt?.release();
+    }
+}
+
+async function persistProjectSnapshot(input: {
+    selectedRoot: Promise<FileSystemDirectoryHandle> | null;
+    outgoing: OutgoingSave | undefined;
+    explicitUserSave: boolean;
+    requireFolderSelection: boolean;
+}): Promise<boolean> {
+    const { selectedRoot, outgoing, explicitUserSave, requireFolderSelection } = input;
     // Everything below assumes `projectStore` identifies the project the other
     // stores hold. That pairing only survives while a project is open. After a
     // load replaced the CRDT authority and then failed, `projectStore` still
@@ -588,7 +656,7 @@ async function persistProjectSnapshot(
     const recentKey = getProjectSnapshotKey(project.createdAt);
     const folderSave = folderSaveAvailable();
 
-    const isCurrent = captureSaveOwnership(outgoing);
+    const { sessionIdentity, isCurrent } = captureSaveOwnership(outgoing);
     if (!isCurrent()) {
         return false;
     }
@@ -612,8 +680,7 @@ async function persistProjectSnapshot(
 
         const { project: current, projectId: currentProjectId } = assertSavedProjectCurrent(project, isCurrent);
         activeProjectId = currentProjectId;
-        const persistedProject = current;
-        assertRecentKeyOwnedByProject(recentKey, persistedProject.projectId);
+        assertRecentKeyOwnedByProject(recentKey, current.projectId);
 
         // Write a flat-JSON ProjectData snapshot under the SAME key the
         // recent entry uses, so loadRecentProject can reopen it. The
@@ -637,53 +704,30 @@ async function persistProjectSnapshot(
             isCurrent,
         });
 
-        const assertSnapshotContinuation = createSnapshotContinuationAssertion(
-            persistedProject,
-            built.snapshotRevision,
-            isCurrent
-        );
-
-        let preflightReceipt: AudioDurabilityReceipt | undefined;
-        try {
-            assertSnapshotContinuation();
-            const preflight = await ensureSaveAudioBuffersDurable(built.requiredAudioBufferIds);
-            if (preflight.status !== 'durable') {
-                throw new Error('[saveProject] Required audio PCM could not be made durable');
-            }
-            preflightReceipt = preflight;
-            assertSnapshotContinuation(preflightReceipt);
-
-            const admittedPreflightReceipt = preflightReceipt;
-            return await withProjectAudioStorageLock((scope) =>
-                commitLockedProjectSnapshot({
-                    scope,
-                    admittedPreflightReceipt,
-                    releasePreflightReceipt: () => {
-                        preflightReceipt = undefined;
-                    },
-                    persistedProject,
-                    projectId: currentProjectId,
-                    recentKey,
-                    folderSave,
-                    selectedRoot,
-                    built,
-                    settledTakesAtSnapshot,
-                    everyPluginCaptured,
-                    pluginEditsAtCapture,
-                    outgoing,
-                    explicitUserSave,
-                    assertSnapshotContinuation,
-                })
-            );
-        } finally {
-            preflightReceipt?.release();
-        }
+        return await persistWithAudioDurabilityLock({
+            persistedProject: current,
+            projectId: currentProjectId,
+            sessionIdentity,
+            recentKey,
+            folderSave,
+            selectedRoot,
+            requireFolderSelection,
+            built,
+            settledTakesAtSnapshot,
+            everyPluginCaptured,
+            pluginEditsAtCapture,
+            outgoing,
+            explicitUserSave,
+            isCurrent,
+        });
     } catch (error) {
         return handlePersistProjectFailure({
             error,
             projectId: activeProjectId,
+            sessionIdentity,
             outgoing,
             explicitUserSave,
+            isCurrent,
         });
     }
 }
