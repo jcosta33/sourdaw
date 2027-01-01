@@ -258,8 +258,9 @@ fn admit_live_batch(
         Ok(request) => request,
         Err(reason) => {
             return batch_reply(
-                &GraphApplyResultPayload::rejected(reason)
-                    .reporting_attached_crumbs(attached_crumbs.named_with(&attached_crumbs_this_batch)),
+                &GraphApplyResultPayload::rejected(reason).reporting_attached_crumbs(
+                    attached_crumbs.named_with(&attached_crumbs_this_batch),
+                ),
             )
         }
     };
