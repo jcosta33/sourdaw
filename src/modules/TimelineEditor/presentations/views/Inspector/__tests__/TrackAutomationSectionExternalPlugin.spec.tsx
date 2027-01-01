@@ -7,8 +7,9 @@ import {
     externalPluginParameterStore,
 } from '#/modules/PluginHost/stores';
 
-import { renderWithOpenRows as render } from '../../../../__tests__/foldRows';
 import { TrackAutomationSection } from '../TrackAutomationSection';
+
+import { renderWithOpenRows as render } from './foldRows';
 
 import type { Track } from '../../../../models/TrackViewTypes';
 

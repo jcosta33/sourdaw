@@ -4,8 +4,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { defaultProjectStoreState, projectStore as actualProjectStore } from '#/modules/Project/stores';
 import { setTrackCanonicalRole } from '#/modules/Project/useCases';
 
-import { openFoldRows, renderWithOpenRows as render } from '../../../../__tests__/foldRows';
 import { TrackInspector } from '../TrackInspector';
+
+import { openFoldRows, renderWithOpenRows as render } from './foldRows';
 
 import type { Track } from '../../../../models/TrackViewTypes';
 

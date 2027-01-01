@@ -3,8 +3,9 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { executeUserAppAction } from '#/modules/Command/useCases';
 
-import { renderWithOpenRows as render } from '../../../../__tests__/foldRows';
 import { TrackNotesSection } from '../TrackNotesSection';
+
+import { renderWithOpenRows as render } from './foldRows';
 
 import type { Track } from '../../../../models/TrackViewTypes';
 

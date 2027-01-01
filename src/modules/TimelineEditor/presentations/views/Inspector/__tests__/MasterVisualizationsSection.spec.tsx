@@ -3,8 +3,9 @@ import { describe, it, expect, vi } from 'vitest';
 
 import { TooltipProvider } from '#/components/ui/tooltip';
 
-import { renderWithOpenRows as render } from '../../../../__tests__/foldRows';
 import { MasterVisualizationsSection } from '../MasterVisualizationsSection';
+
+import { renderWithOpenRows as render } from './foldRows';
 
 const lifecycle = vi.hoisted(() => ({
     phaseCleanup: vi.fn(),

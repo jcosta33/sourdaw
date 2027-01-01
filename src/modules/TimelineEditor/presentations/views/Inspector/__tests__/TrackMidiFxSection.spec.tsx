@@ -8,8 +8,9 @@ import { logger } from '#/infra/logger/appLogger';
 import { trackStore } from '#/modules/Arrangement/stores';
 import { TRACK_MIDI_FX_PARAMETERS } from '#/utils/trackMidiFx/trackMidiFxDevice';
 
-import { renderWithOpenRows as renderWithTestingLibrary } from '../../../../__tests__/foldRows';
 import { TrackMidiFxSection } from '../TrackMidiFxSection';
+
+import { renderWithOpenRows as renderWithTestingLibrary } from './foldRows';
 
 import type { Track, MidiFx } from '../../../../models/TrackViewTypes';
 

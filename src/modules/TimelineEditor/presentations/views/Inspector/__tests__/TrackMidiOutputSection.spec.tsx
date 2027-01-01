@@ -1,8 +1,9 @@
 import { screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-import { renderWithOpenRows as render } from '../../../../__tests__/foldRows';
 import { TrackMidiOutputSection } from '../TrackMidiOutputSection';
+
+import { renderWithOpenRows as render } from './foldRows';
 
 import type { Track } from '../../../../models/TrackViewTypes';
 

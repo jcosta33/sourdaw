@@ -5,8 +5,9 @@ import { createTrack } from '#/modules/Arrangement/useCases';
 import { defaultProjectStoreState, projectStore } from '#/modules/Project/stores';
 import { setTrackCanonicalRole } from '#/modules/Project/useCases';
 
-import { renderWithOpenRows as render } from '../../../../__tests__/foldRows';
 import { TrackRoleSection } from '../TrackRoleSection';
+
+import { renderWithOpenRows as render } from './foldRows';
 
 vi.mock('#/modules/Project/useCases', async (original) => ({
     ...(await original<typeof import('#/modules/Project/useCases')>()),

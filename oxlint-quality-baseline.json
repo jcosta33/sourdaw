@@ -12934,11 +12934,6 @@
             "count": 1
         }
     },
-    "src/modules/TimelineEditor/presentations/helpers/oklchColor.ts": {
-        "typescript/no-non-null-assertion": {
-            "count": 4
-        }
-    },
     "src/modules/TimelineEditor/presentations/helpers/openedClipNotesEquality.ts": {
         "eslint/complexity": {
             "count": 1

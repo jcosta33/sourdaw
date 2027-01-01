@@ -8,7 +8,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vites
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
-import { installProviderHostGuard } from '#/helpers/__tests__/providerHostGuard';
+import { installProviderHostGuard } from '#/helpers/providerHostGuard';
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
