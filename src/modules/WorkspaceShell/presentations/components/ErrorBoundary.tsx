@@ -129,6 +129,7 @@ export class ErrorBoundary extends Component<Props, State> {
                 }}
             >
                 <DialogContent
+                    aria-modal="true"
                     showCloseButton={false}
                     className="w-full max-w-sm gap-4 sm:max-w-sm"
                     onCloseAutoFocus={(event) => {

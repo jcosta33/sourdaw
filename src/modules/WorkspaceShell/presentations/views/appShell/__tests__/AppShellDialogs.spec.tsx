@@ -3,6 +3,8 @@ import { type ReactElement } from 'react';
 import { cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
+import { Container } from '#/infra/di/Container';
 import { logger } from '#/infra/logger/appLogger';
 import { defaultTrackState, trackStore } from '#/modules/Arrangement/stores';
 import { defaultOnboardingState, onboardingStore } from '#/modules/Onboarding/stores';
@@ -100,6 +102,8 @@ describe('useOnboardingStart', () => {
 
 describe('AppShellDialogs BranchManager error boundary', () => {
     beforeEach(() => {
+        Container.clear();
+        fillAudioEngineToken();
         branchManagerShouldThrow = true;
         workspaceStore.set(defaultWorkspaceState);
         vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -109,6 +113,7 @@ describe('AppShellDialogs BranchManager error boundary', () => {
 
     afterEach(() => {
         cleanup();
+        Container.clear();
         workspaceStore.set(defaultWorkspaceState);
         branchManagerShouldThrow = true;
         vi.restoreAllMocks();
