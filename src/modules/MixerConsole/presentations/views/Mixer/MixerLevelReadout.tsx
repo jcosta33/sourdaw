@@ -67,16 +67,27 @@ const ColumnReading = ({ trackId, silent }: { trackId: string | null; silent?: S
     return <LevelMeter trackId={trackId} />;
 };
 
+const meterHitWidthClass = (isMaster: boolean, narrow: boolean): string =>
+    narrow && !isMaster ? 'w-[18px]' : 'w-6';
+
 type PeakMeterColumnProps = {
     trackId: string | null;
     channelName: string;
     silent?: SilentWord;
     clipDb: number | null;
+    narrow: boolean;
     onClearClip: () => void;
 };
 
 /** The meter or its word, with the clip mark over either. */
-const PeakMeterColumn = ({ trackId, channelName, silent, clipDb, onClearClip }: PeakMeterColumnProps): ReactElement => {
+const PeakMeterColumn = ({
+    trackId,
+    channelName,
+    silent,
+    clipDb,
+    narrow,
+    onClearClip,
+}: PeakMeterColumnProps): ReactElement => {
     const isMaster = trackId === null;
 
     return (
@@ -88,13 +99,16 @@ const PeakMeterColumn = ({ trackId, channelName, silent, clipDb, onClearClip }: 
                     aria-label={`Clear clipping on ${channelName}`}
                     onClick={onClearClip}
                     className={cn(
-                        'group absolute top-0 z-10 size-6 cursor-pointer outline-none',
-                        isMaster ? '-left-[5.5px]' : '-left-[9px]'
+                        'group absolute top-0 -left-1 z-10 h-6 cursor-pointer outline-none',
+                        meterHitWidthClass(isMaster, narrow)
                     )}
                 >
                     <span
                         aria-hidden="true"
-                        className="absolute top-0 left-2 size-[7px] border border-(--color-bg-well) bg-(--color-meter-clip-mark) group-focus-visible:outline-1 group-focus-visible:outline-offset-1 group-focus-visible:outline-ring forced-colors:border-0 forced-colors:bg-[CanvasText] forced-colors:forced-color-adjust-none forced-colors:group-focus-visible:outline-[CanvasText]"
+                        className={cn(
+                            'absolute top-0 size-[7px] border border-(--color-bg-well) bg-(--color-meter-clip-mark) group-focus-visible:outline-1 group-focus-visible:outline-offset-1 group-focus-visible:outline-ring forced-colors:border-0 forced-colors:bg-[CanvasText] forced-colors:forced-color-adjust-none forced-colors:group-focus-visible:outline-[CanvasText]',
+                            isMaster ? 'left-[6.5px]' : 'left-[3px]'
+                        )}
                     />
                 </button>
             )}
@@ -153,6 +167,7 @@ export const MixerLevelReadout = ({
         reset();
     };
 
+    const isMaster = trackId === null;
     const clipped = clipDb !== null;
     let shown = value;
     if (clipDb !== null) {
@@ -184,11 +199,13 @@ export const MixerLevelReadout = ({
                     channelName={channelName}
                     silent={silent}
                     clipDb={clipDb}
+                    narrow={narrow}
                     onClearClip={clearClipping}
                 />
-                {/* The centered control-and-meter group puts the meter's 24px hit area right of
-                    center: 8px for one bar, 7.5px for the master bus's pair. This transparent
-                    control covers it without changing the visuals. */}
+                {/* Start 1px right of the centered 34px fader column (13px for one bar, 9.5px for the
+                    master bus's pair) so neither meter target overlaps the fader root or cap. Narrow
+                    regular strips clamp the width to 18px to stay inside their 63px column and clear
+                    of the side column. */}
                 <button
                     ref={peakRef}
                     type="button"
@@ -197,8 +214,9 @@ export const MixerLevelReadout = ({
                     title={UNMEASURED_TITLE}
                     onClick={reset}
                     className={cn(
-                        'absolute inset-y-0 w-6 cursor-pointer outline-none focus-visible:outline-1 focus-visible:outline-offset-1 focus-visible:outline-ring focus-visible:outline-solid forced-colors:focus-visible:outline-[CanvasText]',
-                        trackId === null ? 'left-[calc(50%+7.5px)]' : 'left-[calc(50%+8px)]'
+                        'absolute inset-y-0 cursor-pointer outline-none focus-visible:outline-1 focus-visible:outline-offset-1 focus-visible:outline-ring focus-visible:outline-solid forced-colors:focus-visible:outline-[CanvasText]',
+                        meterHitWidthClass(isMaster, narrow),
+                        isMaster ? 'left-[calc(50%+9.5px)]' : 'left-[calc(50%+13px)]'
                     )}
                 />
                 <span ref={peakDescriptionRef} id={peakDescriptionId} className="sr-only">

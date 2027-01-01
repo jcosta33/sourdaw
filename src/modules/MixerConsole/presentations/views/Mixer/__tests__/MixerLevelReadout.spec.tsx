@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+import { Fader } from '#/components/daw/Fader';
 import { contrastRatio, readThemeToken, THEMES } from '#/styles/testing/themeTokens';
 
 import { MixerLevelReadout } from '../MixerLevelReadout';
@@ -49,6 +50,224 @@ const tick = (time = 0): void => {
     act(() => mocks.scheduledTick!(time, 16));
 };
 const gainSlider = <div role="slider" aria-label="Gain" aria-valuenow={0} tabIndex={0} />;
+
+type HorizontalSpan = {
+    left: number;
+    right: number;
+};
+
+type MeterHitGeometry = {
+    faderRoot: HorizontalSpan;
+    faderCap: HorizontalSpan;
+    meterColumn: HorizontalSpan;
+    reset: HorizontalSpan;
+    clear: HorizontalSpan;
+    clipMark: HorizontalSpan;
+    resetWidth: number;
+    clearWidth: number;
+    clearHeight: number;
+};
+
+const FIXED_WIDTH_TOKENS: Record<string, number> = {
+    'w-3': 12,
+    'w-5': 20,
+    'w-6': 24,
+    'w-8': 32,
+    'size-6': 24,
+};
+
+const FIXED_HEIGHT_TOKENS: Record<string, number> = {
+    'h-6': 24,
+    'h-10': 40,
+    'size-6': 24,
+};
+
+const getTokens = (element: Element): string[] =>
+    element.className.split(/\s+/).filter((token) => token.length > 0);
+
+const parsePxBracket = (value: string): number => {
+    const match = /^\[(-?\d+(?:\.\d+)?)px\]$/.exec(value);
+    if (!match?.[1]) {
+        throw new Error(`Unrecognized pixel value token: ${value}`);
+    }
+    return Number(match[1]);
+};
+
+const parseWidthPx = (element: Element): number => {
+    let width: number | null = null;
+    for (const token of getTokens(element)) {
+        if (!/^(?:w|size)-/.test(token)) {
+            continue;
+        }
+        const fixed = FIXED_WIDTH_TOKENS[token];
+        if (fixed !== undefined) {
+            width = fixed;
+            continue;
+        }
+        const bracketMatch = /^(?:w|size)-(\[.+\])$/.exec(token);
+        if (bracketMatch?.[1]) {
+            width = parsePxBracket(bracketMatch[1]);
+            continue;
+        }
+        throw new Error(`Unrecognized width token: ${token}`);
+    }
+    if (width === null) {
+        throw new Error(`Missing width token on element: ${element.className}`);
+    }
+    return width;
+};
+
+const parseHeightPx = (element: Element): number => {
+    let height: number | null = null;
+    for (const token of getTokens(element)) {
+        if (!/^(?:h|size)-/.test(token)) {
+            continue;
+        }
+        const fixed = FIXED_HEIGHT_TOKENS[token];
+        if (fixed !== undefined) {
+            height = fixed;
+            continue;
+        }
+        const bracketMatch = /^(?:h|size)-(\[.+\])$/.exec(token);
+        if (bracketMatch?.[1]) {
+            height = parsePxBracket(bracketMatch[1]);
+            continue;
+        }
+        throw new Error(`Unrecognized height token: ${token}`);
+    }
+    if (height === null) {
+        throw new Error(`Missing height token on element: ${element.className}`);
+    }
+    return height;
+};
+
+const parseGapPx = (element: Element): number => {
+    let gap: number | null = null;
+    for (const token of getTokens(element)) {
+        if (!/^gap-/.test(token)) {
+            continue;
+        }
+        if (token === 'gap-0') {
+            gap = 0;
+            continue;
+        }
+        const bracketMatch = /^gap-(\[.+\])$/.exec(token);
+        if (bracketMatch?.[1]) {
+            gap = parsePxBracket(bracketMatch[1]);
+            continue;
+        }
+        throw new Error(`Unrecognized gap token: ${token}`);
+    }
+    if (gap === null) {
+        throw new Error(`Missing gap token on element: ${element.className}`);
+    }
+    return gap;
+};
+
+const parseHorizontalOffset = (element: Element, parentWidth: number): { mode: 'center' | 'parent'; left: number } => {
+    let mode: 'center' | 'parent' | null = null;
+    let baseLeft: number | null = null;
+    let marginLeft = 0;
+
+    for (const token of getTokens(element)) {
+        if (!/^-?(?:left|right|ml|mr|inset-x|translate-x)-/.test(token)) {
+            continue;
+        }
+        if (token === 'left-1/2') {
+            mode = 'parent';
+            baseLeft = parentWidth / 2;
+            continue;
+        }
+        if (token === '-left-1') {
+            mode = 'parent';
+            baseLeft = -4;
+            continue;
+        }
+        if (token === '-ml-4') {
+            marginLeft = -16;
+            continue;
+        }
+        const centerMatch = /^left-\[calc\(50%\+(-?\d+(?:\.\d+)?)px\)\]$/.exec(token);
+        if (centerMatch?.[1]) {
+            mode = 'center';
+            baseLeft = Number(centerMatch[1]);
+            continue;
+        }
+        const pxMatch = /^left-(\[.+\])$/.exec(token);
+        if (pxMatch?.[1]) {
+            mode = 'parent';
+            baseLeft = parsePxBracket(pxMatch[1]);
+            continue;
+        }
+        throw new Error(`Unrecognized horizontal offset token: ${token}`);
+    }
+
+    if (mode === null || baseLeft === null) {
+        throw new Error(`Missing horizontal offset token on element: ${element.className}`);
+    }
+    return { mode, left: baseLeft + marginLeft };
+};
+
+const measureMeterHitGeometry = (channelName: string): MeterHitGeometry => {
+    const resetEl = screen.getByRole('button', { name: `Reset peak on ${channelName}` });
+    const clearEl = screen.getByRole('button', { name: `Clear clipping on ${channelName}` });
+    const clipMarkEl = clearEl.firstElementChild;
+    const rowEl = resetEl.parentElement;
+    if (!rowEl || !clipMarkEl) {
+        throw new Error('Expected readout row and clip mark elements to be mounted');
+    }
+
+    const faderRootEl = rowEl.children[0];
+    const meterColumnEl = rowEl.children[1];
+    const faderCapEl = faderRootEl?.querySelector('[data-role="fader-cap"]');
+    if (!faderRootEl || !meterColumnEl || !faderCapEl) {
+        throw new Error('Expected fader root, fader cap, and meter column elements');
+    }
+
+    const faderRootWidth = parseWidthPx(faderRootEl);
+    const meterWidth = parseWidthPx(meterColumnEl);
+    const gap = parseGapPx(rowEl);
+    const groupWidth = faderRootWidth + gap + meterWidth;
+    const groupLeft = -groupWidth / 2;
+
+    const faderRoot: HorizontalSpan = { left: groupLeft, right: groupLeft + faderRootWidth };
+    const meterColumn: HorizontalSpan = { left: faderRoot.right + gap, right: groupLeft + groupWidth };
+
+    const capOffset = parseHorizontalOffset(faderCapEl, faderRootWidth);
+    const capWidth = parseWidthPx(faderCapEl);
+    const faderCapLeft = faderRoot.left + capOffset.left;
+    const faderCap: HorizontalSpan = { left: faderCapLeft, right: faderCapLeft + capWidth };
+
+    const resetOffset = parseHorizontalOffset(resetEl, 0);
+    if (resetOffset.mode !== 'center') {
+        throw new Error(`Expected center-relative offset on Reset peak button: ${resetEl.className}`);
+    }
+    const resetWidth = parseWidthPx(resetEl);
+    const reset: HorizontalSpan = { left: resetOffset.left, right: resetOffset.left + resetWidth };
+
+    const clearOffset = parseHorizontalOffset(clearEl, meterWidth);
+    const clearWidth = parseWidthPx(clearEl);
+    const clearHeight = parseHeightPx(clearEl);
+    const clearLeft = meterColumn.left + clearOffset.left;
+    const clear: HorizontalSpan = { left: clearLeft, right: clearLeft + clearWidth };
+
+    const clipMarkOffset = parseHorizontalOffset(clipMarkEl, clearWidth);
+    const clipMarkWidth = parseWidthPx(clipMarkEl);
+    const clipMarkLeft = clear.left + clipMarkOffset.left;
+    const clipMark: HorizontalSpan = { left: clipMarkLeft, right: clipMarkLeft + clipMarkWidth };
+
+    return {
+        faderRoot,
+        faderCap,
+        meterColumn,
+        reset,
+        clear,
+        clipMark,
+        resetWidth,
+        clearWidth,
+        clearHeight,
+    };
+};
 
 describe('MixerLevelReadout', () => {
     beforeEach(() => {
@@ -372,4 +591,93 @@ describe('MixerLevelReadout', () => {
         // Both sizes are 11px text; the small one has the tighter line.
         expect(screen.getByText('1.0 dB')).toHaveClass('text-[11px]', 'leading-[13.5px]');
     });
+
+    it.each([
+        {
+            label: 'regular narrow',
+            trackId: 'track-1',
+            narrow: true,
+            wide: false,
+            stripMainHalfWidth: 31.5,
+            expectedWidth: 18,
+        },
+        {
+            label: 'regular normal',
+            trackId: 'track-1',
+            narrow: false,
+            wide: false,
+            stripMainHalfWidth: 37.5,
+            expectedWidth: 24,
+        },
+        {
+            label: 'regular wide',
+            trackId: 'track-1',
+            narrow: false,
+            wide: true,
+            stripMainHalfWidth: 53.5,
+            expectedWidth: 24,
+        },
+        {
+            label: 'master with narrow=false',
+            trackId: null,
+            narrow: false,
+            wide: false,
+            stripMainHalfWidth: 47.5,
+            expectedWidth: 24,
+        },
+        {
+            label: 'master with narrow=true',
+            trackId: null,
+            narrow: true,
+            wide: false,
+            stripMainHalfWidth: 47.5,
+            expectedWidth: 24,
+        },
+    ])(
+        'keeps reset and clip-clear targets clear of the fader and inside the strip on $label',
+        ({ trackId, narrow, wide, stripMainHalfWidth, expectedWidth }) => {
+            const channelName = trackId === null ? 'Master' : 'Kick';
+            if (trackId === null) {
+                mocks.getMasterPeakLevel.mockReturnValue(1.5);
+            } else {
+                mocks.getTrackPeakLevel.mockReturnValue(1.5);
+            }
+
+            render(
+                <MixerLevelReadout
+                    channelName={channelName}
+                    trackId={trackId}
+                    control={<Fader value={0.5} onChange={vi.fn()} height="fill" valueScale="gain" min={0} max={2} />}
+                    value="0.0 dB"
+                    narrow={narrow}
+                    wide={wide}
+                />
+            );
+
+            tick();
+
+            const geometry = measureMeterHitGeometry(channelName);
+
+            expect(geometry.reset.left).toBeGreaterThanOrEqual(geometry.faderRoot.right + 1);
+            expect(geometry.clear.left).toBeGreaterThanOrEqual(geometry.faderRoot.right + 1);
+            expect(geometry.reset.left).toBeGreaterThanOrEqual(geometry.faderCap.right + 2);
+            expect(geometry.clear.left).toBeGreaterThanOrEqual(geometry.faderCap.right + 2);
+
+            expect(geometry.reset.left).toBeLessThanOrEqual(geometry.meterColumn.left);
+            expect(geometry.reset.right).toBeGreaterThanOrEqual(geometry.meterColumn.right);
+            expect(geometry.reset.left).toBeLessThanOrEqual(geometry.clipMark.left);
+            expect(geometry.reset.right).toBeGreaterThanOrEqual(geometry.clipMark.right);
+
+            expect(geometry.clear.left).toBeLessThanOrEqual(geometry.clipMark.left);
+            expect(geometry.clear.right).toBeGreaterThanOrEqual(geometry.clipMark.right);
+            expect(geometry.clipMark).toEqual({ left: 16, right: 23 });
+
+            expect(geometry.resetWidth).toBe(expectedWidth);
+            expect(geometry.clearWidth).toBe(expectedWidth);
+            expect(geometry.clearHeight).toBe(24);
+
+            expect(geometry.reset.right).toBeLessThanOrEqual(stripMainHalfWidth);
+            expect(geometry.clear.right).toBeLessThanOrEqual(stripMainHalfWidth);
+        }
+    );
 });
