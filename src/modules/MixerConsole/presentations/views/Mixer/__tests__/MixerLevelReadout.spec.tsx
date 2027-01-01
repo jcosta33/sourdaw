@@ -207,10 +207,7 @@ const parseHorizontalOffset = (element: Element, parentWidth: number): { mode: '
     return { mode, left: baseLeft + marginLeft };
 };
 
-const resolveParentOffsetLeft = (
-    offset: { mode: 'center' | 'parent'; left: number },
-    parentWidth: number
-): number => {
+const resolveParentOffsetLeft = (offset: { mode: 'center' | 'parent'; left: number }, parentWidth: number): number => {
     return offset.mode === 'center' ? parentWidth / 2 + offset.left : offset.left;
 };
 
