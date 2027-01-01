@@ -50,7 +50,10 @@ function createCaptureClockObserver(
 export function startManualTrackCapture(input: ManualTrackCaptureInput): Promise<boolean> {
     const { owner, startToken, anchorBeat, isBrowserCarrier, stillOwnsCaptureRoot, onTerminal } = input;
     const { track, captureClock, totalLatencySec } = owner;
-    const hasBrowserStopClock = () => stillOwnsCaptureRoot() && !captureClock.nativeOwned && isBrowserCarrier();
+    function hasBrowserStopClock(): boolean {
+        return stillOwnsCaptureRoot() && !captureClock.nativeOwned && isBrowserCarrier();
+    }
+
     const recoveryMetadata = buildManualRecoveryMetadata(anchorBeat, track.name, totalLatencySec);
 
     return startAudioRecording(
