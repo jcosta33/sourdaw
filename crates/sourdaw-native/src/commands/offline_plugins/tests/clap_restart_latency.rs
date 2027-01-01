@@ -192,7 +192,12 @@ fn assert_restart_pcm(
             assert_eq!(latency_state(), (previous_latency, false));
         }
 
-        for (block, expected_pcm) in expected.chunks_exact(2 * CALLBACK_FRAMES).enumerate() {
+        for (block, expected_pcm) in expected
+            .as_chunks::<{ 2 * CALLBACK_FRAMES }>()
+            .0
+            .iter()
+            .enumerate()
+        {
             output.service_owner_commands();
             let actual = output
                 .render_pcm(CALLBACK_FRAMES)

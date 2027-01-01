@@ -33,28 +33,30 @@ pub(in crate::commands::graph) struct RealizedClip {
     pub(in crate::commands::graph::registry) gain: u32,
 }
 
+pub(in crate::commands::graph) struct RealizedClipSpec {
+    pub(in crate::commands::graph) id: usize,
+    pub(in crate::commands::graph) material: Option<Arc<()>>,
+    pub(in crate::commands::graph) placement: ClipPlacement,
+    pub(in crate::commands::graph) window: ClipWindow,
+    pub(in crate::commands::graph) playback: ClipPlayback,
+    pub(in crate::commands::graph) fade_in_interval: Option<ClipFadeInterval>,
+    pub(in crate::commands::graph) fade_out_interval: Option<ClipFadeInterval>,
+    pub(in crate::commands::graph) scope: ClipPassScope,
+}
+
 impl RealizedClip {
-    pub(in crate::commands::graph) fn new(
-        id: usize,
-        material: Option<Arc<()>>,
-        placement: ClipPlacement,
-        window: ClipWindow,
-        playback: ClipPlayback,
-        fade_in_interval: Option<ClipFadeInterval>,
-        fade_out_interval: Option<ClipFadeInterval>,
-        scope: ClipPassScope,
-    ) -> Self {
+    pub(in crate::commands::graph) fn new(spec: RealizedClipSpec) -> Self {
         Self {
-            id,
-            material,
-            placement,
-            window,
-            fade: playback.fade,
-            fade_in_interval,
-            fade_out_interval,
-            scope,
-            rate: playback.playback_rate.to_bits(),
-            gain: playback.gain.to_bits(),
+            id: spec.id,
+            material: spec.material,
+            placement: spec.placement,
+            window: spec.window,
+            fade: spec.playback.fade,
+            fade_in_interval: spec.fade_in_interval,
+            fade_out_interval: spec.fade_out_interval,
+            scope: spec.scope,
+            rate: spec.playback.playback_rate.to_bits(),
+            gain: spec.playback.gain.to_bits(),
         }
     }
 
