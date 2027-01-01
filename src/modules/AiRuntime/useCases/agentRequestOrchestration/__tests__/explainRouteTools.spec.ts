@@ -915,6 +915,39 @@ describe('Explain reaches the shared answer kernel', () => {
         expect(candidates.filter((fragment) => systemPrompt?.includes(fragment))).toEqual(expected);
     });
 
+    it.each([
+        { mode: 'explain', question: 'How do I reopen a saved local project?', navigation: true },
+        { mode: 'explain', question: 'My saved project is missing from Recent. Where can I look?', navigation: true },
+        { mode: 'plan', question: 'How do I reopen a saved local project?', navigation: false },
+    ] as const)('grounds saved-project navigation in $mode for "$question"', async ({ mode, question, navigation }) => {
+        await selectHostedFixture();
+        const reply = 'Check All projects… for a saved copy.';
+        script([[{ ...answer, arguments: { answer: reply, receiptIds: [] } }]]);
+        const verifyProject = observeProject();
+        try {
+            await sendChatMessage(question, { mode });
+        } finally {
+            verifyProject();
+        }
+
+        expect(agentRunStore.value?.runs[0]?.phase).toBe('completed');
+        expect(chatStore.value?.messages.at(-1)?.content).toBe(reply);
+        expect(boundary.cloud).toHaveBeenCalledTimes(1);
+        const systemPrompt = boundary.cloud.mock.calls[0]?.[0];
+        expect(systemPrompt).toEqual(expect.any(String));
+        const navigationFacts = [
+            'open the project-name menu, choose Recent and select a listed project, or choose All projects…',
+            'On the launch screen, choose its entry under Recent Projects when available, or choose All projects…',
+            'If the project is missing from Recent, check All projects… for a saved copy.',
+            'Avoid claims of automatic recovery or recovery of unsaved edits.',
+        ];
+        expect(navigationFacts.filter((fragment) => systemPrompt?.includes(fragment))).toEqual(
+            navigation ? navigationFacts : []
+        );
+        expect(systemPrompt?.includes('command.batch.propose')).toBe(!navigation);
+        expect(systemPrompt).not.toContain('Explain fixture');
+    });
+
     it('shows a current Prompt Bar answer with its real query evidence', async () => {
         const notice = vi.spyOn(answerNotice, 'notifyAiAnswer');
         script([
