@@ -7,7 +7,11 @@ import { isNativeGraphRuntime } from './isNativeGraphRuntime';
 import { createDesktopNativeGraphTransport, type NativeGraphTransport } from './nativeGraphTransport';
 
 export type NativeGraphAvailability =
-    | Readonly<{ available: true; transport: NativeGraphTransport }>
+    | Readonly<{
+          available: true;
+          transport: NativeGraphTransport;
+          graphCapabilities?: Readonly<{ fractionalClipFadeIntervals: true }>;
+      }>
     | Readonly<{
           available: false;
           reason: string;
@@ -34,14 +38,48 @@ export async function probeNativeGraphTransport(): Promise<NativeGraphAvailabili
     }
     const transport = createDesktopNativeGraphTransport();
     try {
-        await transport.mapGraphBatch({
+        const correlation = { appRevision: 0, projectRevision: crypto.randomUUID() };
+        const response = await transport.mapGraphBatch({
             prior: [],
-            batch: { schemaVersion: 1, commands: [] },
+            batch: { schemaVersion: 1, correlation, commands: [] },
             sampleRate: 48_000,
         });
+        if (isTrustedFractionalFadeCapability(response, correlation)) {
+            return { available: true, transport, graphCapabilities: { fractionalClipFadeIntervals: true } };
+        }
     } catch (error) {
         const reason = error instanceof Error ? error.message : String(error);
         return { available: false, reason: `native graph commands unavailable: ${reason}`, runtime: 'desktop' };
     }
     return { available: true, transport };
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+    return typeof value === 'object' && value !== null;
+}
+
+function hasExpectedCorrelation(
+    response: Record<string, unknown>,
+    correlation: Readonly<{ appRevision: number; projectRevision: string }>
+): boolean {
+    if (!isRecord(response.correlation)) {
+        return false;
+    }
+    return (
+        response.correlation.appRevision === correlation.appRevision &&
+        response.correlation.projectRevision === correlation.projectRevision
+    );
+}
+
+function isTrustedFractionalFadeCapability(
+    response: unknown,
+    correlation: Readonly<{ appRevision: number; projectRevision: string }>
+): boolean {
+    if (!isRecord(response) || response.acceptance !== 'accepted' || response.application !== 'applied') {
+        return false;
+    }
+    if (!hasExpectedCorrelation(response, correlation)) {
+        return false;
+    }
+    return isRecord(response.graphCapabilities) && response.graphCapabilities.fractionalClipFadeIntervals === true;
 }

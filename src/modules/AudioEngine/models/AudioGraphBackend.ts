@@ -138,6 +138,8 @@ export type {
     AudioGraphClipWindow,
     AudioGraphClipPassScope,
     AudioGraphClipEnvelopeAnchor,
+    AudioGraphFadeInterval,
+    AudioGraphFractionalFadeIntervals,
     AudioGraphClipFade,
     AudioGraphScheduleClipCommand,
     AudioGraphClearClipsCommand,

@@ -41,4 +41,14 @@ impl GraphRegistry {
         strip.clips = clips;
         true
     }
+
+    #[cfg(test)]
+    pub(in crate::commands::graph) fn strip_clips_mut(
+        &mut self,
+        strip_id: &str,
+    ) -> Option<&mut Vec<RealizedClip>> {
+        self.strips
+            .get_mut(strip_id)
+            .map(|strip| Arc::make_mut(&mut strip.clips))
+    }
 }

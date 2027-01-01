@@ -423,3 +423,117 @@ fn a_window_without_a_closing_fade_sounds_the_parents_frames_unchanged() {
     assert_eq!(cut[..600], parent[..600]);
     assert!(cut[600..].iter().all(|sample| *sample == 0.0));
 }
+
+#[test]
+fn fractional_clip_fade_interval_validates_its_wire_values() {
+    let crossing = ClipFadeInterval::new(-0.5, 3.5, 0.0, 1.0).unwrap();
+    assert_eq!(
+        crossing,
+        ClipFadeInterval::new(-0.5, 3.5, 0.0, 1.0).unwrap()
+    );
+    assert_ne!(
+        crossing,
+        ClipFadeInterval::new(-0.5, 3.5, 0.0, 0.5).unwrap()
+    );
+    for (start, end, start_gain, end_gain) in [
+        (f64::NAN, 1.0, 0.0, 1.0),
+        (0.0, f64::INFINITY, 0.0, 1.0),
+        (1.0, 1.0, 0.0, 1.0),
+        (2.0, 1.0, 0.0, 1.0),
+        (-9_007_199_254_740_994.0, 1.0, 0.0, 1.0),
+        (0.0, 1.0, f32::NAN, 1.0),
+        (0.0, 1.0, 0.0, 1.01),
+    ] {
+        assert!(ClipFadeInterval::new(start, end, start_gain, end_gain).is_none());
+    }
+}
+
+#[test]
+fn fractional_clip_fade_interval_holds_endpoints_and_keeps_legacy_opposite_edge() {
+    let playback = ClipPlayback {
+        gain: 1.0,
+        fade: ClipFade {
+            fade_in_frames: Some(0),
+            fade_out_frames: Some(2),
+            micro_fade_frames: 2,
+        },
+        playback_rate: 1.0,
+    };
+    let clip = TimelineClip::new(
+        1,
+        vec![1.0; 8].into(),
+        [].into(),
+        placement(0, 0, 8),
+        playback,
+    )
+    .with_fade_intervals(ClipFadeInterval::new(1.5, 5.5, 0.0, 1.0), None);
+    let mut left = [0.0; 8];
+    let mut right = [0.0; 8];
+    clip.render_into(0, 8, &mut left, &mut right);
+    assert_eq!(left, [0.0, 0.0, 0.125, 0.375, 0.625, 0.875, 1.0, 0.5]);
+    assert_eq!(right, left);
+}
+
+#[test]
+fn fractional_clip_fade_interval_tail_keeps_legacy_head() {
+    let playback = ClipPlayback::anti_click(1.0, 2);
+    let clip = TimelineClip::new(
+        1,
+        vec![1.0; 8].into(),
+        [].into(),
+        placement(0, 0, 8),
+        playback,
+    )
+    .with_fade_intervals(None, ClipFadeInterval::new(-0.5, 3.5, 1.0, 0.0));
+    let mut left = [0.0; 8];
+    let mut right = [0.0; 8];
+    clip.render_into(0, 8, &mut left, &mut right);
+    assert_eq!(left, [0.0, 0.3125, 0.375, 0.125, 0.0, 0.0, 0.0, 0.0]);
+    assert_eq!(right, left);
+}
+
+#[test]
+fn fractional_clip_fade_interval_windowed_and_resident_keep_parent_and_crop_gains() {
+    let playback = ClipPlayback::at_gain(1.0);
+    let place = placement(0, 0, 4);
+    let window = ClipWindow {
+        parent_offset: 2,
+        parent_length: 8,
+        closing_fade_frames: 2,
+    };
+    let crossing = ClipFadeInterval::new(1.5, 5.5, 0.0, 1.0).unwrap();
+    let resident = TimelineClip::new(1, vec![1.0; 8].into(), [].into(), place, playback)
+        .with_window(window)
+        .unwrap()
+        .with_fade_intervals(Some(crossing), None);
+    let (windowed, mut reader) = TimelineClip::new_windowed(2, place, playback, 17, 8).unwrap();
+    let mut windowed = windowed
+        .with_window(window)
+        .unwrap()
+        .with_fade_intervals(Some(crossing), None);
+    windowed.prime_windows(0, 4, LoopPass::Entry, 1);
+    let request = reader.next_request().expect("requested PCM window");
+    reader
+        .complete(request, request.source_revision, |pcm| {
+            pcm.fill([1.0, 1.0]);
+            Ok(pcm.len())
+        })
+        .unwrap();
+    let mut resident_left = [0.0; 4];
+    let mut resident_right = [0.0; 4];
+    resident.render_into(0, 4, &mut resident_left, &mut resident_right);
+    let mut cached_left = [0.0; 4];
+    let mut cached_right = [0.0; 4];
+    windowed.render_on_span(
+        0,
+        4,
+        LoopPass::Entry,
+        1,
+        &mut cached_left,
+        &mut cached_right,
+    );
+    assert_eq!(resident_left, [0.125, 0.375, 0.625, 0.4375]);
+    assert_eq!(resident_right, resident_left);
+    assert_eq!(cached_left, resident_left);
+    assert_eq!(cached_right, resident_left);
+}

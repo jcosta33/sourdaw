@@ -218,7 +218,7 @@ pub use wire::parameters::{
 pub use wire::preview::GrandBoulePreviewAddress;
 pub use wire::result::{
     AttachedCrumbsPayload, AttachedPluginPayload, GrandBoulePreviewTargetPayload,
-    GraphApplyResultPayload, GrinderModelReceipt, StripReportPayload,
+    GraphApplyResultPayload, GraphCapabilitiesPayload, GrinderModelReceipt, StripReportPayload,
 };
 pub use wire::strips::{
     ClapAuxSourcePayload, ClapDetectorTargetPayload, DetectorChannelPayload, DevicePayload,

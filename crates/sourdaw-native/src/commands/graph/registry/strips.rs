@@ -1,7 +1,7 @@
 use super::state::GraphRegistry;
 use daw_engine::timeline::{
-    ClipFade, ClipPassScope, ClipPlacement, ClipPlayback, ClipWindow, MAX_TIMELINE_BUSES,
-    MAX_TIMELINE_TRACKS,
+    ClipFade, ClipFadeInterval, ClipPassScope, ClipPlacement, ClipPlayback, ClipWindow,
+    MAX_TIMELINE_BUSES, MAX_TIMELINE_TRACKS,
 };
 use std::sync::Arc;
 
@@ -26,6 +26,8 @@ pub(in crate::commands::graph) struct RealizedClip {
     pub(in crate::commands::graph::registry) placement: ClipPlacement,
     pub(in crate::commands::graph::registry) window: ClipWindow,
     pub(in crate::commands::graph::registry) fade: ClipFade,
+    pub(in crate::commands::graph::registry) fade_in_interval: Option<ClipFadeInterval>,
+    pub(in crate::commands::graph::registry) fade_out_interval: Option<ClipFadeInterval>,
     pub(in crate::commands::graph::registry) scope: ClipPassScope,
     pub(in crate::commands::graph::registry) rate: u32,
     pub(in crate::commands::graph::registry) gain: u32,
@@ -38,6 +40,8 @@ impl RealizedClip {
         placement: ClipPlacement,
         window: ClipWindow,
         playback: ClipPlayback,
+        fade_in_interval: Option<ClipFadeInterval>,
+        fade_out_interval: Option<ClipFadeInterval>,
         scope: ClipPassScope,
     ) -> Self {
         Self {
@@ -46,6 +50,8 @@ impl RealizedClip {
             placement,
             window,
             fade: playback.fade,
+            fade_in_interval,
+            fade_out_interval,
             scope,
             rate: playback.playback_rate.to_bits(),
             gain: playback.gain.to_bits(),
@@ -56,6 +62,31 @@ impl RealizedClip {
         self.id
     }
 
+    #[cfg(test)]
+    pub(in crate::commands::graph) const fn placement(&self) -> ClipPlacement {
+        self.placement
+    }
+
+    #[cfg(test)]
+    pub(in crate::commands::graph) const fn fade(&self) -> ClipFade {
+        self.fade
+    }
+
+    #[cfg(test)]
+    pub(in crate::commands::graph) const fn fade_in_interval(&self) -> Option<ClipFadeInterval> {
+        self.fade_in_interval
+    }
+
+    #[cfg(test)]
+    pub(in crate::commands::graph) fn material(&self) -> Option<&Arc<()>> {
+        self.material.as_ref()
+    }
+
+    #[cfg(test)]
+    pub(in crate::commands::graph) fn set_material(&mut self, material: Option<Arc<()>>) {
+        self.material = material;
+    }
+
     pub(in crate::commands::graph) fn identical(&self, other: &Self) -> bool {
         self.material
             .as_ref()
@@ -64,6 +95,8 @@ impl RealizedClip {
             && self.placement == other.placement
             && self.window == other.window
             && self.fade == other.fade
+            && self.fade_in_interval == other.fade_in_interval
+            && self.fade_out_interval == other.fade_out_interval
             && self.scope == other.scope
             && self.rate == other.rate
             && self.gain == other.gain
