@@ -316,7 +316,7 @@ async function dispatchCommitActions(input: {
 function collectSupersededParamIds(takenHeld: ReadonlyMap<string, HeldPreview>): Set<string> {
     const paramIds = new Set<string>();
     for (const [paramId, held] of takenHeld.entries()) {
-        if (!held.runtime.canCommit()) {
+        if (proofParamOrigin.isSupersededLocally(held) && !held.runtime.canCommit()) {
             paramIds.add(paramId);
         }
     }
