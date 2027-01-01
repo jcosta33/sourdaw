@@ -46,11 +46,7 @@ import { reproposePendingChatActions } from '../reproposePendingChatActions';
 import { sendChatMessage as sendChatMessageWithoutDocumentFlush } from '../sendChatMessage';
 import { formatVibeFigure } from '../vibeRun/formatVibeFigure';
 
-import {
-    isRecord,
-    readCreativeInterpretationCatalog,
-    selectCreativeInterpretationCall,
-} from './highLevelIntentWorkflowFixture';
+import { isRecord } from './highLevelIntentWorkflowFixture';
 import { landProjectEdit } from './landProjectEdit';
 import { configureMetricGoalProject, metricGoalAudioBuffer, resetMetricGoalProject } from './metricGoalWorkflowFixture';
 import { seedSavableProject, writeProjectSave, moveTrackFader } from './projectSaveFixture';
@@ -188,22 +184,6 @@ type ScriptedPlanningTurn = (request: ProviderRequest) => ToolCallResult[];
 type ProductionBrief = NonNullable<typeof projectStore.value>['productionBrief'];
 type Confirmation = NonNullable<typeof pendingActionConfirmationStore.value>['confirmations'][number];
 
-const briefIntake: ScriptedPlanningTurn = ({ userMessage, schemas }) => {
-    const catalog = readCreativeInterpretationCatalog(userMessage, schemas);
-    const base = selectCreativeInterpretationCall({ catalog, modeId: 'brief' });
-    return [
-        {
-            ...base,
-            id: 'brief-intake',
-            arguments: {
-                ...base.arguments,
-                answer: null,
-                metricIntent: { kind: 'non-acoustic', uncertainty: 'none', objectives: [] },
-            },
-        },
-    ];
-};
-
 const compileBrief: ScriptedPlanningTurn = () => [
     {
         id: 'brief-compile',
@@ -237,7 +217,7 @@ const proposeBrief: ScriptedPlanningTurn = () => [
     },
 ];
 
-const BRIEF_ROUTE = [briefIntake, compileBrief, proposeBrief];
+const BRIEF_ROUTE = [compileBrief, proposeBrief];
 
 function scriptPlanningTurns(turns: readonly ScriptedPlanningTurn[]): ProviderRequest[] {
     const requests: ProviderRequest[] = [];
@@ -562,7 +542,7 @@ describe('initial role and exact-section baselines through the brief pipeline', 
         expect(cardContent(card)).toContain('before the brief was approved');
         expect(liveBriefRevision()).toBe(BRIEF_REVISION);
         expect(trackDeviceTypes(DRUMS_ID)).toEqual([]);
-        expect(vi.mocked(generateToolPlanningOutcome)).toHaveBeenCalledTimes(3);
+        expect(vi.mocked(generateToolPlanningOutcome)).toHaveBeenCalledTimes(2);
     });
 
     it('fits one drum target and two sections at exactly three renders, six reductions and five commands', async () => {
@@ -760,7 +740,7 @@ describe('initial role and exact-section baselines through the brief pipeline', 
         }
         // The held render is the only one: it covers the arrangement and both sections.
         expect(audio.renderTrackSubgraphOffline).toHaveBeenCalledTimes(1);
-        expect(generateToolPlanningOutcome).toHaveBeenCalledTimes(3);
+        expect(generateToolPlanningOutcome).toHaveBeenCalledTimes(2);
     });
 
     it('cancels a held initial render and settles its work without reviving a proposal on late completion', async () => {
@@ -1204,7 +1184,6 @@ describe('initial role and exact-section baselines through the brief pipeline', 
     it('keeps protected truth and adds one global recipe chain whose single batch Undo removes it', async () => {
         const protectedVocal = structuredClone(trackStore.value?.tracks.find((track) => track.id === VOCAL_ID));
         scriptPlanningTurns([
-            briefIntake,
             compileBrief,
             (request) =>
                 proposeBrief(request).map((call) => {

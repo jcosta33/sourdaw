@@ -10,6 +10,18 @@ vi.mock('../../../repositories/crumbsBridge/armRecording', () => ({
     armRecording,
 }));
 
+vi.mock('../../../repositories/crumbsBridge/getCrumbsRecordingState', () => ({
+    getCrumbsRecordingState: async (instanceId: string) => ({
+        instance_id: instanceId,
+        instance_incarnation: '9007199254740993',
+        take_id: '0',
+        revision: '0',
+        phase: 'idle',
+        first_input: null,
+        failure: null,
+    }),
+}));
+
 import { padStore, ensurePadInstance } from '../../../stores/padStore';
 import { armCrumbsRecording } from '../armCrumbsRecording';
 import { syncCrumbsRecordingState } from '../syncCrumbsRecordingState';
@@ -38,41 +50,47 @@ describe('armCrumbsRecording parameter validation', () => {
         await armCrumbsRecording(INSTANCE, 0.5, 999, 60);
 
         expect(armRecording).toHaveBeenCalledTimes(1);
-        const [, , targetPad] = armRecording.mock.calls[0]!;
+        const [{ targetPad }] = armRecording.mock.calls[0]!;
         expect(targetPad).toBe(padCount - 1);
     });
 
     it('clamps a negative targetPad to 0', async () => {
         await armCrumbsRecording(INSTANCE, 0.5, -3, 60);
 
-        const [, , targetPad] = armRecording.mock.calls[0]!;
+        const [{ targetPad }] = armRecording.mock.calls[0]!;
         expect(targetPad).toBe(0);
     });
 
     it('clamps an over-range threshold into 0..1', async () => {
         await armCrumbsRecording(INSTANCE, 5, 0, 60);
 
-        const [, threshold] = armRecording.mock.calls[0]!;
+        const [{ threshold }] = armRecording.mock.calls[0]!;
         expect(threshold).toBe(1);
     });
 
     it('clamps a negative threshold to 0', async () => {
         await armCrumbsRecording(INSTANCE, -0.5, 0, 60);
 
-        const [, threshold] = armRecording.mock.calls[0]!;
+        const [{ threshold }] = armRecording.mock.calls[0]!;
         expect(threshold).toBe(0);
     });
 
     it('replaces a non-positive maxDurationSecs with a positive default', async () => {
         await armCrumbsRecording(INSTANCE, 0.5, 0, 0);
 
-        const [, , , maxDuration] = armRecording.mock.calls[0]!;
+        const [{ maxDurationSecs: maxDuration }] = armRecording.mock.calls[0]!;
         expect(maxDuration).toBeGreaterThan(0);
     });
 
     it('caps the duration at the native preallocated sixty seconds', async () => {
         await armCrumbsRecording(INSTANCE, 0.5, 0, 999);
-        expect(armRecording).toHaveBeenCalledWith(INSTANCE, 0.5, 0, 60);
+        expect(armRecording).toHaveBeenCalledWith({
+            instanceId: INSTANCE,
+            threshold: 0.5,
+            targetPad: 0,
+            maxDurationSecs: 60,
+            expectedIncarnation: '9007199254740993',
+        });
     });
 
     it('does not arm when the instance has no pads', async () => {
@@ -99,6 +117,12 @@ describe('armCrumbsRecording parameter validation', () => {
     it('forwards valid parameters unchanged', async () => {
         await armCrumbsRecording(INSTANCE, 0.25, 2, 45);
 
-        expect(armRecording).toHaveBeenCalledWith(INSTANCE, 0.25, 2, 45);
+        expect(armRecording).toHaveBeenCalledWith({
+            instanceId: INSTANCE,
+            threshold: 0.25,
+            targetPad: 2,
+            maxDurationSecs: 45,
+            expectedIncarnation: '9007199254740993',
+        });
     });
 });

@@ -2,6 +2,7 @@ import { automergeRepository } from '../../repositories/automergeRepository';
 import { branchStateAuthority } from '../../repositories/branchStateAuthority';
 import { type BranchRecord, type BranchStoreState } from '../../stores/branchStore';
 import { getBranchBackingDocId } from '../crdtBranching/getBranchBackingDocId';
+import { isUnreadableStoredDocument } from '../isUnreadableStoredDocument';
 
 import { findDisagreeingList } from './findDisagreeingList';
 
@@ -11,7 +12,8 @@ function findBranch(state: BranchStoreState, branchId: string): BranchRecord | u
 
 /** A branch without a snapshot document has nothing the next switch could overwrite. */
 function hasSnapshot(branch: BranchRecord): boolean {
-    return automergeRepository.getDoc(getBranchBackingDocId(branch)) !== undefined;
+    const backingDocId = getBranchBackingDocId(branch);
+    return automergeRepository.getDoc(backingDocId) !== undefined || isUnreadableStoredDocument(backingDocId);
 }
 
 /**

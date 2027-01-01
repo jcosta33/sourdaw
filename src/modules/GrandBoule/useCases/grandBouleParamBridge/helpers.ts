@@ -11,13 +11,14 @@ import { normalizeGrandBoulePersistedParamValue } from '../normalizeGrandBoulePe
  * The Grand Boule config knobs that ride `Device.parameterValues`.
  *
  * Each name is simultaneously the `GRAND_BOULE_DESCRIPTOR` parameter id, the
- * `GrandBouleConfig` field, and the key `PARAM_MAP` (`grandBouleEngineCore.ts:56`)
- * translates to the engine's snake_case. That is not a coincidence to be relied on
- * quietly — `grandBouleParameterRegistry.spec.ts` derives the population from the
- * descriptor and holds all five alignments, so a rename on any side reds.
+ * `GrandBouleConfig` field, and the key `PARAM_MAP` translates to the engine's
+ * snake_case. The alignment is deliberate and checked from several sides rather
+ * than by a single test: the descriptor's parameter ids must be in this list
+ * and round-trip through persistence, the translated name must reach an engine
+ * parameter, and the types tie the list to the config fields.
  *
- * The remaining knobs on the panel — Stretch, Bite, Velocity Curve, Morph — declare
- * no descriptor parameter and so have nowhere to be stored. See the PR body.
+ * Panel knobs without a descriptor parameter — such as Stretch, Bite, Velocity
+ * Curve and Morph — do not ride `Device.parameterValues`.
  */
 export const GRAND_BOULE_PERSISTED_PARAM_IDS = [
     'masterGain',
@@ -70,27 +71,12 @@ type DispatchGrandBouleParamInput = {
 /**
  * Land one persisted Grand Boule control, splitting the gesture from its commit.
  *
- * The first persisted controls wrote
- * `createGrandBouleStore(deviceId)` — a module-level `Map` of session stores that
- * `resetGrandBouleStores()` wipes on project teardown — and pushed the value at the
- * engine handle. Nothing wrote `Device.parameterValues`, so the store's own
- * "Project-persistable" docstring described an intention rather than a behaviour,
- * and a voiced master gain was gone on the next reload.
- *
- * **A drag is one edit, not ninety.** `RotaryKnob` calls `onChange(value, true)` on
- * every pointer-move that crosses a step (`RotaryKnob.tsx:305`) and once more with
- * `false` on release (`:189`). The panel's `Knob` wrapper declared
- * `onChange: (value: number) => void` and dropped the flag, so there was no gesture
- * boundary to commit on. The transient half now previews on the engine and nothing
- * else; the commit half dispatches one `setDeviceParameter` through
- * `executeAppAction`, which is what puts the move inside an Automerge transaction
- * and on the undo stack.
- *
- * Cost per gesture: one action, one Automerge transaction, one undo entry, and zero
- * project-truth writes during the drag.
- *
- * The transient half writes the session store so the controlled knob tracks the
- * pointer. The commit half waits for project truth, then reconciles the session and
+ * A drag is one edit, not ninety: a knob sweep emits `onChange(value, true)` on
+ * every pointer-move that crosses a step and once more with `false` on release.
+ * The transient half previews on the engine and writes the session store so the
+ * controlled knob tracks the pointer; the commit half dispatches one
+ * `setDeviceParameter` through `executeUserAppAction`, which puts the move inside
+ * an Automerge transaction and on the undo stack, then reconciles the session and
  * preview engine on success, refusal, or conflict.
  *
  * The commit half does **not** also call `engine.setParam`. `setDeviceParameter`

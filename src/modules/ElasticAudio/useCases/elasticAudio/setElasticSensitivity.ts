@@ -46,10 +46,6 @@ function completeOwnedSensitivityDetection(clipId: string, revision: number, com
     if (!hasDetectionAcknowledgment(committed, clipId, revision)) {
         throw new Error('Transient detection completed without a committed mutation');
     }
-    if (transientDetectionRevision(clipId) !== revision + 1) {
-        return;
-    }
-    elasticAudioStore.update((state) => (state ? { ...state, detected: true } : state));
 }
 
 function captureSensitivityOwner(sensitivity: number, signal?: AbortSignal) {
@@ -85,6 +81,76 @@ function reportSensitivityFailure(error: unknown, signal: AbortSignal): void {
     }
 }
 
+type SensitivityOwner = NonNullable<ReturnType<typeof captureSensitivityOwner>>;
+
+function clearRedetectingClipIfCurrent(request: number): void {
+    if (request === generation) {
+        elasticAudioStore.update((state) => (state ? { ...state, redetectingClipId: null } : state));
+    }
+}
+
+function isSensitivityOwnerActive(owner: SensitivityOwner): owner is SensitivityOwner & { clipId: string } {
+    return (
+        owner.validSource && owner.clipId !== null && !owner.isInvalidated() && !owner.signal.aborted && owner.matches()
+    );
+}
+
+function canCommitSensitivityDetection(owner: SensitivityOwner, request: number): boolean {
+    return !owner.isInvalidated() && !owner.signal.aborted && request === generation && owner.matches();
+}
+
+function bindSensitivityAbortCleanup(owner: SensitivityOwner, request: number): () => void {
+    const onAbort = (): void => {
+        clearRedetectingClipIfCurrent(request);
+    };
+    owner.signal.addEventListener('abort', onAbort, { once: true });
+    return () => {
+        owner.signal.removeEventListener('abort', onAbort);
+        owner.dispose();
+    };
+}
+
+async function runSensitivityDetection(
+    owner: SensitivityOwner,
+    request: number,
+    scheduled: PendingState,
+    cleanup: () => void
+): Promise<void> {
+    try {
+        if (!isSensitivityOwnerActive(owner) || request !== generation) {
+            return;
+        }
+        if (transientDetectionRevision(owner.clipId) !== owner.revision) {
+            return;
+        }
+        const currentSensitivity =
+            preferencesStore.value?.elasticTransientSensitivity ?? defaultPreferences.elasticTransientSensitivity;
+        let committed = false;
+        await executeAppAction(
+            { type: 'detectTransients', payload: { clipId: owner.clipId, sensitivity: currentSensitivity } },
+            {
+                signal: owner.signal,
+                onCommitted: () => {
+                    committed = true;
+                },
+            }
+        );
+        if (!canCommitSensitivityDetection(owner, request)) {
+            return;
+        }
+        completeOwnedSensitivityDetection(owner.clipId, owner.revision, committed);
+    } catch (error) {
+        reportSensitivityFailure(error, owner.signal);
+    } finally {
+        if (inFlight === scheduled) {
+            inFlight = undefined;
+        }
+        clearRedetectingClipIfCurrent(request);
+        cleanup();
+        scheduled.completion.resolve();
+    }
+}
+
 export function setElasticSensitivity(sensitivity: number, signal?: AbortSignal): Promise<void> {
     const request = ++generation;
     const previous = pending;
@@ -99,63 +165,32 @@ export function setElasticSensitivity(sensitivity: number, signal?: AbortSignal)
     const completion = previous?.completion ?? Promise.withResolvers<void>();
     const owner = captureSensitivityOwner(sensitivity, signal);
     if (!owner) {
+        elasticAudioStore.update((state) => (state ? { ...state, redetectingClipId: null } : state));
         completion.resolve();
         return completion.promise;
     }
     updatePreferences({ patch: { elasticTransientSensitivity: sensitivity } });
-    if (owner.validSource) {
-        elasticAudioStore.update((state) => (state ? { ...state, detected: false } : state));
+    const stillOwned = isSensitivityOwnerActive(owner);
+    elasticAudioStore.update((state) =>
+        state ? { ...state, redetectingClipId: stillOwned ? owner.clipId : null } : state
+    );
+    if (!stillOwned) {
+        owner.dispose();
+        completion.resolve();
+        return completion.promise;
     }
+    const cleanup = bindSensitivityAbortCleanup(owner, request);
     const scheduled: PendingState = {
         completion,
-        dispose: owner.dispose,
+        dispose: cleanup,
         abort: owner.abort,
         timer: setTimeout(() => {
             if (pending === scheduled) {
                 pending = undefined;
             }
             inFlight = scheduled;
-            void run();
+            void runSensitivityDetection(owner, request, scheduled, cleanup);
         }, DEBOUNCE_MS),
-    };
-    const run = async (): Promise<void> => {
-        try {
-            if (
-                !owner.validSource ||
-                !owner.clipId ||
-                owner.isInvalidated() ||
-                owner.signal.aborted ||
-                request !== generation ||
-                !owner.matches() ||
-                transientDetectionRevision(owner.clipId) !== owner.revision
-            ) {
-                return;
-            }
-            const currentSensitivity =
-                preferencesStore.value?.elasticTransientSensitivity ?? defaultPreferences.elasticTransientSensitivity;
-            let committed = false;
-            await executeAppAction(
-                { type: 'detectTransients', payload: { clipId: owner.clipId, sensitivity: currentSensitivity } },
-                {
-                    signal: owner.signal,
-                    onCommitted: () => {
-                        committed = true;
-                    },
-                }
-            );
-            if (owner.isInvalidated() || owner.signal.aborted || request !== generation || !owner.matches()) {
-                return;
-            }
-            completeOwnedSensitivityDetection(owner.clipId, owner.revision, committed);
-        } catch (error) {
-            reportSensitivityFailure(error, owner.signal);
-        } finally {
-            if (inFlight === scheduled) {
-                inFlight = undefined;
-            }
-            owner.dispose();
-            completion.resolve();
-        }
     };
     pending = scheduled;
     return completion.promise;

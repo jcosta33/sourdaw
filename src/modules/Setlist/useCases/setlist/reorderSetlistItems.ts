@@ -2,6 +2,8 @@ import { pushUndoEntry } from '#/modules/Command/useCases';
 
 import { setlistStore, type SetlistState } from '../../stores/setlistStore';
 
+import { restoreSetlistItems } from './restoreSetlistItems';
+
 export function reorderSetlistItems(fromIndex: number, toIndex: number): void {
     const state = setlistStore.value;
     if (!state || fromIndex === toIndex) {
@@ -27,7 +29,7 @@ export function reorderSetlistItems(fromIndex: number, toIndex: number): void {
 
     pushUndoEntry(
         'Reorder setlist',
-        () => setlistStore.set(previous),
-        () => setlistStore.set(next)
+        () => restoreSetlistItems(next, previous),
+        () => restoreSetlistItems(previous, next)
     );
 }

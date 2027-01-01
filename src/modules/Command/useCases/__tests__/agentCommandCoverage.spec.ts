@@ -152,6 +152,15 @@ describe('runtime action census', () => {
         expect(() => assertRuntimeActionCensus(['hideTrack'], [], [undoableOutsideScope], new Set())).not.toThrow();
     });
 
+    it('keeps mixer snapshot actions out of AI runtime and executable discovery', () => {
+        for (const actionType of ['editMixerSnapshot', 'applyMixerSnapshot']) {
+            expect(getRuntimeActionTypes()).not.toContain(actionType);
+            expect(getRegisteredActionTypes()).not.toContain(actionType);
+        }
+        expect(getRuntimeActionTypes()).toContain('setTrackGain');
+        expect(getRegisteredActionTypes()).toContain('setTrackGain');
+    });
+
     it('reads every undoable handler type from the production handler maps', () => {
         const undoable = getUndoableHandlerTypes();
         expect(undoable.has('addTrack')).toBe(true);
@@ -219,11 +228,9 @@ describe('runtime action census', () => {
         expect(packetByActionType).toEqual({
             clearChordTrack: '#8043',
             createPatternInstance: '#8043',
-            deleteTime: '#8054',
             detachPatternInstance: '#8043',
-            duplicateTimeRange: '#8054',
             humanizeNotes: '#7980',
-            insertTime: '#8054',
+            insertTime: '#8080',
             reverseClip: '#8043',
             scaleVelocities: '#7980',
             setCountInBars: '#7980',
@@ -243,9 +250,7 @@ describe('runtime action census', () => {
         expect([...interim].sort()).toEqual([
             'clearChordTrack',
             'createPatternInstance',
-            'deleteTime',
             'detachPatternInstance',
-            'duplicateTimeRange',
             'humanizeNotes',
             'insertTime',
             'reverseClip',

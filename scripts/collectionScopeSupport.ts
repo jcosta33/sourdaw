@@ -1,5 +1,5 @@
 /**
- * Pure parts of `checkVitestCollectionScope.ts`, kept apart so a spec can import them: the gate
+ * Pure parts of the collection-scope gate, kept apart so a test can import them: the gate
  * itself runs on import and exits the process.
  */
 
@@ -91,9 +91,8 @@ export function agentRootsToCheck(requiredRoots: readonly string[], mirrorPrefix
 export type ScopeVerdictInput = {
     mirrorDrift: readonly string[];
     requiredRoots: readonly string[];
-    /** `vitestExcludePrefixes`. */
     mirrorPrefixes: readonly string[];
-    /** The directory prefixes of the resolved `vite.config.ts` `exclude`. */
+    /** The directory prefixes of the resolved test exclude. */
     configPrefixes: readonly string[];
     plantedFixtures: readonly { root: string; specPath: string }[];
     collected: readonly string[];

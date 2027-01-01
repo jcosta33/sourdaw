@@ -60,10 +60,8 @@ vi.mock('../../stores/branchStore', () => ({
 vi.mock('../../repositories/automergeRepository', () => ({
     automergeRepository: { createProject: mocks.createProject },
 }));
-// The capability map itself is not exported through `Command/stores`, so the
-// legal observation at this boundary is the call that clears it. What clearing
-// actually does to undo is pinned on the other side, in
-// `Command/useCases/__tests__/resetActionReplayAuthority.spec.ts`.
+// The capability map itself is not exported through the Command stores barrel,
+// so the legal observation at this boundary is the call that clears it.
 vi.mock('#/modules/Command/useCases', () => ({
     executeUserAppAction: vi.fn(),
     resetActionReplayAuthority: mocks.resetActionReplayAuthority,
@@ -191,10 +189,10 @@ describe('resetCrdtProjectAuthority', () => {
         expect(newRoot).toEqual({ newBranch: { value: 'new' } });
     });
 
-    // Audit CC-2 stale-bleed. The projected caches used to survive the
-    // authority switch, and the first hydrate against the fresh (slot-less)
-    // document wrote them straight back — a blank project silently inheriting
-    // the previous project's tracks, then persisting and syncing them.
+    // Projected caches must not survive the authority switch: the first hydrate
+    // against the fresh (slot-less) document would write them straight back — a
+    // blank project silently inheriting the previous project's tracks, then
+    // persisting and syncing them.
     it('drops the outgoing project caches so a fresh document cannot inherit them', () => {
         const trackProjection = createAutomergeStorage<{ tracks: string[] }>('root', 'tracks', {
             hydrateMissing: () => ({ tracks: [] }),
@@ -219,9 +217,8 @@ describe('resetCrdtProjectAuthority', () => {
      * An aborting caller has to know which side of the point of no return it
      * landed on. Before `createProject` the previous project is untouched and
      * restoring it is right; after it, the root is replaced and every root-doc
-     * projection has been reset to its default (the test above measures exactly
-     * that: `{ tracks: [] }`), so there is nothing left to restore and acting as
-     * if there were hides the loss.
+     * projection has been reset to its default, so there is nothing left to
+     * restore and acting as if there were hides the loss.
      */
     describe('point-of-no-return reporting', () => {
         it('says nothing was replaced, and leaves undo alone, when it throws before the swap', () => {

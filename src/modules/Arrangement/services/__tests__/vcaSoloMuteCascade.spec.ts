@@ -93,6 +93,8 @@ describe('Canonical VCA gain, mute, solo cascade, and removal', () => {
         });
         expect(sip.anySoloed).toBe(true);
         expect(sip.audibleByTrackId.get('kick')).toBe(true);
+        expect(sip.audibleByTrackId.get('bus-1')).toBe(true);
+        expect(sip.soloGatedByTrackId.get('bus-1')).toBe(false);
         expect(sip.audibleByTrackId.get('pad')).toBe(false);
         expect(sip.soloGatedByTrackId.get('pad')).toBe(true);
 
@@ -110,19 +112,19 @@ describe('Canonical VCA gain, mute, solo cascade, and removal', () => {
         const pflOn = applySoloLogic({
             tracks: [kick, pad, vca],
             soloMode: 'pfl',
-            savedGains: new Map(),
+            unityHeldTrackIds: new Set(),
             liveStripTrackIds: new Set(['kick', 'pad']),
         });
-        expect(pflOn.savedGains.get('kick')).toBe(0.5);
+        expect(pflOn.unityHeldTrackIds.has('kick')).toBe(true);
         expect(pflOn.actions).toContainEqual({ type: 'setGain', trackId: 'kick', gain: 1.0 });
 
         const pflOff = applySoloLogic({
             tracks: [kick, pad, { ...vca, soloed: false }],
             soloMode: 'pfl',
-            savedGains: pflOn.savedGains,
+            unityHeldTrackIds: pflOn.unityHeldTrackIds,
             liveStripTrackIds: new Set(['kick', 'pad']),
         });
-        expect(pflOff.savedGains.has('kick')).toBe(false);
+        expect(pflOff.unityHeldTrackIds.has('kick')).toBe(false);
         expect(pflOff.actions).toContainEqual({ type: 'setGain', trackId: 'kick', gain: 0.5 });
     });
 

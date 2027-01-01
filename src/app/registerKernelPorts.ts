@@ -15,6 +15,7 @@ import { readTempoAtBeat, readTempoMapEditTargets } from '#/modules/Transport/st
 import {
     hasActiveRecording,
     isTransportIdle,
+    reconcileRuntimeStripsFromProject,
     stopActiveRecording,
     stopPlayback,
     waitUntilRecordingClosed,
@@ -29,6 +30,16 @@ type KernelPorts = {
 
 let productionPorts: KernelPorts | null = null;
 
+async function reconcileAfterBranchSwitch(): Promise<void> {
+    const result = await reconcileRuntimeStripsFromProject();
+    if (result.status === 'failed') {
+        const failedIds = result.failedTrackIds.length > 0 ? result.failedTrackIds.join(', ') : 'unknown';
+        throw new Error(
+            `Audio strip reconciliation failed after branch switch (${failedIds}): ${result.reason}. Repair the audio graph or switch branches again to retry.`
+        );
+    }
+}
+
 function buildProductionPorts(): KernelPorts {
     return {
         legacyInverseReplayAdmission: { getLegacyTrimInverseReplayFailure },
@@ -42,6 +53,7 @@ function buildProductionPorts(): KernelPorts {
             stop: stopPlayback,
             hasActiveRecording,
             stopRecording: stopActiveRecording,
+            reconcileAfterBranchSwitch,
         },
         commandProjectMutationAuthority: {
             revisionProvider: captureProjectRevision,
@@ -55,9 +67,9 @@ function buildProductionPorts(): KernelPorts {
  * legacy trim admission undo replays through and the tempo and automation
  * state macro replay reads reach Command, and the transport a branch switch
  * stops reaches CrdtDocument, through ports this composition root fills.
- * Called by `bootstrapApplication` and by `main.tsx` before it first renders
- * `App`, beside `registerSupportingServicePorts`, because `main.tsx` loads the
- * two independently; registering the same ports twice is a no-op.
+ * The renderer entry calls this before the first `App` render, and the
+ * application bootstrap calls it too because they load independently;
+ * registering the same ports twice is a no-op.
  */
 export function registerKernelPorts(): void {
     productionPorts ??= buildProductionPorts();

@@ -37,43 +37,43 @@ function git(root: string, args: string[]): string {
     });
 }
 
-function resolveMergeBase(root: string): string {
+function resolveMergeBase(root: string, readGit: typeof git): string {
     try {
-        git(root, ['rev-parse', '--verify', '--quiet', BASE_REF]);
+        readGit(root, ['rev-parse', '--verify', '--quiet', BASE_REF]);
     } catch {
         throw new Error(
             `${BASE_REF} is missing; fetch origin/main with full history so the size baseline can be compared.`
         );
     }
     try {
-        return git(root, ['merge-base', 'HEAD', BASE_REF]).trim();
+        return readGit(root, ['merge-base', 'HEAD', BASE_REF]).trim();
     } catch {
         throw new Error(`no merge base between HEAD and ${BASE_REF}; fetch full history.`);
     }
 }
 
-function resolveExplicitBase(root: string, revision: string): string {
+function resolveExplicitBase(root: string, revision: string, readGit: typeof git): string {
     const requested = revision.trim();
     if (requested === '') {
         throw new Error('SOURDAW_SIZE_BASELINE_BASE must name a commit, but it is empty.');
     }
     let base: string;
     try {
-        base = git(root, ['rev-parse', '--verify', '--quiet', `${requested}^{commit}`]).trim();
+        base = readGit(root, ['rev-parse', '--verify', '--quiet', `${requested}^{commit}`]).trim();
     } catch {
         throw new Error(`SOURDAW_SIZE_BASELINE_BASE ${JSON.stringify(requested)} does not resolve to a commit.`);
     }
     if (base === '') {
         throw new Error(`SOURDAW_SIZE_BASELINE_BASE ${JSON.stringify(requested)} does not resolve to a commit.`);
     }
-    const head = git(root, ['rev-parse', '--verify', 'HEAD^{commit}']).trim();
+    const head = readGit(root, ['rev-parse', '--verify', 'HEAD^{commit}']).trim();
     if (base === head) {
         throw new Error(
             `SOURDAW_SIZE_BASELINE_BASE ${JSON.stringify(requested)} must be a strict ancestor of HEAD, but it resolves to HEAD.`
         );
     }
     try {
-        git(root, ['merge-base', '--is-ancestor', base, head]);
+        readGit(root, ['merge-base', '--is-ancestor', base, head]);
     } catch {
         throw new Error(
             `SOURDAW_SIZE_BASELINE_BASE ${JSON.stringify(requested)} (${base}) is not an ancestor of HEAD.`
@@ -82,8 +82,25 @@ function resolveExplicitBase(root: string, revision: string): string {
     return base;
 }
 
-function resolveBase(root: string, explicitBase: string | undefined): string {
-    return explicitBase === undefined ? resolveMergeBase(root) : resolveExplicitBase(root, explicitBase);
+function resolveBase(root: string, explicitBase: string | undefined, readGit: typeof git = git): string {
+    if (explicitBase === undefined) {
+        return resolveMergeBase(root, readGit);
+    }
+    return resolveExplicitBase(root, explicitBase, readGit);
+}
+
+function resolveAdvisoryBase(root: string, explicitBase: string | undefined, readGit: typeof git): string {
+    if (readGit(root, ['rev-parse', '--is-shallow-repository']) !== 'false\n') {
+        throw new Error('shallow ancestry cannot establish the advisory base');
+    }
+    if (explicitBase !== undefined) {
+        return resolveBase(root, explicitBase, readGit);
+    }
+    const bases = readGit(root, ['merge-base', '--all', 'HEAD', BASE_REF]);
+    if (!/^(?:[0-9a-f]{40}|[0-9a-f]{64})\n$/u.test(bases)) {
+        throw new Error('expected exactly one complete advisory merge base');
+    }
+    return bases.trim();
 }
 
 function existsAtCommit(root: string, commit: string, path: string): boolean {
@@ -213,7 +230,11 @@ export function isEntryModule(moduleUrl: string, entry: string | undefined): boo
     return entry !== undefined && moduleUrl === pathToFileURL(realpathSync(entry)).href;
 }
 
-export async function runSizeBaselineCheck(root: string, explicitBase?: string): Promise<number> {
+export async function runSizeBaselineCheck(
+    root: string,
+    explicitBase?: string,
+    reportFileSizeGrowth = false
+): Promise<number> {
     try {
         const base = resolveBase(root, explicitBase);
         const nativeAtBase = existsAtCommit(root, base, NATIVE_CONFIG);
@@ -239,6 +260,19 @@ export async function runSizeBaselineCheck(root: string, explicitBase?: string):
             process.stderr.write(`${findings.join('\n')}\n`);
             return 1;
         }
+        if (reportFileSizeGrowth) {
+            try {
+                const { readAdvisoryGit, reportFileSizeGrowth } = await import('./fileSizeRatchet.ts');
+                const readGit = (cwd: string, args: string[]) => readAdvisoryGit(cwd, args).toString('utf8');
+                const advisoryBase = resolveAdvisoryBase(root, explicitBase, readGit);
+                const head = readGit(root, ['rev-parse', '--verify', 'HEAD^{commit}']).trim();
+                process.stdout.write(`${reportFileSizeGrowth(root, advisoryBase, head).join('\n')}\n`);
+            } catch (error) {
+                process.stderr.write(
+                    `File size advisory unavailable: ${error instanceof Error ? error.message : String(error)}\n`
+                );
+            }
+        }
         process.stdout.write('Size and lint quality baselines only shrink against the merge base.\n');
         return 0;
     } catch (error) {
@@ -249,5 +283,9 @@ export async function runSizeBaselineCheck(root: string, explicitBase?: string):
 
 if (isEntryModule(import.meta.url, process.argv[1])) {
     const root = resolve(fileURLToPath(new URL('..', import.meta.url)));
-    process.exitCode = await runSizeBaselineCheck(root, process.env.SOURDAW_SIZE_BASELINE_BASE);
+    process.exitCode = await runSizeBaselineCheck(
+        root,
+        process.env.SOURDAW_SIZE_BASELINE_BASE,
+        process.argv.includes('--report-file-size-growth')
+    );
 }

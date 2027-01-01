@@ -11,12 +11,17 @@ import {
     planReviewRisk,
     reviewStanceFloor,
 } from '../reviewRiskPolicy.ts';
-import { BOOTSTRAP_PATH, commandEntries, trustedDependencyGraphs } from '../trustedGithubWriteBootstrap.ts';
+import {
+    BOOTSTRAP_PATH,
+    commandEntries,
+    trustedDependencyGraphs,
+    trustedLauncherRuntimeFiles,
+} from '../trusted-github/command-closures.ts';
 import { trustedLocalImportClosure } from '../trustedLocalImportClosure.ts';
 
 import type { ReviewChangedPath } from '../reviewDiffSummary.ts';
 import type { ReviewRiskClass, ReviewRiskPlan, ReviewStanceId } from '../reviewRiskPolicy.ts';
-import type { TrustedGithubWriteCommand } from '../trustedGithubWriteBootstrap.ts';
+import type { TrustedGithubWriteCommand } from '../trusted-github/command-closures.ts';
 
 /**
  * The stance union each class earns, declared independently of the policy under test so an omission
@@ -101,6 +106,11 @@ function assertDeclaredClosure(
     const expected = new Set(trustedLocalImportClosure(commandEntries[command].path, readSource));
     for (const path of trustedLocalImportClosure(BOOTSTRAP_PATH, readSource)) {
         expected.add(path);
+    }
+    for (const runtimeFile of trustedLauncherRuntimeFiles) {
+        for (const path of trustedLocalImportClosure(runtimeFile, readSource)) {
+            expected.add(path);
+        }
     }
     expect(new Set(declared), `${command} declared closure`).toEqual(expected);
 }
@@ -695,7 +705,7 @@ describe('planReviewRisk', () => {
 
     it.each([
         [['5\t5\tpnpm-lock.yaml'], 'pnpm-lock.yaml alone'],
-        [['5\t5\tserver/package-lock.json'], 'the server package-lock.json alone'],
+        [['5\t5\tpackage-lock.json'], 'package-lock.json alone'],
         [['5\t5\tscripts/__tests__/x.spec.ts', '5\t5\tpnpm-lock.yaml'], 'a test plus the lockfile'],
         [['5\t5\tdocs/06-testing.md', '5\t5\tpnpm-lock.yaml'], 'docs plus the lockfile'],
     ])('should keep %j (%s) small', (records) => {
@@ -767,6 +777,14 @@ describe('planReviewRisk', () => {
             expect(reviewStanceFloor(result)).toBe(3);
         }
     );
+
+    it('classifies the shared WASM builder for audio and security review', () => {
+        const result = planNumstat(['5\t5\tscripts/buildWasmPackage.ts']);
+        expect(result.riskClasses).toContain('realtime-audio');
+        expect(result.riskClasses).toContain('native-security');
+        expect(result.triggers).toContain('realtime-audio:scripts/buildWasmPackage.ts');
+        expect(result.triggers).toContain('native-security:scripts/buildWasmPackage.ts');
+    });
 
     it.each([
         ['public/audio/worklets/sidechain-compressor-processor.js', 'realtime-audio:public/audio/worklets/'],

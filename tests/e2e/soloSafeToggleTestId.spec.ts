@@ -29,8 +29,9 @@ test.describe('Solo-safe toggle — context menu + indicator', () => {
         // Before: no Solo-safe indicator on the strip.
         await expect(strip.getByLabel('Solo safe')).toHaveCount(0);
 
-        // Right-click the strip to open its context menu.
-        await strip.click({ button: 'right' });
+        // Right-click the strip's name: its middle is the fader, which has a menu of its own.
+        const name = strip.getByText('Audio 1', { exact: true });
+        await name.click({ button: 'right' });
         await page.getByRole('menu').waitFor({ state: 'visible' });
         await page.getByRole('menuitem', { name: 'Solo Safe' }).click();
         await page.waitForTimeout(300);
@@ -39,7 +40,7 @@ test.describe('Solo-safe toggle — context menu + indicator', () => {
         await expect(strip.getByLabel('Solo safe')).toBeVisible({ timeout: 5000 });
 
         // Reopening the menu, the item now reads "Disable Solo Safe" (relabel).
-        await strip.click({ button: 'right' });
+        await name.click({ button: 'right' });
         await page.getByRole('menu').waitFor({ state: 'visible' });
         await page.getByRole('menuitem', { name: 'Disable Solo Safe' }).click();
         await page.waitForTimeout(300);

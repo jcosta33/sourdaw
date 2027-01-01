@@ -41,8 +41,15 @@ let latencyFollowsParams = false;
 let inputDb = -12;
 let outputDb = -6;
 let processShouldThrow = false;
+const constructorChoices: Array<{ choice: string; sampleRate: number }> = [];
 
 class BacteriaInstanceMock {
+    constructor(sampleRate: number, choice = 'legacy') {
+        constructorChoices.push({ choice, sampleRate });
+    }
+    static with_corrected_linear_crossover(sampleRate: number): BacteriaInstanceMock {
+        return new BacteriaInstanceMock(sampleRate, 'corrected');
+    }
     set_param(name: string, value: number): void {
         paramCalls.push({ name, value });
         // Touching `oversampling` changes latency to exercise the latency-changed path.
@@ -104,13 +111,13 @@ vi.mock('../../wasm/daw_dsp.js', () => ({
 
 const MINIMAL_WASM_MODULE = new WebAssembly.Module(new Uint8Array([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00]));
 
-async function loadProcessor(): Promise<BacteriaProcessorLike> {
+async function loadProcessor(correctedLinearCrossover: unknown = false): Promise<BacteriaProcessorLike> {
     await import('../bacteriaProcessor');
     const Ctor = registry.get('bacteria-processor');
     if (!Ctor) {
         throw new Error('bacteria-processor was not registered');
     }
-    return new Ctor({ processorOptions: { wasmModule: MINIMAL_WASM_MODULE } });
+    return new Ctor({ processorOptions: { wasmModule: MINIMAL_WASM_MODULE, correctedLinearCrossover } });
 }
 
 function send(proc: BacteriaProcessorLike, data: unknown): void {
@@ -162,12 +169,27 @@ function resetRecording(): void {
     inputDb = -12;
     outputDb = -6;
     processShouldThrow = false;
+    constructorChoices.length = 0;
 }
 
 describe('BacteriaProcessor message handling', () => {
     beforeEach(() => {
         resetGrowableMemory(memory, HEAP_BYTES);
         resetRecording();
+    });
+
+    it('constructs the selected engine at init before processing and ignores non-boolean flags', async () => {
+        for (const flag of [true, false, 2, undefined]) {
+            const proc = await loadProcessor(flag);
+            send(proc, { type: 'init' });
+            send(proc, { type: 'init' });
+        }
+        expect(constructorChoices).toEqual([
+            { choice: 'corrected', sampleRate: 48000 },
+            { choice: 'legacy', sampleRate: 48000 },
+            { choice: 'legacy', sampleRate: 48000 },
+            { choice: 'legacy', sampleRate: 48000 },
+        ]);
     });
 
     it('posts ready with the initial latency on init and ignores a second init', async () => {
@@ -299,6 +321,32 @@ describe('BacteriaProcessor message handling', () => {
                 parameterId: 'band5_convolutionIr',
             },
         });
+        expect(paramCalls).toEqual(expected);
+    });
+
+    it('delivers every band’s drive curve numbers to the engine under their own names', async () => {
+        const proc = await loadProcessor();
+        send(proc, { type: 'init', wasmModule: MINIMAL_WASM_MODULE });
+        initializeControl(proc);
+        resetRecording();
+
+        const expected: Array<{ name: string; value: number }> = [];
+        let sequence = 0;
+        for (let band = 0; band < 6; band++) {
+            for (const parameter of [
+                'driveCurveDrawn',
+                'driveCurveX1',
+                'driveCurveY1',
+                'driveCurveX2',
+                'driveCurveY2',
+            ]) {
+                const name = `band${band}_${parameter}`;
+                sequence++;
+                send(proc, control(name, 0.5, sequence));
+                expected.push({ name, value: 0.5 });
+            }
+        }
+
         expect(paramCalls).toEqual(expected);
     });
 
@@ -490,6 +538,71 @@ describe('BacteriaProcessor process & telemetry', () => {
         for (let i = 0; i < 6; i++) {
             expect(view[3 + i]).toBeCloseTo((i + 1) / 10, 6);
         }
+    });
+
+    it('publishes silence once when the input goes away, and meters again when it returns', async () => {
+        const proc = await loadProcessor();
+        send(proc, { type: 'init', wasmModule: MINIMAL_WASM_MODULE });
+        const sab = new SharedArrayBuffer(Float32Array.BYTES_PER_ELEMENT * 32);
+        const view = new Float32Array(sab);
+        const sequence = (): number => Atomics.load(new Int32Array(sab), 31);
+        send(proc, { type: 'init-sab', sab, byteOffset: 0 });
+        resetRecording();
+        latencySamples = 64;
+        const unfed = (): boolean => proc.process([[]], [stereo(FRAMES, 0)]);
+        const feed = (blocks: number): void => {
+            for (let i = 0; i < blocks; i++) {
+                proc.process([stereo(FRAMES, 0.3)], [stereo(FRAMES, 0)]);
+            }
+        };
+        const reading = (): number[] => Array.from(view.subarray(0, 9));
+        const bands = [1, 2, 3, 4, 5, 6].map((band) => expect.closeTo(band / 10, 6));
+
+        // Unfed from the start: silence goes out once, so the unwritten slot is not read as 0 dB.
+        unfed();
+        unfed();
+        expect(sequence()).toBe(2);
+        expect(reading()).toEqual([-100, -100, 64, 0, 0, 0, 0, 0, 0]);
+
+        // A part-filled reading window before the silence.
+        feed(12);
+        expect(reading()).toEqual([-12, -6, 64, ...bands]);
+
+        unfed();
+        expect(reading()).toEqual([-100, -100, 64, 0, 0, 0, 0, 0, 0]);
+        expect(sequence() % 2).toBe(0);
+        const silenced = sequence();
+
+        unfed();
+        unfed();
+        expect(sequence()).toBe(silenced);
+
+        feed(7);
+        expect(sequence()).toBe(silenced);
+        feed(1);
+        expect(reading()).toEqual([-12, -6, 64, ...bands]);
+
+        unfed();
+        expect(reading()).toEqual([-100, -100, 64, 0, 0, 0, 0, 0, 0]);
+    });
+
+    it('publishes the new latency when a control moves it while nothing feeds the device', async () => {
+        const proc = await loadProcessor();
+        send(proc, { type: 'init', wasmModule: MINIMAL_WASM_MODULE });
+        initializeControl(proc);
+        const sab = new SharedArrayBuffer(Float32Array.BYTES_PER_ELEMENT * 32);
+        const view = new Float32Array(sab);
+        send(proc, { type: 'init-sab', sab, byteOffset: 0 });
+        resetRecording();
+        const unfed = (): boolean => proc.process([[]], [stereo(FRAMES, 0)]);
+        const reading = (): number[] => Array.from(view.subarray(0, 3));
+        unfed();
+        expect(reading()).toEqual([-100, -100, 0]);
+
+        send(proc, control('oversampling', 1, 1));
+        unfed();
+
+        expect(reading()).toEqual([-100, -100, 256]);
     });
 
     it('upmixes a mono right channel (input[1] absent) to the right input view', async () => {

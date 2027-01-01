@@ -45,18 +45,24 @@ function createPreviewYeastProcessorProjection(id: string, name: string, value: 
     });
 }
 
+type YeastParamWrite = { name: string; value: number; deleteParameter?: boolean };
+
 function withParam(
     processors: readonly YeastProcessorInfo[],
     id: string,
-    name: string,
-    value: number
+    write: YeastParamWrite
 ): YeastProcessorInfo[] {
-    return processors.map((entry) =>
-        entry.id === id ? { ...entry, params: { ...entry.params, [name]: value } } : entry
-    );
+    return processors.map((entry) => {
+        if (entry.id !== id) {
+            return entry;
+        }
+        if (write.deleteParameter) {
+            const { [write.name]: _deleted, ...params } = entry.params ?? {};
+            return { ...entry, params };
+        }
+        return { ...entry, params: { ...entry.params, [write.name]: write.value } };
+    });
 }
-
-type YeastParamWrite = { name: string; value: number };
 
 /** Chord Memory's learn and clear are commands to the running processor, never stored parameters. */
 export const CHORD_MEMORY_COMMAND_PARAMS: ReadonlySet<string> = new Set(['learn', 'clear']);
@@ -101,15 +107,15 @@ async function commitActiveGrooveAmount(id: string, { name, value }: YeastParamW
 async function commitActiveParam(
     state: YeastState,
     id: string,
-    { name, value }: YeastParamWrite,
+    write: YeastParamWrite,
     options?: { readonly deferRuntime?: boolean }
 ): Promise<boolean> {
     if (options?.deferRuntime) {
-        return commitYeastDeviceRack(null, withParam(state.processors, id, name, value), options);
+        return commitYeastDeviceRack(null, withParam(state.processors, id, write), options);
     }
-    const revisionDetails = { processorId: id, parameterName: name, transient: false };
+    const revisionDetails = { processorId: id, parameterName: write.name, transient: false };
     const revision = publishPendingYeastPreviewRevision(revisionDetails);
-    const grooveChanged = commitYeastDeviceRack(null, withParam(state.processors, id, name, value));
+    const grooveChanged = commitYeastDeviceRack(null, withParam(state.processors, id, write));
     const currentState = yeastStore.value;
     if (!currentState) {
         return grooveChanged;
@@ -174,7 +180,7 @@ export async function setYeastProcessorParam(
         if (options.isTransient || isGrooveAmount(processor, write.name)) {
             return false;
         }
-        return commitYeastDeviceRack(otherDeviceId, withParam(state.processors, id, write.name, write.value));
+        return commitYeastDeviceRack(otherDeviceId, withParam(state.processors, id, write));
     }
     return writeActiveParam(state, processor, write, options);
 }

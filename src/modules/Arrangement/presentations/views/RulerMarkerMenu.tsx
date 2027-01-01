@@ -2,33 +2,11 @@ import { type ReactElement, type SyntheticEvent, useRef } from 'react';
 
 import { DawContextMenuSurface } from '#/components/daw/DawContextMenuSurface';
 import { DawMenuButton, DawMenuMutedRow, DawMenuSeparator } from '#/components/daw/DawMenuParts';
-import { DawSwatchButton } from '#/components/daw/DawSwatchButton';
-import { Row } from '#/components/layout';
-import { resolveMarkerColorName } from '#/utils/markerColorPalette';
 import { useContextMenuDismiss } from '#/utils/UI/useContextMenuDismiss';
 
-import { MARKER_COLOR_PRESETS } from '../../models/ColorPalette';
-
 import { addSectionAt } from './addSectionAt';
-import { isDefaultMarkerColor } from './rulerFlagLayout';
+import { MarkerColorRow } from './MarkerColorRow';
 import { type RulerMarkerMenuState } from './useRulerMarkerFlags';
-
-/**
- * One neutral swatch, which writes a new marker's colour, and one for each colour that tints a flag.
- * The other colours a marker gets unasked look neutral on the ruler, so none of them is offered.
- */
-const MARKER_SWATCHES = [
-    { label: 'Default', ink: 'var(--color-text-secondary)', color: MARKER_COLOR_PRESETS[0] },
-    ...MARKER_COLOR_PRESETS.filter((color) => !isDefaultMarkerColor(color)).map((color) => ({
-        label: `Set color ${resolveMarkerColorName(color) ?? color}`,
-        ink: color,
-        color,
-    })),
-];
-
-/** Whether two marker colours show as the same flag. */
-const isSameMarkerLook = (first: string, second: string): boolean =>
-    first === second || (isDefaultMarkerColor(first) && isDefaultMarkerColor(second));
 
 type RulerMarkerMenuProps = {
     menu: RulerMarkerMenuState;
@@ -81,30 +59,11 @@ const MarkerItems = ({ menu, markerColor, onClose, onRename, onColor, onDelete }
                 onClose();
             }}
         >
-            Rename Marker
+            Rename Marker…
         </DawMenuButton>
-        <DawMenuMutedRow className="px-2">Color</DawMenuMutedRow>
-        <Row align="stretch" gap={1} className="px-2 pb-1.5">
-            {MARKER_SWATCHES.map(({ label, ink, color }) => {
-                const isChosen = markerColor !== undefined && isSameMarkerLook(markerColor, color);
-                return (
-                    <DawSwatchButton
-                        key={color}
-                        color={ink}
-                        active={isChosen}
-                        onClick={() => {
-                            // Picking what the flag already shows writes nothing.
-                            if (!isChosen) {
-                                onColor(menu.markerId, color);
-                            }
-                            onClose();
-                        }}
-                        aria-label={label}
-                    />
-                );
-            })}
-        </Row>
-        <DawMenuSeparator className="mx-1 my-0.5 border-border/50" />
+        <DawMenuMutedRow>Color</DawMenuMutedRow>
+        <MarkerColorRow markerColor={markerColor} onPick={(color) => onColor(menu.markerId, color)} onClose={onClose} />
+        <DawMenuSeparator />
         <DawMenuButton
             tone="danger"
             onClick={() => {
@@ -134,7 +93,7 @@ export const RulerMarkerMenu = ({
             ref={menuRef}
             x={menu.x}
             y={menu.y}
-            xClampOffset={menu.kind === 'add' ? 140 : 180}
+            xClampOffset={menu.kind === 'add' ? 200 : 220}
             yClampOffset={menu.kind === 'add' ? 70 : 120}
             onClose={onClose}
             onPointerDown={keepFromRuler}

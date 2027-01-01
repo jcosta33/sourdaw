@@ -7,6 +7,8 @@ import { normalizeWarpState } from '../../stores/clipSatelliteState';
 import { getWarpState, setWarpState } from '../../stores/warpStates';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 
+import { isSetClipWarpStateSessionEntry } from './isSetClipWarpStateSessionEntry';
+
 type SetClipWarpStateAction = Extract<AppAction, { type: 'setClipWarpState' }>;
 
 const INVALID_TARGET_REASON = 'Warp state requires an existing audio clip.';
@@ -74,5 +76,6 @@ export const handleSetClipWarpState = createHandler<'setClipWarpState'>({
     isNoop: (action) =>
         isAudioClipTarget(action.payload.clipId) &&
         sameWarpState(readLiveWarpState(action.payload.clipId), normalizeWarpState(action.payload.warpState)),
+    validateSessionEntry: isSetClipWarpStateSessionEntry,
     undoable: true,
 });

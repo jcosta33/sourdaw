@@ -1,17 +1,34 @@
-import { batchStoreUpdates } from '#/infra/store/createStore';
+import { getAllTracks } from '#/modules/Arrangement/useCases';
 
+import { committedLoopStationStore } from '../../stores/committedLoopStationStore';
 import { loopStationStore } from '../../stores/loopStationStore';
 
-import { stopSlot } from './stopSlot';
+import { clearLoopSlotContent } from './clearLoopSlotContent';
+import { stopLoopSlotAudio } from './stopLoopSlotAudio';
 
-/** Retire capture and playback when the committed track removal hides their controls. */
+/** Retire live audio; keep empty pads and committed pads shared by another arrangement for replay. */
 export function stopLoopsForRemovedTrack({ trackId }: { trackId: string }): void {
-    const slots = loopStationStore.value?.slots ?? [];
-    batchStoreUpdates(() => {
-        for (const slot of slots) {
-            if (slot.trackId === trackId) {
-                stopSlot(slot.id, true);
-            }
+    const state = loopStationStore.value;
+    if (!state || getAllTracks().some((track) => track.id === trackId)) {
+        return;
+    }
+    if (!state.slots.some((slot) => slot.trackId === trackId)) {
+        return;
+    }
+    const committed = committedLoopStationStore.value?.slots ?? [];
+    const slots = state.slots.flatMap((slot) => {
+        if (slot.trackId !== trackId) {
+            return [slot];
         }
+        stopLoopSlotAudio(slot.id, true);
+        const retained = committed.find((candidate) => candidate.id === slot.id && candidate.trackId === trackId);
+        if (retained) {
+            return [{ ...retained, state: 'stopped' as const, loopCount: 0 }];
+        }
+        if (slot.audioBufferId || slot.layers.length > 0) {
+            return [];
+        }
+        return [slot.state === 'empty' ? slot : clearLoopSlotContent(slot)];
     });
+    loopStationStore.set({ ...state, slots });
 }

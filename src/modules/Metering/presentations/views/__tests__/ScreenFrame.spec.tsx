@@ -5,6 +5,8 @@ import { render, screen } from '@testing-library/react';
 import { compile } from 'tailwindcss';
 import { describe, it, expect } from 'vitest';
 
+import { readStylesheet } from '#/styles/testing/readStylesheet';
+
 import { ScreenFrame } from '../ScreenFrame';
 
 const nestedInDisplaySurface = 'in-[.daw-display-surface]:shadow-none';
@@ -23,7 +25,7 @@ describe('ScreenFrame', () => {
     it('emits a shadow-none rule scoped to daw-display-surface descendants', async () => {
         const stylesDirectory = resolve(process.cwd(), 'src/styles');
         const tailwindStylesheet = resolve(process.cwd(), 'node_modules/tailwindcss/index.css');
-        const mainStylesheet = readFileSync(resolve(stylesDirectory, 'main.css'), 'utf8');
+        const mainStylesheet = readStylesheet('src/styles/main.css');
         const compiler = await compile(mainStylesheet, {
             base: stylesDirectory,
             loadStylesheet: (id, base) => {

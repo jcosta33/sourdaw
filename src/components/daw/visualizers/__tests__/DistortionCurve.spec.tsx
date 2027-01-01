@@ -40,6 +40,23 @@ describe('DistortionCurve', () => {
         expect(canvas.style.cursor).toBe('');
     });
 
+    it('writes In and Out in the two corners the curve does not reach', () => {
+        const ctx = document.createElement('canvas').getContext('2d')!;
+        const written: [string, CanvasTextAlign, number, number][] = [];
+        vi.spyOn(ctx, 'fillText').mockImplementation((text, x, y) => {
+            written.push([text, ctx.textAlign, x, y]);
+        });
+        const proto: { getContext: (contextId: '2d') => CanvasRenderingContext2D | null } = HTMLCanvasElement.prototype;
+        vi.spyOn(proto, 'getContext').mockReturnValue(ctx);
+
+        render(<DistortionCurve {...values} />);
+
+        expect(written).toEqual([
+            ['In', 'right', 192, 119],
+            ['Out', 'left', 8, 9],
+        ]);
+    });
+
     it('preserves callback-only consumers and accumulates relative drive changes without a rerender', () => {
         const onParamChange = vi.fn();
         render(<DistortionCurve {...values} onParamChange={onParamChange} />);

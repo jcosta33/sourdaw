@@ -8,8 +8,8 @@ type PluginsAttachedPayload = Readonly<{ instance_ids: readonly string[] }>;
 
 /**
  * One re-attach takes at most the session's hosted-plugin ceiling, the engine's
- * `HOSTED_PLUGIN_RESERVE` (`crates/daw-engine/src/scheduler.rs`), so a payload
- * naming more is not one the native host sent.
+ * `HOSTED_PLUGIN_RESERVE`, so a payload naming more is not one the native host
+ * sent.
  */
 const MAX_ATTACHED_INSTANCES = 128;
 
@@ -49,7 +49,7 @@ function validInstanceIds(instanceIds: readonly unknown[]): readonly string[] {
 
 /**
  * Subscribe to `plugins-attached`, pushed by the native host when it hands the
- * engine plugin instances that no graph batch reported (#7368).
+ * engine plugin instances that no graph batch reported.
  *
  * A batch's attach can be refused for a moment — an editor close or a call
  * still inside the instance, or an unload of everything — and the native host

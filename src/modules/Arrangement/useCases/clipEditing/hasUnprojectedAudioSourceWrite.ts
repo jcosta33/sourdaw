@@ -23,6 +23,7 @@ function clipWriteOverlapsAudioClip(
                 | 'moveClip'
                 | 'restoreClipPlacement'
                 | 'reverseClip'
+                | 'setClipDenoiseAudio'
                 | 'setClipLoop'
                 | 'restoreClipLoop'
                 | 'setClipLoopLength'
@@ -205,6 +206,7 @@ const hasUnprojectedAudioSourceWriteByActionType: {
     removeShortMidiOverlaps: noUnprojectedWrite,
     createDrumPreviewBranches: noUnprojectedWrite,
     deleteDrumPreviewBranches: noUnprojectedWrite,
+    pruneUnreachableYeastRacks: noUnprojectedWrite,
     copyMidiArticulations: noUnprojectedWrite,
     restoreMidiClipNotes: noUnprojectedWrite,
     quantizeNoteLengths: noUnprojectedWrite,
@@ -226,6 +228,7 @@ const hasUnprojectedAudioSourceWriteByActionType: {
     normalizeClip: noUnprojectedWrite,
     relinkClipAudioSources: noUnprojectedWrite,
     reverseClip: clipWriteOverlapsAudioClip,
+    setClipDenoiseAudio: clipWriteOverlapsAudioClip,
     restoreReversedClip: noUnprojectedWrite,
     glueClips: noUnprojectedWrite,
     restoreClipGlueState: noUnprojectedWrite,
@@ -280,6 +283,7 @@ const hasUnprojectedAudioSourceWriteByActionType: {
     thinAutomation: noUnprojectedWrite,
     quantizeAutomation: noUnprojectedWrite,
     restoreAutomationLanePoints: noUnprojectedWrite,
+    recordHostedParameterTouch: noUnprojectedWrite,
     restoreAutomationPointPresence: noUnprojectedWrite,
     loadPreset: noUnprojectedWrite,
     restorePresetDeviceChain: noUnprojectedWrite,
@@ -293,6 +297,8 @@ const hasUnprojectedAudioSourceWriteByActionType: {
     restoreClipLoopLength: clipWriteOverlapsAudioClip,
     createGrooveTemplate: noUnprojectedWrite,
     renameGrooveTemplate: noUnprojectedWrite,
+    editMixerSnapshot: noUnprojectedWrite,
+    applyMixerSnapshot: noUnprojectedWrite,
     restoreGrooveTemplateName: noUnprojectedWrite,
     deleteGrooveTemplate: noUnprojectedWrite,
     restoreDeletedGrooveTemplate: noUnprojectedWrite,
@@ -405,6 +411,7 @@ const hasUnprojectedAudioSourceWriteByActionType: {
     searchSamples: noUnprojectedWrite,
     createCompGroup: noUnprojectedWrite,
     togglePunchRecording: noUnprojectedWrite,
+    editLoopStationSlot: noUnprojectedWrite,
     toggleLoopRecord: noUnprojectedWrite,
     triggerScene: noUnprojectedWrite,
     nextSetlistItem: noUnprojectedWrite,
@@ -455,6 +462,10 @@ const hasUnprojectedAudioSourceWriteByActionType: {
     discardRecording: noUnprojectedWrite,
     restoreRecording: noUnprojectedWrite,
     appendOverdubControllers: noUnprojectedWrite,
+    addMidiFx: noUnprojectedWrite,
+    removeMidiFx: noUnprojectedWrite,
+    bypassMidiFx: noUnprojectedWrite,
+    updateMidiFxParam: noUnprojectedWrite,
     removeOverdubControllers: noUnprojectedWrite,
 };
 

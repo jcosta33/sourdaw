@@ -19,6 +19,7 @@ import {
     collectTrackStateAudioBufferIds,
     reportMissingMediaAfterReplay,
 } from '#/modules/Project/useCases';
+import { committedLoopStationStore } from '#/modules/SessionLauncher/stores';
 
 /** Temporary assets an agent run still owns: a prepared stem import keeps its
  * decoded buffer here from preparation until placement transfers it to the
@@ -31,7 +32,11 @@ function readAgentRunOwnedAssetIds(): string[] {
 
 /** Every buffer a synchronous playback or export read can need right now. */
 function readLiveAudioBufferIds(): string[] {
-    return [...collectTrackStateAudioBufferIds(trackStore.value), ...readAgentRunOwnedAssetIds()];
+    return [
+        ...collectTrackStateAudioBufferIds(trackStore.value),
+        ...readAgentRunOwnedAssetIds(),
+        ...(committedLoopStationStore.value?.slots ?? []).map((slot) => slot.audioBufferId),
+    ];
 }
 
 /** Saved projects and the open one own their PCM durably; so does the undo

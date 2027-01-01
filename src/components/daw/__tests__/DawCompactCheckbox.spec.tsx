@@ -6,13 +6,14 @@ import { compile } from 'tailwindcss';
 import { describe, it, expect } from 'vitest';
 
 import { parseStylesheet } from '#/styles/testing/mainStylesheetRules';
+import { readStylesheet } from '#/styles/testing/readStylesheet';
 
 import { DawCompactCheckbox } from '../DawCompactCheckbox';
 
 const stylesDirectory = resolve(process.cwd(), 'src/styles');
 const tailwindStylesheet = resolve(process.cwd(), 'node_modules/tailwindcss/index.css');
 
-const compiler = await compile(readFileSync(resolve(stylesDirectory, 'main.css'), 'utf8'), {
+const compiler = await compile(readStylesheet('src/styles/main.css'), {
     base: stylesDirectory,
     loadStylesheet: (id, base) => {
         const path = id === 'tailwindcss' ? tailwindStylesheet : resolve(base, id);

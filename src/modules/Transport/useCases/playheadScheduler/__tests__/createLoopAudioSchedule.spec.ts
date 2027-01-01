@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { type SourceWithFade } from '../../../models/SourceWithFade';
 import { defaultTransportState } from '../../../models/TransportState';
+import { scheduledAudioPartKeys } from '../../scheduling/scheduledAudioPartKeys';
 import { createLoopAudioSchedule } from '../createLoopAudioSchedule';
 
 const fixture = vi.hoisted(() => ({
@@ -23,6 +24,8 @@ const fixture = vi.hoisted(() => ({
     midiReady: true,
 }));
 const buffer = vi.hoisted(() => ({ duration: 16 }));
+const audioSets = vi.hoisted(() => [] as Set<string>[]);
+const compensationCalls = vi.hoisted(() => [] as { trackId: string; pass: object | undefined }[]);
 const emitted = vi.hoisted(() => [] as SourceWithFade[]);
 const windows = vi.hoisted(() => [] as { from: number; to: number; anchor: number }[]);
 vi.mock('#/modules/Arrangement/stores', () => ({
@@ -49,7 +52,10 @@ vi.mock('#/modules/MIDI/stores', () => ({
 }));
 vi.mock('#/modules/AudioEngine/useCases', () => ({
     getCachedAudioBuffer: () => buffer,
-    getCompensationDelay: () => fixture.compensationSeconds,
+    getCompensationDelay: (trackId: string, _omit?: unknown, _hosted?: unknown, pass?: object) => {
+        compensationCalls.push({ trackId, pass });
+        return fixture.compensationSeconds;
+    },
 }));
 vi.mock('../../scheduling/scheduleFrozenTrack', () => ({ scheduleFrozenTrack: vi.fn() }));
 vi.mock('../../scheduling/scheduleAudioClips', () => ({
@@ -64,6 +70,7 @@ vi.mock('../../scheduling/scheduleAudioClips', () => ({
         anchor: number
     ) => {
         windows.push({ from, to, anchor });
+        audioSets.push(audio);
         if (audio.has('source')) {
             return;
         }
@@ -88,6 +95,19 @@ vi.mock('../../scheduling/scheduleAudioClips', () => ({
         active.push(source);
         emitted.push(source);
         audio.add('source');
+        scheduledAudioPartKeys.recordScheduledPartKey(audio, 'source', {
+            trackId: 'track',
+            clipId: 'clip',
+            partKey: 'source',
+            bufferId: 'buffer',
+            buffer: buffer as unknown as AudioBuffer,
+            compensation: fixture.compensationSeconds,
+            startBeat: 0,
+            endBeat: 4,
+            regionStartBeat: 0,
+            regionEndBeat: 4,
+            programme: { source: [], envelope: null },
+        });
         fixture.time += fixture.advanceOnNextEmit + fixture.advancePerEmit;
         fixture.advanceOnNextEmit = 0;
         if (fixture.fail) {
@@ -124,8 +144,10 @@ beforeEach(() => {
     fixture.advancePerEmit = 0;
     fixture.compensationSeconds = 0;
     fixture.midiReady = true;
+    compensationCalls.length = 0;
     emitted.length = 0;
     windows.length = 0;
+    audioSets.length = 0;
     fixture.tracks = [
         {
             id: 'track',
@@ -139,6 +161,29 @@ beforeEach(() => {
     ];
 });
 describe('loop buffer work and lifetime ownership', () => {
+    it('shares compensation within a programme read and refreshes on the next refill', () => {
+        fixture.tracks.push({ ...fixture.tracks[0]!, id: 'second', clips: [] });
+        fixture.compensationSeconds = 0.25;
+        const owner = make();
+        owner.refill(input());
+        const first = compensationCalls.filter((call) => call.pass !== undefined);
+        expect(first.slice(0, 2).map((call) => call.trackId)).toEqual(['track', 'second']);
+        expect(first[0]!.pass).toBe(first[1]!.pass);
+        expect(emitted[0]!.scheduledStartTime).toBe(10.25);
+        const previous = emitted[0]!;
+
+        compensationCalls.length = 0;
+        fixture.compensationSeconds = 0.5;
+        fixture.time = 10.1;
+        owner.refill(input(0.25, 10.1, 0.2));
+        const second = compensationCalls.filter((call) => call.pass !== undefined);
+        expect(second.slice(0, 2).map((call) => call.trackId)).toEqual(['track', 'second']);
+        expect(second[0]!.pass).toBe(second[1]!.pass);
+        expect(second[0]!.pass).not.toBe(first[0]!.pass);
+        expect(previous.stop).toHaveBeenLastCalledWith(10.1);
+        expect(emitted.at(-1)!.scheduledStartTime).toBe(windows.at(-1)!.anchor + 0.5);
+    });
+
     it('excludes a disabled unmuted audio track from loop-audio playback, while scheduling an enabled one', () => {
         fixture.tracks[0]!.disabled = true;
 
@@ -191,6 +236,7 @@ describe('loop buffer work and lifetime ownership', () => {
 
         emitted.length = 0;
         windows.length = 0;
+        audioSets.length = 0;
         fixture.tracks[0]!.freezeState.frozenBufferId = 'buffer';
         expect(make().refill(input()).windows).toBe(0);
         expect(emitted).toHaveLength(0);
@@ -269,14 +315,99 @@ describe('loop buffer work and lifetime ownership', () => {
         owner.refill(input());
         const completed = [...emitted];
         const stops = completed.map((source) => vi.mocked(source.stop).mock.calls.map((call) => [...call]));
+        const metadataBefore = audioSets.map((audio) => scheduledAudioPartKeys.scheduledPartMetadataCount(audio));
         fixture.fail = true;
         expect(() => owner.refill(input(0.25, 10.1, 0.2))).toThrow('Source emission failed');
         expect(owner.coverage.through).toBe(10.375);
         expect(owner.poolAt(10.375, true)?.sources).toEqual([]);
         expect(emitted.at(-1)?.stop).toHaveBeenLastCalledWith(10);
+        expect(audioSets.length).toBeGreaterThan(metadataBefore.length);
+        expect(scheduledAudioPartKeys.scheduledPartMetadataCount(audioSets.at(-1)!)).toBe(0);
+        expect(
+            audioSets
+                .slice(0, metadataBefore.length)
+                .map((audio) => scheduledAudioPartKeys.scheduledPartMetadataCount(audio))
+        ).toEqual(metadataBefore);
         for (const [index, source] of completed.entries()) {
             expect(vi.mocked(source.stop).mock.calls).toEqual(stops[index]);
         }
+    });
+    it('drops metadata for a reconciled-away key when a failed window rolls back to the prior pass', () => {
+        const owner = make();
+        owner.refill(input());
+        const emittedBefore = emitted.length;
+        expect(emittedBefore).toBeGreaterThan(0);
+
+        fixture.time = 10.1;
+        fixture.tracks[0]!.freezeState = { status: 'frozen', frozenBufferId: 'buffer' };
+        fixture.fail = true;
+        expect(() => owner.refill(input(0.25, 10.1, 0))).toThrow('Source emission failed');
+        expect(emitted.length).toBeGreaterThan(emittedBefore);
+
+        const failedAudio = audioSets.at(-1)!;
+        expect(failedAudio.size).toBe(0);
+        expect(scheduledAudioPartKeys.scheduledPartMetadataCount(failedAudio)).toBe(0);
+        expect(scheduledAudioPartKeys.snapshotScheduledPartMetadata(failedAudio)).toBeUndefined();
+    });
+    it('does not snapshot or restore scheduled-part key membership the dedup set no longer holds', () => {
+        const scheduled = new Set(['kept', 'absent']);
+        const meta = {
+            trackId: 'track',
+            clipId: 'clip',
+            partKey: 'source',
+            bufferId: 'buffer',
+            buffer: buffer as unknown as AudioBuffer,
+            compensation: 0,
+            startBeat: 0,
+            endBeat: 4,
+            regionStartBeat: 0,
+            regionEndBeat: 4,
+            programme: { source: [], envelope: null },
+        };
+        scheduledAudioPartKeys.recordScheduledPartKey(scheduled, 'kept', meta);
+        scheduledAudioPartKeys.recordScheduledPartKey(scheduled, 'absent', meta);
+        scheduled.delete('absent');
+
+        const snapshot = scheduledAudioPartKeys.snapshotScheduledPartMetadata(scheduled);
+        expect(snapshot?.records.get('source')?.scheduledKeys).toEqual(new Set(['kept']));
+
+        const absent = new Set<string>();
+        scheduledAudioPartKeys.restoreScheduledPartMetadata(absent, snapshot);
+        expect(scheduledAudioPartKeys.scheduledPartMetadataCount(absent)).toBe(0);
+
+        const kept = new Set(['kept']);
+        scheduledAudioPartKeys.restoreScheduledPartMetadata(kept, snapshot);
+        expect(scheduledAudioPartKeys.scheduledPartMetadataCount(kept)).toBe(1);
+        const restored = scheduledAudioPartKeys.snapshotScheduledPartMetadata(kept);
+        expect(restored?.records.get('source')?.scheduledKeys).toEqual(new Set(['kept']));
+        expect(restored).not.toBe(snapshot);
+    });
+    it('removes each forgotten key from its metadata record and drops the record with the last key', () => {
+        const scheduled = new Set(['first', 'second']);
+        const meta = {
+            trackId: 'track',
+            clipId: 'clip',
+            partKey: 'source',
+            bufferId: 'buffer',
+            buffer: buffer as unknown as AudioBuffer,
+            compensation: 0,
+            startBeat: 0,
+            endBeat: 4,
+            regionStartBeat: 0,
+            regionEndBeat: 4,
+            programme: { source: [], envelope: null },
+        };
+        scheduledAudioPartKeys.recordScheduledPartKey(scheduled, 'first', meta);
+        scheduledAudioPartKeys.recordScheduledPartKey(scheduled, 'second', meta);
+
+        scheduledAudioPartKeys.forgetScheduledAudioKey(scheduled, 'first');
+        expect(scheduled.has('first')).toBe(false);
+        expect(scheduledAudioPartKeys.scheduledPartMetadataCount(scheduled)).toBe(1);
+
+        scheduledAudioPartKeys.forgetScheduledAudioKey(scheduled, 'second');
+        expect(scheduled.has('second')).toBe(false);
+        expect(scheduledAudioPartKeys.scheduledPartMetadataCount(scheduled)).toBe(0);
+        expect(scheduledAudioPartKeys.snapshotScheduledPartMetadata(scheduled)).toBeUndefined();
     });
     it('reconciles only the retained admitted window rather than widening it to the whole pass', () => {
         const owner = make();

@@ -3,6 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { registerSupportingServicePorts } from '#/app/registerSupportingServicePorts';
+import { MockAudioBuffer } from '#/helpers/__tests__/audioContext.mock';
+import { fadingPhraseInNoise, PHRASE_SAMPLE_RATE } from '#/helpers/__tests__/phraseSignals';
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
@@ -16,11 +18,15 @@ import {
 } from '#/modules/Arrangement/useCases';
 import * as audioAnalysisUseCases from '#/modules/AudioAnalysis/useCases';
 import { removeTrackStrip } from '#/modules/AudioEngine/useCases';
-import { clearAgentMeasurementArtifacts, getAgentMeasurementArtifact } from '#/modules/AudioRendering/useCases';
+import { agentMeasurementArtifactStore } from '#/modules/AudioRendering/stores';
+import * as audioRenderingUseCases from '#/modules/AudioRendering/useCases';
+import { clearAgentMeasurementArtifacts, getAgentAuditionPair } from '#/modules/AudioRendering/useCases';
+import { getAutomationHandlers } from '#/modules/Automation/useCases';
 import { clearHandlerRegistry, registerHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
     commandTrackDefaultsPort,
+    executeAppAction,
     parseVersionedCommandBatchEnvelope,
     resetActionReplayAuthority,
     undo,
@@ -34,12 +40,13 @@ import {
 } from '#/modules/CrdtDocument/useCases';
 import { defaultProjectStoreState, projectStore } from '#/modules/Project/stores';
 import { defaultTransportState, transportStore } from '#/modules/Transport/stores';
+import { type AppAction } from '#/utils/handlerContract';
 
+import { keepAsExcerpt, previewPlanFor, rewriteAuditionRange } from '../../__tests__/measuredPreviewAuditionFixture';
+import { ANALYSIS_MEASURE_MAX_TARGETS } from '../../models/AnalysisMeasureLimits';
 import { type AnalysisMeasureRead } from '../../models/AnalysisMeasureRead';
-import { type CreativeRequestAuthority } from '../../models/CreativeInterpretation';
 import { type HostedTurnHistory } from '../../models/HostedTurnHistory';
 import { type IntentResult } from '../../models/IntentResult';
-import { type MeasurementAdmitter } from '../../models/MeasurementBudget';
 import { agentRunStore } from '../../stores/agentRunStore';
 import { chatStore } from '../../stores/chatStore';
 import {
@@ -49,10 +56,10 @@ import {
 } from '../../stores/pendingActionConfirmationStore';
 import { tryPresetMatch } from '../../transformers/promptParser/parsing';
 import { type ToolCallResult } from '../../transformers/toolCallParser';
-import { admitCreativeInterpretation } from '../admitCreativeInterpretation';
 import { persistPromptActionConfirmation } from '../agentRequestOrchestration/persistPromptActionConfirmation';
 import { agentRunLifecycle } from '../agentRunLifecycle';
 import { APPLICATION_OWNED_TOOL_LOOP_LIMITS, runApplicationOwnedToolLoop } from '../applicationOwnedToolLoop';
+import { bindMeasuredPreviewToBatch } from '../bindMeasuredPreviewToBatch';
 import { compileAgentActionExecution } from '../compileAgentActionExecution';
 import { confirmPendingChatActions } from '../confirmPendingChatActions';
 import * as batchDigest from '../digestCommandBatchContent';
@@ -62,9 +69,11 @@ import { getAgentApprovalView } from '../getAgentApprovalView';
 import { getMeasuredPreviewAuditionView } from '../getMeasuredPreviewAuditionView';
 import { getProjectContext } from '../getProjectContext';
 import { generateToolPlanningOutcome } from '../llmOrchestration/inference';
+import { measureAuditionLoudness } from '../measureAuditionLoudness';
 import { metricGoalStateCodec } from '../metricGoalStateCodec';
 import { parsePromptToActions } from '../parsePromptToActions';
-import { prepareCreativeInterpretationCatalog } from '../prepareCreativeInterpretationCatalog';
+import { readArrangementRange } from '../readArrangementRange';
+import { readConfirmationAdoptedRecipes } from '../readConfirmationAdoptedRecipes';
 import { reproposePendingChatActions } from '../reproposePendingChatActions';
 import { resolveMeasuredPreviewAudition } from '../resolveMeasuredPreviewAudition';
 import { startMeasuredPreviewAudition } from '../startMeasuredPreviewAudition';
@@ -74,9 +83,7 @@ import {
     configureAiWorkflowCommandPreflightFixture,
     resetAiWorkflowCommandPreflightFixture,
 } from './aiWorkflowCommandPreflightFixture';
-import { advertisedAnswerCandidateId, advertisedAnswerSchema } from './answerWireFixture';
-import { readCreativeInterpretationCatalog } from './highLevelIntentWorkflowFixture';
-import { readMetricPublication } from './metricGoalWorkflowFixture';
+import { metricGoalAudioBuffer } from './metricGoalWorkflowFixture';
 import { moveTrackFader, seedSavableProject, writeProjectSave } from './projectSaveFixture';
 
 registerDeviceEnginePorts();
@@ -190,6 +197,7 @@ type SubgraphRequest = {
 };
 
 const DRUMS_TRIM_ID = 'drums-trim';
+const DRUMS_LEVAIN_ID = 'drums-levain';
 const DEVICE_NAMES: Readonly<Record<string, string>> = {
     [DRUMS_GAIN_ID]: 'Drums Gain',
     [DRUMS_TRIM_ID]: 'Drums Trim',
@@ -203,6 +211,16 @@ function gainDevice(id: string): Track['devices'][number] {
         type: 'builtin-gain',
         bypassed: false,
         parameterValues: { 'gain-level': 0 },
+    };
+}
+
+function levainDevice(): Track['devices'][number] {
+    return {
+        id: DRUMS_LEVAIN_ID,
+        name: 'Levain',
+        type: 'levain',
+        bypassed: false,
+        parameterValues: { humanize: 0, ensembleTiming: 0 },
     };
 }
 
@@ -268,69 +286,12 @@ function drumsLevel(): number | undefined {
         ?.devices.find((device) => device.id === DRUMS_GAIN_ID)?.parameterValues['gain-level'];
 }
 
-/** The interpretation a hosted run admits for the prompt: edit the drums' processing. */
-function interpretationCall(revision: string, prompt = PROMPT): ToolCallResult {
-    const catalog = prepareCreativeInterpretationCatalog({
-        prompt,
-        context: getProjectContext(),
-        projectRevision: revision,
-    });
-    const drums = catalog.targets.find((target) => target.objectIds.includes('drums'));
-    const processing = catalog.dimensions.find((dimension) => dimension.dimension === 'processing');
-    const trackSlotIds = catalog.creationSlots
-        .filter((slot) => slot.objectType === 'track')
-        .map((slot) => slot.candidateId);
-    // Each published target carries its own slots, so only the drums' own and the new-track ones are selectable here.
-    const ownSlots = catalog.creationSlots.filter(
-        (slot) =>
-            (slot.objectType === 'device' || slot.objectType === 'track') &&
-            (slot.parentCandidateId === null ||
-                slot.parentCandidateId === drums?.candidateId ||
-                trackSlotIds.includes(slot.parentCandidateId))
-    );
-    if (drums === undefined || processing === undefined || !ownSlots.some((slot) => slot.objectType === 'device')) {
-        throw new Error('Expected the creative catalog to offer the drums track, its processing and a device.');
-    }
-    return {
-        id: 'interpretation-1',
-        name: 'selectCreativeInterpretation',
-        arguments: {
-            catalogId: catalog.catalogId,
-            modeId: 'edit',
-            targetCandidateIds: [drums.candidateId],
-            editDimensionCandidateIds: catalog.dimensions
-                .filter(({ dimension }) => dimension === 'processing' || dimension === 'arrangement')
-                .map(({ candidateId }) => candidateId),
-            constraintCandidateIds: [],
-            creationSlotIds: ownSlots.map((slot) => slot.candidateId),
-            uncertainty: 'none',
-        },
-    };
-}
-
-function admitDrumsAuthority(revision: string): CreativeRequestAuthority {
-    const admission = admitCreativeInterpretation({
-        catalog: prepareCreativeInterpretationCatalog({
-            prompt: PROMPT,
-            context: getProjectContext(),
-            projectRevision: revision,
-        }),
-        call: interpretationCall(revision),
-        projectRevision: revision,
-    });
-    if (admission.status !== 'admitted') {
-        throw new Error(`Expected the drums interpretation to be admitted: ${admission.reason}`);
-    }
-    return admission.authority;
-}
-
-function previewDependencies(revision: string) {
-    const authority = admitDrumsAuthority(revision);
+function previewDependencies() {
     return {
         context: getProjectContext(),
         prompt: PROMPT,
         runId: 'run-preview',
-        readCreativeAuthority: () => authority,
+        readCreativeAuthority: () => undefined,
     };
 }
 
@@ -342,7 +303,7 @@ function measure(args: Record<string, unknown>, revision = captureProjectRevisio
         turn: 1,
         projectRevision: revision,
         sections: context.sections ?? [],
-        preview: previewDependencies(revision),
+        preview: previewDependencies(),
     });
 }
 
@@ -384,7 +345,7 @@ function measureThenAdopt(proposal: Proposal, loopRevision: string) {
                     turn,
                     projectRevision: revision,
                     sections: context.sections ?? [],
-                    preview: previewDependencies(revision),
+                    preview: previewDependencies(),
                 }),
         },
     });
@@ -395,83 +356,28 @@ function scriptMeasureThenAdoptTurns(
     revision: string,
     proposal: Proposal,
     metrics?: readonly string[],
-    plan?: Record<string, unknown>
+    plan?: Record<string, unknown>,
+    range: typeof RANGE | { sectionId: string } = RANGE
 ): void {
     const proposalArgs: Record<string, unknown> = { commands: [], compiledCallIds: ['measure-1'] };
     if (plan !== undefined) {
         proposalArgs.plan = plan;
     }
-    scriptTurns(revision, [[measureCallFor('measure-1', proposal, metrics)], [proposeCall(proposalArgs)]]);
-}
-
-function previewPlanFor(targetIds: readonly string[]) {
-    return {
-        semantic: { classification: 'simple', uncertainty: [] },
-        objective: PROMPT,
-        constraints: [],
-        scope: { targetIds: [...targetIds], targetRanges: [], protectedTargetIds: [], protectedRanges: [] },
-        capabilityIds: [],
-        assetIds: [],
-        alternatives: [],
-        validationStrategy: [],
-        stoppingConditions: [],
+    const call = {
+        ...measureCallFor('measure-1', proposal, metrics),
+        arguments: { ...previewArgs(proposal, metrics), range },
     };
+    scriptTurns(revision, [[call], [proposeCall(proposalArgs)]]);
 }
 
-/** The interpretation turn, then each scripted turn in order. */
+/** Each scripted turn in order. */
 function scriptTurns(
-    revision: string,
+    _revision: string,
     turns: ReadonlyArray<ToolCallResult[]>,
-    criterion: 'unsupported' | 'match' = 'unsupported',
-    prompt = PROMPT
+    _criterion: 'unsupported' | 'match' = 'unsupported',
+    _prompt = PROMPT
 ): void {
     const planning = vi.mocked(generateToolPlanningOutcome);
-    planning.mockImplementationOnce(async (_systemPrompt, userMessage, toolSchemas) => {
-        const unsupported = readMetricPublication({ function: advertisedAnswerSchema(toolSchemas) }).find((row) => {
-            if (criterion === 'unsupported') {
-                return row.kind === 'unsupported';
-            }
-            return row.goals.some((goal) => goal.relation === 'match-current');
-        });
-        if (unsupported === undefined) {
-            throw new TypeError('Expected the actual published unsupported acoustic objective.');
-        }
-        const call = interpretationCall(revision, prompt);
-        let scopeCandidateId: string | null = null;
-        let referenceScopeCandidateId: string | null = null;
-        let rangeCandidateId: string | null = null;
-        if (criterion === 'match') {
-            scopeCandidateId = advertisedAnswerCandidateId([toolSchemas, userMessage], 'drums');
-            referenceScopeCandidateId = advertisedAnswerCandidateId([toolSchemas, userMessage], 'bass');
-            rangeCandidateId = advertisedAnswerCandidateId([toolSchemas, userMessage], 'Passage', 'ranges');
-        }
-        return {
-            status: 'complete',
-            proposal: null,
-            toolCalls: [
-                {
-                    ...call,
-                    arguments: {
-                        ...call.arguments,
-                        answer: null,
-                        metricIntent: {
-                            kind: criterion === 'match' ? 'comparative' : 'perceptual',
-                            uncertainty: 'none',
-                            objectives: [
-                                {
-                                    objectiveId: unsupported.id,
-                                    scopeCandidateId,
-                                    referenceScopeCandidateId,
-                                    rangeCandidateId,
-                                },
-                            ],
-                        },
-                    },
-                },
-            ],
-            providerTurn: { provider: 'openai', assistantItems: null },
-        };
-    });
     for (const toolCalls of turns) {
         planning.mockResolvedValueOnce({
             status: 'complete',
@@ -534,7 +440,7 @@ function scriptRecipePreview(revision: string, commands: ReadonlyArray<Readonly<
 
 function measureRecipe(options: Pick<Parameters<typeof executeAnalysisMeasure>[0], 'signal' | 'admit'> = {}) {
     const revision = captureProjectRevision();
-    const preview = previewDependencies(revision);
+    const preview = previewDependencies();
     const expansion = executeRecipeExpansion({
         call: recipeExpansionCall(),
         callId: 'expand-1',
@@ -682,6 +588,7 @@ beforeEach(() => {
     registerCrdtStorageRuntime();
     clearHandlerRegistry();
     registerHandlerMap(getArrangementHandlers());
+    registerHandlerMap(getAutomationHandlers());
     setArrangementEventBus({ emit: () => Promise.resolve() });
     // A palette that advances on every draw, as the session's does.
     let drawnColors = 0;
@@ -735,6 +642,9 @@ afterEach(() => {
     removeCrdtDoc('root');
 });
 
+// The first case in the file loads the whole request path cold, so 5 s left no room on a busy machine.
+const COLD_REQUEST_PATH_TIMEOUT_MS = 20_000;
+
 describe('receipt-backed retained audition through the admitted prompt caller', () => {
     it.each(['prompt-bar', 'preset'] as const)(
         'preserves genuine planner proof through %s and refuses missing or foreign receipts',
@@ -745,7 +655,7 @@ describe('receipt-backed retained audition through the admitted prompt caller', 
                 revision,
                 proposalOf(lowerGain(DRUMS_GAIN_ID, -6)),
                 undefined,
-                previewPlanFor([DRUMS_GAIN_ID])
+                previewPlanFor(PROMPT, [DRUMS_GAIN_ID])
             );
             const result = await submitAdmittedPromptRequest({ prompt: PROMPT, source, requiresConfirmation: true });
             expect(result.status).toBe('awaiting-approval');
@@ -761,7 +671,7 @@ describe('receipt-backed retained audition through the admitted prompt caller', 
             expect(resolved.baseline.buffer).not.toBe(resolved.preview.buffer);
             expect(resolved.baseline.gain).toBeCloseTo(10 ** (-6 / 20), 2);
             expect(resolved.preview.gain).toBe(1);
-            expect(getAgentApprovalView({ confirmationId: result.confirmationId })?.canConfirm).toBe(false);
+            expect(getAgentApprovalView({ confirmationId: result.confirmationId })?.canConfirm).toBe(true);
             expect(resolveMeasuredPreviewAudition({ ...input, selectedIntentGroupIds: [] }).status).toBe('unavailable');
             const view = getMeasuredPreviewAuditionView({ confirmationId: result.confirmationId });
             expect(view.targets[0]).toMatchObject({ targetId: 'drums', available: true });
@@ -889,12 +799,16 @@ describe('receipt-backed retained audition through the admitted prompt caller', 
                 expect(getAgentApprovalView({ confirmationId: result.confirmationId })?.freshness.status).toBe(
                     'current'
                 );
-                const retainedAddress =
-                    goals.proofs.at(-1)?.preview.targets[0]?.audition?.baseline.artifact.contentAddress;
-                if (retainedAddress === undefined) {
-                    throw new Error('Missing genuine retained baseline address.');
+                const retained = goals.proofs.at(-1)?.preview.targets[0]?.audition;
+                if (retained === undefined) {
+                    throw new Error('Missing genuine retained audition pair.');
                 }
-                expect(getAgentMeasurementArtifact(retainedAddress)).toBeNull();
+                expect(
+                    getAgentAuditionPair({
+                        baselineAddress: retained.baseline.artifact.contentAddress,
+                        previewAddress: retained.preview.artifact.contentAddress,
+                    })
+                ).toBeNull();
                 await expect(
                     startMeasuredPreviewAudition({ ...input, side: 'preview', surface: 'agent-workspace' })
                 ).resolves.toMatchObject({
@@ -912,7 +826,8 @@ describe('receipt-backed retained audition through the admitted prompt caller', 
             expect(drumsLevel()).toBe(0);
             expect(captureProjectRevision()).toBe(revision);
             expect(undoHistoryStore.value).toEqual(history);
-        }
+        },
+        COLD_REQUEST_PATH_TIMEOUT_MS
     );
 
     it('keeps the measured pair audible after a save, and refuses it once a fader moves, saved or not', async () => {
@@ -922,7 +837,7 @@ describe('receipt-backed retained audition through the admitted prompt caller', 
             revision,
             proposalOf(lowerGain(DRUMS_GAIN_ID, -6)),
             undefined,
-            previewPlanFor([DRUMS_GAIN_ID])
+            previewPlanFor(PROMPT, [DRUMS_GAIN_ID])
         );
         const result = await submitAdmittedPromptRequest({
             prompt: PROMPT,
@@ -955,6 +870,436 @@ describe('receipt-backed retained audition through the admitted prompt caller', 
     });
 });
 
+const NO_AUDIO_KEPT = {
+    status: 'unavailable',
+    reason: 'No audio is kept for this comparison. You can still confirm, or ask for the change again to hear it.',
+};
+
+/** A 1 kHz sine holding `verse` for four seconds, then `chorus` for the last two. */
+function verseThenChorus(verse: number, chorus: number): AudioBuffer {
+    const unit = sineBuffer(1, SAMPLE_RATE, 6).getChannelData(0);
+    const channel = unit.map((sample, frame) => sample * (frame < 4 * SAMPLE_RATE ? verse : chorus));
+    return {
+        sampleRate: SAMPLE_RATE,
+        length: channel.length,
+        numberOfChannels: 2,
+        duration: 6,
+        getChannelData: () => channel,
+    } as unknown as AudioBuffer;
+}
+
+/** The integrated loudness of one side as it plays: its kept samples at its gain. */
+function playedLoudness(side: { buffer: AudioBuffer; gain: number }): number {
+    const channels = Array.from({ length: side.buffer.numberOfChannels }, (_unused, channel) =>
+        side.buffer.getChannelData(channel).map((sample) => sample * side.gain)
+    );
+    const loudness = measureAuditionLoudness({
+        sampleRate: side.buffer.sampleRate,
+        length: side.buffer.length,
+        numberOfChannels: side.buffer.numberOfChannels,
+        duration: side.buffer.duration,
+        getChannelData: (channel: number) => channels[channel],
+    } as unknown as AudioBuffer);
+    if (typeof loudness !== 'number') {
+        throw new TypeError('The played side has no finite loudness.');
+    }
+    return loudness;
+}
+
+async function proposeAuditionedDrums(level = -6, range: typeof RANGE | { sectionId: string } = RANGE) {
+    scriptMeasureThenAdoptTurns(
+        captureProjectRevision(),
+        proposalOf(lowerGain(DRUMS_GAIN_ID, level)),
+        undefined,
+        previewPlanFor(PROMPT, [DRUMS_GAIN_ID]),
+        range
+    );
+    const result = await submitAdmittedPromptRequest({
+        prompt: PROMPT,
+        source: 'prompt-bar',
+        requiresConfirmation: true,
+    });
+    if (result.status !== 'awaiting-approval') {
+        throw new Error(`Actual prompt admission failed: ${result.status}`);
+    }
+    return { confirmationId: result.confirmationId, targetId: 'drums' };
+}
+
+function keptPair(input: { confirmationId: string; targetId: string }) {
+    const resolved = resolveMeasuredPreviewAudition(input);
+    if (resolved.status !== 'available') {
+        throw new Error(resolved.reason);
+    }
+    return resolved;
+}
+
+/** Stands in for retention's excerpt: the named kept render now holds only these frames of the measured one. */
+function cutKeptRender(buffer: AudioBuffer, firstFrame: number, frameCount: number): void {
+    const artifacts = agentMeasurementArtifactStore.value?.artifacts ?? [];
+    const cut = artifacts.map((artifact) => {
+        if (artifact.buffer !== buffer) {
+            return artifact;
+        }
+        const { sampleRate, channelCount } = artifact;
+        const excerpt = sineBuffer(0.5, sampleRate, frameCount / sampleRate, channelCount);
+        return { ...artifact, firstFrame, buffer: excerpt };
+    });
+    agentMeasurementArtifactStore.set({ artifacts: cut });
+}
+
+describe('what a measured comparison can still play', () => {
+    beforeEach(() => {
+        vi.stubGlobal('AudioBuffer', MockAudioBuffer);
+    });
+    afterEach(() => {
+        vi.unstubAllGlobals();
+    });
+
+    it('projects an admitted section and its retained excerpt at the original bounds', async () => {
+        markerStore.set({
+            markers: [],
+            sections: [{ id: 'chorus', name: 'Chorus', startBeat: 4, endBeat: 8, color: '#ffffff' }],
+        });
+        flushAutomergeStorageWrites();
+        const input = await proposeAuditionedDrums(-6, { sectionId: 'chorus' });
+        const measuredRange = { startBeat: 4, endBeat: 8, sectionId: 'chorus', sectionName: 'Chorus' };
+        expect(getMeasuredPreviewAuditionView(input).targets[0]).toMatchObject({
+            available: true,
+            measuredRange,
+            excerptSeconds: null,
+        });
+
+        keepAsExcerpt(input, 1);
+
+        expect(getMeasuredPreviewAuditionView(input).targets[0]).toMatchObject({
+            available: true,
+            measuredRange,
+            excerptSeconds: 1,
+        });
+    });
+
+    it('projects exact unnamed beats without inventing a section', async () => {
+        const input = await proposeAuditionedDrums();
+        expect(getMeasuredPreviewAuditionView(input).targets[0]).toMatchObject({
+            available: true,
+            measuredRange: { ...RANGE, sectionId: null, sectionName: null },
+        });
+    });
+
+    it.each([
+        { name: 'whole arrangement', endBeat: 12, showsBounds: false, excerptSeconds: null },
+        { name: 'whole arrangement excerpt', endBeat: 12, showsBounds: false, excerptSeconds: 1 },
+        { name: 'same-start narrower window', endBeat: 8, showsBounds: true, excerptSeconds: null },
+        { name: 'same-start narrower window excerpt', endBeat: 8, showsBounds: true, excerptSeconds: 1 },
+    ])('keeps $name presentation', async ({ endBeat, showsBounds, excerptSeconds }) => {
+        const clip: Track['clips'][number] = {
+            id: 'drums-clip',
+            trackId: 'drums',
+            name: 'Take',
+            type: 'audio',
+            audioBufferId: 'drums-buffer',
+            startBeat: 2,
+            endBeat: 12,
+            fadeInBeats: 0,
+            fadeOutBeats: 0,
+            gain: 1,
+            color: '#ffffff',
+            locked: false,
+            muted: false,
+        };
+        trackStore.update((state) => {
+            if (state === null) {
+                throw new Error('Expected the arrangement fixture.');
+            }
+            return {
+                ...state,
+                tracks: state.tracks.map((track) => (track.id === 'drums' ? { ...track, clips: [clip] } : track)),
+            };
+        });
+        flushAutomergeStorageWrites();
+        const arrangementRange = readArrangementRange(getProjectContext());
+        expect(arrangementRange).toEqual({ startBeat: 0, endBeat: 12, sectionId: null });
+        if (arrangementRange === null) {
+            throw new Error('Expected a nonempty arrangement range.');
+        }
+        const range = showsBounds ? { startBeat: 0, endBeat, sectionId: null } : arrangementRange;
+        const input = await proposeAuditionedDrums(-6, { startBeat: range.startBeat, endBeat: range.endBeat });
+        const measuredRange = showsBounds ? { ...range, sectionName: null } : null;
+        expect(keptPair(input).range).toEqual(range);
+        if (excerptSeconds !== null) {
+            keepAsExcerpt(input, excerptSeconds);
+        }
+
+        expect(keptPair(input).range).toEqual(range);
+        expect(getMeasuredPreviewAuditionView(input).targets[0]).toMatchObject({
+            available: true,
+            measuredRange,
+            excerptSeconds,
+        });
+
+        const committedRevision = captureProjectRevision();
+        trackStore.update((state) => {
+            if (state === null) {
+                throw new Error('Expected the arrangement fixture.');
+            }
+            return {
+                ...state,
+                tracks: state.tracks.map((track) => {
+                    if (track.id !== 'drums') {
+                        return track;
+                    }
+                    return { ...track, clips: [{ ...clip, endBeat: 8 }] };
+                }),
+            };
+        });
+        expect(readArrangementRange(getProjectContext())).toEqual({ startBeat: 0, endBeat: 8, sectionId: null });
+        expect(captureProjectRevision()).toBe(committedRevision);
+        expect(getMeasuredPreviewAuditionView(input).targets[0]).toMatchObject({
+            available: true,
+            measuredRange,
+            excerptSeconds,
+        });
+
+        flushAutomergeStorageWrites();
+
+        expect(captureProjectRevision()).not.toBe(committedRevision);
+        expect(resolveMeasuredPreviewAudition(input)).toEqual({
+            status: 'unavailable',
+            reason: 'Measure the exact current proposal before auditioning it.',
+        });
+    });
+
+    it.each([
+        { startBeat: 1, endBeat: 8, sectionId: null },
+        { startBeat: 0, endBeat: 7, sectionId: null },
+        { startBeat: 0, endBeat: 8, sectionId: 'ghost' },
+    ])('keeps playback but suppresses context when the proof disagrees with its receipt: %j', async (range) => {
+        const input = await proposeAuditionedDrums();
+        const original = keptPair(input);
+        rewriteAuditionRange(input, range, false);
+        expect(keptPair(input).identity).toBe(original.identity);
+        expect(getMeasuredPreviewAuditionView(input).targets[0]).toMatchObject({
+            available: true,
+            measuredRange: null,
+        });
+    });
+
+    it.each([
+        { startBeat: 0, endBeat: 8, sectionId: 'ghost' },
+        { startBeat: 1, endBeat: 8, sectionId: 'chorus' },
+        { startBeat: 0, endBeat: 7, sectionId: 'chorus' },
+    ])('does not name absent or moved sections from an otherwise playable stored proof: %j', async (range) => {
+        markerStore.set({
+            markers: [],
+            sections: [{ id: 'chorus', name: 'Chorus', ...RANGE, color: '#ffffff' }],
+        });
+        flushAutomergeStorageWrites();
+        const input = await proposeAuditionedDrums();
+        rewriteAuditionRange(input, range, true);
+        expect(getMeasuredPreviewAuditionView(input).targets[0]).toMatchObject({
+            available: true,
+            measuredRange: null,
+        });
+    });
+
+    it('refuses a malformed persisted audition without throwing', async () => {
+        const input = await proposeAuditionedDrums();
+        const confirmation = getPendingActionConfirmation(input.confirmationId);
+        const goals = metricGoalStateCodec(confirmation?.approvalSnapshot.metricGoalState);
+        if (confirmation === null || goals === null) {
+            throw new Error('Missing bound proof.');
+        }
+        const malformed = {
+            ...goals,
+            proofs: goals.proofs.map((proof) => ({
+                ...proof,
+                preview: {
+                    ...proof.preview,
+                    targets: proof.preview.targets.map((target) => ({ ...target, audition: {} })),
+                },
+            })),
+        };
+        pendingActionConfirmationStore.update((state) => {
+            if (!state) {
+                return state;
+            }
+            return {
+                ...state,
+                confirmations: state.confirmations.map((entry) => {
+                    if (entry.id !== confirmation.id) {
+                        return entry;
+                    }
+                    return {
+                        ...entry,
+                        approvalSnapshot: { ...entry.approvalSnapshot, metricGoalState: JSON.stringify(malformed) },
+                    };
+                }),
+            };
+        });
+        expect(resolveMeasuredPreviewAudition(input)).toEqual({
+            status: 'unavailable',
+            reason: 'Measure the exact current proposal before auditioning it.',
+        });
+    });
+
+    it('shares the store among as many targets as one planner preview can hold', async () => {
+        const retain = vi.spyOn(audioRenderingUseCases, 'retainAgentAuditionPair');
+
+        await proposeAuditionedDrums();
+
+        expect(retain.mock.calls.map(([kept]) => kept.pairsSharing)).toEqual([ANALYSIS_MEASURE_MAX_TARGETS]);
+    });
+
+    it('keeps an earlier card playable when a later card keeps an excerpt of the same baseline', async () => {
+        const first = await proposeAuditionedDrums();
+        const second = await proposeAuditionedDrums(-3);
+
+        keepAsExcerpt(second, 1);
+
+        expect(keptPair(first).excerptSeconds).toBeNull();
+        expect(keptPair(second).excerptSeconds).toBe(1);
+    });
+
+    it('matches an excerpt on what it holds when the proposal lifts only the chorus', async () => {
+        engine.renderTrackSubgraphOffline
+            .mockReset()
+            .mockResolvedValueOnce(verseThenChorus(0.25, 0.4))
+            .mockResolvedValueOnce(verseThenChorus(0.25, 0.6));
+        const input = await proposeAuditionedDrums();
+
+        keepAsExcerpt(input, 2);
+
+        const heard = keptPair(input);
+        expect(heard.excerptSeconds).toBe(2);
+        expect(Math.abs(playedLoudness(heard.baseline) - playedLoudness(heard.preview))).toBeLessThan(0.1);
+    });
+
+    it('says there is nothing to compare when the kept part of one side is silent', async () => {
+        engine.renderTrackSubgraphOffline
+            .mockReset()
+            .mockResolvedValueOnce(verseThenChorus(0.25, 0.4))
+            .mockResolvedValueOnce(verseThenChorus(0.25, 0));
+        const input = await proposeAuditionedDrums();
+
+        keepAsExcerpt(input, 2);
+
+        expect(resolveMeasuredPreviewAudition(input)).toEqual({
+            status: 'unavailable',
+            reason: 'Nothing to compare here: this part is silent or too quiet, before or after the change.',
+        });
+    });
+
+    it('explains when an audible whole range is too short to match', async () => {
+        engine.renderTrackSubgraphOffline
+            .mockReset()
+            .mockResolvedValueOnce(sineBuffer(0.5, 48_000, 0.1))
+            .mockResolvedValueOnce(sineBuffer(0.25, 48_000, 0.1));
+        const input = await proposeAuditionedDrums();
+
+        expect(resolveMeasuredPreviewAudition(input)).toEqual({
+            status: 'unavailable',
+            reason: 'Nothing to compare here: this part is too short to match its loudness.',
+        });
+    });
+
+    it('explains when an audible retained excerpt is too short to match', async () => {
+        const input = await proposeAuditionedDrums();
+
+        keepAsExcerpt(input, 0.1);
+
+        expect(resolveMeasuredPreviewAudition(input)).toEqual({
+            status: 'unavailable',
+            reason: 'Nothing to compare here: this part is too short to match its loudness.',
+        });
+    });
+
+    it('plays a whole pair matched on the measured range’s own figures', async () => {
+        const input = await proposeAuditionedDrums();
+
+        const heard = keptPair(input);
+
+        expect(heard.excerptSeconds).toBeNull();
+        expect(
+            getPendingActionConfirmation(input.confirmationId)?.approvalSnapshot.measuredPreview?.targets[0]?.audition
+        ).toMatchObject({
+            baselineIntegratedLoudness: { value: heard.baseline.lufs },
+            previewIntegratedLoudness: { value: heard.preview.lufs },
+        });
+    });
+
+    it('plays an excerpt and states how much it holds', async () => {
+        const input = await proposeAuditionedDrums();
+
+        keepAsExcerpt(input, 1);
+
+        expect(keptPair(input).excerptSeconds).toBe(1);
+        expect(getMeasuredPreviewAuditionView({ confirmationId: input.confirmationId }).targets[0]).toMatchObject({
+            available: true,
+            excerptSeconds: 1,
+        });
+    });
+
+    it('refuses an excerpt that runs past the measured render', async () => {
+        const input = await proposeAuditionedDrums();
+        const whole = keptPair(input);
+
+        cutKeptRender(whole.preview.buffer, 72_000, 48_000);
+
+        expect(resolveMeasuredPreviewAudition(input)).toEqual(NO_AUDIO_KEPT);
+    });
+
+    it('plays two whole renders of different lengths', async () => {
+        engine.renderTrackSubgraphOffline
+            .mockReset()
+            .mockResolvedValueOnce(sineBuffer(0.5, 48_000, 2, 2))
+            .mockResolvedValueOnce(sineBuffer(0.25, 44_100, 1.5, 1));
+        const input = await proposeAuditionedDrums();
+
+        expect(keptPair(input).excerptSeconds).toBeNull();
+    });
+
+    it('says a part with no finite loudness on one side has nothing to compare', async () => {
+        engine.renderTrackSubgraphOffline
+            .mockReset()
+            .mockResolvedValueOnce(sineBuffer(0.5))
+            .mockResolvedValueOnce(sineBuffer(0));
+        const input = await proposeAuditionedDrums();
+
+        expect(resolveMeasuredPreviewAudition(input)).toEqual({
+            status: 'unavailable',
+            reason: 'Nothing to compare here: this part is silent or too quiet, before or after the change.',
+        });
+        expect(agentMeasurementArtifactStore.value?.artifacts).toEqual([]);
+    });
+
+    it('says the audio is no longer kept once the store has dropped it', async () => {
+        const input = await proposeAuditionedDrums();
+        keptPair(input);
+
+        clearAgentMeasurementArtifacts();
+
+        expect(resolveMeasuredPreviewAudition(input)).toEqual(NO_AUDIO_KEPT);
+    });
+
+    it('keeps a pending card’s pair through a measurement of the project', async () => {
+        const input = await proposeAuditionedDrums();
+        const kept = agentMeasurementArtifactStore.value?.artifacts;
+        engine.renderTrackSubgraphOffline.mockReset().mockResolvedValue(sineBuffer(0.1));
+
+        const read = await measure({
+            scope: DRUMS_SCOPE,
+            range: RANGE,
+            metrics: ['integratedLoudness'],
+            subject: 'project',
+        });
+
+        expect(read.receipt).toMatchObject({ status: 'success' });
+        expect(engine.renderTrackSubgraphOffline).toHaveBeenCalledTimes(1);
+        expect(agentMeasurementArtifactStore.value?.artifacts).toEqual(kept);
+        keptPair(input);
+    });
+});
+
 describe('analysis.measure of a proposal preview', () => {
     // Red when the preview subject stops rendering the proposal's own document beside the live one.
     it('measures a preview that lowers the drums against the live project and leaves the project untouched', async () => {
@@ -977,6 +1322,151 @@ describe('analysis.measure of a proposal preview', () => {
         expect(captureProjectRevision()).toBe(revision);
         expect(drumsLevel()).toBe(0);
         expect(engine.updateDeviceParam).not.toHaveBeenCalled();
+    });
+
+    // The take fades over steady room noise, so reading a moved take where it used to be sung would read the noise.
+    it.each([
+        {
+            edit: 'a level cut on the frames that count in the baseline',
+            actions: [
+                { type: 'setDeviceParameter', payload: { deviceId: DRUMS_GAIN_ID, paramId: 'gain-level', value: -3 } },
+            ],
+            observed: 41.18,
+        },
+        {
+            edit: 'a level cut beside a new bus on the frames that count in the baseline',
+            actions: [
+                { type: 'setDeviceParameter', payload: { deviceId: DRUMS_GAIN_ID, paramId: 'gain-level', value: -3 } },
+                { type: 'createBus', payload: { name: 'Parallel' } },
+            ],
+            observed: 41.18,
+        },
+        // An isolated preview has no undo-owned audio source proof, so the clip it splits is MIDI.
+        {
+            edit: 'a level cut beside a split MIDI clip on its own frames',
+            actions: [
+                { type: 'setDeviceParameter', payload: { deviceId: DRUMS_GAIN_ID, paramId: 'gain-level', value: -3 } },
+                { type: 'splitClip', payload: { clipId: 'drums-clip', beat: 2 } },
+            ],
+            observed: 37.44,
+            clipType: 'midi',
+        },
+        {
+            edit: 'a level cut beside a humanize change on its own frames',
+            actions: [
+                { type: 'setDeviceParameter', payload: { deviceId: DRUMS_GAIN_ID, paramId: 'gain-level', value: -3 } },
+                { type: 'setDeviceParameter', payload: { deviceId: DRUMS_LEVAIN_ID, paramId: 'humanize', value: 1 } },
+            ],
+            observed: 37.44,
+            withLevain: true,
+        },
+        {
+            edit: 'a level cut beside an automation range on its own frames',
+            actions: [
+                { type: 'setDeviceParameter', payload: { deviceId: DRUMS_GAIN_ID, paramId: 'gain-level', value: -3 } },
+                {
+                    type: 'automateParameterRange',
+                    payload: {
+                        trackId: 'drums',
+                        parameterId: 'pan',
+                        range: { startBeat: 0, endBeat: 4 },
+                        value: 0.5,
+                    },
+                },
+            ],
+            observed: 37.44,
+        },
+        {
+            edit: 'a moved clip on its own frames',
+            actions: [{ type: 'moveClip', payload: { clipId: 'drums-clip', trackId: 'drums', startBeat: 1 } }],
+            observed: 40.62,
+        },
+    ] satisfies {
+        edit: string;
+        actions: AppAction[];
+        observed: number;
+        clipType?: 'audio' | 'midi';
+        withLevain?: boolean;
+    }[])('reads the dynamic range of $edit', async ({ actions, observed, clipType, withLevain }) => {
+        const clip: Track['clips'][number] = {
+            id: 'drums-clip',
+            trackId: 'drums',
+            name: 'Take',
+            type: clipType === 'midi' ? 'midi' : 'audio',
+            audioBufferId: 'drums-buffer',
+            startBeat: 0,
+            endBeat: 4,
+            fadeInBeats: 0,
+            fadeOutBeats: 0,
+            gain: 1,
+            color: '#ffffff',
+            locked: false,
+            muted: false,
+        };
+        trackStore.set({
+            ...trackStore.value!,
+            tracks: (trackStore.value?.tracks ?? []).map((track) => {
+                if (track.id !== 'drums') {
+                    return track;
+                }
+                const devices = [...track.devices];
+                if (withLevain) {
+                    devices.push(levainDevice());
+                }
+                return { ...track, clips: [clip], devices };
+            }),
+        });
+        flushAutomergeStorageWrites();
+        const sungAtStart = fadingPhraseInNoise(0, -75);
+        const sungLater = fadingPhraseInNoise(0.5, -75);
+        engine.renderTrackSubgraphOffline.mockImplementation((request: SubgraphRequest) => {
+            const drums = request.renderTracks.find((track) => track.id === 'drums');
+            const sung = drums?.clips[0]?.startBeat === 0 ? sungAtStart : sungLater;
+            const levelDb = drums?.devices[0]?.parameterValues['gain-level'] ?? 0;
+            return Promise.resolve(
+                metricGoalAudioBuffer(
+                    (time) => (sung[Math.round(time * PHRASE_SAMPLE_RATE)] ?? 0) * 10 ** (levelDb / 20),
+                    sung.length / PHRASE_SAMPLE_RATE
+                )
+            );
+        });
+        const revision = captureProjectRevision();
+        const compiled = compileAgentActionExecution({
+            actions,
+            actionLabels: actions.map((action) => action.type),
+            context: getProjectContext(),
+            intent: PROMPT,
+            projectRevision: revision,
+            runId: RUN_ID,
+            group: { groupId: 'group-preview', groupLabel: PROMPT },
+            requiresConfirmation: true,
+        });
+        const parsed = parseVersionedCommandBatchEnvelope(
+            compiled.commandBatch.serialized,
+            compiled.commandBatch.authority
+        );
+        if (parsed.status === 'invalid') {
+            throw new Error(parsed.reason);
+        }
+        const context = getProjectContext();
+
+        const read = await executeAnalysisMeasure({
+            call: {
+                name: 'analysis.measure',
+                arguments: previewArgs(proposalOf(lowerGain(DRUMS_GAIN_ID, -6)), ['dynamicRangeEstimate']),
+            },
+            callId: 'measure-1',
+            turn: 1,
+            projectRevision: revision,
+            sections: context.sections ?? [],
+            preview: { ...previewDependencies(), preparedBatch: parsed.envelope },
+        });
+
+        expect(read.receipt.error).toBeNull();
+        expect(read.measuredPreview?.targets[0]).toMatchObject({
+            baseline: { dynamicRangeEstimate: { value: expect.closeTo(41.18, 1) } },
+            preview: { dynamicRangeEstimate: { value: expect.closeTo(observed, 1) } },
+        });
     });
 
     it('retains the exact differing render pair and private match figures without widening requested metrics', async () => {
@@ -1012,8 +1502,12 @@ describe('analysis.measure of a proposal preview', () => {
             baselineIntegratedLoudness: { status: 'measured', unit: 'LUFS' },
             previewIntegratedLoudness: { status: 'measured', unit: 'LUFS' },
         });
-        expect(getAgentMeasurementArtifact(pair.baseline.artifact.contentAddress)?.buffer).toBe(baseline);
-        expect(getAgentMeasurementArtifact(pair.preview.artifact.contentAddress)?.buffer).toBe(proposed);
+        const kept = getAgentAuditionPair({
+            baselineAddress: pair.baseline.artifact.contentAddress,
+            previewAddress: pair.preview.artifact.contentAddress,
+        });
+        expect(kept?.baseline.buffer).toBe(baseline);
+        expect(kept?.preview.buffer).toBe(proposed);
         expect(saved?.provenance).toMatchObject({ origin: 'planner', callId: 'measure-1', runId: expect.any(String) });
         expect(Object.keys(saved?.targets[0]?.baseline ?? {})).toEqual(['rms']);
         expect(Object.keys(saved?.targets[0]?.preview ?? {})).toEqual(['rms']);
@@ -1230,9 +1724,9 @@ describe('a measured preview through proposal and approval', () => {
             rejection: null,
             failedReads: [],
         });
-        expect(vi.mocked(generateToolPlanningOutcome)).toHaveBeenCalledTimes(5);
-        expect(vi.mocked(generateToolPlanningOutcome).mock.calls[1]?.[8]).toEqual({ mode: 'auto' });
-        expect(vi.mocked(generateToolPlanningOutcome).mock.calls[3]?.[8]).toEqual({ mode: 'auto' });
+        expect(vi.mocked(generateToolPlanningOutcome)).toHaveBeenCalledTimes(4);
+        expect(vi.mocked(generateToolPlanningOutcome).mock.calls[0]?.[8]).toEqual({ mode: 'auto' });
+        expect(vi.mocked(generateToolPlanningOutcome).mock.calls[2]?.[8]).toEqual({ mode: 'auto' });
         const replay: HostedTurnHistory | undefined = vi
             .mocked(generateToolPlanningOutcome)
             .mock.calls.at(-1)?.[9]?.history;
@@ -1323,9 +1817,7 @@ describe('a measured preview through proposal and approval', () => {
             rejection: null,
             failedReads: [],
         });
-        // The interpretation turn, then query, discover, expand and the propose: five turns, the loop's
-        // four plus the one an admitted interpretation adds.
-        expect(vi.mocked(generateToolPlanningOutcome)).toHaveBeenCalledTimes(5);
+        expect(vi.mocked(generateToolPlanningOutcome)).toHaveBeenCalledTimes(4);
         expect(receipts.map(({ callId, status }) => ({ callId, status }))).toEqual(
             expect.arrayContaining(
                 ['resolve-target', 'discover-1', 'expand-1'].map((callId) => ({ callId, status: 'success' }))
@@ -1542,6 +2034,62 @@ describe('recipe preview evidence stays with the exact measured batch', () => {
         expect(getPendingActionConfirmation(result.confirmationId)?.approvalSnapshot.adoptedRecipes ?? []).toEqual([]);
     });
 
+    // Red when a confirm-time rebind drops the single recipe the unchanged batch content measured.
+    it('keeps the single recipe through a confirm-time rebind while its old figures stop binding', async () => {
+        const revision = captureProjectRevision();
+        scriptRecipePreview(revision);
+        const { confirmationId } = await approvalMeasuredPreview(revision);
+        const oldPreview = getPendingActionConfirmation(confirmationId)?.approvalSnapshot.measuredPreview;
+        expect(oldPreview?.recipeSource).toBeDefined();
+        expect(getAgentApprovalView({ confirmationId })?.recipes).toHaveLength(1);
+
+        await executeAppAction({ type: 'renameTrack', payload: { trackId: 'bass', name: 'Bass Lead' } });
+        flushAutomergeStorageWrites();
+        expect(captureProjectRevision()).not.toBe(revision);
+
+        await expect(confirmPendingChatActions({ confirmationId })).resolves.toMatchObject({
+            status: 'reapproval_required',
+        });
+
+        const view = getAgentApprovalView({ confirmationId });
+        expect(view?.recipes).toMatchObject([oldPreview?.recipeSource]);
+        expect(view?.measuredPreview).toBeNull();
+        expect(view?.metricGoals.status).not.toBe('verified');
+        const rebound = getPendingActionConfirmation(confirmationId)?.approvalSnapshot.commandBatch;
+        if (rebound === undefined) {
+            throw new Error('Expected the rebound card to carry its command batch.');
+        }
+        const parsed = parseVersionedCommandBatchEnvelope(rebound.serialized, rebound.authority);
+        if (parsed.status !== 'valid') {
+            throw new Error('Expected the rebound command batch to parse.');
+        }
+        expect(bindMeasuredPreviewToBatch(oldPreview, parsed.envelope)).toBeUndefined();
+    });
+
+    it('grants no single recipe provenance without a readable command batch', async () => {
+        const revision = captureProjectRevision();
+        scriptRecipePreview(revision);
+        const { confirmationId } = await approvalMeasuredPreview(revision);
+        const confirmation = getPendingActionConfirmation(confirmationId);
+        if (confirmation === null) {
+            throw new Error('Expected the confirmation to be retained.');
+        }
+        expect(readConfirmationAdoptedRecipes(confirmation)).toHaveLength(1);
+        const { commandBatch, ...snapshot } = confirmation.approvalSnapshot;
+        expect(readConfirmationAdoptedRecipes({ ...confirmation, approvalSnapshot: snapshot })).toEqual([]);
+        if (commandBatch === undefined) {
+            throw new Error('Expected the confirmation to carry a command batch.');
+        }
+        const unreadable = {
+            ...confirmation,
+            approvalSnapshot: {
+                ...confirmation.approvalSnapshot,
+                commandBatch: { ...commandBatch, serialized: 'not a command batch' },
+            },
+        };
+        expect(readConfirmationAdoptedRecipes(unreadable)).toEqual([]);
+    });
+
     it('drops both recipe identity and figures from an augmented terminal batch', async () => {
         const revision = captureProjectRevision();
         scriptRecipePreview(revision, [{ name: 'setDeviceParameter', arguments: TRIM_EDIT }]);
@@ -1573,7 +2121,7 @@ describe('recipe preview evidence stays with the exact measured batch', () => {
         'refuses adoption after %s without granting preview provenance',
         async (mode) => {
             const revision = captureProjectRevision();
-            const preview = previewDependencies(revision);
+            const preview = previewDependencies();
             const expansion = executeRecipeExpansion({
                 call: recipeExpansionCall(),
                 callId: 'expand-1',
@@ -1685,7 +2233,7 @@ describe('recipe preview evidence stays with the exact measured batch', () => {
 
     it('remeasures an admitted earlier recipe in a later turn without expanding it again', async () => {
         const revision = captureProjectRevision();
-        const preview = previewDependencies(revision);
+        const preview = previewDependencies();
         const turns = [
             [recipeExpansionCall()],
             [recipePreviewCall('measure-first')],
@@ -1757,7 +2305,7 @@ describe('recipe previews retain existing render controls', () => {
     });
 });
 
-describe('real caller sequential measurement opportunity', () => {
+describe('real caller preview measurement refinement and safety', () => {
     function queryCall(): ToolCallResult {
         return { id: 'sequence-query', name: 'project.query', arguments: { type: 'project-summary' } };
     }
@@ -1786,320 +2334,6 @@ describe('real caller sequential measurement opportunity', () => {
             revision: captureProjectRevision(),
         };
     }
-
-    it('awaits the real dispatcher and admits its receipt before requesting a normal visible proposal', async () => {
-        const before = captureBefore();
-        const entered = Promise.withResolvers<void>();
-        const released = Promise.withResolvers<void>();
-        engine.renderTrackSubgraphOffline.mockImplementationOnce(async (request: SubgraphRequest) => {
-            entered.resolve();
-            await released.promise;
-            return renderSubgraph(request);
-        });
-        scriptOpportunity(before.revision);
-        const pending = parsePromptToActions({
-            prompt: PROMPT,
-            context: getProjectContext(),
-            projectRevision: before.revision,
-        });
-        await entered.promise;
-        expect(generateToolPlanningOutcome).toHaveBeenCalledTimes(4);
-        expect(vi.mocked(generateToolPlanningOutcome).mock.calls[3]?.[8]).toEqual({
-            mode: 'required',
-            toolNames: ['analysis.measure'],
-            parallelToolCalls: false,
-        });
-        assertUnchanged(before);
-        released.resolve();
-        const planned = await pending;
-        expect(planned.rejectionReason).toBeUndefined();
-        expect(planned.actions.some((action) => action.type === 'addDevice')).toBe(true);
-        const receipt = planned.applicationToolReceipts?.find((entry) => entry.callId === 'measure-recipe');
-        expect(receipt).toMatchObject({
-            status: 'success',
-            turn: 4,
-            toolName: 'analysis.measure',
-            revision: before.revision,
-        });
-        const final = vi.mocked(generateToolPlanningOutcome).mock.calls[4];
-        expect(final?.[8]).toMatchObject({
-            mode: 'required',
-            toolNames: expect.arrayContaining(['command.batch.propose', 'command.batch.decline']),
-        });
-        expect(final?.[8]).not.toHaveProperty('parallelToolCalls');
-        expect(final?.[9]?.history.flatMap((turn: HostedTurnHistory[number]) => turn.receipts)).toContainEqual(
-            expect.objectContaining({
-                callId: 'measure-recipe',
-                toolName: 'analysis.measure',
-                turn: 4,
-                status: 'success',
-                revision: before.revision,
-            })
-        );
-        const confirmationId = persistForApproval(planned, before.revision);
-        expect(getAgentApprovalView({ confirmationId })).toMatchObject({
-            status: 'proposed',
-            canConfirm: false,
-            metricGoals: { status: 'blocked' },
-        });
-        assertUnchanged(before);
-    });
-
-    it.each(['typed refusal', 'render error'] as const)(
-        'retains the valid visible plan after actual %s evidence without authorizing it',
-        async (kind) => {
-            const before = captureBefore();
-            if (kind === 'render error') {
-                engine.renderTrackSubgraphOffline.mockRejectedValue(new Error('Controlled render failure.'));
-            }
-            scriptOpportunity(before.revision);
-            const admission = vi.fn<MeasurementAdmitter>(() => ({ status: 'refused', category: 'maxRenderJobs' }));
-            const planned = await parsePromptToActions({
-                prompt: PROMPT,
-                context: getProjectContext(),
-                projectRevision: before.revision,
-                onMeasurementAttempt: kind === 'typed refusal' ? admission : undefined,
-            });
-            expect(planned.rejectionReason).toBeUndefined();
-            expect(generateToolPlanningOutcome).toHaveBeenCalledTimes(5);
-            expect(vi.mocked(generateToolPlanningOutcome).mock.calls[3]?.[8]).toEqual({
-                mode: 'required',
-                toolNames: ['analysis.measure'],
-                parallelToolCalls: false,
-            });
-            const receipt = planned.applicationToolReceipts?.find((entry) => entry.callId === 'measure-recipe');
-            expect(receipt).toMatchObject({ toolName: 'analysis.measure', turn: 4, status: 'failure' });
-            if (kind === 'typed refusal') {
-                expect(admission).toHaveBeenCalledOnce();
-                expect(receipt?.error?.code).toBe('measurement-budget-exhausted');
-                expect(engine.renderTrackSubgraphOffline).not.toHaveBeenCalled();
-            } else {
-                expect(engine.renderTrackSubgraphOffline).toHaveBeenCalled();
-            }
-            expect(planned.actions.some((action) => action.type === 'addDevice')).toBe(true);
-            const confirmationId = persistForApproval(planned, before.revision);
-            expect(getAgentApprovalView({ confirmationId })).toMatchObject({
-                status: 'proposed',
-                canConfirm: false,
-                metricGoals: { status: 'blocked' },
-            });
-            assertUnchanged(before);
-        }
-    );
-
-    it.each([
-        { label: 'no call', calls: [], measured: false },
-        { label: 'a read', calls: [{ ...queryCall(), id: 'step-query' }], measured: false },
-        {
-            label: 'a measure beside a read',
-            calls: [recipePreviewCall(), { ...queryCall(), id: 'step-query' }],
-            measured: true,
-        },
-    ])(
-        'keeps a visible unverified plan when the constrained caller turn returns $label',
-        async ({ calls, measured }) => {
-            const before = captureBefore();
-            scriptOpportunity(before.revision, calls);
-            const planned = await parsePromptToActions({
-                prompt: PROMPT,
-                context: getProjectContext(),
-                projectRevision: before.revision,
-            });
-            expect(planned.rejectionReason).toBeUndefined();
-            expect(generateToolPlanningOutcome).toHaveBeenCalledTimes(5);
-            expect(vi.mocked(generateToolPlanningOutcome).mock.calls[3]?.[8]).toEqual({
-                mode: 'required',
-                toolNames: ['analysis.measure'],
-                parallelToolCalls: false,
-            });
-            const stepReceipts = planned.applicationToolReceipts?.filter((entry) => entry.turn === 4) ?? [];
-            expect(stepReceipts.some((entry) => entry.callId === 'step-query')).toBe(false);
-            if (measured) {
-                expect(stepReceipts).toEqual([
-                    expect.objectContaining({
-                        callId: 'measure-recipe',
-                        toolName: 'analysis.measure',
-                        status: 'success',
-                    }),
-                ]);
-                expect(engine.renderTrackSubgraphOffline).toHaveBeenCalled();
-            } else {
-                expect(stepReceipts).toEqual([
-                    expect.objectContaining({
-                        toolName: 'analysis.measure',
-                        status: 'failure',
-                        error: expect.objectContaining({ code: 'measurement-not-requested' }),
-                    }),
-                ]);
-                expect(engine.renderTrackSubgraphOffline).not.toHaveBeenCalled();
-            }
-            expect(planned.actions.some((action) => action.type === 'addDevice')).toBe(true);
-            const confirmationId = persistForApproval(planned, before.revision);
-            expect(getAgentApprovalView({ confirmationId })).toMatchObject({
-                status: 'proposed',
-                canConfirm: false,
-                metricGoals: { status: 'blocked' },
-            });
-            assertUnchanged(before);
-        }
-    );
-
-    it('keeps a proposal sent on the measurement step as a visible unverified plan', async () => {
-        const before = captureBefore();
-        scriptTurns(before.revision, [
-            [queryCall()],
-            [recipeExpansionCall()],
-            [proposeCall({ commands: [], compiledCallIds: ['expand-1'] })],
-            [],
-        ]);
-        const planned = await parsePromptToActions({
-            prompt: PROMPT,
-            context: getProjectContext(),
-            projectRevision: before.revision,
-        });
-        expect(planned.rejectionReason).toBeUndefined();
-        expect(generateToolPlanningOutcome).toHaveBeenCalledTimes(4);
-        expect(vi.mocked(generateToolPlanningOutcome).mock.calls[3]?.[8]).toEqual({
-            mode: 'required',
-            toolNames: ['analysis.measure'],
-            parallelToolCalls: false,
-        });
-        expect(planned.applicationToolReceipts?.filter((entry) => entry.turn === 4)).toEqual([
-            expect.objectContaining({
-                toolName: 'analysis.measure',
-                status: 'failure',
-                error: expect.objectContaining({ code: 'measurement-not-requested' }),
-            }),
-        ]);
-        expect(engine.renderTrackSubgraphOffline).not.toHaveBeenCalled();
-        expect(planned.actions.some((action) => action.type === 'addDevice')).toBe(true);
-        const confirmationId = persistForApproval(planned, before.revision);
-        expect(getAgentApprovalView({ confirmationId })).toMatchObject({
-            status: 'proposed',
-            canConfirm: false,
-            metricGoals: { status: 'blocked' },
-        });
-        assertUnchanged(before);
-    });
-
-    it('shows a clarify sent on the penultimate measurement step with no actions and nothing written', async () => {
-        const before = captureBefore();
-        const questions = ['Which drum element should get more punch?'];
-        scriptTurns(before.revision, [
-            [queryCall()],
-            [recipeExpansionCall()],
-            [
-                {
-                    id: 'step-clarify',
-                    name: 'command.batch.decline',
-                    arguments: { kind: 'clarify', reason: 'The drums target is ambiguous.', questions },
-                },
-            ],
-            [proposeCall({ commands: [], compiledCallIds: ['expand-1'] })],
-        ]);
-        const planned = await parsePromptToActions({
-            prompt: PROMPT,
-            context: getProjectContext(),
-            projectRevision: before.revision,
-        });
-        expect(generateToolPlanningOutcome).toHaveBeenCalledTimes(4);
-        expect(vi.mocked(generateToolPlanningOutcome).mock.calls[3]?.[8]).toEqual({
-            mode: 'required',
-            toolNames: ['analysis.measure'],
-            parallelToolCalls: false,
-        });
-        expect(planned.planningOutcome).toEqual({
-            kind: 'clarify',
-            reason: 'The drums target is ambiguous.',
-            questions,
-        });
-        expect(planned.actions).toEqual([]);
-        expect(engine.renderTrackSubgraphOffline).not.toHaveBeenCalled();
-        assertUnchanged(before);
-    });
-
-    it.each(['matched', 'contradicted', 'incomparable'] as const)(
-        'keeps sequencing separate from actual %s frozen metric proof',
-        async (kind) => {
-            markerStore.set({
-                markers: [],
-                sections: [
-                    { id: 'private-sequence-section', name: 'Passage', startBeat: 0, endBeat: 8, color: '#ffffff' },
-                ],
-            });
-            const state = trackStore.value;
-            if (state === null) {
-                throw new TypeError('Expected the actual configured tracks.');
-            }
-            trackStore.set({
-                ...state,
-                tracks: state.tracks.map((track) => (track.id === 'bass' ? { ...track, gain: 0.4 } : track)),
-            });
-            flushAutomergeStorageWrites();
-            const before = captureBefore();
-            engine.renderTrackSubgraphOffline.mockImplementation(async (request: SubgraphRequest) => {
-                if (kind === 'incomparable') {
-                    return sineBuffer(0);
-                }
-                const target = request.renderTracks.find((track) => track.id === request.targetTrackId);
-                if (target === undefined) {
-                    throw new TypeError('Expected the actual rendered current subject.');
-                }
-                const levelDb = target.devices.reduce(
-                    (sum, device) => sum + (device.parameterValues['gain-level'] ?? 0),
-                    0
-                );
-                return sineBuffer(0.5 * target.gain * 10 ** (levelDb / 20));
-            });
-            const proposal = proposalOf(lowerGain(DRUMS_GAIN_ID, kind === 'matched' ? -6 : -12));
-            const prompt = 'Make Drums match Bass loudness over Passage';
-            scriptTurns(
-                before.revision,
-                [
-                    [queryCall()],
-                    [recipeExpansionCall()],
-                    [
-                        {
-                            ...measureCallFor('sequence-preview', proposal),
-                            arguments: { ...previewArgs(proposal), scope: { kind: 'tracks', ids: ['drums', 'bass'] } },
-                        },
-                    ],
-                    [proposeCall({ commands: [], compiledCallIds: ['sequence-preview'] })],
-                ],
-                'match',
-                prompt
-            );
-            const planned = await parsePromptToActions({
-                prompt,
-                context: getProjectContext(),
-                projectRevision: before.revision,
-                streamIdentity: { runId: RUN_ID, requestId: 'sequence-request', cancellationGeneration: 0 },
-            });
-            expect(planned.rejectionReason).toBeUndefined();
-            expect(planned.actions).toHaveLength(1);
-            expect(generateToolPlanningOutcome).toHaveBeenCalledTimes(5);
-            expect(vi.mocked(generateToolPlanningOutcome).mock.calls[3]?.[8]).toEqual({
-                mode: 'required',
-                toolNames: ['analysis.measure'],
-                parallelToolCalls: false,
-            });
-            expect(
-                planned.applicationToolReceipts?.find((receipt) => receipt.callId === 'sequence-preview')
-            ).toMatchObject({ status: 'success', turn: 4 });
-            const confirmationId = persistForApproval(planned, before.revision, prompt);
-            const view = getAgentApprovalView({ confirmationId });
-            expect(view?.status).toBe('proposed');
-            expect(view?.canConfirm).toBe(kind === 'matched');
-            expect(view?.metricGoals.status).toBe(kind === 'matched' ? 'verified' : 'blocked');
-            if (kind === 'contradicted') {
-                expect(view?.metricGoals.failure).toBe('out-of-tolerance');
-            }
-            if (kind === 'incomparable') {
-                expect(view?.metricGoals.failure).toBe('incomparable');
-            }
-            assertUnchanged(before);
-        }
-    );
 
     it.each(['improve', 'decline'] as const)(
         'uses measured loudness to %s a candidate without an early write',
@@ -2314,7 +2548,7 @@ describe('real caller sequential measurement opportunity', () => {
             const confirmationId = persistForApproval(planned, before.revision, prompt, true);
             expect(getAgentApprovalView({ confirmationId })).toMatchObject({
                 canConfirm: true,
-                metricGoals: { status: 'verified' },
+                metricGoals: { status: 'not-required' },
             });
             const audition = resolveMeasuredPreviewAudition({ confirmationId, targetId: 'drums' });
             if (audition.status !== 'available') {
@@ -2331,8 +2565,12 @@ describe('real caller sequential measurement opportunity', () => {
             if (pair === undefined) {
                 throw new TypeError('Expected retained original and candidate renders');
             }
-            const baseline = getAgentMeasurementArtifact(pair.baseline.artifact.contentAddress);
-            const candidate = getAgentMeasurementArtifact(pair.preview.artifact.contentAddress);
+            const kept = getAgentAuditionPair({
+                baselineAddress: pair.baseline.artifact.contentAddress,
+                previewAddress: pair.preview.artifact.contentAddress,
+            });
+            const baseline = kept?.baseline;
+            const candidate = kept?.preview;
             expect(baseline?.sourceRevision).toBe(before.revision);
             expect(candidate?.sourceRevision).toBe(before.revision);
             expect(audition.baseline.buffer).toBe(baseline?.buffer);
@@ -2417,7 +2655,7 @@ describe('real caller sequential measurement opportunity', () => {
             projectRevision: before.revision,
         });
         expect(planned.rejectionReason).toBeUndefined();
-        expect(generateToolPlanningOutcome).toHaveBeenCalledTimes(5);
+        expect(generateToolPlanningOutcome).toHaveBeenCalledTimes(4);
         expect(
             planned.applicationToolReceipts?.find((receipt) => receipt.callId === 'oversized-preview')
         ).toMatchObject({ status: 'failure', data: null, error: { code: 'tool-receipt-too-large' } });
@@ -2426,8 +2664,8 @@ describe('real caller sequential measurement opportunity', () => {
         const confirmationId = persistForApproval(planned, before.revision);
         expect(getAgentApprovalView({ confirmationId })).toMatchObject({
             status: 'proposed',
-            canConfirm: false,
-            metricGoals: { status: 'blocked' },
+            canConfirm: true,
+            metricGoals: { status: 'not-required' },
         });
         assertUnchanged(before);
     });
@@ -2455,196 +2693,8 @@ describe('real caller sequential measurement opportunity', () => {
         const planned = await pending;
         expect(planned.actions).toEqual([]);
         expect(planned.requiresConfirmation).toBe(false);
-        expect(generateToolPlanningOutcome).toHaveBeenCalledTimes(4);
+        expect(generateToolPlanningOutcome).toHaveBeenCalledTimes(3);
         expect(planned.applicationToolReceipts?.some((receipt) => receipt.callId === 'measure-recipe')).toBe(false);
-        assertUnchanged(before);
-    });
-
-    it('keeps an admitted literal workflow selector and proposal together on the final real caller turn', async () => {
-        const before = captureBefore();
-        const prompt = 'Import the prepared stem selection and build its starting mix';
-        const context = getProjectContext();
-        const scope: NonNullable<Parameters<typeof parsePromptToActions>[0]['stemImportScope']> = {
-            capability: {
-                schemaVersion: 1,
-                baseRevision: before.revision,
-                actionType: 'importStemSet',
-                selectionId: 'sequence-stems',
-                projectTempo: 120,
-                stems: [
-                    { stemId: 'stem-kick', sourceName: 'Kick.wav', durationSeconds: 2, detectedTempo: 120 },
-                    { stemId: 'stem-bass', sourceName: 'Bass.wav', durationSeconds: 2, detectedTempo: 120 },
-                ],
-                allowedRoles: ['kick', 'bass'],
-                constraints: {
-                    requireCompleteSelection: true,
-                    preserveExistingProject: true,
-                    requireFreshConfirmation: true,
-                    providerCannotAssignProjectIds: true,
-                },
-            },
-            actionSeed: {
-                selectionId: 'sequence-stems',
-                groupName: 'Imported Stems',
-                projectTempo: 120,
-                folderId: 'sequence-imported-folder',
-                stems: [
-                    {
-                        stemId: 'stem-kick',
-                        sourceName: 'Kick.wav',
-                        role: 'other',
-                        sourceTempo: 120,
-                        durationSeconds: 2,
-                        sourceBytes: 1024,
-                        decodedBytes: 4096,
-                        audioBufferId: 'sequence-kick-buffer',
-                        trackId: 'sequence-kick-track',
-                        trackName: 'Kick',
-                        trackGain: 1,
-                        trackPan: 0,
-                        clipId: 'sequence-kick-clip',
-                    },
-                    {
-                        stemId: 'stem-bass',
-                        sourceName: 'Bass.wav',
-                        role: 'other',
-                        sourceTempo: 120,
-                        durationSeconds: 2,
-                        sourceBytes: 1024,
-                        decodedBytes: 4096,
-                        audioBufferId: 'sequence-bass-buffer',
-                        trackId: 'sequence-bass-track',
-                        trackName: 'Bass',
-                        trackGain: 1,
-                        trackPan: 0,
-                        clipId: 'sequence-bass-clip',
-                    },
-                ],
-            },
-        };
-        vi.mocked(generateToolPlanningOutcome).mockImplementationOnce(async (_system, message, schemas) => {
-            const catalog = readCreativeInterpretationCatalog(message, schemas);
-            expect(catalog.modes).toContain('literal');
-            return {
-                status: 'complete',
-                proposal: null,
-                toolCalls: [
-                    {
-                        id: 'literal-intake',
-                        name: 'selectCreativeInterpretation',
-                        arguments: {
-                            catalogId: catalog.catalogId,
-                            modeId: 'literal',
-                            targetCandidateIds: [],
-                            editDimensionCandidateIds: [],
-                            constraintCandidateIds: [],
-                            creationSlotIds: [],
-                            uncertainty: 'none',
-                            answer: null,
-                            metricIntent: { kind: 'literal', uncertainty: 'none', objectives: [] },
-                        },
-                    },
-                ],
-            };
-        });
-        for (const calls of [
-            [
-                {
-                    id: 'import-catalog',
-                    name: 'agent.catalog.discover',
-                    arguments: { category: 'command', names: ['importStemSet'] },
-                },
-            ],
-            [{ ...queryCall(), id: 'import-query-3' }],
-            [{ ...queryCall(), id: 'import-query-4' }],
-            [
-                {
-                    id: 'workflow',
-                    name: 'selectWorkflowCapability',
-                    arguments: { capabilityId: 'stem-import-starting-mix' },
-                },
-                proposeCall({
-                    commands: [
-                        {
-                            name: 'importStemSet',
-                            arguments: {
-                                selectionId: 'sequence-stems',
-                                groupName: 'Imported Stems',
-                                stems: [
-                                    { stemId: 'stem-kick', role: 'kick' },
-                                    { stemId: 'stem-bass', role: 'bass' },
-                                ],
-                            },
-                        },
-                    ],
-                }),
-            ],
-        ]) {
-            vi.mocked(generateToolPlanningOutcome).mockResolvedValueOnce({
-                status: 'complete',
-                toolCalls: calls,
-                proposal: null,
-            });
-        }
-        const planned = await parsePromptToActions({
-            prompt,
-            context,
-            projectRevision: before.revision,
-            stemImportScope: scope,
-        });
-        expect(planned.rejectionReason).toBeUndefined();
-        expect(planned.actions).toMatchObject([{ type: 'importStemSet', payload: { selectionId: 'sequence-stems' } }]);
-        expect(planned.workflowCapabilityId).toBe('stem-import-starting-mix');
-        expect(planned.requiresConfirmation).toBe(true);
-        expect(generateToolPlanningOutcome).toHaveBeenCalledTimes(5);
-        const final = vi.mocked(generateToolPlanningOutcome).mock.calls[4]?.[8];
-        expect(final).toMatchObject({
-            mode: 'required',
-            toolNames: expect.arrayContaining(['selectWorkflowCapability', 'command.batch.propose']),
-        });
-        expect(final).not.toHaveProperty('parallelToolCalls');
-        expect(engine.renderTrackSubgraphOffline).not.toHaveBeenCalled();
-        assertUnchanged(before);
-    });
-
-    it('keeps a valid plan visible when the actual caller has no revision-bound measurement executor', async () => {
-        const before = captureBefore();
-        scriptTurns('', [
-            [
-                {
-                    id: 'ordinary-catalog',
-                    name: 'agent.catalog.discover',
-                    arguments: { category: 'command', names: ['setDeviceParameter'] },
-                },
-            ],
-            [{ ...queryCall(), id: 'unavailable-query-3' }],
-            [{ ...queryCall(), id: 'unavailable-query-4' }],
-            [
-                proposeCall({
-                    commands: [
-                        {
-                            name: 'setDeviceParameter',
-                            arguments: { deviceId: DRUMS_GAIN_ID, paramId: 'gain-level', value: -6 },
-                        },
-                    ],
-                }),
-            ],
-        ]);
-        const planned = await parsePromptToActions({ prompt: PROMPT, context: getProjectContext() });
-        expect(planned.rejectionReason).toBeUndefined();
-        expect(planned.actions).toMatchObject([
-            { type: 'setDeviceParameter', payload: { deviceId: DRUMS_GAIN_ID, paramId: 'gain-level', value: -6 } },
-        ]);
-        expect(planned.applicationToolReceipts?.some((receipt) => receipt.toolName === 'analysis.measure')).toBe(false);
-        expect(generateToolPlanningOutcome).toHaveBeenCalledTimes(5);
-        expect(engine.renderTrackSubgraphOffline).not.toHaveBeenCalled();
-        expect(planned.measuredPreview).toBeUndefined();
-        const confirmationId = persistForApproval(planned, before.revision);
-        expect(getAgentApprovalView({ confirmationId })).toMatchObject({
-            status: 'proposed',
-            canConfirm: false,
-            metricGoals: { status: 'blocked' },
-        });
         assertUnchanged(before);
     });
 
@@ -2659,175 +2709,11 @@ describe('real caller sequential measurement opportunity', () => {
         );
         expect(planned.actions).toEqual([]);
         expect(planned.requiresConfirmation).toBe(false);
-        expect(generateToolPlanningOutcome).toHaveBeenCalledTimes(2);
-        expect(planned.applicationToolReceipts?.some((receipt) => receipt.toolName === 'analysis.measure')).toBe(false);
+        expect(generateToolPlanningOutcome).toHaveBeenCalledTimes(1);
+        expect(
+            planned.applicationToolReceipts?.some((receipt) => receipt.toolName === 'analysis.measure') ?? false
+        ).toBe(false);
         expect(engine.renderTrackSubgraphOffline).not.toHaveBeenCalled();
-        assertUnchanged(before);
-    });
-
-    it('forces a receipt without an earlier retained candidate and adopts a preview first prepared on the penultimate turn', async () => {
-        const before = captureBefore();
-        const proposal = proposalOf(lowerGain(DRUMS_GAIN_ID, -6));
-        scriptTurns(before.revision, [
-            [queryCall()],
-            [
-                {
-                    id: 'sequence-discovery',
-                    name: 'recipe.discover',
-                    arguments: { descriptors: ['punchy'], targetId: 'drums' },
-                },
-            ],
-            [measureCallFor('late-preview', proposal)],
-            [proposeCall({ commands: [], compiledCallIds: ['late-preview'] })],
-        ]);
-        const planned = await parsePromptToActions({
-            prompt: PROMPT,
-            context: getProjectContext(),
-            projectRevision: before.revision,
-        });
-        expect(planned.rejectionReason).toBeUndefined();
-        expect(generateToolPlanningOutcome).toHaveBeenCalledTimes(5);
-        expect(vi.mocked(generateToolPlanningOutcome).mock.calls[3]?.[8]).toEqual({
-            mode: 'required',
-            toolNames: ['analysis.measure'],
-            parallelToolCalls: false,
-        });
-        expect(planned.actions).toMatchObject([
-            { type: 'setDeviceParameter', payload: { deviceId: DRUMS_GAIN_ID, value: -6 } },
-        ]);
-        expect(engine.renderTrackSubgraphOffline).toHaveBeenCalled();
-        expect(planned.applicationToolReceipts).toContainEqual(
-            expect.objectContaining({
-                callId: 'late-preview',
-                toolName: 'analysis.measure',
-                status: 'success',
-                turn: 4,
-            })
-        );
-        const confirmationId = persistForApproval(planned, before.revision);
-        expect(getAgentApprovalView({ confirmationId })).toMatchObject({
-            status: 'proposed',
-            canConfirm: false,
-            metricGoals: { status: 'blocked' },
-        });
-        assertUnchanged(before);
-    });
-
-    it('holds an early valid proposal through the real render and releases it after the admitted receipt', async () => {
-        const before = captureBefore();
-        const entered = Promise.withResolvers<void>();
-        const released = Promise.withResolvers<void>();
-        engine.renderTrackSubgraphOffline.mockImplementationOnce(async (request: SubgraphRequest) => {
-            entered.resolve();
-            await released.promise;
-            return renderSubgraph(request);
-        });
-        scriptTurns(before.revision, [
-            [recipeExpansionCall()],
-            [proposeCall({ commands: [], compiledCallIds: ['expand-1'] })],
-            [recipePreviewCall()],
-        ]);
-        let completed = false;
-        const pending = parsePromptToActions({
-            prompt: PROMPT,
-            context: getProjectContext(),
-            projectRevision: before.revision,
-        });
-        void pending.then(() => {
-            completed = true;
-        });
-        await entered.promise;
-        expect(completed).toBe(false);
-        expect(generateToolPlanningOutcome).toHaveBeenCalledTimes(4);
-        expect(vi.mocked(generateToolPlanningOutcome).mock.calls[3]?.[8]).toEqual({
-            mode: 'required',
-            toolNames: ['analysis.measure'],
-            parallelToolCalls: false,
-        });
-        expect(vi.mocked(generateToolPlanningOutcome).mock.calls[3]?.[9]?.history).toContainEqual(
-            expect.objectContaining({
-                turn: 3,
-                calls: [expect.objectContaining({ id: 'propose-1', name: 'command.batch.propose' })],
-                receipts: [
-                    expect.objectContaining({
-                        callId: 'propose-1',
-                        toolName: 'command.batch.propose',
-                        status: 'failure',
-                        error: expect.objectContaining({ code: 'measurement-required' }),
-                    }),
-                ],
-            })
-        );
-        assertUnchanged(before);
-        released.resolve();
-        const planned = await pending;
-        expect(planned.rejectionReason).toBeUndefined();
-        expect(planned.actions.length).toBeGreaterThan(0);
-        expect(generateToolPlanningOutcome).toHaveBeenCalledTimes(4);
-        expect(planned.applicationToolReceipts).toContainEqual(
-            expect.objectContaining({
-                callId: 'measure-recipe',
-                toolName: 'analysis.measure',
-                status: 'success',
-                turn: 4,
-            })
-        );
-        const confirmationId = persistForApproval(planned, before.revision);
-        expect(getAgentApprovalView({ confirmationId })).toMatchObject({
-            status: 'proposed',
-            canConfirm: false,
-            metricGoals: { status: 'blocked' },
-        });
-        assertUnchanged(before);
-    });
-
-    it('holds an inline proposal without a retained compiler result until the actual failed attempt receipt', async () => {
-        const before = captureBefore();
-        scriptTurns(before.revision, [
-            [
-                {
-                    id: 'inline-catalog',
-                    name: 'agent.catalog.discover',
-                    arguments: { category: 'command', names: ['setDeviceParameter'] },
-                },
-            ],
-            [
-                proposeCall({
-                    commands: [
-                        {
-                            name: 'setDeviceParameter',
-                            arguments: { deviceId: DRUMS_GAIN_ID, paramId: 'gain-level', value: -6 },
-                        },
-                    ],
-                }),
-            ],
-            [{ id: 'inline-baseline', name: 'analysis.measure', arguments: { scope: DRUMS_SCOPE, range: RANGE } }],
-        ]);
-        const planned = await parsePromptToActions({
-            prompt: PROMPT,
-            context: getProjectContext(),
-            projectRevision: before.revision,
-            onMeasurementAttempt: () => ({ status: 'refused', category: 'maxRenderJobs' }),
-        });
-        expect(planned.rejectionReason).toBeUndefined();
-        expect(planned.actions).toMatchObject([
-            { type: 'setDeviceParameter', payload: { deviceId: DRUMS_GAIN_ID, value: -6 } },
-        ]);
-        expect(generateToolPlanningOutcome).toHaveBeenCalledTimes(4);
-        expect(planned.applicationToolReceipts).toContainEqual(
-            expect.objectContaining({
-                callId: 'inline-baseline',
-                status: 'failure',
-                error: expect.objectContaining({ code: 'measurement-budget-exhausted' }),
-            })
-        );
-        expect(planned.measuredPreview).toBeUndefined();
-        const confirmationId = persistForApproval(planned, before.revision);
-        expect(getAgentApprovalView({ confirmationId })).toMatchObject({
-            status: 'proposed',
-            canConfirm: false,
-            metricGoals: { status: 'blocked' },
-        });
         assertUnchanged(before);
     });
 });
@@ -2865,79 +2751,7 @@ describe('repeating a committed single-recipe measured preview', () => {
         trackId?: string;
         prompt?: string;
     }): void {
-        const trackId = options.trackId ?? 'drums';
-        const recipeId = options.recipeId ?? 'drums-punchy';
-        const prompt = options.prompt ?? PROMPT;
         const planning = vi.mocked(generateToolPlanningOutcome);
-        const catalog = prepareCreativeInterpretationCatalog({
-            prompt,
-            context: getProjectContext(),
-            projectRevision: options.revision,
-        });
-        const target = catalog.targets.find((candidate) => candidate.objectIds.includes(trackId));
-        const trackSlotIds = catalog.creationSlots
-            .filter((slot) => slot.objectType === 'track')
-            .map((slot) => slot.candidateId);
-        const ownSlots = catalog.creationSlots.filter(
-            (slot) =>
-                (slot.objectType === 'device' || slot.objectType === 'track') &&
-                (slot.parentCandidateId === null ||
-                    slot.parentCandidateId === target?.candidateId ||
-                    trackSlotIds.includes(slot.parentCandidateId))
-        );
-        if (target === undefined) {
-            throw new Error(`Expected catalog target for ${trackId}`);
-        }
-        planning.mockImplementationOnce(async (_systemPrompt, userMessage, toolSchemas) => {
-            const objective = readMetricPublication({ function: advertisedAnswerSchema(toolSchemas) }).find(
-                (row) => row.recipeId === recipeId
-            );
-            if (objective === undefined) {
-                throw new TypeError(`Expected published objective for recipe ${recipeId}.`);
-            }
-            return {
-                status: 'complete',
-                proposal: null,
-                toolCalls: [
-                    {
-                        id: 'interpretation-1',
-                        name: 'selectCreativeInterpretation',
-                        arguments: {
-                            catalogId: catalog.catalogId,
-                            modeId: 'edit',
-                            targetCandidateIds: [target.candidateId],
-                            editDimensionCandidateIds: catalog.dimensions
-                                .filter(({ dimension }) => dimension === 'processing' || dimension === 'arrangement')
-                                .map(({ candidateId }) => candidateId),
-                            constraintCandidateIds: [],
-                            creationSlotIds: ownSlots.map((slot) => slot.candidateId),
-                            uncertainty: 'none',
-                            answer: null,
-                            metricIntent: {
-                                kind: 'perceptual',
-                                uncertainty: 'none',
-                                objectives: [
-                                    {
-                                        objectiveId: objective.id,
-                                        scopeCandidateId: advertisedAnswerCandidateId(
-                                            [toolSchemas, userMessage],
-                                            trackId
-                                        ),
-                                        referenceScopeCandidateId: null,
-                                        rangeCandidateId: advertisedAnswerCandidateId(
-                                            [toolSchemas, userMessage],
-                                            'Passage',
-                                            'ranges'
-                                        ),
-                                    },
-                                ],
-                            },
-                        },
-                    },
-                ],
-                providerTurn: { provider: 'openai', assistantItems: null },
-            };
-        });
         const firstTurn: ToolCallResult[] = [options.recipeCall];
         if ((options.extraCommands?.length ?? 0) > 0) {
             firstTurn.push({

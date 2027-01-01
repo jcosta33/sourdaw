@@ -10,6 +10,7 @@ import {
 } from '#/infra/store/storage/createAutomergeStorage';
 
 import { type CallbackUndoEntry } from '../../models/UndoEntry';
+import { undoNavigationStore } from '../../stores/undoNavigationStore';
 import { undoStore } from '../../stores/undoStore';
 import { runCallbackTransition } from '../runCallbackTransition';
 import { UNDO_CONFLICT } from '../undoResult';
@@ -43,8 +44,9 @@ describe('runCallbackTransition', () => {
         undoStore.set({ past: [], future: [] });
     });
 
-    it('commits CRDT store mutations synchronously on success', () => {
+    it('commits CRDT store mutations synchronously and advances the replay revision on success', () => {
         const { doc, store } = createHarness();
+        const revision = undoNavigationStore.value?.revision ?? 0;
 
         const applied = runCallbackTransition(() => {
             store.set({ tool: 'marquee' });
@@ -54,6 +56,7 @@ describe('runCallbackTransition', () => {
         expect(doc.editingTool).toEqual({ tool: 'marquee' });
         expect(countPendingAutomergeStorageWrites()).toBe(0);
         expect(hasForeignPendingAutomergeStorageWrites('root')).toBe(false);
+        expect(undoNavigationStore.value?.revision ?? 0).toBe(revision + 1);
     });
 
     it('aborts pending CRDT writes and leaves doc unchanged when callback returns rejectedSentinel', () => {

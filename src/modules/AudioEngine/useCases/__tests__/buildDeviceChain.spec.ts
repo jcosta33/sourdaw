@@ -19,8 +19,7 @@ const { mocks } = vi.hoisted(() => ({
 }));
 
 // The load state decides the plugin refusal, so these tests state it directly
-// instead of reaching through PluginHost's store. What populates the real set
-// is pinned by that module's own specs.
+// instead of reaching through PluginHost's store.
 vi.mock('../livePlayback/readLoadedExternalInstanceIds', () => ({
     readLoadedExternalInstanceIds: mocks.readLoadedExternalInstanceIds,
 }));
@@ -29,12 +28,8 @@ vi.mock('../../repositories/deviceStrategy/isDesktopExternalPluginRuntime', () =
     isDesktopExternalPluginRuntime: mocks.isDesktopRuntime,
 }));
 
-// `UNRENDERABLE_CATALOG_DEVICE_TYPES` is empty today: its one entry was `crust`,
-// and Crust now has an engine. The refusal path it feeds is still live product
-// behaviour — a future catalog device wired to no offline factory lands on it —
-// so these three tests keep exercising it against a stubbed table rather than
-// being deleted along with the entry. `offlineDeviceCoverage.spec.ts` is what
-// pins the real table's contents; this file pins what happens when it hits.
+// A catalog device wired to no offline factory lands on this refusal path, so
+// these tests exercise it against a stubbed table.
 vi.mock('../../repositories/deviceStrategy/unrenderableCatalogDeviceTypes', () => ({
     isUnrenderableCatalogDeviceType: mocks.isUnrenderableCatalogDeviceType,
     UNRENDERABLE_CATALOG_DEVICE_TYPES: {},
@@ -45,6 +40,7 @@ vi.mock('#/infra/logger/appLogger', () => ({
 }));
 
 vi.mock('#/modules/PluginHost/useCases', () => ({
+    captureExternalPluginAttachment: () => null,
     compileFaustDSP: mocks.compileFaustDSP,
     createFaustNode: mocks.createFaustNode,
     isFaustModule: mocks.isFaustModule,
@@ -138,10 +134,7 @@ describe('buildDeviceChain', () => {
     });
 
     // A catalog device with no offline implementation is a coverage hole in our
-    // own code. The export used to warn and continue, so the render came back
-    // missing the device — and, for an instrument, came back as the fallback
-    // synth instead. A render must contain what playback contains, so this now
-    // fails loudly.
+    // own code. A render must contain what playback contains, so this fails loudly.
     it('fails the export for a catalog device with no offline implementation', async () => {
         vi.stubGlobal('AudioWorkletNode', undefined);
         const input = { connect: vi.fn(), disconnect: vi.fn() } as unknown as AudioNode;
@@ -191,8 +184,8 @@ describe('buildDeviceChain', () => {
 
         expect((failure as Error).message).toContain('Remove the device from the track to render without it.');
         expect((failure as Error).message).not.toContain('freeze');
-        // The same sentence is what Freeze, Bounce and the stems warning show,
-        // so naming one command ("Export stopped") was wrong on three of four.
+        // The same sentence is shown by Freeze, Bounce and the stems warning, so
+        // it names no command.
         expect((failure as Error).message).not.toContain('Export');
         expect((failure as Error).message).not.toContain('export');
     });
@@ -272,19 +265,15 @@ describe('buildDeviceChain', () => {
 
     // A loaded hosted plugin sounds live through the native engine (the Web
     // Audio graph carries only a unity pass-through for it) the moment it
-    // attaches, so it is not the "never sounded live" case above. Freeze and
-    // mixdown could not previously build it either, and used to drop it
-    // silently as a coverage-hole degrade — the dry render then diverges from
-    // what the session actually plays, worst on freeze where it replaces the
-    // audible track. The native offline path cannot host a plugin instance
-    // yet, so refusing is the honest behaviour until a bounce through the
-    // live engine exists.
+    // attaches, so dropping it offline would diverge from what the session
+    // actually plays, worst on freeze where it replaces the audible track.
+    // The native offline path cannot host a plugin instance yet, so refusing
+    // is the honest behaviour until a bounce through the live engine exists.
     //
     // `readLoadedExternalInstanceIds` reports both scenarios as the same
     // loaded id — the pending-vs-attached split lives in
     // `externalPluginParameterStore`'s own snapshot, which this suite stubs
-    // out — so both share one body: the point of #4355 is that they must
-    // behave identically here.
+    // out — so both share one body and must behave identically here.
     it.each([
         ['parked-loaded (loaded while the transport is parked, engineAttached: false)'],
         ['attached (engine reports the instance attached)'],
@@ -316,8 +305,8 @@ describe('buildDeviceChain', () => {
     });
 
     // The browser build's `loadPlugin` stub always resolves
-    // `engine_plugin_id: null` and still writes a snapshot (#4355), so a
-    // browser-build project reports a loaded instance that never sounds.
+    // `engine_plugin_id: null` and still writes a snapshot, so a browser-build
+    // project reports a loaded instance that never sounds.
     // `isDesktopRuntime()` is the second half of the gate: a loaded instance
     // off the desktop runtime degrades exactly like a never-loaded one.
     it('degrades a hosted plugin loaded off the desktop runtime (browser build)', async () => {
@@ -391,8 +380,7 @@ describe('buildDeviceChain', () => {
     });
 
     // A strip that is never scheduled contributes silence by construction, so
-    // a hosted plugin on it cannot make the file differ from the session —
-    // mirrors the catalog-device case above for the plugin refusal.
+    // a hosted plugin on it cannot make the file differ from the session.
     it('degrades a loaded hosted plugin on a track that contributes no audio', async () => {
         vi.stubGlobal('AudioWorkletNode', undefined);
         const input = { connect: vi.fn(), disconnect: vi.fn() } as unknown as AudioNode;
@@ -468,14 +456,9 @@ describe('buildDeviceChain', () => {
         expect(input.connect).toHaveBeenCalledWith(output);
     });
 
-    // Crumbs used to be this file's example of a `builtin-`-prefixed id the
-    // WebAudio arm claimed and could not build, and the export refused for it.
-    // It has a real render path now (`CrumbsInstance` → `crumbs-processor`), so
-    // the refusal must *not* fire for it: an environment without
-    // `AudioWorkletNode` is a missing-asset failure, which degrades everywhere.
-    // Whether it reaches the native arm at all is pinned in
-    // `setupDeviceStrategies.spec.ts`; what matters here is that it is no
-    // longer treated as a coverage hole.
+    // Crumbs has a real render path, so the refusal must not fire for it: an
+    // environment without `AudioWorkletNode` is a missing-asset failure, which
+    // degrades everywhere.
     it('no longer refuses the export for Crumbs, which now has an offline render path', async () => {
         vi.stubGlobal('AudioWorkletNode', undefined);
         const input = { connect: vi.fn(), disconnect: vi.fn() } as unknown as AudioNode;
@@ -668,8 +651,7 @@ describe('buildDeviceChain', () => {
         ['builtin-synth-strings', 'synth-2'],
         ['builtin-drum-kit', 'kit-1'],
         ['builtin-drum-machine-808', 'kit-2'],
-        // The bare arm `isDrumDevice` has always matched and the node-less
-        // table had dropped: `scheduleTrackClips` resolves it through
+        // `scheduleTrackClips` resolves `drum-kit` through
         // `getDrumKitDefByIndex` and renders it, so it must not warn.
         ['drum-kit', 'kit-3'],
         ['synth', 'synth-3'],
@@ -687,9 +669,9 @@ describe('buildDeviceChain', () => {
         expect(mocks.loggerWarn).not.toHaveBeenCalled();
     });
 
-    // MD-4 — the note surface used to be attached to every entry, so the offline
-    // scheduler read the first device in any chain as the track's instrument and
-    // routed MIDI into a no-op instead of the fallback synth.
+    // The note surface belongs only to devices that can voice notes: the offline
+    // scheduler reads the first device in a chain as the track's instrument, so
+    // attaching it to every entry routes MIDI into a no-op instead of the fallback synth.
     it('gives no note surface to a device whose strategy cannot voice notes', async () => {
         vi.stubGlobal('AudioWorkletNode', undefined);
         const input = { connect: vi.fn(), disconnect: vi.fn() } as unknown as AudioNode;

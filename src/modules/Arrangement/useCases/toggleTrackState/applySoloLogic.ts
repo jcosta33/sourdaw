@@ -1,22 +1,44 @@
 import { hostsPadOutputs, setTrackGain, setTrackMute, setTrackSoloGate } from '#/modules/AudioEngine/useCases';
 
-import { applySoloLogic as calculateSoloLogic, type ApplySoloLogicOutput } from '../../services/applySoloLogic';
+import {
+    applySoloLogic as calculateSoloLogic,
+    type ApplySoloLogicOutput,
+    type SoloLogicAction,
+} from '../../services/applySoloLogic';
+import { readLiveStripTrackIds } from '../../stores/liveStripTrackIds';
 import { soloModeStore } from '../../stores/soloModeStore';
-import { shouldCreateLiveTrackStrip } from '../../stores/trackEligibility';
 import { getTrackStoreState } from '../getTrackStoreState';
 
-let savedGains = new Map<string, number>();
+let unityHeldTrackIds: ReadonlySet<string> = new Set();
 
 type ApplySoloLogicUseCaseInput = {
     applyActions?: boolean;
     resetSavedGains?: boolean;
     trackId?: string;
+    refreshSavedGainsFor?: ReadonlySet<string>;
 };
+
+function applyPlannedSoloGain(
+    action: Extract<SoloLogicAction, { type: 'setGain' }>,
+    nextUnityHeldTrackIds: ApplySoloLogicOutput['unityHeldTrackIds'],
+    projectRestoredGains: boolean
+): void {
+    // A static recall replaces the fader value a PFL hold gives back. Under
+    // unity holds the current fader is authoritative, so the recalled tracks
+    // only need their restored gain projected through adjustment layers.
+    const isRestoringGain = !nextUnityHeldTrackIds.has(action.trackId);
+    if (projectRestoredGains && isRestoringGain) {
+        setTrackGain(action.trackId, action.gain, 'with-adjustment-layers');
+        return;
+    }
+    setTrackGain(action.trackId, action.gain);
+}
 
 function applySoloEffects(
     result: ApplySoloLogicOutput,
     liveStripTrackIds: ReadonlySet<string>,
-    trackId: string | undefined
+    trackId: string | undefined,
+    projectRestoredGains: boolean
 ): void {
     const { ungatedFeederTrackIds, feederMutedByTrackId, directOutputMutedTrackIds, allowedSendBusIdsByTrackId } =
         result.sendAudition;
@@ -26,7 +48,7 @@ function applySoloEffects(
             continue;
         }
         if (action.type === 'setGain') {
-            setTrackGain(action.trackId, action.gain);
+            applyPlannedSoloGain(action, result.unityHeldTrackIds, projectRestoredGains);
             continue;
         }
         let muted = action.muted;
@@ -61,38 +83,67 @@ function applySoloEffects(
     }
 }
 
+type ApplyStripActionsInput = {
+    plan: ApplySoloLogicOutput;
+    applyActions: boolean;
+    trackId: string | undefined;
+    liveStripTrackIds: ReadonlySet<string>;
+    projectRestoredGains: boolean;
+};
+
+/** Applies the planned strip effects and returns the unity holds still owed afterwards. */
+function applyStripActions({
+    plan,
+    applyActions,
+    trackId,
+    liveStripTrackIds,
+    projectRestoredGains,
+}: ApplyStripActionsInput): ReadonlySet<string> {
+    const nextUnityHeldTrackIds = new Set(plan.unityHeldTrackIds);
+    if (applyActions) {
+        applySoloEffects(plan, liveStripTrackIds, trackId, projectRestoredGains);
+    }
+    for (const action of plan.actions) {
+        if (action.type !== 'setGain') {
+            continue;
+        }
+        const skipped = !applyActions || (trackId !== undefined && action.trackId !== trackId);
+        if (skipped && unityHeldTrackIds.has(action.trackId)) {
+            // The fader gain was not written back, so this hold is still owed.
+            nextUnityHeldTrackIds.add(action.trackId);
+        }
+    }
+    return nextUnityHeldTrackIds;
+}
+
 export function applySoloLogic({
     applyActions = true,
     resetSavedGains = false,
     trackId,
+    refreshSavedGainsFor,
 }: ApplySoloLogicUseCaseInput = {}): void {
     if (resetSavedGains) {
-        savedGains = new Map();
+        unityHeldTrackIds = new Set();
     }
     const state = getTrackStoreState();
     if (!state) {
         return;
     }
 
-    const liveStripTrackIds = new Set(
-        state.tracks
-            .filter(
-                (track) =>
-                    shouldCreateLiveTrackStrip(track, hostsPadOutputs) &&
-                    state.tracks.filter((candidate) => candidate.id === track.id).length === 1
-            )
-            .map((track) => track.id)
-    );
+    const liveStripTrackIds = readLiveStripTrackIds(state.tracks, hostsPadOutputs);
     const result = calculateSoloLogic({
         tracks: state.tracks,
         soloMode: soloModeStore.value?.soloMode ?? 'sip',
-        savedGains,
+        unityHeldTrackIds,
         liveStripTrackIds,
     });
 
-    if (applyActions) {
-        applySoloEffects(result, liveStripTrackIds, trackId);
-    }
-
-    savedGains = new Map(result.savedGains);
+    const nextUnityHeldTrackIds = applyStripActions({
+        plan: result,
+        applyActions,
+        trackId,
+        liveStripTrackIds,
+        projectRestoredGains: refreshSavedGainsFor !== undefined,
+    });
+    unityHeldTrackIds = nextUnityHeldTrackIds;
 }

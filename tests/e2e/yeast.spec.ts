@@ -16,7 +16,7 @@ async function open_yeast_panel(page: import('@playwright/test').Page): Promise<
 
     const browser = page.getByRole('complementary', { name: 'Browser panel' });
     await browser.getByRole('tab', { name: 'Effects', exact: true }).click();
-    await browser.getByRole('button', { name: 'MIDI FX' }).click();
+    await browser.getByRole('button', { name: 'MIDI Effects' }).click();
 
     const yeastCard = browser.getByRole('button', { name: 'Yeast' });
     await yeastCard.waitFor({ state: 'visible' });

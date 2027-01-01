@@ -3,7 +3,7 @@ import { wouldCreateRoutingCycle } from '#/utils/routingCycle';
 
 import { type ClapAuxReturn } from '../../events/routingAppActions';
 import { describeClapAuxReturnPairRefusal, getClapAuxReturns } from '../../stores/clapAuxReturnStore';
-import { sidechainStore } from '../../stores/sidechainStore';
+import { getAllSidechainRoutes } from '../sidechain/getAllSidechainRoutes';
 
 import { getClapAuxReturn } from './getClapAuxReturn';
 
@@ -36,7 +36,7 @@ export function describeClapAuxReturnEndpointRefusal(route: ClapAuxReturn, route
             sourceId: route.sourceTrackId,
             targetId: route.busId,
             tracks,
-            sidechainRoutes: sidechainStore.value?.routes ?? [],
+            sidechainRoutes: getAllSidechainRoutes('routing-edges'),
         })
     ) {
         return 'This auxiliary return would create a routing cycle.';

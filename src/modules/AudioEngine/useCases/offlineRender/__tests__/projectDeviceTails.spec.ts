@@ -5,8 +5,12 @@ vi.mock('#/utils/automationDeviceTarget', () => ({
     resolveDeviceAutomationTargetIndex: vi.fn(),
 }));
 
+import { getPluginById } from '#/modules/Arrangement/useCases';
+import { FERMENTER_PARAMS, readFermenterEngineParameterValues } from '#/modules/Fermenter/useCases';
 import { resolveDeviceAutomationTargetIndex } from '#/utils/automationDeviceTarget';
 
+import { estimateRenderTailSeconds } from '../../../services/estimateRenderTailSeconds';
+import { engineParameterAdmissionRegistry } from '../../engineParameterAdmissionRegistry';
 import { projectDeviceTails } from '../projectDeviceTails';
 
 const mockedResolveIndex = vi.mocked(resolveDeviceAutomationTargetIndex);
@@ -14,6 +18,21 @@ const mockedResolveIndex = vi.mocked(resolveDeviceAutomationTargetIndex);
 function makeDevice(type: string, overrides: Record<string, unknown> = {}) {
     return { id: `d-${type}`, type, parameterValues: {}, bypassed: false, ...overrides };
 }
+
+function fermenterDeviceState(overrides: Readonly<Record<string, number | number[]>>) {
+    const patch: { [key: string]: string | number | number[] } = {
+        version: 1,
+        name: 'Init',
+        macros: [0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5],
+    };
+    for (const param of FERMENTER_PARAMS) {
+        patch[param.id] = param.default;
+    }
+    Object.assign(patch, overrides);
+    return { version: 1, data: { patch } };
+}
+
+engineParameterAdmissionRegistry.configure({ fermenter: readFermenterEngineParameterValues });
 
 beforeEach(() => {
     vi.clearAllMocks();
@@ -92,5 +111,43 @@ describe('projectDeviceTails — automatedParameterIds', () => {
             engineSampleRate: null,
         });
         expect(result[0]!.automatedParameterIds).toEqual([]);
+    });
+});
+
+describe('projectDeviceTails — Fermenter panel defaults', () => {
+    it('projects a valid snapshot release and reserves its 5 s tail', () => {
+        const projected = projectDeviceTails({
+            devices: [
+                makeDevice('fermenter', {
+                    parameterValues: {},
+                    deviceState: fermenterDeviceState({ ampRelease: 5 }),
+                }),
+            ],
+            tailForDeviceType: (type) => (type === 'fermenter' ? getPluginById(type)?.tail : undefined),
+            hostedTailSamplesByInstanceId: {},
+            engineSampleRate: 48_000,
+        });
+
+        expect(projected[0]!.parameterValues).toMatchObject({
+            ampRelease: 5,
+            eqLowFreq: 100,
+            eqHighFreq: 8000,
+            delayTime: 375,
+            macro0: 0.5,
+        });
+        expect(estimateRenderTailSeconds([{ devices: projected }]).seconds).toBe(5);
+    });
+
+    it('keeps an unregistered device parameter record by identity', () => {
+        const parameterValues = { mix: 0.5 };
+
+        const result = projectDeviceTails({
+            devices: [makeDevice('reverb', { parameterValues })],
+            tailForDeviceType: () => undefined,
+            hostedTailSamplesByInstanceId: {},
+            engineSampleRate: null,
+        });
+
+        expect(result[0]!.parameterValues).toBe(parameterValues);
     });
 });

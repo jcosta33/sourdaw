@@ -5,11 +5,9 @@ export const WORKLET_RENDER_QUANTUM_FRAMES = 128;
  * The frame clock every AudioWorklet processor reads instead of the global `currentFrame`.
  *
  * Chrome refreshes `AudioWorkletGlobalScope.currentFrame` after each render quantum only when the
- * render thread wins a try-lock on the graph (`BaseAudioContext::UpdateWorkletGlobalScopeOnRenderingThread`,
- * chromium `third_party/blink/renderer/modules/webaudio/base_audio_context.cc`), for realtime and
- * offline contexts alike. While the main thread holds the graph lock (connect, disconnect, node
- * creation) the refresh is skipped, and the next `process()` call sees the previous quantum's
- * `currentFrame` again.
+ * render thread wins a try-lock on the graph, for realtime and offline contexts alike. While the
+ * main thread holds the graph lock (connect, disconnect, node creation) the refresh is skipped, and
+ * the next `process()` call sees the previous quantum's `currentFrame` again.
  *
  * An unchanged `currentFrame` across two calls of one processor is that fault and nothing else: a
  * processor is called once per quantum, so its frame must move. The clock dates such a call one

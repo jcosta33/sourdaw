@@ -7,9 +7,8 @@ import type { Stats } from 'node:fs';
 
 /**
  * Removes stale agent scratch from a fixed set of roots. The roots, name rules and age
- * threshold are constants: the CLI accepts no path or tuning argument, so the deny rules
- * in `.claude/settings.json` stay unchanged while agents still have one trusted way to
- * clear scratch. See docs/agent-artifacts.md.
+ * threshold are constants: the CLI accepts no path or tuning argument, so agents keep one
+ * trusted way to clear scratch.
  */
 
 const STALE_AFTER_MS = 24 * 60 * 60 * 1000;
@@ -79,14 +78,15 @@ export function parseCleanScratchArgs(argv: readonly string[]): CleanScratchArgs
     return { kind: 'usage' };
 }
 
-/** lsof reports macOS aliases such as /tmp and /var by their link name on some descriptors. */
+/** lsof reports macOS system directory aliases by their link name on some descriptors. */
 export function normalizeOpenPath(path: string, platform: NodeJS.Platform): string {
     if (platform !== 'darwin') {
         return path;
     }
+    const lower = path.toLowerCase();
     for (const alias of ['/tmp', '/var', '/etc']) {
-        if (path === alias || path.startsWith(`${alias}/`)) {
-            return `/private${path}`;
+        if (lower === alias || lower.startsWith(`${alias}/`)) {
+            return `/private${alias}${path.slice(alias.length)}`;
         }
     }
     return path;
@@ -166,7 +166,7 @@ function scanTree(path: string, stats: Stats, rootDev: number, lstat: LstatFunct
         return scan;
     }
     for (const name of readdirSync(path)) {
-        // The default APFS volume is case-insensitive, so `.GIT` is a checkout too.
+        // The default APFS volume is case-insensitive, so a differently cased git directory name is a checkout too.
         if (name.toLowerCase() === '.git') {
             scan.hasGit = true;
         }
@@ -249,7 +249,7 @@ function isPrintableAscii(name: string): boolean {
 
 /**
  * `roots[].path` is resolved here; the planner never recurses into a root for candidates.
- * `lstat` exists so a spec can stand in for a mount point or a timestamp; the CLI never passes it.
+ * `lstat` exists so a test can stand in for a mount point or a timestamp; the CLI never passes it.
  */
 export function planScratchCleanup(options: {
     roots: readonly ScratchRoot[];
@@ -272,7 +272,7 @@ export function planScratchCleanup(options: {
                 continue;
             }
             realRoot = realpathSync(root.path);
-            // A symlinked parent (for example ~/.cache) would redirect the whole root elsewhere.
+            // A symlinked parent (for example a home cache directory) would redirect the whole root elsewhere.
             if (realRoot !== root.path) {
                 plan.skips.push({ path: root.path, reason: 'root path passes through a symlink' });
                 continue;
@@ -311,14 +311,19 @@ export function planScratchCleanup(options: {
 function recheck(
     deletion: PlannedDeletion,
     roots: readonly ScratchRoot[],
-    now: number,
-    uid: number,
-    lstat: LstatFunction
+    context: {
+        now: number;
+        uid: number;
+        caseInsensitivePaths: boolean;
+        lstat: LstatFunction;
+        readCensus: () => OpenPathCensus;
+    }
 ): string | undefined {
-    // A plan is data: only an entry directly under a fixed root, with a name that root accepts, may go.
+    // A plan is data: only a normalized entry directly under a fixed root, with a name that root accepts, may go.
     const parent = dirname(deletion.path);
     const name = basename(deletion.path);
-    const eligible = roots.some((root) => root.path === parent && root.matches(name));
+    const eligible =
+        join(parent, name) === deletion.path && roots.some((root) => root.path === parent && root.matches(name));
     if (!eligible || !isPrintableAscii(name)) {
         return 'not an eligible scratch entry';
     }
@@ -326,20 +331,20 @@ function recheck(
     if (realpathSync(parent) !== parent) {
         return 'root path changed since planning';
     }
-    const stats = lstat(deletion.path);
+    const stats = context.lstat(deletion.path);
     if (stats.isSymbolicLink() || stats.isDirectory() !== deletion.isDirectory) {
         return 'type changed since planning';
     }
     if (stats.dev !== deletion.dev) {
         return 'filesystem changed since planning';
     }
-    if (stats.uid !== uid) {
+    if (stats.uid !== context.uid) {
         return 'owner changed since planning';
     }
     // The whole tree is rescanned: content may have appeared anywhere below the entry since planning.
     let scan: TreeScan;
     try {
-        scan = scanTree(deletion.path, stats, deletion.dev, lstat);
+        scan = scanTree(deletion.path, stats, deletion.dev, context.lstat);
     } catch (error) {
         return `cannot rescan tree: ${describeError(error)}`;
     }
@@ -349,8 +354,15 @@ function recheck(
     if (scan.hasGit) {
         return 'git checkout appeared since planning';
     }
-    if (now - scan.newestChangeMs <= STALE_AFTER_MS) {
+    if (context.now - scan.newestChangeMs <= STALE_AFTER_MS) {
         return 'modified since planning';
+    }
+    const census = context.readCensus();
+    if (!census.ok) {
+        return `open-handle census failed: ${census.reason}`;
+    }
+    if (isInUse(deletion.path, census.paths, context.caseInsensitivePaths)) {
+        return 'open handle appeared since planning';
     }
     return undefined;
 }
@@ -358,18 +370,33 @@ function recheck(
 /** Deletes each planned entry after re-checking it; a failure is reported and the next entry still runs. */
 export function applyScratchCleanup(
     plan: ScratchPlan,
-    options: { roots: readonly ScratchRoot[]; now: number; uid: number; lstat?: LstatFunction }
+    options: {
+        roots: readonly ScratchRoot[];
+        now: number;
+        uid: number;
+        caseInsensitivePaths?: boolean;
+        lstat?: LstatFunction;
+        readCensus?: () => OpenPathCensus;
+        remove?: (path: string) => void;
+    }
 ): ApplyResult {
-    const lstat = options.lstat ?? lstatSync;
+    const context = {
+        now: options.now,
+        uid: options.uid,
+        caseInsensitivePaths: options.caseInsensitivePaths ?? false,
+        lstat: options.lstat ?? lstatSync,
+        readCensus: options.readCensus ?? (() => readOpenPathCensus()),
+    };
+    const remove = options.remove ?? ((path: string) => rmSync(path, { recursive: true, force: false }));
     const result: ApplyResult = { deleted: [], freedBytes: 0, failures: [] };
     for (const deletion of plan.deletions) {
         try {
-            const problem = recheck(deletion, options.roots, options.now, options.uid, lstat);
+            const problem = recheck(deletion, options.roots, context);
             if (problem !== undefined) {
                 result.failures.push({ path: deletion.path, reason: problem });
                 continue;
             }
-            rmSync(deletion.path, { recursive: true, force: false });
+            remove(deletion.path);
             result.deleted.push(deletion);
             result.freedBytes += deletion.bytes;
         } catch (error) {
@@ -439,7 +466,13 @@ export function runCleanScratch(argv: readonly string[], env: CleanScratchEnviro
         );
         return 0;
     }
-    const result = applyScratchCleanup(plan, { roots: env.roots, now: env.now, uid: env.uid });
+    const result = applyScratchCleanup(plan, {
+        roots: env.roots,
+        now: env.now,
+        uid: env.uid,
+        caseInsensitivePaths: env.caseInsensitivePaths,
+        readCensus: env.readCensus,
+    });
     for (const failure of result.failures) {
         env.write(`failed: ${failure.path} (${failure.reason})\n`);
     }

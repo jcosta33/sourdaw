@@ -17,7 +17,7 @@ vi.mock('#/modules/MIDI/useCases', () => ({
 }));
 
 vi.mock('../algorithm', async (importOriginal) => {
-    const actual = (await importOriginal()) as typeof import('../algorithm');
+    const actual = await importOriginal<typeof import('../algorithm')>();
     return {
         ...actual,
         generateChordProgression: generateChordProgressionMock,

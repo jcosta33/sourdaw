@@ -21,6 +21,8 @@ import {
     removeCrdtDoc,
     resetCrdtProjectAuthority,
 } from '#/modules/CrdtDocument/useCases';
+import { defaultKneadState, kneadStore } from '#/modules/Knead/stores';
+import { updateClipKneadState } from '#/modules/Knead/useCases';
 import { midiStore } from '#/modules/MIDI/stores';
 import {
     arrangementStore,
@@ -134,6 +136,7 @@ beforeEach(() => {
     clearUndoHistory();
     resetActionReplayAuthority();
     projectStore.set(structuredClone(defaultProjectStoreState));
+    kneadStore.set(structuredClone(defaultKneadState));
 });
 
 afterEach(() => {
@@ -223,5 +226,68 @@ describe.each(['audio', 'midi'] as const)('a freeze of a %s track whose clips ch
         expect(renderedClipIds).toEqual(['first-clip']);
         expect(findTrack().frozen).toBe(true);
         expect(cacheAudioBuffer).toHaveBeenCalledTimes(1);
+    });
+});
+
+describe('a freeze whose clip Knead pitch state changes during the render', () => {
+    beforeEach(() => {
+        resetProject('audio');
+        const liveState = trackStore.value!;
+        trackStore.set({
+            ...liveState,
+            tracks: liveState.tracks.map((candidate) => {
+                if (candidate.id !== TRACK_ID) {
+                    return candidate;
+                }
+                return {
+                    ...candidate,
+                    devices: [
+                        ...candidate.devices,
+                        { id: 'knead-1', name: 'Knead', type: 'knead', bypassed: false, parameterValues: {} },
+                    ],
+                };
+            }),
+        });
+        updateClipKneadState('first-clip', (kneadState) => ({
+            ...kneadState,
+            blobs: [
+                {
+                    id: 'blob-1',
+                    startTime: 0,
+                    endTime: 1,
+                    pitchCenterCents: 6000,
+                    originalPitchCenterCents: 6000,
+                    pitchCurveCents: [6000, 6000],
+                    voicedConfidence: 0.9,
+                    driftPercent: 0,
+                    vibratoDepthPercent: 0,
+                    vibratoRateHz: 0,
+                    formantShiftCents: 0,
+                    gainDb: 0,
+                    muted: false,
+                },
+            ],
+        }));
+    });
+
+    it('refuses the take when a pitch edit lands before the render commits', async () => {
+        vi.mocked(renderTrackOffline).mockImplementation(() => {
+            updateClipKneadState('first-clip', (kneadState) => ({
+                ...kneadState,
+                blobs: kneadState.blobs.map((blob) => ({
+                    ...blob,
+                    pitchCenterCents: blob.pitchCenterCents + 600,
+                })),
+            }));
+            return Promise.resolve(renderedBuffer());
+        });
+
+        await executeAppAction({ type: 'freezeTrack', payload: { trackId: TRACK_ID } });
+
+        const track = findTrack();
+        expect(track.frozen).toBe(false);
+        expect(track.freezeState.sourceContentHash).toBeUndefined();
+        expect(cacheAudioBuffer).not.toHaveBeenCalled();
+        expect(notifyUser).toHaveBeenCalledWith(CHANGED_MESSAGE, 'error');
     });
 });

@@ -21,7 +21,6 @@ import { parsePnpmLock } from './pnpmLock.ts';
 import { parseJsonWithUniqueKeys } from './strictJson.ts';
 
 export const DEPENDENCY_LICENSE_REPORT_PATH = 'public/legal/DEPENDENCY-LICENSES.txt';
-export const SERVER_THIRD_PARTY_NOTICES_PATH = 'server/THIRD-PARTY-NOTICES.md';
 export const DEPENDENCY_LICENSE_PROOFS_PATH = 'release/dependency-license-proofs.json';
 export const CARGO_RUNTIME_FEATURE_SELECTION = {
     allFeatures: false,
@@ -51,7 +50,6 @@ export type DependencyLicenseRecord = {
     license: string;
     legalFiles: LegalFile[];
     metadataFiles?: LegalFile[];
-    serverLockPath?: string;
     cargoSource?: string;
     graphs?: string[];
 };
@@ -100,24 +98,6 @@ export type DependencyLicenseProofSourceManifest = {
 type DependencyLicenseProofManifest = DependencyLicenseProofSourceManifest & {
     schemaVersion: 5;
     cargoRuntimeInventory: CargoRuntimeInventorySnapshot;
-};
-
-type PackageLock = {
-    packages: Record<
-        string,
-        {
-            version?: unknown;
-            license?: unknown;
-            dev?: boolean;
-            dependencies?: Record<string, string>;
-            optionalDependencies?: Record<string, string>;
-            os?: unknown;
-            cpu?: unknown;
-            libc?: unknown;
-            resolved?: unknown;
-            integrity?: unknown;
-        }
-    >;
 };
 
 type PnpmLicenseEntry = {
@@ -441,60 +421,6 @@ export function collectNpmDependencyLicenses(root: string): DependencyLicenseRec
         }
     }
     return [...records.values()];
-}
-
-export function collectNpmLockDependencyLicenses(root: string): DependencyLicenseRecord[] {
-    const lockPath = resolve(root, 'server/package-lock.json');
-    const lock = readJsonFile<PackageLock>(lockPath);
-    const included = new Set<string>();
-    const rootDependencies = {
-        ...lock.packages['']?.dependencies,
-        ...lock.packages['']?.optionalDependencies,
-    };
-    const queue = Object.keys(rootDependencies).map((name) => `node_modules/${name}`);
-    while (queue.length > 0) {
-        const path = queue.pop()!;
-        if (included.has(path)) {
-            continue;
-        }
-        const metadata = lock.packages[path];
-        if (metadata === undefined) {
-            throw new Error(`${path}: server production dependency is missing from package-lock.json`);
-        }
-        if (metadata.dev === true) {
-            throw new Error(`${path}: server production dependency is marked dev-only`);
-        }
-        included.add(path);
-        const dependencies = { ...metadata.dependencies, ...metadata.optionalDependencies };
-        for (const name of Object.keys(dependencies)) {
-            const nested = `${path}/node_modules/${name}`;
-            queue.push(lock.packages[nested] === undefined ? `node_modules/${name}` : nested);
-        }
-    }
-    return [...included].sort().flatMap<DependencyLicenseRecord>((path) => {
-        const metadata = lock.packages[path]!;
-        if (typeof metadata.version !== 'string') {
-            throw new TypeError(`${path}: locked server production dependency has no version`);
-        }
-        const name = path.slice(path.lastIndexOf('node_modules/') + 'node_modules/'.length);
-        if (name.length === 0) {
-            throw new TypeError(`${path}: locked server production dependency has no package name`);
-        }
-        if (isPlatformRestrictedPackage(metadata)) {
-            throw new Error(`${name}@${metadata.version}: platform-restricted server dependency may ship`);
-        }
-        return [
-            {
-                ecosystem: 'npm' as const,
-                name,
-                version: metadata.version,
-                license: licenseExpression(metadata.license, `${lockPath}:${path}`),
-                legalFiles: [],
-                serverLockPath: path,
-                graphs: ['server/package-lock.json'],
-            },
-        ];
-    });
 }
 
 function cargoPackageId(pkg: Pick<DependencyLicenseRecord, 'name' | 'version'>): string {
@@ -864,12 +790,16 @@ function assertReportedCargoInventory(root: string, inventory: CargoRuntimeInven
     }
 }
 
-export function collectCargoDependencyLicenses(root: string): DependencyLicenseRecord[] {
+export function collectCargoDependencyLicenses(
+    root: string,
+    loadCargoChecksums: CargoLockChecksumReader = cargoLockChecksums
+): DependencyLicenseRecord[] {
     const inventory = assertCargoRuntimeInventory(readDependencyLicenseProofManifest(root).cargoRuntimeInventory);
     assertCargoLockDigest(root, inventory);
     assertCargoSourceInputs(root, inventory);
     assertReportedCargoInventory(root, inventory);
     const reported = readReportedLegalFiles(root);
+    const cachedCargoChecksums = reuseLockReader(loadCargoChecksums);
     return inventory.packages.map((pkg) => {
         const packageId = `cargo:${cargoPackageId(pkg)}`;
         const record: DependencyLicenseRecord = {
@@ -884,7 +814,7 @@ export function collectCargoDependencyLicenses(root: string): DependencyLicenseR
                 ? {}
                 : { metadataFiles: resolveSnapshotMetadataFiles(packageId, pkg.metadataFiles, reported) }),
         };
-        expectedProofIdentities(root, record);
+        expectedProofIdentities(root, record, pnpmLockPackages, cachedCargoChecksums);
         return record;
     });
 }
@@ -932,33 +862,48 @@ export function collectCargoDependencyLicensesFromInstalledMetadata(root: string
     };
 }
 
-function cargoChecksum(root: string, name: string, version: string, source: string): string | undefined {
-    const blocks = readFileSync(resolve(root, 'Cargo.lock'), 'utf8').split('[[package]]');
-    for (const block of blocks) {
-        if (
-            new RegExp(`^name = "${name.replaceAll(/[.*+?^${}()|[\]\\]/g, '\\$&')}"$`, 'mu').test(block) &&
-            new RegExp(`^version = "${version.replaceAll(/[.*+?^${}()|[\]\\]/g, '\\$&')}"$`, 'mu').test(block) &&
-            new RegExp(`^source = "${source.replaceAll(/[.*+?^${}()|[\]\\]/g, '\\$&')}"$`, 'mu').test(block)
-        ) {
-            return /^checksum = "([0-9a-f]{64})"$/mu.exec(block)?.[1];
+export type CargoLockChecksums = ReadonlyMap<string, string | undefined>;
+type CargoLockChecksumReader = (root: string) => CargoLockChecksums;
+const cargoChecksumKey = (name: string, version: string, source: string): string => `${name}\0${version}\0${source}`;
+
+function cargoLockField(lines: readonly string[], key: string): string | undefined {
+    return lines
+        .map((candidate) => candidate.split('"'))
+        .find((parts) => parts.length === 3 && parts[0] === `${key} = ` && parts[2] === '')?.[1];
+}
+
+function cargoLockChecksums(root: string): CargoLockChecksums {
+    const checksums = new Map<string, string | undefined>();
+    for (const block of readFileSync(resolve(root, 'Cargo.lock'), 'utf8').split('[[package]]')) {
+        const lines = block.split(/\r?\n/u);
+        const name = cargoLockField(lines, 'name');
+        const version = cargoLockField(lines, 'version');
+        const source = cargoLockField(lines, 'source');
+        if (name !== undefined && version !== undefined && source !== undefined) {
+            const key = cargoChecksumKey(name, version, source);
+            if (!checksums.has(key)) {
+                const checksum = cargoLockField(lines, 'checksum');
+                checksums.set(key, checksum !== undefined && /^[0-9a-f]{64}$/u.test(checksum) ? checksum : undefined);
+            }
         }
     }
-    return undefined;
+    return checksums;
 }
 
 export type PnpmLockPackages = Record<string, { resolution?: { integrity?: unknown } }>;
 type PnpmLockPackageReader = (root: string) => PnpmLockPackages;
+type LockReaders = { pnpm: PnpmLockPackageReader; cargo: CargoLockChecksumReader };
 
 function pnpmLockPackages(root: string): PnpmLockPackages {
     const path = resolve(root, 'pnpm-lock.yaml');
     return parsePnpmLock(readFileSync(path, 'utf8')).packages;
 }
 
-function reusePnpmLockPackages(load: PnpmLockPackageReader): PnpmLockPackageReader {
-    let packages: PnpmLockPackages | undefined;
+function reuseLockReader<Value>(load: (root: string) => Value): (root: string) => Value {
+    let value: Value | undefined;
     return (root) => {
-        packages ??= load(root);
-        return packages;
+        value ??= load(root);
+        return value;
     };
 }
 
@@ -982,7 +927,8 @@ function npmRegistryArchiveSource(name: string, version: string): string {
 export function expectedProofIdentities(
     root: string,
     record: DependencyLicenseRecord,
-    loadPnpmLockPackages: PnpmLockPackageReader = pnpmLockPackages
+    loadPnpmLockPackages: PnpmLockPackageReader = pnpmLockPackages,
+    loadCargoChecksums: CargoLockChecksumReader = cargoLockChecksums
 ): Array<{ source: string; revision: string }> {
     if (record.ecosystem === 'cargo') {
         const source = record.cargoSource;
@@ -992,33 +938,17 @@ export function expectedProofIdentities(
         ) {
             throw new Error(`cargo:${record.name}@${record.version}: proof source is not the crates.io registry`);
         }
-        const checksum = cargoChecksum(root, record.name, record.version, source);
+        const checksum = loadCargoChecksums(root).get(cargoChecksumKey(record.name, record.version, source));
         if (checksum === undefined) {
             throw new Error(`cargo:${record.name}@${record.version}: Cargo.lock checksum is missing`);
         }
         return [{ source: cargoRegistryArchiveSource(record), revision: `sha256:${checksum}` }];
     }
-    const identities: Array<{ source: string; revision: string }> = [];
-    if (record.graphs?.includes('server/package-lock.json')) {
-        const lock = readJsonFile<PackageLock>(resolve(root, 'server/package-lock.json'));
-        const lockPath = record.serverLockPath ?? `node_modules/${record.name}`;
-        const entry = lock.packages[lockPath];
-        if (entry === undefined || typeof entry.resolved !== 'string' || typeof entry.integrity !== 'string') {
-            throw new Error(`npm:${record.name}@${record.version}: ${lockPath} identity is incomplete`);
-        }
-        if (entry.version !== record.version) {
-            throw new Error(`npm:${record.name}@${record.version}: server/package-lock.json version drifted`);
-        }
-        identities.push({ source: entry.resolved, revision: entry.integrity });
+    const integrity = pnpmIntegrity(loadPnpmLockPackages(root), record.name, record.version);
+    if (integrity === undefined) {
+        throw new Error(`npm:${record.name}@${record.version}: pnpm-lock.yaml integrity is missing`);
     }
-    if (record.graphs?.includes('pnpm-lock.yaml') || identities.length === 0) {
-        const integrity = pnpmIntegrity(loadPnpmLockPackages(root), record.name, record.version);
-        if (integrity === undefined) {
-            throw new Error(`npm:${record.name}@${record.version}: pnpm-lock.yaml integrity is missing`);
-        }
-        identities.push({ source: npmRegistryArchiveSource(record.name, record.version), revision: integrity });
-    }
-    return identities;
+    return [{ source: npmRegistryArchiveSource(record.name, record.version), revision: integrity }];
 }
 
 function assertProofFile(
@@ -1320,10 +1250,11 @@ export function validateDependencyLicenseProof(
     root: string,
     record: DependencyLicenseRecord,
     proof: DependencyLicenseProof,
-    loadPnpmLockPackages: PnpmLockPackageReader = pnpmLockPackages
+    loadPnpmLockPackages: PnpmLockPackageReader = pnpmLockPackages,
+    loadCargoChecksums: CargoLockChecksumReader = cargoLockChecksums
 ): LegalFile[] {
     const packageId = `${record.ecosystem}:${record.name}@${record.version}`;
-    const expected = expectedProofIdentities(root, record, loadPnpmLockPackages);
+    const expected = expectedProofIdentities(root, record, loadPnpmLockPackages, loadCargoChecksums);
     if (expected.some((identity) => proof.source !== identity.source || proof.revision !== identity.revision)) {
         throw new Error(`${packageId}: proof source identity does not match the locked package`);
     }
@@ -1363,7 +1294,7 @@ function applyDependencyLicenseProofs(
     root: string,
     records: DependencyLicenseRecord[],
     proofs: Readonly<Record<string, DependencyLicenseProof>>,
-    loadPnpmLockPackages: PnpmLockPackageReader
+    locks: LockReaders
 ): DependencyLicenseRecord[] {
     const used = new Set<string>();
     const unresolved: string[] = [];
@@ -1384,7 +1315,7 @@ function applyDependencyLicenseProofs(
             unresolved.push(packageId);
             return record;
         }
-        const legalFiles = validateDependencyLicenseProof(root, record, proof, loadPnpmLockPackages);
+        const legalFiles = validateDependencyLicenseProof(root, record, proof, locks.pnpm, locks.cargo);
         used.add(packageId);
         return { ...record, legalFiles };
     });
@@ -1413,7 +1344,6 @@ export function mergeDependencyLicenseRecords(records: DependencyLicenseRecord[]
             continue;
         }
         assertEquivalent(previous, record);
-        previous.serverLockPath ??= record.serverLockPath;
         previous.graphs = [...new Set([...(previous.graphs ?? []), ...(record.graphs ?? [])])].sort();
     }
     return [...merged.values()];
@@ -1479,7 +1409,7 @@ export function renderDependencyLicenseReport(
     return [
         'Sourdaw third-party dependency licenses',
         '',
-        'Generated from pnpm-lock.yaml, server/package-lock.json, and a Cargo metadata runtime snapshot bound to Cargo.lock.',
+        'Generated from pnpm-lock.yaml and a Cargo metadata runtime snapshot bound to Cargo.lock.',
         'Each package keeps its declared license expression and retained legal files or an explicit assembled license record.',
         `Assembled records use hash-pinned metadata from the lock-resolved install plus canonical SPDX License List ${SPDX_LICENSE_LIST_VERSION} text; they do not authenticate package-specific attribution. Only checked proof archives are byte-authenticated against package integrity.`,
         'Generation fails when configured records are missing or inconsistent.',
@@ -1498,29 +1428,14 @@ export function renderDependencyLicenseReport(
     ].join('\n');
 }
 
-export function renderServerThirdPartyNotices(records: DependencyLicenseRecord[]): string {
-    const serverRecords = records
-        .filter((record) => record.graphs?.includes('server/package-lock.json'))
-        .sort(compareRecords);
-    if (serverRecords.length === 0) {
-        throw new Error('server/package-lock.json: production dependency closure is empty');
-    }
-    const sections = serverRecords.map((record) => {
-        const files = record.legalFiles.map((file) => file.contents.trimEnd()).join('\n\n');
-        return `## ${record.name} ${record.version}\n\nDeclared license: ${record.license}\n\n${files}`;
-    });
-    return ['# Third-Party Notices', '', ...sections, ''].join('\n');
-}
-
 export type DependencyLicenseArtifacts = {
     report: string;
-    serverNotices: string;
 };
 
 export type DependencyLicenseArtifactBuildOptions = {
     loadPnpmLockPackages?: (root: string) => PnpmLockPackages;
+    loadCargoChecksums?: (root: string) => CargoLockChecksums;
     collectNpmDependencies?: (root: string) => DependencyLicenseRecord[];
-    collectNpmLockDependencies?: (root: string) => DependencyLicenseRecord[];
     collectCargoDependencies?: (root: string) => DependencyLicenseRecord[];
 };
 
@@ -1532,19 +1447,15 @@ function resolveDependencyLicenseRecords(
     root: string,
     cargoRecords: DependencyLicenseRecord[],
     proofs: Readonly<Record<string, DependencyLicenseProof>>,
-    loadPnpmLockPackages: PnpmLockPackageReader,
-    collectors: Pick<
-        DependencyLicenseArtifactBuildOptions,
-        'collectNpmDependencies' | 'collectNpmLockDependencies'
-    > = {}
+    locks: LockReaders,
+    collectors: Pick<DependencyLicenseArtifactBuildOptions, 'collectNpmDependencies'> = {}
 ): DependencyLicenseRecord[] {
     const collectNpm = collectors.collectNpmDependencies ?? collectNpmDependencyLicenses;
-    const collectNpmLock = collectors.collectNpmLockDependencies ?? collectNpmLockDependencyLicenses;
     return applyDependencyLicenseProofs(
         root,
-        mergeDependencyLicenseRecords([...collectNpm(root), ...collectNpmLock(root), ...cargoRecords]),
+        mergeDependencyLicenseRecords([...collectNpm(root), ...cargoRecords]),
         proofs,
-        loadPnpmLockPackages
+        locks
     );
 }
 
@@ -1555,10 +1466,8 @@ function renderDependencyLicenseArtifacts(
     return {
         report: renderDependencyLicenseReport(records, {
             'pnpm-lock.yaml': sha256(readFileSync(resolve(root, 'pnpm-lock.yaml'))),
-            'server/package-lock.json': sha256(readFileSync(resolve(root, 'server/package-lock.json'))),
             'Cargo.lock': sha256(readFileSync(resolve(root, 'Cargo.lock'))),
         }),
-        serverNotices: renderServerThirdPartyNotices(records),
     };
 }
 
@@ -1627,15 +1536,10 @@ export function buildDependencyLicenseArtifacts(
     options: DependencyLicenseArtifactBuildOptions = {}
 ): DependencyLicenseArtifacts {
     const manifest = readDependencyLicenseProofManifest(root);
-    const loadPnpmLockPackages = reusePnpmLockPackages(options.loadPnpmLockPackages ?? pnpmLockPackages);
-    const collectCargo = options.collectCargoDependencies ?? collectCargoDependencyLicenses;
-    const records = resolveDependencyLicenseRecords(
-        root,
-        collectCargo(root),
-        manifest.packages,
-        loadPnpmLockPackages,
-        options
-    );
+    const pnpm = reuseLockReader(options.loadPnpmLockPackages ?? pnpmLockPackages);
+    const cargo = reuseLockReader(options.loadCargoChecksums ?? cargoLockChecksums);
+    const cargoRecords = options.collectCargoDependencies?.(root) ?? collectCargoDependencyLicenses(root, cargo);
+    const records = resolveDependencyLicenseRecords(root, cargoRecords, manifest.packages, { pnpm, cargo }, options);
     assertResolvedCargoEvidence(manifest.cargoRuntimeInventory, records);
     return renderDependencyLicenseArtifacts(root, records);
 }
@@ -1652,12 +1556,10 @@ export function buildDependencyLicenseArtifactsFromInstalledMetadata(
         throw new Error(`${DEPENDENCY_LICENSE_PROOFS_PATH}: unsupported proof manifest`);
     }
     const cargo = collectCargoDependencyLicensesFromInstalledMetadata(root);
-    const records = resolveDependencyLicenseRecords(
-        root,
-        cargo.records,
-        sourceManifest.packages,
-        reusePnpmLockPackages(pnpmLockPackages)
-    );
+    const records = resolveDependencyLicenseRecords(root, cargo.records, sourceManifest.packages, {
+        pnpm: reuseLockReader(pnpmLockPackages),
+        cargo: reuseLockReader(cargoLockChecksums),
+    });
     const manifest: DependencyLicenseProofManifest = {
         schemaVersion: 5,
         cargoRuntimeInventory: createCargoRuntimeInventory(

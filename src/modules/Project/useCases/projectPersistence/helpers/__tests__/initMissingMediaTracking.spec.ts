@@ -5,14 +5,18 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     getCachedAudioBuffer: vi.fn(),
 }));
 
+import { fillCommittedLoopSlotsPort } from '#/app/__tests__/fillCommittedLoopSlotsPort';
 import { type Clip, type Track, trackStore } from '#/modules/Arrangement/stores';
 import { getCachedAudioBuffer } from '#/modules/AudioEngine/useCases';
+import { committedLoopStationStore } from '#/modules/SessionLauncher/stores';
 
 import { defaultMissingMediaStoreState, missingMediaStore } from '../../../../stores/missingMediaStore';
 import { defaultProjectStoreState, projectStore } from '../../../../stores/projectStore';
 import { resetProjectStoresForProject } from '../../resetProjectStoresForProject';
 import { initMissingMediaTracking } from '../initMissingMediaTracking';
 import { publishMissingMediaScan } from '../publishMissingMediaScan';
+
+fillCommittedLoopSlotsPort();
 
 function makeClip(overrides: Partial<Clip>): Clip {
     return {
@@ -89,15 +93,61 @@ describe('initMissingMediaTracking', () => {
         });
         missingMediaStore.set(structuredClone(defaultMissingMediaStoreState));
         setTracks([]);
+        committedLoopStationStore.set({ slots: [] });
         unsubscribe = initMissingMediaTracking();
     });
 
     afterEach(() => {
         unsubscribe();
+        committedLoopStationStore.set({ slots: [] });
         missingMediaStore.set(structuredClone(defaultMissingMediaStoreState));
         projectStore.set(structuredClone(defaultProjectStoreState));
         setTracks([]);
         vi.clearAllMocks();
+    });
+
+    it('restores a sole loop row when an empty committed-slot projection is rolled back', () => {
+        const snapshot = {
+            slots: [
+                {
+                    id: 'loop-slot',
+                    trackId: 'track-1',
+                    row: 2,
+                    column: 0,
+                    lengthBeats: 4,
+                    audioBufferId: 'missing-loop',
+                    layers: [
+                        {
+                            id: 'missing-loop',
+                            layerIndex: 0,
+                            recordedAt: '2026-01-01T00:00:00.000Z',
+                            muted: false,
+                            volume: 1,
+                        },
+                    ],
+                    volume: 1,
+                    quantize: true,
+                    fadeBeats: 0,
+                },
+            ],
+        };
+        setTracks([makeTrack({ id: 'track-1', name: 'Loops' })]);
+        committedLoopStationStore.set(snapshot);
+        const row = {
+            kind: 'loopStationSlot',
+            slotId: 'loop-slot',
+            bufferId: 'missing-loop',
+            trackId: 'track-1',
+            trackName: 'Loops',
+            label: 'Loop Station slot 3',
+        };
+        expect(missingMediaStore.value?.items).toEqual([row]);
+
+        committedLoopStationStore.set({ slots: [] });
+        expect(missingMediaStore.value?.items).toEqual([]);
+
+        committedLoopStationStore.set(snapshot);
+        expect(missingMediaStore.value?.items).toEqual([row]);
     });
 
     it('updates label when a listed clip is renamed', () => {

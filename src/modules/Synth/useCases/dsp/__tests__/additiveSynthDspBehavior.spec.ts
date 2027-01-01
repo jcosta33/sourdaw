@@ -16,7 +16,6 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { installFaustCurrentSound } from '#/helpers/installFaustCurrentSound';
 
 /**
- * Behavior proof for additive-synth.dsp (#3782):
  * The Additive Synth sums 16 harmonics. At high pitches or low sample rates,
  * upper harmonics exceed the Nyquist frequency and fold back as loud, discordant
  * aliased tones not in the intended harmonic series.
@@ -24,7 +23,7 @@ import { installFaustCurrentSound } from '#/helpers/installFaustCurrentSound';
  * For example, at a 3001 Hz fundamental with rolloff 0.5 at 48 kHz, the 16th harmonic
  * is 48016 Hz, which folds to 16 Hz at approximately -12.04 dB relative to the fundamental.
  *
- * The fix weights harmonics with a smooth C1 transition before Nyquist (between 0.45*SR
+ * The taper weights harmonics with a smooth C1 transition before Nyquist (between 0.45*SR
  * and 0.49*SR), suppressing foldback while preserving valid harmonics and declared rolloff.
  */
 
@@ -42,7 +41,7 @@ let copyCounter = 0;
 
 /**
  * Instantiate the libfaust compiler for a spec, race-free.
- * Local to this spec to satisfy cross-module-index-only boundary rules.
+ * Local to this test to satisfy cross-module-index-only boundary rules.
  */
 async function loadFaustCompilerForSpec(): Promise<IFaustCompiler> {
     copyCounter += 1;

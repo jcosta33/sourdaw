@@ -3,6 +3,7 @@ import {
     type ActionHandler,
     type AppAction,
     type HandlerExecutionResult,
+    type HandlerSessionActionEntry,
     type HandlerValidationContext,
 } from './handlerContract';
 
@@ -40,6 +41,8 @@ type ExpectedValueHandlerConfig<ActionType extends AppAction['type'], Value, Exp
     canReportConflict?: boolean;
     /** A result that ends the action before any guard or write. */
     refuse?: (action: ActionOf<ActionType>) => HandlerExecutionResult | null;
+    /** Validates a persisted undo entry before session-mirror serialization or replay. */
+    readonly validateSessionEntry?: (entry: HandlerSessionActionEntry) => boolean;
 };
 
 /**
@@ -97,5 +100,6 @@ export function createExpectedValueHandler<ActionType extends AppAction['type'],
             return current !== undefined && sameValue(current, config.requested(action));
         },
         undoable: true,
+        validateSessionEntry: config.validateSessionEntry,
     });
 }

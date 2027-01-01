@@ -13,8 +13,7 @@ import { isRecord } from './isRecord';
  * that did has finished. `processorEnded` keeps the first end-of-life message:
  * a processor that faulted or was disposed gives no later bank answer (a
  * disposed one posts nothing for a load's messages, a faulted one posts its
- * `error` again), so no later load can complete. ADR 0052's Message contract
- * tables every answer by state.
+ * `error` again), so no later load can complete.
  */
 type PortLoads = {
     tail: Promise<void>;

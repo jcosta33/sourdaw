@@ -22,15 +22,14 @@ pub(crate) static AUDIO_PORTS: clap_plugin_audio_ports = clap_plugin_audio_ports
     get: Some(get),
 };
 
-/// One port per direction: the main stereo bus.
 unsafe extern "C" fn count(_plugin: *const clap_plugin, _is_input: bool) -> u32 {
     1
 }
 
 /// # Safety
 /// `info`, when non-null, must be valid and aligned for a write of one
-/// `clap_audio_port_info`, as `clap/ext/audio-ports.h` requires of the host's
-/// `get` argument.
+/// `clap_audio_port_info`, as the CLAP audio-ports extension requires of the
+/// host's `get` argument.
 unsafe extern "C" fn get(
     _plugin: *const clap_plugin,
     index: u32,

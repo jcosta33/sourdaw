@@ -1,9 +1,10 @@
 import { useState } from 'react';
 
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { DragResizeHandle } from '#/components/ui/DragResizeHandle';
+import { defaultTrackState, trackStore } from '#/modules/Arrangement/stores';
 import { cancelActiveTimelineGesture } from '#/modules/Arrangement/useCases';
 import { resumeEngine } from '#/modules/AudioEngine/useCases';
 import { triggerLiveNoteOff, triggerLiveNoteOn } from '#/modules/MIDI/useCases';
@@ -12,6 +13,8 @@ import { setVirtualKeyboardOctave } from '#/modules/WorkspaceShell/useCases/togg
 import { setVirtualKeyboardVelocity } from '#/modules/WorkspaceShell/useCases/togglePanel/panelToggles/setVirtualKeyboardVelocity';
 import { beginDragGesture } from '#/utils/UI/activeDragGesture';
 
+import { stylesheetRules } from '../../../../../styles/testing/mainStylesheetRules';
+import { TrackDummy } from '../../../__tests__/TrackDummy';
 import { FloatingDevicePanel, type DevicePanelGeometry } from '../../components/FloatingDevicePanel';
 import { VirtualKeyboard } from '../VirtualKeyboard';
 
@@ -57,6 +60,13 @@ vi.mock('#/modules/Arrangement/useCases', () => ({
     cancelActiveTimelineGesture: vi.fn(() => false),
 }));
 
+// A real store behind the same barrel, so the selected track reaches the keys as it does in the app.
+vi.mock('#/modules/Arrangement/stores', async () => {
+    const { createStore } = await import('#/infra/store/createStore');
+    const defaultTrackState = { tracks: [], selectedTrackId: null, ghostClips: [] };
+    return { defaultTrackState, trackStore: createStore({ initialData: defaultTrackState }) };
+});
+
 vi.mock('#/modules/WorkspaceShell/useCases/togglePanel/panelToggles/setVirtualKeyboardOctave', () => ({
     setVirtualKeyboardOctave: vi.fn(),
 }));
@@ -66,39 +76,9 @@ vi.mock('#/modules/WorkspaceShell/useCases/togglePanel/panelToggles/setVirtualKe
 }));
 
 // Mock UI components
-vi.mock('#/components/daw/DawHeaderBand', () => ({
-    DawHeaderBand: ({ title, actions, children }: any) => (
-        <div data-testid="daw-header-band">
-            <span>{title}</span>
-            {children}
-            {actions}
-        </div>
-    ),
-}));
-
-vi.mock('#/components/daw/DawControlStrip', () => ({
-    DawControlStrip: ({ children }: { children: React.ReactNode }) => (
-        <div data-testid="daw-control-strip">{children}</div>
-    ),
-}));
-
-vi.mock('#/components/daw/DawDisplaySurface', () => ({
-    DawDisplaySurface: ({ children }: { children: React.ReactNode }) => (
-        <div data-testid="daw-display-surface">{children}</div>
-    ),
-}));
-
-vi.mock('#/components/daw/DawInlineHint', () => ({
-    DawInlineHint: ({ children, ...props }: React.HTMLAttributes<HTMLDivElement>) => (
-        <div data-testid="daw-inline-hint" {...props}>
-            {children}
-        </div>
-    ),
-}));
-
 vi.mock('#/components/ui/button', () => ({
-    Button: ({ children, onClick, 'aria-label': ariaLabel }: any) => (
-        <button onClick={onClick} aria-label={ariaLabel}>
+    Button: ({ children, onClick, 'aria-label': ariaLabel, 'aria-keyshortcuts': ariaKeyshortcuts }: any) => (
+        <button onClick={onClick} aria-label={ariaLabel} aria-keyshortcuts={ariaKeyshortcuts}>
             {children}
         </button>
     ),
@@ -153,30 +133,63 @@ describe('VirtualKeyboard', () => {
         projectValueSpy = null;
     });
 
+    const panelRegion = (): HTMLElement => screen.getByRole('region', { name: 'Virtual Piano Keyboard' });
+
     it('should render without crashing', () => {
         render(<VirtualKeyboard onClose={mockOnClose} />);
-        expect(screen.getByTestId('daw-header-band')).toBeInTheDocument();
+        expect(panelRegion()).toBeInTheDocument();
     });
 
     it('should display virtual keyboard title', () => {
         render(<VirtualKeyboard onClose={mockOnClose} />);
-        expect(screen.getByText(/Virtual keyboard/i)).toBeInTheDocument();
+        expect(within(panelRegion()).getByText('Keyboard')).toBeInTheDocument();
     });
 
-    it('should render control strip', () => {
+    it('should hold the velocity slider and the close key in the panel', () => {
         render(<VirtualKeyboard onClose={mockOnClose} />);
-        expect(screen.getByTestId('daw-control-strip')).toBeInTheDocument();
+        const panel = within(panelRegion());
+        expect(panel.getByRole('slider', { name: 'Note velocity' })).toHaveAttribute('aria-valuenow', '100');
+        expect(panel.getByText('100')).toBeInTheDocument();
+        expect(panel.getByRole('button', { name: 'Close virtual keyboard' })).toHaveTextContent('Esc');
     });
 
-    it('should render display surface', () => {
+    it('should hold white and black keys in the panel', () => {
         render(<VirtualKeyboard onClose={mockOnClose} />);
-        expect(screen.getByTestId('daw-display-surface')).toBeInTheDocument();
+        const panel = within(panelRegion());
+        expect(panel.getByRole('button', { name: 'C4 (MIDI 60)' })).toHaveAttribute('data-midi-note', '60');
+        expect(panelRegion().querySelector('[data-midi-note="61"]')).toHaveAttribute('aria-pressed', 'false');
     });
 
     it('should display octave controls', () => {
         render(<VirtualKeyboard onClose={mockOnClose} />);
-        expect(screen.getByLabelText(/Octave down/i)).toBeInTheDocument();
-        expect(screen.getByLabelText(/Octave up/i)).toBeInTheDocument();
+        expect(screen.getByLabelText(/Octave down/i)).toHaveTextContent(/^Z$/);
+        expect(screen.getByLabelText(/Octave up/i)).toHaveTextContent(/^X$/);
+    });
+
+    it('tells a screen reader which computer keys close the keyboard and shift the octave', () => {
+        render(<VirtualKeyboard onClose={mockOnClose} />);
+        const control = (name: string): HTMLElement => screen.getByRole('button', { name });
+
+        expect(control('Close virtual keyboard')).toHaveAttribute('aria-keyshortcuts', 'Escape');
+        expect(control('Octave down')).toHaveAttribute('aria-keyshortcuts', 'Z');
+        expect(control('Octave up')).toHaveAttribute('aria-keyshortcuts', 'X');
+    });
+
+    it('drops the velocity word on a short panel, and keeps the value and the slider’s name', () => {
+        render(<VirtualKeyboard />);
+        const shortPanelRules = stylesheetRules().filter(({ conditional }) =>
+            conditional.includes('@container virtual-keyboard (height < 108px)')
+        );
+        const isHidden = (element: HTMLElement): boolean =>
+            shortPanelRules.some(
+                ({ selector, declarations }) =>
+                    element.matches(selector) &&
+                    declarations.some(({ property, value }) => property === 'display' && value === 'none')
+            );
+
+        expect(isHidden(screen.getByText('Velocity'))).toBe(true);
+        expect(isHidden(screen.getByText('100'))).toBe(false);
+        expect(screen.getByRole('slider', { name: 'Note velocity' })).toBeInTheDocument();
     });
 
     it('should display current octave', () => {
@@ -201,9 +214,312 @@ describe('VirtualKeyboard', () => {
         expect(screen.queryByLabelText(/Close virtual keyboard/i)).not.toBeInTheDocument();
     });
 
-    it('should render keyboard hint', () => {
-        render(<VirtualKeyboard onClose={mockOnClose} />);
-        expect(screen.getByTestId('daw-inline-hint')).toBeInTheDocument();
+    describe('computer-key letters on the keys', () => {
+        const LETTERS_FROM_C4: [number, string][] = [
+            [60, 'A'],
+            [61, 'W'],
+            [62, 'S'],
+            [63, 'E'],
+            [64, 'D'],
+            [65, 'F'],
+            [66, 'T'],
+            [67, 'G'],
+            [68, 'Y'],
+            [69, 'H'],
+            [70, 'U'],
+            [71, 'J'],
+            [72, 'K'],
+            [73, 'O'],
+            [74, 'L'],
+            [75, 'P'],
+            [76, ';'],
+        ];
+
+        const midiNotesOf = (selector: string): number[] =>
+            Array.from(panelRegion().querySelectorAll(selector), (key) => Number(key.getAttribute('data-midi-note')));
+
+        /** Every key that carries a letter, as its MIDI note and the letter, from the lowest up. */
+        const printedLetters = (): [number, string | null][] => {
+            const letters = panelRegion().querySelectorAll('.virtual-keyboard-letter');
+            const printed = Array.from(letters, (letter): [number, string | null] => {
+                const key = letter.closest('[data-midi-note]');
+                return [Number(key?.getAttribute('data-midi-note')), letter.textContent];
+            });
+            return printed.sort(([first], [second]) => first - second);
+        };
+
+        const computerKeyCode = (letter: string | null): string => {
+            if (letter === null) {
+                throw new Error('a printed letter has no text');
+            }
+            if (letter === ';') {
+                return 'Semicolon';
+            }
+            return `Key${letter}`;
+        };
+
+        it('prints a letter on exactly the keys the computer keyboard reaches', () => {
+            render(<VirtualKeyboard />);
+            expect(printedLetters()).toEqual(LETTERS_FROM_C4);
+        });
+
+        it('marks as playable exactly the white keys that carry a letter', () => {
+            render(<VirtualKeyboard />);
+            expect(midiNotesOf('[data-playable]')).toEqual([60, 62, 64, 65, 67, 69, 71, 72, 74, 76]);
+        });
+
+        it('moves the letters with the octave', () => {
+            const { rerender } = render(<VirtualKeyboard />);
+            workspaceState.virtualKeyboardOctave = 2;
+            rerender(<VirtualKeyboard />);
+            expect(printedLetters()).toEqual(LETTERS_FROM_C4.map(([midi, letter]) => [midi - 24, letter]));
+        });
+
+        it('plays from each letter the note of the key it is printed on', () => {
+            render(<VirtualKeyboard />);
+            for (const [midi, letter] of printedLetters()) {
+                const code = computerKeyCode(letter);
+                fireEvent.keyDown(document.body, { code });
+                expect(triggerLiveNoteOn).toHaveBeenLastCalledWith(0, midi, 100);
+                fireEvent.keyUp(document.body, { code });
+            }
+            expect(triggerLiveNoteOn).toHaveBeenCalledTimes(LETTERS_FROM_C4.length);
+        });
+
+        it('tells a screen reader which computer key plays each lettered key', () => {
+            render(<VirtualKeyboard />);
+            const keys = panelRegion().querySelectorAll('[data-midi-note][aria-keyshortcuts]');
+            const shortcuts = Array.from(keys, (key): [number, string | null] => [
+                Number(key.getAttribute('data-midi-note')),
+                key.getAttribute('aria-keyshortcuts'),
+            ]);
+
+            expect(shortcuts.sort(([first], [second]) => first - second)).toEqual(LETTERS_FROM_C4);
+            // The shortcut is told beside the name, which stays the note's.
+            expect(screen.getByLabelText('C4 (MIDI 60)')).toHaveAttribute('aria-keyshortcuts', 'A');
+        });
+
+        it('names the C keys', () => {
+            render(<VirtualKeyboard />);
+            expect(screen.getByLabelText('C4 (MIDI 60)')).toHaveTextContent('C4');
+            expect(screen.getByLabelText('C2 (MIDI 36)')).toHaveTextContent('C2');
+        });
+    });
+
+    describe('held key colour', () => {
+        const heldColor = (): string | undefined =>
+            screen
+                .getByLabelText('C4 (MIDI 60)')
+                .closest<HTMLElement>('.virtual-keyboard-bed')
+                ?.style.getPropertyValue('--track-color');
+
+        const selectTrack = (color: string): void => {
+            trackStore.set({ tracks: [TrackDummy.create({ color })], selectedTrackId: 'track-1', ghostClips: [] });
+        };
+
+        afterEach(() => {
+            trackStore.set(defaultTrackState);
+        });
+
+        it('hands the keys the selected track’s colour', () => {
+            selectTrack('oklch(0.56 0.17 350)');
+            render(<VirtualKeyboard />);
+            expect(heldColor()).toBe('oklch(0.56 0.17 350)');
+        });
+
+        it('follows a change of selection', () => {
+            const tracks = [
+                TrackDummy.create({ color: '#3366cc' }),
+                TrackDummy.create({ id: 'track-2', color: '#cc6633' }),
+            ];
+            trackStore.set({ tracks, selectedTrackId: 'track-1', ghostClips: [] });
+            render(<VirtualKeyboard />);
+
+            act(() => {
+                trackStore.set({ tracks, selectedTrackId: 'track-2', ghostClips: [] });
+            });
+
+            expect(heldColor()).toBe('#cc6633');
+        });
+
+        it('leaves the accent in place with no track selected', () => {
+            render(<VirtualKeyboard />);
+            expect(heldColor()).toBe('');
+        });
+
+        it('leaves the accent in place for a colour that cannot be read', () => {
+            selectTrack('rebeccapurple');
+            render(<VirtualKeyboard />);
+            expect(heldColor()).toBe('');
+        });
+
+        it('leaves the accent in place for hex without its #, which CSS refuses', () => {
+            selectTrack('ff0000');
+            render(<VirtualKeyboard />);
+            expect(heldColor()).toBe('');
+        });
+    });
+
+    describe('scroll position', () => {
+        const scroller = (): HTMLElement | null =>
+            screen.getByLabelText('C4 (MIDI 60)').closest<HTMLElement>('.overflow-x-auto');
+        const scrollLeft = (): number | undefined => scroller()?.scrollLeft;
+
+        // jsdom lays nothing out and resizes nothing, so each case says how wide the keybed is and when it changes.
+        let keybedWidth: { mockReturnValue: (width: number) => unknown; mockRestore: () => void };
+        const sizeListeners = new Set<() => void>();
+        const originalResizeObserver = globalThis.ResizeObserver;
+
+        class ListeningResizeObserver implements ResizeObserver {
+            private readonly notify: () => void;
+
+            constructor(callback: ResizeObserverCallback) {
+                this.notify = () => callback([], this);
+            }
+
+            observe(): void {
+                sizeListeners.add(this.notify);
+            }
+
+            unobserve(): void {
+                sizeListeners.delete(this.notify);
+            }
+
+            disconnect(): void {
+                sizeListeners.delete(this.notify);
+            }
+        }
+
+        const resizeKeybed = (width: number): void => {
+            keybedWidth.mockReturnValue(width);
+            for (const notify of sizeListeners) {
+                notify();
+            }
+        };
+
+        beforeEach(() => {
+            keybedWidth = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get');
+            keybedWidth.mockReturnValue(784);
+            globalThis.ResizeObserver = ListeningResizeObserver;
+        });
+
+        afterEach(() => {
+            keybedWidth.mockRestore();
+            globalThis.ResizeObserver = originalResizeObserver;
+            sizeListeners.clear();
+        });
+
+        // Each octave is seven 28px white keys, and C-1 is the first key of the strip.
+        it.each([
+            { octave: 4, left: 784 },
+            { octave: 1, left: 196 },
+            { octave: 0, left: 0 },
+        ])('opens octave $octave with the whole octave below it at the left edge', ({ octave, left }) => {
+            workspaceState.virtualKeyboardOctave = octave;
+            render(<VirtualKeyboard />);
+            expect(scrollLeft()).toBe(left);
+        });
+
+        // Octave 4's root is 980px along, and the ten white keys the computer keyboard plays take 280px.
+        it.each([
+            { width: 476, left: 784, shown: 'the whole octave below' },
+            { width: 364, left: 896, shown: 'the three keys below that fit' },
+            { width: 280, left: 980, shown: 'the playable root' },
+            { width: 200, left: 980, shown: 'the playable root' },
+        ])('puts $shown at the left edge of a $width px keybed', ({ width, left }) => {
+            keybedWidth.mockReturnValue(width);
+            render(<VirtualKeyboard />);
+            expect(scrollLeft()).toBe(left);
+        });
+
+        it('follows an octave change', () => {
+            const { rerender } = render(<VirtualKeyboard />);
+            workspaceState.virtualKeyboardOctave = 5;
+            rerender(<VirtualKeyboard />);
+            expect(scrollLeft()).toBe(980);
+        });
+
+        it('leaves the strip where it was scrolled to on any other render', () => {
+            const { rerender } = render(<VirtualKeyboard />);
+            scroller()!.scrollLeft = 300;
+            workspaceState.virtualKeyboardVelocity = 40;
+            rerender(<VirtualKeyboard />);
+            expect(scrollLeft()).toBe(300);
+        });
+
+        it('gives up the lead as the keybed narrows, and takes it back as it widens', () => {
+            render(<VirtualKeyboard />);
+
+            resizeKeybed(364);
+            expect(scrollLeft()).toBe(896);
+
+            resizeKeybed(784);
+            expect(scrollLeft()).toBe(784);
+        });
+
+        it('keeps a hand-scrolled position through a resize that leaves the lead unchanged', () => {
+            render(<VirtualKeyboard />);
+            scroller()!.scrollLeft = 300;
+
+            resizeKeybed(600);
+
+            expect(scrollLeft()).toBe(300);
+        });
+
+        it('moves a hand-scrolled position only by the change in lead', () => {
+            render(<VirtualKeyboard />);
+            scroller()!.scrollLeft = 300;
+
+            // Three of the lead's seven keys still fit, so 112px of its 196px go.
+            resizeKeybed(364);
+
+            expect(scrollLeft()).toBe(412);
+        });
+
+        it('brings the playable keys back on a keybed so wide that the end of the strip held it short', () => {
+            keybedWidth.mockReturnValue(1290);
+            render(<VirtualKeyboard />);
+            // The 1792px strip scrolls no further than this; jsdom does not clamp, so the case does.
+            scroller()!.scrollLeft = 502;
+
+            resizeKeybed(364);
+
+            expect(scrollLeft()).toBe(896);
+        });
+
+        it('brings the playable keys back as a keybed wider than the whole strip narrows', () => {
+            keybedWidth.mockReturnValue(1900);
+            render(<VirtualKeyboard />);
+            // Nothing of the 1792px strip scrolls on a keybed this wide; jsdom does not clamp, so the case does.
+            scroller()!.scrollLeft = 0;
+
+            resizeKeybed(784);
+
+            expect(scrollLeft()).toBe(784);
+        });
+
+        it('brings the playable keys back after the keybed widens past the strip and narrows again', () => {
+            render(<VirtualKeyboard />);
+
+            // The browser has clamped the strip by the time the wider keybed is measured, and clamps again
+            // whatever is written to it there.
+            scroller()!.scrollLeft = 0;
+            resizeKeybed(1900);
+            scroller()!.scrollLeft = 0;
+            resizeKeybed(900);
+
+            expect(scrollLeft()).toBe(784);
+        });
+
+        it('follows the width for the octave now playable', () => {
+            const { rerender } = render(<VirtualKeyboard />);
+            workspaceState.virtualKeyboardOctave = 5;
+            rerender(<VirtualKeyboard />);
+
+            resizeKeybed(364);
+
+            expect(scrollLeft()).toBe(1092);
+        });
     });
 
     // ── Regression: computer-keyboard input / octave / glide / slider ──────────────
@@ -340,7 +656,21 @@ describe('VirtualKeyboard', () => {
             expect(status).toHaveAttribute('aria-live', 'polite');
             expect(status).toHaveAttribute('aria-atomic', 'true');
             expect(status).toHaveTextContent('Note could not be played.');
-            expect(status).not.toHaveClass('hidden');
+            expect(screen.queryByText('Keyboard')).not.toBeInTheDocument();
+
+            for (const hidingClass of ['hidden', 'sr-only', 'invisible', 'opacity-0']) {
+                expect(status).not.toHaveClass(hidingClass);
+                expect(status.parentElement).not.toHaveClass(hidingClass);
+            }
+
+            // The status sits in the title row, which no rule hides or lifts at any panel height.
+            expect(status.parentElement).toHaveClass('virtual-keyboard-title');
+            const titleRowRules = stylesheetRules().filter(({ selector }) =>
+                selector.includes('.virtual-keyboard-title')
+            );
+            expect(titleRowRules.flatMap((rule) => rule.declarations)).toEqual([
+                { property: 'grid-area', value: 'title' },
+            ]);
 
             fireEvent.keyDown(panel(), { code: 'KeyS' });
 
@@ -354,12 +684,15 @@ describe('VirtualKeyboard', () => {
             expect(loggerWarn).toHaveBeenNthCalledWith(2, '[MIDI] Virtual keyboard note-on failed:', secondError);
         });
 
-        // A failure banner is not permanent: once the engine recovers and a later note-on
-        // resolves, the status must fall back to the keyboard-shortcut hint — otherwise the
-        // error text shadows the hint for the rest of the component's lifetime.
+        // A failure is not permanent: once the engine recovers and a later note-on resolves, the
+        // title must take its place back — otherwise the error text shadows it for the rest of
+        // the component's lifetime.
         it('clears the failure status once a later note-on succeeds', async () => {
             onMock.mockRejectedValueOnce(new Error('note-on failed'));
             render(<VirtualKeyboard />);
+            const status = screen.getByRole('status');
+            // The live region is there before anything fails, so that it announces.
+            expect(status).toBeEmptyDOMElement();
 
             fireEvent.keyDown(panel(), { code: 'KeyA' }); // C4 = 60, rejected
 
@@ -372,7 +705,9 @@ describe('VirtualKeyboard', () => {
             await waitFor(() => {
                 expect(screen.getByRole('status')).not.toHaveTextContent('Note could not be played.');
             });
-            expect(screen.getByRole('status')).toHaveTextContent('Z/X octave');
+            expect(screen.getByRole('status')).toBe(status);
+            expect(status).toBeEmptyDOMElement();
+            expect(screen.getByText('Keyboard')).toBeInTheDocument();
         });
 
         it('does not let a stale note-on rejection roll back a newer press', async () => {
@@ -899,7 +1234,6 @@ describe('VirtualKeyboard', () => {
                     <FloatingDevicePanel
                         label="Sampler"
                         labelColor="text-lit"
-                        borderColor="border-lit"
                         geometry={geometry}
                         setGeometry={setGeometry}
                         otherSurfaceOwnsEscape={() => false}

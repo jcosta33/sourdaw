@@ -26,10 +26,14 @@ vi.mock('#/modules/PluginHost/useCases', async (importOriginal) => ({
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
     return {
+        readSoloWithheldPadIndexes: actual.readSoloWithheldPadIndexes,
+        initializeRetiredCrumbsFromSnapshot: vi.fn(),
+        engineParameterAdmissionRegistry: actual.engineParameterAdmissionRegistry,
         isNativeProgrammeOutputOwned: () => false,
         setTrackVcaMultiplier: vi.fn(),
         requestNativeLiveClipMove: vi.fn(),
         AudioEngineToken: {},
+        captureLiveClapAuxReturnRemoval: vi.fn(() => null),
         clearParkedNativeClapAuxReturn: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
         resolveStoredControllerHosting: actual.resolveStoredControllerHosting,
         engineSampleRateOf: vi.fn((): number | null => null),
@@ -136,6 +140,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         isDrumDevice: actual.isDrumDevice,
         resolveDrumKitBy: actual.resolveDrumKitBy,
         resolveDrumKitOutputGain: actual.resolveDrumKitOutputGain,
+        resolveDrumKitVoice: actual.resolveDrumKitVoice,
         resolveLiveNoteControls: actual.resolveLiveNoteControls,
         resolveNoteReceivingInstrument: actual.resolveNoteReceivingInstrument,
     };
@@ -148,6 +153,7 @@ import { clearHandlerRegistry, macroStore, registerHandlerMap } from '#/modules/
 import {
     clearUndoHistory,
     executeAppAction,
+    executeAppActionBatch,
     redo,
     resetActionReplayAuthority,
     setActionHistoryMetadataPort,
@@ -313,6 +319,36 @@ describe('handleDuplicateTrack atomic integration', () => {
         await undo();
 
         expect(trackStore.value!.tracks.map((track) => track.id)).toEqual(['track-1']);
+    });
+
+    it('rejects duplicateTrack in a multi-action batch even when the prefix would free its destination', async () => {
+        const originalTarget = TrackDummy.create({
+            id: 'track-a',
+            name: 'Original A',
+            kind: 'audio',
+            activeAlternativeId: 'alt-track-a',
+            alternatives: [{ id: 'alt-track-a', name: 'Alternative 1', clips: [] }],
+        });
+        const source = sourceTrack();
+        trackStore.set({ tracks: [source, originalTarget], selectedTrackId: 'track-1', ghostClips: [] });
+
+        const result = await executeAppActionBatch(
+            [
+                { type: 'removeTrack', payload: { trackId: 'track-a' } },
+                { type: 'duplicateTrack', payload: { trackId: 'track-1', targetTrackId: 'track-a' } },
+            ],
+            {
+                groupId: 'duplicate-to-removed-destination',
+                groupLabel: 'Remove then duplicate track',
+                requireCompensation: true,
+            }
+        );
+
+        expect(result).toMatchObject({
+            status: 'rejected',
+            reason: 'Action must execute as a singleton batch: duplicateTrack',
+        });
+        expect(trackStore.value!.tracks).toEqual([source, originalTarget]);
     });
 
     it('redoes the exact copy it undid, so a second undo removes it again', async () => {

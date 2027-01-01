@@ -25,11 +25,7 @@ import {
     type ReleaseInventory,
 } from '../checkReleaseInventory.ts';
 import { licenceInputDigest } from '../dependencyLicenseInputProjection.ts';
-import {
-    DEPENDENCY_LICENSE_PROOFS_PATH,
-    DEPENDENCY_LICENSE_REPORT_PATH,
-    SERVER_THIRD_PARTY_NOTICES_PATH,
-} from '../dependencyLicenseReport.ts';
+import { DEPENDENCY_LICENSE_PROOFS_PATH, DEPENDENCY_LICENSE_REPORT_PATH } from '../dependencyLicenseReport.ts';
 import {
     AUTHOR_BOT_COMMIT_EMAIL,
     AUTHOR_BOT_COMMIT_NAME,
@@ -93,7 +89,6 @@ function createReleaseInventoryFixture(): string {
     writeFixtureFile(root, 'LICENSE', 'fixture license\n');
     writeFixtureFile(root, 'NOTICE', 'fixture notice\n');
     writeFixtureFile(root, DEPENDENCY_LICENSE_REPORT_PATH, 'fixture dependency licenses\n');
-    writeFixtureFile(root, SERVER_THIRD_PARTY_NOTICES_PATH, 'fixture server notices\n');
     writeFixtureFile(root, GRAND_BOULE_DIGEST_PATH, 'fixture grand boule source\n');
     for (const path of SPDX_TEXT_PATHS) {
         writeFixtureFile(root, path, readFileSync(join(REPOSITORY_ROOT, path), 'utf8'));
@@ -135,12 +130,7 @@ function createReleaseInventoryFixture(): string {
     const inventory: ReleaseInventory = {
         schemaVersion: 1,
         surfaces: [
-            surface('javascript-dependencies', [
-                `sha256:${sha256Of(root, 'pnpm-lock.yaml')}`,
-                `sha256:${sha256Of(root, 'server/package-lock.json')}`,
-                `sha256:${sha256Of(root, SERVER_THIRD_PARTY_NOTICES_PATH)}:${SERVER_THIRD_PARTY_NOTICES_PATH}`,
-            ]),
-            surface('collaboration-server', [`sha256:${sha256Of(root, 'server/package-lock.json')}`]),
+            surface('javascript-dependencies', [`sha256:${sha256Of(root, 'pnpm-lock.yaml')}`]),
             surface('rust-dependencies', [`sha256:${sha256Of(root, 'Cargo.lock')}`]),
             { ...surface('project-license-distribution', []), ...contract },
             surface('grand-boule', [
@@ -232,13 +222,13 @@ function fakePort(overrides: Partial<RelandDependabotPort> = {}) {
             return [stagedEntry('package.json'), stagedEntry('pnpm-lock.yaml')];
         },
         readHeadFile: (_lanePath, path) => {
-            if (path === 'package.json' || path === 'server/package.json') {
+            if (path === 'package.json') {
                 return '{"name":"sourdaw","dependencies":{"lodash":"4.17.20"}}\n';
             }
             return '[package]\nname = "demo"\nversion = "0.1.0"\n\n[dependencies]\nserde = "1.0.200"\n';
         },
         readStagedFile: (_lanePath, path) => {
-            if (path === 'package.json' || path === 'server/package.json') {
+            if (path === 'package.json') {
                 return '{"name":"sourdaw","dependencies":{"lodash":"4.17.21"}}\n';
             }
             return '[package]\nname = "demo"\nversion = "0.1.0"\n\n[dependencies]\nserde = "1.0.210"\n';
@@ -246,9 +236,6 @@ function fakePort(overrides: Partial<RelandDependabotPort> = {}) {
         hasRootNodeModules: () => true,
         prepareRootNpm: (lanePath) => {
             calls.push(`prepRootNpm:${lanePath}`);
-        },
-        prepareServerNpm: (lanePath) => {
-            calls.push(`prepServerNpm:${lanePath}`);
         },
         prepareCargo: (lanePath) => {
             calls.push(`prepCargo:${lanePath}`);
@@ -286,7 +273,6 @@ describe('defect reproduction: un-restamped lockfile bump breaks release invento
             'LICENSE',
             'NOTICE',
             DEPENDENCY_LICENSE_REPORT_PATH,
-            SERVER_THIRD_PARTY_NOTICES_PATH,
             GRAND_BOULE_DIGEST_PATH,
             DEPENDENCY_LICENSE_PROOFS_PATH,
             RELEASE_INVENTORY_PATH,
@@ -315,7 +301,6 @@ describe('defect reproduction: un-restamped lockfile bump breaks release invento
             'LICENSE',
             'NOTICE',
             DEPENDENCY_LICENSE_REPORT_PATH,
-            SERVER_THIRD_PARTY_NOTICES_PATH,
             GRAND_BOULE_DIGEST_PATH,
             DEPENDENCY_LICENSE_PROOFS_PATH,
             RELEASE_INVENTORY_PATH,
@@ -534,7 +519,7 @@ describe('relandDependabotPr precondition and failure handling', () => {
 
     it('rejects nested package.json and Cargo.toml manifests outside allowed workspace locations', () => {
         expect(isAllowedDependencyFile('package.json')).toBe(true);
-        expect(isAllowedDependencyFile('server/package.json')).toBe(true);
+        expect(isAllowedDependencyFile('server/package.json')).toBe(false);
         expect(isAllowedDependencyFile('Cargo.toml')).toBe(true);
         expect(isAllowedDependencyFile('crates/daw-dsp/Cargo.toml')).toBe(true);
         expect(isAllowedDependencyFile('.github/actions/setup-pnpm/bootstrap/package.json')).toBe(false);
@@ -668,20 +653,14 @@ describe('relandDependabotPr precondition and failure handling', () => {
         });
         relandDependabotPr({ prNumber: 5432, model: 'glm-5.3', type: 'build' }, rootOnly.port);
         expect(rootOnly.calls).toContain(`prepRootNpm:${rootOnly.laneRoot}`);
-        expect(rootOnly.calls).not.toContain(`prepServerNpm:${rootOnly.laneRoot}`);
         expect(rootOnly.calls).not.toContain(`prepCargo:${rootOnly.laneRoot}`);
 
-        const serverAndCargo = fakePort({
-            listStagedEntries: () => [
-                stagedEntry('server/package-lock.json'),
-                stagedEntry('crates/daw-dsp/Cargo.toml'),
-                stagedEntry('Cargo.lock'),
-            ],
+        const cargoBump = fakePort({
+            listStagedEntries: () => [stagedEntry('crates/daw-dsp/Cargo.toml'), stagedEntry('Cargo.lock')],
         });
-        relandDependabotPr({ prNumber: 5432, model: 'glm-5.3', type: 'build' }, serverAndCargo.port);
-        expect(serverAndCargo.calls).not.toContain(`prepRootNpm:${serverAndCargo.laneRoot}`);
-        expect(serverAndCargo.calls).toContain(`prepServerNpm:${serverAndCargo.laneRoot}`);
-        expect(serverAndCargo.calls).toContain(`prepCargo:${serverAndCargo.laneRoot}`);
+        relandDependabotPr({ prNumber: 5432, model: 'glm-5.3', type: 'build' }, cargoBump.port);
+        expect(cargoBump.calls).not.toContain(`prepRootNpm:${cargoBump.laneRoot}`);
+        expect(cargoBump.calls).toContain(`prepCargo:${cargoBump.laneRoot}`);
     });
 
     it('prepares root node_modules even on a Cargo-only bump when lane node_modules is missing', () => {
@@ -691,7 +670,6 @@ describe('relandDependabotPr precondition and failure handling', () => {
         });
         relandDependabotPr({ prNumber: 5432, model: 'glm-5.3', type: 'build' }, cargoOnly.port);
         expect(cargoOnly.calls).toContain(`prepRootNpm:${cargoOnly.laneRoot}`);
-        expect(cargoOnly.calls).not.toContain(`prepServerNpm:${cargoOnly.laneRoot}`);
         expect(cargoOnly.calls).toContain(`prepCargo:${cargoOnly.laneRoot}`);
     });
 
@@ -721,7 +699,7 @@ describe('relandDependabotPr precondition and failure handling', () => {
 });
 
 describe('manifest field validation and raw git parsers', () => {
-    it('allows dependency-only edits in package.json and server/package.json and rejects executable or structural fields', () => {
+    it('allows dependency-only edits in package.json and rejects executable or structural fields', () => {
         const basePkg = JSON.stringify({
             name: 'sourdaw',
             version: '1.0.0',
@@ -746,7 +724,6 @@ describe('manifest field validation and raw git parsers', () => {
             pnpm: { hooks: { readPackage: 'noop' }, overrides: { lodash: '4.17.21' } },
         });
         expect(() => assertAllowedManifestEdit('package.json', basePkg, validPkg)).not.toThrow();
-        expect(() => assertAllowedManifestEdit('server/package.json', basePkg, validPkg)).not.toThrow();
 
         const rejectedVariants: Array<[string, Record<string, unknown>, RegExp]> = [
             ['scripts', { scripts: { build: 'vite build', postinstall: 'evil' } }, /field scripts/],
@@ -1153,7 +1130,7 @@ describe('shellPort contracts and repository hygiene', () => {
         expect(port.restampDependencyBump('/lane/path')).toEqual({ ok: false, output: 'unproven npm license' });
     });
 
-    it('routes prepareRootNpm, prepareServerNpm, and prepareCargo through resourceGuard in lanePath', () => {
+    it('routes prepareRootNpm and prepareCargo through resourceGuard in lanePath', () => {
         const root = realpathSync(mkdtempSync(join(tmpdir(), 'sourdaw-reland-prep-')));
         scratchRoots.push(root);
         execFileSync('git', ['init', '-b', 'main'], { cwd: root });
@@ -1173,7 +1150,6 @@ describe('shellPort contracts and repository hygiene', () => {
         );
 
         port.prepareRootNpm('/lane/path');
-        port.prepareServerNpm('/lane/path');
         port.prepareCargo('/lane/path');
 
         expect(runCalls).toEqual([
@@ -1189,23 +1165,6 @@ describe('shellPort contracts and repository hygiene', () => {
                     'pnpm',
                     'install',
                     '--frozen-lockfile',
-                    '--ignore-scripts',
-                ],
-                cwd: '/lane/path',
-            },
-            {
-                command: 'node',
-                args: [
-                    'scripts/resourceGuard.ts',
-                    '--profile',
-                    'focused',
-                    '--max-rss-mib',
-                    '2048',
-                    '--',
-                    'npm',
-                    '--prefix',
-                    'server',
-                    'ci',
                     '--ignore-scripts',
                 ],
                 cwd: '/lane/path',
@@ -1315,7 +1274,6 @@ describe('real local git repository integration', () => {
         gitAt(primary, ['commit', '-m', 'chore: initial base']);
         gitAt(primary, ['push', 'origin', 'main']);
 
-        // Dependabot branches from base commit and bumps pnpm-lock.yaml; pushed as refs/pull/5432/head on remote.
         execFileSync('git', ['clone', remote, dependabotWork], { env: gitEnv });
         gitAt(dependabotWork, ['checkout', '-b', 'dependabot/npm_and_yarn/lodash-4.17.21']);
         writeFixtureFile(dependabotWork, 'pnpm-lock.yaml', 'lockfileVersion: 9.0\n# bumped lodash 4.17.21\n');
@@ -1365,8 +1323,6 @@ describe('real local git repository integration', () => {
                 ...baseShellPort.openLanePort,
                 fetchMain: () => {
                     baseShellPort.openLanePort.fetchMain();
-                    // Place a sentinel FETCH_HEAD in primary after openLane's main fetch to verify
-                    // fetchPullRequestHead's isolated fetch never mutates or clears it.
                     writeFileSync(primaryFetchHeadPath, 'sentinel-fetch-head\n');
                 },
                 log: (msg) => logs.push(msg),
@@ -1376,7 +1332,6 @@ describe('real local git repository integration', () => {
                 return sampleDependabotPr({ headSha: dependabotHeadSha });
             },
             prepareRootNpm: (lanePath) => prepCalls.push(`prepRootNpm:${lanePath}`),
-            prepareServerNpm: (lanePath) => prepCalls.push(`prepServerNpm:${lanePath}`),
             prepareCargo: (lanePath) => prepCalls.push(`prepCargo:${lanePath}`),
             restampDependencyBump: (lanePath) => {
                 writeFixtureFile(lanePath, 'release/open-source-inventory.json', '{"lock":"bumped"}\n');
@@ -1414,7 +1369,6 @@ describe('real local git repository integration', () => {
             '{"lock":"bumped"}\n'
         );
 
-        // FETCH_HEAD was not touched in primary or created in the lane's git dir.
         expect(readFileSync(primaryFetchHeadPath, 'utf8')).toBe('sentinel-fetch-head\n');
         const laneGitDir = gitAt(result.lanePath, ['rev-parse', '--absolute-git-dir']);
         expect(existsSync(join(laneGitDir, 'FETCH_HEAD'))).toBe(false);
@@ -1481,7 +1435,6 @@ describe('real local git repository integration', () => {
         gitAt(primary, ['commit', '-m', 'chore: base']);
         gitAt(primary, ['push', 'origin', 'main']);
 
-        // 1. Symlink added at Cargo.lock
         execFileSync('git', ['clone', remote, badSymlinkWork], { env: gitEnv });
         symlinkSync('/etc/passwd', join(badSymlinkWork, 'Cargo.lock'));
         gitAt(badSymlinkWork, ['add', 'Cargo.lock']);
@@ -1489,7 +1442,6 @@ describe('real local git repository integration', () => {
         const symlinkSha = gitAt(badSymlinkWork, ['rev-parse', 'HEAD']);
         gitAt(badSymlinkWork, ['push', 'origin', 'HEAD:refs/pull/5501/head']);
 
-        // 2. Executable bit on pnpm-lock.yaml
         execFileSync('git', ['clone', remote, badExecWork], { env: gitEnv });
         writeFixtureFile(badExecWork, 'pnpm-lock.yaml', 'lockfileVersion: 9.0\n# exec\n');
         chmodSync(join(badExecWork, 'pnpm-lock.yaml'), 0o755);
@@ -1498,7 +1450,6 @@ describe('real local git repository integration', () => {
         const execSha = gitAt(badExecWork, ['rev-parse', 'HEAD']);
         gitAt(badExecWork, ['push', 'origin', 'HEAD:refs/pull/5502/head']);
 
-        // 3. Disallowed package.json scripts.postinstall edit
         execFileSync('git', ['clone', remote, badPkgWork], { env: gitEnv });
         writeFixtureFile(
             badPkgWork,
@@ -1510,7 +1461,6 @@ describe('real local git repository integration', () => {
         const badPkgSha = gitAt(badPkgWork, ['rev-parse', 'HEAD']);
         gitAt(badPkgWork, ['push', 'origin', 'HEAD:refs/pull/5503/head']);
 
-        // 4. Disallowed Cargo.toml [package].build edit
         execFileSync('git', ['clone', remote, badCargoWork], { env: gitEnv });
         writeFixtureFile(
             badCargoWork,
@@ -1555,7 +1505,6 @@ describe('real local git repository integration', () => {
                 ...baseShellPort,
                 inspectPullRequest: () => sampleDependabotPr({ number: prNumber, headSha }),
                 prepareRootNpm: () => undefined,
-                prepareServerNpm: () => undefined,
                 prepareCargo: () => undefined,
                 restampDependencyBump: () => ({ ok: true, output: '' }),
                 checkReleaseInventory: () => undefined,
@@ -1600,7 +1549,6 @@ describe('real local git repository integration', () => {
         gitAt(primary, ['commit', '-m', 'chore: base']);
         gitAt(primary, ['push', 'origin', 'main']);
 
-        // Dependabot PR has 2 commits; commit 1 conflicts with main, leaving .git/sequencer during cherry-pick.
         execFileSync('git', ['clone', remote, dependabotWork], { env: gitEnv });
         writeFixtureFile(dependabotWork, 'pnpm-lock.yaml', 'lockfileVersion: 9.0\nline: dependabot-1\n');
         gitAt(dependabotWork, ['add', 'pnpm-lock.yaml']);
@@ -1650,7 +1598,6 @@ describe('real local git repository integration', () => {
             ...baseShellPort,
             inspectPullRequest: () => sampleDependabotPr({ number: 5700, headSha: conflictPrSha }),
             prepareRootNpm: () => undefined,
-            prepareServerNpm: () => undefined,
             prepareCargo: () => undefined,
             restampDependencyBump: () => ({ ok: true, output: '' }),
             checkReleaseInventory: () => undefined,
@@ -1709,7 +1656,6 @@ describe('real local git repository integration', () => {
         const headSha = gitAt(dependabotWork, ['rev-parse', 'HEAD']);
         gitAt(dependabotWork, ['push', 'origin', 'HEAD:refs/pull/5600/head']);
 
-        // Poisoned repository and global gitconfig with broken insteadOf and failing credential helper.
         execFileSync('git', ['init', '-b', 'main', poisonedRepo], { env: cleanEnv });
         writeFixtureFile(poisonedRepo, 'POISONED.txt', 'poisoned\n');
         gitAt(poisonedRepo, ['add', 'POISONED.txt']);
@@ -1785,7 +1731,6 @@ describe('real local git repository integration', () => {
             ]);
 
             baseShellPort.prepareRootNpm(lanePath);
-            baseShellPort.prepareServerNpm(lanePath);
             baseShellPort.prepareCargo(lanePath);
             expect(baseShellPort.restampDependencyBump(lanePath)).toEqual({ ok: true, output: '' });
             baseShellPort.checkReleaseInventory(lanePath);
@@ -1803,7 +1748,6 @@ describe('real local git repository integration', () => {
             expect(sharedConfigWrite?.env?.LC_ALL).toBe('C');
 
             expect(observedNodeRuns.map((entry) => entry.script)).toEqual([
-                'scripts/resourceGuard.ts',
                 'scripts/resourceGuard.ts',
                 'scripts/resourceGuard.ts',
                 'scripts/restampDependencyBump.ts',

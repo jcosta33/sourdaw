@@ -22,7 +22,7 @@ remaining work.
 ## Non-goals
 
 - AI preset generation and auto-tagging (`../fermenter-ai-presets/spec.md`).
-- The shared parameter and patch round-trip contract (`../fermenter/spec.md`).
+- The shared parameter and patch round-trip contract.
 
 ## Requirements
 

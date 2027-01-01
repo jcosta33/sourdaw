@@ -1,4 +1,4 @@
-# ADR 0012: LLM command execution boundary
+# Architecture ADR 0012: LLM command execution boundary
 
 - Status: Accepted
 - Date: 2026-07-27

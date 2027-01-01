@@ -1,84 +1,120 @@
-import { type ReactElement, useState } from 'react';
+import { type ReactElement, type ReactNode, useEffect, useId, useRef, useState } from 'react';
 
 import { DawCompactInput } from '#/components/daw/DawCompactInput';
-import { DawStatusDot } from '#/components/daw/DawStatusDot';
 import { Row } from '#/components/layout';
-import { Button } from '#/components/ui/button';
-import { Tooltip, TooltipContent, TooltipTrigger } from '#/components/ui/tooltip';
-import { renameProject, saveProject } from '#/modules/Project/useCases';
+import { RecentProjectsMenu } from '#/modules/Project/presentations/views';
+import { renameProject } from '#/modules/Project/useCases';
+
+import { useShortcutLabel } from '../../hooks/useShortcutLabel';
 
 type ProjectNameProps = {
     name: string;
     dirty: boolean;
+    /** Drawn between the name and the saved state. */
+    children?: ReactNode;
 };
 
-export const ProjectName = ({ name, dirty }: ProjectNameProps): ReactElement => {
-    const [editing, setEditing] = useState(false);
-    const [value, setValue] = useState(name);
+type ProjectNameFieldProps = {
+    name: string;
+    /** `byKey` says the field was closed from the keyboard, so its focus has nowhere else to be. */
+    onClose: (byKey: boolean) => void;
+};
 
-    const commit = () => {
-        if (value.trim() && value !== name) {
+const ProjectNameField = ({ name, onClose }: ProjectNameFieldProps): ReactElement => {
+    const [value, setValue] = useState(name);
+    // A blur can follow the key that closed the field while it is still mounted.
+    const closedRef = useRef(false);
+
+    const close = ({ save, byKey }: { save: boolean; byKey: boolean }) => {
+        if (closedRef.current) {
+            return;
+        }
+        closedRef.current = true;
+        if (save && value.trim() && value !== name) {
             renameProject(value.trim());
         }
-        setEditing(false);
+        onClose(byKey);
     };
 
-    if (editing) {
+    return (
+        <Row shrink={false} className="transport-bar__project-name">
+            <DawCompactInput
+                aria-label="Project name"
+                className="daw-readout-well h-[26px] w-32 px-1.5 font-medium ring-1 ring-ring"
+                value={value}
+                onChange={(event) => setValue(event.target.value)}
+                onBlur={() => close({ save: true, byKey: false })}
+                onKeyDown={(event) => {
+                    if (event.nativeEvent.isComposing) {
+                        return;
+                    }
+                    if (event.key !== 'Enter' && event.key !== 'Escape') {
+                        return;
+                    }
+                    // Its default action would press the name key that takes focus next.
+                    event.preventDefault();
+                    close({ save: event.key === 'Enter', byKey: true });
+                }}
+                autoFocus
+            />
+        </Row>
+    );
+};
+
+type SavedStateProps = {
+    dirty: boolean;
+    id: string;
+};
+
+const SavedState = ({ dirty, id }: SavedStateProps): ReactElement => {
+    if (dirty) {
         return (
-            <Row gap={1.5} shrink={false} className="transport-bar__project-name">
-                <DawCompactInput
-                    aria-label="Project name"
-                    className="transport-bar__project-name-input daw-readout-well w-32 min-w-0 px-1.5 font-medium ring-1 ring-ring"
-                    value={value}
-                    onChange={(event) => setValue(event.target.value)}
-                    onBlur={commit}
-                    onKeyDown={(event) => {
-                        if (event.nativeEvent.isComposing) {
-                            return;
-                        }
-                        if (event.key === 'Enter') {
-                            commit();
-                        }
-                        if (event.key === 'Escape') {
-                            setEditing(false);
-                        }
-                    }}
-                    autoFocus
-                />
-            </Row>
+            <span id={id} title="Unsaved changes" className="shrink-0 text-[11px] text-text-tertiary">
+                Unsaved
+            </span>
         );
     }
+    // The narrow bar drops this word.
+    return <span className="transport-bar__saved shrink-0 text-[11px] text-text-tertiary">Saved</span>;
+};
+
+export const ProjectName = ({ name, dirty, children }: ProjectNameProps): ReactElement => {
+    const [editing, setEditing] = useState(false);
+    const nameKeyRef = useRef<HTMLButtonElement>(null);
+    const returnFocusRef = useRef(false);
+    const unsavedId = useId();
+    const save = useShortcutLabel('project.saveProject');
+    const exportAudio = useShortcutLabel('project.openExportDialog');
+
+    useEffect(() => {
+        if (editing || !returnFocusRef.current) {
+            return;
+        }
+        returnFocusRef.current = false;
+        nameKeyRef.current?.focus();
+    }, [editing]);
 
     return (
-        <Tooltip>
-            <TooltipTrigger asChild>
-                <Button
-                    variant="bare"
-                    size="bare"
-                    type="button"
-                    data-testid="project-name"
-                    className="transport-bar__project-name daw-readout-well group flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-l-sm rounded-r-none border-r-0 px-2.5 text-xs font-medium text-foreground/80 transition-colors hover:bg-white/[0.04] hover:brightness-[1.06] hover:text-foreground"
-                    onClick={() => {
-                        setEditing(true);
-                        setValue(name);
+        <>
+            {editing ? (
+                <ProjectNameField
+                    name={name}
+                    onClose={(byKey) => {
+                        returnFocusRef.current = byKey;
+                        setEditing(false);
                     }}
-                    onDoubleClick={() => saveProject({ requestFolderSelection: true })}
-                >
-                    <span className="max-w-32 truncate">{name}</span>
-                    {dirty ? (
-                        <DawStatusDot
-                            tone="peach"
-                            pulse
-                            style={{
-                                boxShadow: '0 0 4px rgba(240,160,96,0.4)',
-                                animationDuration: '2s',
-                            }}
-                            title="Unsaved changes"
-                        />
-                    ) : null}
-                </Button>
-            </TooltipTrigger>
-            <TooltipContent>Click to rename, double-click to save</TooltipContent>
-        </Tooltip>
+                />
+            ) : (
+                <RecentProjectsMenu
+                    name={name}
+                    shortcuts={{ save, exportAudio }}
+                    onRename={() => setEditing(true)}
+                    triggerRef={nameKeyRef}
+                    describedBy={dirty ? unsavedId : undefined}
+                />
+            )}
+            {children}
+            <SavedState dirty={dirty} id={unsavedId} />
+        </>
     );
 };

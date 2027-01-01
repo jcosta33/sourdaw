@@ -79,9 +79,9 @@ impl KarplusStrong {
 
         // The allpass transient lengthens and its phase response flattens as
         // the fractional delay approaches zero, so the fractional delay is
-        // constrained to [0.1, 1.1] (Jaffe & Smith 1983, p. 61; ADR 0023): a
-        // fraction below 0.1 moves one sample into the integer part, leaving
-        // the loop delay — the pitch — unchanged.
+        // constrained to [0.1, 1.1] (Jaffe & Smith 1983, p. 61): a fraction
+        // below 0.1 moves one sample into the integer part, leaving the loop
+        // delay — the pitch — unchanged.
         if frac < 0.1 {
             if int_delay > 0 {
                 int_delay -= 1;
@@ -99,7 +99,7 @@ impl KarplusStrong {
         // `buffer[read1]` is exactly x[n-1] — the ring holds the consecutive
         // feedback samples. The allpass has unity magnitude at every
         // frequency, so unlike the linear blend it replaces it does not damp
-        // the near-unity loop gain (ADR 0023).
+        // the near-unity loop gain.
         let c = (1.0 - frac) / (1.0 + frac);
         let delayed = c * self.buffer[read0] + self.buffer[read1] - c * self.allpass_state;
         self.allpass_state = delayed;
@@ -113,7 +113,6 @@ impl KarplusStrong {
             filtered
         };
 
-        // Write filtered sample back (feedback loop)
         self.buffer[self.write_pos] = filtered;
         self.write_pos = (self.write_pos + 1) % buf_len;
 

@@ -1,19 +1,18 @@
 #!/usr/bin/env node
 /**
- * Author-side record of a repair for one blocking review finding (#3000).
+ * Author-side record of a repair for one blocking review finding.
  *
- * The reviewer's `selectEligibleRepairs` refuses a thread that carries conflicting distinct records —
- * a re-record on a descending head supersedes the earlier record instead (#4589) — and only a head
- * that addresses a finding may resolve its thread. So the author records the repair without
- * resolving: this command writes the rendered repair reply — prose plus the machine-readable marker —
- * and leaves the thread open. Recording twice
- * is a no-op: a reply whose canonical rendering is byte-identical to the one about to be posted is
- * already the record this command exists to make.
+ * A reviewer refuses a thread that carries conflicting distinct records — a re-record on a
+ * descending head supersedes the earlier record instead — and only a head that addresses a finding
+ * may resolve its thread. So the author records the repair without resolving: this command writes
+ * the rendered repair reply — prose plus the machine-readable marker — and leaves the thread open.
+ * Recording twice is a no-op: a reply whose canonical rendering is byte-identical to the one about
+ * to be posted is already the record this command exists to make.
  *
- * The read is this module's own single-thread GraphQL query rather than `readThread.ts`'s reply
- * shape, because the record binds the thread's root comment — its id, path and line, plus the
- * thread's own `diffSide` — and GitHub exposes the root of a review thread only as the first comment
- * of the thread.
+ * The read is this module's own single-thread GraphQL query rather than a reply-shape reader,
+ * because the record binds the thread's root comment — its id, path and line, plus the thread's own
+ * `diffSide` — and GitHub exposes the root of a review thread only as the first comment of the
+ * thread.
  */
 
 import { readFileSync } from 'node:fs';

@@ -1,7 +1,12 @@
 import { EXPECTED_GALLERY_TOKENS } from '../../src/components/daw/__tests__/controlGalleryExpectedTokens';
 
 import { expect, test } from './e2eTest';
-import { LAUNCH_SCREEN_FIRST_PAINT_TIMEOUT_MS, launch_new_project, setupWorkspace } from './e2eUtils';
+import {
+    LAUNCH_SCREEN_FIRST_PAINT_TIMEOUT_MS,
+    launch_new_project,
+    setupWorkspace,
+    wait_for_workspace_ready,
+} from './e2eUtils';
 
 test('development control gallery shows source tokens and interactive shared controls', async ({ page }, testInfo) => {
     await setupWorkspace(page);
@@ -12,11 +17,14 @@ test('development control gallery shows source tokens and interactive shared con
     // The direct navigation starts a new application boot, including cold dev-server transforms.
     await expect(galleryHeading).toBeVisible({ timeout: LAUNCH_SCREEN_FIRST_PAINT_TIMEOUT_MS });
 
+    await wait_for_workspace_ready(page);
+    await expect(page.getByRole('status', { name: 'Loading project' })).toHaveCount(0, { timeout: 30_000 });
+
     const tokens = page.getByRole('list', { name: 'Design tokens' }).locator('[data-token-name]');
     await expect(tokens).toHaveCount(EXPECTED_GALLERY_TOKENS.length);
 
     for (const category of ['Knob', 'Fader', 'Toggle', 'LED', 'Meter', 'Display']) {
-        await expect(page.getByRole('region', { name: category })).toBeVisible();
+        await expect(page.getByRole('region', { name: category, exact: true })).toBeVisible();
     }
 
     const toggle = page.getByRole('button', { name: 'Gallery bypass' });
@@ -45,7 +53,7 @@ test('development control gallery shows source tokens and interactive shared con
     await expect(fader).toHaveAttribute('aria-valuetext', /dB$/);
     await track.click({ position: { x: trackBox.width / 2, y: trackBox.height * 0.3 } });
     expect(Number(await fader.getAttribute('aria-valuenow'))).toBeCloseTo(1, 1);
-    await expect(fader).toHaveAttribute('aria-valuetext', /^-?0\.\d dB$/);
+    await expect(fader).toHaveAttribute('aria-valuetext', /^−?0\.\d dB$/);
     await track.click({ position: { x: trackBox.width / 2, y: trackBox.height * 0.1 } });
     expect(Number(await fader.getAttribute('aria-valuenow'))).toBeGreaterThan(1);
     await expect(fader).toHaveAttribute('aria-valuetext', /dB$/);
@@ -69,8 +77,12 @@ test('checkbox toggles with Space and the radio group moves with the arrow keys'
     const boxes = page.getByRole('region', { name: 'Checkbox and radio' });
     await expect(boxes).toBeVisible({ timeout: LAUNCH_SCREEN_FIRST_PAINT_TIMEOUT_MS });
 
+    await wait_for_workspace_ready(page);
+    await expect(page.getByRole('status', { name: 'Loading project' })).toHaveCount(0, { timeout: 30_000 });
+
     const checkbox = boxes.getByRole('checkbox', { name: 'Unchecked checkbox', exact: true });
     await checkbox.focus();
+    await expect(checkbox).toBeFocused();
     await page.keyboard.press('Space');
     await expect(checkbox).toBeChecked();
     await page.keyboard.press('Space');

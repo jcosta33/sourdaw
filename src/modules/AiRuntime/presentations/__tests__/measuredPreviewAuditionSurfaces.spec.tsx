@@ -23,8 +23,8 @@ import { MeasuredPreviewAudition } from '../views/MeasuredPreviewAudition';
 /**
  * The real audition owner (start, stop, runtime and store) behind both surfaces that mount the shared
  * comparison. Only the AudioEngine's exclusive source executor is doubled, and the retained pair stands
- * in for the receipt-backed resolver whose proof checks `previewMeasurement.spec.ts` covers: it keeps
- * that resolver's first gate, a proposal still awaiting approval on a live run.
+ * in for the receipt-backed resolver: it keeps that resolver's first gate, a proposal still awaiting
+ * approval on a live run.
  */
 const audio = vi.hoisted(() => ({
     play: vi.fn(),
@@ -93,6 +93,8 @@ vi.mock('../../useCases/getMeasuredPreviewAuditionView', async () => {
             baselineLufs: pair.baseline.lufs,
             proposalLufs: pair.preview.lufs,
             matchedLufs: pair.matchLufs,
+            excerptSeconds: null,
+            measuredRange: null,
         };
     }
     return {

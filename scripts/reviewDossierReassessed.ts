@@ -1,9 +1,4 @@
-/**
- * The `review-reassessed` dossier event (#4584), split out of `reviewDossier.ts` so that module
- * stays under its `max-lines` ceiling. This owns the event's type, key list, and reader. The
- * three-round reassessment gate that appended it is retired (ADR 0054); records that carry it keep
- * verifying, and no publication writes it.
- */
+/** Existing records carry this event, so the reader must keep accepting it; publication no longer writes it. */
 
 import { assertPublicationSafeEvidence } from './evidenceSafety.ts';
 import { fail } from './prContract.ts';

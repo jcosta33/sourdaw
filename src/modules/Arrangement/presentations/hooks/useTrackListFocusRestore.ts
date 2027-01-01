@@ -40,6 +40,12 @@ function isFocusAdrift(active: Element | null): boolean {
     return active === null || active === document.body || active.closest('[role="menu"]') !== null;
 }
 
+export function getDrawnRow(grid: Element, trackId: string): HTMLElement | undefined {
+    return Array.from(grid.children).find(
+        (child): child is HTMLElement => child instanceof HTMLElement && child.getAttribute('data-track-id') === trackId
+    );
+}
+
 type FocusRestoreHandlers = {
     onFocus: (event: FocusEvent<HTMLDivElement>) => void;
     onBlur: (event: FocusEvent<HTMLDivElement>) => void;
@@ -79,11 +85,7 @@ export function useTrackListFocusRestore(
             grid.focus();
             return;
         }
-        const neighbourRow = Array.from(grid.children).find(
-            (child): child is HTMLElement =>
-                child instanceof HTMLElement && child.getAttribute('data-track-id') === neighbourId
-        );
-        (neighbourRow ?? grid).focus();
+        (getDrawnRow(grid, neighbourId) ?? grid).focus();
     }, [gridRef, rowIdsKey]);
 
     const handleRowFocus = (event: FocusEvent<HTMLDivElement>): void => {

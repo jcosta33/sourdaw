@@ -47,7 +47,7 @@ describe('setDisplayMode', () => {
     // Selecting Poly has to reach the wasm engine, not only the panel store: the
     // `poly` param gates the per-string tracker the display reads. The engine
     // write is live-only — mode is panel chrome, deliberately not a persisted
-    // device parameter (see the display-mode note in models/TunerState.ts).
+    // device parameter.
     it('enables the engine poly tracker, with the guitar string set, when Poly is selected', () => {
         setDisplayMode('d1', 'poly');
 

@@ -450,6 +450,30 @@ describe('claim tracker issue', () => {
         expect(calls.some((call) => call[0] === 'issue' || call[0] === 'project')).toBe(false);
     });
 
+    it('reports an initial native read failure without posting or updating', () => {
+        const issue = fakeIssue();
+        const base = issue.claimer();
+        const calls: string[][] = [];
+        const gh: Gh = (args) => {
+            calls.push(args);
+            if (isStatusRead(args)) {
+                throw new Error('HTTP 403: token cannot access issue');
+            }
+            return base.gh(args);
+        };
+
+        expect(() => claimTrackerIssue(ISSUE, gh, () => undefined, TOKEN_A)).toThrow(
+            'issue #7 initial native read failed: HTTP 403: token cannot access issue; ' +
+                'this invocation did not post a claim comment or update native status; ' +
+                'retry pnpm issue:claim 7 only after verifying access and custody'
+        );
+        expect(calls).toHaveLength(1);
+        expect(isStatusRead(calls[0] ?? [])).toBe(true);
+        expect(mutationCalls(calls)).toEqual([]);
+        expect(issue.timeline()).toEqual([]);
+        expect(issue.status()).toEqual(statusNamed('Todo'));
+    });
+
     const notClaimable: { name: string; status: unknown; refusal: RegExp }[] = [
         { name: 'no native status', status: null, refusal: /has no native status; only Todo can be claimed/ },
         {

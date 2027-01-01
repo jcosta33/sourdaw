@@ -11,7 +11,7 @@ import {
 } from '../../models/AgentObjectiveAnalysisTypes';
 
 import { measureRenderLevels, RENDER_SILENCE_LINEAR, type RenderLevelReadings } from './measureRenderLevels';
-import { measureRenderSpectrum, SPECTRUM_FRAME } from './measureRenderSpectrum';
+import { measureRenderSpectrum, MIN_SPECTRUM_FRAME } from './measureRenderSpectrum';
 import { measureRenderStereo } from './measureRenderStereo';
 
 /**
@@ -28,12 +28,7 @@ const MINIMUM_LOUDNESS_SECONDS = 0.4;
 /** EBU Tech 3341 short-term and momentary windows. */
 const SHORT_TERM_WINDOW_SECONDS = 3;
 const MOMENTARY_WINDOW_SECONDS = 0.4;
-/**
- * `measureProgramAudio` fills its frame window with a stand-in rather than
- * refusing: a render below its 2048-sample frame window comes back with a
- * dynamic range of 0 because no frame was measured. That reads as a figure, so
- * the receipt refuses it at that length instead of publishing it.
- */
+/** `measureDynamicRange` reads 2048-sample frames; a render shorter than one is too short, not silent. */
 const DYNAMIC_RANGE_FRAMES = 2048;
 
 export type BuildAgentObjectiveMeasurementsInput = {
@@ -42,7 +37,7 @@ export type BuildAgentObjectiveMeasurementsInput = {
     readonly sampleRate: number;
     readonly durationSeconds: number;
     readonly onsetTimesSec: readonly number[];
-    /** `measureProgramAudio` dynamic range, or null when it found no programme. */
+    /** `measureDynamicRange` of the programme, or null when no frame sounds. */
     readonly dynamicRangeDb: number | null;
 };
 
@@ -206,7 +201,7 @@ function spectrumMissingReason(silent: boolean, length: number): AgentObjectiveM
     if (silent) {
         return 'silent';
     }
-    return length < SPECTRUM_FRAME ? 'too-short' : 'silent';
+    return length < MIN_SPECTRUM_FRAME ? 'too-short' : 'silent';
 }
 
 function buildSpectralEntries(context: RenderMeasurementContext): MetricEntries<SpectralMetricId> {

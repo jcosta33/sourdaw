@@ -11,9 +11,9 @@ let registeredRecoveryProvider: CommandBatchPreviewWorkspaceProvider | null = nu
 
 /**
  * Command may not import the module that owns the project document, so the
- * composition root (`#/app/bootstrap`) fills both providers once at boot.
- * A later fill replaces the earlier one. A
- * provider that cannot build a workspace throws; it never answers `null`.
+ * composition root fills both providers once at boot. A later fill replaces the
+ * earlier one. A provider that cannot build a workspace throws; it never
+ * answers `null`.
  */
 export const commandBatchPreviewPort = {
     create(baseRevision: string): CommandBatchPreviewWorkspace {

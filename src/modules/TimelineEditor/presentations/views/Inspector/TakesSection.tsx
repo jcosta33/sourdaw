@@ -7,9 +7,11 @@ import { Button } from '#/components/ui/button';
 import { useStore } from '#/infra/store/useStore';
 import { takeLaneStore } from '#/modules/Arrangement/stores';
 import { setCompRegion, selectTake, flattenComp } from '#/modules/Arrangement/useCases';
+import { formatMusicalPosition } from '#/modules/Transport/useCases';
 
 import { ChoiceCard } from '../../components/Inspector/ChoiceCard';
 import { MetaText } from '../../components/Inspector/MetaText';
+import { useMeterInput } from '../../hooks/useMeterInput';
 
 type TakesSectionProps = {
     trackId: string;
@@ -32,6 +34,7 @@ type TakeLaneViewState = {
 
 export const TakesSection = ({ trackId }: TakesSectionProps): ReactElement | null => {
     const takeLaneState = useStore<TakeLaneViewState>(takeLaneStore, { lanes: [] });
+    const meter = useMeterInput();
 
     const lane = takeLaneState.lanes.find((length) => length.trackId === trackId);
     if (!lane || lane.takes.length === 0) {
@@ -54,7 +57,7 @@ export const TakesSection = ({ trackId }: TakesSectionProps): ReactElement | nul
     };
 
     return (
-        <div className="pt-2">
+        <div>
             <DawHeaderBand
                 compact
                 placement="inPanel"
@@ -78,7 +81,8 @@ export const TakesSection = ({ trackId }: TakesSectionProps): ReactElement | nul
                             <div className="min-w-0 flex-1">
                                 <span className="text-xs font-medium truncate block">{take.name}</span>
                                 <MetaText>
-                                    beat {take.startBeat}–{take.endBeat}
+                                    {formatMusicalPosition({ ...meter, beat: take.startBeat })}–
+                                    {formatMusicalPosition({ ...meter, beat: take.endBeat })}
                                 </MetaText>
                             </div>
                             {take.selected ? (

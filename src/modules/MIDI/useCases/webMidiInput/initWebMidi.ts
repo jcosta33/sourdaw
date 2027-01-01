@@ -4,14 +4,19 @@ import { trackStore } from '#/modules/Arrangement/stores';
 import { AudioEngineToken } from '#/modules/AudioEngine/useCases';
 
 import { initWebMidi as initializeWebMidi } from '../../repositories/webMidi/lifecycle/initWebMidi';
+import { releaseActiveNotesForSourceTrack } from '../../repositories/webMidi/releaseActiveNotesForSourceTrack';
+import { releaseActiveNoteVoice, type ActiveNoteReleaseInput } from '../../repositories/webMidi/releaseActiveNoteVoice';
 import { releaseHeldYeastVoices } from '../../repositories/webMidi/releaseHeldYeastVoices';
 import { releaseCapturedYeastLifecycleVoices } from '../../repositories/webMidi/routeYeastLifecycleNoteOff';
 import { routeYeastNoteOffsForTargetTrack } from '../../repositories/webMidi/routeYeastNoteOff';
+import { activeNotes } from '../../repositories/webMidi/state';
 import { WebMidiEventBus } from '../../repositories/webMidi/webMidiEventBus';
 
 import { disposeWebMidiSubscriptions } from './disposeWebMidiSubscriptions';
 import { getMidiInputTrackOwnerId } from './getMidiInputTrackOwnerId';
 import { handleWebMidiMessage } from './handleWebMidiMessage';
+import { isRoutedLiveInputWithheld } from './isRoutedLiveInputWithheld';
+import { releaseNativeLiveNote } from './releaseNativeLiveNote';
 import { resolveInstrumentTrack } from './resolveInstrumentTrack';
 import { resolveYeastNoteOffReceiver } from './resolveYeastNoteOffReceiver';
 import { setMidiInputTrack } from './setMidiInputTrack';
@@ -21,13 +26,66 @@ import { subscribeToRecordedControllerTake } from './subscribeToRecordedControll
 import { type TrackStripEngine } from './TrackStripEngine';
 import { webMidiSubscriptionState } from './webMidiSubscriptionState';
 
-function subscribeToTrackSelection(): void {
+type RoutedSourceReleaseEngine = Pick<TrackStripEngine, 'getTrackStrip'> & {
+    readonly context: { readonly currentTime: number };
+};
+
+function releaseInput(engine: RoutedSourceReleaseEngine): ActiveNoteReleaseInput {
+    return {
+        getCurrentTime: () => engine.context.currentTime,
+        getTrackStrip: (trackId) => engine.getTrackStrip(trackId),
+        releaseNativeNote: releaseNativeLiveNote,
+    };
+}
+
+function releaseVoicesOfWithheldRoutedSources(
+    trackState: typeof trackStore.value,
+    engine: RoutedSourceReleaseEngine
+): void {
+    for (const track of trackState?.tracks ?? []) {
+        if (!isRoutedLiveInputWithheld(trackState, track.id)) {
+            continue;
+        }
+        releaseActiveNotesForSourceTrack(track.id, releaseInput(engine));
+    }
+}
+
+/**
+ * A source's held note keeps the destination it was voiced on until its key-up.
+ * When its route is removed or now resolves to a different instrument or pad,
+ * stop that voice now; the held entry stays for recording and key-up, and a
+ * different source's voice on the same destination is untouched.
+ */
+function releaseVoicesWhoseRouteMoved(trackState: typeof trackStore.value, engine: RoutedSourceReleaseEngine): void {
+    for (const noteData of activeNotes.values()) {
+        const sourceTrack = trackState?.tracks.find((track) => track.id === noteData.trackId);
+        const resolved =
+            sourceTrack?.kind === 'midi' && trackState ? resolveInstrumentTrack(trackState, noteData.trackId) : null;
+        if (
+            resolved &&
+            resolved.instrumentTrack.id === noteData.instrumentTrackId &&
+            (resolved.toasterChildPad ?? null) === (noteData.toasterChildPad ?? null)
+        ) {
+            continue;
+        }
+        releaseActiveNoteVoice(noteData, releaseInput(engine), 'source-voice');
+    }
+}
+
+function subscribeToTrackSelection(engine: RoutedSourceReleaseEngine): void {
     if (webMidiSubscriptionState.disposeTrackStoreSubscription) {
         return;
     }
 
     let previousSelectedId: string | null = null;
     webMidiSubscriptionState.disposeTrackStoreSubscription = trackStore.subscribe((trackState) => {
+        // Any state read can be the notification that a routed source became
+        // muted or disabled, or that its destination moved. Stop its already
+        // sounding voices before handling the selection; the held entries
+        // stay for recording and key-up.
+        releaseVoicesOfWithheldRoutedSources(trackState, engine);
+        releaseVoicesWhoseRouteMoved(trackState, engine);
+
         const selectedId = trackState?.selectedTrackId ?? null;
         if (selectedId === previousSelectedId) {
             return;
@@ -113,7 +171,7 @@ function subscribeToYeastNotesOff(engine: TrackStripEngine): void {
 export const initWebMidi = inject({ audioEngine: AudioEngineToken })(
     ({ audioEngine }) =>
         function initWebMidi(): ReturnType<typeof initializeWebMidi> {
-            subscribeToTrackSelection();
+            subscribeToTrackSelection(audioEngine);
             subscribeToYeastNotesOff(audioEngine);
             subscribeToRecordedControllerTake();
             subscribeToHostedSinkMove();

@@ -1,5 +1,11 @@
 import { trackStore } from '#/modules/Arrangement/stores';
-import { captureProjectIdentity, captureProjectRevision } from '#/modules/CrdtDocument/useCases';
+import {
+    captureProjectIdentity,
+    captureProjectRevision,
+    DOC_PREFIX_ROOT,
+    getCrdtDoc,
+} from '#/modules/CrdtDocument/useCases';
+import { readCommittedLoopStation } from '#/utils/loopStationProjectData';
 
 import { CANONICAL_PROJECT_ID_VERSION } from '../../../models/ProjectData';
 import { listNamedProjectJsonRecords } from '../../../repositories/project/listNamedProjectJsonRecords';
@@ -22,11 +28,15 @@ function collectTrackBufferIds(track: HydratableProjectTrack, ids: Set<string>):
     collectAudioBufferId(track.frozenBufferId, ids);
     collectAudioBufferId(track.freezeState?.frozenBufferId, ids);
     for (const clip of track.clips) {
-        collectAudioBufferId(clip.bufferId, ids);
+        collectAudioBufferId(clip.bufferId ?? clip.audioBufferId, ids);
+        collectAudioBufferId(clip.originalAudioBufferId, ids);
+        collectAudioBufferId(clip.denoisedAudioBufferId, ids);
     }
     for (const alternative of track.alternatives ?? []) {
         for (const clip of alternative.clips) {
-            collectAudioBufferId(clip.bufferId, ids);
+            collectAudioBufferId(clip.bufferId ?? clip.audioBufferId, ids);
+            collectAudioBufferId(clip.originalAudioBufferId, ids);
+            collectAudioBufferId(clip.denoisedAudioBufferId, ids);
         }
     }
 }
@@ -51,6 +61,9 @@ function parseCurrentProjectSnapshot(key: string, json: string): HydratableProje
 }
 
 function collectSnapshotBufferIds(snapshot: HydratableProjectData, ids: Set<string>): void {
+    for (const { audioBufferId } of snapshot.loopStation?.slots ?? []) {
+        ids.add(audioBufferId);
+    }
     collectTrackListBufferIds(snapshot.arrangement.tracks, ids);
     for (const arrangement of snapshot.arrangements ?? []) {
         collectTrackListBufferIds(arrangement.tracks?.tracks ?? [], ids);
@@ -60,8 +73,10 @@ function collectSnapshotBufferIds(snapshot: HydratableProjectData, ids: Set<stri
 type LiveAudioTrack = {
     frozenBufferId?: string;
     freezeState?: { frozenBufferId?: string };
-    clips: readonly { audioBufferId?: string }[];
-    alternatives?: readonly { clips: readonly { audioBufferId?: string }[] }[];
+    clips: readonly { audioBufferId?: string; originalAudioBufferId?: string; denoisedAudioBufferId?: string }[];
+    alternatives?: readonly {
+        clips: readonly { audioBufferId?: string; originalAudioBufferId?: string; denoisedAudioBufferId?: string }[];
+    }[];
 };
 
 function collectLiveTrackBufferIds(tracks: readonly LiveAudioTrack[], ids: Set<string>): void {
@@ -70,10 +85,14 @@ function collectLiveTrackBufferIds(tracks: readonly LiveAudioTrack[], ids: Set<s
         collectAudioBufferId(track.freezeState?.frozenBufferId, ids);
         for (const clip of track.clips) {
             collectAudioBufferId(clip.audioBufferId, ids);
+            collectAudioBufferId(clip.originalAudioBufferId, ids);
+            collectAudioBufferId(clip.denoisedAudioBufferId, ids);
         }
         for (const alternative of track.alternatives ?? []) {
             for (const clip of alternative.clips) {
                 collectAudioBufferId(clip.audioBufferId, ids);
+                collectAudioBufferId(clip.originalAudioBufferId, ids);
+                collectAudioBufferId(clip.denoisedAudioBufferId, ids);
             }
         }
     }
@@ -103,6 +122,9 @@ export async function collectDurableOwnedAudioBufferIds(): Promise<{
     }
     const identity = captureProjectIdentity();
     const revision = captureProjectRevision();
+    for (const { audioBufferId } of readCommittedLoopStation(getCrdtDoc(DOC_PREFIX_ROOT)?.loopStation).slots) {
+        ids.add(audioBufferId);
+    }
     collectLiveTrackBufferIds(tracks.tracks, ids);
     for (const arrangement of arrangements.arrangements) {
         collectLiveTrackBufferIds(arrangement.tracks.tracks, ids);

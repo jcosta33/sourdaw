@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 
 import { getPlatformPlugins } from '#/modules/Arrangement/useCases';
 
-import { formatParameterRange, formatParameterValue, curveLabel } from '../automationLaneConstants';
+import { formatParameterRange, formatParameterValue } from '../automationLaneConstants';
 
 describe('formatParameterValue — gain', () => {
     it('returns "-∞ dB" for value <= 0', () => {
@@ -151,6 +151,14 @@ describe('formatParameterValue — small values keep precision', () => {
     });
 });
 
+function descriptorReadoutMeetsContract(parameterId: string, value: number, text: string): boolean {
+    if (parameterId === 'gain' && value === 1) {
+        // Unity linear gain formats through the gain law as exactly 0.0 dB.
+        return text === '0.0 dB';
+    }
+    return Number.parseFloat(text) !== 0;
+}
+
 describe('formatParameterValue — builtin descriptor precision', () => {
     it('never rounds a nonzero descriptor minimum or default to zero', () => {
         let checked = 0;
@@ -168,7 +176,8 @@ describe('formatParameterValue — builtin descriptor precision', () => {
                     }
                     checked++;
                     const text = formatParameterValue(value, parameter.id, parameter.unit);
-                    expect(Number.parseFloat(text), `${plugin.id}.${parameter.id} ${label}`).not.toBe(0);
+                    const readoutMeetsContract = descriptorReadoutMeetsContract(parameter.id, value, text);
+                    expect(readoutMeetsContract, `${plugin.id}.${parameter.id} ${label}`).toBe(true);
                 }
             }
         }
@@ -213,35 +222,5 @@ describe('formatParameterRange', () => {
                 parameterRange: { minValue: 0, maxValue: 1 },
             })
         ).toBe('20–80%');
-    });
-});
-
-describe('curveLabel', () => {
-    it('returns "S" for s-curve', () => {
-        expect(curveLabel('s-curve')).toBe('S');
-    });
-
-    it('returns "E" for exponential', () => {
-        expect(curveLabel('exponential')).toBe('E');
-    });
-
-    it('returns "⌐" for step', () => {
-        expect(curveLabel('step')).toBe('⌐');
-    });
-
-    it('returns "⊏" for stairs', () => {
-        expect(curveLabel('stairs')).toBe('⊏');
-    });
-
-    it('returns "~" for smooth', () => {
-        expect(curveLabel('smooth')).toBe('~');
-    });
-
-    it('returns empty string for linear', () => {
-        expect(curveLabel('linear')).toBe('');
-    });
-
-    it('returns empty string for bezier', () => {
-        expect(curveLabel('bezier')).toBe('');
     });
 });

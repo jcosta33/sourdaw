@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
+import { registerSupportingServicePorts } from '#/app/registerSupportingServicePorts';
 import { Container } from '#/infra/di/Container';
 import {
     configureAutomergeStoragePort,
@@ -9,12 +10,13 @@ import {
 } from '#/infra/store/storage/createAutomergeStorage';
 import { trackStore } from '#/modules/Arrangement/stores';
 import { createTrack, getArrangementHandlers } from '#/modules/Arrangement/useCases';
-import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
+import { clearHandlerRegistry, registerHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
 import {
     commandBatchPreflightPort,
     commandBatchPreviewPort,
     commandProjectRevisionPort,
     compileVersionedCommandBatchEnvelope,
+    executeAppAction,
     migrateLegacyAppActionToVersionedCommandEnvelope,
     serializeVersionedCommandEnvelope,
 } from '#/modules/Command/useCases';
@@ -26,6 +28,9 @@ import {
     removeCrdtDoc,
     resetCrdtProjectAuthority,
 } from '#/modules/CrdtDocument/useCases';
+import { readYeastDeviceControls } from '#/modules/Project/useCases';
+import { setActiveYeastDevice, yeastStore } from '#/modules/Yeast/stores';
+import { getYeastHandlers } from '#/modules/Yeast/useCases';
 import { type AppAction } from '#/utils/handlerContract';
 import { MAX_TRACK_NOTES_LENGTH } from '#/utils/trackNotesLimits';
 
@@ -172,12 +177,107 @@ describe('CLI command.preview internal replay guard enforcement', () => {
 
     afterEach(() => {
         resetExternalClientSession();
+        setActiveYeastDevice(null);
         clearHandlerRegistry();
         trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
         flushAutomergeStorageWrites();
         removeCrdtDoc('root');
         configureAutomergeStoragePort(null);
         Container.clear();
+    });
+
+    it('refuses Yeast previews without an isolated handler for frozen, legacy and valid actions', async () => {
+        registerSupportingServicePorts();
+        registerHandlerMap(getYeastHandlers());
+        const state = trackStore.value!;
+        const tracks = state.tracks.map((track) => {
+            if (track.id !== 'track-1') {
+                return track;
+            }
+            return {
+                ...track,
+                devices: [
+                    { id: 'yeast-1', name: 'Yeast', type: 'yeast' as const, bypassed: false, parameterValues: {} },
+                ],
+            };
+        });
+        trackStore.set({ ...state, tracks });
+        yeastStore.hydrate();
+        setActiveYeastDevice('yeast-1');
+        await executeAppAction({
+            type: 'addYeastProcessor',
+            payload: { deviceId: 'yeast-1', processorId: 'transpose', type: 'transposer', name: 'Transpose' },
+        });
+        flushAutomergeStorageWrites();
+        const rackBefore = structuredClone(readYeastDeviceControls('yeast-1'));
+        const historyBefore = structuredClone(undoHistoryStore.value);
+        const frozenState = trackStore.value!;
+        trackStore.set({
+            ...frozenState,
+            tracks: frozenState.tracks.map((track) => (track.id === 'track-1' ? { ...track, frozen: true } : track)),
+        });
+        const frozen = runPreview(
+            compilePreviewBatch(
+                {
+                    type: 'setYeastProcessorBypass',
+                    payload: { deviceId: 'yeast-1', processorId: 'transpose', bypassed: true, expectedBypassed: false },
+                },
+                'frozen-yeast'
+            )
+        );
+        expect(frozen).toMatchObject({
+            data: {
+                status: 'rejected',
+                reason: 'Action cannot execute inside an isolated preview: setYeastProcessorBypass',
+            },
+        });
+        trackStore.set(frozenState);
+        const fractional = runPreview(
+            compilePreviewBatch(
+                {
+                    type: 'setYeastProcessorParam',
+                    payload: { deviceId: 'yeast-1', processorId: 'transpose', paramId: 'semitones', value: 1.25 },
+                },
+                'fractional-yeast'
+            )
+        );
+        expect(fractional).toMatchObject({
+            data: {
+                status: 'rejected',
+                reason: 'Action cannot execute inside an isolated preview: setYeastProcessorParam',
+            },
+        });
+        const valid = runPreview(
+            compilePreviewBatch(
+                {
+                    type: 'setYeastProcessorBypass',
+                    payload: { deviceId: 'yeast-1', processorId: 'transpose', bypassed: true, expectedBypassed: false },
+                },
+                'valid-yeast'
+            )
+        );
+        expect(valid).toMatchObject({
+            data: {
+                status: 'rejected',
+                reason: 'Action cannot execute inside an isolated preview: setYeastProcessorBypass',
+            },
+        });
+        expect(readYeastDeviceControls('yeast-1')).toEqual(rackBefore);
+        expect(undoHistoryStore.value).toEqual(historyBefore);
+    });
+
+    it('previews a production isolated track output action without changing live state or history', () => {
+        const beforeTracks = structuredClone(trackStore.value);
+        const beforeHistory = structuredClone(undoHistoryStore.value);
+        const result = runPreview(
+            compilePreviewBatch(
+                { type: 'setTrackOutput', payload: { trackId: 'track-1', outputId: 'hw_out' } },
+                'valid-routing'
+            )
+        );
+        expect(result).toMatchObject({ status: 'completed', data: { status: 'previewed' } });
+        expect(trackStore.value).toEqual(beforeTracks);
+        expect(undoHistoryStore.value).toEqual(beforeHistory);
     });
 
     it('refuses guarded oversize setTrackNotes, guarded master hideTrack, and guarded out-of-range setTrackHeight', () => {

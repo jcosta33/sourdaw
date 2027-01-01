@@ -3,6 +3,7 @@ import { type ExportAudioSource, type ExportByteWriter, type ExportEncodeResult 
 import { type PcmDitherOptions } from './convertFloatChannelsToPcm';
 import { createPcmBlockReader } from './createPcmBlockReader';
 import { keepsOvers } from './keepsOvers';
+import { planWavLayout } from './planWavLayout';
 
 function validateWavShape(buffer: ExportAudioSource, bitDepth: number, blockAlign: number, totalLength: number): void {
     if (
@@ -20,19 +21,6 @@ function validateWavShape(buffer: ExportAudioSource, bitDepth: number, blockAlig
     ) {
         throw new Error('WAV export exceeds RIFF32 limits or has invalid PCM settings.');
     }
-}
-
-/**
- * Float is a non-PCM format, so its `fmt ` carries a zero cbSize and a `fact` chunk follows it.
- * An odd-sized `data` body takes one pad byte, which the RIFF size counts and the data size does not.
- */
-function planWavLayout(bitDepth: 16 | 24 | 32, dataLength: number) {
-    const fmtSize = bitDepth === 32 ? 18 : 16;
-    const factChunkLength = bitDepth === 32 ? 12 : 0;
-    // RIFF/WAVE (12), the `fmt ` chunk, the `fact` chunk and the `data` chunk header (8).
-    const headerLength = 12 + 8 + fmtSize + factChunkLength + 8;
-    const padLength = dataLength % 2;
-    return { fmtSize, factChunkLength, headerLength, padLength, totalLength: headerLength + dataLength + padLength };
 }
 
 function buildWavHeader(input: {

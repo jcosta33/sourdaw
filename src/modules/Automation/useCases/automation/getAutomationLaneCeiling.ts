@@ -23,10 +23,9 @@ const LEGACY_GAIN_MAX_VALUE = 1;
  *
  * Reconciling it at read time rather than by rewriting the stored value is not
  * a preference — a sanitizer that rewrites a scalar is indistinguishable from
- * document corruption to `findAutomergeStorageRawProjectionLosses`, which
- * compares the projection against the raw document with `Object.is`, and a
- * project holding a legacy gain lane would stall at repair-required instead of
- * opening. See the note on `automationStore`'s `sanitize`.
+ * document corruption to the storage layer, which compares the projection
+ * against the raw document with `Object.is`, and a project holding a legacy
+ * gain lane would stall at repair-required instead of opening.
  *
  * Only the exact legacy default is reinterpreted, and only on a lane that is
  * unambiguously a track fader's own:
@@ -34,7 +33,7 @@ const LEGACY_GAIN_MAX_VALUE = 1;
  * - `maxValue` must be the legacy `1`. A lane whose range came from a
  *   parameter-range resolver keeps the range that parameter defined.
  * - `minValue` must be `0`. A gain lane with `minValue < 0` is a **decibel**
- *   lane — `automationScheduling.ts` reads exactly that predicate and applies
+ *   lane — the scheduler reads exactly that predicate and applies
  *   `dbToGain(value)` — so its `maxValue: 1` means `+1 dB`, and reinterpreting
  *   it as {@link FADER_MAX_GAIN} would hand back a number in the wrong unit.
  * - `clipId` must be absent. A clip's own gain lane is bounded by the clip, not

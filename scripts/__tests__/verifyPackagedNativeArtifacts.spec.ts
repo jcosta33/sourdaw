@@ -16,7 +16,7 @@ const targets: Target[] = [
 ];
 
 // Minimal images contain a real header table and one file-backed segment/section.
-// Header layouts follow Mach-O loader.h, the ELF gABI and Microsoft's PE format.
+// Header layouts follow the Mach-O loader structures, the ELF gABI and Microsoft's PE format.
 function image(target: Target, addon: boolean): Buffer {
     const bytes = Buffer.alloc(512);
     if (target.platform === 'darwin') {

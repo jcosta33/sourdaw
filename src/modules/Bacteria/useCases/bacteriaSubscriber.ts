@@ -16,7 +16,7 @@ type BacteriaSubscriberEventBus = {
  *
  * A freshly built Bacteria worklet always starts with an empty routing table —
  * nothing in its construction reads the document. Without this, every reload
- * silently drops the routing even though `commitBacteriaModAssignments` faithfully
+ * silently drops the routing even though `commitBacteriaDeviceState` faithfully
  * wrote it: the document was correct, the panel just never asked it for the
  * table on the device's next appearance.
  *

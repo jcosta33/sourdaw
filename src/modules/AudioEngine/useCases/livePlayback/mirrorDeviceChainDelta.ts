@@ -1,5 +1,5 @@
 /**
- * Mirror one device-chain change onto the rolling native engine (#3575).
+ * Mirror one device-chain change onto the rolling native engine.
  *
  * Web Audio takes a chain edit the moment it is committed. Before this, a
  * native session took it only on the next play, because the only route into the
@@ -18,14 +18,14 @@
  * play batch, and a mid-roll change the native strip cannot host — an
  * unbuildable device on a contributing strip — is *declined*, not re-carried:
  * the engineer is told it takes effect on the next play, when the carrier law
- * reads the new chain (ADR 0044's fifth accepted cost).
+ * reads the new chain.
  *
  * It is not a failure route either. The Web Audio delta has already landed by
  * the time this runs, and a native decline is not a runtime-graph failure — so
  * the caller fires it and forgets it, and nothing here throws into a project
  * mutation.
  *
- * ── A changed bank key rebuilds the device in place (#4203) ───────────────
+ * ── A changed bank key rebuilds the device in place ───────────────────────
  *
  * A device that keeps its id and position but now projects a different
  * `sampleBankKey` — a musician picked another Levain instrument mid-take — is
@@ -62,8 +62,8 @@ import { notifyDeferredChainChange } from './notifyDeferredChainChange';
 import { pendingNativeDeviceInserts } from './pendingNativeDeviceInserts';
 // A re-inserted chain reaches `map_device` under the strip's `contributes_audio`,
 // which refuses the whole batch by device and key over one camelCase id it does
-// not hold a vocabulary for — every `insert-device` this file builds carries a
-// projected device, not the raw project one.
+// not hold a vocabulary for — every `insert-device` this use case builds carries
+// a projected device, not the raw project one.
 import { projectDeviceForNativeBody } from './projectDeviceForNativeBody';
 import { projectsToDifferentNativeBank } from './projectsToDifferentNativeBank';
 import { readNativeChain } from './readNativeChain';
@@ -130,7 +130,7 @@ function latchedPedalsFor(track: Track): readonly AudioGraphCommand[] {
  * The `after` devices this edit rebuilds because their projected sample bank
  * key changed, even though the device itself neither joined nor left the
  * chain — the one change an insert-and-remove-by-id diff cannot see on its
- * own (see this file's header).
+ * own.
  */
 function swappedDevices(before: readonly Device[], after: readonly Device[]): readonly Device[] {
     const beforeById = new Map(before.map((device) => [device.id, device]));
@@ -185,8 +185,8 @@ function editChain(
         trackId: after.id,
         deviceId,
     }));
-    // The chain as the engine will hold it once the removals above land, and it
-    // is what the indices below are counted against — an insert placed against
+    // The chain as the engine will hold it once the removals land, and it is
+    // what the indices are counted against — an insert placed against
     // the pre-removal chain would sit one slot too far along.
     let projected = nativeChain.filter((id) => !removed.includes(id));
     for (const device of after.devices) {
@@ -246,7 +246,7 @@ function passesTargetDevice(trackId: string, deviceId: string): boolean {
  *
  * A removal, only of a device a pass still targets (the automation pass's
  * parameters or the MIDI pass's notes): the next pump would name
- * a device the graph no longer has, which `graph.rs` refuses whole as `unknown
+ * a device the graph no longer has, which the engine refuses whole as `unknown
  * device` — and testing the pass rather than the device's kind is both the
  * narrower rule and the exact one, because the pass's own targets are the only
  * devices a pump can name.

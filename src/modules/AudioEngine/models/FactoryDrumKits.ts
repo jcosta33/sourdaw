@@ -2,8 +2,7 @@
  * Factory drum kit preset data.
  *
  * Static const definitions of built-in drum kits, plus pure accessors.
- * No I/O — this is a model registry, co-located with the `DrumKit` /
- * `DrumKitVoice` shapes in `SynthModels.ts`.
+ * No I/O — this is a model registry co-located with the drum kit shapes.
  */
 
 import { type SynthParams, defaultSynthParams, type DrumKit, type DrumKitVoice } from './SynthModels';
@@ -379,8 +378,6 @@ const KIT_ACOUSTIC: DrumKit = {
     ],
 };
 
-// ── Kit 5: Lo-fi / Vinyl — dusty, filtered, longer decays ─────────────
-
 const KIT_LOFI: DrumKit = {
     id: 'kit-lofi',
     name: 'Lo-fi Vinyl',
@@ -467,8 +464,6 @@ const KIT_LOFI: DrumKit = {
         }),
     ],
 };
-
-// ── Kit 6: Trap — tuned 808 kick, tight snaps, fast hats ────────────
 
 const KIT_TRAP: DrumKit = {
     id: 'kit-trap',

@@ -1,7 +1,7 @@
 import { getAllTracks } from '#/modules/Arrangement/useCases';
 
 import { loopStationStore } from '../../stores/loopStationStore';
-import { getLaunchableTracks } from '../getLaunchableTracks';
+import { getLoopStationTracks } from '../getLoopStationTracks';
 
 import { toggleRecord } from './toggleRecord';
 import { triggerSlot } from './triggerSlot';
@@ -18,18 +18,18 @@ type TriggerPadInput = {
 /**
  * Resolve the Loop Station grid pad at (row, column) → (trackId, row) and
  * dispatch to the matching slot. Plain press triggers playback of the slot;
- * shift-press routes to `toggleRecord` on that slot. Columns index the
- * launchable tracks (no master, no folders), matching the grid. No-op when the
- * column exceeds the launchable track count or no slot exists at that coordinate.
+ * shift-press routes to `toggleRecord` on that slot. Columns match the grid:
+ * the audio tracks, then any other track that still holds a loop. No-op when
+ * there is no such column or no slot exists at that coordinate.
  */
 export function triggerPad({ row, column, record }: TriggerPadInput): void {
-    const tracks = getLaunchableTracks(getAllTracks());
-    const track = tracks[column];
-    if (!track) {
-        return;
-    }
     const state = loopStationStore.value;
     if (!state) {
+        return;
+    }
+    const tracks = getLoopStationTracks(getAllTracks(), state.slots);
+    const track = tracks[column];
+    if (!track) {
         return;
     }
     const slot = state.slots.find((s) => s.trackId === track.id && s.row === row);

@@ -2,7 +2,7 @@
 type: spec
 id: SPEC-dawproject-interchange
 title: DAWproject import/export and .sourdaw bundle
-status: draft
+status: in-progress
 owner: The Sourdaw team
 sources:
   - intake/implementation-gaps.md

@@ -189,6 +189,8 @@ vi.mock('#/modules/Project/useCases', () => ({
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
     return {
+        readSoloWithheldPadIndexes: actual.readSoloWithheldPadIndexes,
+        engineParameterAdmissionRegistry: actual.engineParameterAdmissionRegistry,
         isNativeProgrammeOutputOwned: () => false,
         setTrackVcaMultiplier: vi.fn(),
         requestNativeLiveClipMove: vi.fn(),
@@ -245,6 +247,9 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         getDeviceChainTailSeconds: vi.fn(() => 0),
         getFrozenTrackPrintedLatency: vi.fn(() => 0),
         getMasterAnalyser: vi.fn(() => null),
+        getMasterPeakLevel: vi.fn(() => null),
+        getMasterSpectrumAnalyser: vi.fn(),
+        isMasterSpectrumWholeMix: vi.fn(() => true),
         getRuntimeGraphRevision: vi.fn(() => 0),
         getTrackAnalyser: vi.fn(() => null),
         getTrackStrip: vi.fn(),
@@ -290,6 +295,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         isDrumDevice: actual.isDrumDevice,
         resolveDrumKitBy: actual.resolveDrumKitBy,
         resolveDrumKitOutputGain: actual.resolveDrumKitOutputGain,
+        resolveDrumKitVoice: actual.resolveDrumKitVoice,
         resolveLiveNoteControls: actual.resolveLiveNoteControls,
         resolveNoteReceivingInstrument: actual.resolveNoteReceivingInstrument,
     };

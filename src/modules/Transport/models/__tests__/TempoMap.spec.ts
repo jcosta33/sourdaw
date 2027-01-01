@@ -645,3 +645,39 @@ describe('samplesToBeat exactness across flat and ramped maps', () => {
         expect(samplesToBeat(changes, Number.NEGATIVE_INFINITY, 120, sampleRate)).toBe(Number.NEGATIVE_INFINITY);
     });
 });
+
+describe('samplesToBeat degenerate tempos and extreme beat magnitudes', () => {
+    it('returns NaN instead of hanging when the default tempo is not positive finite', () => {
+        expect(samplesToBeat([], 1, -120, 1)).toBeNaN();
+        expect(samplesToBeat([], -1, -120, 1)).toBeNaN();
+        expect(samplesToBeat([], 1, 0, 1)).toBeNaN();
+        expect(samplesToBeat([], 0, -120, 1)).toBe(0);
+    });
+
+    it('returns NaN instead of hanging when a map change has a non-positive tempo', () => {
+        const negativeMap: TempoChange[] = [{ id: 'a', beat: 0, tempo: -120, curve: 'instant' }];
+        expect(samplesToBeat(negativeMap, 1, 120, 1)).toBeNaN();
+        expect(samplesToBeat(negativeMap, -1, 120, 1)).toBeNaN();
+
+        const laterNegative: TempoChange[] = [
+            { id: 'a', beat: 0, tempo: 120, curve: 'instant' },
+            { id: 'b', beat: 4, tempo: -120, curve: 'instant' },
+        ];
+        expect(samplesToBeat(laterNegative, 10, 120, 1)).toBeNaN();
+    });
+
+    it('uses an overflow-safe midpoint on huge-beat ramps near 1e308', () => {
+        const hugeRamp: TempoChange[] = [
+            { id: 'a', beat: 0, tempo: 999, curve: 'instant' },
+            { id: 'b', beat: 1e308, tempo: 999, curve: 'linear' },
+            { id: 'c', beat: 1.02e308, tempo: 998, curve: 'instant' },
+        ];
+        const targetBeat = 1.01e308;
+        const targetSeconds = secondsBetweenBeats(hugeRamp, 0, targetBeat, 120);
+        expect(Number.isFinite(targetSeconds)).toBe(true);
+
+        const recovered = samplesToBeat(hugeRamp, targetSeconds, 120, 1);
+        expect(Number.isFinite(recovered)).toBe(true);
+        expect(Math.abs(recovered - targetBeat) / targetBeat).toBeLessThan(1e-12);
+    });
+});

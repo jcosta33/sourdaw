@@ -186,9 +186,32 @@ describe('MasterGainControl', () => {
 
         openEnterValue();
         const initialValue = promptMocks.promptUser.mock.calls[0]?.[0]?.initialValue;
-        expect(initialValue).toBe('-1.8 dB');
+        expect(initialValue).toBe('−1.8 dB');
         await act(async () => {
             prompt.resolve(initialValue ?? null);
+            await prompt.promise;
+        });
+
+        expect(onChange).not.toHaveBeenCalled();
+    });
+
+    it('takes the shown level typed back with a hyphen as unchanged', async () => {
+        const onChange = vi.fn();
+        const prompt = deferredPrompt();
+        promptMocks.promptUser.mockReturnValueOnce(prompt.promise);
+        render(
+            <MasterGainControl
+                value={0.8123456789}
+                onChange={onChange}
+                onEnterValue={onChange}
+                onResetToDefault={onChange}
+                {...menuActions()}
+            />
+        );
+
+        openEnterValue();
+        await act(async () => {
+            prompt.resolve('-1.8 dB');
             await prompt.promise;
         });
 

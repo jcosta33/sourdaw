@@ -58,14 +58,35 @@ describe('MixHealthDialog', () => {
         expect(screen.getByText('Mentor report')).toBeInTheDocument();
     });
 
-    it('shows why the analysis could not run and how to proceed', async () => {
+    it('shows the no-model failure as an error and keeps ELI5 unavailable', async () => {
         mocks.mixHealthAnalysis.mockRejectedValue(new Error(NEEDS_MODEL_MESSAGE));
 
         render(<MixHealthDialog open onOpenChange={vi.fn()} />);
 
-        expect(await screen.findByText(NEEDS_MODEL_MESSAGE)).toBeInTheDocument();
+        const failure = await screen.findByRole('alert');
+        expect(failure).toHaveTextContent(NEEDS_MODEL_MESSAGE);
+        expect(screen.getByText('Analysis failed')).toBeInTheDocument();
+        expect(screen.queryByText('Mentor report')).not.toBeInTheDocument();
         expect(screen.queryByText(/Cloud AI/)).not.toBeInTheDocument();
         expect(screen.queryByText('Mentor is thinking...')).not.toBeInTheDocument();
+
+        const eli5Button = screen.getByRole('button', { name: "Explain Like I'm 5" });
+        expect(eli5Button).toBeDisabled();
+        fireEvent.click(eli5Button);
+        expect(mocks.explainMixHealthReport).not.toHaveBeenCalled();
+    });
+
+    it('presents an analysis failure as plain error text rather than mentor markdown', async () => {
+        const failureMessage = '**Model unavailable** [guide](https://example.com/guide)';
+        mocks.mixHealthAnalysis.mockRejectedValue(new Error(failureMessage));
+
+        render(<MixHealthDialog open onOpenChange={vi.fn()} />);
+
+        const failure = await screen.findByRole('alert');
+        expect(failure).toHaveTextContent(failureMessage);
+        expect(failure.querySelector('strong')).toBeNull();
+        expect(failure.querySelector('a')).toBeNull();
+        expect(screen.queryByText('Mentor report')).not.toBeInTheDocument();
     });
 
     it('requests an ELI5 explanation of the current report', async () => {
@@ -81,7 +102,9 @@ describe('MixHealthDialog', () => {
         render(<MixHealthDialog open onOpenChange={vi.fn()} />);
         await screen.findByText('Technical report body.');
 
-        fireEvent.click(screen.getByRole('button', { name: "Explain Like I'm 5" }));
+        const eli5Button = screen.getByRole('button', { name: "Explain Like I'm 5" });
+        expect(eli5Button).not.toBeDisabled();
+        fireEvent.click(eli5Button);
 
         expect(mocks.explainMixHealthReport).toHaveBeenCalledTimes(1);
         expect(mocks.explainMixHealthReport.mock.calls[0]?.[0].report).toBe('Technical report body.');

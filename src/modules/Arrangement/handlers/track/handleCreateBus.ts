@@ -110,8 +110,8 @@ export const handleCreateBus = createHandler<'createBus'>({
         pendingCreatedBusGuards.delete(action);
         return result;
     },
-    describe: (action) => {
-        const description = handleAddTrack.describe(toCreatingAddTrackAction(action));
+    describe: (action, context) => {
+        const description = handleAddTrack.describe(toCreatingAddTrackAction(action), context);
         const generatedMidiStateGuard = {
             entityJson: '',
             midiByClipIdJson: JSON.stringify({}),

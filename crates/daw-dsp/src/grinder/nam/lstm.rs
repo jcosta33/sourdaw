@@ -1,6 +1,6 @@
-//! LSTM runtime mirroring NAMCore's `NAM/lstm.cpp`: stacked cells with
-//! row-major `(4h, input + h)` weight matrices, i-f-g-o gate order, initial
-//! hidden/cell states carried in the weight array, and a linear head.
+//! LSTM runtime mirroring NAMCore: stacked cells with row-major
+//! `(4h, input + h)` weight matrices, i-f-g-o gate order, initial hidden/cell
+//! states carried in the weight array, and a linear head.
 
 use serde_json::Value;
 

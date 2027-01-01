@@ -2,6 +2,7 @@ import { type Locator, type Page } from '@playwright/test';
 
 import { expect, test } from './e2eTest';
 import { launch_new_project, setupWorkspace } from './e2eUtils';
+import { expectPianoRollScaleKey, pianoRollTool, togglePianoRollScaleKey } from './helpers/pianoRollToolbar';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 
@@ -33,24 +34,23 @@ async function openPianoRollOnNewClip(page: Page): Promise<void> {
 
 async function paintOneNote(page: Page): Promise<void> {
     const pianoRoll = page.getByLabel('Piano roll editor');
-    const paint = page.getByRole('button', { name: 'Toggle paint mode' });
+    const paint = pianoRollTool(page, 'Paint');
     const noteCount = page.getByTestId('selected-clip-note-count');
 
     await expect(noteCount).toHaveText('0 notes');
-    await expect(paint).toHaveAttribute('aria-pressed', 'false');
+    await expect(paint).toHaveAttribute('aria-checked', 'false');
     await paint.click();
-    await expect(paint).toHaveAttribute('aria-pressed', 'true');
+    await expect(paint).toHaveAttribute('aria-checked', 'true');
     await pianoRoll.click({ position: { x: 200, y: 130 } });
     await expect(noteCount).toHaveText('1 note');
 }
 
 async function readAdvancedBarsBeatsTicks(playhead: Locator): Promise<string | undefined> {
     // A readout with fewer spans leaves the missing parts empty, which the patterns below reject.
-    const [label, bar = '', firstSeparator, beat = '', secondSeparator, tick = ''] = await playhead
+    const [bar = '', firstSeparator, beat = '', secondSeparator, tick = ''] = await playhead
         .locator(':scope > span')
         .allTextContents();
     if (
-        label !== 'Bars' ||
         firstSeparator !== '.' ||
         secondSeparator !== '.' ||
         !/^[1-9]\d*$/.test(bar) ||
@@ -120,25 +120,22 @@ test.describe('MIDI piano-roll editing and playback on a new clip', () => {
 
     test('step input inserts a note from the focused piano-roll keyboard shortcut', async ({ page }) => {
         const pianoRoll = page.getByLabel('Piano roll editor');
-        const step = page.getByRole('button', { name: 'Toggle step input mode' });
+        const step = pianoRollTool(page, 'Step input');
         const noteCount = page.getByTestId('selected-clip-note-count');
 
         await expect(noteCount).toHaveText('0 notes');
         await step.click();
-        await expect(step).toHaveAttribute('aria-pressed', 'true');
+        await expect(step).toHaveAttribute('aria-checked', 'true');
         await pianoRoll.focus();
         await page.keyboard.press('Control+Space');
         await expect(noteCount).toHaveText('1 note');
     });
 
     test('fold and constrain remain enabled while painting a note', async ({ page }) => {
-        const fold = page.getByRole('button', { name: 'Toggle fold to scale' });
-        const constrain = page.getByRole('button', { name: 'Constrain notes to scale' });
-
-        await fold.click();
-        await constrain.click();
-        await expect(fold).toHaveAttribute('aria-pressed', 'true');
-        await expect(constrain).toHaveAttribute('aria-pressed', 'true');
+        await togglePianoRollScaleKey(page, 'Fold');
+        await togglePianoRollScaleKey(page, 'Constrain');
+        await expectPianoRollScaleKey(page, 'Fold', true);
+        await expectPianoRollScaleKey(page, 'Constrain', true);
         await paintOneNote(page);
     });
 });

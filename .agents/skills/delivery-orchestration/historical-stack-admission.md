@@ -32,7 +32,7 @@ Local reflogs are mutable operational records, not cryptographic attestations. S
 merge-base, cached base SHA, workflow associations and prose cannot substitute for a missing witness.
 
 Admission revalidates remote facts, clean child ownership/head, native logs and cycles before each
-mutation. It atomically retains an immutable `.admission.json` receipt beside the descriptor, writes
+mutation. It atomically retains an immutable admission receipt beside the descriptor, writes
 the marker next, and installs the descriptor last. Receipt-only and marker-only interruptions refuse
 ordinary publication, review, closure and synchronization through their common registered-lineage
 reader. Repeat the exact admission to finish a matching interruption or replay matching completion;

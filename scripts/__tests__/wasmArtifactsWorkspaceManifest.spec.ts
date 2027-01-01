@@ -7,13 +7,13 @@ import { wasmArtifacts } from '../wasm-artifacts';
 import { workspaceDependencyNames, workspaceManifestFingerprintInput } from '../workspaceManifestFingerprint';
 
 /**
- * #3473: `hashCrateClosure` used to hash the raw bytes of the workspace-root
- * `Cargo.toml`, so an unrelated `[workspace].members` edit — a new crate, a
- * comment, reflowed whitespace — moved every wasm package's recorded hash and
- * reddened `pnpm wasm:verify` for no byte change in any cdylib. These specs
- * pin the canonical rendering (`workspaceManifestFingerprintInput`) and the
- * used-dependency scan (`workspaceDependencyNames`) it depends on, and the
- * injectable-manifest wiring on `hashCrateClosure` itself.
+ * The WASM crate closure hash used to hash the raw bytes of the workspace-root
+ * Cargo manifest, so an unrelated `[workspace].members` edit — a new crate, a
+ * comment, reflowed whitespace — moved every wasm package's recorded hash for
+ * no byte change in any cdylib. These specs pin the canonical rendering
+ * (`workspaceManifestFingerprintInput`) and the used-dependency scan
+ * (`workspaceDependencyNames`) it depends on, and the revision closure hash
+ * itself.
  */
 
 const baseManifest = `[workspace]
@@ -279,7 +279,7 @@ never closed
 
         const rendered = workspaceManifestFingerprintInput(rootManifest, new Set(['windows']));
 
-        // Pinned from the pre-change implementation: any drift moves every wasm package hash.
+        // Any drift moves every wasm package hash.
         expect(createHash('sha256').update(rendered).digest('hex')).toBe(
             'ee4051abae18785c645356c92957fd78e011b0fbc033d12b8b3044127f0490ef'
         );
@@ -365,13 +365,15 @@ broken-dep = 1.0
     });
 });
 
-describe('hashCrateClosure (integration, real repository)', () => {
-    it('is stable across repeated calls for the same crate', () => {
-        const first = wasmArtifacts.hashCrateClosure('crates/daw-wasm-decoder');
-        const second = wasmArtifacts.hashCrateClosure('crates/daw-wasm-decoder');
+describe('hashCrateClosureAtRevision (integration, real repository)', () => {
+    // The first real-repository Git read can be cold under load; this test asserts stability, not speed.
+    it('is stable across repeated calls for the same crate and revision', () => {
+        const first = wasmArtifacts.hashCrateClosureAtRevision('crates/daw-wasm-decoder', 'HEAD');
+        const second = wasmArtifacts.hashCrateClosureAtRevision('crates/daw-wasm-decoder', 'HEAD');
 
         expect(first).toEqual(second);
-    });
+        expect(first).toMatch(/^sha256:[0-9a-f]{64}$/);
+    }, 120_000);
 
     it('renders the real root Cargo.toml down to profile tables only, dropping members and unrelated crates', () => {
         const crateDir = 'crates/daw-wasm-decoder';
@@ -388,28 +390,11 @@ describe('hashCrateClosure (integration, real repository)', () => {
         expect(rendered).toContain('[profile.release]');
         expect(rendered).not.toContain('members');
         expect(rendered).not.toContain('sourdaw-harness-tone');
-    });
+        expect(wasmArtifacts.hashCrateClosureAtRevision(crateDir, 'HEAD')).toMatch(/^sha256:[0-9a-f]{64}$/);
+    }, 30_000);
 
-    it('accepts an injectable root manifest text and is unaffected by an extra member and an extra profile comment', () => {
-        const realManifestText = readFileSync(wasmArtifacts.absolute('Cargo.toml'), 'utf8');
-        const baseline = wasmArtifacts.hashCrateClosure('crates/daw-wasm-decoder', realManifestText);
-
-        const editedManifestText = realManifestText
-            .replace('"crates/sourdaw-native"', '"crates/sourdaw-native",\n    "crates/fake-member-for-spec"')
-            .replace('opt-level = 3', 'opt-level = 3 # unrelated comment');
-
-        expect(editedManifestText).toContain('"crates/fake-member-for-spec"');
-        expect(editedManifestText).toContain('opt-level = 3 # unrelated comment');
-
-        expect(wasmArtifacts.hashCrateClosure('crates/daw-wasm-decoder', editedManifestText)).toEqual(baseline);
-    });
-
-    it('moves when an injected root manifest changes [profile.release] opt-level', () => {
-        const realManifestText = readFileSync(wasmArtifacts.absolute('Cargo.toml'), 'utf8');
-        const baseline = wasmArtifacts.hashCrateClosure('crates/daw-wasm-decoder', realManifestText);
-
-        const optLevelChanged = realManifestText.replace('opt-level = 3', 'opt-level = 2');
-
-        expect(wasmArtifacts.hashCrateClosure('crates/daw-wasm-decoder', optLevelChanged)).not.toEqual(baseline);
-    });
+    it('hashes distinct crate closures differently', () => {
+        const baseline = wasmArtifacts.hashCrateClosureAtRevision('crates/daw-wasm-decoder', 'HEAD');
+        expect(baseline).not.toBe(wasmArtifacts.hashCrateClosureAtRevision('crates/daw-dsp', 'HEAD'));
+    }, 30_000);
 });

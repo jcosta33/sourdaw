@@ -9,6 +9,7 @@ import {
     MIN_TIMELINE_COLUMN_WIDTH,
     MIN_TRACK_LIST_WIDTH,
     SHELL_RESIZE_HANDLE_WIDTH,
+    SHELL_WINDOW_PADDING,
 } from '../allocateMainFirstWidths';
 
 describe('allocateMainFirstWidths', () => {
@@ -38,9 +39,9 @@ describe('allocateMainFirstWidths', () => {
         // Nightly display-scale iframe: innerWidth 640, defaults from WorkspaceState,
         // inspector minWidth 200, sidebar minWidth 180, both panels plus track list open.
         const viewportWidth = 640;
-        const shellHandles = 2 * SHELL_RESIZE_HANDLE_WIDTH;
+        const shellGaps = 2 * SHELL_WINDOW_PADDING + 2 * SHELL_RESIZE_HANDLE_WIDTH;
         const shell = allocateMainFirstWidths({
-            available: viewportWidth - shellHandles,
+            available: viewportWidth - shellGaps,
             minMain: MIN_ARRANGE_COLUMN_WIDTH,
             sides: [
                 { preferred: defaultWorkspaceState.sidebarWidth, min: 180 },
@@ -52,7 +53,9 @@ describe('allocateMainFirstWidths', () => {
         expect(shell.main).toBeGreaterThanOrEqual(MIN_ARRANGE_COLUMN_WIDTH);
         expect(shell.sides[0]).toBeLessThan(defaultWorkspaceState.sidebarWidth);
         expect(shell.sides[1]).toBeLessThan(defaultWorkspaceState.inspectorWidth);
-        expect(shell.sides[0]! + shell.sides[1]! + shell.main + shellHandles).toBeCloseTo(viewportWidth);
+        expect(shell.sides[0]! + shell.sides[1]! + shell.main + shellGaps).toBeCloseTo(viewportWidth);
+        // 640 less the two 6px margins, the two 6px handles and the 220px centre.
+        expect(shell.sides[0]! + shell.sides[1]!).toBeCloseTo(396);
 
         const arrange = allocateMainFirstWidths({
             available: shell.main - ARRANGE_RESIZE_HANDLE_WIDTH,

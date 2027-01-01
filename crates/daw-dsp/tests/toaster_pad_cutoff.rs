@@ -136,10 +136,10 @@ fn the_middle_of_the_controls_travel_resonates_three_decades_geometric() {
     assert_corner_lands_on(632.46, "half travel");
 }
 
-/// `trigger16Level.ts:26-36` writes `20 * 1000 ** ((i + 1) / 16)` into
-/// `filterCutoff` for grid position `i`, so 16-Levels filter mode moves *any*
-/// pad of *any* kit through this path — a far wider population than the one kit
-/// that ships explicit cutoffs.
+/// The 16-Levels grid writes `20 * 1000 ** ((i + 1) / 16)` into `filterCutoff`
+/// for grid position `i`, so 16-Levels filter mode moves *any* pad of *any* kit
+/// through this path — a far wider population than the one kit that ships
+/// explicit cutoffs.
 #[test]
 fn sixteen_levels_filter_mode_lands_each_grid_position_where_it_asked() {
     // Positions 3, 7 and 11 of 16. Position 15 is the top of the grid and lands

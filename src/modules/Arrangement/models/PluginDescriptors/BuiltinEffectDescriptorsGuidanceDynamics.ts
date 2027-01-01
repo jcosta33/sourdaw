@@ -6,11 +6,8 @@ import { NO_SOURCE_SPECIFIC_MODULATION, analysisGuidance, effectGuidance } from 
  * effect descriptors: compression, limiting, de-essing, gain staging, and
  * loudness metering.
  *
- * Split out of BuiltinEffectDescriptorsGuidance.ts, which the whole built-in
- * guidance table would otherwise exceed the repository's max-lines ceiling
- * to hold in one file; BuiltinEffectDescriptorsGuidance.ts spreads this
- * table together with its Tone and TimeAndSpace counterparts and re-exports
- * the combined table. This file owns only guidance data, never descriptor
+ * Guidance is split by device family to keep each table under the repository's
+ * max-lines ceiling. This module owns only guidance data, never descriptor
  * parameter shape. A new dynamics-family device's guidance belongs here.
  */
 

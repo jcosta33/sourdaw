@@ -1,6 +1,6 @@
 import { captureProjectRootIdentity, DOC_PREFIX_ROOT, getCrdtDoc } from '#/modules/CrdtDocument/useCases';
 
-import { sanitizeTrackSnapshot } from '../stores/trackStore';
+import { sanitizeTrackSnapshot } from '../stores/trackSnapshotDecode';
 
 /** Capture before optimistic publication; every deferred runtime effect rechecks this root. */
 export function captureTrackRemovalRuntimeAuthority() {

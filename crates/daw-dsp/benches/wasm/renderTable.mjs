@@ -1,19 +1,15 @@
 #!/usr/bin/env node
 /**
- * Regenerate the numeric sections of `benches/quantum-cost-table.md` from the
- * retained `benches/quantum-cost-table.json`.
- *
- *     node crates/daw-dsp/benches/wasm/renderTable.mjs
+ * Regenerate the numeric sections of the published cost table's Markdown from
+ * the retained JSON.
  *
  * Every figure in the published table is written by this script from the JSON
  * the run emitted. No number in that document is typed by hand.
  *
- * That is not tidiness. The first version of this table hand-transcribed every
- * figure from console output that was never committed, which meant two later
- * questions — was that p95 credible, was that occupancy check real — could not
- * be settled from the artifact at all, only re-litigated by re-running. The
- * JSON is the primary record; the markdown is a rendering of it; and the prose
- * around the generated block is the only part a human writes.
+ * That is not tidiness: hand-transcribed figures from console output cannot
+ * answer a later question about credibility or occupancy, only re-running can.
+ * The JSON is the primary record; the markdown is a rendering of it; and the
+ * prose around the generated block is the only part a human writes.
  *
  * The generated region is delimited by `<!-- generated:begin -->` and
  * `<!-- generated:end -->`. Prose outside those markers is preserved.
@@ -115,9 +111,9 @@
  */
 
 /**
- * The shape of `benches/quantum-cost-table.json` as this renderer reads it:
- * only the fields the table renders, so a field the JSON gains but the table
- * never shows is not a type error here.
+ * The shape of the retained table JSON as this renderer reads it: only the
+ * fields the table renders, so a field the JSON gains but the table never
+ * shows is not a type error here.
  *
  * @typedef {object} QuantumCostTable
  * @property {TableMachine} machine
@@ -175,7 +171,7 @@ export function renderConsoleReference(rows, ref, budget) {
     if (audioBad.length > 0) {
         verdict = `NOT DECIDED: unreliable reference audio medians (${audioBad.map(([id]) => id).join(', ')}).`;
     } else if (ref.audioWorstQuantumUpperMs < budget) {
-        verdict = 'DECIDED: the upper bound already fits.';
+        verdict = 'AUDIO COMPUTE DECIDED: the upper bound already fits.';
     } else if (ref.audioFloorMs > budget) {
         verdict = 'DECIDED THE OTHER WAY: the lower bound already exceeds budget.';
     } else {
@@ -187,6 +183,11 @@ export function renderConsoleReference(rows, ref, budget) {
         `  worst quantum ${sig2(ref.audioWorstQuantumUpperMs)} ms (${pct(ref.audioWorstQuantumUpperMs)}) ${worstLabel}, + the largest duty spike`,
         `  WORKER >= ${sig2(ref.workerFloorMs)} ms (${pct(ref.workerFloorMs)}) lower bound; ${sig2(ref.workerMedianMs)} ms (${pct(ref.workerMedianMs)}) ${workerLabel}`,
         `  ${verdict}`,
+        ...(workerBad.length > 0
+            ? [
+                  `  Whole-engine capability unestablished: unreliable Worker median (${workerBad.map(([id]) => id).join(', ')}).`,
+              ]
+            : []),
     ].join('\n');
 }
 
@@ -369,8 +370,9 @@ cores. Floors remain valid under that load; medians marked unreliable are not up
 | Audio thread, worst quantum, ${audioReliable ? 'upper bound' : 'median-based total'} | ${sig2(ref.audioWorstQuantumUpperMs)} | ${pct(ref.audioWorstQuantumUpperMs)} | + the largest single duty spike${audioReliable ? '' : '; unreliable, not an upper bound'} |
 ${workerReferenceRow}
 
-**${audioReliable && ref.audioWorstQuantumUpperMs < budget ? 'DECIDED: the upper bound already fits.' : 'NOT DECIDED by compute alone.'}**
+**${audioReliable && ref.audioWorstQuantumUpperMs < budget ? 'AUDIO COMPUTE DECIDED: the upper bound already fits.' : 'AUDIO COMPUTE NOT DECIDED by compute alone.'}**
 ${audioReliable ? decidedProse(ref, budget) : `The audio total includes unreliable medians (${refList(untrustworthyAudio)}); it cannot establish an upper bound or a compute verdict.`}
+${workerReliable ? '' : `Whole-engine capability is unestablished because the Worker median is unreliable (${refList(untrustworthyWorker)}).`}
 
 ### Occupancy, verified after each timed run
 
@@ -384,7 +386,7 @@ ${END}`;
 }
 
 /**
- * Parse the retained table JSON as the shape this renderer reads. The file is
+ * Parse the retained table JSON as the shape this renderer reads. The JSON is
  * the harness's own committed output, so narrowing is field access on a known
  * writer's product — a cast would assert what a single misplaced key would
  * silently violate.

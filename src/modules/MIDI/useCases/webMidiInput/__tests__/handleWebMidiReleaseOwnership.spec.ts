@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { activeRecordingRef } from '#/modules/Arrangement/stores';
+
 import { createWebMidiNoteKey } from '../../../models/WebMidiTypes';
 
 const clock = vi.hoisted(() => ({ currentTime: 1, sampleRate: 48_000, baseLatency: 0, outputLatency: 0 }));
@@ -54,6 +56,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         getTrackStrip: (trackId: string) => (trackId === 'track-2' ? otherStrip : strip),
     };
     return {
+        readSoloWithheldPadIndexes: actual.readSoloWithheldPadIndexes,
         resolveStoredControllerHosting: actual.resolveStoredControllerHosting,
         findPadOutputHost: actual.findPadOutputHost,
         hasPadOutputHost: actual.hasPadOutputHost,
@@ -62,6 +65,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         isBypassedNoteReceiver: actual.isBypassedNoteReceiver,
         resolveDrumKitBy: actual.resolveDrumKitBy,
         resolveDrumKitOutputGain: actual.resolveDrumKitOutputGain,
+        resolveDrumKitVoice: actual.resolveDrumKitVoice,
         resolveLiveNoteControls: actual.resolveLiveNoteControls,
         resolveNoteReceivingInstrument: actual.resolveNoteReceivingInstrument,
         builtinSynthVoice: { read: vi.fn() },
@@ -89,11 +93,14 @@ const noteOnModule = await import('../handleWebMidiNoteOn');
 const noteOffModule = await import('../handleWebMidiNoteOff');
 const { handleWebMidiNoteOn } = noteOnModule;
 const { handleWebMidiNoteOff } = noteOffModule;
+const { velocityCalibration } = await import('../velocityCalibration');
+velocityCalibration.configure({ calibratedVelocity: () => null });
 const { activeNotes, channelToNote } = await import('../../../repositories/webMidi/state');
 const { resetMidiState } = await import('../../../repositories/webMidi/lifecycle/resetMidiState');
 
 describe('live Yeast release ownership across input reset', () => {
     afterEach(() => {
+        activeRecordingRef.current = [];
         vi.restoreAllMocks();
     });
 
@@ -127,8 +134,8 @@ describe('live Yeast release ownership across input reset', () => {
             const nextOff = vi.fn();
             const firstOn = vi.fn();
             const nextOn = vi.fn();
-            const firstControls = { noteOn: firstOn, noteOff: firstOff };
-            const nextControls = { noteOn: nextOn, noteOff: nextOff };
+            const firstControls = { ready: true, noteOn: firstOn, noteOff: firstOff };
+            const nextControls = { ready: true, noteOn: nextOn, noteOff: nextOff };
             const firstNode = {
                 deviceId: 'first',
                 type: deviceType,
@@ -305,6 +312,7 @@ describe('live Yeast release ownership across input reset', () => {
     );
 
     it('releases on worker failure but preserves a successful deferred voice while completing recording', async () => {
+        activeRecordingRef.current = ['clip-1'];
         const recorded: Array<{ pitch: number; duration: number }> = [];
         let failRelease = true;
         const deps = {
@@ -335,6 +343,7 @@ describe('live Yeast release ownership across input reset', () => {
             appendRecordedMidiNote: ({ note }: { note: { pitch: number; duration: number } }) => {
                 recorded.push(note);
             },
+            bufferRecordedMidiNote: () => {},
             getSynthParamsForTrack: () => ({ release: 0.3 }),
             processRealtimeMidiInput: async (request: { isNoteOn: boolean }) => {
                 if (!request.isNoteOn && failRelease) {
@@ -381,6 +390,7 @@ describe('live Yeast release ownership across input reset', () => {
     });
 
     it('preserves a fresh transformed voice when the old worker release finishes late, and completes old recording', async () => {
+        activeRecordingRef.current = ['clip-1'];
         let finishOldRelease!: (
             events: { timeSamples: number; kind: { type: 'noteOff'; channel: number; note: number } }[]
         ) => void;
@@ -432,6 +442,7 @@ describe('live Yeast release ownership across input reset', () => {
             appendRecordedMidiNote: ({ note }: { note: { duration: number } }) => {
                 recorded.push(note);
             },
+            bufferRecordedMidiNote: () => {},
             getSynthParamsForTrack: () => ({ release: 0.3 }),
             processRealtimeMidiInput: async (request: { isNoteOn: boolean; noteInstanceId?: string }) => {
                 workerRequests.push(request);

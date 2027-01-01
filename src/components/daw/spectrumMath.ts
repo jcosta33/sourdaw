@@ -41,8 +41,10 @@ export const dbToY = (db: number, height: number, minDb = -60, maxDb = 0): numbe
     return height * (1 - (clamped - minDb) / range);
 };
 
+export const LIVE_ANALYSER_FLOOR_DB = -80;
+
 /**
  * Live-analyser variant: dB 0 at top, -80 at bottom, with 6 dB of
  * headroom above 0 dB so peaks don't clip to the top edge.
  */
-export const dbToYLiveAnalyser = (db: number, height: number): number => dbToY(db, height, -80, 6);
+export const dbToYLiveAnalyser = (db: number, height: number): number => dbToY(db, height, LIVE_ANALYSER_FLOOR_DB, 6);

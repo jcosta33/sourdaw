@@ -4,11 +4,10 @@ import { type AutomationLane } from '../../../models/Automation';
 import { automationStore } from '../../../stores/automationStore';
 import { thinAutomationPoints } from '../thinAutomationPoints';
 
-// These tests exercise the REAL dependency `simplifyAutomationPoints`
-// (../../services/automationPointAlgorithms) — the function `thinAutomationPoints`
-// actually imports — rather than a mock of an unrelated `rdpSimplify`. The prior
-// spec mocked `rdpSimplify` from Arrangement, which production code never calls, so
-// the mock was inert and the suite passed without observing any real thinning.
+// These tests exercise the REAL dependency `simplifyAutomationPoints` — the
+// simplifier the thinning transform routes through — rather than a mock of an
+// unrelated simplifier. Mocking an unrelated function would be inert and the
+// suite would pass without observing any real thinning.
 
 function makeLane(points: AutomationLane['points']): AutomationLane {
     return {

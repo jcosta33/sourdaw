@@ -2,10 +2,10 @@ import { type EngineLoopRegion } from '../../models/EngineTransportPosition';
 
 import { secondsToFrames } from './secondsToFrames';
 
-/** `MIN_LOOP_FRAMES` in `crates/daw-engine/src/transport_map.rs`. */
+/** The shortest loop the native engine will render, in frames. */
 export const MIN_NATIVE_LOOP_FRAMES = 512;
 
-/** Matches `LoopRegion::active_end().is_some()` in `crates/daw-engine/src/transport_map.rs`. */
+/** Whether the native engine would treat this region as an active loop. */
 export function isEffectiveEngineLoop(region: EngineLoopRegion | null, sampleRate: number): boolean {
     if (
         !region ||

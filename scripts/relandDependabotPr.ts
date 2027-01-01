@@ -46,9 +46,8 @@ const COMMIT_MSG_CONVENTIONAL_PATTERN =
 const CARGO_MANIFEST_PATTERN = /^(?:crates\/[^/]+\/)?Cargo\.toml$/;
 
 const ALLOWED_DEPENDENCY_FILE_PATTERNS = [
-    /^(?:server\/)?package\.json$/,
+    /^package\.json$/,
     /^pnpm-lock\.yaml$/,
-    /^server\/package-lock\.json$/,
     CARGO_MANIFEST_PATTERN,
     /^Cargo\.lock$/,
 ] as const;
@@ -320,10 +319,6 @@ function hasRootNpmChanges(paths: readonly string[]): boolean {
     return paths.some((path) => path === 'pnpm-lock.yaml' || path === 'package.json');
 }
 
-function hasServerNpmChanges(paths: readonly string[]): boolean {
-    return paths.some((path) => path === 'server/package.json' || path === 'server/package-lock.json');
-}
-
 function hasCargoChanges(paths: readonly string[]): boolean {
     return paths.some((path) => path === 'Cargo.lock' || CARGO_MANIFEST_PATTERN.test(path));
 }
@@ -477,9 +472,6 @@ function cherryPickPullRequest(
 function prepareAndRestampLane(port: RelandDependabotPort, lanePath: string, stagedFiles: readonly string[]): void {
     if (hasRootNpmChanges(stagedFiles) || !port.hasRootNodeModules(lanePath)) {
         port.prepareRootNpm(lanePath);
-    }
-    if (hasServerNpmChanges(stagedFiles)) {
-        port.prepareServerNpm(lanePath);
     }
     if (hasCargoChanges(stagedFiles)) {
         port.prepareCargo(lanePath);

@@ -19,7 +19,7 @@ The presentation layer stays presentation-only. Business truth in the tree, dens
 
 ### 1. Presentation only
 
-Components, hooks, and view models bind controls to semantics, layout, and read surfaces. They are not the home of validation, persistence, undo orchestration, or engine control. Presentation code must not import its module's repositories, handlers, services, validators or transformers, or anything under `engine/`, `runtime/`, `worklets/` or `workers/`; it reaches them through use cases. The boundary is closed from the other side too: `presentations/stores/` and `presentations/context/` are private to presentation, so non-presentation code never imports them, even in the same module, and leaf components do not import presentation stores — they take props or go through a hook (full list: `architecture` rule 5). React stays in presentation. Writes leave presentation as actions (rule 8). Business logic parked in a hook labelled “UI” is boundary evasion, not presentation.
+Components, hooks, and view models bind controls to semantics, layout, and read surfaces. They are not the home of validation, persistence, undo orchestration, or engine control. Presentation code must not import its module's repositories, handlers, services, validators or transformers, or anything in the engine, runtime, worklets or workers folders; it reaches them through use cases. The boundary is closed from the other side too: presentation stores and presentation context are private to presentation, so non-presentation code never imports them, even in the same module, and leaf components do not import presentation stores — they take props or go through a hook (full list: `architecture` rule 5). React stays in presentation. Writes leave presentation as actions (rule 8). Business logic parked in a hook labelled “UI” is boundary evasion, not presentation.
 
 **Why:** business rules in the tree duplicate across surfaces and couple domain logic to the React lifecycle.
 
@@ -33,11 +33,11 @@ Draw timeline lanes, waveforms, piano roll, automation, spectrograms, dense over
 
 ### 3. Hooks stay thin; leaf components stay dumb
 
-Hooks bind presentation to explicit actions and read surfaces. Leaf `presentations/components/` must not import useCases or business stores. Views and hooks compose; pass props into leaves.
+Hooks bind presentation to explicit actions and read surfaces. Leaf presentation components must not import useCases or business stores. Views and hooks compose; pass props into leaves.
 
 **Why:** fat hooks and business-aware leaves are untestable mini-use-cases hiding in the React tree.
 
-**Enforced by:** dependency-cruiser `components-no-usecase-access`, `components-no-business-store-access`, and `components-no-usecase-transitively` (`scripts/boundaries/dependency-cruiser.reachability.cjs`); does not catch hook thickness.
+**Enforced by:** dependency-cruiser `components-no-usecase-access`, `components-no-business-store-access`, and `components-no-usecase-transitively` (reachability rules); does not catch hook thickness.
 
 ### 4. Accessibility is part of component design
 
@@ -49,7 +49,7 @@ Reach for real buttons, inputs, sliders, lists, dialogs, menus, and labels befor
 
 ### 5. Styling is systematic
 
-Use design tokens and project-standard primitives from `src/components/ui/`, tuned for dark-UI legibility at DAW density. No one-off styling system per feature. Use a primitive's existing variants where it has them (`Button`'s CVA `variant` and `size`). A recurring look becomes a variant on the primitive — a `class-variance-authority` variant following `src/components/ui/button.tsx` — rather than a long `className` pile repeated at call sites. One-off layout classes passed through `className` are fine: the primitives merge it through `cn` (`#/utils/Styles/cn`, clsx plus tailwind-merge).
+Use design tokens and project-standard primitives from the shared UI components, tuned for dark-UI legibility at DAW density. No one-off styling system per feature. Use a primitive's existing variants where it has them (`Button`'s CVA `variant` and `size`). A recurring look becomes a variant on the primitive — a `class-variance-authority` variant following the Button primitive — rather than a long `className` pile repeated at call sites. One-off layout classes passed through `className` are fine: the primitives merge it through the shared `cn` helper (clsx plus tailwind-merge).
 
 **Why:** fragmented styling is unmaintainable at DAW density.
 
@@ -73,7 +73,7 @@ React Compiler owns memoization: never add `useMemo`, `useCallback`, or `React.m
 
 View models shape data for display. Validation, persistence, cross-feature mutation, and undo semantics belong elsewhere. A renderer or view model may interpret interactions; authoritative writes go through use cases or an action dispatch, never a business-store write from presentation (`state-and-write-paths` rule 3).
 
-A dispatch a person triggered — a click, a key, a drop, a menu choice — goes through `executeUserAppAction` from `#/modules/Command/useCases`, never a bare `void executeAppAction(...)`. The admission gates (a repair-required or brief-locked project) refuse by rejecting; `executeUserAppAction` turns that `AppActionConflictError` into a warning notification and resolves, and rethrows every other failure unchanged. Because it resolves after a refusal, resolution does not mean the action ran: never chain success behaviour (closing a dialog, showing "saved", advancing a flow) on its `.then` as if it did. A caller that must know whether the action ran awaits `executeAppAction` itself and handles the rejection. Programmatic, agent, and handler dispatch use `executeAppAction` directly.
+A dispatch a person triggered — a click, a key, a drop, a menu choice — goes through `executeUserAppAction` from the Command module's use-case barrel, never a bare `void executeAppAction(...)`. The admission gates (a repair-required or brief-locked project) refuse by rejecting; `executeUserAppAction` turns that `AppActionConflictError` into a warning notification and resolves, and rethrows every other failure unchanged. Because it resolves after a refusal, resolution does not mean the action ran: never chain success behaviour (closing a dialog, showing "saved", advancing a flow) on its `.then` as if it did. A caller that must know whether the action ran awaits `executeAppAction` itself and handles the rejection. Programmatic, agent, and handler dispatch use `executeAppAction` directly.
 
 **Why:** a view model that writes truth is a use case in the wrong clothes, and a dropped dispatch promise turns a refusal the user must see into an unhandled rejection.
 
@@ -81,5 +81,5 @@ A dispatch a person triggered — a click, a key, a drop, a menu choice — goes
 
 ## References
 
-- `.dependency-cruiser.cjs` — `components-no-*`, `presentation-no-*`, `react-only-in-presentation`.
-- `scripts/boundaries/dependency-cruiser.reachability.cjs` — `components-no-usecase-transitively`.
+- Dependency-cruiser rules `components-no-*`, `presentation-no-*` and `react-only-in-presentation`.
+- Dependency-cruiser reachability rules — `components-no-usecase-transitively`.

@@ -7,6 +7,7 @@ import { renameGrooveTemplate } from '../../useCases/grooveTemplates/renameGroov
 import { resolveGrooveTemplateRename } from '../../useCases/grooveTemplates/resolveGrooveTemplateRename';
 
 import { findGrooveRenameConflict, resolveProjectedGrooveState } from './grooveConflictGuards';
+import { isRenameGrooveTemplateSessionEntry } from './validateGrooveSessionEntries';
 
 type RenameGrooveTemplateAction = Extract<AppAction, { type: 'renameGrooveTemplate' }>;
 
@@ -79,5 +80,6 @@ export const handleRenameGrooveTemplate = createHandler<'renameGrooveTemplate'>(
         };
     },
     canReportConflict: true,
+    validateSessionEntry: isRenameGrooveTemplateSessionEntry,
     undoable: true,
 });

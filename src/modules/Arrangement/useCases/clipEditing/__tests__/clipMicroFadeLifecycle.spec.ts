@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { type TempoTimeline } from '../../../models/TempoTimeline';
 import { normalizeTrack, type Clip } from '../../../models/Track';
-import { decodeTrackSnapshot } from '../../../stores/trackStore';
+import { decodeTrackSnapshot } from '../../../stores/trackSnapshotDecode';
 import { buildDuplicateClipInput } from '../../clip/buildDuplicateClipInput';
 import { audioClipSlipState } from '../audioClipSlipState';
 import { audioClipStartTrimState } from '../audioClipStartTrimState';

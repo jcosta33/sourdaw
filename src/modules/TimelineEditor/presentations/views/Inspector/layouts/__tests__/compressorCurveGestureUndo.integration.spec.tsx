@@ -934,9 +934,62 @@ describe('actual registered Compressor curve through real project and history', 
         expect(successor.result.current.value).toBe(-35);
         act(() => successor.result.current.cancel());
         await drainActions();
+        // The trailing same-beat point is the successor's own Touch return to the
+        // pre-gesture lane, not the former queued final.
         expect(recordedPoints()).toEqual([
             [2, -45],
             [3, -35],
+            [3, -45],
+        ]);
+        expect(depth()).toBe(0);
+    });
+
+    it('does not revive a cancelled successor Touch session when the former queued final completes', async () => {
+        recordMode('builtin-compressor', 'touch');
+        let beat = 2;
+        setGestureClockSource({ getAudioTimeSeconds: () => 0, readNativeCursorBeats: () => beat });
+        const former = mountThresholdGesture();
+        const successor = mountThresholdGesture();
+        act(() => {
+            former.result.current.startGesture();
+            former.result.current.change(-45, true);
+        });
+        const entered = Promise.withResolvers<void>();
+        const release = Promise.withResolvers<void>();
+        const snapshot = transactSnapshot(async () => {
+            entered.resolve();
+            await release.promise;
+        });
+        try {
+            await entered.promise;
+            act(() => former.result.current.settleGesture());
+            expect(automationUseCases.isRecordingAutomation('track-1', `${DEVICE_ID}:comp-threshold`)).toBe(false);
+            act(() => {
+                successor.result.current.startGesture();
+                beat = 3;
+                successor.result.current.change(-35, true);
+                successor.result.current.cancel();
+            });
+            // The successor's release flushes while the older final is still queued
+            // behind the held snapshot.
+            expect(automationUseCases.isRecordingAutomation('track-1', `${DEVICE_ID}:comp-threshold`)).toBe(false);
+            expect(recordedPoints()).toEqual([
+                [2, -45],
+                [3, -35],
+                [3, -45],
+            ]);
+        } finally {
+            await act(async () => {
+                release.resolve();
+                await snapshot;
+            });
+        }
+        await drainActions();
+        expect(automationUseCases.isRecordingAutomation('track-1', `${DEVICE_ID}:comp-threshold`)).toBe(false);
+        expect(recordedPoints()).toEqual([
+            [2, -45],
+            [3, -35],
+            [3, -45],
         ]);
         expect(depth()).toBe(0);
     });

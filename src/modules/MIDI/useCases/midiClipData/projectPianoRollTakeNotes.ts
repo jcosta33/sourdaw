@@ -144,6 +144,17 @@ type SelectedRegion = {
     readonly recordingPassIndex?: number;
 };
 
+function resolveEffectiveTakeRegions(
+    lane: TakeLaneStoreState['lanes'][number]
+): TakeLaneStoreState['lanes'][number]['activeCompRegions'] {
+    if (lane.activeCompRegions.length > 0) {
+        return lane.activeCompRegions;
+    }
+    const selectedTakes = lane.takes.filter((take) => take.selected && take.endBeat > take.startBeat);
+    const sortedTakes = selectedTakes.sort((left, right) => left.startBeat - right.startBeat);
+    return sortedTakes.map((take) => ({ startBeat: take.startBeat, endBeat: take.endBeat, takeId: take.id }));
+}
+
 function selectedRegions(
     clip: ClipPlacement,
     trackId: string,
@@ -155,8 +166,9 @@ function selectedRegions(
     if (!lane) {
         return [];
     }
-    budget?.charge(lane.activeCompRegions.length * Math.max(1, lane.takes.length));
-    return lane.activeCompRegions.flatMap((region) => {
+    const effectiveRegions = resolveEffectiveTakeRegions(lane);
+    budget?.charge(effectiveRegions.length * Math.max(1, lane.takes.length));
+    return effectiveRegions.flatMap((region) => {
         const take = lane.takes.find((candidate) => candidate.id === region.takeId && candidate.clipId === clip.id);
         if (!take || take.midiSource === undefined) {
             return [];

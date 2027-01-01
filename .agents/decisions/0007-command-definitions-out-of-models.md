@@ -6,8 +6,8 @@ status: accepted; superseded in part by 0058 (AppAction location)
 date: 2026-07-16
 owner: The Sourdaw team
 sources:
-  - .agents/findings/inventory-decisions-backlog.md
-  - .agents/findings/audit-remediation-deferrals.md
+    - .agents/findings/inventory-decisions-backlog.md
+    - .agents/findings/audit-remediation-deferrals.md
 ---
 
 # 0007 — Command definitions live in useCases/commands, not models/
@@ -72,11 +72,11 @@ rename-input trimming/non-empty checks, not a `models/` type.
 
 ## Alternatives considered
 
-| Alternative | Why rejected |
-|---|---|
-| Keep command definitions in `models/` | They import use cases and stores, so `models/` was importing upward — the exact direction violation the boundary cruises forbid. |
-| Split each command into a pure model + a separate use-case action | More files for no boundary benefit; the definition and its action are one unit and belong together in the use-case layer. |
-| Move command definitions into `handlers/` | Handlers are the cross-module dispatch mechanism (`createHandler`), not the palette command catalog; conflating them would blur two distinct surfaces. |
+| Alternative                                                       | Why rejected                                                                                                                                           |
+| ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Keep command definitions in `models/`                             | They import use cases and stores, so `models/` was importing upward — the exact direction violation the boundary cruises forbid.                       |
+| Split each command into a pure model + a separate use-case action | More files for no boundary benefit; the definition and its action are one unit and belong together in the use-case layer.                              |
+| Move command definitions into `handlers/`                         | Handlers are the cross-module dispatch mechanism (`createHandler`), not the palette command catalog; conflating them would blur two distinct surfaces. |
 
 ## Consequences
 
@@ -90,7 +90,7 @@ rename-input trimming/non-empty checks, not a `models/` type.
 
 ## Status
 
-accepted
+accepted; superseded in part by 0058 (AppAction location)
 
 Records the relocation executed by commit `818031850` (PR #283).
 

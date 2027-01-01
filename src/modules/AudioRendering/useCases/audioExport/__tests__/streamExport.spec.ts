@@ -600,7 +600,6 @@ describe('multi-target actual output', () => {
     });
 });
 
-// Native reported stems are proved against a recording adapter in streamExport.nativeReports.spec.ts.
 describe('WAV loudness reports in the browser archive', () => {
     const zipDestination = {
         kind: 'browser' as const,

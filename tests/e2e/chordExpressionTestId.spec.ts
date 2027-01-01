@@ -2,6 +2,7 @@ import { type Page } from '@playwright/test';
 
 import { expect, test } from './e2eTest';
 import { launch_new_project, setupWorkspace } from './e2eUtils';
+import { choosePianoRollChordType, pianoRollTool } from './helpers/pianoRollToolbar';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 
@@ -43,12 +44,12 @@ test.describe('Chord stamp', () => {
     test('stamping the default major chord writes three notes', async ({ page }) => {
         const pianoRoll = page.getByLabel('Piano roll editor');
         const noteCount = page.getByLabel(/notes? in /i);
-        const chord = page.getByRole('button', { name: 'Toggle chord stamp mode', exact: true });
+        const chord = pianoRollTool(page, 'Chord');
 
         await expect(noteCount).toHaveText('0 notes');
         await chord.click();
-        await expect(chord).toHaveAttribute('aria-pressed', 'true');
-        await expect(page.getByRole('combobox', { name: 'Chord type', exact: true })).toHaveValue('major');
+        await expect(chord).toHaveAttribute('aria-checked', 'true');
+        await expect(chord).toHaveAccessibleName('Chord, major');
 
         await pianoRoll.click({ position: { x: 200, y: 130 } });
         await expect(noteCount).toHaveText('3 notes');
@@ -57,13 +58,11 @@ test.describe('Chord stamp', () => {
     test('selecting min7 then stamping writes four notes', async ({ page }) => {
         const pianoRoll = page.getByLabel('Piano roll editor');
         const noteCount = page.getByLabel(/notes? in /i);
-        const chord = page.getByRole('button', { name: 'Toggle chord stamp mode', exact: true });
-        const chordType = page.getByRole('combobox', { name: 'Chord type', exact: true });
+        const chord = pianoRollTool(page, 'Chord');
 
         await expect(noteCount).toHaveText('0 notes');
         await chord.click();
-        await chordType.selectOption('min7');
-        await expect(chordType).toHaveValue('min7');
+        await choosePianoRollChordType(page, 'min7');
 
         await pianoRoll.click({ position: { x: 200, y: 130 } });
         await expect(noteCount).toHaveText('4 notes');

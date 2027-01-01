@@ -11,7 +11,7 @@
 //! across this change. The dead control was the shipped default: at
 //! `unison_voices == 1`, driving `grain_pan_spread` 0 → 1 across 96 quanta moved
 //! the render by 6.7e-5 total absolute sample difference against an RMS of
-//! 6.4e-2 — float rounding, not audio. Every probe in this file therefore runs
+//! 6.4e-2 — float rounding, not audio. Every probe here therefore runs
 //! at one voice unless it says otherwise, because that is where the defect was.
 //!
 //! What is restored is a **balance**, not the original pair. The two halves of
@@ -23,8 +23,8 @@
 //!    and the shipped Breadcrumb Glitch one to say so. It has to: the balance
 //!    divides by the oscillator pair while scaling the *filter's* output, so its
 //!    behaviour tracks grain **duty cycle**, and a divisor floor that was
-//!    invisible at the default cloud cost a shipped preset 20.7x this file's
-//!    residue bound. That floor is gone; the bounds here are now what f32
+//!    invisible at the default cloud cost a shipped preset 20.7x the residue
+//!    bound here. That floor is gone; the bounds here are now what f32
 //!    rounding on two divisions permits.
 //!  - The **side** is faithful only while grains do not overlap, and that limit
 //!    is inherent to reconstructing a pair from one filtered signal rather than
@@ -79,11 +79,9 @@ const ENGINES_WITH_THEIR_OWN_BRANCH: [f32; 3] = [3.0, 5.0, 6.0];
 /// the `UnisonOsc` bank — which is genuinely stereo — as soon as the voice count
 /// rises. They are mono only at one voice.
 ///
-/// FM (2) is deliberately absent since #3713: the bank owns WavetableOsc
-/// voices, so a retained unison count must not capture the FM render — FM
-/// falls through to its own mono branch at every voice count now, and the
-/// assertions that used to pin the old fall-through live in
-/// `Voice::render`'s own test module.
+/// FM (2) is deliberately absent: the bank owns WavetableOsc voices, so a
+/// retained unison count must not capture the FM render — FM falls through to
+/// its own mono branch at every voice count.
 const ENGINES_THAT_FALL_THROUGH_TO_UNISON: [f32; 2] = [0.0, 1.0];
 /// One voice, and a bank. The second is not decoration: under the old
 /// `has_unison` gate, an engine with its own branch *and* a raised voice count
@@ -119,8 +117,8 @@ const SPREADS: [f32; 5] = [0.0, 0.25, 0.5, 0.75, 1.0];
 /// Neither of these is the 0.5 default, and both are away from the ends.
 const BINDING_FROM: f32 = 0.15;
 const BINDING_TO: f32 = 0.85;
-/// The floor `dawDspFermenterAutomationOrdinals.spec.ts` requires before a
-/// parameter may take an offline ordinal at all.
+/// The floor an offline automation binding requires before a parameter may take
+/// an ordinal at all.
 const MIN_BINDING_DIFFERENCE: f32 = 0.01;
 
 /// A grain stream whose channels are identical reads as this much side content
@@ -201,11 +199,10 @@ fn configure_bare_granular(instance: &mut FermenterInstance) {
     instance.set_param("stereo_width", 1.0);
     instance.set_param("layer_pan", 0.0);
 
-    // Two engines are silent at their defaults by the time this file measures
-    // anything, and a "the channels are identical" assertion over a zero buffer
-    // is true for no reason. `crates/daw-dsp/AGENTS.md` names this class
-    // directly: most engines here early-return unless driven, so every guard has
-    // to put its engine into an audibly active state. `sounding()` below is the
+    // Two engines are silent at their defaults when measured, and a "the
+    // channels are identical" assertion over a zero buffer is true for no
+    // reason. Most engines here early-return unless driven, so every guard has
+    // to put its engine into an audibly active state. `assert_sounding()` below is the
     // assertion that keeps it that way.
     //
     // Karplus-Strong is excited once at note-on and then decays. Undamped and
@@ -545,8 +542,8 @@ fn every_mono_engine_stays_centred() {
         }
     }
 
-    // FM renders its own mono branch at every voice count since #3713 — a
-    // retained unison count must not reach the bank, centred or otherwise.
+    // FM renders its own mono branch at every voice count — a retained unison
+    // count must not reach the bank, centred or otherwise.
     for (warp_mode, warp_amount) in [NO_WARP, QUANTIZE] {
         assert_centred(Probe {
             engine: 2.0,
@@ -588,10 +585,9 @@ fn the_unison_bank_is_stereo_for_the_engines_that_fall_through_to_it() {
     }
 }
 
-/// The claim the offline automation binding rests on, in the currency
-/// `dawDspFermenterAutomationOrdinals.spec.ts` requires before a parameter may
-/// take an ordinal at all. Both values are interior and neither is the 0.5
-/// default.
+/// The claim the offline automation binding rests on, in the currency it
+/// requires before a parameter may take an ordinal at all. Both values are
+/// interior and neither is the 0.5 default.
 #[test]
 fn two_interior_spreads_render_differently() {
     let lower = granular(BINDING_FROM);

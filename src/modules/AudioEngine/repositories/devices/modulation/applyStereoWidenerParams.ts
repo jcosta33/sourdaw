@@ -17,7 +17,7 @@ type MonoBassSwitch = { steep: boolean; fadeStart: number; fromLevel: number; to
 /**
  * Each widener's switch, keyed by its steep-path gain. A widener's first write of the switch is its
  * stored value, handed over as it is built, and selects the graph at once; only a later change is a
- * toggle, which crossfades (ADR 0069).
+ * toggle, which crossfades.
  */
 const monoBassSwitches = new WeakMap<GainNode, MonoBassSwitch>();
 
@@ -61,7 +61,7 @@ function monoBassFadeLeadSeconds(context: BaseAudioContext): number {
 }
 
 /**
- * Steep Mono Bass (ADR 0067), toggled by crossfade (ADR 0069). On sounds the 4th-order Linkwitz-Riley
+ * Steep Mono Bass, toggled by crossfade. On sounds the 4th-order Linkwitz-Riley
  * path, off the legacy single high-pass. Both filters always run on the side signal, so a toggle is an
  * equal-gain linear crossfade of their two output gains. The paths differ in magnitude and phase near
  * the crossover, so the fade does not hold the level exactly: at its midpoint a side tone just below

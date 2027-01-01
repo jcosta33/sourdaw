@@ -5,22 +5,21 @@
  * Macros) with live activity indicators, adds a source → target routing with a
  * depth slider, and lists the patch's existing modulation assignments with a
  * per-row remove control. Adding and removing both go through the caller's
- * handler, which replaces the whole assignment table in the store and the
- * engine (see `setBacteriaModAssignmentsWithAudio`).
+ * handlers.
  */
-import { type ReactElement, useState } from 'react';
+import { type ReactElement, useEffect, useRef, useState } from 'react';
 
+import { DeviceControlReason } from '#/components/daw/DeviceControlReason';
 import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 
 import {
     bacteriaModulationTargetChoices,
+    bacteriaModulationTargetLabel,
     type BacteriaModulationTargetChoice,
 } from '../../models/BacteriaModulationIds';
 import { type BacteriaModAssignment, type BacteriaPatch } from '../../models/BacteriaPatch';
-
-/** Maximum rows the engine's assignment table accepts; past this a push is rejected whole. */
-const MAX_ASSIGNMENTS = 64;
+import { routesFullReason } from '../helpers/routesFullReason';
 
 /** Depth slider default: half of the target's usable range. */
 const DEFAULT_AMOUNT = 0.5;
@@ -28,6 +27,8 @@ const DEFAULT_AMOUNT = 0.5;
 type ModulationDockProps = {
     patch: BacteriaPatch;
     modValues: number[]; // Real-time mod source values for display
+    /** A target chosen elsewhere: the add flow opens on it and takes focus. */
+    requestedTarget?: string;
     /** Replace the whole assignment list with the caller's next table. */
     onAssignmentAdd: (assignment: BacteriaModAssignment) => void;
     /** Remove the assignment at `index` from `patch.modAssignments`. */
@@ -135,24 +136,62 @@ function SourcePills({ patch, modValues }: { patch: BacteriaPatch; modValues: nu
     );
 }
 
+const DepthField = ({ amount, onChange }: { amount: number; onChange: (amount: number) => void }): ReactElement => (
+    <>
+        <input
+            aria-label="Modulation depth"
+            type="range"
+            min={-1}
+            max={1}
+            step={0.05}
+            value={amount}
+            className="w-20 accent-accent-cyan"
+            onChange={(event) => onChange(Number(event.target.value))}
+        />
+        <span className="text-nano text-muted-foreground font-mono">
+            {amount > 0 ? '+' : ''}
+            {(amount * 100).toFixed(0)}%
+        </span>
+    </>
+);
+
 /** One row of the add flow: source → target with a depth of the target's usable range. */
 function AddAssignmentRow({
     targets,
-    disabled,
+    fullReason,
+    requestedTarget,
     onAdd,
 }: {
     targets: BacteriaModulationTargetChoice[];
-    disabled: boolean;
+    fullReason: string | null;
+    requestedTarget?: string;
     onAdd: (assignment: BacteriaModAssignment) => void;
 }): ReactElement {
     const [sourceId, setSourceId] = useState<ModSourceId>('lfo1');
-    const [targetParam, setTargetParam] = useState(targets[0]?.id ?? 'mix');
+    const [targetParam, setTargetParam] = useState(requestedTarget ?? targets[0]?.id ?? 'mix');
     const [amount, setAmount] = useState(DEFAULT_AMOUNT);
     const addTarget = targets.find((choice) => choice.id === targetParam) ?? targets[0];
+    const sourceRef = useRef<HTMLSelectElement>(null);
+
+    // The key that asked for this row left with its section, so focus comes here.
+    useEffect(() => {
+        if (requestedTarget !== undefined) {
+            sourceRef.current?.focus();
+        }
+    }, [requestedTarget]);
+
+    const add = (): void => {
+        if (!addTarget || fullReason !== null) {
+            return;
+        }
+        onAdd({ sourceId, targetParam: addTarget.id, amount, bipolar: BIPOLAR_SOURCES.has(sourceId) });
+        setAmount(DEFAULT_AMOUNT);
+    };
 
     return (
         <Row wrap gap={1} className="mt-1 items-center">
             <select
+                ref={sourceRef}
                 aria-label="Modulation source"
                 className={selectClasses}
                 value={sourceId}
@@ -177,40 +216,24 @@ function AddAssignmentRow({
                     </option>
                 ))}
             </select>
-            <input
-                aria-label="Modulation depth"
-                type="range"
-                min={-1}
-                max={1}
-                step={0.05}
-                value={amount}
-                className="w-20 accent-accent-cyan"
-                onChange={(event) => setAmount(Number(event.target.value))}
-            />
-            <span className="text-nano text-muted-foreground font-mono">
-                {amount > 0 ? '+' : ''}
-                {(amount * 100).toFixed(0)}%
-            </span>
-            <Button
-                variant="default"
-                size="xs"
-                type="button"
-                disabled={disabled}
-                onClick={() => {
-                    if (!addTarget) {
-                        return;
-                    }
-                    onAdd({
-                        sourceId,
-                        targetParam: addTarget.id,
-                        amount,
-                        bipolar: BIPOLAR_SOURCES.has(sourceId),
-                    });
-                    setAmount(DEFAULT_AMOUNT);
-                }}
-            >
-                Add
-            </Button>
+            <DepthField amount={amount} onChange={setAmount} />
+            {/* A key that is off stays focusable, so that its reason can be read. */}
+            <DeviceControlReason reason={fullReason}>
+                {(reasonId) => (
+                    <div className="flex">
+                        <Button
+                            variant="default"
+                            size="xs"
+                            type="button"
+                            aria-disabled={fullReason !== null || undefined}
+                            aria-describedby={reasonId}
+                            onClick={add}
+                        >
+                            <span className={fullReason === null ? undefined : 'opacity-50'}>Add</span>
+                        </Button>
+                    </div>
+                )}
+            </DeviceControlReason>
         </Row>
     );
 }
@@ -229,7 +252,9 @@ function AssignmentRow({
                 {source?.label ?? assignment.sourceId}
             </span>
             <span className="text-muted-foreground">→</span>
-            <span className="wrap-anywhere text-foreground">{assignment.targetParam}</span>
+            <span className="wrap-anywhere text-foreground">
+                {bacteriaModulationTargetLabel(assignment.targetParam)}
+            </span>
             <span className="text-muted-foreground font-mono">
                 {assignment.amount > 0 ? '+' : ''}
                 {(assignment.amount * 100).toFixed(0)}%
@@ -250,6 +275,7 @@ function AssignmentRow({
 export const ModulationDock = ({
     patch,
     modValues,
+    requestedTarget,
     onAssignmentAdd,
     onAssignmentRemove,
 }: ModulationDockProps): ReactElement => {
@@ -265,7 +291,8 @@ export const ModulationDock = ({
 
             <AddAssignmentRow
                 targets={targets}
-                disabled={patch.modAssignments.length >= MAX_ASSIGNMENTS}
+                fullReason={routesFullReason(patch.modAssignments.length)}
+                requestedTarget={requestedTarget}
                 onAdd={onAssignmentAdd}
             />
 

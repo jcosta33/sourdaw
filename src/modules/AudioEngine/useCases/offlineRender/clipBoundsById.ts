@@ -8,9 +8,9 @@
  * so building it from the resolved set would collapse those fragments onto
  * whichever one resolved last and lose the rest of the lane's window.
  * `scheduleTrackAutomation`'s clip-window law and the live producer's
- * exclusion mirror (`projectLiveAutomationWrites.ts`) both key off the same
- * clip ids the lane was authored against, so both build this map from the
- * track's raw `clips`, never the comped set.
+ * exclusion mirror both key off the same clip ids the lane was authored
+ * against, so both build this map from the track's raw `clips`, never the
+ * comped set.
  */
 
 import { type Track } from '#/modules/Arrangement/stores';

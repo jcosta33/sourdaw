@@ -27,6 +27,7 @@ vi.mock('#/modules/AudioEngine/useCases', () => ({
     engineAttachmentTracking: { read: () => ({ retractEveryAttachment: runtime.retractEveryEngineAttachment }) },
 }));
 vi.mock('#/modules/PluginHost/useCases', () => ({
+    captureExternalPluginAttachment: () => null,
     beginProjectSessionPluginRetirement: runtime.beginProjectSessionPluginRetirement,
 }));
 

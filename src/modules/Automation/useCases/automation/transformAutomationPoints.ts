@@ -58,11 +58,10 @@ function mirrorBezierTimeAxis(point: { x: number; y: number } | undefined): { x:
 }
 
 /**
- * `evaluateAutomationCurve` (src/utils/automationCurve.ts) reads
- * `curve`/`tension`/`stairSteps`/`cp1`/`cp2` off `firstPoint` — the
- * earlier-beat point of a pair — to shape the segment toward its *next*
- * neighbour. A segment's shape therefore belongs to the span, anchored on its
- * left point, not to either point independently.
+ * `evaluateAutomationCurve` reads `curve`/`tension`/`stairSteps`/`cp1`/`cp2` off
+ * `firstPoint` — the earlier-beat point of a pair — to shape the segment toward
+ * its *next* neighbour. A segment's shape therefore belongs to the span,
+ * anchored on its left point, not to either point independently.
  *
  * Reversing flips which physical points fall on the left of each span: the
  * segment that was [points[j], points[j+1]] keeps the same two points and the
@@ -74,9 +73,7 @@ function mirrorBezierTimeAxis(point: { x: number; y: number } | undefined): { x:
  * proven self-inverse (a second reverse restores every field exactly).
  *
  * `points` can hold two entries at the same beat — that is how this codebase
- * writes a hard automation jump (`addAutomationPoint` lands a tie after the
- * existing equal-beat point; `handleRemoveAutomationPoint` branches on
- * `beatDuplicated` for undo safety). A jump's two tied points are not
+ * writes a hard automation jump. A jump's two tied points are not
  * interchangeable: the array-earlier one is the value held *approaching* the
  * jump, the array-later one is the value that takes over *at and after* it.
  * Reversing time must swap which of the two plays first, exactly as it swaps
@@ -85,17 +82,14 @@ function mirrorBezierTimeAxis(point: { x: number; y: number } | undefined): { x:
  * mirroring each beat in place and letting a beat-only sort settle the new
  * order. `Array.prototype.sort` is stable: sorting by beat alone leaves tied
  * points in their original relative order, which is correct for every
- * distinct-beat pair (a stable sort never has to break a tie between them)
- * but wrong for a tied pair, and silently so — beats and values still land on
- * some point each, so nothing about the point list looks broken. A full
- * array reversal has no such blind spot: it swaps every pair, tied or not,
- * because it never compares beats at all.
+ * distinct-beat pair but wrong for a tied pair, and silently so — beats and
+ * values still land on some point each, so nothing about the point list looks
+ * broken. A full array reversal swaps every pair, tied or not, because it
+ * never compares beats at all.
  *
  * Because placement no longer depends on comparing beat values, the mirrored
- * array is already in final sorted order on its own (mirroring is order-
- * reversing, so reversing the array first and then mirroring produces a
- * non-decreasing beat sequence, tied pairs included) — the trailing `.sort`
- * is therefore a defensive no-op, not the mechanism that produces the order.
+ * array is already in final sorted order on its own — the trailing `.sort` is
+ * therefore a defensive no-op, not the mechanism that produces the order.
  *
  * The very last point never owns an outgoing segment, so its curve fields are
  * inert data with nowhere principled to go; they simply ride along to
@@ -103,13 +97,10 @@ function mirrorBezierTimeAxis(point: { x: number; y: number } | undefined): { x:
  * is why the very first point in `curveSources` order takes the *last*
  * point's fields unchanged rather than folding into the same formula.
  *
- * The permutation above is exact for the *data* — every field lands back on
- * its original point after a second reverse, ties included, because it is a
- * pure index permutation over the original array and never inspects a beat
- * value to decide where data goes — but data landing on the right point is
- * not the same as the audible shape being a true time-reversal. `linear`,
- * `s-curve`, and `smooth` (Catmull-Rom) satisfy `f(1-t) = 1-f(t)`, so simply
- * relocating the unmodified fields already reproduces the true reversed
+ * The permutation above is exact for the *data*, but data landing on the right
+ * point is not the same as the audible shape being a true time-reversal.
+ * `linear`, `s-curve`, and `smooth` (Catmull-Rom) satisfy `f(1-t) = 1-f(t)`, so
+ * simply relocating the unmodified fields already reproduces the true reversed
  * shape. `bezier` is made exact here by transforming its data: a cubic from
  * `(0,v0)` to `(1,v1)` with controls `C1`,`C2`, traversed backwards, is the
  * cubic from `(0,v1)` to `(1,v0)` with controls `(1-C2.x, C2.y)` and
@@ -120,10 +111,7 @@ function mirrorBezierTimeAxis(point: { x: number; y: number } | undefined): { x:
  * `AutomationCurveType` has no `logarithmic` member to hold that; a reversed
  * `step` (or `stairs`) should jump-then-hold (step-then-ramp) at the *start*
  * of the segment, not the end, which the same enum member cannot express
- * either. This is still strictly better than the pre-fix behaviour, where the
- * curve fields did not move with their span at all and an unrelated segment
- * inherited each shape — it is a known, accepted approximation for these
- * three curve types, not a regression.
+ * either. This is a known, accepted approximation for these three curve types.
  */
 function reversePoints(lane: AutomationLane): AutomationPoint[] {
     const points = lane.points;
@@ -155,7 +143,7 @@ function reversePoints(lane: AutomationLane): AutomationPoint[] {
 
     // Placing points by reversing the array (rather than mirroring each
     // beat in place and sorting) is what makes tied points swap along with
-    // everything else — see the doc comment above.
+    // everything else.
     return points
         .slice()
         .reverse()

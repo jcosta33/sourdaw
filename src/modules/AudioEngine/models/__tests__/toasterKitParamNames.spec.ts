@@ -3,13 +3,10 @@ import { describe, expect, it } from 'vitest';
 import { mapToasterKitParamToDspParam, TOASTER_KIT_PARAM_NAMES } from '../ToasterKitParamNames';
 
 /**
- * `builtin_named_parameter` (`crates/sourdaw-native/src/commands/graph.rs`)
- * refuses a key that is not lowercase ASCII, digits and underscores, and that
- * refusal takes the whole `write-device-parameter` batch with it. Restated
- * rather than imported from `nativeBuiltinBodies.ts`: domain models must not
- * import `useCases` (`no-models-repos-transformers-in-index`), the same reason
- * `grandBouleDspParamNames.spec.ts` restates it instead of importing
- * `BUILTIN_PARAM_NAME_SHAPE`.
+ * `builtin_named_parameter` refuses a key that is not lowercase ASCII, digits
+ * and underscores, and that refusal takes the whole `write-device-parameter`
+ * batch with it. Restated rather than imported: domain models must not import
+ * use cases, so the shape has to live here rather than be shared.
  */
 const ENGINE_PARAM_NAME_SHAPE = /^[a-z0-9_]{1,40}$/;
 

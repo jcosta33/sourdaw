@@ -298,9 +298,13 @@ export const BeatRulerBar = ({
     const handleMouseMove = (event: MouseEvent<HTMLDivElement>) => {
         // Only process if mouse button is held
         if (event.buttons !== 1) {
+            const hadPreview = loopPreviewRef.current !== null;
             loopDragRef.current = null;
             loopPreviewRef.current = null;
             scrubDragRef.current = false;
+            if (hadPreview && canvasRef.current) {
+                drawRuler(canvasRef.current);
+            }
             return;
         }
         if (longPress.isWaiting() || longPress.hasFired()) {

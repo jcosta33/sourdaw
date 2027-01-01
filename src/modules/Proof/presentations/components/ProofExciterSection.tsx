@@ -62,81 +62,123 @@ export const ProofExciterSection = ({ patch, gestureOwner, gestureAuthority, onP
                 }
             />
 
-            <div className={`flex flex-wrap gap-1 ${patch.excBypassed ? 'opacity-30' : ''}`}>
-                {BAND_LABELS.map((label, i) => {
-                    const band = patch.excBands[i]!;
-                    return (
-                        <Stack
-                            align="center"
-                            grow
-                            gap={0.5}
-                            className="px-1 py-1 rounded bg-surface-base/50"
-                            key={label}
-                        >
-                            <span className="text-[7px] text-muted-foreground">{label}</span>
-
-                            {/* Enable */}
-                            <DawPluginToggle
-                                pressed={band.enabled}
-                                aria-label={`${label} exciter band`}
-                                tone="lavender"
-                                size="xs"
-                                className="w-full"
-                                onClick={() => updateBand(i, 'enabled', !band.enabled)}
-                            >
-                                {band.enabled ? 'ON' : 'OFF'}
-                            </DawPluginToggle>
-
-                            {/* Saturation type */}
-                            <DawCompactSelect
-                                size="micro"
-                                tone="inset"
-                                className="w-full text-[6px]"
-                                value={band.type}
-                                onChange={(event) => updateBand(i, 'type', Number.parseInt(event.target.value, 10))}
-                            >
-                                {SAT_TYPES.map((t, ti) => (
-                                    <option key={t} value={ti}>
-                                        {t}
-                                    </option>
-                                ))}
-                            </DawCompactSelect>
-
-                            {/* Drive */}
-                            <RotaryKnob
-                                value={band.drive}
-                                aria-label={`Exciter ${label} drive`}
-                                onChange={(value, isTransient) => updateBand(i, 'drive', value, isTransient)}
-                                gestureOwner={gestureOwner}
-                                gestureAuthority={gestureAuthority}
-                                min={0}
-                                max={1}
-                                step={0.01}
-                                defaultValue={0.2}
-                                size="sm"
-                                tone="cyan"
-                            />
-                            <span className="text-[6px] text-muted-foreground">Drive</span>
-
-                            {/* Blend */}
-                            <RotaryKnob
-                                value={band.blend}
-                                aria-label={`Exciter ${label} blend`}
-                                onChange={(value, isTransient) => updateBand(i, 'blend', value, isTransient)}
-                                gestureOwner={gestureOwner}
-                                gestureAuthority={gestureAuthority}
-                                min={0}
-                                max={1}
-                                step={0.01}
-                                defaultValue={0.3}
-                                size="sm"
-                                tone="cyan"
-                            />
-                            <span className="text-[6px] text-muted-foreground">Blend</span>
-                        </Stack>
-                    );
-                })}
+            <div className="flex flex-wrap gap-2">
+                {BAND_LABELS.map((label, i) => (
+                    <ExciterBand
+                        key={label}
+                        band={patch.excBands[i]!}
+                        label={label}
+                        i={i}
+                        updateBand={updateBand}
+                        gestureOwner={gestureOwner}
+                        gestureAuthority={gestureAuthority}
+                    />
+                ))}
             </div>
         </Stack>
     );
 };
+
+type BandProps = {
+    band: ProofPatch['excBands'][number];
+    label: (typeof BAND_LABELS)[number];
+    i: number;
+    updateBand: <Key extends keyof ProofPatch['excBands'][number]>(
+        idx: number,
+        key: Key,
+        value: ProofPatch['excBands'][number][Key],
+        isTransient?: boolean
+    ) => void;
+    gestureOwner: number;
+    gestureAuthority?: GestureAuthority;
+};
+
+const ExciterBand = ({ band, label, i, updateBand, gestureOwner, gestureAuthority }: BandProps): ReactElement => (
+    <Stack
+        role="group"
+        aria-label={`Exciter ${label} band`}
+        align="center"
+        grow
+        gap={0.5}
+        className="min-w-36 px-2 py-2 rounded bg-surface-base/50"
+    >
+        <span className="text-xs text-muted-foreground">{label}</span>
+
+        {/* Enable */}
+        <DawPluginToggle
+            pressed={band.enabled}
+            aria-label={`${label} exciter band`}
+            tone="lavender"
+            size="xs"
+            className="w-full"
+            onClick={() => updateBand(i, 'enabled', !band.enabled)}
+        >
+            {band.enabled ? 'ON' : 'OFF'}
+        </DawPluginToggle>
+
+        {/* Saturation type */}
+        <DawCompactSelect
+            aria-label={`Exciter ${label} saturation type`}
+            size="micro"
+            tone="inset"
+            className="w-full text-xs"
+            value={band.type}
+            onChange={(event) => updateBand(i, 'type', Number.parseInt(event.target.value, 10))}
+        >
+            {SAT_TYPES.map((t, ti) => (
+                <option key={t} value={ti}>
+                    {t}
+                </option>
+            ))}
+        </DawCompactSelect>
+
+        <ExciterKnobs
+            band={band}
+            label={label}
+            i={i}
+            updateBand={updateBand}
+            gestureOwner={gestureOwner}
+            gestureAuthority={gestureAuthority}
+        />
+    </Stack>
+);
+
+const ExciterKnobs = ({ band, label, i, updateBand, gestureOwner, gestureAuthority }: BandProps): ReactElement => (
+    <div className="grid grid-cols-2 gap-2">
+        <div className="flex flex-col items-center">
+            <RotaryKnob
+                value={band.drive}
+                aria-label={`Exciter ${label} drive`}
+                onChange={(value, isTransient) => updateBand(i, 'drive', value, isTransient)}
+                gestureOwner={gestureOwner}
+                gestureAuthority={gestureAuthority}
+                min={0}
+                max={1}
+                step={0.01}
+                defaultValue={0.2}
+                size="sm"
+                tone="cyan"
+            />
+            <span className="text-xs text-muted-foreground">Drive</span>
+            <span className="text-xs font-mono">{band.drive.toFixed(3).replace(/0$/u, '')}</span>
+        </div>
+        <div className="flex flex-col items-center">
+            {/* Blend */}
+            <RotaryKnob
+                value={band.blend}
+                aria-label={`Exciter ${label} blend`}
+                onChange={(value, isTransient) => updateBand(i, 'blend', value, isTransient)}
+                gestureOwner={gestureOwner}
+                gestureAuthority={gestureAuthority}
+                min={0}
+                max={1}
+                step={0.01}
+                defaultValue={0.3}
+                size="sm"
+                tone="cyan"
+            />
+            <span className="text-xs text-muted-foreground">Blend</span>
+            <span className="text-xs font-mono">{band.blend.toFixed(3).replace(/0$/u, '')}</span>
+        </div>
+    </div>
+);

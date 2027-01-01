@@ -2,7 +2,7 @@ import { from, load, save } from '@automerge/automerge';
 import { describe, expect, it } from 'vitest';
 
 import { projectAudioSourcePrefixTracks } from '../projectAudioSourcePrefixTracks';
-import { sanitizeTrackSnapshot } from '../trackStore';
+import { sanitizeTrackSnapshot } from '../trackSnapshotDecode';
 
 function slot(zero = -0) {
     const clip = {

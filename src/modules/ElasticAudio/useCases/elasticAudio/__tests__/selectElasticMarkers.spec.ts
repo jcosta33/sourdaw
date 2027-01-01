@@ -30,7 +30,7 @@ describe('selectElasticMarkers', () => {
             ...defaultElasticAudioState,
             openClipId: 'clip-1',
             tool: 'select',
-            detected: true,
+            redetectingClipId: 'clip-1',
         });
 
         selectElasticMarkers(['marker-9']);
@@ -40,7 +40,7 @@ describe('selectElasticMarkers', () => {
             openClipId: 'clip-1',
             tool: 'select',
             selectedMarkerIds: ['marker-9'],
-            detected: true,
+            redetectingClipId: 'clip-1',
         });
         expect(preferencesStore.value?.elasticTransientSensitivity).toBe(0.82);
     });

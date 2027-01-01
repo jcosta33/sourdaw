@@ -4,9 +4,8 @@ import { createStore } from '#/infra/store/createStore';
 /**
  * One automatable control an external plugin instance reports about itself.
  *
- * The native host answers `get_plugin_parameters` with a snake_case DTO; this is
- * the camelCase read contract other modules see, so the wire shape stays inside
- * `repositories/pluginBridge`.
+ * The native host answers `get_plugin_parameters` with a snake_case DTO; this
+ * camelCase read contract keeps the wire shape behind the bridge.
  */
 export type ExternalPluginParameter = {
     /**
@@ -66,9 +65,9 @@ export const externalPluginParameterStore = createStore<ExternalPluginParameterS
 });
 
 /**
- * Writers are module-private: they are not on the `stores/` barrel, so foreign
- * modules read this store and never write it. Activation seeds a snapshot, a
- * refresh replaces its parameters, and unload drops it.
+ * Writers stay off the public store surface, so foreign modules read this store
+ * and never write it. Activation seeds a snapshot, a refresh replaces its
+ * parameters, and unload drops it.
  */
 
 export function writeExternalPluginParameterSnapshot(
@@ -110,10 +109,9 @@ export function patchExternalPluginParameters(
  * the plugin declared them whether or not an engine was there to render it — and
  * replacing them here would drop settings a plugin-side edit has since recorded.
  *
- * An instance with no snapshot is not created, for the same reason
- * `patchExternalPluginParameters` does not create one: it was never activated in
- * this generation, and a snapshot with no parameter list offers an empty
- * automation menu that reads as a plugin with no controls.
+ * An instance with no snapshot is not created: it was never activated in this
+ * generation, and a snapshot with no parameter list offers an empty automation
+ * menu that reads as a plugin with no controls.
  */
 export function markExternalPluginParameterSnapshotAttached(instanceId: string): void {
     externalPluginParameterStore.update((state) => {
@@ -140,10 +138,9 @@ export function markExternalPluginParameterSnapshotAttached(instanceId: string):
  * would build a strip the engine cannot map. Under-reporting is the safe
  * direction — the strip degrades, the session stands.
  *
- * Only the attachment fact moves. The parameters stay for the same reason
- * {@link markExternalPluginParameterSnapshotAttached} leaves them: they describe
- * the plugin, not the engine behind it, and the unload drops the whole snapshot
- * anyway once it lands.
+ * Only the attachment fact moves. The parameters describe the plugin, not the
+ * engine behind it, and the unload drops the whole snapshot anyway once it
+ * lands.
  */
 export function markExternalPluginParameterSnapshotDetached(instanceId: string): void {
     externalPluginParameterStore.update((state) => {

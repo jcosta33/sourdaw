@@ -6,32 +6,24 @@ coverage/
 # Compiled Electron main process (`pnpm desktop:dev` output)
 electron/out/
 
-# Packaged desktop artifacts (`pnpm desktop:build` output). `release/` itself is
-# tracked — it holds the open-source inventory.
+# Packaged desktop artifacts (`pnpm desktop:build` output). Release metadata
+# stays tracked.
 release/desktop/
 
 .env
 .env.*
 !.env.example
 
-# Rust
 target/
 
-# Editor
 .vscode/
 *.sw?
 
-# Agent worktrees
 .agents/worktrees/
 
-# Review bundles produced by `pnpm review:prepare`
 .agents/review-bundles/
 
-# Detached review-probe worktrees
 .agents/review-worktrees/
-
-# Retired semantic-review sidecars can contain private assessment material; keep them ignored.
-.agents/semantic-review/
 
 # Native dependent-lane descriptors; kept in the protected primary checkout
 .agents/lane-stacks/
@@ -39,18 +31,15 @@ target/
 # Strand receipts produced by `pnpm lane:strand`; they outlive the worktrees they record
 .agents/lane-strands/
 
-# Guard failure receipts produced on resource-guard failures
 .agents/guard-failures/
 
-# Legacy guard-owned temporary storage, now outside the checkout, and bounded lifecycle test/install fixtures
 .agents/guard-storage/
 .agents/guard-storage-fixtures/
 
-# Agent artifacts live in the workspace on the checkout's drive (AGENTS.md, Artifacts),
-# never in the repo. Promotion to repo-owned docs happens deliberately via the promote flow.
+# Agent artifacts live in the workspace on the checkout's drive, never in the
+# repo. Promotion to repo-owned docs happens deliberately via the promote flow.
 .agents/artifacts/
 
-# Playwright
 playwright-report/
 test-results/
 
@@ -59,16 +48,11 @@ test-results/
 
 # Local command captures
 /*.out
-/cw.txt
-/fmt-files.txt
 
-# Native addon build artifact (produced by scripts/buildNativeAddon.ts)
+# Native addon build artifact
 /crates/sourdaw-native/*.node
 /crates/sourdaw-native/*.dylib
 
-# Plugin-scan leaf helper build artifact (produced by scripts/buildNativeAddon.ts)
+# Plugin-scan leaf helper build artifact
 /crates/sourdaw-native/sourdaw-plugin-scan-helper
 /crates/sourdaw-native/sourdaw-plugin-scan-helper.exe
-
-# Gate run output written by `pnpm evidence:gate`; the manifest they answer to is tracked
-/evidence/agent-campaign/records/

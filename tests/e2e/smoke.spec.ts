@@ -15,6 +15,7 @@ import {
     wait_for_workspace_ready,
 } from './e2eUtils';
 import { attach_first_paint_console, first_paint_boot_progress } from './firstPaintDiagnostics';
+import { pianoRollTool } from './helpers/pianoRollToolbar';
 
 import type { FirstPaintBootProgress } from './firstPaintDiagnostics';
 
@@ -24,9 +25,8 @@ const MAX_SCHEDULED_OSCILLATOR_LEAD_SECONDS = 0.1;
 const MANUAL_SAVE_PREFERENCES = superjsonStringify({ autoSave: false });
 const CRDT_MODULE_DOCUMENT = '/src/modules/CrdtDocument/models/CrdtRootLineage.ts';
 const CRDT_DATABASE_NAME = 'sourdaw-crdt-docs';
-// Restated from src: Project/repositories/project/storageSupport.ts (DB_NAME/STORE_NAME),
-// Project/models/ProjectData.ts (RECENT_PROJECTS_KEY) and the private binding schema in
-// Project/repositories/project/projectDirectoryBinding.ts.
+// The fresh-realm setup reads the app's recent-project index from localStorage and clears its saved
+// project record and last folder binding from IndexedDB; these names must match that storage.
 const PROJECT_DATABASE_NAME = 'sourdaw-projects';
 const PROJECT_STORE_NAME = 'projects';
 const RECENT_PROJECTS_KEY = 'sourdaw-recent-projects';
@@ -259,24 +259,22 @@ async function createPlayableMidiClip(page: Page): Promise<Locator> {
     await expect(pianoRoll).toBeVisible();
     await openBottomTab(page, 'Editor');
 
-    const paint = page.getByRole('button', { name: 'Toggle paint mode' });
-    if ((await paint.getAttribute('aria-pressed')) !== 'true') {
-        await paint.click();
-    }
+    await pianoRollTool(page, 'Paint').click();
     await pianoRoll.click({ position: { x: 40, y: 130 } });
     await expect(page.getByTestId('selected-clip-note-count')).toHaveText('1 note');
     return pianoRoll;
 }
 
 async function renameProject(page: Page, name: string, previousName = 'Untitled Project'): Promise<void> {
-    await page.getByRole('button', { name: previousName, exact: true }).click();
+    await page.getByRole('button', { name: `Project menu: ${previousName}`, exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Rename…', exact: true }).click();
     const projectNameInput = page.locator('input:focus');
     await projectNameInput.fill(name);
     await projectNameInput.press('Enter');
 }
 
 async function startBlankProject(page: Page): Promise<void> {
-    await page.getByRole('button', { name: 'Project menu', exact: true }).click();
+    await page.getByTestId('project-name').click();
     await page.getByRole('menuitem', { name: 'New Project', exact: true }).click();
     await expect(page.getByTestId('project-name')).toHaveText('Untitled Project');
     await expect(page.getByText('Add your first track')).toBeVisible();
@@ -618,8 +616,8 @@ async function clearCrdtDatabase(page: Page): Promise<void> {
 async function recentProjectKey(page: Page, name: string): Promise<string> {
     return page.evaluate(
         ({ name, recentProjectsKey }) => {
-            // The project adapter stores the list through superjson, so the entry array is
-            // `{ json: [...] }`; a raw array stays readable for completeness.
+            // The app persists the recent-projects index with superjson, which
+            // wraps the entry array as `{ json: [...] }`.
             const raw = localStorage.getItem(recentProjectsKey);
             const stored: unknown = raw === null ? null : JSON.parse(raw);
             const entries: unknown =
@@ -786,8 +784,8 @@ async function openSavedProjectInFreshPage(
         await installLostFolderGrant(reopenedPage, stage ? FOLDER_PERMISSION_MESSAGE : null);
     }
     const assertOffline = await blockExternalRequests(reopenedPage);
-    // Attached before the navigation so a first-paint timeout here — the wait
-    // that red in #4781's second case — diagnoses itself from the console.
+    // Attached before the navigation so a first-paint timeout here diagnoses
+    // itself from the console.
     const bootTimeline = attach_first_paint_console(reopenedPage);
     stage?.('navigation-start');
     await reopenedPage.goto(appRootUrl);
@@ -1279,8 +1277,15 @@ test.describe('Offline project smoke', () => {
                     async ({ encoded, rate, frame }) => {
                         const binary = atob(encoded);
                         const bytes = Uint8Array.from(binary, (character) => character.charCodeAt(0));
-                        const context = new OfflineAudioContext(1, 1, rate);
-                        const decoded = await context.decodeAudioData(bytes.buffer);
+                        // Decode the saved bytes through the import path so the PCM comparison checks
+                        // the buffer that import produces.
+                        const { decodeAudioFileBuffer } = await import('/src/modules/AudioEngine/useCases/index.ts');
+                        const decoded = await decodeAudioFileBuffer(
+                            new File([bytes], 'saved-take.wav', { type: 'audio/wav' })
+                        );
+                        if (decoded.sampleRate !== rate) {
+                            throw new Error(`Decoded saved take at ${decoded.sampleRate} Hz, expected ${rate} Hz`);
+                        }
                         return Array.from(decoded.getChannelData(0).subarray(frame, frame + 8));
                     },
                     { encoded: original.toString('base64'), rate: sampleRate, frame }
@@ -1316,7 +1321,9 @@ test.describe('Offline project smoke', () => {
         await audioContext.suspend();
         await expect.poll(audioContext.graphState).toBe('suspended');
         await play.click();
-        await expect(playbackControls.getByRole('status')).toHaveText('Playing');
+        await expect(
+            playbackControls.getByRole('status').and(playbackControls.locator(':scope > [role="status"]'))
+        ).toHaveText('Playing');
         await expect(play).toHaveAccessibleName('Pause');
         await expect.poll(audioContext.graphState).toBe('running');
         await expect.poll(audioContext.hasContextMismatch).toBe(false);
@@ -1329,7 +1336,9 @@ test.describe('Offline project smoke', () => {
         await expect.poll(playheadPosition).not.toBe(firstAdvancedPosition);
 
         await page.getByTestId('transport-stop').click();
-        await expect(playbackControls.getByRole('status')).toHaveText('Stopped');
+        await expect(
+            playbackControls.getByRole('status').and(playbackControls.locator(':scope > [role="status"]'))
+        ).toHaveText('Stopped');
         await expect(play).toHaveAccessibleName('Play');
         await expect.poll(playheadPosition).toBe(initialPosition);
         const stoppedPosition = await playheadPosition();
@@ -1457,9 +1466,10 @@ test.describe('Crust runtime lifecycle', () => {
             expect(before.devices.map(({ type }) => type)).toEqual(['builtin-synth']);
             if (warm) {
                 await page.getByRole('button', { name: 'Play', exact: true }).click();
-                await expect(page.getByRole('group', { name: 'Playback controls' }).getByRole('status')).toHaveText(
-                    'Playing'
-                );
+                const transport = page.getByRole('group', { name: 'Playback controls' });
+                await expect(
+                    transport.getByRole('status').and(transport.locator(':scope > [role="status"]'))
+                ).toHaveText('Playing');
             }
             const preAdd = await readState();
             const inspector = page.getByRole('complementary', { name: 'Inspector panel' });

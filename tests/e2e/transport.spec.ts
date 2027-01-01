@@ -31,7 +31,7 @@ test.describe('Transport & Engine', () => {
 
         // Wait a short moment for the playhead to move (engine running)
         // Since playhead updates via requestAnimationFrame, we wait for the text to change
-        await expect(playheadReadout).not.toHaveText(initialPlayheadText, { timeout: 2000 });
+        await expect.poll(() => playheadReadout.innerText(), { timeout: 2000 }).not.toBe(initialPlayheadText);
 
         // 2. Click Pause
         await pauseButton.click();
@@ -56,7 +56,7 @@ test.describe('Transport & Engine', () => {
         // 3. Click Stop (returns to beginning)
         await stopButton.click();
 
-        // Assert playhead returns to initial position (it may format as 'Bars1.1.000' or with newlines)
+        // Assert playhead returns to initial position (it may format with newlines)
         await expect(playheadReadout).toHaveText(/1\.1\.000/);
     });
 });

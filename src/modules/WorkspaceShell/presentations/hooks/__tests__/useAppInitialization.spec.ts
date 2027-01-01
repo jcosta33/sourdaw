@@ -28,9 +28,9 @@ const projectStoreMock = vi.hoisted(() => ({
 }));
 const transportStateMock = vi.hoisted(() => ({ current: null as { isPlaying: boolean } | null }));
 // The hook fans out into the whole app boot sequence; every collaborator is
-// stubbed so the test can isolate the user-gesture effect (the fix-5 seam:
-// resumeEngine() must no longer be fire-and-forget). Async members resolve so
-// the mount effect's `await` chain settles without throwing.
+// stubbed so the test can isolate the user-gesture effect: `resumeEngine()` is
+// consumed with its rejection handled rather than left fire-and-forget. Async
+// members resolve so the mount effect's `await` chain settles without throwing.
 vi.mock('#/infra/logger/appLogger', () => ({
     logger: { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() },
 }));
@@ -122,8 +122,8 @@ vi.mock('#/modules/Transport/useCases', () => ({
     syncTransportMapsToNativeSession: vi.fn(() => vi.fn()),
 }));
 vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: vi.fn() }));
-// The projection itself is Arrangement's and its own spec covers it; this file owns
-// only the wiring: the hook starts the sync on mount and disposes it on unmount.
+// The projection itself is Arrangement's; this test owns only the wiring: the
+// hook starts the sync on mount and disposes it on unmount.
 const soloModeSync = vi.hoisted(() => ({ unsubscribe: vi.fn() }));
 vi.mock('#/modules/Arrangement/useCases', () => ({
     syncSoloModePreference: vi.fn(() => soloModeSync.unsubscribe),
@@ -134,8 +134,7 @@ vi.mock('#/modules/WorkspaceShell/useCases/initProjectWorkingViewPersistence', (
 }));
 const mockPreferencesValueHolder: { current: Record<string, unknown> | null } = { current: { uiScale: 1 } };
 const preferenceListeners = vi.hoisted(() => new Set<() => void>());
-// Mock the preferences store the hook imports from #/modules/Preferences/stores,
-// so the mock actually intercepts it.
+// Mock the preferences store the hook imports, so the mock actually intercepts it.
 vi.mock('#/modules/Preferences/stores', () => ({
     preferencesStore: {
         get value(): Record<string, unknown> | null {
@@ -214,16 +213,15 @@ describe('useAppInitialization — first-gesture engine resume', () => {
         renderHook(() => useAppInitialization());
         window.dispatchEvent(new MouseEvent('click'));
 
-        // A `void resumeEngine()` would discard the rejection; the fix attaches a
-        // catch that surfaces the failure to the user.
+        // A `void resumeEngine()` would discard the rejection; the catch surfaces
+        // the failure to the user.
         await vi.waitFor(() => {
             expect(notifyUser).toHaveBeenCalledWith(expect.stringContaining('Audio'), 'warning');
         });
     });
 
-    // audit RT-8 — the listeners were registered `{ once: true }`, so unlocking
-    // audio was single-use: the listener that fired removed itself whether or not
-    // the resume succeeded.
+    // The unlock listeners must stay armed after a failed resume, so a second
+    // gesture can retry.
     it('re-arms after a failed resume so a second gesture can retry', async () => {
         vi.mocked(resumeEngine).mockRejectedValueOnce(new Error('resume blocked')).mockResolvedValue(undefined);
 
@@ -234,8 +232,8 @@ describe('useAppInitialization — first-gesture engine resume', () => {
             expect(notifyUser).toHaveBeenCalledWith(expect.stringContaining('Audio'), 'warning');
         });
 
-        // The prompt says "click anywhere to try again" — with a one-shot listener
-        // there was nothing behind it and this second click did nothing.
+        // The prompt says "click anywhere to try again", so the second click must
+        // actually retry.
         window.dispatchEvent(new MouseEvent('click'));
 
         await vi.waitFor(() => {
@@ -292,9 +290,9 @@ describe('useAppInitialization — first-gesture engine resume', () => {
 
         window.dispatchEvent(new MouseEvent('click'));
 
-        // The mic prompt used to fire on the first gesture for every user. The
-        // recording path acquires its own stream, so the browser asks at first
-        // actual record/monitor use instead.
+        // The microphone prompt must not fire on a gesture: the recording path
+        // acquires its own stream, so the browser asks at first actual
+        // record/monitor use instead.
         expect(requestMicPermission).not.toHaveBeenCalled();
     });
 
@@ -332,10 +330,9 @@ describe('useAppInitialization — knead engine subscription teardown', () => {
     });
 
     it('unsubscribes the knead→engine sync on unmount instead of leaking the subscription', async () => {
-        // Regression: the mount effect discarded the unsubscribe returned by
-        // syncKneadToEngine() and had no cleanup, so the kneadStore/trackStore
-        // subscribers accumulated on every remount/HMR. The fix captures the
-        // unsubscribe and calls it from the effect's cleanup.
+        // The mount effect must capture the unsubscribe returned by
+        // syncKneadToEngine() and call it from its cleanup; otherwise the
+        // kneadStore/trackStore subscribers accumulate on every remount/HMR.
         const unsubscribe = vi.fn();
         vi.mocked(syncKneadToEngine).mockReturnValue(unsubscribe);
 
@@ -370,9 +367,9 @@ describe('useAppInitialization — knead engine subscription teardown', () => {
     });
 
     it('unsubscribes the native timeline sample sync on unmount instead of leaking the subscription', async () => {
-        // The third store subscription the boot sequence opens (#3068). It has
-        // the same shape and the same leak as its two siblings above: the
-        // trackStore subscriber would accumulate on every remount and HMR.
+        // The third store subscription the boot sequence opens. It has the same
+        // shape as its two siblings above: the trackStore subscriber would
+        // accumulate on every remount and HMR without its cleanup.
         const unsubscribe = vi.fn();
         vi.mocked(syncNativeTimelineSamples).mockReturnValue(unsubscribe);
 

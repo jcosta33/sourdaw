@@ -1,8 +1,13 @@
 import { createHandler } from '#/utils/createHandler';
+import { type HandlerValidationContext } from '#/utils/handlerContract';
 
+import { getTimeSignatureAtBeat } from '../../models/TimeSignatureMap';
 import { setTimeSignature } from '../../useCases/setTimeSignature';
+import { getTimeSignatureChanges } from '../../useCases/timeSignatureChanges/getTimeSignatureChanges';
 import { getTransportState } from '../../useCases/transportQueries/getTransportState';
 
+import { isSetTimeSignatureSessionEntry } from './isTransportSettingSessionEntry';
+import { readPlannedTimeSignatureChanges } from './plannedTimeSignatureChanges';
 import {
     isValidTimeSignature,
     projectTimeSignatureThroughPriorBatchActions,
@@ -10,12 +15,29 @@ import {
 
 type TimeSignature = { numerator: number; denominator: number };
 
-function readCurrentTimeSignature(): TimeSignature | null {
+function readEffectiveStartingTimeSignature(): TimeSignature | null {
     const state = getTransportState();
     if (!state) {
         return null;
     }
-    return { numerator: state.timeSignatureNumerator, denominator: state.timeSignatureDenominator };
+    return getTimeSignatureAtBeat(
+        getTimeSignatureChanges(),
+        0,
+        state.timeSignatureNumerator,
+        state.timeSignatureDenominator
+    );
+}
+
+function readProjectedEffectiveStartingTimeSignature(context?: HandlerValidationContext): TimeSignature | null {
+    const state = getTransportState();
+    if (!state) {
+        return null;
+    }
+    const base = projectTimeSignatureThroughPriorBatchActions(
+        { numerator: state.timeSignatureNumerator, denominator: state.timeSignatureDenominator },
+        context
+    );
+    return getTimeSignatureAtBeat(readPlannedTimeSignatureChanges(context), 0, base.numerator, base.denominator);
 }
 
 function matchesExpectedTimeSignature(
@@ -42,15 +64,14 @@ export const handleSetTimeSignature = createHandler<'setTimeSignature'>({
         if (action.payload.expectedNumerator === undefined && action.payload.expectedDenominator === undefined) {
             return true;
         }
-        const current = readCurrentTimeSignature();
+        const current = readProjectedEffectiveStartingTimeSignature(context);
         if (!current) {
             return false;
         }
-        const projected = projectTimeSignatureThroughPriorBatchActions(current, context);
-        return matchesExpectedTimeSignature(projected, action.payload);
+        return matchesExpectedTimeSignature(current, action.payload);
     },
     execute: (action) => {
-        const current = readCurrentTimeSignature();
+        const current = readEffectiveStartingTimeSignature();
         if (!matchesExpectedTimeSignature(current, action.payload)) {
             return { status: 'conflict' };
         }
@@ -64,7 +85,7 @@ export const handleSetTimeSignature = createHandler<'setTimeSignature'>({
         return { status: 'written' };
     },
     isNoop: (action) => {
-        const current = readCurrentTimeSignature();
+        const current = readEffectiveStartingTimeSignature();
         if (!matchesExpectedTimeSignature(current, action.payload)) {
             return false;
         }
@@ -72,11 +93,10 @@ export const handleSetTimeSignature = createHandler<'setTimeSignature'>({
     },
     describe: (action, context) => {
         const label = `Set time signature ${action.payload.numerator}/${action.payload.denominator}`;
-        const current = readCurrentTimeSignature();
-        if (!current || !isValidTimeSignature(action.payload.numerator, action.payload.denominator)) {
+        const previous = readProjectedEffectiveStartingTimeSignature(context);
+        if (!previous || !isValidTimeSignature(action.payload.numerator, action.payload.denominator)) {
             return { label, inverseAction: null };
         }
-        const previous = projectTimeSignatureThroughPriorBatchActions(current, context);
         return {
             label,
             inverseAction: {
@@ -100,4 +120,5 @@ export const handleSetTimeSignature = createHandler<'setTimeSignature'>({
         };
     },
     undoable: true,
+    validateSessionEntry: isSetTimeSignatureSessionEntry,
 });

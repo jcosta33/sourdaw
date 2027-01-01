@@ -19,6 +19,7 @@ import {
     buildHostedWasmArtifacts,
     collectHostedArtifacts,
     hostedArtifactPaths,
+    hostedWasmSupportedIds,
     planHostedWasmBuild,
     readHostedBuildIdentity,
     selectHostedWasmPackages,
@@ -32,33 +33,34 @@ const readHostedArtifactZip = (zip: Buffer) =>
 const fixedZipFixtureMtime = new Date(Date.UTC(2026, 0, 1, 12));
 
 describe('hosted WASM package selection', () => {
-    const manifest = wasmArtifacts.readManifest();
-    const sourceHashes = Object.fromEntries(
-        wasmArtifacts.packages.map((spec) => [spec.id, manifest.packages[spec.id]!.crateSourceHash])
-    );
+    const supported = ['scoring', 'proof-chamber', 'daw-dsp', 'daw-wasm-decoder'];
 
-    it('does not build or stamp a current package', () => {
-        expect(selectHostedWasmPackages({ manifest, sourceHashes, changedPaths: [] })).toEqual([]);
+    it('supports every declared WASM package in the hosted workflow', () => {
+        expect([...hostedWasmSupportedIds].sort()).toEqual(wasmArtifacts.packages.map((spec) => spec.id).sort());
     });
 
-    it('selects only the stale supported package', () => {
-        expect(
-            selectHostedWasmPackages({
-                manifest,
-                sourceHashes: { ...sourceHashes, scoring: `sha256:${'a'.repeat(64)}` },
-                changedPaths: [],
-            })
-        ).toEqual(['scoring']);
+    it('does not build a package whose closure did not change', () => {
+        expect(selectHostedWasmPackages({ changedPaths: [], closureChanged: new Set() })).toEqual([]);
+    });
+
+    it('selects only the supported package whose closure changed', () => {
+        expect(selectHostedWasmPackages({ changedPaths: [], closureChanged: new Set(['scoring']) })).toEqual([
+            'scoring',
+        ]);
     });
 
     it('builds all supported packages when the hosted workflow is introduced', () => {
         expect(
-            selectHostedWasmPackages({ manifest, sourceHashes, changedPaths: ['.github/workflows/wasm-artifacts.yml'] })
-        ).toEqual(['scoring', 'proof-chamber', 'daw-dsp']);
+            selectHostedWasmPackages({
+                changedPaths: ['.github/workflows/wasm-artifacts.yml'],
+                closureChanged: new Set(),
+            })
+        ).toEqual(supported);
     });
 
     it.each([
         '.cargo/config.toml',
+        'scripts/buildWasmPackage.ts',
         'scripts/hostedWasmArtifacts.ts',
         'scripts/hostedWasmSourceContext.ts',
         'scripts/hostedWasmZip.ts',
@@ -74,49 +76,70 @@ describe('hosted WASM package selection', () => {
         'package.json',
         'pnpm-lock.yaml',
     ])('selects all supported packages for shared input %s', (path) => {
-        expect(selectHostedWasmPackages({ manifest, sourceHashes, changedPaths: [path] })).toEqual([
-            'scoring',
-            'proof-chamber',
-            'daw-dsp',
-        ]);
+        expect(selectHostedWasmPackages({ changedPaths: [path], closureChanged: new Set() })).toEqual(supported);
     });
 
     it('selects the owner of a changed generator', () => {
         expect(
-            selectHostedWasmPackages({ manifest, sourceHashes, changedPaths: ['scripts/gen-proof-chamber-worklet.ts'] })
+            selectHostedWasmPackages({
+                changedPaths: ['scripts/gen-proof-chamber-worklet.ts'],
+                closureChanged: new Set(),
+            })
         ).toEqual(['proof-chamber']);
     });
 
-    it('selects only stale daw-dsp and never selects unchanged decoder', () => {
+    it('selects the owning supported package for every declared output path', () => {
+        for (const spec of wasmArtifacts.packages.filter((candidate) => supported.includes(candidate.id))) {
+            for (const artifact of spec.artifacts) {
+                expect(
+                    selectHostedWasmPackages({ changedPaths: [artifact], closureChanged: new Set() }),
+                    artifact
+                ).toEqual([spec.id]);
+            }
+        }
+    });
+
+    it('selects all supported packages for a manifest-only change', () => {
         expect(
             selectHostedWasmPackages({
-                manifest,
-                sourceHashes: { ...sourceHashes, 'daw-dsp': `sha256:${'b'.repeat(64)}` },
-                changedPaths: [],
+                changedPaths: ['public/wasm/manifest.json'],
+                closureChanged: new Set(),
             })
-        ).toEqual(['daw-dsp']);
+        ).toEqual(supported);
+    });
+
+    it('selects the decoder for its closure and every declared decoder output', () => {
+        const decoder = wasmArtifacts.packages.find((candidate) => candidate.id === 'daw-wasm-decoder');
+        expect(decoder).toBeDefined();
+        expect(selectHostedWasmPackages({ changedPaths: [], closureChanged: new Set(['daw-wasm-decoder']) })).toEqual([
+            'daw-wasm-decoder',
+        ]);
+        for (const artifact of decoder!.artifacts) {
+            expect(selectHostedWasmPackages({ changedPaths: [artifact], closureChanged: new Set() }), artifact).toEqual(
+                ['daw-wasm-decoder']
+            );
+        }
+    });
+
+    it('selects only changed daw-dsp and never selects unchanged decoder', () => {
+        expect(selectHostedWasmPackages({ changedPaths: [], closureChanged: new Set(['daw-dsp']) })).toEqual([
+            'daw-dsp',
+        ]);
     });
 
     it('selects daw-dsp for its worklet generator', () => {
         expect(
-            selectHostedWasmPackages({ manifest, sourceHashes, changedPaths: ['scripts/gen-daw-dsp-worklet.ts'] })
+            selectHostedWasmPackages({
+                changedPaths: ['scripts/gen-daw-dsp-worklet.ts'],
+                closureChanged: new Set(),
+            })
         ).toEqual(['daw-dsp']);
     });
 
-    it('refuses stale decoder sources without expanding the build', () => {
+    it('rejects an unknown closure package id', () => {
         expect(() =>
-            selectHostedWasmPackages({
-                manifest,
-                sourceHashes: { ...sourceHashes, 'daw-wasm-decoder': `sha256:${'b'.repeat(64)}` },
-                changedPaths: [],
-            })
-        ).toThrow('Unsupported stale WASM package: daw-wasm-decoder');
-    });
-
-    it('refuses missing provenance', () => {
-        expect(() => selectHostedWasmPackages({ manifest, sourceHashes: {}, changedPaths: [] })).toThrow(
-            'Invalid WASM source provenance'
-        );
+            selectHostedWasmPackages({ changedPaths: [], closureChanged: new Set(['not-a-package']) })
+        ).toThrow('Unknown WASM package closure: not-a-package');
     });
 });
 
@@ -200,7 +223,7 @@ describe('hosted build qualification', () => {
         const receipt = buildHostedWasmArtifacts(input);
         expect(input.commands).toEqual([
             ['pnpm', 'wasm:dsp'],
-            ['pnpm', 'wasm:manifest', '--package', 'daw-dsp'],
+            ['pnpm', 'wasm:manifest'],
             ['pnpm', 'wasm:verify'],
         ]);
         expect(Object.keys(receipt?.files ?? {}).sort()).toEqual(hostedArtifactPaths(['daw-dsp']));
@@ -210,13 +233,25 @@ describe('hosted build qualification', () => {
         }
     });
 
-    it('runs selected scripts sequentially then stamps only those builds and verifies before returning files', () => {
+    it('builds and qualifies the decoder WASM package on the hosted Ubuntu platform', () => {
+        const input = fixture(['daw-wasm-decoder']);
+        const receipt = buildHostedWasmArtifacts(input);
+        expect(input.commands).toEqual([
+            ['pnpm', 'wasm:decoder'],
+            ['pnpm', 'wasm:manifest'],
+            ['pnpm', 'wasm:verify'],
+        ]);
+        expect(Object.keys(receipt?.files ?? {}).sort()).toEqual(hostedArtifactPaths(['daw-wasm-decoder']));
+        expect(receipt?.packages).toEqual(['daw-wasm-decoder']);
+    });
+
+    it('runs selected scripts sequentially then regenerates the manifest and verifies before returning files', () => {
         const input = fixture();
         const receipt = buildHostedWasmArtifacts(input);
         expect(input.commands).toEqual([
             ['pnpm', 'wasm:scoring'],
             ['pnpm', 'wasm:proof-chamber'],
-            ['pnpm', 'wasm:manifest', '--package', 'scoring', '--package', 'proof-chamber'],
+            ['pnpm', 'wasm:manifest'],
             ['pnpm', 'wasm:verify'],
         ]);
         expect(receipt?.headSha).toBe(headSha);
@@ -225,12 +260,12 @@ describe('hosted build qualification', () => {
         expect(JSON.parse(readFileSync(join(input.outputDirectory, 'receipt.json'), 'utf8'))).toEqual(receipt);
     });
 
-    it('stamps only one package when only one built', () => {
+    it('regenerates the manifest after one selected package', () => {
         const input = fixture();
         buildHostedWasmArtifacts({ ...input, selected: ['scoring'] });
         expect(input.commands).toEqual([
             ['pnpm', 'wasm:scoring'],
-            ['pnpm', 'wasm:manifest', '--package', 'scoring'],
+            ['pnpm', 'wasm:manifest'],
             ['pnpm', 'wasm:verify'],
         ]);
     });
@@ -323,16 +358,21 @@ describe('hosted build qualification', () => {
     it('compares generator changes against the actual merge base, not the advancing base tip', () => {
         const calls: string[][] = [];
         const mergeBase = 'd'.repeat(40);
-        planHostedWasmBuild(identity, (command, args) => {
-            calls.push([command, ...args]);
-            if (args[0] === 'rev-parse') {
-                return headSha;
-            }
-            if (args[0] === 'merge-base') {
-                return mergeBase;
-            }
-            return '';
-        });
+        planHostedWasmBuild(
+            identity,
+            (command, args) => {
+                calls.push([command, ...args]);
+                if (args[0] === 'rev-parse') {
+                    return headSha;
+                }
+                if (args[0] === 'merge-base') {
+                    return mergeBase;
+                }
+                return '';
+            },
+            undefined,
+            () => new Set()
+        );
         expect(calls).toContainEqual(['git', 'diff', '--name-only', '-z', mergeBase, headSha]);
         expect(calls).not.toContainEqual(['git', 'diff', '--name-only', '-z', baseSha, headSha]);
     });
@@ -431,9 +471,18 @@ describe('verified artifact return', () => {
         archive.end();
         const zip = Buffer.concat(chunks);
         const central = zip.readUInt32LE(zip.length - 6);
-        expect(readHostedArtifactZip(zip).get('one.txt')?.toString()).toBe('streamed');
-        zip.writeUInt32LE(0, central - 12);
-        expect(() => readHostedArtifactZip(zip)).toThrow('data descriptor disagrees');
+        expect(zip.readUInt32LE(central)).toBe(0x02014b50);
+        expect(zip.readUInt32LE(0)).toBe(0x04034b50);
+        // fflate 0.8.4 streamed Zip omits the data-descriptor bit in central flags while emitting a descriptor; align for a valid archive.
+        zip.writeUInt16LE(zip.readUInt16LE(6), central + 8);
+        const pristineZip = Buffer.from(zip);
+        expect(readHostedArtifactZip(pristineZip).get('one.txt')?.toString()).toBe('streamed');
+        const mismatchedFlags = Buffer.from(pristineZip);
+        mismatchedFlags.writeUInt16LE(mismatchedFlags.readUInt16LE(6) ^ 8, central + 8);
+        expect(() => readHostedArtifactZip(mismatchedFlags)).toThrow('ZIP local and central metadata disagree');
+        const corruptDescriptor = Buffer.from(pristineZip);
+        corruptDescriptor.writeUInt32LE(0, central - 12);
+        expect(() => readHostedArtifactZip(corruptDescriptor)).toThrow('data descriptor disagrees');
     });
     it('bounds the compressed ZIP before parsing', () => {
         expect(() => readHostedArtifactZip(Buffer.alloc(10 * 1024 * 1024 + 1))).toThrow('ZIP size');

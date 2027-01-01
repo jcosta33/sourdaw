@@ -16,7 +16,6 @@ import { basename, dirname, join, relative, resolve } from 'node:path';
 import { type Linter } from 'eslint';
 
 import { readNativeSizeBaseline } from '../../lintSizeCeilings.ts';
-import { ensureServerDependencies } from '../../runLint.ts';
 
 type Diagnostic = { ruleId: string; message: string; severity: string };
 
@@ -25,7 +24,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 // Each project has the real configuration and lane dependencies, but private source and caches.
-export function createLintWorkspace(server = false) {
+export function createLintWorkspace() {
     const root = mkdtempSync(join(tmpdir(), 'sourdaw-lint-workspace-'));
     const files = [
         '.prettierrc',
@@ -45,8 +44,6 @@ export function createLintWorkspace(server = false) {
         'tsconfig.eslint-config.json',
         'scripts/tsconfig.json',
         'tests/tsconfig.json',
-        'server/tsconfig.json',
-        'server/__tests__/tsconfig.json',
         'vite-env.d.ts',
     ];
     try {
@@ -61,9 +58,6 @@ export function createLintWorkspace(server = false) {
         cpSync(resolve('src/modules/Transport/stores'), join(root, 'src/modules/Transport/stores'), {
             recursive: true,
         });
-        if (server) {
-            symlinkSync(resolve('server/node_modules'), join(root, 'server/node_modules'), 'dir');
-        }
         mkdirSync(join(root, 'node_modules'));
         for (const name of readdirSync(resolve('node_modules'))) {
             if (name !== '.cache') {
@@ -83,22 +77,18 @@ export function withLintFixture<Result>(
     inspect: (fixture: string, root: string) => Result,
     projectRoot?: string
 ): Result {
-    const server = filename.startsWith('server/');
-    if (server && !projectRoot) {
-        ensureServerDependencies([filename], process.cwd());
-    }
-    const root = projectRoot ?? createLintWorkspace(server);
+    const root = projectRoot ?? createLintWorkspace();
     let directory: string | undefined;
     let fixture: string | undefined;
     try {
         const inModule = filename.startsWith('src/modules/Example/');
         const parent =
-            ['scripts', 'electron', 'tests/e2e', 'server'].find((path) => filename.startsWith(`${path}/`)) ?? 'src/app';
+            ['scripts', 'electron', 'tests/e2e'].find((path) => filename.startsWith(`${path}/`)) ?? 'src/app';
         const base = join(root, inModule ? 'src/modules' : parent);
         mkdirSync(base, { recursive: true });
         directory = mkdtempSync(join(base, inModule ? 'LintMigration-' : 'lint-migration-'));
         const suffix = inModule ? filename.slice('src/modules/Example/'.length) : basename(filename);
-        fixture = parent === 'server' ? `${directory}-${suffix}` : join(directory, suffix);
+        fixture = join(directory, suffix);
         const text = inModule ? code.replaceAll('#/modules/Example/', `#/modules/${basename(directory)}/`) : code;
         mkdirSync(dirname(fixture), { recursive: true });
         writeFileSync(fixture, text);
@@ -106,13 +96,8 @@ export function withLintFixture<Result>(
     } finally {
         if (!projectRoot) {
             rmSync(root, { recursive: true, force: true });
-        } else {
-            if (server && fixture) {
-                rmSync(fixture, { force: true });
-            }
-            if (directory) {
-                rmSync(directory, { recursive: true, force: true });
-            }
+        } else if (directory) {
+            rmSync(directory, { recursive: true, force: true });
         }
     }
 }
@@ -218,7 +203,8 @@ export function runProductionLint(code: string, filename: string, fix = false) {
             cwd: root,
             encoding: 'utf8',
             timeout: 120_000,
-            env: { ...process.env, npm_config_verify_deps_before_run: 'false' },
+            // pnpm 12 ignores npm_config_ for pnpm-specific settings such as verifyDepsBeforeRun.
+            env: { ...process.env, pnpm_config_verify_deps_before_run: 'false' },
         });
         if (result.error) {
             throw new Error(`Lint runner did not complete: ${result.error.message}`);

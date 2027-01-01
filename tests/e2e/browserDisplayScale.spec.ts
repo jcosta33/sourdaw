@@ -2,7 +2,7 @@ import { type Frame, type FrameLocator, type Locator, type Page } from '@playwri
 import { stringify as superjsonStringify } from 'superjson';
 
 import { expect, test } from './e2eTest';
-import { LAUNCH_SCREEN_FIRST_PAINT_TIMEOUT_MS, show_variation_lanes } from './e2eUtils';
+import { choose_view_entry, LAUNCH_SCREEN_FIRST_PAINT_TIMEOUT_MS, show_variation_lanes } from './e2eUtils';
 import { expectStartupExact, readStartupSnapshot, requireStartupMirror } from './helpers/startupRecoveryEvidence';
 
 type Box = { x: number; y: number; width: number; height: number };
@@ -38,31 +38,8 @@ async function findApplicationFrame(page: Page): Promise<Frame> {
     return frame;
 }
 
-/**
- * TransportBar's compact threshold (COMPACT_TRANSPORT_MAX_WIDTH): at or below
- * this CSS viewport width the transport collapses its direct actions, and
- * "Open Preferences" moves into the "View and panel controls" popover as a
- * "Preferences" item. At 125% and 200% display scale this 1280px-wide host
- * yields 1024px and 640px viewports, so the compact route is the only one the
- * product offers there — the same route a user at that scale takes.
- */
-const COMPACT_TRANSPORT_MAX_WIDTH = 1199;
-
-async function openPreferencesDialog(app: FrameLocator, frame: Frame): Promise<void> {
-    const compactTransport = await frame.evaluate(
-        (maxWidth) => window.innerWidth <= maxWidth,
-        COMPACT_TRANSPORT_MAX_WIDTH
-    );
-    if (compactTransport) {
-        await app.getByRole('button', { name: 'View and panel controls' }).click();
-        await app.getByRole('button', { name: 'Preferences', exact: true }).click();
-        return;
-    }
-    await app.getByRole('button', { name: 'Open Preferences' }).click();
-}
-
 async function setDisplayScale(app: FrameLocator, frame: Frame, scale: number): Promise<Locator> {
-    await openPreferencesDialog(app, frame);
+    await choose_view_entry(app, 'toggle-preferences');
     const dialog = app.getByRole('dialog').filter({ hasText: /Preferences/i });
     await expect(dialog).toBeVisible();
     await dialog.getByRole('button', { name: 'Appearance', exact: true }).click();
@@ -168,20 +145,26 @@ async function expectScrolledIntoDialog(control: Locator, dialogBox: Box, label:
 }
 
 async function expectPreferencesUsable(app: FrameLocator, dialog: Locator, scale: number): Promise<void> {
-    await dialog.getByRole('button', { name: 'General', exact: true }).click();
+    // At 200% the dialog is narrow enough that one select stands in for the index rows.
+    if (scale === 2) {
+        await dialog.getByRole('combobox', { name: 'Preferences section' }).selectOption('general');
+    } else {
+        await dialog.getByRole('button', { name: 'General', exact: true }).click();
+    }
     await waitForDialogGeometry(dialog);
     const dialogBox = requireBox(await dialog.boundingBox(), 'Preferences dialog');
     expectInsideViewport(dialogBox);
 
-    const lastContentControl = dialog.getByRole('button', { name: /Click to change — hold to activate voice input/i });
+    const lastContentControl = dialog.getByRole('button', { name: /Voice command key .+ — Click to change/i });
     await expectScrolledIntoDialog(lastContentControl, dialogBox, 'last Preferences control');
 
-    const done = dialog.getByRole('button', { name: 'Done', exact: true });
-    await expectScrolledIntoDialog(done, dialogBox, 'Preferences footer');
-
+    const reset = dialog.getByRole('button', { name: 'Reset Defaults', exact: true });
+    await expectScrolledIntoDialog(reset, dialogBox, 'Reset Defaults');
     await expectScrollableAncestor(lastContentControl, scale === 2);
-    await expectScrollableAncestor(done, scale === 2);
-    await done.click();
+
+    const close = dialog.getByRole('button', { name: 'Close', exact: true });
+    await expectScrolledIntoDialog(close, dialogBox, 'Close key');
+    await close.click();
     await expect(app.getByRole('dialog').filter({ hasText: /Preferences/i })).toHaveCount(0);
 }
 
@@ -328,14 +311,15 @@ async function expectRecentProjectsMenuUsable(frame: Frame, app: FrameLocator, s
         recentProjectsStorage.set(entries);
     }, RECENT_PROJECTS);
 
-    await app.getByRole('button', { name: 'Project menu', exact: true }).click();
-    const menu = app.getByRole('menu', { name: 'Project menu' });
+    await app.getByTestId('project-name').click();
+    await app.getByRole('menuitem', { name: 'Recent', exact: true }).click();
+    const menu = app.getByRole('menu', { name: 'Recent', exact: true });
     await expect(menu).toBeVisible();
     const lastRecent = menu.getByRole('menuitem').filter({ hasText: 'Recent Project 10' });
     await lastRecent.scrollIntoViewIfNeeded();
     await expect(lastRecent).toBeVisible();
 
-    const menuBox = requireBox(await menu.boundingBox(), 'Project menu');
+    const menuBox = requireBox(await menu.boundingBox(), 'Recent menu');
     expectInsideViewport(menuBox);
     const scrollState = await menu.evaluate((element) => ({
         clientHeight: element.clientHeight,
@@ -362,7 +346,7 @@ async function expectEqCanvasDrag(page: Page, app: FrameLocator): Promise<void> 
     const inspector = app.getByRole('complementary', { name: 'Inspector panel' });
     await inspector.getByText('Proof', { exact: false }).first().click();
     const dialog = app.getByRole('dialog', { name: 'Proof', exact: true });
-    await expect(dialog.getByRole('button', { name: /reset loudness/i })).toBeVisible({ timeout: 15_000 });
+    await expect(dialog.getByRole('button', { name: /reset meters/i })).toBeVisible({ timeout: 15_000 });
     await dialog
         .getByRole('group', { name: 'Proof editor sections', exact: true })
         .getByRole('button', { name: 'EQ', exact: true })
@@ -428,7 +412,7 @@ test('browser display scale preserves viewport geometry and interactions at 50%,
     });
     await app.locator('#launch-new-project').click();
     await expect(app.getByRole('group', { name: 'Playback controls' })).toBeVisible({ timeout: 30_000 });
-    await app.getByRole('button', { name: /Add blank MIDI track/ }).click();
+    await app.getByRole('button', { name: /Add Blank MIDI Track/ }).click();
 
     const inspector = app.getByRole('complementary', { name: 'Inspector panel' });
     await inspector.getByRole('button', { name: 'Add device' }).click();
@@ -441,7 +425,7 @@ test('browser display scale preserves viewport geometry and interactions at 50%,
 
     const dragPreferences = await setDisplayScale(app, frame, 1);
     await expectUiScaleDragKeepsGeometryUntilCommit(page, frame, dragPreferences);
-    await dragPreferences.getByRole('button', { name: 'Done', exact: true }).click();
+    await dragPreferences.getByRole('button', { name: 'Close', exact: true }).click();
 
     for (const scale of [0.5, 1, 1.25, 2]) {
         const preferences = await setDisplayScale(app, frame, scale);

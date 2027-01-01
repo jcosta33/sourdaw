@@ -1,16 +1,15 @@
 /**
  * Poll the native engine for a stall, abandon the session when it finds one,
  * and then either park an already-abandoned engine once it renders again
- * (#3635) or retire the slot it left behind while it stays down (#3960).
+ * or retire the slot it left behind while it stays down.
  *
  * The watch reuses `refreshEngineRtDiagnostics` rather than reading the bridge
  * itself, because that use case drains the engine's event ring: a second
  * reader here would split that drain between two callers, and each would see
  * only part of it. One second is not an arbitrary cadence either — it is the
- * engine's own stall window, `RENDER_LIVENESS_POLICY` in
- * `crates/daw-engine/src/audio_thread.rs`, so a poll any slower would let a
- * musician sit through more silence than the engine itself needs to declare
- * the stream gone.
+ * engine's own stall window, so a poll any slower would let a musician sit
+ * through more silence than the engine itself needs to declare the stream
+ * gone.
  *
  * A tick has three things it might find, in this order: nothing left to
  * watch, a live session, or an abandoned session's orphan. The first retires
@@ -19,17 +18,17 @@
  * is that self-retirement, idempotent, with no other production caller. The
  * second is the stall this watch was written for: a `running: false` reading
  * queues the identity-guarded abandon. The third is the orphan, and it splits
- * on what the reading says. A `running: true` reading is the mirror case #3635
- * added — the stream this session abandoned is calling back again with the old
- * topology still rolling, and `parkOrphanedNativeEngine.ts` is what stops it
- * before that topology sounds a second time beside Web Audio. A `running:
- * false` reading is the engine still down, and `retireOrphanedNativeEngine.ts`
- * is what clears the slot so the next graph batch can boot a fresh engine on
- * the current default device rather than on the one that went away (#3960).
+ * on what the reading says. A `running: true` reading is the mirror case — the
+ * stream this session abandoned is calling back again with the old topology
+ * still rolling, and parking the orphan is what stops it before that topology
+ * sounds a second time beside Web Audio. A `running: false` reading is the
+ * engine still down, and retiring the orphan is what clears the slot so the
+ * next graph batch can boot a fresh engine on the current default device
+ * rather than on the one that went away.
  *
- * The stop half lives in `stopNativeEngineLivenessWatch.ts`, the same split
- * `startNativeEnginePlayheadFeed.ts` / `stopNativeEnginePlayheadFeed.ts` already
- * use: a use-case file exports at most one function value.
+ * The stop half lives in its own use case, the same split the playhead feed's
+ * start and stop already use: a use-case file exports at most one function
+ * value.
  */
 
 import { refreshEngineRtDiagnostics } from '../engineAccess/refreshEngineRtDiagnostics';
@@ -42,7 +41,7 @@ import { stopNativeEngineLivenessWatch } from './stopNativeEngineLivenessWatch';
 
 import type { EngineStreamErrorKind } from '../../models/EngineRtDiagnostics';
 
-/** `RENDER_LIVENESS_POLICY` in `crates/daw-engine/src/audio_thread.rs`. */
+/** The native engine's own stall window, in milliseconds. */
 export const NATIVE_ENGINE_LIVENESS_POLL_MS = 1_000;
 
 /** One reading in flight at a time, so an overlapping tick skips rather than doubles up the bridge call. */

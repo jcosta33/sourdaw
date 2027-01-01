@@ -5,11 +5,8 @@ import { type TakeReKeyLaneTransitionSnapshot } from '../../events/arrangementCl
 import { type CompRegion, type Take, type TakeLane } from '../../models/TakeLane';
 
 import { projectedTakeLaneOwners } from './projectedTakeLaneOwners';
+import { projectReplayFacets } from './replayFacetProjection';
 import { takeReKeySourceValuesMatch } from './takeReKeySourceValuesMatch';
-
-function replayFacets(take: Take): Record<string, unknown> {
-    return Object.fromEntries(Object.entries(take).filter(([key, value]) => key !== 'selected' && value !== undefined));
-}
 
 function regionsMatchReplayFootprint(
     live: TakeLane | undefined,
@@ -78,11 +75,11 @@ export function reKeyedTakeLaneOwnersMatchStore(
                 // A retained, unchanged take is preserved by the writer. For a
                 // take it replaces or removes, refuse if later media edits no
                 // longer match the captured source; selection remains live.
-                if (destination && valuesEqual(replayFacets(source), replayFacets(destination))) {
+                if (destination && valuesEqual(projectReplayFacets(source), projectReplayFacets(destination))) {
                     return true;
                 }
                 const live = target?.takes.find((take) => take.id === source.id);
-                return !live || valuesEqual(replayFacets(live), replayFacets(source));
+                return !live || valuesEqual(projectReplayFacets(live), projectReplayFacets(source));
             })
         );
     });

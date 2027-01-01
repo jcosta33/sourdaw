@@ -83,14 +83,14 @@ describe('quantum cost report calibration', () => {
         expect(rendered).toContain(
             '| **Audio thread, median-based total** | **0.55** | **22%** | unreliable, not an upper bound |'
         );
-        expect(rendered).toContain('**NOT DECIDED by compute alone.**');
+        expect(rendered).toContain('**AUDIO COMPUTE NOT DECIDED by compute alone.**');
         expect(rendered).toContain(
             'The audio total includes unreliable medians (1 × crumbs); it cannot establish an upper bound or a compute verdict.'
         );
         expect(rendered).not.toContain('Compute is not the obstacle.');
         expect(rendered).toContain('1 × crumbs');
         expect(rendered).toContain('median is unreliable, not an upper bound');
-        expect(rendered).not.toContain('DECIDED: the upper bound already fits.');
+        expect(rendered).not.toContain('AUDIO COMPUTE DECIDED: the upper bound already fits.');
         expect(rendered).toContain('| Audio thread, lower bound | 0.49 | 20% |');
     });
 
@@ -126,25 +126,32 @@ describe('quantum cost report calibration', () => {
         expect(output).toContain('2.2 ms (88%) median (unreliable, not an upper bound)');
         expect(output).toContain('NOT DECIDED: unreliable reference audio medians (crumbs)');
         const trusted = withTrust(true);
-        expect(render(trusted)).toContain('DECIDED: the upper bound already fits.');
+        expect(render(trusted)).toContain('AUDIO COMPUTE DECIDED: the upper bound already fits.');
         rowById(trusted, 'grand_boule').medianTrustworthy = false;
-        expect(render(trusted)).toContain('DECIDED: the upper bound already fits.');
+        expect(render(trusted)).toContain('AUDIO COMPUTE DECIDED: the upper bound already fits.');
         expect(render(trusted)).toContain('median (unreliable, not an upper bound)');
+        expect(render(trusted)).toContain(
+            'Whole-engine capability unestablished: unreliable Worker median (grand_boule)'
+        );
     });
 
     it('only withholds reference conclusions when their own members are unreliable', () => {
         const data = withTrust(true);
         const trusted = renderGeneratedRegion(data);
-        expect(trusted).toContain('**DECIDED: the upper bound already fits.**');
+        expect(trusted).toContain('**AUDIO COMPUTE DECIDED: the upper bound already fits.**');
         expect(trusted).toContain('**the decisive figure**');
+        expect(trusted).not.toContain('Whole-engine capability is unestablished');
         rowById(data, 'grand_boule').medianTrustworthy = false;
         const workerOnly = renderGeneratedRegion(data);
-        expect(workerOnly).toContain('**DECIDED: the upper bound already fits.**');
+        expect(workerOnly).toContain('**AUDIO COMPUTE DECIDED: the upper bound already fits.**');
         expect(workerOnly).toContain('median is unreliable, not an upper bound');
+        expect(workerOnly).toContain(
+            'Whole-engine capability is unestablished because the Worker median is unreliable (1 × grand_boule).'
+        );
         rowById(data, 'grand_boule').medianTrustworthy = true;
         rowById(data, 'crumbs').medianTrustworthy = false;
         const audioOnly = renderGeneratedRegion(data);
-        expect(audioOnly).toContain('**NOT DECIDED by compute alone.**');
+        expect(audioOnly).toContain('**AUDIO COMPUTE NOT DECIDED by compute alone.**');
         expect(audioOnly).not.toContain('median is unreliable, not an upper bound');
     });
 });

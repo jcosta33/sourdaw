@@ -6,6 +6,8 @@ import { SidechainCycleError } from '../../errors/RoutingErrors';
 import { createSidechainRoute } from '../../models/SidechainRoute';
 import { sidechainStore } from '../../stores/sidechainStore';
 
+import { getAllSidechainRoutes } from './getAllSidechainRoutes';
+
 // FX-2: this guard used to walk sidechain routes alone, so it could not see a
 // return path that ran through an output or a send — A keys B, B sends back to
 // A was accepted as acyclic. It now shares the one detector the send and output
@@ -42,14 +44,14 @@ export function addSidechainRoute(
             sourceId: sourceTrackId,
             targetId: targetTrackId,
             tracks: tracks ?? [],
-            sidechainRoutes: state.routes,
+            sidechainRoutes: getAllSidechainRoutes('routing-edges'),
         })
     ) {
         throw new SidechainCycleError(sourceTrackId, targetTrackId);
     }
 
     const route = createSidechainRoute(sourceTrackId, targetTrackId, targetDeviceId, targetParameterId);
-    sidechainStore.set({ routes: [...state.routes, route] });
+    sidechainStore.set({ ...state, routes: [...state.routes, route] });
 
     wireSidechainRoute(sourceTrackId, targetTrackId, targetDeviceId);
     return true;

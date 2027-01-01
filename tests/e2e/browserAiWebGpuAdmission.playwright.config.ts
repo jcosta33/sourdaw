@@ -5,7 +5,6 @@ import { defineConfig, devices } from '@playwright/test';
 import { COLD_FIRST_PAINT_TIMEOUT_MS } from './coldFirstPaintBudget';
 
 const WEBGPU_ADMISSION_PORT = 5188;
-// The admission specs run four tests serially, each bounded at 180 seconds.
 const ADMISSION_TESTS_MS = 4 * 180_000;
 // Dev-server start (Playwright's 60-second webServer default), the headless
 // warmup and headed test browser launches, and teardown.
@@ -18,13 +17,13 @@ const WEBGPU_ADMISSION_ORIGIN = `http://localhost:${WEBGPU_ADMISSION_PORT}`;
 // oxlint-disable-next-line import/no-default-export -- Playwright requires this export shape.
 export default defineConfig({
     testDir: '.',
-    // Every spec whose subject is what Sourdaw presents once a WebGPU device is
-    // admitted. The general Chromium matrix has no adapter and can only prove
-    // the refused side, so a spec left out of this list has no runner that
-    // executes its admitted assertions.
+    // This list holds every test whose subject is what Sourdaw presents once a
+    // WebGPU device is admitted. A Chromium run without a WebGPU adapter can
+    // only prove the refused side, so omitting a test would leave its admitted
+    // assertions unexecuted.
     testMatch: ['browserAiWebGpuAdmission.spec.ts', 'browserAiAdmittedPresentation.spec.ts'],
-    // Warm this config's own isolated server before the admission specs start
-    // observing their first-paint bounds. See ./firstPaintWarmup.ts.
+    // Warm this config's own isolated server before the tests start observing
+    // their first-paint bounds.
     globalSetup: './firstPaintWarmup.ts',
     // Bound the cold warmup, the four tests, and teardown before the CI step's
     // 20-minute limit so a stalled phase can still leave a diagnostic artifact.
@@ -54,8 +53,8 @@ export default defineConfig({
     ],
     webServer: {
         command: 'node scripts/e2eDevServer.ts --browser-ai-admission',
-        // The cold DDSP worker probe needs optimizer reloads to refresh its
-        // pre-bundle URLs. Keep this dedicated development profile's HMR on.
+        // Optimizer reloads refresh pre-bundle URLs. Keep this dedicated
+        // development profile's HMR on.
         env: { NO_HMR: '0' },
         cwd: resolve(import.meta.dirname, '../..'),
         url: WEBGPU_ADMISSION_ORIGIN,

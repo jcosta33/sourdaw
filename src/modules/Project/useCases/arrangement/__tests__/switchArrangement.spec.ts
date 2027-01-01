@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { fillCommittedLoopSlotsPort } from '#/app/__tests__/fillCommittedLoopSlotsPort';
 import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
 import { fillTransportRegisteredPorts } from '#/app/__tests__/fillTransportRegisteredPorts';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
@@ -26,6 +27,7 @@ import { isTransportIdle } from '#/modules/Transport/useCases';
 
 import { type ArrangementSnapshot, arrangementStore } from '../../../stores/arrangementStore';
 import { missingMediaStore } from '../../../stores/missingMediaStore';
+import { projectLoadFailureStore } from '../../../stores/projectLoadFailureStore';
 import { defaultProjectStoreState, projectStore } from '../../../stores/projectStore';
 import { runProjectLoadTransaction } from '../../projectPersistence/helpers/runProjectLoadTransaction';
 import { verifyAudioBufferReferences } from '../../projectPersistence/helpers/verifyAudioBufferReferences';
@@ -33,6 +35,7 @@ import { setProjectIdentityTransitionDependencies } from '../../projectPersisten
 import * as subject from '../switchArrangement';
 
 registerDeviceEnginePorts();
+fillCommittedLoopSlotsPort();
 
 const mocks = vi.hoisted(() => ({
     getCachedAudioBuffer: vi.fn<(input: { bufferId: string }) => AudioBuffer | null>(),
@@ -164,6 +167,8 @@ describe('switchArrangement', () => {
         mocks.stopPlayback.mockReset().mockResolvedValue(undefined);
         mocks.clearUndoHistory.mockReset();
         mocks.markDirty.mockReset();
+        projectStore.set({ ...defaultProjectStoreState, loading: false });
+        projectLoadFailureStore.set(null);
         // buf-x is missing from the cache (the repair premise); buf-new, the
         // relink replacement, resolves.
         mocks.getCachedAudioBuffer.mockImplementation(({ bufferId }) =>
@@ -180,10 +185,76 @@ describe('switchArrangement', () => {
         trackStore.set({ tracks: [trackFixture([clipA])], selectedTrackId: null });
     });
 
+    it.each(['loading', 'failed'] as const)('refuses a switch while the project is %s', async (state) => {
+        if (state === 'loading') {
+            projectStore.set({ ...defaultProjectStoreState, loading: true });
+        } else {
+            projectLoadFailureStore.set({ message: 'failed', projectName: 'project' });
+        }
+        await subject.switchArrangement('arr-b');
+        expect(mocks.prepareCachedAudioBuffersFromIdb).not.toHaveBeenCalled();
+        expect(arrangementStore.value?.activeArrangementId).toBe('arr-a');
+    });
+
+    it('cancels prepared buffers if project loading begins during preparation', async () => {
+        const gate = Promise.withResolvers<{ publish: () => void; cancel: () => void } | null>();
+        const publish = vi.fn();
+        const cancel = vi.fn();
+        mocks.prepareCachedAudioBuffersFromIdb.mockReturnValueOnce(gate.promise);
+        const switching = subject.switchArrangement('arr-b');
+        projectStore.set({ ...defaultProjectStoreState, loading: true });
+        gate.resolve({ publish, cancel });
+        await switching;
+        expect(cancel).toHaveBeenCalledOnce();
+        expect(publish).not.toHaveBeenCalled();
+        expect(arrangementStore.value?.activeArrangementId).toBe('arr-a');
+    });
+
     it('should export switchArrangement', () => {
         expect(subject.switchArrangement).toBeDefined();
         const time = typeof subject.switchArrangement;
         expect(time === 'function' || time === 'object').toBe(true);
+    });
+
+    it('clears invalid MIDI routes when switching to an inactive arrangement', async () => {
+        const dangling: Track = {
+            ...trackFixture([]),
+            id: 'midi-dangling',
+            kind: 'midi',
+            midiOutputTrackId: 'missing',
+        };
+        const audioSource: Track = {
+            ...trackFixture([]),
+            id: 'audio-source',
+            kind: 'audio',
+            midiOutputTrackId: 'midi-dangling',
+        };
+        const destination: Track = { ...trackFixture([]), id: 'dest', kind: 'midi' };
+        const validSource: Track = {
+            ...trackFixture([]),
+            id: 'valid-source',
+            kind: 'midi',
+            midiOutputTrackId: 'dest',
+        };
+        arrangementStore.set({
+            arrangements: [
+                snapshotFixture('arr-a', 'Arrangement A', []),
+                snapshotFixture('arr-b', 'Arrangement B', [dangling, audioSource, destination, validSource]),
+            ],
+            activeArrangementId: 'arr-a',
+        });
+        trackStore.set({ tracks: [], selectedTrackId: null });
+
+        await subject.switchArrangement('arr-b');
+
+        expect(
+            Object.fromEntries((trackStore.value?.tracks ?? []).map((track) => [track.id, track.midiOutputTrackId]))
+        ).toEqual({
+            'midi-dangling': null,
+            'audio-source': null,
+            dest: null,
+            'valid-source': 'dest',
+        });
     });
 
     it('re-flags the missing-media panel when the switched-to arrangement still references the missing source', async () => {

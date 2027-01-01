@@ -134,8 +134,8 @@ describe('carryQueuedStamps', () => {
 });
 
 /**
- * Device parameters carry differently from strip positions (#3568), on both
- * halves of what this function does.
+ * Device parameters carry differently from strip positions, on both halves of
+ * what this function does.
  *
  * They key differently: a device stamp belongs to the parameter that issued
  * it, because the stale-cancellation a later write applies is compared inside
@@ -146,11 +146,10 @@ describe('carryQueuedStamps', () => {
  * which is where the pump applies the shared ledger group — but a depth shared
  * by two parameters is still two lists of stamps.
  *
- * And they prune differently: `QueueBudgets::apply_seek` in
- * `crates/sourdaw-native/src/commands/graph.rs` walks the strip automation
- * depths only. A device stamp at or past the seek frame is still charged after
- * the locate, so dropping it here frees a slot the engine has not released and
- * the next pass over-admits into a full queue.
+ * And they prune differently: `QueueBudgets::apply_seek` walks the strip
+ * automation depths only. A device stamp at or past the seek frame is still
+ * charged after the locate, so dropping it here frees a slot the engine has
+ * not released and the next pass over-admits into a full queue.
  */
 describe('carryQueuedStamps — device parameters', () => {
     const paramSeven: LiveAutomationWriterTarget['target'] = {
