@@ -1059,7 +1059,7 @@ describe('InstrumentsTab', () => {
             category,
             description: '',
             trackKind: 'midi',
-            devices: [{ type: 'builtin-synth', name: 'Synth', parameterValues: {} }],
+            devices: [{ type: 'builtin-synth', name: 'Fermenter', parameterValues: {} }],
             tags: [],
             author: source,
             isFactory: source === 'factory',
