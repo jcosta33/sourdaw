@@ -1,5 +1,4 @@
 import { type AudioGraphCommand } from '../../models/AudioGraphBackend';
-import { type createNativeLiveGraphBackend } from '../../repositories/nativeGraph/createNativeLiveGraphBackend';
 
 import { applyTopologyBatch, type TopologyBatchOutcome } from './applyTopologyBatch';
 import { type captureSavedClapDetectorStart } from './captureSavedClapDetectorStart';
@@ -12,7 +11,7 @@ type PreparedSession = Extract<ReturnType<typeof prepareNativeSessionStart>, { o
 type CountInGuard = Readonly<{ stillOwnsRequest: () => boolean; mapsCurrent: () => boolean }>;
 
 function isCountInValid(
-    priorBackend: ReturnType<typeof createNativeLiveGraphBackend> | null,
+    priorBackend: typeof nativeLiveGraphSession.backend,
     countIn: CountInGuard | undefined
 ): boolean {
     if (!countIn) {
