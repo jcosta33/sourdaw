@@ -1,6 +1,6 @@
 import { useState } from 'react';
 
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { TooltipProvider } from '#/components/ui/tooltip';
@@ -9,6 +9,8 @@ import { expectedLatchKey, latchKeyPaint } from '#/helpers/__tests__/latchKeyPai
 import { MasterChannelStrip } from '../MasterChannelStrip';
 
 import type { Track } from '../../../../models/TrackViewTypes';
+
+vi.unmock('#/components/ui/tooltip');
 
 const mocks = vi.hoisted(() => ({
     selectTrack: vi.fn<(trackId: string) => void>(),
@@ -82,6 +84,20 @@ describe('MasterChannelStrip track controls', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         mocks.executeUserAppAction.mockReset();
+    });
+
+    it('explains the master output and track gain from the stereo output heading', async () => {
+        renderStrip({});
+
+        const help = screen.getByRole('button', { name: 'About Master output gain' });
+        expect(screen.queryByRole('tooltip')).toBeNull();
+
+        fireEvent.keyDown(document.body, { key: 'Tab' });
+        act(() => help.focus());
+
+        expect(await screen.findByRole('tooltip')).toHaveTextContent(
+            'The Mixer Master fader sets the stereo output level for playback and mixdown. To adjust the level of the Master track before it reaches this fader, select the Master track and change Volume in the Inspector.'
+        );
     });
 
     it('shows the lit mute key only while the master is muted', () => {
