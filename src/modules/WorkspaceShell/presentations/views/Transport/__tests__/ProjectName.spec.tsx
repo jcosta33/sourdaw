@@ -103,6 +103,16 @@ describe('ProjectName', () => {
         expect(screen.getByTestId('project-name')).toHaveAccessibleDescription('Unsaved');
     });
 
+    it('shows Not saving instead of Saved when background saving is failing', () => {
+        renderWithTooltip(<ProjectName name="My Song" dirty={false} autoSaveFailing={true} />);
+
+        const indicator = screen.getByTestId('autosave-failing-indicator');
+        expect(indicator).toHaveTextContent('Not saving');
+        expect(indicator).toHaveAttribute('title', 'Background saving is failing');
+        expect(screen.queryByText('Saved')).not.toBeInTheDocument();
+        expect(screen.getByTestId('project-name')).toHaveAccessibleDescription('Not saving');
+    });
+
     it('writes the Project menu shortcuts from the registry, the own binding first', () => {
         const previous = shortcutStore.value;
         shortcutStore.set({

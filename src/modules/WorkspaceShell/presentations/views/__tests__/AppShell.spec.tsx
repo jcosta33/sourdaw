@@ -19,7 +19,12 @@ import {
 } from '#/modules/Arrangement/stores';
 import { detectVariationLaneEnabling, hasVariationLanes } from '#/modules/Arrangement/useCases';
 import { actionReplayRevisionStore } from '#/modules/Command/stores';
-import { agentProjectRepairStateStore, type AgentProjectRepairState } from '#/modules/CrdtDocument/stores';
+import {
+    agentProjectRepairStateStore,
+    autoSaveHealthStore,
+    type AgentProjectRepairState,
+    type AutoSaveHealthState,
+} from '#/modules/CrdtDocument/stores';
 import { setWebMidiRuntimeEventBus } from '#/modules/MIDI/useCases';
 import { defaultOnboardingState, onboardingStore } from '#/modules/Onboarding/stores';
 import {
@@ -49,6 +54,7 @@ const activeDevicePanelStateMock = vi.hoisted(() => ({
 }));
 const elasticEditorPanelMock = vi.hoisted(() => vi.fn());
 const dismissAlphaNoticeMock = vi.hoisted(() => vi.fn());
+const exportProjectFileMock = vi.hoisted(() => vi.fn().mockResolvedValue('written'));
 const revealDeviceInInspectorMock = vi.hoisted(() => vi.fn());
 const sidebarPanelActions = vi.hoisted(() => ({
     current: null as { revealDevice: (deviceId: string) => void } | null,
@@ -211,6 +217,11 @@ vi.mock('#/modules/Project/presentations/views', async (importOriginal) => ({
         </div>
     ),
     RecentProjectsMenu: () => <div data-testid="recent-projects">Recent Projects</div>,
+}));
+
+vi.mock('#/modules/Project/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Project/useCases')>()),
+    exportProjectFile: exportProjectFileMock,
 }));
 
 vi.mock('#/modules/Collaboration/presentations/views', async (importOriginal) => ({
@@ -457,6 +468,7 @@ let trackValueSpy: { mockRestore: () => void } | null = null;
 let selectedClipIdState: string | null;
 let workspaceState: WorkspaceState;
 let agentProjectRepairState: AgentProjectRepairState | null;
+let autoSaveHealthState: AutoSaveHealthState;
 
 describe('AppShell', () => {
     beforeEach(() => {
@@ -478,6 +490,7 @@ describe('AppShell', () => {
         trackStoreState = { tracks: [], selectedTrackId: null, ghostClips: [] };
         selectedClipIdState = null;
         agentProjectRepairState = null;
+        autoSaveHealthState = { status: 'healthy' };
         vi.mocked(useProjectState).mockImplementation(() => projectState);
         // The Takes-lane effect reads the store directly, so serve it the same fixture.
         vi.mocked(useShellTrackFacts).mockImplementation((selectedClipId) => ({
@@ -529,6 +542,9 @@ describe('AppShell', () => {
             }
             if (store === agentProjectRepairStateStore) {
                 return agentProjectRepairState;
+            }
+            if (store === autoSaveHealthStore) {
+                return autoSaveHealthState;
             }
             return defaultValue;
         });
@@ -2223,6 +2239,47 @@ describe('AppShell', () => {
             render(<AppShell>Content</AppShell>);
 
             expect(screen.queryByTestId('project-mutation-refused-banner')).not.toBeInTheDocument();
+        });
+    });
+
+    describe('auto-save failure banner', () => {
+        const failingHealth: AutoSaveHealthState = {
+            status: 'failing',
+            consecutiveFailures: 4,
+            failingSinceMs: 1_000,
+            reason: 'quota',
+            errorMessage: 'QuotaExceededError',
+        };
+
+        it('renders the persistent banner when background saving is failing and exports on click', async () => {
+            autoSaveHealthState = failingHealth;
+
+            render(<AppShell>Content</AppShell>);
+
+            const banner = screen.getByTestId('autosave-failure-banner');
+            expect(banner).toBeInTheDocument();
+            expect(screen.getByTestId('app-shell')).not.toHaveAttribute('inert');
+            expect(screen.getByText('Skip to content')).toBeInTheDocument();
+
+            await act(async () => {
+                fireEvent.click(within(banner).getByRole('button', { name: 'Export Project File' }));
+                await Promise.resolve();
+            });
+            expect(exportProjectFileMock).toHaveBeenCalledOnce();
+        });
+
+        it('stays hidden when background saving is healthy, loading, or uninitialized', () => {
+            const { rerender } = render(<AppShell>Content</AppShell>);
+            expect(screen.queryByTestId('autosave-failure-banner')).not.toBeInTheDocument();
+
+            autoSaveHealthState = failingHealth;
+            projectState = createProjectState({ loading: true });
+            rerender(<AppShell>Content</AppShell>);
+            expect(screen.queryByTestId('autosave-failure-banner')).not.toBeInTheDocument();
+
+            projectState = createProjectState({ initialized: false, loading: false });
+            rerender(<AppShell>Content</AppShell>);
+            expect(screen.queryByTestId('autosave-failure-banner')).not.toBeInTheDocument();
         });
     });
 });
