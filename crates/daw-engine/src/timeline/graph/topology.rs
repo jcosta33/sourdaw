@@ -1,6 +1,6 @@
 use super::super::automation::RampedParam;
 use super::super::compensation::{ActiveClapAuxReturn, ClapAuxReturnRoute, ClapAuxReturnRoutes};
-use super::super::strips::{StripSend, TimelineBus, TimelineTrack};
+use super::super::strips::{GateRamp, StripSend, TimelineBus, TimelineTrack};
 use super::model::{
     visit_route_target, ChainEntry, DetectorRoute, DeviceKind, MixNode, RouteTarget, SendSource,
     SendTap, TimelineGraph,
@@ -464,6 +464,8 @@ impl TimelineGraph {
             bus_id,
             tap,
             level: RampedParam::new(level),
+            solo_gated: false,
+            solo_gate: GateRamp::settled(false),
             bus_missing: false,
             delay,
         });

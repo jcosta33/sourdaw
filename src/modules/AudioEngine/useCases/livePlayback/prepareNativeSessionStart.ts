@@ -1,10 +1,4 @@
-import {
-    deriveEffectiveAudibility,
-    deriveVcaMultiplier,
-    soloModeStore,
-    trackStore,
-    type Track,
-} from '#/modules/Arrangement/stores';
+import { deriveVcaMultiplier, soloModeStore, trackStore, type Track } from '#/modules/Arrangement/stores';
 
 import { getAudioDeviceRuntimeSink } from '../../engine/audioDeviceRuntimeSink';
 import { type AudioGraphCommand, type AudioGraphCommandBatch } from '../../models/AudioGraphBackend';
@@ -29,6 +23,7 @@ import { readAttachedEngineInstanceIds } from './readAttachedEngineInstanceIds';
 import { readLiveStripTracks } from './readLiveStripTracks';
 import { readSessionProgramme } from './readSessionProgramme';
 import { receivesLiveInput } from './receivesLiveInput';
+import { resolveNativeLiveSoloState } from './resolveNativeLiveSoloState';
 import { type rollNativeSessionTransport } from './rollNativeSessionTransport';
 
 function readNativeMonitorTracks(tracks: readonly Track[]): ReadonlySet<string> {
@@ -62,6 +57,8 @@ function readSessionTopology(monitor: LiveGraphMonitorMode): Readonly<{
     stripTracks: readonly Track[];
     projectTracks: readonly Track[];
     soloGatedTrackIds: ReadonlySet<string>;
+    directOutputMutedTrackIds: ReadonlySet<string>;
+    allowedSendBusIdsByTrackId: ReadonlyMap<string, ReadonlySet<string>>;
     vcaMultiplierByTrackId: ReadonlyMap<string, number>;
     attachedInstanceIds: ReadonlySet<string>;
     inputMonitoredTrackIds: ReadonlySet<string>;
@@ -69,25 +66,17 @@ function readSessionTopology(monitor: LiveGraphMonitorMode): Readonly<{
 }> {
     const projectTracks = trackStore.value?.tracks ?? [];
     const stripTracks = readLiveStripTracks();
-    // The live solo path's ambiguous-owner guard (#593): a track id appearing
-    // more than once in the document has no unambiguous solo owner, so it can
-    // neither engage nor answer solo.
-    const stripTrackIds = new Set(
-        stripTracks
-            .filter((track) => projectTracks.filter((candidate) => candidate.id === track.id).length === 1)
-            .map((track) => track.id)
-    );
-    const { soloGatedByTrackId } = deriveEffectiveAudibility({
-        tracks: projectTracks,
+    const { soloGatedTrackIds, directOutputMutedTrackIds, allowedSendBusIdsByTrackId } = resolveNativeLiveSoloState({
+        projectTracks,
+        stripTracks,
         soloMode: soloModeStore.value?.soloMode ?? 'sip',
-        stripTrackIds,
     });
     return {
         stripTracks,
         projectTracks,
-        soloGatedTrackIds: new Set(
-            stripTracks.filter((track) => soloGatedByTrackId.get(track.id) ?? false).map((track) => track.id)
-        ),
+        soloGatedTrackIds,
+        directOutputMutedTrackIds,
+        allowedSendBusIdsByTrackId,
         vcaMultiplierByTrackId: new Map(
             stripTracks.map((track): [string, number] => [
                 track.id,

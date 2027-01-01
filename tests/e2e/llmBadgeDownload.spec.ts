@@ -49,10 +49,8 @@ test.describe('LlmStatusBadge — model download affordances', () => {
         await choose_view_entry(page, 'toggle-preferences');
         const dialog = page.getByRole('dialog');
         await dialog.getByRole('button', { name: 'AI', exact: true }).click();
-        await expect(
-            dialog.getByText(
-                'Automatic uses WebLLM in this browser only. Select a hosted provider explicitly to send prompts remotely.'
-            )
-        ).toBeVisible();
+        await expect(dialog.getByRole('combobox', { name: 'AI execution backend' })).toHaveAccessibleDescription(
+            'Automatic uses WebLLM in this browser only. Select a hosted provider explicitly to send prompts remotely.'
+        );
     });
 });

@@ -5,6 +5,7 @@ import { getHandlerMap } from '#/modules/Command/stores';
 import { projectLoadFailureStore, projectStore } from '#/modules/Project/stores';
 import { isDeviceEditorControlTarget } from '#/utils/UI/isDeviceEditorControlTarget';
 
+import { TRANSIENT_SURFACE_SELECTOR } from '../../useCases/hasOpenModalSurface';
 import { isKeyboardEditableTarget } from '../../useCases/isKeyboardEditableTarget';
 import { isWithinModalSurface } from '../../useCases/isWithinModalSurface';
 import {
@@ -283,6 +284,7 @@ type PointerFocusState = {
     pendingTrigger: HTMLButtonElement | null;
     popup: PointerPopup | null;
     restoredPointerOwner: HTMLButtonElement | null;
+    activeTransientSurface: Element | null;
     pointerOwnedDialog: boolean;
     tabbingInPopup: boolean;
     windowBlurred: boolean;
@@ -312,7 +314,15 @@ function forgetDialogOwnerOnceGone(state: PointerFocusState): void {
     }
 }
 
+function clearStaleTransientSurface(state: PointerFocusState): void {
+    const surface = state.activeTransientSurface;
+    if (surface !== null && (!surface.isConnected || !surface.contains(document.activeElement))) {
+        state.activeTransientSurface = null;
+    }
+}
+
 function pointerdownHandler(state: PointerFocusState, event: PointerEvent): void {
+    clearStaleTransientSurface(state);
     forgetDialogOwnerOnceGone(state);
     state.pointerPressedButton = closestButton(event.target);
     state.pendingTrigger = state.pointerPressedButton;
@@ -401,7 +411,78 @@ function suspendBlurredTarget(state: PointerFocusState, target: Element): void {
     }
 }
 
+function preservePendingPress(state: PointerFocusState, pressedButton: HTMLButtonElement): void {
+    state.pointerPressedButton = pressedButton;
+    if (state.pendingTrigger !== pressedButton) {
+        state.pendingTrigger = null;
+    }
+}
+
+function shouldPreservePressAfterTransientSurface(
+    previousSurface: Element | null,
+    event: FocusEvent,
+    pressedButton: HTMLButtonElement | null
+): pressedButton is HTMLButtonElement {
+    if (
+        previousSurface === null ||
+        pressedButton === null ||
+        !pressedButton.isConnected ||
+        pressedButton === event.target ||
+        previousSurface.contains(pressedButton)
+    ) {
+        return false;
+    }
+    if (event.relatedTarget === null) {
+        return !previousSurface.isConnected;
+    }
+    return event.relatedTarget instanceof Node && previousSurface.contains(event.relatedTarget);
+}
+
+function consumePendingTrigger(state: PointerFocusState, target: EventTarget | null): boolean {
+    if (!state.pendingTrigger || target !== state.pendingTrigger) {
+        return false;
+    }
+    if (state.popup && !isPopupOrTrigger(state.popup, target)) {
+        state.popup = null;
+    }
+    return true;
+}
+
+function settlePopupFocus(
+    state: PointerFocusState,
+    event: FocusEvent,
+    pressedButton: HTMLButtonElement | null,
+    previousSurface: Element | null
+): boolean {
+    if (!state.popup) {
+        return false;
+    }
+    const target = event.target;
+    if (target === state.popup.trigger && !isPopupOpen(state.popup.trigger)) {
+        const trigger = state.popup.trigger;
+        state.restoredPointerOwner = trigger;
+        state.popup = null;
+        // A press on another button may be what closed this popup, so that press still awaits its own focus.
+        state.pointerPressedButton = pressedButton;
+        suspendBlurredTarget(state, trigger);
+        return true;
+    }
+    // A popup entry can hand focus to the trigger before the trigger stops reading as open.
+    if (!isPopupOrTrigger(state.popup, target)) {
+        return false;
+    }
+    if (shouldPreservePressAfterTransientSurface(previousSurface, event, pressedButton)) {
+        preservePendingPress(state, pressedButton);
+        return true;
+    }
+    state.pendingTrigger = null;
+    return true;
+}
+
 function focusinHandler(state: PointerFocusState, event: FocusEvent): void {
+    const previousSurface = state.activeTransientSurface;
+    const target = event.target;
+    state.activeTransientSurface = target instanceof Element ? target.closest(TRANSIENT_SURFACE_SELECTOR) : null;
     if (consumeWindowRefocus(state, event)) {
         return;
     }
@@ -409,12 +490,11 @@ function focusinHandler(state: PointerFocusState, event: FocusEvent): void {
     state.suspendedWindowFocus = null;
     state.restoredByWindowFocus = null;
 
-    const target = event.target;
     const pressedButton = state.pointerPressedButton;
     state.pointerFocusedButton = target instanceof Element && target === pressedButton ? target : null;
     state.pointerPressedButton = null;
 
-    if (state.pendingTrigger && target === state.pendingTrigger) {
+    if (consumePendingTrigger(state, target)) {
         return;
     }
 
@@ -425,18 +505,13 @@ function focusinHandler(state: PointerFocusState, event: FocusEvent): void {
         state.restoredPointerOwner = null;
         return;
     }
-    if (state.popup && target === state.popup.trigger && !isPopupOpen(state.popup.trigger)) {
-        const trigger = state.popup.trigger;
-        state.restoredPointerOwner = trigger;
-        state.popup = null;
-        // A press on another button may be what closed this popup, so that press still awaits its own focus.
-        state.pointerPressedButton = pressedButton;
-        suspendBlurredTarget(state, trigger);
+    if (settlePopupFocus(state, event, pressedButton, previousSurface)) {
         return;
     }
-    // A popup entry can hand focus to the trigger before the trigger stops reading as open.
-    if (state.popup && isPopupOrTrigger(state.popup, target)) {
-        state.pendingTrigger = null;
+    if (shouldPreservePressAfterTransientSurface(previousSurface, event, pressedButton)) {
+        preservePendingPress(state, pressedButton);
+        state.popup = null;
+        state.restoredPointerOwner = null;
         return;
     }
     state.pendingTrigger = null;
@@ -533,6 +608,8 @@ function claimMenuKeyTrigger(state: PointerFocusState, event: KeyboardEvent): vo
 }
 
 function keydownCaptureHandler(state: PointerFocusState, event: KeyboardEvent): void {
+    state.pointerPressedButton = null;
+    clearStaleTransientSurface(state);
     forgetDialogOwnerOnceGone(state);
     state.tabbingInPopup =
         event.key === 'Tab' && state.popup !== null && isWithinControlledPopup(state.popup.id, event.target);
@@ -551,6 +628,7 @@ export const useGlobalKeyboardShortcuts = (): void => {
             pendingTrigger: null,
             popup: null,
             restoredPointerOwner: null,
+            activeTransientSurface: null,
             pointerOwnedDialog: false,
             tabbingInPopup: false,
             windowBlurred: false,

@@ -13,6 +13,8 @@ pub struct StripStatePayload {
     /// used as-is instead of re-derived from the raw solo fields below.
     #[serde(default)]
     pub solo_gate_authoritative: bool,
+    #[serde(default)]
+    pub direct_output_muted: bool,
     pub vca_multiplier: f64,
     #[serde(default)]
     pub soloed: bool,

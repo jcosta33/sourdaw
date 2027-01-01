@@ -1329,4 +1329,88 @@ describe('native NAM protocol migration', () => {
         });
         expect(wire.commands).toEqual([{ kind: 'set-transport-maps', maps, phaseContinuity }]);
     });
+
+    it('pins exact wire JSON for send-audition directOutputMuted, add-send soloGated, and gate parameter targets', () => {
+        const wire = serializeAudioGraphCommandBatch({
+            schemaVersion: 1,
+            commands: [
+                {
+                    kind: 'create-track-strip',
+                    trackId: 'feeder',
+                    name: 'Feeder',
+                    state: {
+                        gain: 0.8,
+                        pan: 0,
+                        muted: false,
+                        soloGated: false,
+                        soloGateAuthoritative: true,
+                        directOutputMuted: true,
+                        vcaMultiplier: 1,
+                    },
+                    devices: [],
+                    honorMuted: true,
+                    contributesAudio: true,
+                },
+                { kind: 'add-send', trackId: 'feeder', busId: 'verb', tap: 'post-fader', level: 0.5 },
+                {
+                    kind: 'add-send',
+                    trackId: 'feeder',
+                    busId: 'delay',
+                    tap: 'post-fader',
+                    level: 0.4,
+                    soloGated: true,
+                },
+                {
+                    kind: 'write-parameter',
+                    target: { kind: 'track-direct-output-gate', trackId: 'feeder' },
+                    write: { shape: 'step', time: 1.25, value: 0 },
+                },
+                {
+                    kind: 'write-parameter',
+                    target: { kind: 'track-send-solo-gate', trackId: 'feeder', busId: 'delay' },
+                    write: { shape: 'step', time: 1.25, value: 0 },
+                },
+            ],
+        });
+
+        expect(wire.commands).toStrictEqual([
+            {
+                kind: 'create-track-strip',
+                trackId: 'feeder',
+                name: 'Feeder',
+                state: {
+                    gain: 0.8,
+                    pan: 0,
+                    muted: false,
+                    soloGated: false,
+                    soloGateAuthoritative: true,
+                    directOutputMuted: true,
+                    vcaMultiplier: 1,
+                },
+                devices: [],
+                honorMuted: true,
+                contributesAudio: true,
+            },
+            { kind: 'add-send', trackId: 'feeder', busId: 'verb', tap: 'post-fader', level: 0.5 },
+            {
+                kind: 'add-send',
+                trackId: 'feeder',
+                busId: 'delay',
+                tap: 'post-fader',
+                level: 0.4,
+                soloGated: true,
+            },
+            {
+                kind: 'write-parameter',
+                target: { kind: 'track-direct-output-gate', trackId: 'feeder' },
+                write: { shape: 'step', time: 1.25, value: 0 },
+            },
+            {
+                kind: 'write-parameter',
+                target: { kind: 'track-send-solo-gate', trackId: 'feeder', busId: 'delay' },
+                write: { shape: 'step', time: 1.25, value: 0 },
+            },
+        ]);
+        expect(wire.commands[1]).not.toHaveProperty('soloGated');
+    });
 });

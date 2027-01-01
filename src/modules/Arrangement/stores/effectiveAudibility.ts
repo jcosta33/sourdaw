@@ -1,5 +1,11 @@
 import { type Track } from '../models/Track';
-import { applySoloLogic, findKitFolder, hasActiveSoloTrack, type SoloMode } from '../services/applySoloLogic';
+import {
+    applySoloLogic,
+    findKitFolder,
+    hasActiveSoloTrack,
+    type SendAuditionFeederPlan,
+    type SoloMode,
+} from '../services/applySoloLogic';
 
 export type { SoloMode };
 
@@ -62,6 +68,8 @@ export type EffectiveAudibility = {
     withheldPadTrackIds: ReadonlySet<string>;
     /** The pad-host kit folders solo withholds (the planner's rule). */
     withheldPadHostTrackIds: ReadonlySet<string>;
+    /** Live solo send-audition feeder plan. */
+    sendAudition: SendAuditionFeederPlan;
 };
 
 export function hasActiveSolo({
@@ -230,5 +238,6 @@ export function deriveEffectiveAudibility({
         }),
         withheldPadTrackIds: plan.withheldPadTrackIds,
         withheldPadHostTrackIds: plan.withheldPadHostTrackIds,
+        sendAudition: plan.sendAudition,
     };
 }

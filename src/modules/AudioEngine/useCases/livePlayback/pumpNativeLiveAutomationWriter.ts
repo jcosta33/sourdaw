@@ -58,6 +58,7 @@ import { automationWriteCommand } from '../offlineRender/automationWriteCommand'
 import { applyVcaControlsToSnapshot } from './applyVcaControlsToSnapshot';
 import { carryQueuedStamps } from './carryQueuedStamps';
 import { changedStripControls } from './changedStripControls';
+import { commitNativeLiveAutomationResult } from './commitNativeLiveAutomationResult';
 import { isEngineNotRenderingRefusal } from './engineNotRenderingRefusal';
 import { isNativeHostedTouchHeld } from './isNativeHostedTouchHeld';
 import { liveAutomationTargetKey as targetKey } from './liveAutomationTargetKey';
@@ -76,7 +77,6 @@ import {
 import { nativeLiveGraphSession, queueOnNativeLiveGraphSession } from './nativeLiveGraphSessionState';
 import { readNativeChain } from './readNativeChain';
 import { reconcileNativeLiveVcaTargets } from './reconcileNativeLiveVcaTargets';
-import { recordNativeChains } from './recordNativeChains';
 import { reportAttachedPlugins } from './reportAttachedPlugins';
 
 export type PumpNativeLiveAutomationWriterInput = Readonly<{
@@ -328,7 +328,7 @@ function ledgerGroup(slot: LiveAutomationWriterTarget): string {
     if (target.kind === 'device-parameter') {
         return `device:${encodeURIComponent(target.trackId)}:${encodeURIComponent(target.deviceId)}`;
     }
-    if (target.kind === 'track-send-level') {
+    if (target.kind === 'track-send-level' || target.kind === 'track-send-solo-gate') {
         return `${target.kind}:${encodeURIComponent(target.trackId)}:${encodeURIComponent(target.busId)}`;
     }
     if (target.kind === 'vca-fader') {
@@ -393,6 +393,18 @@ type GroupLedger = Readonly<{
 /** One slot's next candidate write, paired with the slot that owes it. */
 type DueWrite = Readonly<{ draft: SlotDraft; write: AudioGraphParameterWrite }>;
 
+function isZeroCostWrite(target: AudioGraphParameterTarget, write: AudioGraphParameterWrite): boolean {
+    if (target.kind === 'device-parameter') {
+        return write.shape === 'hold';
+    }
+    return (
+        target.kind === 'track-solo-gate' ||
+        target.kind === 'track-direct-output-gate' ||
+        target.kind === 'track-send-solo-gate' ||
+        target.kind === 'track-mute-gate'
+    );
+}
+
 /**
  * Charge one write to its group's ledger, or refuse it for want of room.
  *
@@ -414,12 +426,7 @@ function admitSlotWrite(input: {
     // What the group holds once this slot's own cancellations are taken: the
     // other slots' depths, plus what survives here.
     const groupDepth = (ledger.depths.get(ledger.group) ?? 0) - draft.queued.length + surviving.length;
-    const cost =
-        (draft.slot.target.kind === 'device-parameter' && write.shape === 'hold') ||
-        draft.slot.target.kind === 'track-solo-gate' ||
-        draft.slot.target.kind === 'track-mute-gate'
-            ? 0
-            : 1;
+    const cost = isZeroCostWrite(draft.slot.target, write) ? 0 : 1;
     if (cost > 0 && groupDepth >= ledger.ceiling) {
         return false;
     }
@@ -655,6 +662,7 @@ type Refresh = Readonly<{
     controls: readonly AudioGraphCommand[];
     inheritedStripControls: NonNullable<LiveAutomationWriterPass['inputs']['inheritedStripControls']>;
     inheritedVcaControls: NonNullable<LiveAutomationWriterPass['inputs']['inheritedVcaControls']>;
+    inheritedSendSoloGates: NonNullable<LiveAutomationWriterPass['inputs']['inheritedSendSoloGates']>;
 }>;
 
 /** Read over fixed reference spans, so a moving playhead is never mistaken for an edit. */
@@ -670,6 +678,7 @@ function observeProjection(pass: LiveAutomationWriterPass): void {
         strips: inputs.readStrips(),
         vcas: inputs.readVcas?.() ?? new Map(),
         sendLevels: inputs.readSendLevels(),
+        sendSoloGates: inputs.readSendSoloGates?.() ?? new Map(),
     };
 }
 
@@ -706,6 +715,7 @@ function prepareRefresh(pass: LiveAutomationWriterPass, positionSeconds: number)
             controls: [],
             inheritedStripControls: [],
             inheritedVcaControls: [],
+            inheritedSendSoloGates: [],
         };
     }
     const changed = changedCurveTargets(pass.inputs.reference, projection.reference);
@@ -715,15 +725,19 @@ function prepareRefresh(pass: LiveAutomationWriterPass, positionSeconds: number)
     for (const target of pass.inputs.inheritedHolds) {
         changed.set(targetKey(target), target);
     }
-    const { controls, faders, vcaFaders, submitted, submittedVcaControls } = changedStripControls({
-        before: pass.inputs.strips,
-        after: projection.strips,
-        beforeVcas: nativeLiveAutomationWriter.appliedVcas ?? pass.inputs.vcas,
-        afterVcas: projection.vcas,
-        inherited: pass.inputs.inheritedStripControls ?? [],
-        inheritedVcaControls: pass.inputs.inheritedVcaControls ?? [],
-        positionSeconds,
-    });
+    const { controls, faders, vcaFaders, submitted, submittedVcaControls, submittedSendSoloGates } =
+        changedStripControls({
+            before: pass.inputs.strips,
+            after: projection.strips,
+            beforeVcas: nativeLiveAutomationWriter.appliedVcas ?? pass.inputs.vcas,
+            afterVcas: projection.vcas,
+            inherited: pass.inputs.inheritedStripControls ?? [],
+            inheritedVcaControls: pass.inputs.inheritedVcaControls ?? [],
+            beforeSendSoloGates: pass.inputs.sendSoloGates,
+            afterSendSoloGates: projection.sendSoloGates,
+            inheritedSendSoloGates: pass.inputs.inheritedSendSoloGates ?? [],
+            positionSeconds,
+        });
     for (const trackId of faders) {
         const target = { kind: 'track-fader', trackId } as const;
         changed.set(targetKey(target), target);
@@ -734,6 +748,7 @@ function prepareRefresh(pass: LiveAutomationWriterPass, positionSeconds: number)
         controls,
         inheritedStripControls: submitted,
         inheritedVcaControls: submittedVcaControls,
+        inheritedSendSoloGates: submittedSendSoloGates,
         holds: reconciled.holds,
         manualSends: reconciled.manualSends,
         working: {
@@ -742,36 +757,6 @@ function prepareRefresh(pass: LiveAutomationWriterPass, positionSeconds: number)
             loopTargets: reconciled.loopTargets,
         },
     };
-}
-
-function commitProjection(pass: LiveAutomationWriterPass, refresh: Refresh, admissions: readonly Admission[]): void {
-    const { projection } = refresh;
-    if (!projection) {
-        return;
-    }
-    pass.targets = refresh.working.targets;
-    pass.loopTargets = refresh.working.loopTargets;
-    pass.inputs.reference = projection.reference;
-    pass.inputs.strips = projection.strips;
-    if (projection.vcas) {
-        pass.inputs.vcas = projection.vcas;
-    }
-    // A removed send or a changed tap does not write to the installed edge.
-    // Keep its last base in case project truth restores that edge mid-roll.
-    pass.inputs.sendLevels = new Map([...pass.inputs.sendLevels, ...projection.sendLevels]);
-    const admitted = new Set(admissions.map(({ slot }) => targetKey(slot.target)));
-    const owedSends = refresh.manualSends.filter((target) => !admitted.has(targetKey(target)));
-    if (owedSends.length === 0) {
-        pass.inputs.acceptedRevision = projection.revision;
-    }
-    // A saturated send queue can defer a replacement. Retry from the next
-    // playhead observation, even if the window, pass or project changes.
-    pass.inputs.inheritedHolds = owedSends;
-    pass.inputs.inheritedStripControls = [];
-    pass.inputs.inheritedVcaControls = [];
-    if (pass.inputs.pending?.revision === projection.revision) {
-        pass.inputs.pending = null;
-    }
 }
 
 function releaseFlightAndFollowBusy(pass: LiveAutomationWriterPass, backend: AudioGraphBackend, epoch: number): void {
@@ -791,6 +776,14 @@ function releaseFlightAndFollowBusy(pass: LiveAutomationWriterPass, backend: Aud
         return;
     }
     void pumpNativeLiveAutomationWriter(pending.input);
+}
+
+function isPassActive(pass: LiveAutomationWriterPass, backend: AudioGraphBackend, epoch: number): boolean {
+    return (
+        nativeLiveAutomationWriter.epoch === epoch &&
+        nativeLiveAutomationWriter.pass === pass &&
+        nativeLiveGraphSession.backend === backend
+    );
 }
 
 export async function pumpNativeLiveAutomationWriter(input: PumpNativeLiveAutomationWriterInput): Promise<void> {
@@ -825,11 +818,7 @@ export async function pumpNativeLiveAutomationWriter(input: PumpNativeLiveAutoma
             // The pass can end while this work waits its turn — a seek
             // queued ahead of it re-arms, and these writes then describe a
             // region the engine has already been moved out of.
-            if (
-                nativeLiveAutomationWriter.epoch !== epoch ||
-                nativeLiveAutomationWriter.pass !== pass ||
-                nativeLiveGraphSession.backend !== backend
-            ) {
+            if (!isPassActive(pass, backend, epoch)) {
                 return null;
             }
             refresh = prepareRefresh(pass, input.positionSeconds);
@@ -845,7 +834,7 @@ export async function pumpNativeLiveAutomationWriter(input: PumpNativeLiveAutoma
                 ),
             ];
             if (commands.length === 0) {
-                commitProjection(pass, refresh, admissions);
+                commitNativeLiveAutomationResult({ pass, refresh, admissions });
                 return null;
             }
             anchorStampsAtAdmission(refresh.working, input.loopWraps, input.batchesApplied);
@@ -857,6 +846,7 @@ export async function pumpNativeLiveAutomationWriter(input: PumpNativeLiveAutoma
             // a successor restores current truth even after an edit reverts.
             pass.inputs.inheritedStripControls = refresh.inheritedStripControls;
             pass.inputs.inheritedVcaControls = refresh.inheritedVcaControls;
+            pass.inputs.inheritedSendSoloGates = refresh.inheritedSendSoloGates;
             const applyResult = await backend.apply({
                 schemaVersion: 1,
                 commands,
@@ -868,12 +858,7 @@ export async function pumpNativeLiveAutomationWriter(input: PumpNativeLiveAutoma
             }
             return applyResult;
         });
-        if (
-            result === null ||
-            nativeLiveAutomationWriter.epoch !== epoch ||
-            nativeLiveAutomationWriter.pass !== pass ||
-            nativeLiveGraphSession.backend !== backend
-        ) {
+        if (result === null || !isPassActive(pass, backend, epoch)) {
             return;
         }
         reportAttachedPlugins(result);
@@ -884,24 +869,7 @@ export async function pumpNativeLiveAutomationWriter(input: PumpNativeLiveAutoma
             reportRefusal(pass, result.reason);
             return;
         }
-        // A pass writes parameters and edits no chain, but its reports are still
-        // the engine's own account of the strips it touched — folding them in
-        // keeps the chain record answering to the newest observation there is.
-        recordNativeChains(result.reports);
-        for (const { slot, cursorAdvance, queued, newStamps } of admissions) {
-            slot.cursor += cursorAdvance;
-            // Only newly charged stamps learn this fence. Device Hold and
-            // immediate gates own no slot, and old survivors keep their fence:
-            // `admitted_batch` is the number the engine gave this admission,
-            // and the seam anchor waits for a snapshot that has drained it.
-            for (const stamp of newStamps) {
-                stamp.admittedBatch = result.admittedBatch ?? null;
-            }
-            slot.queued = [...queued];
-        }
-        if (refresh) {
-            commitProjection(pass, refresh, admissions);
-        }
+        commitNativeLiveAutomationResult({ pass, refresh, admissions, result });
     } catch (error) {
         // A thrown apply is a bridge fault, not a decision about the writes:
         // the cursors stay where they are and the next tick tries again.

@@ -54,6 +54,14 @@ impl EngineHandle {
         self.push(GraphCommand::SetTrackSoloGate(id, gated))
     }
 
+    pub fn set_track_direct_output_mute(
+        &mut self,
+        id: usize,
+        muted: bool,
+    ) -> Result<(), CommandError> {
+        self.push(GraphCommand::SetTrackDirectOutputMute(id, muted))
+    }
+
     pub fn set_track_solo(&mut self, id: usize, soloed: bool) -> Result<(), CommandError> {
         self.push(GraphCommand::SetTrackSolo(id, soloed))
     }
@@ -154,6 +162,36 @@ impl EngineHandle {
         self.push(GraphCommand::RemoveSend { track_id, bus_id })
     }
 
+    pub fn set_send_solo_gate(
+        &mut self,
+        track_id: usize,
+        bus_id: usize,
+        gated: bool,
+        settled: bool,
+    ) -> Result<(), CommandError> {
+        self.push(GraphCommand::SetSendSoloGate {
+            track_id,
+            bus_id,
+            gated,
+            settled,
+        })
+    }
+
+    pub fn set_bus_send_solo_gate(
+        &mut self,
+        source_bus_id: usize,
+        bus_id: usize,
+        gated: bool,
+        settled: bool,
+    ) -> Result<(), CommandError> {
+        self.push(GraphCommand::SetBusSendSoloGate {
+            source_bus_id,
+            bus_id,
+            gated,
+            settled,
+        })
+    }
+
     /// Add a bus. A bus may feed the master, another bus, or a track.
     pub fn add_bus(&mut self, id: usize) -> Result<(), CommandError> {
         self.push(GraphCommand::AddBus(TimelineBus::new(id)))
@@ -177,6 +215,14 @@ impl EngineHandle {
     /// [`EngineHandle::set_track_solo_gate`].
     pub fn set_bus_solo_gate(&mut self, id: usize, gated: bool) -> Result<(), CommandError> {
         self.push(GraphCommand::SetBusSoloGate(id, gated))
+    }
+
+    pub fn set_bus_direct_output_mute(
+        &mut self,
+        id: usize,
+        muted: bool,
+    ) -> Result<(), CommandError> {
+        self.push(GraphCommand::SetBusDirectOutputMute(id, muted))
     }
 
     pub fn set_bus_solo(&mut self, id: usize, soloed: bool) -> Result<(), CommandError> {

@@ -42,12 +42,7 @@ test.describe('BrowserAi panels — ModelManagerPanel state change', () => {
         // The AI section's first FieldGroup label mounts when the section body
         // swaps in, proving the BrowserAi panels are rendered — not just that a
         // nav button was clicked.
-        await expect(
-            page
-                .getByRole('dialog')
-                .getByText(/AI execution backend/i)
-                .first()
-        ).toBeVisible();
+        await expect(page.getByRole('dialog').getByRole('combobox', { name: 'AI execution backend' })).toBeVisible();
     });
 
     test('clicking Download moves the Kokoro model row to the download-failed retry state', async ({ page }) => {
@@ -109,8 +104,8 @@ test.describe('BrowserAi panels — ModelManagerPanel state change', () => {
         // the idle 'No capabilities detected' placeholder.
         const dialog = page.getByRole('dialog');
 
-        // The 'Browser AI' FieldGroup from AiSection hosts CapabilityReportPanel.
-        const browserAiField = dialog.locator('label').filter({ hasText: 'Browser AI' });
+        // The 'Browser AI' SettingRow from AiLocalToolsGroups hosts CapabilityReportPanel.
+        const browserAiField = dialog.getByText('Browser AI', { exact: true });
         await expect(browserAiField).toBeVisible();
 
         const resolvedVerdict = dialog.getByText(

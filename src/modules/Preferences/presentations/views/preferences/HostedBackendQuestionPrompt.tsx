@@ -1,6 +1,5 @@
 import { type ReactElement } from 'react';
 
-import { Row } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 
 /** The question asked once after a hosted provider is saved under Automatic. */
@@ -24,19 +23,19 @@ export function HostedBackendQuestionPrompt({
         <div
             role="group"
             aria-labelledby="hosted-ai-backend-question"
-            className="mt-1.5 rounded-md border border-border/50 p-2"
+            className="mt-2 rounded-sm border border-border bg-surface-inset/50 p-2.5"
         >
-            <p id="hosted-ai-backend-question" className="text-caption leading-relaxed">
+            <p id="hosted-ai-backend-question" className="text-caption leading-relaxed text-text-secondary">
                 Automatic never sends requests to a hosted provider. Use {providerLabel} for AI requests?
             </p>
-            <Row gap={1.5} justify="end" className="mt-1.5">
-                <Button variant="ghost" size="xs" onClick={onKeep}>
+            <div className="mt-2 flex items-center justify-end gap-2">
+                <Button type="button" variant="default" size="sm" lamp={false} onClick={onKeep}>
                     Keep Automatic
                 </Button>
-                <Button size="xs" onClick={onUse}>
+                <Button type="button" variant="primary" size="sm" onClick={onUse}>
                     Use hosted provider
                 </Button>
-            </Row>
+            </div>
         </div>
     );
 }

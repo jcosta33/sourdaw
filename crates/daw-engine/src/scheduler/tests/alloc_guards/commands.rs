@@ -550,3 +550,150 @@ fn a_bus_send_applies_renders_and_retires_without_allocating() {
         Some(RetiredTimelineObject::Delay { _delay: _ })
     ));
 }
+
+#[test]
+fn direct_output_mute_and_send_solo_gate_commands_do_not_allocate() {
+    let (mut command_tx, mut scheduler, _retired_rx) = create_scheduler();
+    for command in [
+        GraphCommand::AddTrack(TimelineTrack::new(1)),
+        GraphCommand::AddBus(TimelineBus::new(10)),
+        GraphCommand::AddBus(TimelineBus::new(20)),
+        GraphCommand::AddSend {
+            track_id: 1,
+            bus_id: 10,
+            tap: SendTap::PostFader,
+            level: 0.5,
+            delay: Box::new(CompensationDelay::new(MAX_COMPENSATION_FRAMES)),
+        },
+        GraphCommand::AddBusSend {
+            source_bus_id: 10,
+            bus_id: 20,
+            tap: SendTap::PostFader,
+            level: 0.5,
+            delay: Box::new(CompensationDelay::new(MAX_COMPENSATION_FRAMES)),
+        },
+        GraphCommand::AddClip(
+            1,
+            TimelineClip::new(
+                1,
+                vec![0.5; 512].into(),
+                vec![0.5; 512].into(),
+                ClipPlacement {
+                    start_frame: 0,
+                    source_offset_frames: 0,
+                    length_frames: 512,
+                },
+                ClipPlayback::at_gain(1.0),
+            ),
+        ),
+        GraphCommand::SetTransportPlayback {
+            is_playing: true,
+            song_pos_seconds: 0.0,
+        },
+    ] {
+        command_tx.push(command).unwrap();
+    }
+    scheduler.update_graph();
+
+    let mut left = [0.0f32; 64];
+    let mut right = [0.0f32; 64];
+    scheduler.process_block(&mut left, &mut right, 64);
+    assert!(
+        left.iter().any(|sample| sample.abs() > 0.1),
+        "baseline graph must be audibly rendering before guarded gate toggles"
+    );
+
+    command_tx
+        .push(GraphCommand::SetTrackDirectOutputMute(1, true))
+        .unwrap();
+    command_tx
+        .push(GraphCommand::SetBusDirectOutputMute(10, true))
+        .unwrap();
+    command_tx
+        .push(GraphCommand::SetSendSoloGate {
+            track_id: 1,
+            bus_id: 10,
+            gated: true,
+            settled: false,
+        })
+        .unwrap();
+    command_tx
+        .push(GraphCommand::SetBusSendSoloGate {
+            source_bus_id: 10,
+            bus_id: 20,
+            gated: true,
+            settled: false,
+        })
+        .unwrap();
+
+    assert_no_alloc(|| {
+        scheduler.update_graph();
+        scheduler.process_block(&mut left, &mut right, 64);
+    });
+    assert!(
+        left.iter().any(|sample| sample.abs() > 0.1),
+        "gliding gate block must remain audible on its opening edge"
+    );
+    assert!(scheduler
+        .timeline()
+        .track(1)
+        .expect("track 1")
+        .is_direct_output_muted());
+    assert!(scheduler
+        .timeline()
+        .bus(10)
+        .expect("bus 10")
+        .is_direct_output_muted());
+    assert_eq!(scheduler.timeline().send_is_solo_gated(1, 10), Some(true));
+    assert_eq!(
+        scheduler.timeline().bus_send_is_solo_gated(10, 20),
+        Some(true)
+    );
+
+    command_tx
+        .push(GraphCommand::SetTrackDirectOutputMute(1, false))
+        .unwrap();
+    command_tx
+        .push(GraphCommand::SetBusDirectOutputMute(10, false))
+        .unwrap();
+    command_tx
+        .push(GraphCommand::SetSendSoloGate {
+            track_id: 1,
+            bus_id: 10,
+            gated: false,
+            settled: true,
+        })
+        .unwrap();
+    command_tx
+        .push(GraphCommand::SetBusSendSoloGate {
+            source_bus_id: 10,
+            bus_id: 20,
+            gated: false,
+            settled: true,
+        })
+        .unwrap();
+
+    assert_no_alloc(|| {
+        scheduler.update_graph();
+        scheduler.process_block(&mut left, &mut right, 64);
+    });
+    assert!(
+        left.iter().any(|sample| sample.abs() > 0.1),
+        "reopened graph must remain audible"
+    );
+    assert!(!scheduler
+        .timeline()
+        .track(1)
+        .expect("track 1")
+        .is_direct_output_muted());
+    assert!(!scheduler
+        .timeline()
+        .bus(10)
+        .expect("bus 10")
+        .is_direct_output_muted());
+    assert_eq!(scheduler.timeline().send_is_solo_gated(1, 10), Some(false));
+    assert_eq!(
+        scheduler.timeline().bus_send_is_solo_gated(10, 20),
+        Some(false)
+    );
+}

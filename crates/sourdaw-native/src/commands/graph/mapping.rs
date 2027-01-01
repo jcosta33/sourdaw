@@ -184,7 +184,8 @@ pub(in crate::commands::graph) fn map_command(
             bus_id,
             tap,
             level,
-        } => routing::add_send(registry, ops, track_id, bus_id, tap, level),
+            solo_gated,
+        } => routing::add_send(registry, ops, track_id, bus_id, tap, level, solo_gated),
         GraphCommandPayload::RemoveSend { track_id, bus_id } => {
             routing::remove_send(registry, ops, track_id, bus_id)
         }

@@ -156,12 +156,14 @@ type StripValues = Readonly<{
     gain: number;
     muted: boolean;
     soloGated: boolean;
+    directOutputMuted?: boolean;
     soloed?: boolean;
     soloSafe?: boolean;
     vcaId?: string | null;
 }>;
 export type LiveVcaValues = Readonly<{ name: string; gain: number; muted: boolean; soloed: boolean }>;
 type SendLevels = ReadonlyMap<AudioGraphAddSendCommand, number>;
+type SendSoloGates = ReadonlyMap<AudioGraphAddSendCommand, boolean>;
 type InputProjection = Readonly<{
     revision: number;
     reference: LiveAutomationWriterTarget[];
@@ -169,6 +171,7 @@ type InputProjection = Readonly<{
     strips: ReadonlyMap<string, StripValues>;
     vcas?: ReadonlyMap<string, LiveVcaValues>;
     sendLevels: SendLevels;
+    sendSoloGates?: SendSoloGates;
 }>;
 
 export type LiveAutomationWriterPass = {
@@ -196,17 +199,24 @@ export type LiveAutomationWriterPass = {
         readVcas?: () => ReadonlyMap<string, LiveVcaValues>;
         sendLevels: SendLevels;
         readSendLevels: () => SendLevels;
+        sendSoloGates?: SendSoloGates;
+        readSendSoloGates?: () => SendSoloGates;
         pending: InputProjection | null;
         inheritedHolds: readonly AudioGraphParameterTarget[];
         /** Submitted controls may land after re-arm, even when their values have reverted. */
         inheritedStripControls?: readonly Readonly<{
             trackId: string;
-            control: 'multiplier' | 'muted' | 'soloGated' | 'vcaId' | 'soloed' | 'soloSafe';
+            control: 'multiplier' | 'muted' | 'soloGated' | 'directOutputMuted' | 'vcaId' | 'soloed' | 'soloSafe';
         }>[];
         /** Submitted VCA controls may land after re-arm, even when their values have reverted. */
         inheritedVcaControls?: readonly Readonly<{
             vcaId: string;
             control: 'gain' | 'muted' | 'soloed';
+        }>[];
+        /** Submitted send solo gates may land after re-arm, even when their values have reverted. */
+        inheritedSendSoloGates?: readonly Readonly<{
+            trackId: string;
+            busId: string;
         }>[];
         observers: (() => void)[];
     };

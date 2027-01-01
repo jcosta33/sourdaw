@@ -1026,4 +1026,40 @@ describe('projectLiveGraphTopology', () => {
 
         expect(commands[0]).toEqual({ kind: 'set-monitor-shadow', shadowed: false });
     });
+
+    it('keeps a send-audition feeder strip ungated with muted direct output and gates only non-allowed sibling sends', () => {
+        const commands = project({
+            stripTracks: [
+                createTrack({
+                    id: 'feeder',
+                    sends: [
+                        { busId: 'verb', level: 0.5, preFader: false },
+                        { busId: 'delay', level: 0.4, preFader: false },
+                    ],
+                }),
+                createTrack({ id: 'verb', kind: 'bus', soloed: true }),
+                createTrack({ id: 'delay', kind: 'bus' }),
+            ],
+            soloGatedTrackIds: new Set(['delay']),
+            directOutputMutedTrackIds: new Set(['feeder']),
+            allowedSendBusIdsByTrackId: new Map([['feeder', new Set(['feeder', 'verb'])]]),
+        });
+
+        const feederStrip = stripCreation(commands, 'feeder');
+        expect(feederStrip?.kind === 'create-track-strip' && feederStrip.state).toMatchObject({
+            soloGated: false,
+            soloGateAuthoritative: true,
+            directOutputMuted: true,
+        });
+
+        const delayStrip = stripCreation(commands, 'delay');
+        expect(delayStrip?.kind === 'create-bus-strip' && delayStrip.state.soloGated).toBe(true);
+        expect(delayStrip?.kind === 'create-bus-strip' && delayStrip.state).not.toHaveProperty('directOutputMuted');
+
+        const sends = commands.filter((command) => command.kind === 'add-send');
+        expect(sends).toStrictEqual([
+            { kind: 'add-send', trackId: 'feeder', busId: 'verb', tap: 'post-fader', level: 0.5 },
+            { kind: 'add-send', trackId: 'feeder', busId: 'delay', tap: 'post-fader', level: 0.4, soloGated: true },
+        ]);
+    });
 });

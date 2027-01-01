@@ -442,3 +442,449 @@ fn a_generator_joins_the_chain_and_what_follows_it_processes_the_sum() {
     assert_eq!(left, vec![0.75; 4]);
     assert_eq!(right, vec![0.75; 4]);
 }
+
+#[test]
+fn a_direct_output_muted_feeder_delivers_wet_send_and_zero_dry_signal() {
+    let mut graph = TimelineGraph::new();
+    let track = TimelineTrack::new_with_initial_gates(
+        1,
+        InitialStripGates {
+            direct_output_muted: true,
+            ..Default::default()
+        },
+    );
+    assert!(track.is_direct_output_muted());
+    assert!(graph.add_track(track).is_none());
+    assert!(graph
+        .add_clip(
+            1,
+            TimelineClip::new(
+                9,
+                vec![1.0; 4].into(),
+                [].into(),
+                placement(0, 0, 4),
+                ClipPlayback::at_gain(1.0),
+            )
+        )
+        .is_none());
+    assert!(graph.add_bus(TimelineBus::new(50)).is_none());
+    assert!(graph
+        .add_send(1, 50, SendTap::PostFader, 0.5, uncompensated())
+        .is_none());
+    assert_eq!(graph.send_is_solo_gated(1, 50), Some(false));
+
+    let mut left = vec![0.0; 4];
+    let mut right = vec![0.0; 4];
+    graph.render(0, 4, true, &mut NoDevices, &mut left, &mut right);
+    assert_eq!(
+        left,
+        vec![0.5; 4],
+        "only the wet return signal reaches master; dry direct signal is exact zero"
+    );
+    assert_eq!(right, vec![0.5; 4]);
+}
+
+#[test]
+fn a_solo_gated_sibling_send_stays_silent_while_allowed_send_plays() {
+    let mut graph = TimelineGraph::new();
+    assert!(graph
+        .add_track(TimelineTrack::new_with_initial_gates(
+            1,
+            InitialStripGates {
+                direct_output_muted: true,
+                ..Default::default()
+            },
+        ))
+        .is_none());
+    assert!(graph
+        .add_clip(
+            1,
+            TimelineClip::new(
+                9,
+                vec![1.0; 4].into(),
+                [].into(),
+                placement(0, 0, 4),
+                ClipPlayback::at_gain(1.0),
+            )
+        )
+        .is_none());
+    assert!(graph.add_bus(TimelineBus::new(50)).is_none());
+    assert!(graph.add_bus(TimelineBus::new(51)).is_none());
+    assert!(graph
+        .add_send(1, 50, SendTap::PostFader, 0.5, uncompensated())
+        .is_none());
+    assert!(graph
+        .add_send(1, 51, SendTap::PostFader, 0.25, uncompensated())
+        .is_none());
+    graph.set_send_solo_gate(1, 51, true, true);
+    assert_eq!(graph.send_is_solo_gated(1, 50), Some(false));
+    assert_eq!(graph.send_is_solo_gated(1, 51), Some(true));
+
+    let mut left = vec![0.0; 4];
+    let mut right = vec![0.0; 4];
+    graph.render(0, 4, true, &mut NoDevices, &mut left, &mut right);
+    assert_eq!(
+        left,
+        vec![0.5; 4],
+        "only the open send contributes; the settled solo-gated sibling send is exact zero"
+    );
+    assert_eq!(right, vec![0.5; 4]);
+}
+
+#[test]
+fn a_muted_direct_output_muted_feeder_keeps_pre_fader_send_alive_and_silences_post_fader() {
+    let mut graph = TimelineGraph::new();
+    assert!(graph
+        .add_track(TimelineTrack::new_with_initial_gates(
+            1,
+            InitialStripGates {
+                muted: true,
+                direct_output_muted: true,
+                ..Default::default()
+            },
+        ))
+        .is_none());
+    assert!(graph
+        .add_clip(
+            1,
+            TimelineClip::new(
+                9,
+                vec![1.0; 4].into(),
+                [].into(),
+                placement(0, 0, 4),
+                ClipPlayback::at_gain(1.0),
+            )
+        )
+        .is_none());
+    assert!(graph.add_bus(TimelineBus::new(50)).is_none());
+    assert!(graph.add_bus(TimelineBus::new(51)).is_none());
+    assert!(graph
+        .add_send(1, 50, SendTap::PreFader, 0.5, uncompensated())
+        .is_none());
+    assert!(graph
+        .add_send(1, 51, SendTap::PostFader, 0.25, uncompensated())
+        .is_none());
+
+    let mut left = vec![0.0; 4];
+    let mut right = vec![0.0; 4];
+    graph.render(0, 4, true, &mut NoDevices, &mut left, &mut right);
+    assert_eq!(
+        left,
+        vec![0.5; 4],
+        "mute still silences the post-fader send while the pre-fader send feeds the soloed return"
+    );
+    assert_eq!(right, vec![0.5; 4]);
+}
+
+#[test]
+fn chained_returns_audition_soloed_downstream_bus_without_dry_or_sibling_leak() {
+    let mut graph = TimelineGraph::new();
+    assert!(graph
+        .add_track(TimelineTrack::new_with_initial_gates(
+            1,
+            InitialStripGates {
+                direct_output_muted: true,
+                ..Default::default()
+            },
+        ))
+        .is_none());
+    assert!(graph
+        .add_clip(
+            1,
+            TimelineClip::new(
+                9,
+                vec![1.0; 4].into(),
+                [].into(),
+                placement(0, 0, 4),
+                ClipPlayback::at_gain(1.0),
+            )
+        )
+        .is_none());
+    // Bus A (50) has direct output muted; Bus B (51) is the soloed return;
+    // Bus C (52) is an unmuted open sibling return to catch any send leak.
+    assert!(graph
+        .add_bus(TimelineBus::new_with_initial_gates(
+            50,
+            InitialStripGates {
+                direct_output_muted: true,
+                ..Default::default()
+            },
+        ))
+        .is_none());
+    assert!(graph.add_bus(TimelineBus::new(51)).is_none());
+    assert!(graph.add_bus(TimelineBus::new(52)).is_none());
+    assert!(graph.bus(50).expect("bus A").is_direct_output_muted());
+
+    assert!(graph
+        .add_send(1, 50, SendTap::PostFader, 0.5, uncompensated())
+        .is_none());
+    assert!(graph
+        .add_send(1, 52, SendTap::PostFader, 0.25, uncompensated())
+        .is_none());
+    graph.set_send_solo_gate(1, 52, true, true);
+
+    assert!(graph
+        .add_bus_send(50, 51, SendTap::PostFader, 0.5, uncompensated())
+        .is_none());
+    assert!(graph
+        .add_bus_send(50, 52, SendTap::PostFader, 0.125, uncompensated())
+        .is_none());
+    graph.set_bus_send_solo_gate(50, 52, true, true);
+    assert_eq!(graph.bus_send_is_solo_gated(50, 51), Some(false));
+    assert_eq!(graph.bus_send_is_solo_gated(50, 52), Some(true));
+
+    let mut left = vec![0.0; 4];
+    let mut right = vec![0.0; 4];
+    graph.render(0, 4, true, &mut NoDevices, &mut left, &mut right);
+    assert_eq!(
+        left,
+        vec![0.25; 4],
+        "signal flows Track -> Bus A -> Bus B -> master (1.0 * 0.5 * 0.5) with zero dry or sibling leak"
+    );
+    assert_eq!(right, vec![0.25; 4]);
+}
+
+#[test]
+fn mid_playback_direct_output_mute_and_send_solo_gate_glide_and_settle() {
+    let mut graph = graph_with_constant_clip(1, 1.0, GATE_PROBE_FRAMES);
+    assert!(graph.add_bus(TimelineBus::new(50)).is_none());
+    assert!(graph
+        .add_send(1, 50, SendTap::PostFader, 0.5, uncompensated())
+        .is_none());
+
+    let mut left = vec![0.0; 512];
+    let mut right = vec![0.0; 512];
+    graph.render(0, 512, true, &mut NoDevices, &mut left, &mut right);
+    assert_eq!(left, vec![1.5; 512]);
+
+    graph.set_track_direct_output_muted(1, true);
+    graph.set_send_solo_gate(1, 50, true, false);
+    left.fill(0.0);
+    right.fill(0.0);
+    graph.render(512, 512, true, &mut NoDevices, &mut left, &mut right);
+    assert_eq!(
+        left[0], 1.5,
+        "closing direct output and send gates must not step"
+    );
+    for (index, sample) in left.iter().take(16).enumerate() {
+        let expected = 1.5 * gate_closed_after(index);
+        assert!(
+            (sample - expected).abs() < 1e-4,
+            "frame {index}: expected {expected}, got {sample}"
+        );
+    }
+    assert!(left.windows(2).all(|pair| pair[0] > pair[1]));
+
+    render_blocks(&mut graph, 1_024, 512, 16, &mut left, &mut right);
+    assert_eq!(left, vec![0.0; 512], "closed gates settle to exact silence");
+    assert_eq!(right, vec![0.0; 512]);
+
+    graph.set_track_direct_output_muted(1, false);
+    graph.set_send_solo_gate(1, 50, false, false);
+    left.fill(0.0);
+    right.fill(0.0);
+    graph.render(9_216, 512, true, &mut NoDevices, &mut left, &mut right);
+    assert_eq!(
+        left[0], 0.0,
+        "reopening direct output and send gates must not step"
+    );
+    for (index, sample) in left.iter().take(16).enumerate() {
+        let expected = 1.5 * (1.0 - gate_closed_after(index));
+        assert!(
+            (sample - expected).abs() < 1e-4,
+            "reopen frame {index}: expected {expected}, got {sample}"
+        );
+    }
+
+    render_blocks(&mut graph, 9_728, 512, 16, &mut left, &mut right);
+    assert_eq!(left, vec![1.5; 512], "reopened gates settle to exact unity");
+    assert_eq!(right, vec![1.5; 512]);
+}
+
+#[test]
+fn transitioning_from_full_solo_gate_to_send_audition_produces_zero_dry_or_sibling_burst() {
+    let mut graph = TimelineGraph::new();
+    assert!(graph
+        .add_track(TimelineTrack::new_with_initial_gates(
+            1,
+            InitialStripGates {
+                solo_gated: true,
+                solo_gate_authoritative: true,
+                ..Default::default()
+            },
+        ))
+        .is_none());
+    assert!(graph
+        .add_clip(
+            1,
+            TimelineClip::new(
+                9,
+                vec![1.0; GATE_PROBE_FRAMES as usize].into(),
+                [].into(),
+                placement(0, 0, GATE_PROBE_FRAMES),
+                ClipPlayback::at_gain(1.0),
+            )
+        )
+        .is_none());
+    assert!(graph.add_bus(TimelineBus::new(50)).is_none());
+    assert!(graph.add_bus(TimelineBus::new(51)).is_none());
+    assert!(graph
+        .add_send(1, 50, SendTap::PostFader, 0.5, uncompensated())
+        .is_none());
+    assert!(graph
+        .add_send(1, 51, SendTap::PostFader, 0.25, uncompensated())
+        .is_none());
+
+    let mut left = vec![0.0; 512];
+    let mut right = vec![0.0; 512];
+    graph.render(0, 512, true, &mut NoDevices, &mut left, &mut right);
+    assert_eq!(left, vec![0.0; 512], "track starts settled solo-gated");
+
+    // Transition in one block from full solo-gate to send-audition:
+    // solo gate opens, direct output mutes, and sibling send closes (unsettled).
+    graph.set_track_solo_gate(1, false);
+    graph.set_track_direct_output_muted(1, true);
+    graph.set_send_solo_gate(1, 51, true, false);
+
+    left.fill(0.0);
+    right.fill(0.0);
+    graph.render(512, 512, true, &mut NoDevices, &mut left, &mut right);
+    assert_eq!(left[0], 0.0);
+    for (index, sample) in left.iter().enumerate() {
+        let expected = 0.5 * (1.0 - gate_closed_after(index));
+        assert!(
+            (sample - expected).abs() < 1e-4,
+            "frame {index}: expected pure allowed-send fade-in {expected}, got {sample}"
+        );
+    }
+
+    render_blocks(&mut graph, 1_024, 512, 16, &mut left, &mut right);
+    assert_eq!(left, vec![0.5; 512]);
+    assert_eq!(right, vec![0.5; 512]);
+}
+
+#[test]
+fn transitioning_from_send_audition_to_full_solo_gate_produces_zero_dry_or_sibling_burst() {
+    let mut graph = TimelineGraph::new();
+    assert!(graph
+        .add_track(TimelineTrack::new_with_initial_gates(
+            1,
+            InitialStripGates {
+                direct_output_muted: true,
+                ..Default::default()
+            },
+        ))
+        .is_none());
+    assert!(graph
+        .add_clip(
+            1,
+            TimelineClip::new(
+                9,
+                vec![1.0; GATE_PROBE_FRAMES as usize].into(),
+                [].into(),
+                placement(0, 0, GATE_PROBE_FRAMES),
+                ClipPlayback::at_gain(1.0),
+            )
+        )
+        .is_none());
+    assert!(graph.add_bus(TimelineBus::new(50)).is_none());
+    assert!(graph.add_bus(TimelineBus::new(51)).is_none());
+    assert!(graph
+        .add_send(1, 50, SendTap::PostFader, 0.5, uncompensated())
+        .is_none());
+    assert!(graph
+        .add_send(1, 51, SendTap::PostFader, 0.25, uncompensated())
+        .is_none());
+    graph.set_send_solo_gate(1, 51, true, true);
+
+    let mut left = vec![0.0; 512];
+    let mut right = vec![0.0; 512];
+    graph.render(0, 512, true, &mut NoDevices, &mut left, &mut right);
+    assert_eq!(
+        left,
+        vec![0.5; 512],
+        "track starts settled in send-audition"
+    );
+
+    // Transition in one block from send-audition to full solo-gate:
+    // solo gate closes while direct output and sibling send un-mute/un-gate.
+    // Closed gates must stay held at 0.0 until solo_gate finishes settling.
+    graph.set_track_solo_gate(1, true);
+    graph.set_track_direct_output_muted(1, false);
+    graph.set_send_solo_gate(1, 51, false, false);
+
+    for block in 0..2 {
+        left.fill(0.0);
+        right.fill(0.0);
+        let block_start = 512 + block as u64 * 512;
+        graph.render(
+            block_start,
+            512,
+            true,
+            &mut NoDevices,
+            &mut left,
+            &mut right,
+        );
+        for (index, sample) in left.iter().enumerate() {
+            let expected = 0.5 * gate_closed_after(block * 512 + index);
+            assert!(
+                (sample - expected).abs() < 1e-4,
+                "block {block} frame {index}: expected pure allowed-send fade-out {expected}, got {sample}"
+            );
+        }
+    }
+
+    render_blocks(&mut graph, 1_536, 512, 16, &mut left, &mut right);
+    assert_eq!(left, vec![0.0; 512]);
+    assert_eq!(right, vec![0.0; 512]);
+}
+
+#[test]
+fn bus_feeder_transitioning_from_full_solo_gate_to_send_audition_produces_zero_dry_or_sibling_burst(
+) {
+    let mut graph = graph_with_constant_clip(1, 1.0, GATE_PROBE_FRAMES);
+    assert!(graph
+        .add_bus(TimelineBus::new_with_initial_gates(
+            50,
+            InitialStripGates {
+                solo_gated: true,
+                solo_gate_authoritative: true,
+                ..Default::default()
+            },
+        ))
+        .is_none());
+    assert!(graph.add_bus(TimelineBus::new(51)).is_none());
+    assert!(graph.add_bus(TimelineBus::new(52)).is_none());
+    graph.set_track_output(1, RouteTarget::Bus(50));
+    assert!(graph
+        .add_bus_send(50, 51, SendTap::PostFader, 0.5, uncompensated())
+        .is_none());
+    assert!(graph
+        .add_bus_send(50, 52, SendTap::PostFader, 0.25, uncompensated())
+        .is_none());
+
+    let mut left = vec![0.0; 512];
+    let mut right = vec![0.0; 512];
+    graph.render(0, 512, true, &mut NoDevices, &mut left, &mut right);
+    assert_eq!(left, vec![0.0; 512], "bus starts settled solo-gated");
+
+    graph.set_bus_solo_gate(50, false);
+    graph.set_bus_direct_output_muted(50, true);
+    graph.set_bus_send_solo_gate(50, 52, true, false);
+
+    left.fill(0.0);
+    right.fill(0.0);
+    graph.render(512, 512, true, &mut NoDevices, &mut left, &mut right);
+    assert_eq!(left[0], 0.0);
+    for (index, sample) in left.iter().enumerate() {
+        let expected = 0.5 * (1.0 - gate_closed_after(index));
+        assert!(
+            (sample - expected).abs() < 1e-4,
+            "frame {index}: expected pure allowed bus-send fade-in {expected}, got {sample}"
+        );
+    }
+
+    render_blocks(&mut graph, 1_024, 512, 16, &mut left, &mut right);
+    assert_eq!(left, vec![0.5; 512]);
+    assert_eq!(right, vec![0.5; 512]);
+}
