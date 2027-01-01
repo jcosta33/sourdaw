@@ -172,13 +172,23 @@ describe('loadTrackTemplate undo/redo integration', () => {
         const first = trackStore.value!.tracks[1]!.midiFx;
         expect(first.map(({ id: _id, ...effect }) => effect)).toEqual(midiFx.map(({ id: _id, ...effect }) => effect));
         expect(first[0]!.parameterValues).not.toBe(trackTemplateCache.templates![0]!.midiFx[0]!.parameterValues);
-        updateMidiFxParam(trackStore.value!.tracks[1]!.id, first[0]!.id, 'rate', 0.25);
+        updateMidiFxParam({
+            trackId: trackStore.value!.tracks[1]!.id,
+            fxId: first[0]!.id,
+            paramId: 'rate',
+            value: 0.25,
+        });
         expect(trackStore.value!.tracks[1]!.midiFx[0]!.parameterValues.rate).toBe(0.25);
         await executeAppAction({ type: 'loadTrackTemplate', payload: { templateId } }, { source: 'manual' });
         const second = trackStore.value!.tracks[2]!.midiFx;
         expect(second.map(({ id: _id, ...effect }) => effect)).toEqual(midiFx.map(({ id: _id, ...effect }) => effect));
         expect(new Set([...midiFx, ...first, ...second].map((effect) => effect.id)).size).toBe(9);
-        updateMidiFxParam(trackStore.value!.tracks[1]!.id, first[0]!.id, 'rate', 0.5);
+        updateMidiFxParam({
+            trackId: trackStore.value!.tracks[1]!.id,
+            fxId: first[0]!.id,
+            paramId: 'rate',
+            value: 0.5,
+        });
         await undo();
         await undo();
         await redo();
