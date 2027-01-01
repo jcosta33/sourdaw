@@ -123,6 +123,28 @@ function buildValueArc(normalized: number, { bipolar, color }: { bipolar: boolea
     return buildUnipolarArc(normalized, color);
 }
 
+type KnobRawDragInput = {
+    startValue: number;
+    deltaY: number;
+    min: number;
+    max: number;
+    scale: 'linear' | 'log';
+    shiftKey: boolean;
+};
+
+function computeKnobRawDragValue({ startValue, deltaY, min, max, scale, shiftKey }: KnobRawDragInput): number {
+    const sweepPx = 150;
+    const fineFactor = shiftKey ? 0.1 : 1;
+    if (scale === 'log' && min > 0) {
+        const logSpan = Math.log(max) - Math.log(min);
+        const startNorm = (Math.log(startValue) - Math.log(min)) / logSpan;
+        const newNorm = Math.max(0, Math.min(1, startNorm + (deltaY / sweepPx) * fineFactor));
+        return min * Math.exp(newNorm * logSpan);
+    }
+    const sensitivity = ((max - min) / sweepPx) * fineFactor;
+    return startValue + deltaY * sensitivity;
+}
+
 /**
  * RotaryKnob
  * A domed metal cap with a copper rim, inside a ring that lights as the value arc.
@@ -435,25 +457,14 @@ export const RotaryKnob = ({
             cancelDragRef.current();
             return;
         }
-        const deltaY = startYRef.current - event.clientY;
-        const sweepPx = 150;
-
-        let raw: number;
-        if (scale === 'log' && min > 0) {
-            const startNorm = (Math.log(startValueRef.current) - Math.log(min)) / (Math.log(max) - Math.log(min));
-            let sensitivityNorm = 1 / sweepPx;
-            if (event.shiftKey) {
-                sensitivityNorm *= 0.1;
-            }
-            const newNorm = Math.max(0, Math.min(1, startNorm + deltaY * sensitivityNorm));
-            raw = min * Math.exp(newNorm * (Math.log(max) - Math.log(min)));
-        } else {
-            let sensitivity = (max - min) / sweepPx;
-            if (event.shiftKey) {
-                sensitivity *= 0.1;
-            }
-            raw = startValueRef.current + deltaY * sensitivity;
-        }
+        const raw = computeKnobRawDragValue({
+            startValue: startValueRef.current,
+            deltaY: startYRef.current - event.clientY,
+            min,
+            max,
+            scale,
+            shiftKey: event.shiftKey,
+        });
 
         const currentStep = event.shiftKey ? fineStep : step;
         if (
