@@ -160,17 +160,6 @@
   },
   {
     "type": "module",
-    "from": "src/modules/Project/events/projectAppActions.ts",
-    "to": "src/modules/Project/events/projectAppActions.ts",
-    "rule": {
-      "severity": "warn",
-      "name": "no-orphans"
-    },
-    "classification": "truly-absent",
-    "evidence": []
-  },
-  {
-    "type": "module",
     "from": "src/modules/ProjectVersioning/events/projectVersioningAppActions.ts",
     "to": "src/modules/ProjectVersioning/events/projectVersioningAppActions.ts",
     "rule": {
