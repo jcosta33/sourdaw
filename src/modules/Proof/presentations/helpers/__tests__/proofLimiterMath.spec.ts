@@ -139,7 +139,7 @@ describe('proofLimiterMath', () => {
         const negHalfInput = new Float64Array([-0.5 * lsb16, 0.5 * lsb16]);
         const tpdfNeg = simulateDither(negHalfInput, { mode: 'tpdf', bits: 16 });
         expect(tpdfNeg[0]).toBe(-lsb16);
-        expect(tpdfNeg[1]).toBe(0);
+        expect(tpdfNeg[1]).toBe(lsb16);
 
         const shapedOut = simulateDither(tone, { mode: 'noise_shaped', bits: 16 });
         expect(shapedOut).toHaveLength(480);

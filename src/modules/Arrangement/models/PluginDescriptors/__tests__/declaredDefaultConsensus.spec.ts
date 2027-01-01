@@ -1281,7 +1281,6 @@ const PANEL_FILES: readonly { readonly file: string; readonly declared?: number;
     { file: 'src/modules/Proof/presentations/components/ProofLimiterTab.tsx', readable: 0 },
     { file: 'src/modules/Proof/presentations/views/ProofChainRow.tsx', readable: 0 },
     { file: 'src/modules/Proof/presentations/views/ProofMacrosSection.tsx', readable: 0 },
-    { file: 'src/modules/Proof/presentations/views/ProofPanel.tsx', readable: 0 },
     { file: 'src/modules/Proof/presentations/views/ProofSignalChainSection.tsx', readable: 0 },
     { file: 'src/modules/ProofChamber/presentations/views/ProofChamberPanelParts.tsx', readable: 0 },
     { file: 'src/modules/ProofChamber/presentations/views/ProofChamberPanelSections.tsx', declared: 15, readable: 15 },

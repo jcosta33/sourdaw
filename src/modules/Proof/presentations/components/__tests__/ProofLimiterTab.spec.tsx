@@ -33,7 +33,9 @@ describe('ProofLimiterTab', () => {
 
         const limiterCol = screen.getByRole('region', { name: 'Limiter' });
         expect(within(limiterCol).getByText('2.2')).toBeInTheDocument();
-        expect(within(limiterCol).getByText('−1.0 dBTP')).not.toHaveClass('proof-lim-danger');
+        const truePeakValue = within(limiterCol).getByText('True peak').nextElementSibling;
+        expect(truePeakValue).toHaveTextContent('−1.0 dBTP');
+        expect(truePeakValue).not.toHaveClass('proof-lim-danger');
         expect(within(limiterCol).getByText('+1.2 dB')).toBeInTheDocument();
         expect(within(limiterCol).getByText('−1.0 dB')).toBeInTheDocument();
 

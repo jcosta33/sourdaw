@@ -398,13 +398,7 @@ describe('Proof parameter undoable edits through real Command and CRDT', () => {
             await addProofDevice('a');
             render(<ProofPanel deviceId="a" />);
             selectSection(section);
-            let toggle: HTMLElement;
-            if (section === 'EQ' || section === 'Dynamics' || section === 'Imager' || section === 'Exciter') {
-                toggle = screen.getByRole('button', { name: buttonName });
-            } else {
-                const controls = screen.getByRole('region', { name: `${section} controls` });
-                toggle = within(controls).getByRole('button', { name: buttonName });
-            }
+            const toggle = screen.getByRole('button', { name: buttonName });
             const baseHistory = historyLength();
             const toggledBypassed = !initialBypassed;
             const initialEncoded = initialBypassed ? 1 : 0;

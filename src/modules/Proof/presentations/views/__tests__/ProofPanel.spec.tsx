@@ -1982,12 +1982,18 @@ describe('ProofPanel', () => {
         expect(minHeightClasses(faceplate)).toEqual(['min-h-0']);
     });
 
-    it('lets the readout grid shrink inside the scroll region', () => {
+    it('lets the limiter section shrink inside the scroll region without nested scrollbars', () => {
         renderProofPanel();
         selectSection('Limiter');
-        const comparison = screen.getByRole('region', { name: 'Listening comparison' });
-        const grid = comparison.querySelector<HTMLElement>('.grid');
-        expect(grid).toHaveClass('min-w-0');
+        const panel = screen.getByRole('region', { name: 'Proof mastering panel' });
+        const controls = screen.getByRole('region', { name: 'Limiter controls' });
+        const limitingSurface = screen.getByLabelText(
+            'A passage before and after the limiter, with the ceiling, the look-ahead and the reduction'
+        );
+        expect(controls).toHaveClass('min-w-0');
+        for (let node = limitingSurface.parentElement; node !== null && node !== panel; node = node.parentElement) {
+            expect(node.className).not.toMatch(/(?:^|\s)overflow-(?:auto|scroll|x-auto|y-auto)(?:\s|$)/);
+        }
     });
 
     it('renders Chain module screens, % width, disabled Mono below tooltip, and bypassed stage state', () => {
