@@ -2,7 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
-import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
+import {
+    configureAutomergeStoragePort,
+    flushAutomergeStorageWrites,
+} from '#/infra/store/storage/createAutomergeStorage';
 import {
     clearHandlerRegistry,
     getHandlerMap,
@@ -109,6 +112,7 @@ function seedTracks(): void {
     const busTrack: Track = createTrack({ id: 't-bus', name: 'Bus', kind: 'bus', withoutDefaultDevice: true });
     setTrackStoreState({ ...defaultTrackState, tracks: [audioTrack, midiTrack, busTrack] });
     sidechainStore.set({ routes: [] });
+    flushAutomergeStorageWrites();
 }
 
 const AUDIO_BEFORE_TOPOLOGY = {
@@ -154,6 +158,7 @@ describe('device, preset, and template conflict guards integration', () => {
         clearHandlerRegistry();
         sidechainStore.set({ routes: [] });
         setTrackStoreState({ ...defaultTrackState, tracks: [] });
+        flushAutomergeStorageWrites();
         configureAutomergeStoragePort(null);
         removeCrdtDoc('root');
     });
@@ -303,6 +308,7 @@ describe('device, preset, and template conflict guards integration', () => {
             ...trackStore.value!,
             tracks: trackStore.value!.tracks.filter((track) => track.id !== 't-midi'),
         });
+        flushAutomergeStorageWrites();
         await redo();
         expect(notifyUserMock).toHaveBeenCalledWith(expect.stringContaining('project state has changed'), 'warning');
         expect(sidechainStore.value?.routes).toEqual([]);
