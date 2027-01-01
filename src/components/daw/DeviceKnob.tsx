@@ -99,9 +99,12 @@ function resolveDeviceKnobReadout({
     const { fineStep } = resolveKnobSteps({ min, max, step, fineStep: fineStepProp });
     const fineDecimals = knobFineDecimals(fineStep);
     const displayedText = formatValue(value, fineDecimals);
-    const valueStyle = hasValueControl
-        ? undefined
-        : { minWidth: `${estimateReservedWidthCh(formatValue, { value, min, max, fineStep, fineDecimals })}ch` };
+    let valueStyle: { minWidth: string } | undefined;
+    if (!hasValueControl) {
+        valueStyle = {
+            minWidth: `${estimateReservedWidthCh(formatValue, { value, min, max, fineStep, fineDecimals })}ch`,
+        };
+    }
 
     return {
         displayedText,
