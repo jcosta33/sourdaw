@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
-    copyFileSync,
+    cpSync,
     existsSync,
     lstatSync,
     mkdirSync,
@@ -454,8 +454,8 @@ describe('native missing unpublished lane admission', () => {
                 const old = `${f.destination}.preserved`;
                 renameSync(f.destination, old);
                 mkdirSync(f.destination);
-                for (const file of ['.git', '.gitignore', 'work.txt']) {
-                    copyFileSync(join(old, file), join(f.destination, file));
+                for (const entry of readdirSync(old)) {
+                    cpSync(join(old, entry), join(f.destination, entry), { recursive: true });
                 }
                 const result = f.invoke();
                 expect(result.status).toBe(1);
