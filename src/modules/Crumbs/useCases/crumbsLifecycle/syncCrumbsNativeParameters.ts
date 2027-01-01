@@ -80,6 +80,26 @@ function hasUnsyncedCrumbsParameters(
     return collectCrumbsParameterWrites(deviceId, resolved, effective).length > 0;
 }
 
+function applyCrumbsParameterWriteResults(
+    deviceId: string,
+    writes: ReadonlyArray<readonly [CrumbsPersistedParamId, number]>,
+    results: ReadonlyArray<PromiseSettledResult<void>>,
+    previous: SyncedCrumbsParams | undefined
+): SyncedCrumbsParams {
+    const next: SyncedCrumbsParams = {};
+    Object.assign(next, previous);
+    for (const [index, [paramId, value]] of writes.entries()) {
+        const result = results[index];
+        if (result?.status === 'fulfilled') {
+            next[paramId] = value;
+            continue;
+        }
+        const reason: unknown = result?.status === 'rejected' ? result.reason : 'unknown error';
+        logger.warn(`[Crumbs] could not set native parameter "${paramId}" for ${deviceId}: ${String(reason)}`);
+    }
+    return next;
+}
+
 async function pushDeviceParameters(
     deviceId: string,
     state: CrumbsParamSyncState,
@@ -115,19 +135,10 @@ async function pushDeviceParameters(
             return;
         }
 
-        const next: SyncedCrumbsParams = {};
-        Object.assign(next, state.syncedParams.get(deviceId));
-        for (const [index, [paramId, value]] of writes.entries()) {
-            const result = results[index];
-            if (result?.status === 'fulfilled') {
-                next[paramId] = value;
-                continue;
-            }
-            const reason: unknown = result?.status === 'rejected' ? result.reason : 'unknown error';
-            logger.warn(`[Crumbs] could not set native parameter "${paramId}" for ${deviceId}: ${String(reason)}`);
-        }
-
-        state.syncedParams.set(deviceId, next);
+        state.syncedParams.set(
+            deviceId,
+            applyCrumbsParameterWriteResults(deviceId, writes, results, state.syncedParams.get(deviceId))
+        );
     } finally {
         if (state.inFlightParams.get(deviceId) === inFlight) {
             state.inFlightParams.delete(deviceId);
