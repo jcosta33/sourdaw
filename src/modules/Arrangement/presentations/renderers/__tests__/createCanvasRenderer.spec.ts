@@ -1778,9 +1778,9 @@ describe('createCanvasRenderer inline MIDI take-name contrast', () => {
             events.push({ kind: 'fillText', fillStyle: ctx.fillStyle, text, x, y });
         });
         const canvas = document.createElement('canvas');
-        vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(
-            ((id: string) => (id === '2d' ? ctx : null)) as unknown as typeof HTMLCanvasElement.prototype.getContext
-        );
+        type GetContext2d = typeof HTMLCanvasElement.prototype.getContext;
+        const getContext = ((id: string) => (id === '2d' ? ctx : null)) as unknown as GetContext2d;
+        vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(getContext);
         return { canvas, events };
     };
 
@@ -1827,37 +1827,31 @@ describe('createCanvasRenderer inline MIDI take-name contrast', () => {
         const boxTop = 46;
         const boxBottom = 61;
         const line = 1;
-        const noteIndices = matchingIndices(
-            events,
-            (event) =>
-                event.kind === 'fillRoundRect' &&
-                event.fillStyle === noteInk &&
-                event.alpha === 1 &&
-                event.x < label.x + 10 &&
-                event.x + event.w > label.x &&
-                event.y < boxBottom &&
-                event.y + event.h > boxTop
-        );
+        const isOverlappingNote = (event: DrawEvent) =>
+            event.kind === 'fillRoundRect' &&
+            event.fillStyle === noteInk &&
+            event.alpha === 1 &&
+            event.x < label.x + 10 &&
+            event.x + event.w > label.x &&
+            event.y < boxBottom &&
+            event.y + event.h > boxTop;
+        const noteIndices = matchingIndices(events, isOverlappingNote);
         expect(noteIndices.length).toBeGreaterThan(0);
         const lastNoteIndex = Math.max(...noteIndices);
 
-        const compIndices = matchingIndices(
-            events,
-            (event) =>
-                event.kind === 'fillRect' && event.fillStyle === palette.comp.css && event.alpha === COMP_REGION_ALPHA
-        );
+        const isCompTint = (event: DrawEvent) =>
+            event.kind === 'fillRect' && event.fillStyle === palette.comp.css && event.alpha === COMP_REGION_ALPHA;
+        const compIndices = matchingIndices(events, isCompTint);
         expect(compIndices.length > 0).toBe(comp);
 
-        const backingIndices = matchingIndices(
-            events,
-            (event) =>
-                event.kind === 'fillRect' &&
-                event.fillStyle === palette.lane.css &&
-                event.alpha === 1 &&
-                event.w < 400 &&
-                event.h === boxBottom - boxTop - line * 2 &&
-                event.y === boxTop + line
-        );
+        const isBackingPlate = (event: DrawEvent) =>
+            event.kind === 'fillRect' &&
+            event.fillStyle === palette.lane.css &&
+            event.alpha === 1 &&
+            event.w < 400 &&
+            event.h === boxBottom - boxTop - line * 2 &&
+            event.y === boxTop + line;
+        const backingIndices = matchingIndices(events, isBackingPlate);
         expect(backingIndices).toHaveLength(1);
         const backingIndex = backingIndices[0]!;
         const backing = events[backingIndex] as Extract<DrawEvent, { kind: 'fillRect' }>;
@@ -1873,14 +1867,13 @@ describe('createCanvasRenderer inline MIDI take-name contrast', () => {
 
         // Disjoint control: moving the take to beats [8, 12] draws no backing plate while notes stay full-strength.
         renderWithTake(8, 12);
-        const disjointBackings = events.filter(
-            (event) =>
-                event.kind === 'fillRect' &&
-                event.fillStyle === palette.lane.css &&
-                event.alpha === 1 &&
-                event.w < 400 &&
-                event.y >= boxTop
-        );
+        const isDisjointBacking = (event: DrawEvent) =>
+            event.kind === 'fillRect' &&
+            event.fillStyle === palette.lane.css &&
+            event.alpha === 1 &&
+            event.w < 400 &&
+            event.y >= boxTop;
+        const disjointBackings = events.filter(isDisjointBacking);
         expect(disjointBackings).toEqual([]);
         const isOpaqueNote = (event: DrawEvent) =>
             event.kind === 'fillRoundRect' && event.fillStyle === noteInk && event.alpha === 1;
@@ -1922,37 +1915,31 @@ describe('createCanvasRenderer inline MIDI take-name contrast', () => {
 
         // Two takes on a 48 px lane yield rowHeight = 14, boxHeight = 13:
         // take 0 at [32, 45], take 1 at [18, 31], each with 1 px outline.
-        const borders = events
-            .filter((event): event is Extract<DrawEvent, { kind: 'strokeRect' }> => event.kind === 'strokeRect')
-            .map((border) => ({
-                top: border.y - border.lineWidth / 2,
-                bottom: border.y + border.h + border.lineWidth / 2,
-                line: border.lineWidth,
-            }));
-        const expectedBorders = [
-            { top: 32, bottom: 45, line: 1 },
-            { top: 18, bottom: 31, line: 1 },
-        ];
-        expect(borders).toEqual(expectedBorders);
+        const isStroke = (event: DrawEvent): event is Extract<DrawEvent, { kind: 'strokeRect' }> =>
+            event.kind === 'strokeRect';
+        const borders = events.filter(isStroke).map((border) => ({
+            top: border.y - border.lineWidth / 2,
+            bottom: border.y + border.h + border.lineWidth / 2,
+            line: border.lineWidth,
+        }));
+        expect(borders).toHaveLength(2);
+        expect(borders[0]).toEqual({ top: 32, bottom: 45, line: 1 });
+        expect(borders[1]).toEqual({ top: 18, bottom: 31, line: 1 });
 
-        const backings = events.filter(
-            (event): event is Extract<DrawEvent, { kind: 'fillRect' }> =>
-                event.kind === 'fillRect' &&
-                event.fillStyle === palette.lane.css &&
-                event.alpha === 1 &&
-                event.w < 400 &&
-                event.h === 11
-        );
-        const expectedBackings = [
-            [33, 44],
-            [19, 30],
-        ];
-        expect(backings.map(({ y, h }) => [y, y + h])).toEqual(expectedBackings);
+        const isSmallRowBacking = (event: DrawEvent): event is Extract<DrawEvent, { kind: 'fillRect' }> =>
+            event.kind === 'fillRect' &&
+            event.fillStyle === palette.lane.css &&
+            event.alpha === 1 &&
+            event.w < 400 &&
+            event.h === 11;
+        const backings = events.filter(isSmallRowBacking);
+        expect(backings).toHaveLength(2);
+        expect([backings[0]!.y, backings[0]!.y + backings[0]!.h]).toEqual([33, 44]);
+        expect([backings[1]!.y, backings[1]!.y + backings[1]!.h]).toEqual([19, 30]);
 
-        const labels = events.filter(
-            (event): event is Extract<DrawEvent, { kind: 'fillText' }> =>
-                event.kind === 'fillText' && event.text.startsWith('Take ')
-        );
+        const isTakeLabel = (event: DrawEvent): event is Extract<DrawEvent, { kind: 'fillText' }> =>
+            event.kind === 'fillText' && event.text.startsWith('Take ');
+        const labels = events.filter(isTakeLabel);
         expect(labels.map((label) => label.y)).toEqual([42, 28]);
         expect(labels[0]!.y).toBeLessThanOrEqual(borders[0]!.bottom - 3);
         expect(labels[1]!.y).toBeLessThanOrEqual(borders[1]!.bottom - 3);
