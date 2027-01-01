@@ -67,6 +67,33 @@ export function isAutoSaveIntervalMs(value: unknown): value is AutoSaveIntervalM
     return AUTO_SAVE_INTERVAL_OPTIONS.some((option) => option.value === value);
 }
 
+export const AUTO_BACKUP_INTERVAL_OPTIONS = [
+    { value: 60_000, label: '1 minute' },
+    { value: 300_000, label: '5 minutes' },
+    { value: 600_000, label: '10 minutes' },
+    { value: 900_000, label: '15 minutes' },
+    { value: 1_800_000, label: '30 minutes' },
+] as const;
+
+export type AutoBackupIntervalMs = (typeof AUTO_BACKUP_INTERVAL_OPTIONS)[number]['value'];
+
+export function isAutoBackupIntervalMs(value: unknown): value is AutoBackupIntervalMs {
+    return AUTO_BACKUP_INTERVAL_OPTIONS.some((option) => option.value === value);
+}
+
+export const AUTO_BACKUP_MAX_COUNT_OPTIONS = [
+    { value: 5, label: '5 backups' },
+    { value: 10, label: '10 backups' },
+    { value: 20, label: '20 backups' },
+    { value: 50, label: '50 backups' },
+] as const;
+
+export type AutoBackupMaxCount = (typeof AUTO_BACKUP_MAX_COUNT_OPTIONS)[number]['value'];
+
+export function isAutoBackupMaxCount(value: unknown): value is AutoBackupMaxCount {
+    return AUTO_BACKUP_MAX_COUNT_OPTIONS.some((option) => option.value === value);
+}
+
 // 3: `recordCountIn` became live for new projects and its shipped default
 // moved 1 → 0 (Off). preferencesStore rewrites a stored 1 under schema 1–2 —
 // it could only be the never-consumed old default — while an explicit 2 or 4
@@ -140,6 +167,9 @@ export type Preferences = {
     colorblindMode: boolean;
     autoSave: boolean;
     autoSaveIntervalMs: AutoSaveIntervalMs;
+    autoBackupEnabled: boolean;
+    autoBackupIntervalMs: AutoBackupIntervalMs;
+    autoBackupMaxCount: AutoBackupMaxCount;
     snapToGrid: boolean;
     snapToZeroCrossing: boolean;
     gridSubdivision: GridSnapOption;
@@ -174,6 +204,9 @@ export const defaultPreferences: Preferences = {
     colorblindMode: false,
     autoSave: true,
     autoSaveIntervalMs: 30_000,
+    autoBackupEnabled: true,
+    autoBackupIntervalMs: 300_000,
+    autoBackupMaxCount: 10,
     snapToGrid: true,
     snapToZeroCrossing: true,
     gridSubdivision: '1/4',

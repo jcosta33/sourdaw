@@ -15,7 +15,13 @@ import {
 import { syncControlRoomMonitoring } from '#/modules/ControlRoom/useCases';
 import { syncKneadToEngine } from '#/modules/Knead/useCases';
 import { initWebMidi } from '#/modules/MIDI/useCases';
-import { finishProjectLoading, loadProject, reportProjectLoadFailure, saveProject } from '#/modules/Project/useCases';
+import {
+    createProjectBackup,
+    finishProjectLoading,
+    loadProject,
+    reportProjectLoadFailure,
+    saveProject,
+} from '#/modules/Project/useCases';
 import { punchRecordingStore } from '#/modules/PunchRecording/stores';
 import { restoreLibrary, seedFactoryLibrary } from '#/modules/SampleLibrary/useCases';
 import { loopStationStore } from '#/modules/SessionLauncher/stores';
@@ -28,7 +34,9 @@ const projectStoreMock = vi.hoisted(() => ({
     current: null as Record<string, unknown> | null,
     set: vi.fn(),
 }));
-const transportStateMock = vi.hoisted(() => ({ current: null as { isPlaying: boolean } | null }));
+const transportStateMock = vi.hoisted(() => ({
+    current: null as { isPlaying: boolean; isRecording?: boolean } | null,
+}));
 // The hook fans out into the whole app boot sequence; every collaborator is
 // stubbed so the test can isolate the user-gesture effect: `resumeEngine()` is
 // consumed with its rejection handled rather than left fire-and-forget. Async
@@ -92,6 +100,7 @@ const identityTransitionReady = vi.hoisted(() => {
 });
 
 vi.mock('#/modules/Project/useCases', () => ({
+    createProjectBackup: vi.fn().mockResolvedValue({ status: 'skipped', reason: 'unchanged' }),
     loadProject: vi.fn().mockResolvedValue(undefined),
     finishProjectLoading: vi.fn(),
     reportProjectLoadFailure: vi.fn(),
@@ -536,6 +545,9 @@ describe('useAppInitialization — autosave governed by preferences', () => {
     afterEach(() => {
         vi.useRealTimers();
         vi.restoreAllMocks();
+        if (typeof localStorage !== 'undefined') {
+            localStorage.removeItem('wd:first-load-hint-shown');
+        }
     });
 
     it('does NOT persist when the autoSave preference is disabled', () => {
@@ -1053,5 +1065,207 @@ describe('startup library persistence', () => {
         expect(libraryStore.value?.folderTrees['user-root']).toBeDefined();
         expect(localStorage.getItem('test:factory-seeded')).not.toBeNull();
         secondView.unmount();
+    });
+});
+
+describe('useAppInitialization — automatic project backups governed by preferences', () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+        vi.useFakeTimers();
+        projectStoreMock.current = { projectId: 'project-1', loading: false, dirty: false };
+        transportStateMock.current = { isPlaying: false, isRecording: false };
+        vi.mocked(resumeEngine).mockResolvedValue(undefined);
+        vi.mocked(requestMicPermission).mockResolvedValue(false);
+        vi.mocked(createProjectBackup).mockResolvedValue({ status: 'skipped', reason: 'unchanged' });
+        mockPreferencesValueHolder.current = {
+            uiScale: 1,
+            autoSave: false,
+            autoBackupEnabled: true,
+            autoBackupIntervalMs: 60_000,
+            autoBackupMaxCount: 10,
+        };
+        if (typeof localStorage !== 'undefined') {
+            localStorage.setItem('wd:first-load-hint-shown', '1');
+        }
+    });
+
+    afterEach(() => {
+        vi.useRealTimers();
+        vi.restoreAllMocks();
+        if (typeof localStorage !== 'undefined') {
+            localStorage.removeItem('wd:first-load-hint-shown');
+        }
+    });
+
+    it('fires createProjectBackup with configured maxCount on interval when enabled and project is open', async () => {
+        mockPreferencesValueHolder.current = {
+            uiScale: 1,
+            autoSave: false,
+            autoBackupEnabled: true,
+            autoBackupIntervalMs: 60_000,
+            autoBackupMaxCount: 20,
+        };
+
+        renderHook(() => useAppInitialization());
+
+        await vi.advanceTimersByTimeAsync(59_999);
+        expect(createProjectBackup).not.toHaveBeenCalled();
+
+        await vi.advanceTimersByTimeAsync(1);
+        expect(createProjectBackup).toHaveBeenCalledTimes(1);
+        expect(createProjectBackup).toHaveBeenLastCalledWith({ maxCount: 20 });
+
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect(createProjectBackup).toHaveBeenCalledTimes(2);
+    });
+
+    it('does not fire when autoBackupEnabled is false', async () => {
+        mockPreferencesValueHolder.current = {
+            uiScale: 1,
+            autoSave: false,
+            autoBackupEnabled: false,
+            autoBackupIntervalMs: 60_000,
+            autoBackupMaxCount: 10,
+        };
+
+        renderHook(() => useAppInitialization());
+
+        await vi.advanceTimersByTimeAsync(180_000);
+        expect(createProjectBackup).not.toHaveBeenCalled();
+    });
+
+    it('re-arms when autoBackupIntervalMs or autoBackupMaxCount changes', async () => {
+        renderHook(() => useAppInitialization());
+
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect(createProjectBackup).toHaveBeenCalledTimes(1);
+        expect(createProjectBackup).toHaveBeenLastCalledWith({ maxCount: 10 });
+
+        mockPreferencesValueHolder.current = {
+            uiScale: 1,
+            autoSave: false,
+            autoBackupEnabled: true,
+            autoBackupIntervalMs: 300_000,
+            autoBackupMaxCount: 50,
+        };
+        act(() => {
+            for (const listener of preferenceListeners) {
+                listener();
+            }
+        });
+
+        await vi.advanceTimersByTimeAsync(299_999);
+        expect(createProjectBackup).toHaveBeenCalledTimes(1);
+
+        await vi.advanceTimersByTimeAsync(1);
+        expect(createProjectBackup).toHaveBeenCalledTimes(2);
+        expect(createProjectBackup).toHaveBeenLastCalledWith({ maxCount: 50 });
+    });
+
+    it('skips while recording is active, and fires while playing without recording', async () => {
+        transportStateMock.current = { isPlaying: true, isRecording: true };
+        renderHook(() => useAppInitialization());
+
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect(createProjectBackup).not.toHaveBeenCalled();
+
+        transportStateMock.current = { isPlaying: true, isRecording: false };
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect(createProjectBackup).toHaveBeenCalledTimes(1);
+        expect(createProjectBackup).toHaveBeenLastCalledWith({ maxCount: 10 });
+    });
+
+    it('prevents overlapping backup ticks while a previous backup is still in flight', async () => {
+        let resolveFirst: (() => void) | undefined;
+        vi.mocked(createProjectBackup).mockReturnValueOnce(
+            new Promise((resolve) => {
+                resolveFirst = () => resolve({ status: 'skipped', reason: 'unchanged' });
+            })
+        );
+
+        renderHook(() => useAppInitialization());
+
+        await vi.advanceTimersByTimeAsync(180_000);
+        expect(createProjectBackup).toHaveBeenCalledTimes(1);
+
+        await act(async () => {
+            resolveFirst?.();
+            await Promise.resolve();
+        });
+
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect(createProjectBackup).toHaveBeenCalledTimes(2);
+    });
+
+    it('stops firing and unsubscribes on unmount', async () => {
+        const { unmount } = renderHook(() => useAppInitialization());
+        expect(preferenceListeners.size).toBeGreaterThan(0);
+
+        unmount();
+        expect(preferenceListeners.size).toBe(0);
+        act(() => {
+            for (const listener of preferenceListeners) {
+                listener();
+            }
+        });
+
+        await vi.advanceTimersByTimeAsync(180_000);
+        expect(createProjectBackup).not.toHaveBeenCalled();
+    });
+
+    it('skips when project is missing or loading, then fires once loading completes', async () => {
+        projectStoreMock.current = null;
+        renderHook(() => useAppInitialization());
+
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect(createProjectBackup).not.toHaveBeenCalled();
+
+        projectStoreMock.current = { projectId: 'project-1', loading: true, dirty: false };
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect(createProjectBackup).not.toHaveBeenCalled();
+
+        projectStoreMock.current = { projectId: 'project-1', loading: false, dirty: false };
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect(createProjectBackup).toHaveBeenCalledTimes(1);
+    });
+
+    it('logs a warning and continues firing subsequent ticks if createProjectBackup rejects', async () => {
+        vi.mocked(createProjectBackup)
+            .mockRejectedValueOnce(new Error('transient backup rejection'))
+            .mockResolvedValue({ status: 'skipped', reason: 'unchanged' });
+
+        renderHook(() => useAppInitialization());
+
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect(createProjectBackup).toHaveBeenCalledTimes(1);
+        expect(logger.warn).toHaveBeenCalledWith(
+            '[useAppInitialization] Automatic project backup tick failed:',
+            expect.any(Error)
+        );
+
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect(createProjectBackup).toHaveBeenCalledTimes(2);
+    });
+
+    it('does not reset the active backup interval when unrelated preferences change', async () => {
+        renderHook(() => useAppInitialization());
+
+        await vi.advanceTimersByTimeAsync(30_000);
+        expect(createProjectBackup).not.toHaveBeenCalled();
+
+        mockPreferencesValueHolder.current = {
+            ...mockPreferencesValueHolder.current,
+            theme: 'light',
+            autoBackupMaxCount: 20,
+        };
+        act(() => {
+            for (const listener of preferenceListeners) {
+                listener();
+            }
+        });
+
+        await vi.advanceTimersByTimeAsync(30_000);
+        expect(createProjectBackup).toHaveBeenCalledTimes(1);
+        expect(createProjectBackup).toHaveBeenLastCalledWith({ maxCount: 20 });
     });
 });
