@@ -4,6 +4,13 @@ import { basename, dirname, join, resolve } from 'node:path';
 
 import { checkReleaseInventory, readReleaseInventory, type ReleaseInventory } from '../checkReleaseInventory.ts';
 import { ELECTRON_RUNTIME_CONTRACT, type ElectronRuntimeContract } from '../electronRuntimeContract.ts';
+import {
+    DesktopDmgCleanupError,
+    assertDesktopPairTree,
+    mountDesktopDmg,
+    snapshotDesktopPair,
+    type ReleaseProofDmgMount,
+} from '../releaseProofDesktopPair.ts';
 import { ELECTRON_FFMPEG_BUILD_INPUTS } from '../releaseProofSource.ts';
 
 import {
@@ -17,12 +24,11 @@ import {
     gitFile,
     gitRevision,
     runProjectBuild,
-    selectDesktopArtifact,
     verifyGitCheckout,
 } from './assembly-git.ts';
 import { prepareAtomicDirectoryPublisher } from './atomic-publication.ts';
-import { fileMap, rendererFileMap } from './candidate-inspection.ts';
-import { releaseProofFileReader } from './candidate-snapshots.ts';
+import { expectedDesktopArtifactName, fileMap, rendererFileMap } from './candidate-inspection.ts';
+import { releaseProofFileReader, sha256ContainedRegularFile } from './candidate-snapshots.ts';
 import { validateReleaseProof } from './candidate-validation.ts';
 import {
     DESKTOP_ASAR,
@@ -50,7 +56,7 @@ import {
     type ReleaseProofPublisherPreparer,
     type ReleaseProofValidator,
 } from './contracts.ts';
-import { desktopSnapshot, requiredFuseClaims } from './desktop-runtime.ts';
+import { desktopDmgTree, desktopSnapshot, requiredFuseClaims } from './desktop-runtime.ts';
 import { directoryIdentity } from './directory-identity.ts';
 import {
     assertDirectorySnapshotUnchanged,
@@ -90,6 +96,8 @@ type DesktopArtifacts = {
     artifactName: string;
     contentsManifest: string;
     desktopArtifactOut: string;
+    dmgName: string;
+    dmgOut: string;
     runtimeManifest: string;
 };
 
@@ -212,7 +220,8 @@ function buildDesktopArtifacts(
     revision: string,
     directories: AssemblyDirectories,
     runtimeContract: ElectronRuntimeContract,
-    buildRunner: ReleaseBuildRunner
+    buildRunner: ReleaseBuildRunner,
+    dmgMount: ReleaseProofDmgMount
 ): DesktopArtifacts {
     clearDesktopBuildOutputs(root);
     buildRunner('desktop', root);
@@ -222,11 +231,14 @@ function buildDesktopArtifacts(
         throw new Error('desktop build produced no renderer dist directory');
     }
     const rendererFiles = rendererFileMap(desktopDist);
-    const desktopArtifact = selectDesktopArtifact(root);
-    const artifactName = basename(desktopArtifact);
-    const desktopArtifactOut = join(directories.desktopDir, artifactName);
-    cpSync(desktopArtifact, desktopArtifactOut);
+    const { artifactName, desktopArtifactOut, dmgName, dmgOut } = snapshotDesktopPair(
+        resolve(root, 'release/desktop'),
+        directories.desktopDir,
+        expectedDesktopArtifactName(root),
+        sha256ContainedRegularFile
+    );
     const desktop = desktopSnapshot(desktopArtifactOut, root, runtimeContract);
+    assertDesktopPairTree(desktop.appTree, desktopDmgTree(dmgOut, dmgMount));
     if (!sameValue(desktop.rendererFiles, rendererFiles)) {
         throw new Error('packaged app.asar renderer does not match the exact desktop build dist');
     }
@@ -238,6 +250,8 @@ function buildDesktopArtifacts(
         artifact: 'desktop-contents',
         sourceRevision: revision,
         archiveSha256: desktop.archiveSha256,
+        dmgSha256: sha256File(dmgOut),
+        appTree: desktop.appTree,
         resourceRoot: DESKTOP_RESOURCE_ROOT,
         executablePath: DESKTOP_EXECUTABLE,
         frameworkExecutablePath: DESKTOP_FRAMEWORK_EXECUTABLE,
@@ -260,7 +274,7 @@ function buildDesktopArtifacts(
         },
         files: desktop.files,
     });
-    return { artifactName, contentsManifest, desktopArtifactOut, runtimeManifest };
+    return { artifactName, contentsManifest, desktopArtifactOut, dmgName, dmgOut, runtimeManifest };
 }
 
 function createSourceArtifacts(
@@ -368,6 +382,8 @@ function writeReleaseProofDocument(
             arch: 'arm64',
             artifactPath: `desktop/${desktop.artifactName}`,
             artifactSha256: sha256File(desktop.desktopArtifactOut),
+            dmgPath: `desktop/${desktop.dmgName}`,
+            dmgSha256: sha256File(desktop.dmgOut),
             contentsManifestPath: 'desktop/desktop-contents-manifest.json',
             contentsManifestSha256: sha256File(desktop.contentsManifest),
             runtimeManifestPath: 'desktop/ELECTRON-SOURCES.json',
@@ -457,6 +473,35 @@ function cleanupFailedAssembly(
     throw error;
 }
 
+function buildAssemblyArtifacts(
+    root: string,
+    electronSource: string,
+    ffmpegSource: string,
+    context: AssemblyContext,
+    runtimeContract: ElectronRuntimeContract,
+    buildRunner: ReleaseBuildRunner,
+    dmgMount: ReleaseProofDmgMount
+): void {
+    const directories = createCandidateDirectories(context.candidate);
+    const web = buildWebArtifacts(root, context.revision, directories, buildRunner);
+    const desktop = buildDesktopArtifacts(root, context.revision, directories, runtimeContract, buildRunner, dmgMount);
+    const source = createSourceArtifacts(root, context.revision, directories.sourceDir, context.sourceIdentity);
+    const material = createBuildMaterialArtifacts(
+        electronSource,
+        ffmpegSource,
+        runtimeContract,
+        directories,
+        context.electronIdentity,
+        context.ffmpegIdentity
+    );
+    writeReleaseProofDocument(context.candidate, context.revision, runtimeContract, {
+        desktop,
+        material,
+        source,
+        web,
+    });
+}
+
 export async function assembleReleaseProof(
     root: string,
     output: string,
@@ -469,7 +514,8 @@ export async function assembleReleaseProof(
     inventoryReader: ReleaseInventoryReader = readReleaseInventory,
     validator: ReleaseProofValidator = validateReleaseProof,
     publicationFileReader: ReleaseProofFileReader = releaseProofFileReader,
-    publisherPreparer: ReleaseProofPublisherPreparer = prepareAtomicDirectoryPublisher
+    publisherPreparer: ReleaseProofPublisherPreparer = prepareAtomicDirectoryPublisher,
+    dmgMount: ReleaseProofDmgMount = mountDesktopDmg
 ): Promise<void> {
     const context = prepareAssemblyContext(
         root,
@@ -483,25 +529,9 @@ export async function assembleReleaseProof(
     let publicationCandidateIdentity: DirectoryIdentity | undefined;
     let publisher: ReleaseProofPublisher | undefined;
     try {
-        const directories = createCandidateDirectories(context.candidate);
-        const web = buildWebArtifacts(root, context.revision, directories, buildRunner);
-        const desktop = buildDesktopArtifacts(root, context.revision, directories, runtimeContract, buildRunner);
-        const source = createSourceArtifacts(root, context.revision, directories.sourceDir, context.sourceIdentity);
-        const material = createBuildMaterialArtifacts(
-            electronSource,
-            ffmpegSource,
-            runtimeContract,
-            directories,
-            context.electronIdentity,
-            context.ffmpegIdentity
-        );
-        writeReleaseProofDocument(context.candidate, context.revision, runtimeContract, {
-            desktop,
-            material,
-            source,
-            web,
-        });
+        buildAssemblyArtifacts(root, electronSource, ffmpegSource, context, runtimeContract, buildRunner, dmgMount);
         const stagingOptions: StagingOptions = {
+            dmgMount,
             root,
             candidate: context.candidate,
             expectedRevision: context.revision,
@@ -536,6 +566,7 @@ export async function assembleReleaseProof(
             {
                 root,
                 candidate: publicationCandidate,
+                dmgMount,
                 expectedRevision: context.revision,
                 runtimeContract,
                 releaseInventory: context.releaseInventory,
@@ -546,6 +577,9 @@ export async function assembleReleaseProof(
         );
         publishValidatedDirectory(publisher, semanticCandidate, output, publicationFileReader);
     } catch (error) {
+        if (error instanceof DesktopDmgCleanupError) {
+            throw error;
+        }
         cleanupFailedAssembly(context, publicationCandidate, publicationCandidateIdentity, error);
     } finally {
         publisher?.dispose();
