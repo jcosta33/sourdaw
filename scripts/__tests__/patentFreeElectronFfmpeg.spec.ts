@@ -153,8 +153,27 @@ afterEach(() => {
 
 describe('Electron non-proprietary FFmpeg contract', () => {
     it('matches ELECTRON-SOURCES.json and pins the non-proprietary archives', () => {
-        const manifestPath = join(import.meta.dirname, '..', '..', 'public', 'legal', 'ELECTRON-SOURCES.json');
+        const repoRoot = join(import.meta.dirname, '..', '..');
+        const manifestPath = join(repoRoot, 'public', 'legal', 'ELECTRON-SOURCES.json');
         const manifest: unknown = JSON.parse(readFileSync(manifestPath, 'utf8'));
+        const projectPackage = JSON.parse(readFileSync(join(repoRoot, 'package.json'), 'utf8')) as {
+            devDependencies?: Record<string, string>;
+        };
+        const electronPackage = JSON.parse(
+            readFileSync(join(repoRoot, 'node_modules', 'electron', 'package.json'), 'utf8')
+        ) as { version?: string };
+        const electronChecksums = JSON.parse(
+            readFileSync(join(repoRoot, 'node_modules', 'electron', 'checksums.json'), 'utf8')
+        ) as Record<string, string>;
+
+        const installedElectronVersion = electronPackage.version;
+        expect(installedElectronVersion).toMatch(/^\d+\.\d+\.\d+$/);
+        if (installedElectronVersion === undefined) {
+            throw new Error('Installed Electron package.json is missing version');
+        }
+        expect(projectPackage.devDependencies?.electron).toBe(installedElectronVersion);
+        expect(ELECTRON_RUNTIME_CONTRACT.version).toBe(installedElectronVersion);
+        expect(ELECTRON_RUNTIME_CONTRACT.specifier).toBe(installedElectronVersion);
         expect(manifest).toEqual(ELECTRON_RUNTIME_CONTRACT);
         expect(JSON.stringify(manifest)).toBe(JSON.stringify(ELECTRON_RUNTIME_CONTRACT));
         expect(ELECTRON_RUNTIME_CONTRACT.targets).toHaveLength(4);
@@ -163,41 +182,39 @@ describe('Electron non-proprietary FFmpeg contract', () => {
             {
                 platform: 'darwin',
                 arch: 'arm64',
-                ffmpegArchive: 'ffmpeg-v45.8.2-darwin-arm64.zip',
-                ffmpegArchiveSha256: '82ad36e0e33d49ca1b8e24f018d0feb74f642c1f8c2f1d3d119a344d2fc1d40c',
-                ffmpegSha256: '987be5c7e8cb6dc3ec4913f1078b85b5b91d04e53ebce392a9c7a01c3c56d028',
+                ffmpegArchiveSha256: '28f248207ee3eb984be9ea1a435ab6c59cb2fe461faad4d1f9326facf3d76a5a',
+                ffmpegSha256: '9968fca06aed6753ce2f6079c01d9455e80e63afe900377bd82b4990f79b57f6',
                 member: 'libffmpeg.dylib',
             },
             {
                 platform: 'linux',
                 arch: 'arm64',
-                ffmpegArchive: 'ffmpeg-v45.8.2-linux-arm64.zip',
-                ffmpegArchiveSha256: 'e91052de32e4795e85b4c9578f6cc1e306303204b58078c1b72644bce84a5dfa',
-                ffmpegSha256: '07637ea54da4e356d0b7a77885f956d6017b21388516be81459d44225f1731c2',
+                ffmpegArchiveSha256: '9fc39b70e8f6573914fe3c4a06f1fb57b53fa8c6ce1867c88478aebaa7073df3',
+                ffmpegSha256: 'bf0532599fcc7c6a75ab79a01c93473c5cc757f12c05b7dc3ca72f6b3e27e755',
                 member: 'libffmpeg.so',
             },
             {
                 platform: 'linux',
                 arch: 'x64',
-                ffmpegArchive: 'ffmpeg-v45.8.2-linux-x64.zip',
-                ffmpegArchiveSha256: '65ff7234ca4d1e75eac7b188fb02c055b5b502b05b6c5ee4a7b4da250471de17',
-                ffmpegSha256: '3e3c1777b268e76a7433e778f0a0e9668e468f70368f5efc0f64266d1f1d587c',
+                ffmpegArchiveSha256: 'd3eaad314a5516f3e8c3a24c208cf9859ac8742dae56aad351d793b9fe2c6dd6',
+                ffmpegSha256: 'ff6693d83c30fc1e2bc791abf4750f4b4ae832be75430bd09468649381ed6eae',
                 member: 'libffmpeg.so',
             },
             {
                 platform: 'win32',
                 arch: 'x64',
-                ffmpegArchive: 'ffmpeg-v45.8.2-win32-x64.zip',
-                ffmpegArchiveSha256: '4b751554d9d914290c8292622df5997cfa8fd5055b63d1704b601bcf051418f1',
-                ffmpegSha256: '22996d33741bc8eeea2417d739d22b73fe810647303c14b5843196268c8ba4d7',
+                ffmpegArchiveSha256: 'c6eb904d882aa9bcf561947b23b31176904285629ce8cb6dcf49c564b099ea8a',
+                ffmpegSha256: '3b86b373764a06ad7ce62519714e9b79c26fdd6ccfa945d3b4aab562e354d513',
                 member: 'ffmpeg.dll',
             },
         ] as const;
 
         for (const pin of expected) {
             const target = findTarget(ELECTRON_RUNTIME_CONTRACT, pin.platform, pin.arch);
-            expect(target.ffmpegArchive).toBe(pin.ffmpegArchive);
+            const expectedArchive = `ffmpeg-v${installedElectronVersion}-${pin.platform}-${pin.arch}.zip`;
+            expect(target.ffmpegArchive).toBe(expectedArchive);
             expect(target.ffmpegArchiveSha256).toBe(pin.ffmpegArchiveSha256);
+            expect(electronChecksums[expectedArchive]).toBe(pin.ffmpegArchiveSha256);
             expect(target.ffmpegSha256).toBe(pin.ffmpegSha256);
             expect(target.ffmpegSha256).not.toBe('0459c34824d9b04804b1ca3917244eaf6f1892127b40942a8bf4836e68ac6180');
             expect(ffmpegMemberFileName(target.platform)).toBe(pin.member);
