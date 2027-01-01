@@ -5,10 +5,7 @@ let pendingRequest: Promise<void> | null = null;
 let hasWarnedUnavailable = false;
 const listeners = new Set<() => void>();
 
-function areLayoutMapsEqual(
-    left: ReadonlyMap<string, string> | null,
-    right: ReadonlyMap<string, string>
-): boolean {
+function areLayoutMapsEqual(left: ReadonlyMap<string, string> | null, right: ReadonlyMap<string, string>): boolean {
     if (left === null || left.size !== right.size) {
         return false;
     }

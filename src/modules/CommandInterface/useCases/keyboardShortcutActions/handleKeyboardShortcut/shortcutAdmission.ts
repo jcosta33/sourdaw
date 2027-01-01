@@ -129,14 +129,16 @@ function matchesTopRowDigitPad(
     definition: ShortcutDefinition,
     customMappings: Record<string, string[]>
 ): boolean {
-    if (!isLoopStationPadDefinitionId(definition.id) || customMappings[definition.id] !== undefined) {
+    if (!isLoopStationPadDefinitionId(definition.id)) {
         return false;
     }
     const digit = topRowDigitForCode(desc.code);
     if (digit === null) {
         return false;
     }
-    return matches({ ...desc, key: digit }, definition.defaultKeys);
+    const effectiveKeys = customMappings[definition.id] ?? definition.defaultKeys;
+    const candidate = { ...desc, key: digit };
+    return matches(candidate, definition.defaultKeys) && matches(candidate, effectiveKeys);
 }
 
 function definitionMatches(

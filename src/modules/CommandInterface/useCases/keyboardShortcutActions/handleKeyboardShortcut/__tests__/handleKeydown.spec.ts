@@ -881,9 +881,7 @@ describe('handleKeydown', () => {
 
             it('records pad r0c0 from AZERTY Shift+Digit1 both when armed and when unarmed', () => {
                 loopStationStoreMock.value.armed = true;
-                const armedPrevent = handleKeydown(
-                    pressed({ key: '1', code: 'Digit1', shift: true }, azertyLayoutMap)
-                );
+                const armedPrevent = handleKeydown(pressed({ key: '1', code: 'Digit1', shift: true }, azertyLayoutMap));
 
                 expect(armedPrevent).toBe(true);
                 expect(triggerPad).toHaveBeenCalledWith({ row: 0, column: 0, record: true });
@@ -920,6 +918,16 @@ describe('handleKeydown', () => {
 
                 expect(handleKeydown(pressed({ key: '&', code: 'Digit1' }, azertyLayoutMap))).toBe(false);
                 expect(triggerPad).not.toHaveBeenCalled();
+            });
+
+            it('triggers a row-0 play pad from AZERTY Digit1 when explicitly rebound to 1', () => {
+                loopStationStoreMock.value.armed = true;
+                shortcutStoreMock.value.customMappings = { 'loopStation.pad.r0c0.play': ['1'] };
+
+                const prevent = handleKeydown(pressed({ key: '&', code: 'Digit1' }, azertyLayoutMap));
+
+                expect(prevent).toBe(true);
+                expect(triggerPad).toHaveBeenCalledWith({ row: 0, column: 0, record: false });
             });
 
             it('does not trigger row-0 pads for modified Digit1, Digit9/Digit0, or textEntry targets', () => {

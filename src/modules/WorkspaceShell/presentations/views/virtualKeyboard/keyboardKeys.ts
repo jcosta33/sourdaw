@@ -132,10 +132,10 @@ export const KEYBOARD_BLACK_MAP: Record<string, number> = {
 
 /** The character a mapped physical key carries in the active layout, falling back to US labels. */
 export function computerKeyLabel(code: string, layoutMap: ReadonlyMap<string, string> | null = null): string {
-    const mapped = layoutMap?.get(code);
-    if (mapped !== undefined && mapped.trim().length > 0) {
-        const upper = mapped.toUpperCase();
-        return upper.length === 1 ? upper : mapped;
+    const trimmed = layoutMap?.get(code)?.trim();
+    if (trimmed !== undefined && trimmed.length > 0) {
+        const upper = trimmed.toUpperCase();
+        return upper.length === 1 ? upper : trimmed;
     }
     if (code === 'Semicolon') {
         return ';';

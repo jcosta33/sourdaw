@@ -1,6 +1,6 @@
 import { type ReactNode } from 'react';
 
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { loadKeyboardLayoutMap } from '#/infra/keyboardLayout/keyboardLayoutMap';
@@ -129,6 +129,7 @@ describe('VirtualKeyboard active keyboard layout labels', () => {
     });
 
     afterEach(async () => {
+        cleanup();
         stubNavigatorKeyboard(() => Promise.resolve(new Map()));
         await loadKeyboardLayoutMap();
         Reflect.deleteProperty(navigator, 'keyboard');
@@ -184,6 +185,7 @@ describe('VirtualKeyboard active keyboard layout labels', () => {
                     ['KeyW', 'z'],
                     ['Semicolon', 'm'],
                     ['KeyZ', 'w'],
+                    ['KeyX', 'c'],
                 ])
             )
         );
@@ -200,6 +202,10 @@ describe('VirtualKeyboard active keyboard layout labels', () => {
         expect(octaveDown).toHaveTextContent(/^W$/);
         expect(octaveDown).toHaveAttribute('aria-keyshortcuts', 'W');
         expect(screen.getByText('Octave down (W)')).toBeInTheDocument();
+        const octaveUp = screen.getByRole('button', { name: 'Octave up' });
+        expect(octaveUp).toHaveTextContent(/^C$/);
+        expect(octaveUp).toHaveAttribute('aria-keyshortcuts', 'C');
+        expect(screen.getByText('Octave up (C)')).toBeInTheDocument();
 
         fireEvent.keyDown(document.body, { code: 'KeyA' });
         expect(triggerLiveNoteOn).toHaveBeenCalledWith(0, 60, 100);
@@ -230,7 +236,7 @@ describe('VirtualKeyboard active keyboard layout labels', () => {
         expect(screen.getByText('Octave down (Y)')).toBeInTheDocument();
     });
 
-    it('refreshes printed labels and aria-keyshortcuts when window regains focus after a layout change', async () => {
+    it('refreshes labels and aria-keyshortcuts when window regains focus after a layout change', async () => {
         stubNavigatorKeyboard(() =>
             Promise.resolve(
                 new Map([
@@ -271,26 +277,50 @@ describe('VirtualKeyboard active keyboard layout labels', () => {
         const octaveDown = screen.getByRole('button', { name: 'Octave down' });
         expect(octaveDown).toHaveTextContent(/^Y$/);
         expect(octaveDown).toHaveAttribute('aria-keyshortcuts', 'Y');
+        expect(screen.getByText('Octave down (Y)')).toBeInTheDocument();
     });
 
-    it('falls back to US labels for blank or missing entries and keeps multi-char uppercase characters as-is', async () => {
-        stubNavigatorKeyboard(() =>
-            Promise.resolve(
-                new Map([
-                    ['KeyA', ''],
-                    ['KeyS', ' '],
-                    ['KeyF', 'ß'],
-                ])
-            )
-        );
-        render(<VirtualKeyboard />);
+    it('removes the window focus listener when VirtualKeyboard unmounts', async () => {
+        const initialLoad = vi.fn(() => Promise.resolve(new Map([['KeyA', 'q']])));
+        stubNavigatorKeyboard(initialLoad);
+        const { unmount } = render(<VirtualKeyboard />);
 
         await waitFor(() => {
-            expect(printedLetterForMidi(65)).toBe('ß');
+            expect(printedLetterForMidi(60)).toBe('Q');
         });
 
-        expect(printedLetterForMidi(60)).toBe('A');
-        expect(printedLetterForMidi(62)).toBe('S');
-        expect(printedLetterForMidi(64)).toBe('D');
+        unmount();
+
+        const postUnmountLoad = vi.fn(() => Promise.resolve(new Map([['KeyA', 'a']])));
+        stubNavigatorKeyboard(postUnmountLoad);
+        window.dispatchEvent(new FocusEvent('focus'));
+
+        expect(postUnmountLoad).not.toHaveBeenCalled();
     });
+
+    it(
+        'falls back to US labels for blank or missing entries, trims whitespace, and preserves ß instead of expanding it',
+        async () => {
+            stubNavigatorKeyboard(() =>
+                Promise.resolve(
+                    new Map([
+                        ['KeyA', ''],
+                        ['KeyS', ' s '],
+                        ['KeyG', '   '],
+                        ['KeyF', 'ß'],
+                    ])
+                )
+            );
+            render(<VirtualKeyboard />);
+
+            await waitFor(() => {
+                expect(printedLetterForMidi(65)).toBe('ß');
+            });
+
+            expect(printedLetterForMidi(60)).toBe('A');
+            expect(printedLetterForMidi(62)).toBe('S');
+            expect(printedLetterForMidi(64)).toBe('D');
+            expect(printedLetterForMidi(67)).toBe('G');
+        }
+    );
 });

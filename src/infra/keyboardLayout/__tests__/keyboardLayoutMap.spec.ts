@@ -6,6 +6,8 @@ vi.mock('../../logger/appLogger', () => ({
     logger: { warn: loggerWarn },
 }));
 
+const loadModule = () => import('../keyboardLayoutMap');
+
 function stubNavigatorKeyboard(getLayoutMap: () => Promise<Map<string, string>>): void {
     Object.defineProperty(navigator, 'keyboard', {
         configurable: true,
@@ -29,9 +31,7 @@ describe('keyboardLayoutMap', () => {
             ['Digit1', '&'],
         ]);
         stubNavigatorKeyboard(() => Promise.resolve(azerty));
-        const { currentKeyboardLayoutMap, loadKeyboardLayoutMap, subscribeKeyboardLayoutMap } = await import(
-            '../keyboardLayoutMap'
-        );
+        const { currentKeyboardLayoutMap, loadKeyboardLayoutMap, subscribeKeyboardLayoutMap } = await loadModule();
         const listener = vi.fn();
         subscribeKeyboardLayoutMap(listener);
 
@@ -41,18 +41,38 @@ describe('keyboardLayoutMap', () => {
         expect(listener).toHaveBeenCalledTimes(1);
     });
 
+    it('coalesces concurrent loadKeyboardLayoutMap calls onto a single getLayoutMap request', async () => {
+        let resolveMap: (value: Map<string, string>) => void = () => undefined;
+        const pending = new Promise<Map<string, string>>((resolve) => {
+            resolveMap = resolve;
+        });
+        const getLayoutMap = vi.fn(() => pending);
+        stubNavigatorKeyboard(getLayoutMap);
+        const { currentKeyboardLayoutMap, loadKeyboardLayoutMap, subscribeKeyboardLayoutMap } = await loadModule();
+        const listener = vi.fn();
+        subscribeKeyboardLayoutMap(listener);
+
+        const first = loadKeyboardLayoutMap();
+        const second = loadKeyboardLayoutMap();
+
+        expect(first).toBe(second);
+        expect(getLayoutMap).toHaveBeenCalledTimes(1);
+
+        const azerty = new Map([['KeyQ', 'a']]);
+        resolveMap(azerty);
+        await Promise.all([first, second]);
+
+        expect(currentKeyboardLayoutMap()).toBe(azerty);
+        expect(listener).toHaveBeenCalledTimes(1);
+    });
+
     it('does not re-notify subscribers when a later load resolves to identical entries', async () => {
-        stubNavigatorKeyboard(() =>
-            Promise.resolve(
-                new Map([
-                    ['KeyQ', 'a'],
-                    ['Digit1', '&'],
-                ])
-            )
-        );
-        const { currentKeyboardLayoutMap, loadKeyboardLayoutMap, subscribeKeyboardLayoutMap } = await import(
-            '../keyboardLayoutMap'
-        );
+        const azertyEntries: [string, string][] = [
+            ['KeyQ', 'a'],
+            ['Digit1', '&'],
+        ];
+        stubNavigatorKeyboard(() => Promise.resolve(new Map(azertyEntries)));
+        const { currentKeyboardLayoutMap, loadKeyboardLayoutMap, subscribeKeyboardLayoutMap } = await loadModule();
         const listener = vi.fn();
         subscribeKeyboardLayoutMap(listener);
 
@@ -60,14 +80,7 @@ describe('keyboardLayoutMap', () => {
         expect(listener).toHaveBeenCalledTimes(1);
         const firstMap = currentKeyboardLayoutMap();
 
-        stubNavigatorKeyboard(() =>
-            Promise.resolve(
-                new Map([
-                    ['KeyQ', 'a'],
-                    ['Digit1', '&'],
-                ])
-            )
-        );
+        stubNavigatorKeyboard(() => Promise.resolve(new Map(azertyEntries)));
         await loadKeyboardLayoutMap();
 
         expect(listener).toHaveBeenCalledTimes(1);
@@ -76,9 +89,7 @@ describe('keyboardLayoutMap', () => {
 
     it('updates currentKeyboardLayoutMap and notifies subscribers when entries change', async () => {
         stubNavigatorKeyboard(() => Promise.resolve(new Map([['KeyQ', 'a']])));
-        const { currentKeyboardLayoutMap, loadKeyboardLayoutMap, subscribeKeyboardLayoutMap } = await import(
-            '../keyboardLayoutMap'
-        );
+        const { currentKeyboardLayoutMap, loadKeyboardLayoutMap, subscribeKeyboardLayoutMap } = await loadModule();
         const listener = vi.fn();
         subscribeKeyboardLayoutMap(listener);
 
@@ -97,12 +108,12 @@ describe('keyboardLayoutMap', () => {
         expect(listener).toHaveBeenCalledTimes(2);
     });
 
-    it('keeps the map unchanged, warns once across repeated failures, and warns again after a later success', async () => {
+    it(
+        'keeps the map unchanged, warns once across repeated failures, and warns again after a later success',
+        async () => {
         const failure = new Error('permission denied');
         stubNavigatorKeyboard(() => Promise.reject(failure));
-        const { currentKeyboardLayoutMap, loadKeyboardLayoutMap, subscribeKeyboardLayoutMap } = await import(
-            '../keyboardLayoutMap'
-        );
+        const { currentKeyboardLayoutMap, loadKeyboardLayoutMap, subscribeKeyboardLayoutMap } = await loadModule();
         const listener = vi.fn();
         subscribeKeyboardLayoutMap(listener);
 
@@ -130,9 +141,7 @@ describe('keyboardLayoutMap', () => {
 
     it('leaves currentKeyboardLayoutMap unchanged without throwing when navigator.keyboard is absent', async () => {
         Reflect.deleteProperty(navigator, 'keyboard');
-        const { currentKeyboardLayoutMap, loadKeyboardLayoutMap, subscribeKeyboardLayoutMap } = await import(
-            '../keyboardLayoutMap'
-        );
+        const { currentKeyboardLayoutMap, loadKeyboardLayoutMap, subscribeKeyboardLayoutMap } = await loadModule();
         const listener = vi.fn();
         subscribeKeyboardLayoutMap(listener);
 
@@ -144,7 +153,7 @@ describe('keyboardLayoutMap', () => {
 
     it('stops notifying a listener after unsubscribe is called', async () => {
         stubNavigatorKeyboard(() => Promise.resolve(new Map([['KeyQ', 'a']])));
-        const { loadKeyboardLayoutMap, subscribeKeyboardLayoutMap } = await import('../keyboardLayoutMap');
+        const { loadKeyboardLayoutMap, subscribeKeyboardLayoutMap } = await loadModule();
         const listener = vi.fn();
         const unsubscribe = subscribeKeyboardLayoutMap(listener);
 
