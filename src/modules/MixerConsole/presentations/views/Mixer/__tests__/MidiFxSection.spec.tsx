@@ -481,6 +481,8 @@ describe('MidiFxSection', () => {
         expect(firstArp).toBeInTheDocument();
         expect(velocity).toBeInTheDocument();
         expect(thirdArp).toBeInTheDocument();
+        expect(firstArp.getAttribute('title')).toMatch(/^Arpeggiator, MIDI effect 1 — /);
+        expect(thirdArp.getAttribute('title')).toMatch(/^Arpeggiator, MIDI effect 3 — /);
 
         fireEvent.click(firstArp);
         expect(screen.getByRole('dialog', { name: 'Arpeggiator, MIDI effect 1 parameters' })).toBeInTheDocument();
@@ -489,6 +491,13 @@ describe('MidiFxSection', () => {
         fireEvent.click(thirdArp);
         expect(screen.getByRole('dialog', { name: 'Arpeggiator, MIDI effect 3 parameters' })).toBeInTheDocument();
         fireEvent.keyDown(document, { key: 'Escape' });
+
+        fireEvent.contextMenu(thirdArp);
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Remove' }));
+        expect(mocks.executeUserAppAction).toHaveBeenLastCalledWith({
+            type: 'removeMidiFx',
+            payload: { trackId: 'track-1', fxId: 'fx3' },
+        });
 
         rerender(<MidiFxSection track={makeTrack({ midiFx: [vel, arp1, arp2] })} />);
         expect(screen.getByRole('button', { name: 'Velocity' })).toBeInTheDocument();

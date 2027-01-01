@@ -1,7 +1,7 @@
 export type ChainSlotKind = 'insert' | 'MIDI effect';
 
-export type LabeledChainItem<T extends { readonly name: string }> = {
-    readonly item: T;
+export type LabeledChainItem<TItem extends { readonly name: string }> = {
+    readonly item: TItem;
     readonly accessibleName: string;
 };
 
@@ -9,10 +9,10 @@ export type LabeledChainItem<T extends { readonly name: string }> = {
  * Assigns accessible names to items in a track chain, appending the 1-based chain position when
  * more than one item shares the same exact name so controls and announcements distinguish them.
  */
-export function labelChainItems<T extends { readonly name: string }>(
-    items: readonly T[],
+export function labelChainItems<TItem extends { readonly name: string }>(
+    items: readonly TItem[],
     slotKind: ChainSlotKind
-): LabeledChainItem<T>[] {
+): LabeledChainItem<TItem>[] {
     const nameCounts = new Map<string, number>();
     for (const item of items) {
         nameCounts.set(item.name, (nameCounts.get(item.name) ?? 0) + 1);
