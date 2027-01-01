@@ -9,7 +9,7 @@ import {
     trackStore,
     type Clip,
 } from '#/modules/Arrangement/stores';
-import { clearClipSelection, createTrack, deleteClips } from '#/modules/Arrangement/useCases';
+import { clearClipSelection, createTrack, deleteClips, deleteTimeRange, setMarqueeSelection } from '#/modules/Arrangement/useCases';
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
 import { executeUserAppAction, setCommandEventBus } from '#/modules/Command/useCases';
 import { defaultProjectStoreState, projectLoadFailureStore, projectStore } from '#/modules/Project/stores';
@@ -21,6 +21,8 @@ import { useGlobalKeyboardShortcuts } from '../keyboardShortcutsContract';
 const mocks = vi.hoisted(() => ({
     deleteClips: vi.fn<typeof deleteClips>(() => Promise.resolve(true)),
     clearClipSelection: vi.fn<typeof clearClipSelection>(),
+    deleteTimeRange: vi.fn<typeof deleteTimeRange>(() => Promise.resolve(true)),
+    setMarqueeSelection: vi.fn<typeof setMarqueeSelection>(),
     executeUserAppAction: vi.fn<typeof executeUserAppAction>(() => Promise.resolve()),
 }));
 
@@ -28,6 +30,8 @@ vi.mock('#/modules/Arrangement/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/Arrangement/useCases')>()),
     deleteClips: mocks.deleteClips,
     clearClipSelection: mocks.clearClipSelection,
+    deleteTimeRange: mocks.deleteTimeRange,
+    setMarqueeSelection: mocks.setMarqueeSelection,
 }));
 
 vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
@@ -240,12 +244,114 @@ describe('Delete Selection focus scope integration (#10697)', () => {
         expect(mocks.clearClipSelection).not.toHaveBeenCalled();
     });
 
-    it('blocks rebound editing.deleteSelection on an outside button, admits it on the timeline canvas, and still fires commands rebound to Backspace on outside buttons', () => {
+    it('admits Backspace on the timeline canvas and blocks it on an outside button or keyboard-focused scoped button', () => {
+        render(
+            <>
+                <Host />
+                <div data-selection-delete-scope="">
+                    <canvas data-testid="timeline-canvas" tabIndex={0} />
+                    <button type="button">Play</button>
+                </div>
+                <button type="button">Mixer solo</button>
+            </>
+        );
+        const canvas = screen.getByTestId('timeline-canvas');
+        const playButton = screen.getByRole('button', { name: 'Play' });
+        const soloButton = screen.getByRole('button', { name: 'Mixer solo' });
+
+        playButton.focus();
+        expect(dispatchKey(playButton, { key: 'Backspace' }).defaultPrevented).toBe(false);
+
+        focusByPointer(soloButton);
+        expect(dispatchKey(soloButton, { key: 'Backspace' }).defaultPrevented).toBe(false);
+        expect(mocks.deleteClips).not.toHaveBeenCalled();
+
+        canvas.focus();
+        expect(dispatchKey(canvas, { key: 'Backspace' }).defaultPrevented).toBe(true);
+        expect(mocks.deleteClips).toHaveBeenCalledExactlyOnceWith(['clip-1']);
+        expect(mocks.clearClipSelection).toHaveBeenCalledTimes(1);
+    });
+
+    it('deletes the selected clip on [data-focus-landmark] itself while blocking child buttons outside scope', () => {
+        render(
+            <>
+                <Host />
+                <main data-focus-landmark="" tabIndex={-1} data-testid="workspace-main">
+                    <button type="button">Sidebar button</button>
+                </main>
+            </>
+        );
+        const main = screen.getByTestId('workspace-main');
+        const sidebarButton = screen.getByRole('button', { name: 'Sidebar button' });
+
+        focusByPointer(sidebarButton);
+        expect(dispatchKey(sidebarButton, { key: 'Delete' }).defaultPrevented).toBe(false);
+        expect(mocks.deleteClips).not.toHaveBeenCalled();
+
+        main.focus();
+        expect(dispatchKey(main, { key: 'Delete' }).defaultPrevented).toBe(true);
+        expect(mocks.deleteClips).toHaveBeenCalledExactlyOnceWith(['clip-1']);
+        expect(mocks.clearClipSelection).toHaveBeenCalledTimes(1);
+    });
+
+    it('admits Delete on a pointer-clicked <button role="radio"> inside scope and blocks it when keyboard-focused', () => {
+        render(
+            <>
+                <Host />
+                <div data-selection-delete-scope="">
+                    <button type="button" role="radio" aria-checked="true">
+                        Select tool
+                    </button>
+                </div>
+            </>
+        );
+        const toolRadio = screen.getByRole('radio', { name: 'Select tool' });
+
+        toolRadio.focus();
+        expect(dispatchKey(toolRadio, { key: 'Delete' }).defaultPrevented).toBe(false);
+        expect(mocks.deleteClips).not.toHaveBeenCalled();
+
+        focusByPointer(toolRadio);
+        expect(dispatchKey(toolRadio, { key: 'Delete' }).defaultPrevented).toBe(true);
+        expect(mocks.deleteClips).toHaveBeenCalledExactlyOnceWith(['clip-1']);
+        expect(mocks.clearClipSelection).toHaveBeenCalledTimes(1);
+    });
+
+    it('deletes a marquee time selection on the timeline canvas while blocking it on an outside button', async () => {
+        clipSelectionStore.set({
+            ...defaultClipSelectionState,
+            marqueeSelection: { startBeat: 0, endBeat: 4, trackIds: ['track-1'] },
+        });
+        render(
+            <>
+                <Host />
+                <div data-selection-delete-scope="">
+                    <canvas data-testid="timeline-canvas" tabIndex={0} />
+                </div>
+                <button type="button">Mixer mute</button>
+            </>
+        );
+        const canvas = screen.getByTestId('timeline-canvas');
+        const muteButton = screen.getByRole('button', { name: 'Mixer mute' });
+
+        focusByPointer(muteButton);
+        expect(dispatchKey(muteButton, { key: 'Delete' }).defaultPrevented).toBe(false);
+        expect(mocks.deleteTimeRange).not.toHaveBeenCalled();
+
+        canvas.focus();
+        expect(dispatchKey(canvas, { key: 'Delete' }).defaultPrevented).toBe(true);
+        expect(mocks.deleteTimeRange).toHaveBeenCalledExactlyOnceWith(0, 4, ['track-1']);
+        await vi.waitFor(() => {
+            expect(mocks.setMarqueeSelection).toHaveBeenCalledWith(null);
+        });
+    });
+
+    it('gates editing.deleteSelection regardless of key binding: rebound mod+shift+F8 is blocked outside and admitted in scope while Delete rebound to togglePlayback still fires outside', () => {
         shortcutStore.set({
             definitions: initialShortcutState.definitions,
             customMappings: {
-                'editing.deleteSelection': ['mod+shift+Delete'],
-                'transport.togglePlayback': ['Backspace'],
+                'editing.deleteSelection': ['mod+shift+F8'],
+                'transport.togglePlayback': ['Delete'],
             },
         });
         render(
@@ -263,16 +369,16 @@ describe('Delete Selection focus scope integration (#10697)', () => {
         const soloButton = screen.getByRole('button', { name: 'Mixer solo' });
 
         focusByPointer(soloButton);
-        const blockedRebound = dispatchKey(soloButton, { key: 'Delete', metaKey: true, shiftKey: true });
+        const blockedRebound = dispatchKey(soloButton, { key: 'F8', metaKey: true, shiftKey: true });
         expect(blockedRebound.defaultPrevented).toBe(false);
         expect(mocks.deleteClips).not.toHaveBeenCalled();
 
-        const admittedOtherCommand = dispatchKey(soloButton, { key: 'Backspace' });
+        const admittedOtherCommand = dispatchKey(soloButton, { key: 'Delete' });
         expect(admittedOtherCommand.defaultPrevented).toBe(true);
         expect(mocks.executeUserAppAction).toHaveBeenCalledExactlyOnceWith({ type: 'togglePlayback' });
 
         canvas.focus();
-        const admittedRebound = dispatchKey(canvas, { key: 'Delete', metaKey: true, shiftKey: true });
+        const admittedRebound = dispatchKey(canvas, { key: 'F8', metaKey: true, shiftKey: true });
         expect(admittedRebound.defaultPrevented).toBe(true);
         expect(mocks.deleteClips).toHaveBeenCalledExactlyOnceWith(['clip-1']);
         expect(mocks.clearClipSelection).toHaveBeenCalledTimes(1);

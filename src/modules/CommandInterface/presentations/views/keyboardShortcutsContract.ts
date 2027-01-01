@@ -125,6 +125,7 @@ const NON_BUTTON_INTERACTIVE_CONTROL_SELECTOR = [
     'textarea',
     'a[href]',
     'summary',
+    '[role="button"]',
     '[role="slider"]',
     '[role="spinbutton"]',
     '[role="checkbox"]',
@@ -166,6 +167,9 @@ function allowsSelectionDeletion(
     }
     if (target.closest('[data-block-selection-delete]') !== null) {
         return false;
+    }
+    if (target.matches('[data-focus-landmark]')) {
+        return true;
     }
     if (target.closest('[data-selection-delete-scope]') === null) {
         return false;

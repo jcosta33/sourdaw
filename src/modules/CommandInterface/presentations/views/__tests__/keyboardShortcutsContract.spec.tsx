@@ -1330,15 +1330,44 @@ describe('useGlobalKeyboardShortcuts — canvas editors claim their own keys (#2
             return { scope, canvas, scopedButton };
         }
 
-        it('admits Delete on page root targets (window, document.body, document.documentElement)', () => {
+        it('admits Delete on page root targets (window, document, document.body, document.documentElement)', () => {
             openSessionWithCommandHandlers();
             render(<Host />);
 
-            for (const target of [window, document.body, document.documentElement]) {
+            for (const target of [window, document, document.body, document.documentElement]) {
                 mocks.handleKeydown.mockClear();
                 dispatchKey(target, { key: 'Delete' });
                 expect(lastBlocksSelectionDeletion()).toBe(false);
             }
+        });
+
+        it('admits Delete on a [data-focus-landmark] itself while blocking child controls outside scope and [data-block-selection-delete] landmarks', () => {
+            openSessionWithCommandHandlers();
+            render(<Host />);
+            const landmark = mount(document.createElement('main'));
+            landmark.setAttribute('data-focus-landmark', '');
+            landmark.tabIndex = -1;
+            const childButton = landmark.appendChild(document.createElement('button'));
+            childButton.type = 'button';
+            const childFocusable = landmark.appendChild(document.createElement('div'));
+            childFocusable.tabIndex = 0;
+
+            landmark.focus();
+            dispatchKey(landmark, { key: 'Delete' });
+            expect(lastBlocksSelectionDeletion()).toBe(false);
+
+            focusByPointer(childButton);
+            dispatchKey(childButton, { key: 'Delete' });
+            expect(lastBlocksSelectionDeletion()).toBe(true);
+
+            childFocusable.focus();
+            dispatchKey(childFocusable, { key: 'Delete' });
+            expect(lastBlocksSelectionDeletion()).toBe(true);
+
+            landmark.setAttribute('data-block-selection-delete', '');
+            landmark.focus();
+            dispatchKey(landmark, { key: 'Delete' });
+            expect(lastBlocksSelectionDeletion()).toBe(true);
         });
 
         it('admits Delete on a timeline canvas inside [data-selection-delete-scope]', () => {
@@ -1479,6 +1508,79 @@ describe('useGlobalKeyboardShortcuts — canvas editors claim their own keys (#2
             blockedButton.type = 'button';
             focusByPointer(blockedButton);
             dispatchKey(blockedButton, { key: 'Delete' });
+            expect(lastBlocksSelectionDeletion()).toBe(true);
+        });
+
+        it('admits Delete on a descendant span inside a pointer-clicked button inside [data-selection-delete-scope]', () => {
+            openSessionWithCommandHandlers();
+            render(<Host />);
+            const { scopedButton } = mountScopedSurface();
+            const label = scopedButton.appendChild(document.createElement('span'));
+            label.textContent = 'Play';
+            focusByPointer(scopedButton);
+
+            dispatchKey(label, { key: 'Delete' });
+
+            expect(lastBlocksSelectionDeletion()).toBe(false);
+        });
+
+        it('handles <button role="radio"> vs non-button [role="radio"] inside [data-selection-delete-scope]', () => {
+            openSessionWithCommandHandlers();
+            render(<Host />);
+            const { scope } = mountScopedSurface();
+
+            const radioButton = scope.appendChild(document.createElement('button'));
+            radioButton.type = 'button';
+            radioButton.setAttribute('role', 'radio');
+
+            focusByPointer(radioButton);
+            dispatchKey(radioButton, { key: 'Delete' });
+            expect(lastBlocksSelectionDeletion()).toBe(false);
+
+            radioButton.blur();
+            radioButton.focus();
+            dispatchKey(radioButton, { key: 'Delete' });
+            expect(lastBlocksSelectionDeletion()).toBe(true);
+
+            const divRadio = scope.appendChild(document.createElement('div'));
+            divRadio.setAttribute('role', 'radio');
+            divRadio.tabIndex = 0;
+            focusByPointer(divRadio);
+            dispatchKey(divRadio, { key: 'Delete' });
+            expect(lastBlocksSelectionDeletion()).toBe(true);
+        });
+
+        it('blocks Delete on a button outside [data-selection-delete-scope] even with restoredPointerOwner', () => {
+            openSessionWithCommandHandlers();
+            render(<Host />);
+            const outsideButton = mount(document.createElement('button'));
+            outsideButton.type = 'button';
+            const popup = mount(document.createElement('div'));
+            popup.id = 'outside-popup';
+            const popupItem = popup.appendChild(document.createElement('button'));
+
+            focusByPointer(outsideButton);
+            outsideButton.setAttribute('aria-expanded', 'true');
+            outsideButton.setAttribute('aria-controls', popup.id);
+            popupItem.focus();
+            outsideButton.removeAttribute('aria-expanded');
+            popup.remove();
+            outsideButton.focus();
+
+            dispatchKey(outsideButton, { key: 'Delete' });
+
+            expect(lastBlocksSelectionDeletion()).toBe(true);
+        });
+
+        it('blocks Delete on a focusable non-button <div tabIndex={0}> outside [data-selection-delete-scope]', () => {
+            openSessionWithCommandHandlers();
+            render(<Host />);
+            const outsideSurface = mount(document.createElement('div'));
+            outsideSurface.tabIndex = 0;
+            outsideSurface.focus();
+
+            dispatchKey(outsideSurface, { key: 'Delete' });
+
             expect(lastBlocksSelectionDeletion()).toBe(true);
         });
 
