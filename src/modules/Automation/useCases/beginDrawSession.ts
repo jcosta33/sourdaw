@@ -1,7 +1,7 @@
 import { automationStore } from '../stores/automationStore';
 
-import { captureOrdinaryGainHistoryPrefix } from './automationRecording/captureOrdinaryGainHistoryPrefix';
 import { automationDrawModeState } from './automationDrawMode';
+import { captureOrdinaryGainHistoryPrefix } from './automationRecording/captureOrdinaryGainHistoryPrefix';
 
 /**
  * Begin a draw-mode painting session. Returns false when the lane is missing
