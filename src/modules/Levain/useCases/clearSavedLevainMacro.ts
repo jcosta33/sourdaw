@@ -1,7 +1,10 @@
 import { executeAppAction } from '#/modules/Command/useCases';
 
+import { getLevainMacroIndex, LEVAIN_MACRO_DEFAULTS, type LevainMacroParamId } from '../models/LevainMacros';
+
 import { findProjectLevainDevice } from './findProjectLevainDevice';
-import { getLevainMacroIndex, LEVAIN_MACRO_DEFAULTS, type LevainMacroParamId } from './levainMacros';
+
+const inFlightClears = new Set<string>();
 
 /** Clear a saved macro override when a granular detailed control takes precedence. */
 export function clearSavedLevainMacro(deviceId: string, paramId: LevainMacroParamId): boolean {
@@ -9,7 +12,16 @@ export function clearSavedLevainMacro(deviceId: string, paramId: LevainMacroPara
     if (!device || !Object.hasOwn(device.parameterValues, paramId)) {
         return false;
     }
+    const expectedValue = device.parameterValues[paramId];
+    if (expectedValue === undefined) {
+        return false;
+    }
+    const key = `${deviceId}:${paramId}`;
+    if (inFlightClears.has(key)) {
+        return true;
+    }
     const index = getLevainMacroIndex(paramId);
+    inFlightClears.add(key);
     void executeAppAction(
         {
             type: 'setDeviceParameter',
@@ -18,9 +30,13 @@ export function clearSavedLevainMacro(deviceId: string, paramId: LevainMacroPara
                 paramId,
                 value: LEVAIN_MACRO_DEFAULTS[index] ?? 0.5,
                 deleteParameter: true,
+                expectedValuePresent: true,
+                expectedValue,
             },
         },
         { skipUndo: true, skipMacroRecording: true }
-    );
+    ).finally(() => {
+        inFlightClears.delete(key);
+    });
     return true;
 }

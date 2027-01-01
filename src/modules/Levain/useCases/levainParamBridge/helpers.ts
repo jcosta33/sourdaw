@@ -47,6 +47,8 @@ export function createLevainBridge(deps: LevainBridgeDeps) {
         setMacroWithAudio: paramWrites.setMacroWithAudio,
         applyMacroToEngine: paramWrites.applyMacroToEngine,
         restoreAbsentMacroToEngine: paramWrites.restoreAbsentMacroToEngine,
+        setMacroPreviewActive: paramWrites.setMacroPreviewActive,
+        isMacroPreviewActive: paramWrites.isMacroPreviewActive,
         sendMicParamToEngine: paramWrites.sendMicParamToEngine,
         isMasterGainQueued: paramWrites.isMasterGainQueued,
         captureRegistration: registration.captureRegistration,

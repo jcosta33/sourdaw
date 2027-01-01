@@ -1,19 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 
-import { type MicPositionType } from '../../models/LevainPatch';
-import { LEVAIN_MACRO_PARAM_IDS } from '../../useCases/levainMacros';
+import { LEVAIN_MACRO_PARAM_IDS } from '../../models/LevainMacros';
 import { createLevainMacroControl } from '../../useCases/levainParamBridge/createLevainMacroControl';
 
 type MacroControl = ReturnType<typeof createLevainMacroControl>;
 type MacroPreviews = Partial<Record<number, number>>;
 
 /** Bind all 8 Levain performance knobs to undoable parameter controls with live audio preview. */
-export function useLevainMacroGestures(
-    deviceId: string,
-    active: boolean,
-    committedMacros: readonly number[],
-    bank: readonly (MicPositionType | null)[] | null | undefined
-) {
+export function useLevainMacroGestures(deviceId: string, active: boolean, committedMacros: readonly number[]) {
     const controlsRef = useRef<MacroControl[]>([]);
     const [previews, setPreviews] = useState<{ deviceId: string; values: MacroPreviews }>({
         deviceId,
@@ -50,13 +44,14 @@ export function useLevainMacroGestures(
         const disconnects = controls.map((control) => control.connect());
         controlsRef.current = controls;
         return () => {
-            mounted = false;
             for (const disconnect of disconnects) {
                 disconnect();
             }
+            mounted = false;
             controlsRef.current = [];
+            setPreviews({ deviceId, values: {} });
         };
-    }, [deviceId, active, bank]);
+    }, [deviceId, active]);
 
     const activePreviews = active && previews.deviceId === deviceId ? previews.values : undefined;
     const displayedMacros = committedMacros.map((value, index) => {
@@ -70,7 +65,8 @@ export function useLevainMacroGestures(
             controlsRef.current[index]?.change(value, transient),
         authority: (index: number) => ({
             acquire: () => controlsRef.current[index]?.gestureAuthority.acquire() ?? -1,
-            isCurrent: (token: string | number) => controlsRef.current[index]?.gestureAuthority.isCurrent(token) ?? false,
+            isCurrent: (token: string | number) =>
+                controlsRef.current[index]?.gestureAuthority.isCurrent(token) ?? false,
         }),
         cancel: (index: number) => controlsRef.current[index]?.cancel(),
     };

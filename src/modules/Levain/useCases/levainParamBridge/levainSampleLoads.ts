@@ -239,6 +239,10 @@ function loadSamplesForInstrument(
             // (or still holds) the publish.
             if (markLoadSettledIfCurrent(state, deviceId, sequence)) {
                 publishLoadedBank(state, deviceId);
+                const sounding = soundingBank(state, deviceId);
+                if (sounding) {
+                    state.registration.onBankCommitted?.(deviceId, sounding.micPositions);
+                }
             }
             if (controller.signal.aborted) {
                 return 'cancelled';

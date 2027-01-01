@@ -464,7 +464,8 @@ describe('prepareOfflineLevain', () => {
             await prepareOfflineLevain({ deviceId: 'device-a', port, captured });
 
             expect(posted.some((m) => m.type === 'cc')).toBe(false);
-            expect(posted.some((m) => m.name === 'humanize' || m.name === 'tone' || m.name === 'attack' || m.name === 'release')).toBe(false);
+            const macroNames = new Set(['humanize', 'tone', 'attack', 'release']);
+            expect(posted.some((m) => m.name !== undefined && macroNames.has(m.name))).toBe(false);
             expect(posted.findLast((m) => m.name === 'mic_0_volume')?.value).toBe(0.66);
             expect(posted.findLast((m) => m.name === 'mic_2_volume')?.value).toBe(0.22);
         });

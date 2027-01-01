@@ -46,8 +46,8 @@ function macroKnobProps(
         max: 1,
         step: 0.01,
         defaultValue,
-        ...(gestureAuthority ? { gestureAuthority: gestureAuthority(index) } : {}),
-        ...(onGestureCancel ? { onGestureCancel: () => onGestureCancel(index) } : {}),
+        gestureAuthority: gestureAuthority ? gestureAuthority(index) : undefined,
+        onGestureCancel: onGestureCancel ? () => onGestureCancel(index) : undefined,
     };
 }
 

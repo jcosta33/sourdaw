@@ -1,6 +1,7 @@
+import { LEVAIN_MACRO_PARAM_IDS, type LevainMacroParamId } from '../models/LevainMacros';
+
 import { autoLoadLevainSamples } from './autoLoadSamples';
 import { captureOfflineLevain } from './captureOfflineLevain';
-import { LEVAIN_MACRO_PARAM_IDS, type LevainMacroParamId } from './levainMacros';
 import { projectLevainPatchToEngineParameters } from './projectLevainPatchToEngineParameters';
 
 export type PrepareOfflineLevainInput = {

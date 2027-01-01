@@ -1,9 +1,9 @@
+import { readSavedLevainMacros } from '../models/LevainMacros';
 import { defaultLevainState, levainStore, type LevainState } from '../stores/levainStore';
 
 import { findProjectLevainDevice } from './findProjectLevainDevice';
 import { hydrateLevainStateFromDevice } from './hydrateLevainStateFromDevice';
 import { hydrateLevainStateFromProject } from './hydrateLevainStateFromProject';
-import { readSavedLevainMacros } from './levainMacros';
 
 type CaptureOfflineLevainInput = {
     deviceId: string;

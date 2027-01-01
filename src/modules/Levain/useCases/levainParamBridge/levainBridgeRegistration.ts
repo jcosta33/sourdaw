@@ -1,7 +1,9 @@
 import { type resolveEligibleDeviceWriteTarget } from '#/modules/Arrangement/stores';
 import { type sendNativeLiveMidiControl, type writeNativeBuiltinParameters } from '#/modules/AudioEngine/useCases';
 
+import { readSavedLevainMacros } from '../../models/LevainMacros';
 import { type LevainPatch } from '../../models/LevainPatch';
+import { clearObservedSavedMacros, recordObservedSavedMacros } from '../../stores/levainObservedSavedMacros';
 import { defaultLevainState, levainStore, type setLoadedMicPositions } from '../../stores/levainStore';
 import { type autoLoadLevainSamples } from '../autoLoadSamples';
 import { findProjectLevainDevice } from '../findProjectLevainDevice';
@@ -139,6 +141,7 @@ function registerLevainDevice(
             bridgeOperations.setRuntimeParam(target, parameter.name, parameter.value);
         }
         const savedParameters = findProjectLevainDevice(deviceId)?.parameterValues ?? {};
+        recordObservedSavedMacros(deviceId, readSavedLevainMacros(savedParameters));
         bridgeOperations.applySavedMacrosToEngine(target, storeState.patch, savedParameters);
         contentSettlement = bridgeOperations.startSampleLoad(deviceId, storeState.patch.instrumentId);
     }
@@ -168,6 +171,7 @@ function unregisterLevainDevice(state: LevainRegistrationState, deviceId: string
     // before teardown would otherwise persist a stale param to project truth
     // for a device that no longer exists.
     bridgeOperations.cancelPendingParameters(deviceId);
+    clearObservedSavedMacros(deviceId);
 
     const storeState = levainStore.value;
     if (storeState && storeState[deviceId]) {

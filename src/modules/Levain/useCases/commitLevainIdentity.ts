@@ -12,7 +12,7 @@ import { readLevainIdentityCapture } from '../models/LevainIdentityCapture';
 import { type ArticulationType, createDefaultPatch, type InstrumentId } from '../models/LevainPatch';
 
 import { levainBridge } from './levainParamBridge/levainBridge';
-import { projectLevainInstrumentResetParameters } from './projectLevainPresetParameters';
+import { projectLevainInstrumentResetParameters } from './projectLevainInstrumentResetParameters';
 
 type Selection =
     | { kind: 'articulation'; articulation: ArticulationType }

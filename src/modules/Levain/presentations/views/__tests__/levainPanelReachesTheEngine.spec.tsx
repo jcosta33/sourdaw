@@ -313,7 +313,7 @@ describe('LevainPanel edits reach the live engine', () => {
         expect(lastLiveValue(setParam, 'mic_0_volume')).toBe(offlineValue(posted, 'mic_0_volume'));
     });
 
-    it('sends a turned performance knob to the engine, persists it, matches offline render, and undoes cleanly', async () => {
+    it('persists a turned performance knob, matches offline render, and undoes cleanly', async () => {
         render(<LevainPanel deviceId={DEVICE_ID} />);
         const toneKnob = screen.getByRole('slider', { name: 'Tone' });
         Object.defineProperties(toneKnob, {

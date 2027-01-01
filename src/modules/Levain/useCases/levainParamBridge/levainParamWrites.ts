@@ -1,6 +1,12 @@
 import { createRafBatcher, type RafBatcher } from '#/utils/DOM/createRafBatcher';
 
 import {
+    getLevainMacroIndex,
+    getLevainMacroParamId,
+    LEVAIN_MACRO_DEFAULTS,
+    readSavedLevainMacro,
+} from '../../models/LevainMacros';
+import {
     getArticulationId,
     isArticulationType,
     type LevainPatch,
@@ -10,12 +16,6 @@ import { levainStore, setCurrentArticulation, setLevainParam, setMacro } from '.
 import { clearSavedLevainMacro } from '../clearSavedLevainMacro';
 import { findProjectLevainDevice } from '../findProjectLevainDevice';
 import { getLevainProjectParameterId } from '../getLevainProjectParameterId';
-import {
-    getLevainMacroIndex,
-    getLevainMacroParamId,
-    LEVAIN_MACRO_DEFAULTS,
-    readSavedLevainMacro,
-} from '../levainMacros';
 import { projectLevainPatchToEngineParameters } from '../projectLevainPatchToEngineParameters';
 
 import { camelToSnake } from './camelToSnake';
@@ -27,6 +27,7 @@ type LevainParamWriteState = {
     activeDevice: (deviceId: string) => LevainDevice | undefined;
     paramBatcher: RafBatcher<number>;
     pendingKeysByDevice: Map<string, Set<string>>;
+    activeMacroPreviews: Set<string>;
 };
 
 /**
@@ -109,13 +110,106 @@ function isMasterGainQueued(state: LevainParamWriteState, deviceId: string): boo
     return state.pendingKeysByDevice.get(deviceId)?.has(`${deviceId}:master_gain`) ?? false;
 }
 
+function macroPreviewKey(deviceId: string, index: number): string {
+    return `${deviceId}:${index}`;
+}
+
+function setMacroPreviewActive(state: LevainParamWriteState, deviceId: string, index: number, active: boolean): void {
+    const key = macroPreviewKey(deviceId, index);
+    if (active) {
+        state.activeMacroPreviews.add(key);
+    } else {
+        state.activeMacroPreviews.delete(key);
+    }
+}
+
+function isMacroPreviewActive(state: LevainParamWriteState, deviceId: string, index: number): boolean {
+    return state.activeMacroPreviews.has(macroPreviewKey(deviceId, index));
+}
+
 function cancelPendingParameters(state: LevainParamWriteState, deviceId: string): void {
+    const prefix = `${deviceId}:`;
+    for (const previewKey of state.activeMacroPreviews) {
+        if (previewKey.startsWith(prefix)) {
+            state.activeMacroPreviews.delete(previewKey);
+        }
+    }
     const pendingKeys = state.pendingKeysByDevice.get(deviceId);
     if (pendingKeys) {
         for (const key of pendingKeys) {
             state.paramBatcher.cancel(key);
         }
         state.pendingKeysByDevice.delete(deviceId);
+    }
+}
+
+function clearTightnessOnHumanizeAmountChange(
+    deviceId: string,
+    key: keyof LevainPatch,
+    value: unknown,
+    previousHumanize: LevainPatch['humanize'] | undefined
+): void {
+    if (
+        key !== 'humanize' ||
+        previousHumanize === undefined ||
+        typeof value !== 'object' ||
+        value === null ||
+        !('amount' in value) ||
+        typeof value.amount !== 'number' ||
+        value.amount === previousHumanize.amount
+    ) {
+        return;
+    }
+    if (clearSavedLevainMacro(deviceId, 'macroTightness')) {
+        const tightnessIndex = getLevainMacroIndex('macroTightness');
+        setMacro(deviceId, tightnessIndex, LEVAIN_MACRO_DEFAULTS[tightnessIndex] ?? 0.5);
+    }
+}
+
+function shouldSkipHumanizeAmountQueue(input: {
+    deviceId: string;
+    key: keyof LevainPatch;
+    childKey: string;
+    childVal: number;
+    previousHumanize: LevainPatch['humanize'] | undefined;
+}): boolean {
+    const { deviceId, key, childKey, childVal, previousHumanize } = input;
+    if (
+        key !== 'humanize' ||
+        childKey !== 'amount' ||
+        previousHumanize === undefined ||
+        childVal !== previousHumanize.amount
+    ) {
+        return false;
+    }
+    const savedParameters = findProjectLevainDevice(deviceId)?.parameterValues ?? {};
+    return readSavedLevainMacro(savedParameters, 'macroTightness') !== undefined;
+}
+
+function queueNestedPatchParams(
+    state: LevainParamWriteState,
+    input: {
+        deviceId: string;
+        key: keyof LevainPatch;
+        value: unknown;
+        previousHumanize: LevainPatch['humanize'] | undefined;
+    }
+): void {
+    const { deviceId, key, value, previousHumanize } = input;
+    if (typeof value !== 'object' || value === null) {
+        return;
+    }
+    for (const [childKey, childVal] of Object.entries(value)) {
+        if (typeof childVal === 'number') {
+            if (shouldSkipHumanizeAmountQueue({ deviceId, key, childKey, childVal, previousHumanize })) {
+                continue;
+            }
+            const rustKey = `${camelToSnake(String(key))}_${camelToSnake(childKey)}`;
+            queueParam(state, deviceId, rustKey, childVal);
+        } else if (typeof childVal === 'boolean') {
+            const rustKey = `${camelToSnake(String(key))}_${camelToSnake(childKey)}`;
+            queueParam(state, deviceId, rustKey, childVal ? 1.0 : 0.0);
+        }
     }
 }
 
@@ -139,39 +233,16 @@ function setLevainParamWithAudio<TKey extends keyof LevainPatch>(
         return;
     }
 
+    const previousHumanize = key === 'humanize' ? levainStore.value?.[deviceId]?.patch.humanize : undefined;
     setLevainParam(deviceId, key, value);
-
-    if (
-        key === 'humanize' &&
-        typeof value === 'object' &&
-        value !== null &&
-        'amount' in value &&
-        typeof value.amount === 'number' &&
-        clearSavedLevainMacro(deviceId, 'macroTightness')
-    ) {
-        const tightnessIndex = getLevainMacroIndex('macroTightness');
-        setMacro(deviceId, tightnessIndex, LEVAIN_MACRO_DEFAULTS[tightnessIndex] ?? 0.5);
-    }
+    clearTightnessOnHumanizeAmountChange(deviceId, key, value, previousHumanize);
 
     if (typeof value === 'number') {
         const rustKey = camelToSnake(String(key));
         queueParam(state, deviceId, rustKey, value);
-    } else {
-        const maybeObject: unknown = value;
-        if (typeof maybeObject !== 'object' || maybeObject === null) {
-            return;
-        }
-
-        for (const [childKey, childVal] of Object.entries(maybeObject)) {
-            if (typeof childVal === 'number') {
-                const rustKey = `${camelToSnake(String(key))}_${camelToSnake(childKey)}`;
-                queueParam(state, deviceId, rustKey, childVal);
-            } else if (typeof childVal === 'boolean') {
-                const rustKey = `${camelToSnake(String(key))}_${camelToSnake(childKey)}`;
-                queueParam(state, deviceId, rustKey, childVal ? 1.0 : 0.0);
-            }
-        }
+        return;
     }
+    queueNestedPatchParams(state, { deviceId, key, value, previousHumanize });
 }
 
 // Performance knobs write both carriers: Dynamics, Expression, and Vibrato
@@ -322,16 +393,19 @@ function restoreSpaceDefault(
     if (roomIndex === -1) {
         return;
     }
+    const pending = state.pendingKeysByDevice.get(target.deviceId);
     const closeIndex = loadedMicPositions ? loadedMicPositions.indexOf('close') : -1;
-    if (closeIndex !== -1) {
+    if (closeIndex !== -1 && !pending?.has(`${target.deviceId}:mic_${closeIndex}_volume`)) {
         const closeVolume = patch.micPositions[closeIndex]?.volume;
         if (closeVolume !== undefined) {
             setRuntimeParam(state, target, `mic_${closeIndex}_volume`, closeVolume);
         }
     }
-    const roomVolume = patch.micPositions[roomIndex]?.volume;
-    if (roomVolume !== undefined) {
-        setRuntimeParam(state, target, `mic_${roomIndex}_volume`, roomVolume);
+    if (!pending?.has(`${target.deviceId}:mic_${roomIndex}_volume`)) {
+        const roomVolume = patch.micPositions[roomIndex]?.volume;
+        if (roomVolume !== undefined) {
+            setRuntimeParam(state, target, `mic_${roomIndex}_volume`, roomVolume);
+        }
     }
 }
 
@@ -356,7 +430,9 @@ function restoreAbsentMacroToEngine(
         return;
     }
     if (label === 'Tightness') {
-        setRuntimeParam(state, target, 'humanize', patch.humanize.amount);
+        if (!state.pendingKeysByDevice.get(deviceId)?.has(`${deviceId}:humanize_amount`)) {
+            setRuntimeParam(state, target, 'humanize', patch.humanize.amount);
+        }
         return;
     }
     if (label === 'Space') {
@@ -507,6 +583,7 @@ export function createLevainParamWrites(
         // can cancel exactly this device's batches. The batcher does not expose its
         // key set, so we mirror it here; entries are dropped on flush and on cancel.
         pendingKeysByDevice: new Map(),
+        activeMacroPreviews: new Set(),
     };
 
     return {
@@ -514,6 +591,9 @@ export function createLevainParamWrites(
             setRuntimeParam(state, target, rustKey, value),
         cancelPendingParameters: (deviceId: string) => cancelPendingParameters(state, deviceId),
         isMasterGainQueued: (deviceId: string) => isMasterGainQueued(state, deviceId),
+        setMacroPreviewActive: (deviceId: string, index: number, active: boolean) =>
+            setMacroPreviewActive(state, deviceId, index, active),
+        isMacroPreviewActive: (deviceId: string, index: number) => isMacroPreviewActive(state, deviceId, index),
         setLevainParamWithAudio: <TKey extends keyof LevainPatch>(
             deviceId: string,
             key: TKey,
@@ -541,7 +621,13 @@ export function createLevainParamWrites(
             patch: LevainPatch,
             savedParameters: Readonly<Record<string, number>>,
             options?: { applyLoadedSpace?: boolean }
-        ) => applyPatchToEngine(state, { deviceId, patch, savedParameters, applyLoadedSpace: options?.applyLoadedSpace }),
+        ) =>
+            applyPatchToEngine(state, {
+                deviceId,
+                patch,
+                savedParameters,
+                applyLoadedSpace: options?.applyLoadedSpace,
+            }),
         sendMicParamToEngine: (deviceId: string, micIndex: number, param: string, value: number) =>
             sendMicParamToEngine(state, { deviceId, micIndex, param, value }),
         readRegistrySizes: () =>

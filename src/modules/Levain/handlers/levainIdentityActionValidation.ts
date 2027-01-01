@@ -5,7 +5,7 @@ import { type SetLevainIdentityAction } from '../events/levainAppActions';
 import { LEVAIN_MISSING_DEVICE_STATE } from '../models/LevainDeviceState';
 import { readLevainIdentityCapture } from '../models/LevainIdentityCapture';
 import { createDefaultPatch } from '../models/LevainPatch';
-import { projectLevainInstrumentResetParameters } from '../useCases/projectLevainPresetParameters';
+import { projectLevainInstrumentResetParameters } from '../useCases/projectLevainInstrumentResetParameters';
 
 function nonempty(value: unknown): value is string {
     return typeof value === 'string' && value.trim().length > 0;

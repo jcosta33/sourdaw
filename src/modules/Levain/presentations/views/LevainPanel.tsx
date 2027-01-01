@@ -285,7 +285,7 @@ export const LevainPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
     const tabsId = useId();
     const panelId = useId();
     const { patch, loadedMicPositions } = state;
-    const macros = useLevainMacroGestures(deviceId, tab === 'Stage', patch.macros, loadedMicPositions);
+    const macros = useLevainMacroGestures(deviceId, tab === 'Stage', patch.macros);
     const master = useLevainMasterGesture(deviceId, tab === 'Stage', patch.masterGain, loadedMicPositions);
     const mics = useLevainMicSelection(deviceId, patch, loadedMicPositions);
 
