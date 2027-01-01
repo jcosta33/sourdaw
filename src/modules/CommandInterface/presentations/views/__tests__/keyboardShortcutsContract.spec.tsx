@@ -1341,7 +1341,7 @@ describe('useGlobalKeyboardShortcuts — canvas editors claim their own keys (#2
             }
         });
 
-        it('admits Delete on a [data-focus-landmark] itself while blocking child controls outside scope and [data-block-selection-delete] landmarks', () => {
+        it('admits Delete on [data-focus-landmark] itself while blocking child controls and blocked landmarks', () => {
             openSessionWithCommandHandlers();
             render(<Host />);
             const landmark = mount(document.createElement('main'));
@@ -1392,7 +1392,7 @@ describe('useGlobalKeyboardShortcuts — canvas editors claim their own keys (#2
             expect(lastBlocksSelectionDeletion()).toBe(false);
         });
 
-        it('admits Delete on a button inside [data-selection-delete-scope] with restoredPointerOwner after a pointer-opened popup closes', () => {
+        it('admits Delete on a scoped button with restoredPointerOwner after a pointer-opened popup closes', () => {
             openSessionWithCommandHandlers();
             render(<Host />);
             const { scopedButton } = mountScopedSurface();
@@ -1413,7 +1413,7 @@ describe('useGlobalKeyboardShortcuts — canvas editors claim their own keys (#2
             expect(lastBlocksSelectionDeletion()).toBe(false);
         });
 
-        it('blocks Delete on a keyboard-tabbed button inside [data-selection-delete-scope] and after Tab clears pointer focus', () => {
+        it('blocks Delete on a keyboard-tabbed scoped button and after Tab clears pointer focus', () => {
             openSessionWithCommandHandlers();
             render(<Host />);
             const { scopedButton } = mountScopedSurface();
@@ -1471,7 +1471,7 @@ describe('useGlobalKeyboardShortcuts — canvas editors claim their own keys (#2
             }
         });
 
-        it('blocks Delete on non-button interactive controls ([role="scrollbar"], [role="separator"]) inside [data-selection-delete-scope]', () => {
+        it('blocks Delete on [role="scrollbar"] and [role="separator"] inside [data-selection-delete-scope]', () => {
             openSessionWithCommandHandlers();
             render(<Host />);
             const { scope } = mountScopedSurface();
@@ -1511,7 +1511,7 @@ describe('useGlobalKeyboardShortcuts — canvas editors claim their own keys (#2
             expect(lastBlocksSelectionDeletion()).toBe(true);
         });
 
-        it('admits Delete on a descendant span inside a pointer-clicked button inside [data-selection-delete-scope]', () => {
+        it('admits Delete on a span inside a pointer-clicked scoped button and blocks it when keyboard-focused', () => {
             openSessionWithCommandHandlers();
             render(<Host />);
             const { scopedButton } = mountScopedSurface();
@@ -1520,8 +1520,29 @@ describe('useGlobalKeyboardShortcuts — canvas editors claim their own keys (#2
             focusByPointer(scopedButton);
 
             dispatchKey(label, { key: 'Delete' });
-
             expect(lastBlocksSelectionDeletion()).toBe(false);
+
+            scopedButton.blur();
+            scopedButton.focus();
+            dispatchKey(label, { key: 'Delete' });
+            expect(lastBlocksSelectionDeletion()).toBe(true);
+        });
+
+        it('blocks Delete on a non-<button> [role="button"] inside [data-selection-delete-scope]', () => {
+            openSessionWithCommandHandlers();
+            render(<Host />);
+            const { scope } = mountScopedSurface();
+            const roleButton = scope.appendChild(document.createElement('div'));
+            roleButton.setAttribute('role', 'button');
+            roleButton.tabIndex = 0;
+
+            roleButton.focus();
+            dispatchKey(roleButton, { key: 'Delete' });
+            expect(lastBlocksSelectionDeletion()).toBe(true);
+
+            focusByPointer(roleButton);
+            dispatchKey(roleButton, { key: 'Delete' });
+            expect(lastBlocksSelectionDeletion()).toBe(true);
         });
 
         it('handles <button role="radio"> vs non-button [role="radio"] inside [data-selection-delete-scope]', () => {
@@ -1584,7 +1605,7 @@ describe('useGlobalKeyboardShortcuts — canvas editors claim their own keys (#2
             expect(lastBlocksSelectionDeletion()).toBe(true);
         });
 
-        it('sets blocksSelectionDeletion to true for custom non-Delete keys (e.g. Mod+Shift+Delete) on an outside button', () => {
+        it('sets blocksSelectionDeletion to true for Mod+Shift+Delete on an outside button', () => {
             openSessionWithCommandHandlers();
             render(<Host />);
             const outsideButton = mount(document.createElement('button'));

@@ -9,7 +9,13 @@ import {
     trackStore,
     type Clip,
 } from '#/modules/Arrangement/stores';
-import { clearClipSelection, createTrack, deleteClips, deleteTimeRange, setMarqueeSelection } from '#/modules/Arrangement/useCases';
+import {
+    clearClipSelection,
+    createTrack,
+    deleteClips,
+    deleteTimeRange,
+    setMarqueeSelection,
+} from '#/modules/Arrangement/useCases';
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
 import { executeUserAppAction, setCommandEventBus } from '#/modules/Command/useCases';
 import { defaultProjectStoreState, projectLoadFailureStore, projectStore } from '#/modules/Project/stores';
@@ -153,7 +159,7 @@ describe('Delete Selection focus scope integration (#10697)', () => {
         expect(mocks.clearClipSelection).toHaveBeenCalledTimes(1);
     });
 
-    it('deletes the selected clip when Delete fires on a pointer-clicked button inside [data-selection-delete-scope]', () => {
+    it('deletes the selected clip on a pointer-clicked button inside scope', () => {
         render(
             <>
                 <Host />
@@ -172,7 +178,7 @@ describe('Delete Selection focus scope integration (#10697)', () => {
         expect(mocks.clearClipSelection).toHaveBeenCalledTimes(1);
     });
 
-    it('does not delete the selected clip when Delete fires on a keyboard-focused button inside [data-selection-delete-scope]', () => {
+    it('does not delete the selected clip on a keyboard-focused button inside scope', () => {
         render(
             <>
                 <Host />
@@ -191,7 +197,7 @@ describe('Delete Selection focus scope integration (#10697)', () => {
         expect(mocks.clearClipSelection).not.toHaveBeenCalled();
     });
 
-    it('does not delete the selected clip when Delete fires on an outside mixer button (pointer-clicked or keyboard-focused)', () => {
+    it('does not delete the selected clip on an outside mixer button (pointer or keyboard)', () => {
         render(
             <>
                 <Host />
@@ -214,7 +220,7 @@ describe('Delete Selection focus scope integration (#10697)', () => {
         expect(mocks.clearClipSelection).not.toHaveBeenCalled();
     });
 
-    it('does not delete the selected clip when Delete fires on faders or sliders (role="slider" and input[type="range"])', () => {
+    it('does not delete the selected clip on faders or sliders (role="slider" or range input)', () => {
         render(
             <>
                 <Host />
@@ -244,7 +250,7 @@ describe('Delete Selection focus scope integration (#10697)', () => {
         expect(mocks.clearClipSelection).not.toHaveBeenCalled();
     });
 
-    it('admits Backspace on the timeline canvas and blocks it on an outside button or keyboard-focused scoped button', () => {
+    it('admits Backspace on the timeline canvas and blocks it on outside or tabbed scoped buttons', () => {
         render(
             <>
                 <Host />
@@ -294,7 +300,7 @@ describe('Delete Selection focus scope integration (#10697)', () => {
         expect(mocks.clearClipSelection).toHaveBeenCalledTimes(1);
     });
 
-    it('admits Delete on a pointer-clicked <button role="radio"> inside scope and blocks it when keyboard-focused', () => {
+    it('admits Delete on a pointer-clicked <button role="radio"> in scope and blocks keyboard focus', () => {
         render(
             <>
                 <Host />
@@ -346,7 +352,7 @@ describe('Delete Selection focus scope integration (#10697)', () => {
         });
     });
 
-    it('gates editing.deleteSelection regardless of key binding: rebound mod+shift+F8 is blocked outside and admitted in scope while Delete rebound to togglePlayback still fires outside', () => {
+    it('gates rebound editing.deleteSelection (mod+shift+F8) by focus while Delete togglePlayback fires outside', () => {
         shortcutStore.set({
             definitions: initialShortcutState.definitions,
             customMappings: {
@@ -384,7 +390,7 @@ describe('Delete Selection focus scope integration (#10697)', () => {
         expect(mocks.clearClipSelection).toHaveBeenCalledTimes(1);
     });
 
-    it('protects selected clips from both a claiming Elastic editor panel and a non-claiming toolbar button outside [data-selection-delete-scope]', () => {
+    it('protects clips from a claiming Elastic panel and a non-claiming button outside scope', () => {
         const panelDeleteHandled = vi.fn();
         render(
             <>
