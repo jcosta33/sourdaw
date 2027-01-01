@@ -1,18 +1,40 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import {
+    configureAutomergeStoragePort,
+    flushAutomergeStorageWrites,
+} from '#/infra/store/storage/createAutomergeStorage';
 import { trackStore } from '#/modules/Arrangement/stores';
+import {
+    createCrdtDoc,
+    getCrdtDoc,
+    registerCrdtStorageRuntime,
+    removeCrdtDoc,
+    resetCrdtProjectAuthority,
+} from '#/modules/CrdtDocument/useCases';
 import { defaultTransportState, transportStore } from '#/modules/Transport/stores';
+import { setNotificationEventBus } from '#/utils/Notification/notificationEventBus';
 
 import { handleRestoreAutomationLanePoints } from '../../../handlers/automation/handleRestoreAutomationLanePoints';
-import { createAutomationLane } from '../../../models/Automation';
-import { automationStore } from '../../../stores/automationStore';
+import { type AutomationWritePassComp, createAutomationLane } from '../../../models/Automation';
+import { automationStore, type AutomationStoreState } from '../../../stores/automationStore';
 import { getAutomationValueAtBeat } from '../../automation/getAutomationValueAtBeat';
 import { recordAutomationValue } from '../recordAutomationValue';
 import { setAutomationRecordingDependencies } from '../recordingDependencies';
-import { activeRecording, laneBaselines, pendingOwners, pendingPoints, touchActive } from '../recordingSessionState';
+import {
+    activeRecording,
+    laneBaselines,
+    ordinaryGainHistory,
+    pendingOrdinaryGainHistory,
+    pendingOwners,
+    pendingPoints,
+    touchActive,
+} from '../recordingSessionState';
 import { releaseTouchAutomation } from '../releaseTouchAutomation';
+import { retainedGainWritePasses } from '../retainedGainWritePasses';
 import { startAutomationRecording } from '../startAutomationRecording';
 import { stopAutomationRecording } from '../stopAutomationRecording';
+import { ordinaryGainRecordingWrites, writePassCompBaselines } from '../writePassCompBaselines';
 
 const undoEntries = vi.hoisted(
     () => new Array<ReturnType<typeof import('#/modules/Command/useCases').createUndoEntry>>()
@@ -55,6 +77,19 @@ function getZeroCompensationDelay(): number {
 }
 
 const TRACK_ID = 'held-track';
+
+type RootDoc = {
+    automation: AutomationStoreState;
+};
+
+const unexpectedNotifications: Array<{ event: string; payload: unknown }> = [];
+const recordingUnexpectedNotificationBus: Parameters<typeof setNotificationEventBus>[0] = {
+    emit: (event, payload) => {
+        unexpectedNotifications.push({ event, payload });
+        return Promise.resolve();
+    },
+    on: () => () => undefined,
+};
 
 function seedTrack(automationMode: 'write' | 'touch' | 'latch'): void {
     // Local structural literal rather than Arrangement's `TrackDummy`: a spec in
@@ -116,6 +151,7 @@ function seedLane(points: Array<{ beat: number; value: number }>): void {
             },
         ],
     });
+    flushAutomergeStorageWrites();
 }
 
 function recordedPoints(): Array<{ beat: number; value: number }> {
@@ -140,12 +176,40 @@ describe('automation recording committed through the transport stop boundary', (
         pendingOwners.clear();
         touchActive.clear();
         laneBaselines.clear();
+        writePassCompBaselines.clear();
+        ordinaryGainRecordingWrites.clear();
+        ordinaryGainHistory.clear();
+        pendingOrdinaryGainHistory.clear();
+        retainedGainWritePasses.clear();
         undoEntries.length = 0;
+        unexpectedNotifications.length = 0;
+        setNotificationEventBus(recordingUnexpectedNotificationBus);
+        configureAutomergeStoragePort(null);
+        resetCrdtProjectAuthority('held boundary commit');
+        removeCrdtDoc('root');
+        createCrdtDoc('root');
+        registerCrdtStorageRuntime();
         setAutomationRecordingDependencies({
             getAudioContext: getZeroLatencyContext,
             getCompensationDelay: getZeroCompensationDelay,
         });
         transportStore.set({ ...defaultTransportState, isPlaying: true, tempo: 120, playheadPosition: 0 });
+    });
+
+    afterEach(() => {
+        const retainedCount = retainedGainWritePasses.size;
+        const notifications = [...unexpectedNotifications];
+        stopAutomationRecording();
+        retainedGainWritePasses.clear();
+        unexpectedNotifications.length = 0;
+        trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
+        automationStore.set({ lanes: [] });
+        transportStore.set(defaultTransportState);
+        flushAutomergeStorageWrites();
+        configureAutomergeStoragePort(null);
+        removeCrdtDoc('root');
+        expect(retainedCount).toBe(0);
+        expect(notifications).toEqual([]);
     });
 
     it('replaces the suppressed old curve and holds the latched value through the stop', () => {
@@ -176,6 +240,7 @@ describe('automation recording committed through the transport stop boundary', (
         // Replay reads the held value through the whole held interval, not just
         // at the boundary point.
         expect(getAutomationValueAtBeat(laneId(), 6)).toBeCloseTo(0.8, 9);
+        expect(automationStore.value?.lanes[0]?.writePassComp).toBeUndefined();
     });
 
     it('preserves the pre-touch curve in latch mode when the first touch comes late', () => {
@@ -195,6 +260,7 @@ describe('automation recording committed through the transport stop boundary', (
         expect(points.find((point) => point.beat === 2)?.value).toBe(0.3);
         expect(points.some((point) => point.beat === 6 && point.value === 0.9)).toBe(false);
         expect(points.find((point) => point.beat === 8)?.value).toBe(0.2);
+        expect(automationStore.value?.lanes[0]?.writePassComp).toBeUndefined();
     });
 
     it('records and clears nothing in write mode when the pass carries no new gesture', () => {
@@ -205,6 +271,8 @@ describe('automation recording committed through the transport stop boundary', (
         stopAutomationRecording(8);
 
         expect(recordedPoints()).toEqual([{ beat: 4, value: 0.4 }]);
+        expect(automationStore.value?.lanes[0]?.writePassComp).toBeUndefined();
+        expect(undoEntries).toHaveLength(0);
     });
 
     it('holds through the boundary from the pass start in write mode', () => {
@@ -226,6 +294,68 @@ describe('automation recording committed through the transport stop boundary', (
         expect(points.find((point) => point.beat === 0.5)).toBeUndefined();
         expect(points.find((point) => point.beat === 4)).toBeUndefined();
         expect(points.find((point) => point.beat === 8)?.value).toBe(0.8);
+
+        flushAutomergeStorageWrites();
+        const rawLane = getCrdtDoc<RootDoc>('root')?.automation.lanes[0];
+        const storeLane = automationStore.value?.lanes[0];
+        expect(rawLane).toBeDefined();
+        expect(storeLane).toBeDefined();
+        expect(rawLane).toStrictEqual(storeLane);
+
+        const writePassComp = storeLane?.writePassComp;
+        expect(writePassComp).toBeDefined();
+        if (!storeLane || !writePassComp) {
+            throw new Error('Expected committed gain lane with writePassComp');
+        }
+        const passId = writePassComp.editId;
+        const originalPassId = writePassComp.passes[0]?.id;
+        expect(passId.length).toBeGreaterThan(0);
+        expect(typeof originalPassId === 'string' && originalPassId.length > 0).toBe(true);
+        expect(originalPassId).not.toBe(passId);
+
+        const expectedSeededPoints = [
+            { beat: 0.5, value: 0.1, curve: 'linear' as const, tension: 0 },
+            { beat: 4, value: 0.4, curve: 'linear' as const, tension: 0 },
+            { beat: 8, value: 0.6, curve: 'linear' as const, tension: 0 },
+        ];
+        const expectedRecordedPoints = [
+            { id: `auto-point-${passId}-0`, beat: 1, value: 0.5, curve: 'linear' as const, tension: 0 },
+            { id: `auto-point-${passId}-1`, beat: 2, value: 0.8, curve: 'linear' as const, tension: 0 },
+            { id: `auto-point-${passId}-2`, beat: 8, value: 0.8, curve: 'linear' as const, tension: 0 },
+        ];
+        expect(storeLane.points).toStrictEqual(expectedRecordedPoints);
+
+        const expectedComp: AutomationWritePassComp = {
+            editId: passId,
+            editPoints: expectedRecordedPoints,
+            passes: [
+                { id: originalPassId!, kind: 'original', startBeat: 0, endBeat: 8, points: expectedSeededPoints },
+                { id: passId, kind: 'recorded', startBeat: 0, endBeat: 8, points: expectedRecordedPoints },
+            ],
+            selection: [{ passId, startBeat: 0, endBeat: 8 }],
+        };
+        expect(writePassComp).toStrictEqual(expectedComp);
+
+        expect(undoEntries).toHaveLength(1);
+        const entry = undoEntries[0];
+        if (
+            entry?.action.type !== 'restoreAutomationLanePoints' ||
+            entry.inverseAction?.type !== 'restoreAutomationLanePoints'
+        ) {
+            throw new Error('Expected restoreAutomationLanePoints undo entry');
+        }
+        expect(entry.action.payload).toStrictEqual({
+            laneId: storeLane.id,
+            points: expectedRecordedPoints,
+            expectedPoints: expectedSeededPoints,
+            comp: { expected: null, replacement: expectedComp },
+        });
+        expect(entry.inverseAction.payload).toStrictEqual({
+            laneId: storeLane.id,
+            points: expectedSeededPoints,
+            expectedPoints: expectedRecordedPoints,
+            comp: { expected: expectedComp, replacement: null },
+        });
     });
 
     it('ends the pass at a loop wrap and commits the final lap through the authoritative stop', () => {
@@ -249,6 +379,7 @@ describe('automation recording committed through the transport stop boundary', (
         // The final lap holds through the authoritative stop boundary.
         expect(points.find((point) => point.beat === 6)?.value).toBe(0.3);
         expect(getAutomationValueAtBeat(laneId(), 4)).toBeCloseTo(0.3, 9);
+        expect(automationStore.value?.lanes[0]?.writePassComp).toBeUndefined();
     });
 
     it('keeps the writing-span start across a mid-pass touch release', () => {
@@ -280,6 +411,7 @@ describe('automation recording committed through the transport stop boundary', (
         expect(points.find((point) => point.beat === 1.5)).toBeUndefined();
         expect(points.find((point) => point.beat === 4)).toBeUndefined();
         expect(points.find((point) => point.beat === 8)?.value).toBe(0.8);
+        expect(automationStore.value?.lanes[0]?.writePassComp).toBeUndefined();
     });
 
     it('undo restores the pre-session curve and redo reinstates the held pass', () => {
@@ -293,6 +425,16 @@ describe('automation recording committed through the transport stop boundary', (
 
         stopAutomationRecording(8);
         expect(undoEntries).toHaveLength(1);
+        expect(automationStore.value?.lanes[0]?.writePassComp).toBeUndefined();
+        const entry = undoEntries[0];
+        if (
+            entry?.action.type !== 'restoreAutomationLanePoints' ||
+            entry.inverseAction?.type !== 'restoreAutomationLanePoints'
+        ) {
+            throw new Error('Expected restoreAutomationLanePoints undo entry');
+        }
+        expect(entry.action.payload.comp).toBeUndefined();
+        expect(entry.inverseAction.payload.comp).toBeUndefined();
 
         replay(undoEntries[0]!.inverseAction);
         expect(recordedPoints()).toEqual([
@@ -329,5 +471,6 @@ describe('automation recording committed through the transport stop boundary', (
         // No held point beyond the last gesture: beat 8 keeps the old curve's
         // value, not the released touch value.
         expect(points.some((point) => point.beat === 8 && point.value === 0.8)).toBe(false);
+        expect(automationStore.value?.lanes[0]?.writePassComp).toBeUndefined();
     });
 });

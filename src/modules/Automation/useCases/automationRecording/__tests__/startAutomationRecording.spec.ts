@@ -1,6 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+import { type OrdinaryGainRecordingSegment } from '../../../models/AutomationRecordingHistory';
 import { startAutomationRecording } from '../startAutomationRecording';
+import { ordinaryGainRecordingWrites, writePassCompBaselines } from '../writePassCompBaselines';
 
 type TestTrack = {
     id: string;
@@ -14,6 +16,8 @@ const {
     pendingOwners,
     touchActive,
     laneBaselines,
+    ordinaryGainHistory,
+    pendingOrdinaryGainHistory,
     automationSnapshot,
     trackSnapshot,
     transportSnapshot,
@@ -23,6 +27,8 @@ const {
     const pendingOwners = new Map<string, Array<symbol | undefined>>();
     const touchActive = new Set<string>();
     const laneBaselines = new Map<string, import('../../../models/Automation').AutomationPoint[]>();
+    const ordinaryGainHistory = new Map<string, OrdinaryGainRecordingSegment>();
+    const pendingOrdinaryGainHistory = new Map<string, readonly OrdinaryGainRecordingSegment[]>();
     const automationSnapshot: {
         value: { lanes: Array<import('../../../models/Automation').AutomationLane> } | null;
     } = { value: null };
@@ -34,6 +40,8 @@ const {
         pendingOwners,
         touchActive,
         laneBaselines,
+        ordinaryGainHistory,
+        pendingOrdinaryGainHistory,
         automationSnapshot,
         trackSnapshot,
         transportSnapshot,
@@ -71,6 +79,8 @@ vi.mock('../recordingSessionState', () => ({
     pendingOwners,
     touchActive,
     laneBaselines,
+    ordinaryGainHistory,
+    pendingOrdinaryGainHistory,
 }));
 
 vi.mock('../../../stores/automationStore', () => ({
@@ -98,6 +108,23 @@ describe('startAutomationRecording', () => {
         pendingOwners.set('stale', []);
         touchActive.add('stale');
         laneBaselines.set('stale-lane', [{ beat: 0, value: 0.5, curve: 'linear', tension: 0 }]);
+        const staleSegment: OrdinaryGainRecordingSegment = {
+            pin: { rootIdentity: 'stale-root', laneId: 'stale-lane', laneObjectId: 'stale-obj' },
+            laneId: 'stale-lane',
+            trackId: 'tx',
+            beforePoints: [],
+            afterPoints: [],
+            comp: null,
+        };
+        ordinaryGainHistory.set('stale-lane', staleSegment);
+        pendingOrdinaryGainHistory.set('stale-lane', [staleSegment]);
+        writePassCompBaselines.set('stale-lane', {
+            beforePoints: [],
+            afterPoints: [],
+            beforeComp: null,
+            afterComp: null,
+        });
+        ordinaryGainRecordingWrites.add('stale-write');
         automationSnapshot.value = null;
         trackSnapshot.value = null;
         transportSnapshot.value = null;
@@ -108,10 +135,15 @@ describe('startAutomationRecording', () => {
 
         expect(activeRecording.has('stale')).toBe(false);
         expect(pendingPoints.has('stale')).toBe(false);
+        expect(pendingOwners.has('stale')).toBe(false);
         expect(touchActive.has('stale')).toBe(false);
         // An abandoned session's lane baseline would make this session's undo
         // restore that session's starting state (audit M-052).
         expect(laneBaselines.has('stale-lane')).toBe(false);
+        expect(ordinaryGainHistory.has('stale-lane')).toBe(false);
+        expect(pendingOrdinaryGainHistory.has('stale-lane')).toBe(false);
+        expect(writePassCompBaselines.has('stale-lane')).toBe(false);
+        expect(ordinaryGainRecordingWrites.has('stale-write')).toBe(false);
     });
 
     it('returns early when automation store has no snapshot', () => {
@@ -149,13 +181,14 @@ describe('startAutomationRecording', () => {
         startAutomationRecording();
 
         expect(activeRecording.get('t1::gain')).toEqual({
+            passMode: 'write',
             parameterId: 'gain',
             trackId: 't1',
             startBeat: 0,
             lastValue: null,
         });
         expect(pendingPoints.get('t1::gain')).toEqual([]);
-        expect(activeRecording.has('t2')).toBe(false);
+        expect(activeRecording.has('t2::gain')).toBe(false);
     });
 
     // Regression (Batch B fix 1): seeding startBeat at 0 makes latch-mode stop
@@ -185,5 +218,6 @@ describe('startAutomationRecording', () => {
         startAutomationRecording();
 
         expect(activeRecording.get('t1::gain')?.startBeat).toBe(12);
+        expect(activeRecording.get('t1::gain')?.passMode).toBe('latch');
     });
 });
