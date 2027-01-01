@@ -1,19 +1,17 @@
 import { type ReactElement } from 'react';
 
-import { Button } from '#/components/ui/button';
+import { NotificationHistory } from '#/infra/dialogService/NotificationHistory';
 
 import { toggleCollaborationPanel } from '../../useCases/togglePanel/panelToggles/toggleCollaborationPanel';
-import { toggleUndoHistory } from '../../useCases/togglePanel/panelToggles/toggleUndoHistory';
 import { describeCollaboration } from '../helpers/describeCollaboration';
 import { useCollaborationState } from '../hooks/useCollaborationState';
 import { useSelectionLabel } from '../hooks/useSelectionLabel';
-import { useUndoState } from '../hooks/useUndoState';
 
 import { StatusBarKey } from './StatusBarKey';
 
 /*
- * Each readout owns the store it shows. A committed action changes the undo step and the selection,
- * and the footer's menus and metric clusters must not render again for it.
+ * Each readout owns the store it shows. A committed action changes the selection, and the footer's
+ * menus and metric clusters must not render again for it.
  */
 
 /** Announced, not drawn: the selection is shown on the timeline itself. */
@@ -26,35 +24,12 @@ export const SelectionReadout = (): ReactElement => {
     );
 };
 
-export const LastActionReadout = ({ className }: { className: string }): ReactElement | null => {
-    const { lastAction } = useUndoState();
-    if (!lastAction) {
-        return null;
-    }
-    return <span className={className}>Last: {lastAction.label}</span>;
-};
-
-/** `onToggle` tells the surface holding the key that the panel was toggled. */
-export const UndoHistoryButton = ({ onToggle }: { onToggle: () => void }): ReactElement => {
-    const { undoCount } = useUndoState();
-    const words = `${String(undoCount)} undo${undoCount !== 1 ? 's' : ''}`;
-    return (
-        <Button
-            variant="row"
-            size="sm"
-            // As wide as its words, so that the last action stays beside it.
-            className="h-7 w-auto"
-            onClick={() => {
-                toggleUndoHistory();
-                onToggle();
-            }}
-            aria-label={`${words}. Toggle undo history panel`}
-            title="Undo history"
-        >
-            {words}
-        </Button>
-    );
-};
+/** The way into the session's notices. It appears with the first one. */
+export const NoticesButton = (): ReactElement => (
+    <NotificationHistory
+        renderTrigger={(label) => <StatusBarKey className="aria-expanded:text-text-primary">{label}</StatusBarKey>}
+    />
+);
 
 export const CollaborationButton = (): ReactElement => {
     const words = describeCollaboration(useCollaborationState());

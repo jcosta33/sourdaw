@@ -20,23 +20,22 @@ clap-sys = "0.6"
 # Rust bindings for the VST 3 API, generated from the MIT-licensed SDK headers
 # (the crate's own `SDKVersionString` is "VST 3.8.0"). Pure vtable declarations:
 # one dependency, no build script, no SDK checkout, and no C/C++ compilation
-# unit — see .agents/decisions/0031-native-plugin-format-strategy.md and the
-# third-party notice this crate's Steinberg copyright is discharged in.
+# unit; the crate's Steinberg copyright is discharged as third-party attribution.
 vst3 = "0.3.0"
 libloading = "0.9"
 sha2 = "0.11"
 
 # A VST3 editor on X11 does not run unless the host answers `IRunLoop`, and the
-# whole of that contract is waiting on the plugin's own file descriptors —
+# whole of that contract waits on the plugin's own file descriptors with
 # `poll(2)` and nothing else. The standard library has no descriptor readiness
-# primitive, so the host run loop needs the libc declaration of it. Already in
-# this workspace's tree as a direct dependency of `sourdaw-native`, so it costs
-# no new package. Built on every unix so the run loop compiles and is tested
-# wherever this crate is, rather than only on the platform that advertises it.
+# primitive, so the host run loop needs libc's declaration of it. Already a
+# direct dependency of `sourdaw-native` in this workspace, so it costs no new
+# package. Built on every unix so the run loop compiles and is tested wherever
+# this crate is, not only on the platform that advertises it.
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
-# A `.vst3` bundle on macOS is a real CFBundle, and its `bundleEntry` entry
+# A VST3 bundle on macOS is a real CFBundle, and its `bundleEntry` entry
 # point takes the `CFBundleRef` itself — so `libloading`, which hands back no
 # such handle, cannot serve this platform and the bundle must be opened through
 # CoreFoundation. Nothing else in this crate uses it.

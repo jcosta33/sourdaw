@@ -71,7 +71,8 @@ describe('master output meter', () => {
     it.each([
         { level: null, text: 'n/a', share: '100.0%' },
         { level: 0, text: '−∞ dB', share: '100.0%' },
-        { level: 0.001, text: '−60.0 dB', share: '100.0%' },
+        { level: 0.001, text: '−∞ dB', share: '100.0%' },
+        { level: 1.5e-16, text: '−∞ dB', share: '100.0%' },
         { level: 10 ** (-6 / 20), text: '−6.0 dB', share: '10.0%' },
         { level: 1, text: '0.0 dB', share: '0.0%' },
         { level: Number.POSITIVE_INFINITY, text: '+∞ dB', share: '0.0%' },
@@ -135,14 +136,14 @@ describe('master output meter', () => {
         expect(meter.ticks.size).toBe(0);
     });
 
-    it('mounts one meter, in the status bar at 1327 and in the transport bar at 1328', () => {
-        setWindowWidth(1327);
+    it('mounts one meter, in the status bar at 1295 and in the transport bar at 1296', () => {
+        setWindowWidth(1295);
         render(<Both />);
         expect(screen.getByTestId('status-level')).toBeInTheDocument();
         expect(screen.queryByRole('group', { name: 'Output peak level' })).not.toBeInTheDocument();
         expect(meter.ticks.size).toBe(1);
 
-        setWindowWidth(1328);
+        setWindowWidth(1296);
 
         expect(screen.queryByTestId('status-level')).not.toBeInTheDocument();
         expect(screen.getByRole('group', { name: 'Output peak level' })).toBeInTheDocument();

@@ -234,8 +234,33 @@ pub enum CrumbsCommand {
         note: u8,
         velocity: u8,
     },
+    /// Trigger a note whose voices belong to one MIDI channel, so a later
+    /// channel-scoped release can leave other channels' voices at that pitch.
+    NoteOnWithChannel {
+        note: u8,
+        velocity: u8,
+        channel: u8,
+    },
+    /// Trigger a note whose voices belong to one source-owned voice identity.
+    NoteOnWithVoice {
+        note: u8,
+        velocity: u8,
+        channel: u8,
+        voice_id: u32,
+    },
     NoteOff {
         note: u8,
+    },
+    /// Release only held voices belonging to `channel` at `note`; voices on
+    /// another channel at the same pitch keep sounding.
+    NoteOffWithChannel {
+        note: u8,
+        channel: u8,
+    },
+    /// Release only held voices belonging to `voice_id` at `note`.
+    NoteOffWithVoice {
+        note: u8,
+        voice_id: u32,
     },
     PadAuditionOn {
         note: u8,

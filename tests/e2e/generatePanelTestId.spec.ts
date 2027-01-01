@@ -1,5 +1,5 @@
 import { test, expect } from './e2eTest';
-import { launch_new_project, setupWorkspace } from './e2eUtils';
+import { choose_view_entry, launch_new_project, setupWorkspace } from './e2eUtils';
 
 test.describe('Generate panel — test-id targeted', () => {
     test.beforeEach(async ({ page }) => {
@@ -8,14 +8,14 @@ test.describe('Generate panel — test-id targeted', () => {
     });
 
     test('opening generate panel shows Patterns and AI tabs', async ({ page }) => {
-        await page.getByTestId('toggle-generate').click();
+        await choose_view_entry(page, 'toggle-generate');
 
         await expect(page.getByRole('button', { name: 'Patterns', exact: true })).toBeVisible({ timeout: 5000 });
         await expect(page.getByRole('button', { name: 'AI', exact: true })).toBeVisible({ timeout: 5000 });
     });
 
     test('Patterns tab is active by default', async ({ page }) => {
-        await page.getByTestId('toggle-generate').click();
+        await choose_view_entry(page, 'toggle-generate');
 
         const patterns = page.getByRole('button', { name: 'Patterns', exact: true });
         const ai = page.getByRole('button', { name: 'AI', exact: true });
@@ -26,7 +26,7 @@ test.describe('Generate panel — test-id targeted', () => {
     });
 
     test('switching to AI tab changes the pressed button', async ({ page }) => {
-        await page.getByTestId('toggle-generate').click();
+        await choose_view_entry(page, 'toggle-generate');
 
         const ai = page.getByRole('button', { name: 'AI', exact: true });
         await expect(ai).toHaveAttribute('aria-pressed', 'false');
@@ -38,7 +38,7 @@ test.describe('Generate panel — test-id targeted', () => {
     });
 
     test('switching back to Patterns tab restores active state', async ({ page }) => {
-        await page.getByTestId('toggle-generate').click();
+        await choose_view_entry(page, 'toggle-generate');
 
         const patterns = page.getByRole('button', { name: 'Patterns', exact: true });
         const ai = page.getByRole('button', { name: 'AI', exact: true });
@@ -53,7 +53,7 @@ test.describe('Generate panel — test-id targeted', () => {
     });
 
     test('generate panel shows content below tabs', async ({ page }) => {
-        await page.getByTestId('toggle-generate').click();
+        await choose_view_entry(page, 'toggle-generate');
 
         await expect(page.getByLabel('Search MIDI patterns')).toBeVisible({ timeout: 5000 });
     });

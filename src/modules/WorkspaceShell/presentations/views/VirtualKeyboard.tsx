@@ -4,7 +4,9 @@
  * Layout strategy:
  * - Each white key is a fixed 28px wide. The full keyboard is 9 octaves = 63 whites + C8 = 64 whites = 1792px total.
  * - Black keys are absolutely positioned over the white key row using exact pixel math.
- * - The keyboard container scrolls horizontally. On mount it scrolls to show the active octave.
+ * - The keyboard container scrolls horizontally. On mount and on each octave change it puts the
+ *   octave below the playable one at the left edge, or as much of it as fits beside the playable keys,
+ *   and it keeps to that as the keybed's width changes.
  * - Mouse: pointerdown = noteOn, pointerup = noteOff. Drag across keys glides. A white-key
  *   pointerdown calls setPointerCapture, so dragging off the key keeps it sounding until
  *   pointerup; re-entering the same held key does not re-trigger it. A global pointerup AND
@@ -22,14 +24,17 @@
  * - Routes through triggerLiveNoteOn/Off use cases → same path as a physical MIDI controller.
  */
 
-import { type ReactElement, useLayoutEffect, useRef } from 'react';
+import { type ReactElement, useRef } from 'react';
 
-import { Stack } from '#/components/layout';
+import { DawPanelSurface } from '#/components/daw/DawPanelSurface';
+import { Row } from '#/components/layout';
 import { useStore } from '#/infra/store/useStore';
+import { useStoreSelector } from '#/infra/store/useStoreSelector';
+import { trackStore, type TrackStoreState } from '#/modules/Arrangement/stores';
 
 import { defaultWorkspaceState, workspaceStore } from '../../stores/workspaceStore';
 
-import { KEY_W, octaveToFirstWhiteIdx } from './virtualKeyboard/keyboardKeys';
+import { useKeybedScroll } from './virtualKeyboard/useKeybedScroll';
 import { useVirtualKeyboardInput } from './virtualKeyboard/useVirtualKeyboardInput';
 import { useVirtualKeyboardNotes, useVirtualKeyboardTeardown } from './virtualKeyboard/useVirtualKeyboardNotes';
 import { useVirtualKeyboardPointer } from './virtualKeyboard/useVirtualKeyboardPointer';
@@ -40,10 +45,19 @@ type VirtualKeyboardProps = {
     onClose?: () => void;
 };
 
+const selectSelectedTrackColor = (state: TrackStoreState | null): string | null => {
+    if (state === null) {
+        return null;
+    }
+    const selected = state.tracks.find((track) => track.id === state.selectedTrackId);
+    return selected === undefined ? null : selected.color;
+};
+
 export const VirtualKeyboard = ({ onClose }: VirtualKeyboardProps): ReactElement => {
     const workspace = useStore(workspaceStore, defaultWorkspaceState);
     const octave = workspace.virtualKeyboardOctave;
     const velocity = workspace.virtualKeyboardVelocity;
+    const trackColor = useStoreSelector(trackStore, selectSelectedTrackColor);
 
     const scrollRef = useRef<HTMLDivElement>(null);
     const panelRef = useRef<HTMLDivElement>(null);
@@ -70,35 +84,32 @@ export const VirtualKeyboard = ({ onClose }: VirtualKeyboardProps): ReactElement
         releaseSoundingNotes: notes.releaseSoundingNotes,
     });
 
-    // Scroll to current octave on mount and when octave changes
-    useLayoutEffect(() => {
-        if (!scrollRef.current) {
-            return;
-        }
-        const firstWhite = octaveToFirstWhiteIdx(octave);
-        const targetScroll = firstWhite * KEY_W - 60;
-        scrollRef.current.scrollLeft = Math.max(0, targetScroll);
-    }, [octave]);
+    useKeybedScroll(scrollRef, octave);
 
     return (
-        <Stack
-            className="h-full w-full select-none overflow-hidden rounded-[20px] border border-white/8 bg-[linear-gradient(180deg,rgba(18,18,20,0.98),rgba(11,11,13,0.98))] shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]"
+        <DawPanelSurface
+            tone="dock"
+            className="virtual-keyboard h-full w-full select-none overflow-hidden"
             ref={panelRef}
             aria-label="Virtual Piano Keyboard"
             role="region"
         >
-            <VirtualKeyboardToolbar
-                onClose={onClose}
-                liveNoteStatus={notes.liveNoteStatus}
-                octave={octave}
-                velocity={velocity}
-            />
-            <VirtualKeyboardKeybed
-                pressedNotes={notes.pressedNotes}
-                octave={octave}
-                handlers={pointer.handlers}
-                scrollRef={scrollRef}
-            />
-        </Stack>
+            {/* With the plate's 1px border: controls 12px in, keys 6px from the top, right and bottom. */}
+            <Row align="stretch" gap={3} grow className="min-h-0 py-[5px] pr-[5px] pl-[11px]">
+                <VirtualKeyboardToolbar
+                    onClose={onClose}
+                    liveNoteStatus={notes.liveNoteStatus}
+                    octave={octave}
+                    velocity={velocity}
+                />
+                <VirtualKeyboardKeybed
+                    pressedNotes={notes.pressedNotes}
+                    octave={octave}
+                    trackColor={trackColor}
+                    handlers={pointer.handlers}
+                    scrollRef={scrollRef}
+                />
+            </Row>
+        </DawPanelSurface>
     );
 };

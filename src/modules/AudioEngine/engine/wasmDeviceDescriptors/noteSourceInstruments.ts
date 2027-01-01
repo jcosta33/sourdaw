@@ -90,9 +90,9 @@ export const faustDescriptor: WasmDeviceDescriptor = {
                 }
                 // A Faust module's delay line is compiled into its source, so
                 // its latency is a constant of the module and is reported once,
-                // here, before any parameter lands. Without this the Brick-Wall
-                // Limiter's look-ahead delay was unreported and its track slid
-                // against every other one; see `getFaustModuleLatencyMs`.
+                // here, before any parameter lands. Without this, the Brick-Wall
+                // Limiter's look-ahead delay would go unreported and its track
+                // would slide against every other one.
                 collaborators.reportLatency(deviceId, collaborators.getFaustModuleLatencyMs(deviceType));
                 replayFaustPendingEvents(pending, controls);
                 const accepted = onLoaded({
@@ -107,11 +107,10 @@ export const faustDescriptor: WasmDeviceDescriptor = {
                         scheduleParam: controls.scheduleParam,
                         keyOn: controls.keyOnAvailable === false ? undefined : controls.keyOn,
                         keyOff: controls.keyOff,
-                        // A Faust instrument voices through its `gate` param
-                        // (see `useCases/faustScheduler/scheduleFaustNote.ts`),
+                        // A Faust instrument voices through its `gate` param,
                         // so closing the gate is its all-notes-off. Without it
-                        // a Faust instrument was the one device kind the stop /
-                        // panic sweep could not silence (audit MD-6).
+                        // the stop / panic sweep could not silence a Faust
+                        // instrument.
                         allNotesOff: () => controls.setParam('gate', 0),
                         destroy: () => {
                             controls.destroy?.();

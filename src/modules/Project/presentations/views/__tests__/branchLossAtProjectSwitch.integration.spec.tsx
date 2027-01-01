@@ -19,12 +19,13 @@ import {
     sessionUndoWitnessStampPort,
     whenBranchStateSettled,
 } from '#/modules/CrdtDocument/useCases';
+import { type ConfirmUserOptions } from '#/utils/Notification/confirmUser';
 
 import { resetCrdtProjectWithTransportStopped } from '../../../useCases/projectPersistence/helpers/resetCrdtProjectWithTransportStopped';
 import { confirmBranchLoss } from '../../../useCases/projectPersistence/saveProject/confirmBranchLoss';
 
 const mocks = vi.hoisted(() => ({
-    confirmUser: vi.fn<(options: { message: string }) => Promise<boolean>>(),
+    confirmUser: vi.fn<(options: ConfirmUserOptions) => Promise<boolean>>(),
     resetAudioGraph: vi.fn(),
     stopPlayback: vi.fn(() => Promise.resolve()),
 }));
@@ -157,7 +158,7 @@ describe('resetCrdtProjectWithTransportStopped with real branches', () => {
 
         await expect(confirmBranchLoss()).resolves.toBe('stay');
 
-        expect(mocks.confirmUser.mock.calls[0]?.[0].message).toContain('"Main" will be deleted.');
+        expect(mocks.confirmUser.mock.calls[0]?.[0].fate?.removes.names?.map(({ name }) => name)).toEqual(['“Main”']);
         expect(openBranches()).toEqual(branches);
         expect(captureProjectRootIdentity()).toBe(rootIdentity);
         expect(getCrdtDoc('root')).toBe(root);
@@ -212,9 +213,12 @@ describe('resetCrdtProjectWithTransportStopped with real branches', () => {
         const root = getCrdtDoc('root');
         paused.resume();
 
-        await expect(reset).resolves.toEqual({ status: 'refused', reason: 'superseded' });
+        await expect(reset).resolves.toEqual({ status: 'refused', reason: 'declined' });
         expect(mocks.confirmUser).toHaveBeenCalledTimes(2);
-        expect(mocks.confirmUser.mock.calls[1]?.[0].message).toContain('"Main" and "Idea" will be deleted.');
+        expect(mocks.confirmUser.mock.calls[1]?.[0].fate?.removes.names?.map(({ name }) => name)).toEqual([
+            '“Main”',
+            '“Idea”',
+        ]);
         expect(branches.names).toEqual(['Main', 'Idea', 'Late']);
         expect(openBranches()).toEqual(branches);
         expect(captureProjectRootIdentity()).toBe(rootIdentity);
@@ -245,10 +249,10 @@ describe('resetCrdtProjectWithTransportStopped with real branches', () => {
         expect(captureProjectRootIdentity()).not.toBe(rootIdentity);
         paused.resume();
 
-        await expect(reset).resolves.toEqual({ status: 'refused', reason: 'superseded' });
+        await expect(reset).resolves.toEqual({ status: 'refused', reason: 'declined' });
         unsubscribe();
         expect(mocks.confirmUser).toHaveBeenCalledTimes(2);
-        expect(mocks.confirmUser.mock.calls[1]?.[0].message).toContain('"Main" will be deleted.');
+        expect(mocks.confirmUser.mock.calls[1]?.[0].fate?.removes.names?.map(({ name }) => name)).toEqual(['“Main”']);
         // The reset's Main-only list never reached the live store.
         expect(projections.filter((names) => names === 'Main')).toEqual([]);
         expect(openBranches()).toMatchObject({ names: ['Main', 'Idea'] });

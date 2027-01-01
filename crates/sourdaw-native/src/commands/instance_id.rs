@@ -1,15 +1,15 @@
 //! The bound on an instance id, checked where an instance is created.
 //!
-//! The renderer's `plugins-attached` listener drops an id outside this bound
-//! (`onNativePluginsAttached.ts`), so native must never create state under one:
+//! The renderer's `plugins-attached` listener drops an id outside this bound,
+//! so native must never create state under one:
 //! an instance parked dormant under such an id would be attached and reported
 //! under a name the renderer discards.
 
 use std::fmt;
 
-/// The longest instance id, counted in UTF-16 code units. Mirrored by
-/// `MAX_INSTANCE_ID_LENGTH` in `onNativePluginsAttached.ts`; the app mints
-/// `<16-hex plugin id>-<uuid>`, 53 characters.
+/// The longest instance id, counted in UTF-16 code units. The renderer mirrors
+/// it as `MAX_INSTANCE_ID_LENGTH`; the app mints `<16-hex plugin id>-<uuid>`,
+/// 53 characters.
 pub(crate) const MAX_INSTANCE_ID_UTF16_UNITS: usize = 256;
 
 #[derive(Debug, PartialEq, Eq)]

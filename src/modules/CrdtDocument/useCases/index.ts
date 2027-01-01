@@ -53,6 +53,7 @@ export { mutateCrdtDoc } from './mutateCrdtDoc';
 
 export { projectCrdtToStores } from './projection/projectProjection';
 export { kernelSlotProjections, projectSlotProjectionRegistry } from './projection/projectSlotProjections';
+export { subscribeToProjectStoreProjections } from './projection/projectStoreProjectionSubscriptions';
 export { slotProjection } from './projection/slotProjection';
 export { projectActionHistoryToStore } from './projection/projectActionHistoryToStore';
 export { setupProjectionBridge } from './projection/setupProjectionBridge';
@@ -65,6 +66,7 @@ export { replaceCrdtDocInLineage } from './replaceCrdtDocInLineage';
 export { sanitizeIncomingCrdtDocument } from './sanitizeIncomingCrdtDocument';
 export { initBranchState } from './initBranchState';
 export { whenBranchStateSettled } from './whenBranchStateSettled';
+export { waitForBranchTransitionSettlement } from './waitForBranchTransitionSettlement';
 export { whenProjectLoadsSettled } from './whenProjectLoadsSettled';
 export { beginBranchSession } from './beginBranchSession';
 export { projectBranchSession } from './projectBranchSession';

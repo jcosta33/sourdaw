@@ -6,6 +6,15 @@ import { isBuiltE2eShardRun } from '../../scripts/e2eServerIdentity';
 
 import { expect, test } from './e2eTest';
 import { launch_new_project, setupWorkspace } from './e2eUtils';
+import {
+    choosePianoRollScaleRoot,
+    choosePianoRollScaleType,
+    expectPianoRollOption,
+    expectPianoRollScaleKey,
+    togglePianoRollOption,
+    togglePianoRollScaleKey,
+    withPianoRollOptions,
+} from './helpers/pianoRollToolbar';
 
 const ENTRY = isBuiltE2eShardRun(env) ? '/e2e/persisted-hydration.js' : '/tests/e2e/persistedHydrationEntry.ts';
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
@@ -46,17 +55,18 @@ test.describe('Expression lanes on a new MIDI clip', () => {
     });
 
     test('expression view follows instrument capabilities and recovers velocity by keyboard', async ({ page }) => {
-        const expression = page.getByRole('button', { name: /Toggle Expression View/i });
-        const selector = page.getByRole('combobox', { name: 'Active expression lane', exact: true });
-        const readout = page.getByText('Velocity only for this instrument', { exact: true });
+        const options = page.getByRole('dialog', { name: 'Options', exact: true });
+        const expression = options.getByRole('checkbox', { name: /^Second lane/ });
+        const choice = options.getByRole('radiogroup', { name: 'Second lane shows' });
         const velocity = page.getByRole('group', { name: 'velocity lane', exact: true });
         const pressure = page.getByRole('group', { name: 'pressure lane', exact: true });
-        await expect(expression).toHaveAttribute('aria-pressed', 'false');
-        await expect(readout).toHaveCount(0);
-        await expression.click();
-        await expect(expression).toHaveAttribute('aria-pressed', 'true');
-        await expect(selector).toHaveCount(0);
-        await expect(readout).toBeVisible();
+        await expect(velocity).toHaveCount(0);
+        await withPianoRollOptions(page, async () => {
+            await expect(expression).toHaveAttribute('aria-checked', 'false');
+            await expression.click();
+            await expect(expression).toHaveAttribute('aria-checked', 'true');
+            await expect(choice).toHaveCount(0);
+        });
         await expect(velocity).toBeVisible();
 
         const deviceId = await page.evaluate(async (entry) => {
@@ -72,16 +82,11 @@ test.describe('Expression lanes on a new MIDI clip', () => {
             });
             return id;
         }, ENTRY);
-        await expect(selector).toBeVisible();
-        await expect(selector).toHaveValue('velocity');
-        await expect
-            .poll(() =>
-                selector
-                    .locator('option')
-                    .evaluateAll((options) => options.map((option) => (option as HTMLOptionElement).value))
-            )
-            .toEqual(['velocity', 'pressure', 'slide', 'pitchBend']);
-        await selector.selectOption('pressure');
+        await withPianoRollOptions(page, async () => {
+            await expect(choice.getByRole('radio')).toHaveText(['Velocity', 'Pressure', 'Slide', 'Pitch Bend']);
+            await expect(choice.getByRole('radio', { name: 'Velocity' })).toHaveAttribute('aria-checked', 'true');
+            await choice.getByRole('radio', { name: 'Pressure' }).click();
+        });
         await expect(pressure).toBeVisible();
         await expect(velocity).toHaveCount(0);
 
@@ -92,68 +97,56 @@ test.describe('Expression lanes on a new MIDI clip', () => {
             },
             { entry: ENTRY, deviceId }
         );
-        const recovery = page.getByRole('button', { name: 'Return to Velocity' });
-        await expect(selector).toHaveCount(0);
         await expect(pressure).toBeVisible();
-        await expect(recovery).toBeVisible();
-        await expression.focus();
-        await page.keyboard.press('Tab');
-        await expect(recovery).toBeFocused();
-        await page.keyboard.press('Enter');
-        await expect(recovery).toHaveCount(0);
-        await expect(expression).toBeFocused();
-        await expect(expression).toHaveAttribute('aria-pressed', 'true');
-        await expect(readout).toBeVisible();
+        await withPianoRollOptions(page, async () => {
+            const recovery = choice.getByRole('radio', { name: 'Velocity' });
+            await expression.focus();
+            await page.keyboard.press('Tab');
+            await expect(recovery).toBeFocused();
+            await page.keyboard.press('Space');
+            await expect(choice).toHaveCount(0);
+            await expect(expression).toBeFocused();
+            await expect(expression).toHaveAttribute('aria-checked', 'true');
+        });
         await expect(velocity).toBeVisible();
         await expect(pressure).toHaveCount(0);
-        await expression.click();
-        await expect(expression).toHaveAttribute('aria-pressed', 'false');
-        await expect(readout).toHaveCount(0);
+        await togglePianoRollOption(page, /^Second lane/);
+        await expectPianoRollOption(page, /^Second lane/, false);
         await expect(velocity).toHaveCount(0);
     });
 
     test('changing the scale root updates folded keyboard rows while expression remains available', async ({
         page,
     }) => {
-        const expression = page.getByRole('button', { name: /Toggle Expression View/i });
         const lane = page.getByRole('group', { name: 'velocity lane', exact: true });
-        const readout = page.getByText('Velocity only for this instrument', { exact: true });
-        const root = page.getByRole('combobox', { name: 'Scale root note', exact: true });
-        const scaleType = page.getByRole('combobox', { name: 'Scale type', exact: true });
-        const fold = page.getByRole('button', { name: 'Toggle fold to scale' });
+        const slot = page.getByTestId('toolbar-scale');
 
-        await expression.click();
-        await expect(readout).toBeVisible();
+        await togglePianoRollOption(page, /^Second lane/);
         await expect(lane).toBeVisible();
-        await expect(root).toHaveValue('0');
-        await scaleType.selectOption('major');
-        await expect(scaleType).toHaveValue('major');
-        await fold.click();
-        await expect(fold).toHaveAttribute('aria-pressed', 'true');
-        await expect(page.getByText('C#4', { exact: true })).toHaveCount(0);
+        await expect(slot).toHaveText('Chromatic');
+        await choosePianoRollScaleType(page, 'Major');
+        await expect(slot).toHaveText('C Major');
+        await togglePianoRollScaleKey(page, 'Fold');
+        await expectPianoRollScaleKey(page, 'Fold', true);
+        const cSharp4Key = page.locator('[data-pitch="61"]');
+        await expect(cSharp4Key).toHaveCount(0);
 
-        await root.selectOption({ label: 'D' });
-        await expect(root).toHaveValue('2');
-        await expect(page.getByText('C#4', { exact: true })).toBeVisible();
-        await expect(readout).toBeVisible();
+        await choosePianoRollScaleRoot(page, 'D');
+        await expect(slot).toHaveText('D Major');
+        await expect(cSharp4Key).toBeVisible();
         await expect(lane).toBeVisible();
     });
 
     test('fold, constrain, and expression view are simultaneously active', async ({ page }) => {
-        const fold = page.getByRole('button', { name: 'Toggle fold to scale' });
-        const constrain = page.getByRole('button', { name: 'Constrain notes to scale' });
-        const expression = page.getByRole('button', { name: /Toggle Expression View/i });
         const lane = page.getByRole('group', { name: 'velocity lane', exact: true });
-        const readout = page.getByText('Velocity only for this instrument', { exact: true });
 
-        await fold.click();
-        await constrain.click();
-        await expression.click();
+        await togglePianoRollScaleKey(page, 'Fold');
+        await togglePianoRollScaleKey(page, 'Constrain');
+        await togglePianoRollOption(page, /^Second lane/);
 
-        await expect(fold).toHaveAttribute('aria-pressed', 'true');
-        await expect(constrain).toHaveAttribute('aria-pressed', 'true');
-        await expect(expression).toHaveAttribute('aria-pressed', 'true');
-        await expect(readout).toBeVisible();
+        await expectPianoRollScaleKey(page, 'Fold', true);
+        await expectPianoRollScaleKey(page, 'Constrain', true);
+        await expectPianoRollOption(page, /^Second lane/, true);
         await expect(lane).toBeVisible();
     });
 });

@@ -1,6 +1,6 @@
 import { type ReactElement } from 'react';
 
-import { SIGNAL_TEXT_CLASS, signalColorStyle } from '#/components/daw/signalTintStyle';
+import { SIGNAL_SECTION_INK_CLASS, signalColorStyle } from '#/components/daw/signalTintStyle';
 import { cn } from '#/utils/Styles/cn';
 
 type AdjustmentLayerNameProps = {
@@ -27,7 +27,7 @@ export const AdjustmentLayerName = ({ name, color, span }: AdjustmentLayerNamePr
             className={cn(
                 // Inset by the width of the widest grip at the region's end, on both sides.
                 'pointer-events-none absolute top-0 truncate px-2 text-[11px] font-medium leading-5',
-                SIGNAL_TEXT_CLASS
+                SIGNAL_SECTION_INK_CLASS
             )}
             style={{ ...signalColorStyle(color), left: span.left, width: span.width }}
         >

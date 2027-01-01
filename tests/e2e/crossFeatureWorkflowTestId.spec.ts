@@ -1,7 +1,16 @@
 import { type Page } from '@playwright/test';
 
 import { expect, test } from './e2eTest';
-import { launch_from_template, open_tempo_popover, open_transport_settings, setupWorkspace } from './e2eUtils';
+import {
+    choose_view_entry,
+    close_view_menu,
+    launch_from_template,
+    open_playback_options,
+    open_tempo_popover,
+    open_view_menu,
+    setupWorkspace,
+} from './e2eUtils';
+import { pianoRollTool } from './helpers/pianoRollToolbar';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 
@@ -84,12 +93,10 @@ test.describe('Cross-feature workflow — EDM template', () => {
         const noteCount = page.getByTestId('selected-clip-note-count');
         await expect(noteCount).toHaveText('0 notes');
 
-        const paint = page.getByRole('button', { name: 'Toggle paint mode' });
+        const paint = pianoRollTool(page, 'Paint');
         await expect(paint).toBeVisible();
-        if ((await paint.getAttribute('aria-pressed')) !== 'true') {
-            await paint.click();
-        }
-        await expect(paint).toHaveAttribute('aria-pressed', 'true');
+        await paint.click();
+        await expect(paint).toHaveAttribute('aria-checked', 'true');
         await page.getByLabel('Piano roll editor').click({ position: { x: 200, y: 130 } });
         await expect(noteCount).toHaveText('1 note');
 
@@ -140,14 +147,14 @@ test.describe('Cross-feature workflow — EDM template', () => {
         await page.keyboard.press('Escape');
         await expect(palette).toBeHidden();
 
-        await page.getByRole('button', { name: 'Open Preferences' }).click();
+        await choose_view_entry(page, 'toggle-preferences');
         const dialog = page.getByRole('dialog');
         await expect(dialog).toBeVisible();
         await expect(dialog.getByRole('button', { name: 'General', exact: true })).toBeVisible();
     });
 
     test('solo mode cycle → BPM increment → metronome → play', async ({ page }) => {
-        const settings = await open_transport_settings(page);
+        const options = await open_playback_options(page);
         const sip = page.getByTestId('solo-mode-sip');
         const pfl = page.getByTestId('solo-mode-pfl');
         await expect(sip).toHaveAttribute('aria-checked', 'true');
@@ -155,7 +162,7 @@ test.describe('Cross-feature workflow — EDM template', () => {
         await expect(pfl).toHaveAttribute('aria-checked', 'true');
         await sip.click();
         await expect(sip).toHaveAttribute('aria-checked', 'true');
-        await settings.close();
+        await options.close();
 
         const tempo = await open_tempo_popover(page);
         const bpm = page.getByTestId('transport-tempo-bpm').getByRole('spinbutton');
@@ -183,15 +190,19 @@ test.describe('Cross-feature workflow — EDM template', () => {
     });
 
     test('dual view → scene launch → close dual view → open mixer', async ({ page }) => {
-        const dualView = page.getByRole('button', { name: 'Toggle Session + Arrangement View' });
-        await dualView.click();
-        await expect(dualView).toHaveAttribute('aria-pressed', 'true');
+        const dualView = page.getByTestId('toggle-dual-view');
+        await choose_view_entry(page, 'toggle-dual-view');
+        await open_view_menu(page);
+        await expect(dualView).toHaveAttribute('aria-checked', 'true');
+        await close_view_menu(page);
         const scene1 = page.getByRole('button', { name: 'Launch scene 1' });
         await expect(scene1).toBeVisible();
         await scene1.click();
 
-        await dualView.click();
-        await expect(dualView).toHaveAttribute('aria-pressed', 'false');
+        await choose_view_entry(page, 'toggle-dual-view');
+        await open_view_menu(page);
+        await expect(dualView).toHaveAttribute('aria-checked', 'false');
+        await close_view_menu(page);
         await expect(scene1).toBeHidden();
 
         await openBottomTab(page, 'Mixer');

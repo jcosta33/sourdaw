@@ -1,20 +1,18 @@
-//! The engine-side contract the offline export sample-loading fix depends on.
+//! The engine-side contract for an unloaded Levain instance and a direct DSP
+//! reset.
 //!
-//! A Levain instance that has never begun a sample load renders *digital silence*,
-//! not a fallback tone. The fallback exists precisely to cover an unloaded
-//! instrument, but it is constructed `enabled: false` (`levain/fallback.rs:100`)
-//! and only `clear_zones()` arms it (`levain/engine.rs:112`) — and `clear_zones`
-//! is the first step of the sample loader, not of construction.
+//! A freshly constructed Levain instance that has never called `clear_zones`
+//! renders *digital silence*, not a fallback tone. The fallback is constructed
+//! `enabled: false`, and only `clear_zones()` arms it. The current sample
+//! loader starts with `begin_sample_bank`, which does not arm it; starting a
+//! load does not itself arm the fallback.
 //!
-//! The offline render used to build Levain nodes without ever running that loader,
-//! so every export and every freeze of a Levain track wrote silence. Measured at
-//! the time of the fix: `peak=0.000000, voices=0` unloaded against
-//! `peak=0.225170, voices=1` once armed.
-//!
-//! These tests pin both halves. If someone later arms the fallback at construction
-//! the first test fails and this comment explains why that is not the fix: it
-//! substitutes a sine tone for orchestral samples, which is audible garbage that
-//! merely *looks* fixed. The load is the fix; this file guards the reason.
+//! The first test pins the unloaded-instance silence. The second calls
+//! `clear_zones` directly and pins that the direct reset makes the fallback
+//! audible. If someone later arms the fallback at construction, the first test
+//! fails and this comment explains why that is not the fix for missing
+//! samples: a sine tone is audible garbage that merely *looks* working. The
+//! missing content still has to be loaded.
 
 #![allow(clippy::unwrap_used, reason = "tests assert by unwrapping")]
 
@@ -69,7 +67,7 @@ fn an_instance_that_never_began_a_load_renders_silence_not_a_fallback_tone() {
 fn beginning_a_load_arms_the_fallback_so_the_instance_is_audible() {
     let mut instance = LevainInstance::new(SAMPLE_RATE, 8);
     // `clear_zones` is the direct DSP reset operation, and it is
-    // the only thing that arms the fallback. The offline render must reach this.
+    // the only thing that arms the fallback. This test reaches it directly.
     instance.clear_zones();
     instance.note_on(69, 100);
 

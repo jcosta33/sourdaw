@@ -193,9 +193,6 @@ export async function launch_new_project_via_ui(page: Page, options: LaunchFirst
 export async function launch_from_template({ page, template_name }: LaunchFromTemplateInput): Promise<void> {
     await wait_for_launch_first_paint(page);
 
-    await page.locator('#launch-from-template').click();
-    await expect(page.getByText('Start a new project')).toBeVisible();
-
     const template_button = page.getByRole('button', { name: template_name });
     await expect(template_button).toBeVisible({ timeout: 10_000 });
     await template_button.click();
@@ -228,8 +225,55 @@ export async function show_variation_lanes(root: Page | Frame | FrameLocator, ro
 }
 
 /**
- * The status bar keeps the engine figures, the undo history toggle and the project links in the card
- * behind its audio key. Opens the card when it is closed and returns it.
+ * The undo history opens from the Undo key's right-click. Forced, because the key is unavailable while the
+ * history is empty and the press is taken by the group around it.
+ */
+export async function open_undo_history(page: Page): Promise<void> {
+    await page.getByTestId('transport-undo').click({ button: 'right', force: true });
+}
+
+/**
+ * The project bar's View menu holds Track List, Session, Virtual Keyboard, Generate, Macros and Preferences, and
+ * the four panel keys where the bar has no room for them. Opens it when it is closed and returns it.
+ */
+export async function open_view_menu(root: Page | Frame | FrameLocator): Promise<Locator> {
+    const menu = root.getByRole('menu', { name: 'View', exact: true });
+    // A menu that has been dismissed stays drawn while it fades, so ask for its state.
+    const openMenu = menu.and(root.locator('[data-state="open"]'));
+    if ((await openMenu.count()) === 0) {
+        await root.getByTestId('view-menu').click();
+    }
+    await expect(openMenu).toBeVisible();
+    return menu;
+}
+
+/** Dismisses the View menu and waits until it is gone, so the next key press reaches the app. */
+export async function close_view_menu(page: Page): Promise<void> {
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('menu', { name: 'View', exact: true })).toHaveCount(0);
+}
+
+/** Chooses a View menu entry by its test id, which closes the menu again. */
+export async function choose_view_entry(root: Page | Frame | FrameLocator, testId: string): Promise<void> {
+    await open_view_menu(root);
+    await root.getByTestId(testId).click();
+}
+
+/** Macros is a view of the browser panel, asked for from the View menu, which also opens the panel. */
+export async function open_browser_macros(page: Page): Promise<void> {
+    const menu = await open_view_menu(page);
+    await menu.getByRole('menuitem', { name: 'Macros…' }).click();
+}
+
+/** Project Settings is a view of the browser panel, asked for from the menu on the project's name. */
+export async function open_browser_project_settings(page: Page): Promise<void> {
+    await page.getByRole('button', { name: /^Project menu: / }).click();
+    await page.getByRole('menuitem', { name: 'Project Settings…' }).click();
+}
+
+/**
+ * The status bar keeps the engine figures and the project links in the card behind its audio key.
+ * Opens the card when it is closed and returns it.
  */
 export async function open_audio_status(page: Page): Promise<Locator> {
     const card = page.getByRole('dialog', { name: 'Audio status', exact: true });
@@ -315,22 +359,44 @@ export async function open_tempo_popover(page: Page): Promise<{ close: () => Pro
     };
 }
 
+/** Opens playback options and shows the clip browser inside them. */
+export async function open_timeline_clips(page: Page): Promise<void> {
+    await open_playback_options(page);
+    await page.getByRole('button', { name: 'Clips in the Timeline' }).click();
+}
+
 /**
- * Opens the transport settings popover unless it is open, and gives the way to close it again. It closes
- * by its own key: Escape would go to a popover opened inside it first.
+ * Opens the playback options popover unless it is open, and gives the way to close it again. It closes
+ * by its own key: Escape would go to a punch field or the clip browser inside it first.
  */
-export async function open_transport_settings(page: Page): Promise<{ close: () => Promise<void> }> {
-    const trigger = page.getByTestId('transport-settings');
-    const settings = page.getByRole('dialog', { name: 'Transport settings' });
+export async function open_playback_options(page: Page): Promise<{ close: () => Promise<void> }> {
+    const trigger = page.getByTestId('playback-options');
+    const options = page.getByRole('dialog', { name: 'Playback options' });
     if ((await trigger.getAttribute('aria-expanded')) !== 'true') {
         await trigger.click();
     }
-    await expect(settings).toBeVisible();
+    await expect(options).toBeVisible();
 
     return {
         close: async () => {
             await trigger.click();
-            await expect(settings).toHaveCount(0);
+            await expect(options).toHaveCount(0);
         },
     };
+}
+
+/**
+ * Moves a device window to the top of its room with the title row's arrow keys. A window opens centred, so
+ * until it is moved a resize from its foot stops short of the room's full height. In a 900px-tall viewport
+ * that room is 756px, so a 760px window also needs a taller viewport.
+ */
+export async function raise_device_window(page: Page, device: string): Promise<void> {
+    const move = page
+        .getByRole('dialog', { name: device, exact: true })
+        .getByRole('button', { name: `Move ${device} panel`, exact: true });
+
+    // Ten pixels a press, stopping at the top: more presses than a 900px high page leaves room above a window.
+    for (let press = 0; press < 30; press += 1) {
+        await move.press('ArrowUp');
+    }
 }

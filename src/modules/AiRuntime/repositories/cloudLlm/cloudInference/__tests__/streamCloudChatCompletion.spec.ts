@@ -79,8 +79,7 @@ vi.mock('../../getCloudProviderInfo', () => ({
     getCloudProviderInfo: mocks.getCloudProviderInfo,
 }));
 
-// The hosted provider is the user's selected backend here; the selection rule itself is
-// held by streamHostedModelText.spec.ts.
+// The hosted provider is the user's selected backend here.
 vi.mock('../../../../useCases/llmOrchestration/backendResolution/getBackendChain', () => ({
     getBackendChain: () => ['cloud'],
 }));
@@ -909,8 +908,8 @@ describe('streamCloudChatCompletion', () => {
     });
 
     it('warns when the stream stops with a non-end_turn reason (truncation)', async () => {
-        // Regression: a message_delta carrying stop_reason="max_tokens" (or a
-        // refusal) was silently dropped, so a truncated completion looked whole.
+        // A message_delta carrying stop_reason="max_tokens" (or a refusal) must not be
+        // dropped, or a truncated completion would look whole.
         installAnthropicEvents([
             { type: 'content_block_delta', delta: { type: 'text_delta', text: 'partial' } },
             { type: 'message_delta', delta: { stop_reason: 'max_tokens', stop_sequence: null } },

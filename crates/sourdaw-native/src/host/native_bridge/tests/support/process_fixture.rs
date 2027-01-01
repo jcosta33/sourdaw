@@ -13,9 +13,14 @@ pub(crate) type ProcessedBlocks = Arc<Mutex<Vec<Vec<(u32, f64, u32)>>>>;
 pub(crate) struct ProcessRecordingPlugin {
     processing: Arc<ProcessingGate>,
     processed: ProcessedBlocks,
+    touch_ready: bool,
 }
 
 impl ProcessRecordingPlugin {
+    pub(crate) fn set_touch_ready(&mut self, ready: bool) {
+        self.touch_ready = ready;
+    }
+
     fn record(&self, updates: &[HostParameterUpdate]) {
         self.processed.lock().expect("the process log").push(
             updates
@@ -55,11 +60,19 @@ impl HostedPluginRuntime for ProcessRecordingPlugin {
         true
     }
 
+    fn accepts_live_parameter_touch(&self) -> bool {
+        self.touch_ready
+    }
+
     fn processing_gate(&self) -> Arc<ProcessingGate> {
         Arc::clone(&self.processing)
     }
 
     fn sync_processing_state(&mut self) {}
+
+    fn acquire_parameter_on_audio_thread(&mut self, _param_id: u32) -> bool {
+        true
+    }
 
     fn set_transport(&mut self, _transport: HostTransport) {}
 
@@ -112,6 +125,7 @@ pub(crate) fn process_recording_slot() -> (
     let shared = Arc::new(SharedHostedPlugin::new(ProcessRecordingPlugin {
         processing: Arc::new(ProcessingGate::default()),
         processed: Arc::clone(&processed),
+        touch_ready: true,
     }));
     (
         HostedPluginSlot::new(Arc::clone(&shared)),

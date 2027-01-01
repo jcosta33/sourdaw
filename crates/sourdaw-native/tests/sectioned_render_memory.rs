@@ -35,11 +35,11 @@ use sourdaw_native::host::plugin_window::NoWindowHost;
 use sourdaw_native::host::ui_thread::UiThread;
 use sourdaw_native::state::AppState;
 
-/// Mirrors `OFFLINE_SECTION_FRAMES` in `commands/graph.rs`; the TypeScript
-/// mirror is pinned to the Rust declaration by `constants.spec.ts`.
+/// Mirrors the native `OFFLINE_SECTION_FRAMES`; the TypeScript mirror is pinned
+/// to the Rust declaration.
 const SECTION_FRAMES: usize = 1_048_576;
-/// Mirrors `MAX_OFFLINE_RENDER_FRAMES` in `commands/graph.rs`, the native
-/// one-shot ceiling; the long sectioned programme must cross it.
+/// Mirrors the native `MAX_OFFLINE_RENDER_FRAMES`, the one-shot ceiling; the
+/// long sectioned programme must cross it.
 const ONE_SHOT_FRAME_LIMIT: usize = 48_000 * 600;
 const SAMPLE_RATE: f64 = 48_000.0;
 

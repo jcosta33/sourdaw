@@ -98,6 +98,7 @@ export const ACTION_LABELS: Record<string, string> = {
     addYeastProcessor: 'Add Yeast processor',
     removeYeastProcessor: 'Remove Yeast processor',
     reorderYeastProcessor: 'Reorder Yeast processor',
+    pruneUnreachableYeastRacks: 'Prune unreachable Yeast racks',
 };
 
 /**

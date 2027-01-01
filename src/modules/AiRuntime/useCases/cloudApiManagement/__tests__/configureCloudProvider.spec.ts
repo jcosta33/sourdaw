@@ -60,6 +60,26 @@ describe('configureCloudProvider', () => {
         expect(mocks.llmStatusValue.value).toEqual({ state: 'idle' });
     });
 
+    it('does not let a turn that started from an idle engine report the replaced provider ready', async () => {
+        const turn = answeringStatus.openTurn();
+        answeringStatus.publish(turn, {
+            state: 'generating',
+            backend: 'cloud',
+            provider: 'anthropic',
+            modelId: 'old-model',
+        });
+
+        await configureCloudProvider({
+            provider: 'anthropic',
+            model: 'claude-test',
+            authentication: 'api-key',
+            apiKey: 'sk-anthropic-test',
+        });
+        answeringStatus.settle(turn, { state: 'ready', backend: 'cloud', modelId: 'old-model' });
+
+        expect(mocks.llmStatusValue.value).toEqual({ state: 'idle' });
+    });
+
     it('normalizes models and fixed provider origins without altering the API key', async () => {
         await configureCloudProvider({
             provider: 'openai',

@@ -21,7 +21,6 @@ use std::ptr;
 /// Maximum parameter events processed per audio block. Extra pending values remain host-side.
 pub(super) const MAX_PARAMETER_EVENTS: usize = 64;
 
-/// Empty input events list (no MIDI/parameter events for now).
 pub(super) static EMPTY_INPUT_EVENTS: clap_input_events = clap_input_events {
     ctx: ptr::null_mut(),
     size: Some(empty_events_size),
@@ -38,8 +37,6 @@ pub(super) unsafe extern "C" fn empty_events_get(
 ) -> *const clap_event_header {
     ptr::null()
 }
-
-// ── Plugin → host output events ─────────────────────────────────────────
 
 /// Build the output list for a call that hands the plugin no parameter values,
 /// so that every event it emits is its own.
@@ -118,7 +115,6 @@ pub(super) struct BlockHostWrites {
 }
 
 impl BlockHostWrites {
-    /// A block that carries no host writes.
     pub(super) const NONE: Self = Self {
         events: ptr::null(),
         count: 0,
@@ -462,8 +458,6 @@ pub(super) unsafe fn read_output_event(header: &clap_event_header) -> Option<Plu
         _ => None,
     }
 }
-
-// ── Single-event input list for param flush ─────────────────────────────
 
 /// Context for a single-event input list used during param flush.
 pub(super) struct SingleEventCtx {

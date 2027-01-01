@@ -6,6 +6,7 @@ import {
 } from './deliveryLockLegacyIncidents.ts';
 import { parseDeliveryReceipt } from './deliveryReceipt.ts';
 import {
+    authorWorkflowWriteRequired,
     isHistoricalMergerActor,
     isAuthorBotNodeId,
     parseJson,
@@ -14,6 +15,150 @@ import {
     type GhSession,
 } from './githubAppIdentity.ts';
 import { fail, PR_STATE } from './prContract.ts';
+
+import type { DeliveryPort, PullRequestSnapshot } from './deliverPullRequest.ts';
+import type { PullRequestRemoteMutationBoundary } from './pullRequestMutationLock.ts';
+
+export type DeliveryPair = ReturnType<typeof readLiveDeliveryTarget>;
+type DeliveryClassification =
+    { kind: 'open'; pair: DeliveryPair; workflow: boolean } | { kind: 'recovery'; workflow: false };
+
+class DeliveryClassificationDrift extends Error {
+    readonly pair: DeliveryPair | undefined;
+
+    constructor(number: number, pair?: DeliveryPair) {
+        super(`PR #${number} delivery target changed authority`);
+        this.pair = pair;
+    }
+}
+
+/** How a delivery reports each remote write it starts, and how each one was resolved. */
+export type DeliveryWriteMarkers = Required<
+    Pick<
+        PullRequestRemoteMutationBoundary,
+        'markRemoteMutationAttempt' | 'markRemoteMutationKnownAbsent' | 'markRemoteMutationSettled'
+    >
+>;
+
+export async function retryDeliveryClassification<Value>(
+    operation: (writes: DeliveryWriteMarkers, observedPair?: DeliveryPair) => Promise<Value>,
+    boundary: PullRequestRemoteMutationBoundary,
+    number: number
+): Promise<Value> {
+    const state = { unanswered: 0 };
+    const resolveOne = () => {
+        if (state.unanswered === 0) {
+            fail(`PR #${number} delivery cannot resolve a write that was not attempted`);
+        }
+        state.unanswered -= 1;
+    };
+    const writes: DeliveryWriteMarkers = {
+        markRemoteMutationAttempt: () => {
+            state.unanswered += 1;
+            boundary.markRemoteMutationAttempt();
+        },
+        markRemoteMutationKnownAbsent: () => {
+            resolveOne();
+            boundary.markRemoteMutationKnownAbsent?.();
+        },
+        markRemoteMutationSettled: () => {
+            resolveOne();
+            boundary.markRemoteMutationSettled?.();
+        },
+    };
+    let observedPair: DeliveryPair | undefined;
+    let lastDrift: DeliveryClassificationDrift | undefined;
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+        try {
+            return await operation(writes, observedPair);
+        } catch (error) {
+            if (!(error instanceof DeliveryClassificationDrift)) {
+                throw error;
+            }
+            if (state.unanswered > 0) {
+                throw new Error(
+                    `${error.message}; inspect pnpm deliver --recover-lock ${number} --owner ${boundary.ownerOid}`,
+                    { cause: error }
+                );
+            }
+            lastDrift = error;
+            observedPair = error.pair;
+        }
+    }
+    throw new Error(
+        `PR #${number} delivery target moved again; wait for a stable current state before rerunning pnpm deliver`,
+        { cause: lastDrift }
+    );
+}
+
+export function classifyDeliveryTarget(
+    primaryRoot: string,
+    snapshot: PullRequestSnapshot,
+    observedPair?: DeliveryPair
+): DeliveryClassification {
+    if (snapshot.state !== PR_STATE.OPEN) {
+        return { kind: 'recovery', workflow: false };
+    }
+    const main = observedPair?.head === snapshot.headRefOid ? observedPair.main : snapshot.baseRefOid;
+    const pair = { head: snapshot.headRefOid, main };
+    return { kind: 'open', pair, workflow: authorWorkflowWriteRequired(primaryRoot, main, pair.head) };
+}
+
+export function observeDeliveryPair(number: number, head: string, port: DeliveryPort): DeliveryPair {
+    const target = port.liveDeliveryTarget(number);
+    if (target.head !== head) {
+        fail(`PR #${number} live delivery target does not match the approved head and base`);
+    }
+    return target;
+}
+
+export function classifiedDeliveryPort(
+    number: number,
+    primaryRoot: string,
+    classified: DeliveryClassification,
+    port: DeliveryPort
+): DeliveryPort {
+    const assertHead = (head: string) => {
+        if (classified.kind !== 'open' || head !== classified.pair.head) {
+            throw new DeliveryClassificationDrift(number);
+        }
+    };
+    let provedPair = classified.kind === 'open' ? classified.pair : undefined;
+    return {
+        ...port,
+        pullRequest: (requestedNumber) => {
+            const snapshot = port.pullRequest(requestedNumber);
+            if (requestedNumber === number) {
+                if (snapshot.state === PR_STATE.OPEN) {
+                    assertHead(snapshot.headRefOid);
+                } else if (
+                    snapshot.state === PR_STATE.MERGED &&
+                    classified.kind === 'open' &&
+                    classified.workflow &&
+                    snapshot.headRefOid !== classified.pair.head
+                ) {
+                    throw new DeliveryClassificationDrift(number);
+                }
+            }
+            return snapshot;
+        },
+        liveDeliveryTarget: (requestedNumber) => {
+            const pair = port.liveDeliveryTarget(requestedNumber);
+            assertHead(pair.head);
+            return pair;
+        },
+        lintLedgerCrossing: (pair) => {
+            assertHead(pair.head);
+            if (provedPair?.head !== pair.head || provedPair.main !== pair.main) {
+                if (authorWorkflowWriteRequired(primaryRoot, pair.main, pair.head) !== classified.workflow) {
+                    throw new DeliveryClassificationDrift(number, pair);
+                }
+                provedPair = { head: pair.head, main: pair.main };
+            }
+            return port.lintLedgerCrossing(pair);
+        },
+    };
+}
 
 export type RejectedMergeRecoveryRemoteState = {
     state: string;

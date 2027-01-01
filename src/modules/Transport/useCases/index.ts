@@ -1,5 +1,4 @@
-// Transport/useCases — public contract surface for cross-module use-case access.
-// Re-exports only from files within this folder. See docs/architecture/03-typescript-module.md §3.3.
+// Re-exports only from files within this folder.
 
 export { ensureTrackStrips } from './ensureTrackStrips';
 export { reconcileRuntimeStripsFromProject } from './reconcileRuntimeStripsFromProject';
@@ -92,6 +91,7 @@ export { seedTransportForNewProject } from './seedTransportForNewProject';
 export { defaultTransportState } from './transportQueries/helpers';
 export { getTransportState } from './transportQueries/getTransportState';
 export { getTempoMapState } from './transportQueries/getTempoMapState';
+export { resolveTempoMapAddOffer } from './transportQueries/resolveTempoMapAddOffer';
 export { resolveTempoFieldState } from './transportQueries/resolveTempoFieldState';
 export { resolveTimeSignatureFieldState } from './transportQueries/resolveTimeSignatureFieldState';
 export { getTimeSignatureAtBeat } from './transportQueries/getTimeSignatureAtBeat';
@@ -99,7 +99,9 @@ export { getBarStartBeat } from './transportQueries/getBarStartBeat';
 export { getBarAtBeat } from './transportQueries/getBarAtBeat';
 export { getTimelineRulerGrid } from './transportQueries/getTimelineRulerGrid';
 export { updateTransportState } from './transportQueries/updateTransportState';
+export { formatBarBeatTick } from './transportQueries/formatBarBeatTick';
 export { formatMusicalPosition } from './transportQueries/formatMusicalPosition';
+export { projectAudioClipFadeSchedule } from './scheduling/projectAudioClipFadeSchedule';
 export { getBarNumberAtBeat } from './transportQueries/getBarNumberAtBeat';
 export { getMeterAtBeat } from './transportQueries/getMeterAtBeat';
 export { getLastBarNumberBeforeBeat } from './transportQueries/getLastBarNumberBeforeBeat';

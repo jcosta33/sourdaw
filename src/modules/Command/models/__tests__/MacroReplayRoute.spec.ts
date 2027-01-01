@@ -4,11 +4,19 @@ import { macroReplayRouteByActionType } from '../MacroReplayRoute';
 
 describe('macroReplayRouteByActionType', () => {
     it.each([
+        ['reverseClip', { kind: 'forward' }],
+        ['deleteTime', { kind: 'forward' }],
+        ['insertTime', { kind: 'forward' }],
+        ['duplicateTimeRange', { kind: 'forward' }],
         ['editTempoMap', { kind: 'tempo-map' }],
         ['restoreTempoMapEdit', { kind: 'tempo-map' }],
         [
             'insertAutomationLanePoints',
             { kind: 'refuse', reason: 'Automation lane insertions are local edits.', precedence: 0 },
+        ],
+        [
+            'recordHostedParameterTouch',
+            { kind: 'refuse', reason: 'Plugin Touch automation requires a live native gesture.', precedence: 0 },
         ],
         ['setLevainIdentity', { kind: 'refuse', reason: 'Levain identity changes are local edits.', precedence: 1 }],
         [
@@ -35,6 +43,15 @@ describe('macroReplayRouteByActionType', () => {
             'applyMixerSnapshot',
             { kind: 'refuse', reason: 'Mixer snapshots belong to the current project.', precedence: 5 },
         ],
+        ['editLoopStationSlot', { kind: 'refuse', reason: 'Loop slots belong to the open project.', precedence: 5 }],
+        [
+            'pruneUnreachableYeastRacks',
+            {
+                kind: 'refuse',
+                reason: 'Unreachable Yeast rack pruning is internal maintenance.',
+                precedence: 6,
+            },
+        ],
         ['togglePlayback', { kind: 'replay' }],
     ] as const)('routes %s', (type, expected) => {
         expect(macroReplayRouteByActionType[type]).toEqual(expected);
@@ -42,15 +59,22 @@ describe('macroReplayRouteByActionType', () => {
 
     it('routes every other action as recorded', () => {
         const special = new Set([
+            'reverseClip',
+            'deleteTime',
+            'insertTime',
+            'duplicateTimeRange',
             'editTempoMap',
             'restoreTempoMapEdit',
             'insertAutomationLanePoints',
+            'recordHostedParameterTouch',
             'setLevainIdentity',
             'setToasterMasterGain',
             'editMidiNotes',
             'setAuditionOutput',
             'editMixerSnapshot',
             'applyMixerSnapshot',
+            'editLoopStationSlot',
+            'pruneUnreachableYeastRacks',
         ]);
         const others = Object.entries(macroReplayRouteByActionType).filter(([type]) => !special.has(type));
         expect(others.length).toBeGreaterThan(300);

@@ -24,7 +24,3 @@ Public surface: `useCases/index.ts`, `stores/index.ts`, `presentations/views/ind
 - **Mapping formats**: Legacy `ControllerProfile` mapping files use a separately checked bare `ControllerMapping[]` array. Import validates IDs, MIDI ranges and action shapes before replacing a profile's mappings; export preserves that portable format. Versioned binding bundles are distinct and must validate against `ControllerMappingSchemaV1` with schema versioning; never reinterpret either format as the other.
 - **Push display protocol backpressure**: Push display frame rendering over USB bulk/MIDI endpoints requires packet framing and rate limiting to avoid dropped frames or main-thread rendering lag.
 - **Intercepted MIDI isolation**: Hardware messages captured by active MIDI Learn bindings mutate targeted parameters directly and must not be forwarded into track recording MIDI streams.
-
-## Verification
-
-- PR CI checks module boundaries; inspect that result after cross-module changes.

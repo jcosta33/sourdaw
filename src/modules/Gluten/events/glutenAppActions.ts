@@ -1,3 +1,7 @@
+import { type GlutenPresetMetadataSnapshot } from '../models/GlutenPatch';
+
+export type GlutenFactoryPresetMetadata = GlutenPresetMetadataSnapshot;
+
 export type GlutenFactoryPresetAction = {
     type: 'setGlutenFactoryPreset';
     payload: {
@@ -7,6 +11,8 @@ export type GlutenFactoryPresetAction = {
         presetId: string;
         before: Readonly<Record<string, number | null>>;
         after: Readonly<Record<string, number | null>>;
+        beforeMetadata?: GlutenFactoryPresetMetadata;
+        afterMetadata?: GlutenFactoryPresetMetadata;
     };
 };
 

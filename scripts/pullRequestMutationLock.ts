@@ -82,6 +82,8 @@ export type PullRequestRemoteMutationBoundary = {
     markRemoteMutationAttempt: () => void;
     /** Records that a synchronous, definitive refusal proves this mutation did not land. */
     markRemoteMutationKnownAbsent?: () => void;
+    /** Records that one attempted write was answered; the others stay in doubt until each is. */
+    markRemoteMutationSettled?: () => void;
     ownerOid: string;
     registerSuccessfulCompletion: (cleanup: () => void) => void;
 };
@@ -1068,7 +1070,7 @@ async function withPullRequestMutationLockImplementation<Value>(
 ): Promise<Value> {
     const lock = acquireMutationLock(primaryRoot, number, options);
     let ownerOid = lock.oid;
-    let remoteMutationAttempted = false;
+    let unansweredMutations = 0;
     let remoteMutationKnownAbsent = false;
     let succeeded = false;
     let successfulCompletion: (() => void) | undefined;
@@ -1099,7 +1101,14 @@ async function withPullRequestMutationLockImplementation<Value>(
                         mutation: { phase: 'remote-mutation-attempted', epoch: currentOwner.mutation.epoch + 1 },
                     });
                 }
-                remoteMutationAttempted = true;
+                unansweredMutations += 1;
+                remoteMutationKnownAbsent = false;
+            },
+            markRemoteMutationSettled: () => {
+                if (unansweredMutations === 0) {
+                    fail(`PR #${number} delivery lock cannot settle a mutation before an attempt`);
+                }
+                unansweredMutations -= 1;
             },
             journalReviewPublication: ({ expectedHead, payloadDigest, reviewerActorNodeId, afterApprovalId }) => {
                 if (readPullRequestMutationLockOid(primaryRoot, lock.ref, number) !== ownerOid) {
@@ -1118,9 +1127,10 @@ async function withPullRequestMutationLockImplementation<Value>(
                 }
             },
             markRemoteMutationKnownAbsent: () => {
-                if (!remoteMutationAttempted) {
+                if (unansweredMutations === 0) {
                     fail(`PR #${number} delivery lock cannot record an absent mutation before an attempt`);
                 }
+                unansweredMutations -= 1;
                 remoteMutationKnownAbsent = true;
             },
             registerSuccessfulCompletion: (cleanup) => {
@@ -1137,8 +1147,7 @@ async function withPullRequestMutationLockImplementation<Value>(
             successfulCompletion();
         } else if (
             succeeded ||
-            remoteMutationKnownAbsent ||
-            (!remoteMutationAttempted && successfulCompletion === undefined)
+            (unansweredMutations === 0 && (remoteMutationKnownAbsent || successfulCompletion === undefined))
         ) {
             releaseMutationLock(primaryRoot, lock.ref, ownerOid, number);
         }

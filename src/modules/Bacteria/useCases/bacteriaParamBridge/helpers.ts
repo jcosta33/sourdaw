@@ -50,9 +50,18 @@ export const NON_SCALAR_GLOBAL_KEYS = new Set<keyof BacteriaPatch>([
  * Per-band keys a morph corner does not carry. `convolutionIr` chooses one
  * physical body, and there is no body between wood and metal: interpolated, the
  * index would land on whichever body it rounds to and switch it mid-gesture.
- * It still travels every other route a scalar does.
+ * A drive curve is one drawing: its handles only mean something together with
+ * the flag that says it was drawn, so a corner carries none of the five.
+ * All of them still travel every other route a scalar does.
  */
-export const NON_MORPHED_BAND_KEYS = new Set<keyof BacteriaBand>(['convolutionIr']);
+export const NON_MORPHED_BAND_KEYS = new Set<keyof BacteriaBand>([
+    'convolutionIr',
+    'driveCurveDrawn',
+    'driveCurveX1',
+    'driveCurveY1',
+    'driveCurveX2',
+    'driveCurveY2',
+]);
 
 export const DISTORTION_MODE_INDEX = {
     'soft-clip': 0,

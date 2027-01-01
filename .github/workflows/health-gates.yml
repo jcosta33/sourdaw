@@ -4,8 +4,8 @@ name: Health gates
 # approval, schedule and dispatch must never create another Gate on this head.
 # Every selected check finishes before this required aggregate can succeed.
 # The workflow runs for every open, push, reopen, and draft-state change.
-# No end-to-end test runs here: nightly.yml owns the browser suites and the
-# Browser AI hardware proof. Selected checks run only when the pull request is
+# No end-to-end test runs here; the browser suites and the Browser AI hardware
+# proof run nightly. Selected checks run only when the pull request is
 # not a draft. A draft still ends in a failing Gate, never a skipped one: a
 # skipped required check passes.
 on:
@@ -54,10 +54,9 @@ jobs:
           fetch-depth: 2
           persist-credentials: false
       # The retry re-enters the pinned action as a fresh step, which removes
-      # stale .git/index.lock and .git/shallow.lock files from a canceled run
-      # and, if it cannot prepare the workspace, deletes its contents and
-      # reinitializes it. A failed retry is blocking; the 36-minute job budget
-      # covers 5 + 4 minutes for both attempts.
+      # stale git lock files from a canceled run and, if it cannot prepare the
+      # workspace, deletes its contents and reinitializes it. A failed retry is
+      # blocking; the 36-minute job budget covers 5 + 4 minutes for both attempts.
       - name: Retry stalled scope checkout
         if: steps.scope-checkout.outcome == 'failure'
         timeout-minutes: 4

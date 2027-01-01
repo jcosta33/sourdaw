@@ -4,10 +4,6 @@ use std::f32::consts::TAU;
 
 use crate::decay_eq::Biquad;
 
-// ---------------------------------------------------------------------------
-// Granular pitch shifter (for shimmer)
-// ---------------------------------------------------------------------------
-
 /// Where the shimmer feed is band-limited before the grains resample it.
 ///
 /// Reading a grain faster than it was written is resampling, and resampling
@@ -36,19 +32,19 @@ pub(super) struct GranularShifter {
     /// it sits in.
     ///
     /// The order is set by the rejection needed at the fold frequencies, not by
-    /// the passband. Measured on the fold cells in
-    /// `plate_shimmer_render_contract.rs`: one second-order section at this
-    /// corner rejects 24 to 40 dB, which misses the bar that file sets in every
-    /// cell; two reach 55 to 63 dB. A third section was measured too and buys
-    /// another 5 to 6 dB — real, but a diminishing return on a biquad running
-    /// per sample in each of two tank halves, and far inside the margin two
-    /// sections already hold.
+    /// the passband. Measured across those fold cells, one second-order section
+    /// at this corner rejects 24 to 40 dB, missing the 40 dB fold-rejection
+    /// requirement in every cell; two reach 55 to 63 dB. A third section was
+    /// measured too and buys another 5 to 6 dB — real, but a diminishing return
+    /// on a biquad running per sample in each of two tank halves, and far inside
+    /// the margin two sections already hold. The order is therefore a measured
+    /// choice, not a preference for steeper filters.
     feed: [Biquad; 2],
     write_pos: usize,
     phase1: f64,
     phase2: f64,
     /// Extra delay the grain currently in flight reads back from, drawn once
-    /// when that grain starts. See `draw_scatter`.
+    /// when that grain starts and held for that grain's lifetime.
     scatter1: f64,
     scatter2: f64,
     pub(super) pitch_ratio: f64,
@@ -89,9 +85,6 @@ impl GranularShifter {
     /// between the two tank halves, which would otherwise scatter their grains
     /// in lockstep and collapse the shimmer to the centre of the image.
     pub(super) fn new(sample_rate: f32, jitter_seed: u32) -> Self {
-        // 30ms grain. A grain reaches back one grain of history, plus however
-        // far its own scatter draw pushes it, so four grains of buffer covers
-        // both with room to spare.
         let grain_size = grain_size(sample_rate);
         let buf_size = grain_size * 4;
 
@@ -149,7 +142,7 @@ impl GranularShifter {
     /// to be redrawn per grain rather than per sample. A read offset redrawn
     /// every sample is not placement at all: it modulates the read pointer at
     /// audio rate, which is a noise generator, and it is the reason the tail
-    /// used to come back as a flat hiss.
+    /// would come back as a flat hiss.
     ///
     /// The draw has to span a good fraction of a grain to do its job. Grains
     /// restart on a fixed period, and a periodically restarting resampler is a
@@ -171,10 +164,10 @@ impl GranularShifter {
     ///
     /// The read pointer carries a fraction — the scatter draw and the ramp both
     /// put it between samples — and rounding it to an index throws that fraction
-    /// away, which is a quantisation error that changes every sample. It is not
-    /// what the fold cell in `plate_shimmer_render_contract.rs` measures (that
-    /// figure is unchanged by interpolating), but a fractional pointer that gets
-    /// truncated is a pointer whose fraction was computed for nothing.
+    /// away, which is a quantisation error that changes every sample. The fold
+    /// measurement itself is unchanged by interpolating, but a fractional
+    /// pointer that gets truncated is a pointer whose fraction was computed for
+    /// nothing.
     ///
     /// `floor` rather than a cast: read positions go negative whenever a grain
     /// reaches back past the start of the buffer, and a cast truncates toward

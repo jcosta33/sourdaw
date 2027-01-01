@@ -16,12 +16,13 @@ import {
 import { timeSignatureMapStore } from '../../stores/timeSignatureMapStore';
 
 import { getScheduledMidiNoteIndex, type ScheduledMidiNote } from './getScheduledMidiNoteIndex';
-import { processLiveYeastTrackBlock, type LiveYeastIteration, type LiveYeastNote } from './processLiveYeastTrackBlock';
+import { type LiveYeastIteration, type LiveYeastNote } from './liveYeastNoteContract';
+import { processLiveYeastTrackBlock } from './processLiveYeastTrackBlock';
 import { resolveRawClipYeastPasses } from './resolveRawClipYeastPasses';
 import { trackMidiFxWindow } from './trackMidiFxPassCache';
 import { addYeastLoopPhaseCandidates } from './yeastLoopPhaseIndex';
 
-import type { trackStore } from '#/modules/Arrangement/stores';
+import type { Device, trackStore } from '#/modules/Arrangement/stores';
 import type { MidiStoreState } from '#/modules/MIDI/stores';
 import type { TransportState } from '../../models/TransportState';
 import type { tempoMapStore } from '../../stores/tempoMapStore';
@@ -401,19 +402,61 @@ function prepareTrackStartup({ ticket, bypassed }: { ticket: BrowserPlayStartup 
     return { ...ticket, allowExtendedStartup: true };
 }
 
+function collectYeastIterations({
+    track,
+    activeMidiClips,
+    midiState,
+    fromBeat,
+    toBeat,
+    cancellation,
+    isCurrent,
+    liveYeastIterations,
+}: {
+    track: SchedulerTrack;
+    activeMidiClips: ReturnType<typeof resolveMidiWindowClips>;
+    midiState: MidiStoreState;
+    fromBeat: number;
+    toBeat: number;
+    cancellation: SchedulerCancellation | undefined;
+    isCurrent: () => boolean;
+    liveYeastIterations: LiveYeastIteration[];
+}): string | null | undefined {
+    let activeYeastCarrierRouteId: string | undefined;
+    for (const clip of activeMidiClips) {
+        const activeRoute = prepareClipYeastIterations(
+            track,
+            clip,
+            midiState,
+            fromBeat,
+            toBeat,
+            cancellation,
+            isCurrent,
+            liveYeastIterations
+        );
+        if (activeRoute === null) {
+            return null;
+        }
+        if (activeYeastCarrierRouteId === undefined) {
+            activeYeastCarrierRouteId = activeRoute;
+        }
+    }
+    return activeYeastCarrierRouteId;
+}
+
 export async function prepareYeastTrackNotes(
     track: SchedulerTrack,
     activeMidiClips: ReturnType<typeof resolveMidiWindowClips>,
     midiState: MidiStoreState,
     fromBeat: number,
     toBeat: number,
-    changes: NonNullable<typeof tempoMapStore.value>['changes'],
+    changes: Readonly<NonNullable<typeof tempoMapStore.value>['changes']>,
     transport: TransportState,
     cancellation?: SchedulerCancellation,
-    browserPlayStartup?: BrowserPlayStartup
+    browserPlayStartup?: BrowserPlayStartup,
+    yeastDeviceOverride?: Device
 ) {
     const isCurrent = cancellation?.isCurrent ?? (() => true);
-    const yeastDevice = findMidiTransformDevice(track.devices);
+    const yeastDevice = yeastDeviceOverride ?? findMidiTransformDevice(track.devices);
     const liveYeastIterations: LiveYeastIteration[] = [];
     let activeYeastCarrierRouteId: string | undefined;
     let processedEvents: LiveMidiProcessorEvent[] = [];
@@ -421,24 +464,20 @@ export async function prepareYeastTrackNotes(
     let preparedStartup: ReturnType<typeof prepareTrackStartup>;
 
     if (yeastDevice) {
-        for (const clip of activeMidiClips) {
-            const activeRoute = prepareClipYeastIterations(
-                track,
-                clip,
-                midiState,
-                fromBeat,
-                toBeat,
-                cancellation,
-                isCurrent,
-                liveYeastIterations
-            );
-            if (activeRoute === null) {
-                return null;
-            }
-            if (activeYeastCarrierRouteId === undefined) {
-                activeYeastCarrierRouteId = activeRoute;
-            }
+        const activeRoute = collectYeastIterations({
+            track,
+            activeMidiClips,
+            midiState,
+            fromBeat,
+            toBeat,
+            cancellation,
+            isCurrent,
+            liveYeastIterations,
+        });
+        if (activeRoute === null) {
+            return null;
         }
+        activeYeastCarrierRouteId = activeRoute;
     }
 
     const liveYeastNotesByRoute = new Map<string, LiveYeastNote[]>();

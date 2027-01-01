@@ -2,7 +2,10 @@ import { beforeEach, describe, it, expect, vi } from 'vitest';
 
 import { createMappedDeviceParameterGesture } from '#/modules/Arrangement/useCases';
 import { nativeGlutenModulation } from '#/modules/AudioEngine/ports';
-import { captureDeviceParameterRuntimeWriteAuthority } from '#/modules/AudioEngine/useCases';
+import {
+    captureDeviceParameterRuntimeWriteAuthority,
+    engineParameterAdmissionRegistry,
+} from '#/modules/AudioEngine/useCases';
 import {
     cancelModulationRedelivery,
     captureTouchAutomationRecordingAuthority,
@@ -31,6 +34,7 @@ import type {
     configureRuntimeGraphProjectRevisionValidator,
     configureRuntimeGraphTopologyValidator,
 } from '#/modules/AudioEngine/useCases';
+import type { modulationDisplayPort } from '#/modules/Automation/ports';
 import type { setModulationDependencies } from '#/modules/Automation/useCases';
 import type { configureDurableAssetCommitProof } from '#/modules/Collaboration/useCases';
 import type { resetActionReplayAuthority, syncActionReplayMetadata } from '#/modules/Command/useCases';
@@ -84,9 +88,11 @@ const callbackWiring = vi.hoisted(() => {
         getAudioContext: vi.fn<() => { currentTime: number }>(),
         getDeviceParameterRange: vi.fn(),
         getPluginById: vi.fn(),
+        getPlannedDisplayTrackState: vi.fn(),
         keptLinkedDeviceParameterValues: vi.fn(),
         linkedDeviceParameterValues: vi.fn(),
         setModulationDependencies: vi.fn<(dependencies: ModulationDependencies) => void>(),
+        configureModulationDisplay: vi.fn<(dependencies: ModulationDisplayDependencies) => void>(),
         configureCompoundModulationRestore: vi.fn(),
         readOwnedAppliedAutomationValue: vi.fn(),
         updateDeviceParameters: vi.fn(),
@@ -99,6 +105,8 @@ const callbackWiring = vi.hoisted(() => {
         updateNativeFermenterTelemetry: vi.fn(),
         updateCrustMeters: vi.fn<(deviceId: string, meters: Record<string, unknown>) => void>(),
         deleteCrustMeters: vi.fn<(deviceId: string) => void>(),
+        deleteGlutenMeters: vi.fn<(deviceId: string) => void>(),
+        clearGlutenDevicePreviews: vi.fn<(deviceId: string) => void>(),
         updateBacteriaMeters: vi.fn(),
         beforeUnloadSpy: vi.spyOn(window, 'addEventListener'),
     };
@@ -125,6 +133,7 @@ const briefAdmissionWiring = vi.hoisted(() => ({
 
 type HandlerMapSentinel = { moduleId: string };
 type ModulationDependencies = Parameters<typeof setModulationDependencies>[0];
+type ModulationDisplayDependencies = Parameters<typeof modulationDisplayPort.configure>[0];
 type ArrangementEventBus = Parameters<typeof setArrangementEventBus>[0];
 type RuntimeGraphProjectRevisionValidator = NonNullable<
     Parameters<typeof configureRuntimeGraphProjectRevisionValidator>[0]
@@ -206,6 +215,7 @@ type RuntimeSinkUnderTest = {
     ) => void;
     updateCrustMeters: (deviceId: string, meters: Record<string, unknown>) => void;
     deleteCrustMeters: (deviceId: string) => void;
+    deleteGlutenMeters: (deviceId: string) => void;
     updateBacteriaMeters: (
         deviceId: string,
         meters: { inputDb: number; outputDb: number; bandLevels: number[]; latency: number }
@@ -503,6 +513,8 @@ const {
     };
 });
 
+vi.mock('../initHostedPluginTouchRecording', () => ({ initHostedPluginTouchRecording: vi.fn() }));
+
 vi.mock('#/infra/logger/runtimeLogger', () => ({ setRuntimeLogger: noop }));
 
 vi.mock('#/modules/AgentAdapters/useCases', () => ({
@@ -529,6 +541,7 @@ vi.mock('#/modules/AiRuntime/useCases', () => ({
     getProjectContext: noop,
     getAiOrganizationHandlers: sentinelHandlers('AiOrganization'),
     initializeVoiceInputAvailability: noop,
+    initDiscardedUndoTracking: noop,
     setVoiceToggleEventBus: noop,
 }));
 
@@ -566,6 +579,7 @@ vi.mock('#/modules/Arrangement/useCases', () => ({
     getAutomationParameterUnavailableReason: getAutomationParameterUnavailableReasonMock,
     getDeviceParameterRange: callbackWiring.getDeviceParameterRange,
     getPluginById: callbackWiring.getPluginById,
+    getPlannedDisplayTrackState: callbackWiring.getPlannedDisplayTrackState,
     keptLinkedDeviceParameterValues: callbackWiring.keptLinkedDeviceParameterValues,
     linkedDeviceParameterValues: callbackWiring.linkedDeviceParameterValues,
     persistDevicePatch: noop,
@@ -591,6 +605,9 @@ vi.mock('#/modules/AudioAnalysis/useCases', () => ({
 }));
 
 vi.mock('#/modules/AudioEngine/useCases', () => ({
+    engineParameterAdmissionRegistry: {
+        resolveAutomation: (device: { parameterValues: Readonly<Record<string, number>> }) => device.parameterValues,
+    },
     buildLevainZoneTables: buildLevainZoneTablesMock,
     captureDeviceParameterRuntimeWriteAuthority: vi.fn(() => {
         throw new Error('bootstrap wiring fixture does not capture device parameter write authority');
@@ -741,9 +758,11 @@ vi.mock('#/modules/CrdtDocument/useCases', () => ({
     captureProjectIdentity: captureProjectIdentityMock,
     captureProjectRootIdentity: captureProjectRootIdentityMock,
     subscribeToActiveRootInstallations: loopStationWiring.subscribeToActiveRootInstallations,
+    subscribeToProjectStoreProjections: () => noop,
     captureProjectRevision: captureProjectRevisionMock,
     settledProjectRevisionMatchesLiveIgnoringSaveWrites: settledProjectRevisionMatchesLiveIgnoringSaveWritesMock,
     whenProjectLoadsSettled: () => Promise.resolve(),
+    waitForBranchTransitionSettlement: () => null,
     createCommandPreviewWorkspace: noop,
     createCommandRecoveryWorkspace: noop,
     getCrdtDoc: noop,
@@ -766,6 +785,7 @@ vi.mock('#/modules/CrdtDocument/useCases', () => ({
 }));
 
 vi.mock('#/modules/ElasticAudio/useCases', () => ({
+    getElasticAudioHandlers: sentinelHandlers('ElasticAudio'),
     setElasticRootIdentityProvider: elasticRootMocks.install,
     setElasticSensitivityRootIdentityCapture: setElasticSensitivityRootIdentityCaptureMock,
     initElasticEditorSelectionFollow: initElasticEditorSelectionFollowMock,
@@ -815,6 +835,7 @@ vi.mock('#/modules/Crust/useCases', async (importOriginal) => ({
 
 vi.mock('#/modules/Gluten/useCases', () => ({
     getGlutenHandlers: sentinelHandlers('Gluten'),
+    clearGlutenDevicePreviews: callbackWiring.clearGlutenDevicePreviews,
 }));
 
 vi.mock('#/modules/Grinder/useCases', () => ({
@@ -827,7 +848,7 @@ vi.mock('#/modules/Grinder/useCases', () => ({
 
 vi.mock('#/modules/Gluten/stores', () => ({
     updateGlutenMeters: noop,
-    deleteGlutenMeters: noop,
+    deleteGlutenMeters: callbackWiring.deleteGlutenMeters,
 }));
 
 vi.mock('#/modules/GrandBoule/useCases', () => ({
@@ -1034,11 +1055,13 @@ vi.mock('#/modules/Yeast/stores', () => ({
 }));
 
 vi.mock('#/modules/Yeast/useCases', () => ({
+    captureYeastTemplateState: noop,
     configureYeastRuntime: callbackWiring.configureYeastRuntime,
     copyYeastRack: callbackWiring.copyYeastRack,
     createOfflineYeastMidiProcessor: noop,
     getYeastCommandDeviceTypes: () => ({}),
     getYeastHandlers: sentinelHandlers('Yeast'),
+    prepareYeastTemplateRestore: noop,
     processRealtimeMidiInput: noop,
     teardownYeastRuntime: callbackWiring.teardownYeastRuntime,
 }));
@@ -1075,6 +1098,7 @@ vi.mock('../registerProjectLifecycle', () => ({
 
 vi.mock('#/modules/Automation/ports', () => ({
     compoundModulationRestorePort: { configure: callbackWiring.configureCompoundModulationRestore },
+    modulationDisplayPort: { configure: callbackWiring.configureModulationDisplay },
 }));
 
 vi.mock('../registerDeviceEnginePorts', () => ({
@@ -1271,6 +1295,7 @@ describe('bootstrap', () => {
         'Project',
         'VersionControl',
         'DawProject',
+        'ElasticAudio',
         'FinalFeature',
         'CvGate',
         'Bacteria',
@@ -2172,6 +2197,20 @@ describe('bootstrap', () => {
             return call[0];
         }
 
+        function getModulationDisplayDependencies(): ModulationDisplayDependencies {
+            const call = callbackWiring.configureModulationDisplay.mock.calls[0];
+            if (!call) {
+                throw new Error('bootstrap never registered the modulation display dependencies');
+            }
+            return call[0];
+        }
+
+        it('wires automation value resolution into modulation', () => {
+            expect(getModulationDependencies().resolveAutomationValues).toBe(
+                engineParameterAdmissionRegistry.resolveAutomation
+            );
+        });
+
         function getMidiLearnDependencies() {
             const call = setMidiLearnDependenciesMock.mock.calls[0];
             if (!call) {
@@ -2254,6 +2293,30 @@ describe('bootstrap', () => {
 
             expect(getModulationDependencies().getPluginParamRange('filter', 'missing')).toBeNull();
             expect(getModulationDependencies().getPluginParamRange('absent', 'cutoff')).toBeNull();
+        });
+
+        it('wires planned track state and plugin parameter names for modulation display labels', () => {
+            expect(getModulationDisplayDependencies().getPlannedDisplayTrackState).toBe(
+                callbackWiring.getPlannedDisplayTrackState
+            );
+            callbackWiring.getPluginById.mockReturnValue({
+                parameters: [
+                    { id: 'cutoff', name: 'Cutoff' },
+                    { id: 'drive', name: 'Drive' },
+                ],
+            });
+
+            expect(getModulationDisplayDependencies().getParameterName('filter', 'drive')).toBe('Drive');
+            expect(callbackWiring.getPluginById).toHaveBeenCalledExactlyOnceWith('filter');
+        });
+
+        it('returns undefined when modulation display asks for an unknown parameter or device type', () => {
+            callbackWiring.getPluginById.mockReturnValueOnce({
+                parameters: [{ id: 'cutoff', name: 'Cutoff' }],
+            });
+
+            expect(getModulationDisplayDependencies().getParameterName('filter', 'missing')).toBeUndefined();
+            expect(getModulationDisplayDependencies().getParameterName('absent', 'cutoff')).toBeUndefined();
         });
 
         it('lets MIDI learn read the transport play state and playhead', () => {
@@ -2458,6 +2521,16 @@ describe('bootstrap', () => {
             getSink().deleteCrustMeters('crust-2');
 
             expect(callbackWiring.deleteCrustMeters).toHaveBeenCalledExactlyOnceWith('crust-2');
+        });
+
+        it('drops a torn-down Gluten device’s meters and clears its previews', () => {
+            callbackWiring.deleteGlutenMeters.mockClear();
+            callbackWiring.clearGlutenDevicePreviews.mockClear();
+
+            getSink().deleteGlutenMeters('device-id');
+
+            expect(callbackWiring.deleteGlutenMeters).toHaveBeenCalledExactlyOnceWith('device-id');
+            expect(callbackWiring.clearGlutenDevicePreviews).toHaveBeenCalledExactlyOnceWith('device-id');
         });
 
         it('spreads a Bacteria meter frame into the store’s positional arguments', () => {

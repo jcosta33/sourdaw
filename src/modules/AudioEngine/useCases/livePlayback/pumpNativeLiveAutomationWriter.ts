@@ -59,6 +59,7 @@ import { applyVcaControlsToSnapshot } from './applyVcaControlsToSnapshot';
 import { carryQueuedStamps } from './carryQueuedStamps';
 import { changedStripControls } from './changedStripControls';
 import { isEngineNotRenderingRefusal } from './engineNotRenderingRefusal';
+import { isNativeHostedTouchHeld } from './isNativeHostedTouchHeld';
 import { liveAutomationTargetKey as targetKey } from './liveAutomationTargetKey';
 import {
     AUTOMATION_QUEUE_CAPACITY,
@@ -566,8 +567,9 @@ function admitWindow(input: {
     const { pass } = input;
     const horizon = input.positionSeconds + AUTOMATION_WINDOW_SECONDS;
     const depths = queuedByGroup(pass);
-    const drafts = pass.targets
-        .filter(engineStillHoldsSlotDevice)
+    const carriedTargets = pass.targets.filter(engineStillHoldsSlotDevice);
+    const drafts = carriedTargets
+        .filter((slot) => !isNativeHostedTouchHeld(slot.target))
         .map((slot): SlotDraft => ({ slot, writes: [], queued: slot.queued, cursorAdvance: 0, newStamps: [] }));
     for (const target of input.holds) {
         const draft = drafts.find((row) => targetKey(row.slot.target) === targetKey(target));

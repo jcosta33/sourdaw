@@ -10,16 +10,15 @@ import {
 
 /**
  * The Decay readout may only claim seconds for algorithms whose engine converts
- * `decay` into an RT60. Getting this wrong is the defect in reverse: the panel
- * used to print a tail length unconditionally, so the module default (plate,
- * whose `decay` is a per-sample tank feedback coefficient) displayed a duration
- * its DSP never produces.
+ * `decay` into an RT60. Printing a tail length unconditionally would be wrong:
+ * the module default (plate, whose `decay` is a per-sample tank feedback
+ * coefficient) would display a duration its DSP never produces.
  *
  * Engine-side evidence for each verdict:
- * - fdn-8 / fdn-16 — `fdn.rs` `"decay" => self.rt60 = decay_to_rt60_seconds(value)`
- * - plate          — `proof_chamber.rs` `"decay" => self.decay = value.clamp(0.0, 0.9999)`
- * - spring         — `spring.rs` `"decay" | "feedback" => self.feedback = value.clamp(0.0, 0.95)`
- * - reverse        — `reverse.rs` `"decay" => self.decay = value.clamp(0.0, 0.99)`, a flat
+ * - fdn-8 / fdn-16 — `"decay" => self.rt60 = decay_to_rt60_seconds(value)`
+ * - plate          — `"decay" => self.decay = value.clamp(0.0, 0.9999)`
+ * - spring         — `"decay" | "feedback" => self.feedback = value.clamp(0.0, 0.95)`
+ * - reverse        — `"decay" => self.decay = value.clamp(0.0, 0.99)`, a flat
  *                    gain on the reversed signal. Its tail length comes from `size`, the
  *                    buffer it replays, and has nothing to do with `decay` at all.
  */
@@ -42,8 +41,8 @@ describe('usesRt60DecayLaw', () => {
     });
 
     it('does not claim seconds for the module default', () => {
-        // Regression: plate is DEFAULT_PARAMS.algorithm, so an unconditional
-        // seconds readout was wrong for the state the panel opens in.
+        // Plate is DEFAULT_PARAMS.algorithm, so an unconditional seconds
+        // readout would be wrong for the state the panel opens in.
         expect(DEFAULT_PARAMS.algorithm).toBe('plate');
         expect(usesRt60DecayLaw(DEFAULT_PARAMS.algorithm)).toBe(false);
     });
@@ -52,8 +51,6 @@ describe('usesRt60DecayLaw', () => {
         const spaces = Object.keys(SPACE_PRESETS) as Array<keyof typeof SPACE_PRESETS>;
         const plateBacked = spaces.filter((space) => expandSpacePreset(space).algorithm === 'plate');
 
-        // hall, room, plate, chamber, cathedral, shimmer, infinite — every space
-        // except `spring`, which pins its own algorithm.
         expect(plateBacked).toHaveLength(7);
         for (const space of plateBacked) {
             expect(usesRt60DecayLaw(expandSpacePreset(space).algorithm)).toBe(false);

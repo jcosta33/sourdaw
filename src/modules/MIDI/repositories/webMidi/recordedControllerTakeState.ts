@@ -2,10 +2,10 @@
  * The notes (for overdub passes) and controller / pitch-bend rows of the take
  * being recorded, held in memory until the take commits or the overdub pass lands.
  *
- * Singleton module alongside `channelControllerState.ts`. The CRDT-backed
- * `midiStore` reconciles a clip's whole row list on every write, so writing each
- * message as it arrives makes every flush slower the longer the take runs; the
- * rows are written once per clip, by `commitRecordedControllers` or `landOverdubPass`,
+ * A singleton, as the rest of the channel state is. The CRDT-backed `midiStore`
+ * reconciles a clip's whole row list on every write, so writing each message as
+ * it arrives makes every flush slower the longer the take runs; the rows are
+ * written once per clip, by `commitRecordedControllers` or `landOverdubPass`,
  * instead.
  *
  * Rows are in arrival order and carry the ids they will hold in the store, so
@@ -35,7 +35,6 @@ export type RecordedControllerBuffer = {
     registeredStateAtFirstRow: readonly MidiCC[] | undefined;
 };
 
-/** How many controller and pitch-bend rows a buffer holds. */
 export type RecordedRowCounts = {
     cc: number;
     pitchBend: number;
@@ -55,7 +54,6 @@ export type RecordedRowCounts = {
 };
 
 type RecordedControllerTakeState = {
-    /** Buffered rows, keyed by the clip the take records into. */
     buffers: Map<string, RecordedControllerBuffer>;
     /**
      * Clips a take opened whose commit has not taken their buffer yet. Their

@@ -59,19 +59,37 @@ const DEVICE_EDITORS = {
     fermenter: {
         label: 'Fermenter',
         accent: DEVICE_ACCENTS.lavender,
+        deviceColor: 'var(--color-device-fermenter)',
         render: (id: string) => <FermenterPanel deviceId={id} />,
     },
-    toaster: { label: 'Toaster', accent: DEVICE_ACCENTS.peach, render: (id: string) => <ToasterPanel deviceId={id} /> },
-    levain: { label: 'Levain', accent: DEVICE_ACCENTS.amber, render: (id: string) => <LevainPanel deviceId={id} /> },
+    toaster: {
+        label: 'Toaster',
+        accent: DEVICE_ACCENTS.peach,
+        deviceColor: 'var(--color-device-toaster)',
+        render: (id: string) => <ToasterPanel deviceId={id} />,
+    },
+    levain: {
+        label: 'Levain',
+        accent: DEVICE_ACCENTS.amber,
+        deviceColor: 'var(--color-device-levain)',
+        render: (id: string) => <LevainPanel deviceId={id} />,
+    },
     proofChamber: {
         label: 'Dutch Oven',
         accent: DEVICE_ACCENTS.cyan,
+        deviceColor: 'var(--color-device-dutch-oven)',
         render: (id: string) => <ProofChamberPanel deviceId={id} />,
     },
-    gluten: { label: 'Gluten', accent: DEVICE_ACCENTS.peach, render: (id: string) => <GlutenPanel deviceId={id} /> },
+    gluten: {
+        label: 'Gluten',
+        accent: DEVICE_ACCENTS.peach,
+        deviceColor: 'var(--color-device-gluten)',
+        render: (id: string) => <GlutenPanel deviceId={id} />,
+    },
     bacteria: {
         label: 'Bacteria',
         accent: DEVICE_ACCENTS.rose,
+        deviceColor: 'var(--color-device-bacteria)',
         render: (id: string) => <BacteriaPanel deviceId={id} />,
     },
     grinder: {
@@ -86,8 +104,18 @@ const DEVICE_EDITORS = {
         accent: DEVICE_ACCENTS.peach,
         render: (id: string | null) => <YeastPanel deviceId={id} />,
     },
-    crust: { label: 'Crust', accent: DEVICE_ACCENTS.cyan, render: (id: string) => <CrustPanel deviceId={id} /> },
-    sampler: { label: 'Sampler', accent: DEVICE_ACCENTS.peach, render: (id: string) => <CrumbsPanel deviceId={id} /> },
+    crust: {
+        label: 'Crust',
+        accent: DEVICE_ACCENTS.cyan,
+        deviceColor: 'var(--color-device-crust)',
+        render: (id: string) => <CrustPanel deviceId={id} />,
+    },
+    sampler: {
+        label: 'Crumbs',
+        accent: DEVICE_ACCENTS.peach,
+        deviceColor: 'var(--color-device-crumbs)',
+        render: (id: string) => <CrumbsPanel deviceId={id} />,
+    },
     grandBoule: {
         label: 'Grand Boule',
         accent: DEVICE_ACCENTS.amber,

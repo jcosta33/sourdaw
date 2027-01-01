@@ -236,6 +236,7 @@ const runtimeActionMembershipByActionType = {
     removeYeastProcessor: true,
     reorderYeastProcessor: true,
     restoreAutomationLanePoints: false,
+    recordHostedParameterTouch: false,
     restoreClip: false,
     restoreProjectVersion: false,
     restoreTrack: false,
@@ -325,6 +326,7 @@ const runtimeActionMembershipByActionType = {
     removeAutomationLane: false,
     insertAutomationLanePoints: false,
     deleteDrumPreviewBranches: false,
+    pruneUnreachableYeastRacks: false,
     restoreMidiClipNotes: false,
     relinkClipAudioSources: false,
     setClipDenoiseAudio: false,
@@ -409,6 +411,7 @@ const runtimeActionMembershipByActionType = {
     bypassMidiFx: false,
     updateMidiFxParam: false,
     removeOverdubControllers: false,
+    editLoopStationSlot: false,
 } as const satisfies { readonly [Type in AppActionType]: boolean };
 
 export type RuntimeActionType = {

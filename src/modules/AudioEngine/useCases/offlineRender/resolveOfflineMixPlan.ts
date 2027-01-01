@@ -148,8 +148,16 @@ export function resolveOfflineMixPlan(
     onWarning?: OfflineRenderOptions['onWarning'],
     { printsCompensationHead = false }: OfflineMixPlanOptions = {}
 ) {
-    const { allRenderableTracks, sourceTracks, scheduledTracks, soloGatedByTrackId, busTrackIds, trackTrackIds } =
-        resolveOfflineMixAudibility(input);
+    const {
+        allRenderableTracks,
+        sourceTracks,
+        scheduledTracks,
+        soloGatedByTrackId,
+        withheldPadTrackIds,
+        withheldPadHostTrackIds,
+        busTrackIds,
+        trackTrackIds,
+    } = resolveOfflineMixAudibility(input);
     const { durationSeconds, ...span } = resolveRenderSpan(
         input,
         allRenderableTracks,
@@ -210,6 +218,8 @@ export function resolveOfflineMixPlan(
         scheduledTracks,
         contributingTrackIds,
         soloGatedByTrackId,
+        withheldPadTrackIds,
+        withheldPadHostTrackIds,
         vcaMultiplierByTrackId,
         renderContext: {
             ...renderContext,

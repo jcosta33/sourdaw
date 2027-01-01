@@ -1,0 +1,105 @@
+{
+    "bundles": [
+        {
+            "name": "empty",
+            "documents": []
+        },
+        {
+            "name": "single",
+            "documents": [
+                {
+                    "id": "root",
+                    "bytes": [1, 2, 3, 4]
+                }
+            ]
+        },
+        {
+            "name": "multi",
+            "documents": [
+                {
+                    "id": "root",
+                    "bytes": [1, 2, 3, 4]
+                },
+                {
+                    "id": "track_kick",
+                    "bytes": [5, 6]
+                },
+                {
+                    "id": "track_snare",
+                    "bytes": [7, 8, 9]
+                },
+                {
+                    "id": "track_bass",
+                    "bytes": [10]
+                }
+            ]
+        },
+        {
+            "name": "automerge",
+            "documents": [
+                {
+                    "id": "root",
+                    "automerge": {
+                        "actors": {
+                            "rust": "00000000000000000000000000000001",
+                            "typescript": "00000000000000000000000000000011"
+                        },
+                        "fields": [["name", "conformance"], ["kind", "root"]]
+                    }
+                },
+                {
+                    "id": "track_a",
+                    "automerge": {
+                        "actors": {
+                            "rust": "00000000000000000000000000000002",
+                            "typescript": "00000000000000000000000000000012"
+                        },
+                        "fields": [["label", "alpha"]]
+                    }
+                }
+            ]
+        }
+    ],
+    "fixtures": [
+        {
+            "name": "rust-written-empty.sdaw",
+            "bundle": "empty",
+            "writtenBy": "rust"
+        },
+        {
+            "name": "rust-written-single.sdaw",
+            "bundle": "single",
+            "writtenBy": "rust"
+        },
+        {
+            "name": "rust-written-multi.sdaw",
+            "bundle": "multi",
+            "writtenBy": "rust"
+        },
+        {
+            "name": "rust-written-automerge.sdaw",
+            "bundle": "automerge",
+            "writtenBy": "rust"
+        },
+        {
+            "name": "ts-written-empty.sdaw",
+            "bundle": "empty",
+            "writtenBy": "typescript"
+        },
+        {
+            "name": "ts-written-single.sdaw",
+            "bundle": "single",
+            "writtenBy": "typescript"
+        },
+        {
+            "name": "ts-written-multi.sdaw",
+            "bundle": "multi",
+            "writtenBy": "typescript"
+        },
+        {
+            "name": "ts-written-automerge.sdaw",
+            "bundle": "automerge",
+            "writtenBy": "typescript"
+        }
+    ]
+}

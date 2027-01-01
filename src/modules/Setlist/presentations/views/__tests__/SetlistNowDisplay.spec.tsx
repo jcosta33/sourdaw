@@ -1,0 +1,36 @@
+import { render, screen, within } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
+
+import { TooltipProvider } from '#/components/ui/tooltip';
+
+import { type SetlistItem } from '../../../stores/setlistStore';
+import { SetlistNowDisplay } from '../SetlistNowDisplay';
+
+const onlySong: SetlistItem = {
+    id: 'only',
+    name: 'Opener',
+    projectPath: null,
+    bpm: null,
+    timeSignature: null,
+    estimatedDuration: 0,
+    notes: '',
+    programChange: null,
+    color: '#000000',
+    autoStop: false,
+    gapSeconds: 0,
+    markers: [],
+};
+
+describe('SetlistNowDisplay', () => {
+    it('keeps the end of the set readable on a Next key that cannot be used', () => {
+        render(<SetlistNowDisplay items={[onlySong]} currentIndex={0} autoAdvance={false} keyFocusHandlers={{}} />, {
+            wrapper: TooltipProvider,
+        });
+
+        const next = screen.getByRole('button', { name: 'Next, end of the set' });
+
+        expect(next).toHaveAttribute('aria-disabled', 'true');
+        expect(within(next).getByText('End of the set')).toHaveClass('text-text-secondary!');
+        expect(next).not.toHaveClass('text-text-secondary!');
+    });
+});

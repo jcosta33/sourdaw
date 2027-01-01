@@ -1,4 +1,4 @@
-//! Contract and actual PCM admission; all new checks were authored unexecuted.
+//! Contract and actual PCM admission.
 
 #![allow(clippy::unwrap_used, reason = "tests assert by unwrapping")]
 
@@ -161,8 +161,8 @@ fn proof_registry_covers_the_existing_setter_families_without_prefix_aliases() {
 
 #[test]
 fn existing_live_namespace_keeps_its_assigned_order() {
-    // Pre-registry ProofRuntimeControl.ts at 41c1bb6c: these ordinal names
-    // participate in the existing ready handshake and cannot be reordered.
+    // These ordinal names participate in the existing ready handshake and
+    // cannot be reordered.
     let mut expected: Vec<String> = [
         "bypass",
         "ab_bypass",

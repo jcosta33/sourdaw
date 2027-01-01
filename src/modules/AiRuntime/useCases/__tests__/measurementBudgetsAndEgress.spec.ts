@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandPaletteLabelsPort } from '#/app/__tests__/fillCommandPaletteLabelsPort';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import {
     configureAutomergeStoragePort,
@@ -75,7 +76,12 @@ import {
     OPENAI_RESPONSES_ADAPTER_ID,
 } from '../../repositories/providerAdapterRegistry';
 import { agentResourceLimitsStore } from '../../stores/agentResourceLimitsStore';
+import { agentRunStore } from '../../stores/agentRunStore';
 import { chatStore } from '../../stores/chatStore';
+import {
+    clearPendingActionConfirmations,
+    pendingActionConfirmationStore,
+} from '../../stores/pendingActionConfirmationStore';
 import { tryPresetMatch } from '../../transformers/promptParser/parsing';
 import { agentRunLifecycle } from '../agentRunLifecycle';
 import { agentWorkBudget } from '../agentWorkBudget';
@@ -100,6 +106,7 @@ import {
 } from './aiWorkflowCommandPreflightFixture';
 
 registerDeviceEnginePorts();
+fillCommandPaletteLabelsPort();
 
 // Only the engine's render boundary is replaced: compilation, grounding, the isolated preview,
 // target resolution, retention and the measurement figures are the real ones.
@@ -1812,6 +1819,94 @@ function describeNoSampleData(title: string, builders: Readonly<Record<string, C
 
 const EXPLAIN_QUESTION = 'how loud is the mix';
 
+describe('Clip Gain navigation on the hosted wire', () => {
+    it.each([
+        {
+            mode: 'explain',
+            hasGuidance: true,
+            proposes: false,
+            expectedTools: [
+                'agent_command-index_search',
+                'analysis_measure',
+                'answer_respond',
+                'command_batch_decline',
+                'project_query',
+                'recipe_discover',
+            ],
+        },
+        {
+            mode: 'plan',
+            hasGuidance: false,
+            proposes: true,
+            expectedTools: expect.arrayContaining(['answer_respond', 'command_batch_propose']),
+        },
+    ] as const)('keeps Clip Gain guidance scoped to Explain through $mode', async (row) => {
+        const { mode, hasGuidance, proposes, expectedTools } = row;
+        await selectHostedDialect('openAiCompatible');
+        const inference = await vi.importActual<typeof import('../llmOrchestration/inference')>(
+            '../llmOrchestration/inference'
+        );
+        vi.mocked(generateToolPlanningOutcome).mockImplementation(inference.generateToolPlanningOutcome);
+        clearPendingActionConfirmations();
+        const revision = captureProjectRevision();
+        const bodies: string[] = [];
+        const reply = 'Select the clip and inspect its Clip Gain control.';
+        requestOpenAiResponses.mockImplementation(
+            (wire: { body: string; onBodyChunk: (chunk: Uint8Array) => void }) => {
+                bodies.push(wire.body);
+                wire.onBodyChunk(
+                    new TextEncoder().encode(
+                        JSON.stringify({
+                            choices: [
+                                {
+                                    finish_reason: 'tool_calls',
+                                    message: {
+                                        content: null,
+                                        tool_calls: [
+                                            {
+                                                id: 'clip-gain-answer',
+                                                type: 'function',
+                                                function: {
+                                                    name: 'answer_respond',
+                                                    arguments: JSON.stringify({ answer: reply, receiptIds: [] }),
+                                                },
+                                            },
+                                        ],
+                                    },
+                                },
+                            ],
+                        })
+                    )
+                );
+                return Promise.resolve({ status: 200, contentType: 'application/json' });
+            }
+        );
+
+        await sendChatMessage('Where do I change clip gain without moving the track fader?', { mode });
+
+        expect(bodies).toHaveLength(1);
+        const body: {
+            messages: Array<{ role: string; content: string }>;
+            tools: Array<{ function: { name: string } }>;
+        } = JSON.parse(bodies[0]!);
+        expect(body.messages[0]?.role).toBe('system');
+        const guidance =
+            'Select a clip and open its Inspector. In Gain, use Clip Gain to adjust the selected clip independently of the track fader.';
+        expect(body.messages[0]?.content.includes(guidance)).toBe(hasGuidance);
+        const toolNames = body.tools.map((tool) => tool.function.name);
+        expect(toolNames).toContain('answer_respond');
+        expect(toolNames.includes('command_batch_propose')).toBe(proposes);
+        expect(toolNames.toSorted()).toEqual(expectedTools);
+        expect(body.messages[0]?.content.includes('End with command.batch.propose only.')).toBe(proposes);
+
+        expect(agentRunStore.value?.runs.at(-1)).toMatchObject({ mode, phase: 'completed' });
+        expect(chatStore.value?.messages.at(-1)).toMatchObject({ role: 'assistant', content: reply });
+        expect(chatStore.value?.messages.at(-1)?.error).toBeUndefined();
+        expect(pendingActionConfirmationStore.value?.confirmations).toEqual([]);
+        expect(captureProjectRevision()).toBe(revision);
+    });
+});
+
 const EXPLAIN_CASE = 'no sample data reaches a hosted provider through an Explain request';
 const MIX_HEALTH_CASE = 'no sample data reaches a hosted provider through Mix Health';
 const AI_GENERATION_CASE = 'no sample data reaches a hosted provider through AI MIDI generation';
@@ -2062,6 +2157,7 @@ const HOSTED_BODY_COVERAGE: Readonly<Record<string, CoverageRow>> = {
     },
     [`${USE_CASES}/parsePromptToActions.ts`]: { kind: 'composes', cases: [EXPLAIN_CASE] },
     [`${USE_CASES}/planPromptActions.ts`]: { kind: 'forwards', via: [`${USE_CASES}/parsePromptToActions.ts`] },
+    [`${USE_CASES}/planSelectedPresetRequest.ts`]: { kind: 'forwards', via: [`${USE_CASES}/parsePromptToActions.ts`] },
     [`${USE_CASES}/submitAdmittedPromptRequest.ts`]: {
         kind: 'forwards',
         via: [`${USE_CASES}/parsePromptToActions.ts`],

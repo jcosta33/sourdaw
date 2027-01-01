@@ -19,10 +19,11 @@ less likely to make the DAW behave like a different DAW by accident.
 
 ## Checks
 
-Pull request CI owns checking. Push the branch and let the exact-head required `Health gates` run
-decide the result; Nightly owns the complete unit suite, end-to-end train and coverage. Do not run
-local test, lint, typecheck, format, build, preflight or resource-guard checks. Include the CI
-result in the pull request evidence and describe known limitations plainly.
+Pull request CI owns checking. Follow the
+[delivery workflow](./.agents/skills/delivery-orchestration/SKILL.md) for local-check,
+resource-guard, and manual-testing guidance; Nightly owns the complete unit suite, end-to-end
+train and coverage. Include the CI result in the pull request evidence and describe known
+limitations plainly.
 
 There is no generic `pnpm test` script. Required CI selects its scope from the changed paths.
 

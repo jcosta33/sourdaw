@@ -1,6 +1,6 @@
 /**
  * Where the audible transport stands *right now*, in beats — the beat an event
- * captured at this instant happened at (#3799).
+ * captured at this instant happened at.
  *
  * This is the one sanctioned door for timestamping a user gesture (a fader
  * sample, a knob turn) against the moving playback clock. Neither of the two
@@ -32,7 +32,7 @@
  *
  * The capture must run on the gesture's own synchronous path. Reading it after
  * queued or awaited work would date the event at the completion's beat, which
- * is the deferred-completion authority #3799 forbids.
+ * the deferred-completion rule forbids.
  */
 
 import { valuesEqual } from '#/utils/structuralEquality';
@@ -131,9 +131,9 @@ export function captureGestureClock(): GestureClockCapture {
 
     const source = getGestureClockSource();
 
-    // The cursor follows the transport that produces the sound (ADR 0039): while
-    // the native engine is audible its reported position — loop wraps included —
-    // is the beat the event lands on, exactly as `runTick` draws it.
+    // The cursor follows the transport that produces the sound: while the native
+    // engine is audible its reported position — loop wraps included — is the
+    // beat the event lands on, exactly as `runTick` draws it.
     const nativeCursor = source.readNativeCursorBeats();
     if (nativeCursor !== null) {
         return withoutSeam(nativeCursor);

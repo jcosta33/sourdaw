@@ -38,7 +38,7 @@ export function writeCpuMeter(bar: HTMLElement | null, text: HTMLElement | null,
     if (bar) {
         bar.style.width = `${Math.min(100, cpuPct)}%`;
         // Toggle only the color class so we don't clobber the
-        // tailwind layout classes each frame (§136.1).
+        // tailwind layout classes each frame.
         const cls = bar.classList;
         cls.toggle('bg-[var(--color-state-success)]', cpuPct < 50);
         cls.toggle('bg-[var(--color-state-warning)]', cpuPct >= 50 && cpuPct < 80);
@@ -58,7 +58,8 @@ function isHeapReading(value: unknown): value is { usedJSHeapSize: number } {
 
 /** Shows the JS heap row only where the browser reports a figure. */
 export function writeMemory(container: HTMLElement | null, text: HTMLElement | null): void {
-    // performance.memory is a Chrome non-standard extension not in TypeScript's lib.dom.d.ts
+    // performance.memory is a non-standard Chrome extension omitted from
+    // TypeScript's DOM types.
     const perfMemory: unknown = 'memory' in performance ? performance.memory : undefined;
     if (!isHeapReading(perfMemory)) {
         if (container) {

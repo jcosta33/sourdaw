@@ -1,14 +1,17 @@
 /**
  * Cross-module writers that the modulation engine needs to push computed
  * modulated values back to the audio engine each scheduler tick. Registered
- * once at app init (`src/app/bootstrap.ts`) with real implementations.
+ * once at app init with real implementations.
  *
- * Pulling these out of `applyModulationToEngine.ts` into a DI seam breaks the
- * `Automation/useCases → AudioEngine/useCases → ... → Automation/useCases`
- * static cycle. Same pattern as `setMidiLearnDependencies` and
- * `setAutomationRecordingDependencies`.
+ * They sit behind a DI seam because the modulation use case cannot import the
+ * audio engine's use cases without forming a static module cycle.
  */
 export type ModulationDependencies = {
+    resolveAutomationValues?: (device: {
+        type: string;
+        parameterValues: Readonly<Record<string, number>>;
+        deviceState?: unknown;
+    }) => Readonly<Record<string, number>> | null;
     updateDeviceParam: (trackId: string, deviceId: string, paramId: string, value: number) => void;
     /**
      * The parameter's declared contract, or null when the device declares none

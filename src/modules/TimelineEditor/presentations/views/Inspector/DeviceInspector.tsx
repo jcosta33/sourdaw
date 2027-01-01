@@ -1,30 +1,19 @@
 import { type ReactElement } from 'react';
 
 import { MechanicalSwitch } from '#/components/daw/MechanicalSwitch';
-import { Stack } from '#/components/layout';
-import { useStore } from '#/infra/store/useStore';
 import { bypassDevice, getBuiltinPlugins, isExternalPluginDeviceType } from '#/modules/Arrangement/useCases';
-import {
-    defaultExternalPluginActivationState,
-    defaultPluginScanState,
-    externalPluginActivationStore,
-    pluginScanStore,
-} from '#/modules/PluginHost/stores';
-import { isSupportedPluginFormat } from '#/modules/PluginHost/useCases';
 
 import { type DeviceParameterView as DeviceParameter } from '../../../models/PluginDescriptorViewTypes';
 import { type Device } from '../../../models/TrackViewTypes';
-import { InspectorDetailHeader } from '../../components/Inspector/InspectorDetailHeader';
+import { InspectorBody } from '../../components/Inspector/InspectorBody';
 import { MetaText } from '../../components/Inspector/MetaText';
+import { useTracks } from '../../hooks/useTracks';
 
 import { resolveDeviceLayout } from './deviceLayoutRegistry';
-import { ExternalPluginParameterList } from './ExternalPluginParameterList';
+import { DeviceViewHeader } from './DeviceViewHeader';
+import { ExternalPluginDeviceView } from './ExternalPluginDeviceView';
 import { GenericDeviceLayout } from './GenericDeviceLayout';
 import { resolveDevicePlugin } from './resolveDevicePlugin';
-import {
-    type ExternalPluginEditorAccess,
-    resolveExternalPluginEditorAccess,
-} from './resolveExternalPluginEditorAccess';
 
 import './layouts/BuiltinSynthLayout';
 import './layouts/BuiltinLufsMeterLayout';
@@ -97,43 +86,16 @@ function deriveParamsFromValues(device: Device): DeviceParameter[] {
     });
 }
 
-/**
- * Where a third-party plugin's parameters are edited, per the state of its editor. The plugin's own
- * parameters are listed beneath the hint, so no builtin's controls can stand in for them.
- */
-const EXTERNAL_PLUGIN_EDITOR_HINTS: Record<ExternalPluginEditorAccess, string> = {
-    openable:
-        "Parameters are listed below and can also be edited in the plugin's own window: use Open editor on its device in the track's device list.",
-    'no-editor': 'This plugin has no editor window of its own; its parameters are listed below.',
-    'not-loaded': "Its editor can be opened from its device in the track's device list once the plugin is loaded.",
-};
-
 export const DeviceInspector = ({ device, trackId, onBack }: DeviceInspectorProps): ReactElement => {
-    const pluginScanState = useStore(pluginScanStore, defaultPluginScanState);
-    const activationState = useStore(externalPluginActivationStore, defaultExternalPluginActivationState);
-    const editorAccess = resolveExternalPluginEditorAccess(
-        device,
-        pluginScanState.scannedPlugins.filter((plugin) => isSupportedPluginFormat(plugin.format)),
-        activationState.byInstanceId
-    );
     const plugin = resolveDevicePlugin(getBuiltinPlugins(), device);
+    const { tracks } = useTracks();
+    const track = tracks.find((candidate) => candidate.id === trackId);
 
     // Use static descriptor params, or derive from parameterValues for Faust/dynamic devices
     const parameters = plugin?.parameters ?? deriveParamsFromValues(device);
 
     const LayoutComponent = resolveDeviceLayout(device.type ?? '');
     const renderDeviceLayout = (): ReactElement => {
-        if (isExternalPluginDeviceType(device.type)) {
-            return (
-                <Stack gap={2}>
-                    <div className="px-1">
-                        <MetaText>{EXTERNAL_PLUGIN_EDITOR_HINTS[editorAccess]}</MetaText>
-                    </div>
-                    {/* Keyed by instance so pending values, refusals, filter and page reset on a device switch. */}
-                    <ExternalPluginParameterList key={device.externalInstanceId ?? device.id} device={device} />
-                </Stack>
-            );
-        }
         if (LayoutComponent) {
             return <LayoutComponent device={device} trackId={trackId} parameters={parameters} />;
         }
@@ -141,33 +103,36 @@ export const DeviceInspector = ({ device, trackId, onBack }: DeviceInspectorProp
             return <GenericDeviceLayout device={device} trackId={trackId} parameters={parameters} />;
         }
         return (
-            <div className="px-1">
+            <div>
                 <MetaText>No parameters available for this device.</MetaText>
             </div>
         );
     };
 
+    // A builtin's controls cannot stand in for a third-party plugin's own parameters.
+    if (isExternalPluginDeviceType(device.type)) {
+        return <ExternalPluginDeviceView device={device} trackId={trackId} track={track} onBack={onBack} />;
+    }
+
     return (
-        <Stack gap={4} className="@container p-3">
-            <div
-                data-testid="device-inspector-header"
-                className="sticky top-0 z-10 -mx-3 -mt-3 border-b border-border-soft bg-surface-tray px-3 pt-3 pb-2"
-            >
-                <InspectorDetailHeader
-                    title={<h3 className="truncate text-xs font-medium text-foreground">{device.name}</h3>}
-                    onBack={onBack}
-                    backLabel="Back to track"
-                    actions={
+        <InspectorBody className="@container">
+            <DeviceViewHeader
+                deviceName={device.name}
+                track={track}
+                onBack={onBack}
+                actions={
+                    // The 28px switch lies on the 20px title line, keeping its whole hit target.
+                    <div className="-my-1 shrink-0">
                         <MechanicalSwitch
                             checked={!device.bypassed}
                             onChange={(context) => bypassDevice(device.id, !context)}
                             size="sm"
                         />
-                    }
-                />
-            </div>
+                    </div>
+                }
+            />
             {/* ── Registry-based layout ── */}
             {renderDeviceLayout()}
-        </Stack>
+        </InspectorBody>
     );
 };

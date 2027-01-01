@@ -13,8 +13,7 @@ use tokio::runtime::RuntimeFlavor;
 
 /// The start of every refusal from an instance found unresponsive
 /// ([`PluginControlRefusal::Unresponsive`]). A wire contract: TypeScript
-/// classifies the failure by this text
-/// (`src/modules/PluginHost/useCases/pluginLifecycle/isPluginUnresponsiveFailure.ts`).
+/// classifies the failure by this text.
 const PLUGIN_UNRESPONSIVE_MARKER: &str = "plugin-unresponsive:";
 
 /// Run one of the non-RT control path's blocking bodies — lock acquisition,
@@ -34,7 +33,7 @@ const PLUGIN_UNRESPONSIVE_MARKER: &str = "plugin-unresponsive:";
 ///
 /// Off a multi-threaded runtime — the shell's window-event thread, the app-exit
 /// path, the plugin scan worker, tests — there is no worker to release and the
-/// body runs exactly as it always has. The flavour is checked rather than
+/// body runs directly. The flavour is checked rather than
 /// assumed because `block_in_place` panics on a current-thread runtime or
 /// inside a `LocalSet`, neither of which this crate is reached from.
 pub(super) fn without_stalling_async_worker<ResultValue>(

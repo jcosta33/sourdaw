@@ -182,16 +182,51 @@ describe('affected unit graph adapter', () => {
         expect(current.engineVersions).toEqual(readAffectedUnitEngineVersions());
     });
 
-    it('selects alias and barrel dependents through the resolved runtime graph', async () => {
+    it('keeps excluded and non-v1 decoy specs out of selection and the dependency index', async () => {
         const current = activeGraph();
-        expect(await current.selectForPath('src/aliasTarget.ts')).toEqual([ALIAS_SPEC]);
-        expect(await current.selectForPath('src/internal/leaf.ts')).toEqual([BARREL_SPEC]);
-        expect(await current.selectForPath('src/barrel.ts')).toEqual([BARREL_SPEC]);
-        expect(await current.selectForPaths(['src/aliasTarget.ts', 'src/internal/leaf.ts'])).toEqual([
-            ALIAS_SPEC,
-            BARREL_SPEC,
-        ]);
-        expect(await current.selectForPath(ALIAS_SPEC)).toEqual([ALIAS_SPEC]);
+        const selection = await current.selectAffected(['src/aliasTarget.ts']);
+        for (const decoy of [
+            EXCLUDED_SPEC,
+            'scripts/__tests__/decoy.spec.ts',
+            'electron/decoy.spec.ts',
+            '.agents/decoy.spec.ts',
+        ]) {
+            expect(selection.selectedSpecs).not.toContain(decoy);
+            expect(selection.dependencyIndex).not.toContain(decoy);
+        }
+    }, 30_000);
+
+    it('selects alias and barrel dependents and indexes their resolved runtime dependencies', async () => {
+        const current = activeGraph();
+        const alias = await current.selectAffected(['src/aliasTarget.ts']);
+        expect(alias.selectedSpecs).toEqual([ALIAS_SPEC]);
+        expect(alias.dependencyIndex).toContain('src/aliasTarget.ts');
+
+        const leaf = await current.selectAffected(['src/internal/leaf.ts']);
+        expect(leaf.selectedSpecs).toEqual([BARREL_SPEC]);
+        expect(leaf.dependencyIndex).toEqual(expect.arrayContaining(['src/barrel.ts', 'src/internal/leaf.ts']));
+
+        const barrel = await current.selectAffected(['src/barrel.ts']);
+        expect(barrel.selectedSpecs).toEqual([BARREL_SPEC]);
+        expect(barrel.dependencyIndex).toContain('src/barrel.ts');
+
+        const combined = await current.selectAffected(['src/aliasTarget.ts', 'src/internal/leaf.ts']);
+        expect(combined.selectedSpecs).toEqual([ALIAS_SPEC, BARREL_SPEC]);
+        expect(combined.dependencyIndex).toEqual(
+            expect.arrayContaining(['src/aliasTarget.ts', 'src/barrel.ts', 'src/internal/leaf.ts'])
+        );
+
+        const self = await current.selectAffected([ALIAS_SPEC]);
+        expect(self.selectedSpecs).toEqual([ALIAS_SPEC]);
+        expect(self.dependencyIndex).toContain(ALIAS_SPEC);
+
+        for (const selection of [alias, leaf, barrel, combined, self]) {
+            expect(selection.selectedSpecs).toEqual([...selection.selectedSpecs].sort());
+            expect(selection.dependencyIndex).toEqual([...selection.dependencyIndex].sort());
+            expect(
+                selection.dependencyIndex.every((path) => !path.startsWith('/') && !path.split('/').includes('..'))
+            ).toBe(true);
+        }
     }, 60_000);
 
     it('selects dependents through a symlinked checkout root', async () => {
@@ -202,12 +237,19 @@ describe('affected unit graph adapter', () => {
 
         const linkedGraph = await openAffectedUnitGraph(linkedRoot);
         try {
-            expect(await linkedGraph.selectForPath('src/aliasTarget.ts')).toEqual([ALIAS_SPEC]);
-            expect(await linkedGraph.selectForPaths(['src/aliasTarget.ts', 'src/internal/leaf.ts'])).toEqual([
-                ALIAS_SPEC,
-                BARREL_SPEC,
-            ]);
-            expect(await linkedGraph.selectForPath('src/unreferenced.ts')).toEqual([]);
+            const alias = await linkedGraph.selectAffected(['src/aliasTarget.ts']);
+            expect(alias.selectedSpecs).toEqual([ALIAS_SPEC]);
+            expect(alias.dependencyIndex).toContain('src/aliasTarget.ts');
+
+            const combined = await linkedGraph.selectAffected(['src/aliasTarget.ts', 'src/internal/leaf.ts']);
+            expect(combined.selectedSpecs).toEqual([ALIAS_SPEC, BARREL_SPEC]);
+            expect(combined.dependencyIndex).toEqual(
+                expect.arrayContaining(['src/aliasTarget.ts', 'src/barrel.ts', 'src/internal/leaf.ts'])
+            );
+
+            const unreferenced = await linkedGraph.selectAffected(['src/unreferenced.ts']);
+            expect(unreferenced.selectedSpecs).toEqual([]);
+            expect(unreferenced.dependencyIndex).not.toContain('src/unreferenced.ts');
         } finally {
             await linkedGraph.close();
         }
@@ -215,17 +257,37 @@ describe('affected unit graph adapter', () => {
 
     it('selects literal dynamic imports and import.meta.glob expansions', async () => {
         const current = activeGraph();
-        expect(await current.selectForPath('src/dynamicTarget.ts')).toEqual([DYNAMIC_SPEC]);
-        expect(await current.selectForPath('src/globbed/hit.ts')).toEqual([GLOB_SPEC]);
+        const dynamic = await current.selectAffected(['src/dynamicTarget.ts']);
+        expect(dynamic.selectedSpecs).toEqual([DYNAMIC_SPEC]);
+        expect(dynamic.dependencyIndex).toContain('src/dynamicTarget.ts');
+
+        const glob = await current.selectAffected(['src/globbed/hit.ts']);
+        expect(glob.selectedSpecs).toEqual([GLOB_SPEC]);
+        expect(glob.dependencyIndex).toContain('src/globbed/hit.ts');
     }, 30_000);
 
-    it('does not select type-only edges and prunes a mocked module target', async () => {
+    it('does not index or select type-only edges and prunes a mocked module target', async () => {
         const current = activeGraph();
-        expect(await current.selectForPath('src/typeOnly.ts')).toEqual([]);
-        expect(await current.selectForPath('src/leafTypes.ts')).toEqual([]);
-        expect(await current.selectForPath('src/mocked.ts')).toEqual([]);
-        expect(await current.selectForPath('src/mockedConsumer.ts')).toEqual([MOCK_SPEC]);
-        expect(await current.selectForPath(TYPE_ONLY_SPEC)).toContain(TYPE_ONLY_SPEC);
+        const typeOnly = await current.selectAffected(['src/typeOnly.ts']);
+        expect(typeOnly.selectedSpecs).toEqual([]);
+        expect(typeOnly.dependencyIndex).not.toContain('src/typeOnly.ts');
+
+        const leafTypes = await current.selectAffected(['src/leafTypes.ts']);
+        expect(leafTypes.selectedSpecs).toEqual([]);
+        expect(leafTypes.dependencyIndex).not.toContain('src/leafTypes.ts');
+
+        const mocked = await current.selectAffected(['src/mocked.ts']);
+        expect(mocked.selectedSpecs).toEqual([]);
+        expect(mocked.dependencyIndex).not.toContain('src/mocked.ts');
+
+        const consumer = await current.selectAffected(['src/mockedConsumer.ts']);
+        expect(consumer.selectedSpecs).toEqual([MOCK_SPEC]);
+        expect(consumer.dependencyIndex).toContain('src/mockedConsumer.ts');
+        expect(consumer.dependencyIndex).not.toContain('src/mocked.ts');
+
+        const changedSpec = await current.selectAffected([TYPE_ONLY_SPEC]);
+        expect(changedSpec.selectedSpecs).toEqual([TYPE_ONLY_SPEC]);
+        expect(changedSpec.dependencyIndex).toContain(TYPE_ONLY_SPEC);
     }, 30_000);
 
     it('records resolved Vite config dependencies including transitive imports', () => {
@@ -241,7 +303,9 @@ describe('affected unit graph adapter', () => {
 
     it('selects a spec importing a public asset and plans that non-src path as affected', async () => {
         const current = activeGraph();
-        expect(await current.selectForPath(PUBLIC_ASSET)).toEqual([PUBLIC_ASSET_SPEC]);
+        const selection = await current.selectAffected([PUBLIC_ASSET]);
+        expect(selection.selectedSpecs).toEqual([PUBLIC_ASSET_SPEC]);
+        expect(selection.dependencyIndex).toContain(PUBLIC_ASSET);
         const plan = await buildAffectedUnitPlan(
             {
                 base: 'a'.repeat(40),
@@ -254,13 +318,62 @@ describe('affected unit graph adapter', () => {
         );
         expect(plan.outcome).toBe('affected');
         expect(plan.selectedSpecs).toEqual([PUBLIC_ASSET_SPEC]);
+        expect(plan.affectedCount).toBe(1);
         expect(plan.reasons).toContainEqual({ code: 'graph-affected', path: PUBLIC_ASSET });
     }, 30_000);
 
     it('returns an empty set for an unreferenced source and a filtered-out excluded spec', async () => {
         const current = activeGraph();
-        expect(await current.selectForPath('src/unreferenced.ts')).toEqual([]);
-        expect(await current.selectForPath(EXCLUDED_SPEC)).toEqual([]);
-        expect(await current.selectForPath('src/other.ts')).toEqual([BASELINE_SPEC]);
+        const unreferenced = await current.selectAffected(['src/unreferenced.ts']);
+        expect(unreferenced.selectedSpecs).toEqual([]);
+        expect(unreferenced.dependencyIndex).not.toContain('src/unreferenced.ts');
+
+        const excluded = await current.selectAffected([EXCLUDED_SPEC]);
+        expect(excluded.selectedSpecs).toEqual([]);
+        expect(excluded.dependencyIndex).not.toContain(EXCLUDED_SPEC);
+
+        const other = await current.selectAffected(['src/other.ts']);
+        expect(other.selectedSpecs).toEqual([BASELINE_SPEC]);
+        expect(other.dependencyIndex).toContain('src/other.ts');
     }, 30_000);
+
+    it('returns an empty selection for no changed paths', async () => {
+        const current = activeGraph();
+        await expect(current.selectAffected([])).resolves.toEqual({
+            selectedSpecs: [],
+            dependencyIndex: [],
+        });
+    }, 30_000);
+
+    it('fails closed when the exact v1 spec filters would also match a non-v1 lookalike', async () => {
+        const lookalikeRoot = mkdtempSync(join(tmpdir(), 'pr-affected-unit-graph-lookalike-'));
+        folders.push(lookalikeRoot);
+        writeFileSync(
+            join(lookalikeRoot, 'vite.config.mjs'),
+            [
+                'export default {',
+                '    test: {',
+                '        globals: true,',
+                "        include: ['src/**/*.spec.ts', 'scripts/**/*.spec.ts'],",
+                "        environment: 'node',",
+                '        watch: false,',
+                '    },',
+                '};',
+                '',
+            ].join('\n')
+        );
+        for (const spec of ['src/lookalike.spec.ts', 'scripts/src/lookalike.spec.ts']) {
+            mkdirSync(dirname(join(lookalikeRoot, spec)), { recursive: true });
+            writeFileSync(join(lookalikeRoot, spec), "it('runs', () => { expect(1).toBe(1); });\n");
+        }
+
+        const lookalikeGraph = await openAffectedUnitGraph(lookalikeRoot);
+        try {
+            await expect(lookalikeGraph.selectAffected(['src/lookalike.spec.ts'])).rejects.toThrow(
+                'spec filters matched 2 specs; expected 1 collected v1 specs'
+            );
+        } finally {
+            await lookalikeGraph.close();
+        }
+    }, 60_000);
 });

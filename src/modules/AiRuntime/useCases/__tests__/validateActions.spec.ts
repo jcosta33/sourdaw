@@ -45,9 +45,8 @@ vi.mock('#/modules/Arrangement/stores', () => ({
             return { tracks: arrangementState.tracks, selectedTrackId: null };
         },
     },
-    // Reached only transitively, through the Automation use-case barrel the
-    // validator imports its gain-lane rule from. The validator never reads
-    // either of these.
+    // Reached only transitively: the validator's use-case import pulls in its
+    // gain-lane rule. The validator never reads either of these.
     markerStore: {
         get value() {
             return null;
@@ -55,9 +54,9 @@ vi.mock('#/modules/Arrangement/stores', () => ({
     },
     readMusicalRange: () => null,
     resolveEligibleDeviceWriteTarget: () => null,
-    // Reached only transitively, through the Transport use-case barrel the payload
-    // validator imports its timeline validators from. The validateActions path
-    // these tests exercise never calls or reads any of these.
+    // Reached only transitively: the payload validator's use-case import pulls in
+    // its timeline validators. The validateActions path these tests exercise never
+    // calls or reads any of these.
     activeRecordingRef: {
         current: [],
         capturedRootIdentity: null,
@@ -102,6 +101,11 @@ vi.mock('#/modules/Arrangement/stores', () => ({
     getHeldClips: vi.fn(),
     getTrackEligibility: vi.fn(),
     isFrozenTrackRefusingRecording: vi.fn(),
+    readSoloPadWithholding: vi.fn(() => ({
+        withheldPadTrackIds: new Set<string>(),
+        withheldPadHostTrackIds: new Set<string>(),
+    })),
+    readSoloWithheldPadTrackIds: vi.fn(() => new Set<string>()),
     shouldCreateLiveTrackStrip: vi.fn(),
 }));
 
@@ -234,14 +238,14 @@ describe('validateActions', () => {
         expect(validateActions([action])).toEqual([action]);
     });
 
-    // Every field documented in `handlerContract.ts` as "AiRuntime payload validation
-    // rejects this field" (or "these fields") is pinned here as one (action type,
-    // application-owned field) pair. `hasOnlyInitiatingPayloadKeys` returns `true`
-    // unconditionally for any action type absent from `RUNTIME_ACTION_OVERRIDE_PAYLOAD_KEYS`,
-    // so a documented field with no map entry — or a map entry a maintainer widens to
-    // include it — is otherwise invisible to this suite. A field added to the contract
-    // without a matching row here has nowhere obvious to be pinned; removing the row
-    // that excludes one of these fields reddens the case below instead of shipping quietly.
+    // Application-owned fields the handler/action contract documents as rejected by AI runtime
+    // payload validation are pinned here as (action type, field) pairs.
+    // `hasOnlyInitiatingPayloadKeys` returns `true` unconditionally for any action type absent
+    // from `RUNTIME_ACTION_OVERRIDE_PAYLOAD_KEYS`, so a rejected field with no map entry — or a
+    // map entry a maintainer widens to include it — is otherwise invisible to this suite. A field
+    // added to the contract without a matching row here has nowhere obvious to be pinned;
+    // removing the row that excludes one of these fields reddens the case below instead of
+    // shipping quietly.
     const APPLICATION_OWNED_PAYLOAD_FIELDS = [
         {
             type: 'armTrack',

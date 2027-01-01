@@ -8,10 +8,9 @@ export const YeastChip = ({
     tone = 'rose',
     size = 'xs',
     shape = 'soft',
-    caps = false,
     ...props
 }: ComponentProps<typeof DawPluginChip>): ReactElement => (
-    <DawPluginChip tone={tone} size={size} shape={shape} caps={caps} {...props} />
+    <DawPluginChip tone={tone} size={size} shape={shape} {...props} />
 );
 
 export const YeastKnob = ({ tone = 'rose', ...props }: ComponentProps<typeof RotaryKnob>): ReactElement => (
@@ -41,9 +40,9 @@ export const KnobCol = ({
     onChange: (v: number, isTransient?: boolean) => void;
     min: number;
     max: number;
-    /** Quantization step. Integer-domain params (octave count, velocity) must pass 1 — the
-     *  worker rounds them (Arpeggiator.ts setParam), so a fractional commit here would store
-     *  a value the audio thread silently disagrees with. */
+    /** Quantization step. Integer-domain params (octave count, velocity) must pass 1 —
+     *  `Arpeggiator.setParam` rounds them, so a fractional commit would store a value
+     *  that differs from the one the processor actually uses. */
     step: number;
     unit: string;
     /** Compiled default for this param — alt-click/double-click resets here, not to the live value. */

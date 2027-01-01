@@ -21,6 +21,7 @@ export const scoringinstance_is_active: (a: number) => number;
 export const scoringinstance_is_poly_string_active: (a: number, b: number) => number;
 export const scoringinstance_new: (a: number) => number;
 export const scoringinstance_process: (a: number, b: number) => number;
+export const scoringinstance_reset_analysis: (a: number) => void;
 export const scoringinstance_scale_description: (a: number) => [number, number];
 export const scoringinstance_set_param: (a: number, b: number, c: number, d: number) => void;
 export const __wbindgen_free: (a: number, b: number, c: number) => void;

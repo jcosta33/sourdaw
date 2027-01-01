@@ -1356,12 +1356,12 @@ mod tests {
     /// The allocation guard for the two callbacks on the capture path.
     ///
     /// Both run on real-time threads — the device's capture thread writes and
-    /// the audio thread reads — so ADR 0020 forbids either to allocate or
-    /// free. The interceptor is installed as the test binary's global
-    /// allocator by the scheduler's own guards and exists only in debug
-    /// builds (`assert_no_alloc`'s `disable_release` feature is on by
-    /// default, so in release `assert_no_alloc(f)` is literally `f()`), which
-    /// is why this module is `#[cfg(debug_assertions)]`.
+    /// the audio thread reads — so neither may allocate or free. The
+    /// interceptor is installed as the test binary's global allocator by the
+    /// allocation guards and exists only in debug builds (`assert_no_alloc`'s
+    /// `disable_release` feature is on by default, so in release
+    /// `assert_no_alloc(f)` is literally `f()`), which is why this module is
+    /// `#[cfg(debug_assertions)]`.
     #[cfg(debug_assertions)]
     mod capture_alloc_guards {
         use super::*;

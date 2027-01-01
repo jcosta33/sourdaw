@@ -44,16 +44,6 @@ vi.mock('#/modules/SessionLauncher/useCases', () => ({
     triggerPad: vi.fn(),
 }));
 
-vi.mock('../../trackShortcuts/clearSolos', () => ({ clearSolos: vi.fn() }));
-vi.mock('../../trackShortcuts/addTrack', () => ({ addTrack: vi.fn() }));
-vi.mock('../../trackShortcuts/duplicateClip', () => ({ duplicateClip: vi.fn() }));
-vi.mock('../../trackShortcuts/duplicateClipToNextBar', () => ({ duplicateClipToNextBar: vi.fn() }));
-vi.mock('../../trackShortcuts/zoomTracksVertical', () => ({ zoomTracksVertical: vi.fn() }));
-
-vi.mock('../../workspaceShortcuts/setEditingTool', () => ({ setEditingTool: vi.fn() }));
-vi.mock('../../workspaceShortcuts/zoomToFit', () => ({ zoomToFit: vi.fn() }));
-vi.mock('../../workspaceShortcuts/zoomToSelection', () => ({ zoomToSelection: vi.fn() }));
-
 vi.mock('#/modules/WorkspaceShell/stores', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/WorkspaceShell/stores')>();
     return {
@@ -122,8 +112,8 @@ vi.mock('#/modules/Arrangement/useCases', () => ({
 
 vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/Command/useCases')>()),
-    redo: vi.fn(),
-    undo: vi.fn(),
+    executeUserRedo: vi.fn(),
+    executeUserUndo: vi.fn(),
     pushUndoEntry: vi.fn(),
     executeAppAction: vi.fn(),
     executeUserAppAction: vi.fn(),

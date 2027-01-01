@@ -97,6 +97,15 @@ describe('Toaster morph command admission', () => {
         expect(mocks.commit.mock.calls).toHaveLength(commits);
     });
 
+    it('writes nothing for the pattern that is already chosen', async () => {
+        const initial = currentKit();
+
+        expect(await selectMorphSourcePattern(DEVICE_ID, 'A1')).toBe(false);
+
+        expect(mocks.commit).not.toHaveBeenCalled();
+        expect(currentKit()).toBe(initial);
+    });
+
     it('leaves the session kit untouched when the command refuses or the project switches', async () => {
         const initial = currentKit();
         mocks.commit.mockImplementationOnce(async () => {});

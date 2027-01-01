@@ -56,6 +56,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         getTrackStrip: (trackId: string) => (trackId === 'track-2' ? otherStrip : strip),
     };
     return {
+        readSoloWithheldPadIndexes: actual.readSoloWithheldPadIndexes,
         resolveStoredControllerHosting: actual.resolveStoredControllerHosting,
         findPadOutputHost: actual.findPadOutputHost,
         hasPadOutputHost: actual.hasPadOutputHost,
@@ -64,6 +65,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         isBypassedNoteReceiver: actual.isBypassedNoteReceiver,
         resolveDrumKitBy: actual.resolveDrumKitBy,
         resolveDrumKitOutputGain: actual.resolveDrumKitOutputGain,
+        resolveDrumKitVoice: actual.resolveDrumKitVoice,
         resolveLiveNoteControls: actual.resolveLiveNoteControls,
         resolveNoteReceivingInstrument: actual.resolveNoteReceivingInstrument,
         builtinSynthVoice: { read: vi.fn() },

@@ -8,23 +8,21 @@ import { BUILTIN_PLUGINS } from '../../DeviceParameter';
 import { clampDeviceParameterValue } from '../../DeviceParameterLaw';
 
 /**
- * Three artifacts describe the Crumbs Tune control and, until this file, all
- * three said something different.
+ * Three artifacts describe the Crumbs Tune control and must agree:
  *
- * - The knob in `CrumbsControls.tsx` travels ±24 and reads out `st`.
- * - The descriptor declared ±100 `cents`.
- * - `CrumbsEngine::set_param` clamped to ±2400 into a field named `tune_cents`
- *   — and then never read that field, so the control was inert and none of the
- *   three disagreements ever produced an audible symptom to notice.
+ * - The knob travels ±24 and reads out `st`.
+ * - The descriptor declares ±24 `st`.
+ * - The engine clamps to ±24 semitones and multiplies by 100 cents per
+ *   semitone.
  *
  * The declared range is not cosmetic: `clampDeviceParameterValue` is what binds
- * an automation curve (`applyAutomation`), a loaded preset (`presetLoading`)
- * and a direct `setDeviceParameter` write. So a lane drawn on Tune was bounded
- * by a number that agreed with neither the knob nor the engine.
+ * an automation curve (`applyAutomation`), a loaded preset and a direct
+ * `setDeviceParameter` write. So a lane drawn on Tune was bounded by a number
+ * that had to agree with both the knob and the engine.
  *
- * Both ends are read out of the files production compiles rather than restated
- * here, so this reds when *either* side drifts — including a well-meant edit
- * that moves only one of them.
+ * Both ends are read from production source rather than restated here, so this
+ * reds when *either* side drifts — including a well-meant edit that moves only
+ * one of them.
  */
 
 const REPO_ROOT = resolve(fileURLToPath(import.meta.url), '../../../../../../../');
@@ -79,16 +77,16 @@ function readEngineTuneArm(): EngineTuneArm {
  * The `min`/`max` props of the Tune knob, as TSX source.
  *
  * The knob is the surface a user actually turns, so it is the third party to
- * the contract. Located by its `label`, because prop order is not a contract.
+ * the contract. Located by its `name`, because prop order is not a contract.
  */
 function readTuneKnobTravel(): { readonly min: number; readonly max: number } {
     const source = readSource(CRUMBS_CONTROLS_SOURCE);
     const knobBlock = source
         .split('<Knob')
         .slice(1)
-        .find((block) => block.includes('label="Tune"'));
+        .find((block) => block.includes('name="Tune"'));
     if (!knobBlock) {
-        throw new Error(`No <Knob label="Tune" … /> found in ${CRUMBS_CONTROLS_SOURCE}.`);
+        throw new Error(`No <Knob name="Tune" … /> found in ${CRUMBS_CONTROLS_SOURCE}.`);
     }
     const min = /min=\{(-?[\d.]+)\}/.exec(knobBlock);
     const max = /max=\{(-?[\d.]+)\}/.exec(knobBlock);
@@ -122,10 +120,10 @@ describe('builtin-crumbs tune range', () => {
     });
 
     it('binds an over-range automation or preset value to the top of the knob travel', () => {
-        // The values are the old declared bounds, which is what a curve authored
-        // before this change or a preset saved against it can still carry. Both
-        // are outside the new range, so both move — a case parked inside the
-        // range would agree with the old ±100 declaration and prove nothing.
+        // These are the old ±100-cent bounds, which a curve authored before the
+        // range change or a preset saved against it can still carry. Both are
+        // outside the new ±24 range, so both move; a case parked inside the
+        // range would prove nothing.
         expect(clampDeviceParameterValue({ deviceType: 'builtin-crumbs', paramId: 'tune', value: 100 })).toBe(24);
         expect(clampDeviceParameterValue({ deviceType: 'builtin-crumbs', paramId: 'tune', value: -100 })).toBe(-24);
         // Inside the travel the write is untouched: the clamp must not quantise

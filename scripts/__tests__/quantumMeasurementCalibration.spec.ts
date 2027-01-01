@@ -24,13 +24,11 @@ afterEach(clearTemporaryDirectories);
 
 describe('quantum harness scoped type-aware lint', () => {
     it('passes the scoped oxlint pass over the typed harness files (#4398)', () => {
-        // The census-pinned files (deviceRecipes.js, quantumCostProcessor.js) are
-        // deliberately excluded: typing them moves recorded digests and forces a
-        // reference-machine re-measurement — a sequencing decision the issue keeps
-        // separate. run.mjs and pageHarness.d.mts join the set because tsgolint
-        // resolves this directory's node: imports through the project the runner's
-        // annotations establish; linting a file alone reports the imports as
-        // error-typed, which is an artifact of the standalone parse, not the code.
+        // The census-pinned measurement files are deliberately excluded: typing them moves
+        // recorded digests and forces a reference-machine re-measurement. The runner entry and
+        // the harness declaration join the set because tsgolint resolves this directory's node:
+        // imports through the project the runner's annotations establish; linting a file alone
+        // reports the imports as error-typed, which is an artifact of the standalone parse.
         const result = spawnSync(
             process.execPath,
             [

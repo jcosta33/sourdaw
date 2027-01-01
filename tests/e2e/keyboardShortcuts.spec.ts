@@ -1,5 +1,5 @@
 import { expect, test } from './e2eTest';
-import { launch_new_project, setupWorkspace } from './e2eUtils';
+import { choose_view_entry, launch_new_project, setupWorkspace } from './e2eUtils';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 
@@ -65,7 +65,7 @@ test.describe('Keyboard Shortcuts', () => {
     });
 
     test('Can open preferences dialog', async ({ page }) => {
-        await page.getByRole('button', { name: 'Open Preferences' }).click();
+        await choose_view_entry(page, 'toggle-preferences');
         await expect(page.getByRole('dialog').filter({ hasText: /Preferences/i })).toBeVisible({ timeout: 5000 });
         await page.keyboard.press('Escape');
     });
@@ -78,10 +78,14 @@ test.describe('Keyboard Shortcuts', () => {
 
     test('Can toggle the AI chat panel with Cmd+J', async ({ page }) => {
         await page.keyboard.press(`${MOD}+j`);
-        await expect(page.getByText(/The kitchen is quiet/i)).toBeVisible({ timeout: 5000 });
+        await expect(
+            page.getByText('Ask about music production, finding your way around, or your project.', { exact: true })
+        ).toBeVisible({ timeout: 5000 });
 
         await page.keyboard.press(`${MOD}+j`);
-        await expect(page.getByText(/The kitchen is quiet/i)).toBeHidden();
+        await expect(
+            page.getByText('Ask about music production, finding your way around, or your project.', { exact: true })
+        ).toBeHidden();
     });
 
     test('Metronome toggles with M key', async ({ page }) => {

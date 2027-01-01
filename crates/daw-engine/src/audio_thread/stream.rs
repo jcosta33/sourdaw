@@ -286,8 +286,7 @@ pub(super) fn answer_capture_command<B: InputBackend>(
 /// wait-free thing open to it and nothing else: push a fixed-size `Copy`
 /// event into a preallocated ring. No formatting, no stderr lock, no
 /// allocation, no wait; a full ring drops the report rather than stalling the
-/// audio side. Reporting the error is the drain side's job
-/// (`drain_engine_events`).
+/// audio side. Reporting the error is the drain side's job.
 ///
 /// The side is bound here, where the stream it belongs to is known, because
 /// nothing downstream can recover it: the event is drained long after the
@@ -384,10 +383,10 @@ pub(super) fn build_audio_stream(
 ) -> Result<OwnedDeviceStreams, AudioThreadError> {
     let open = PlatformOutputBackend::open_default_output(DeviceOpenRequest {
         force_default_period: force_default_buffer,
-        // WASAPI Exclusive is an explicit user opt-in (ADR 0027). No engine
-        // setting is wired to it yet, so every open today takes the shared
-        // default; the flag exists on the seam so wiring the setting is a
-        // one-line change here and nowhere else.
+        // WASAPI Exclusive is an explicit user opt-in. No engine setting is
+        // wired to it yet, so every open today takes the shared default; the
+        // flag exists on the seam so wiring the setting is a one-line change
+        // here and nowhere else.
         exclusive: false,
     })?;
 

@@ -186,8 +186,7 @@ async function captureWav(
     expect(saved.aborts).toBe(0);
     expect(saved.requests).toBe(1);
     expect(saved.writables).toBe(1);
-    await expect(dialog.getByRole('button', { name: 'Close' })).toBeVisible();
-    await dialog.getByRole('button', { name: 'Close' }).click();
+    await expect(dialog).toBeHidden({ timeout: 10_000 });
     const path = capture.path;
     const bytes = await readFile(path);
     expect(bytes.length).toBe(saved.bytes);
@@ -292,7 +291,6 @@ test('production Faust plays and exports after slow native loading, refuses a na
         });
         const app = page.frameLocator('iframe[title="Sourdaw"]');
         await expect(app.getByLabel('Sourdaw — start a project')).toBeVisible({ timeout: 90_000 });
-        await app.locator('#launch-demo-project').click();
         await app.getByRole('button', { name: /Nebula Drift/i }).click();
         await holdAndRelease(frame, 'live');
         await expect(app.getByRole('button', { name: 'Nebula Drift (Demo)', exact: true })).toBeVisible({

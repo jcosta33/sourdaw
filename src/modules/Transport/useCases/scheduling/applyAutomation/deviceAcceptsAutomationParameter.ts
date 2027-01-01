@@ -3,6 +3,7 @@ import {
     getAutomationDeviceDescriptor,
     isDeviceParameterAutomatable,
 } from '#/modules/Arrangement/useCases';
+import { engineParameterAdmissionRegistry } from '#/modules/AudioEngine/useCases';
 
 /**
  * Whether a lane is allowed to drive this parameter on this device.
@@ -21,14 +22,19 @@ import {
  * descriptor answers for `external-plugin`.
  */
 export function deviceAcceptsAutomationParameter(
-    device: { type: string; parameterValues: Record<string, number>; externalInstanceId?: string },
+    device: {
+        type: string;
+        parameterValues: Record<string, number>;
+        externalInstanceId?: string;
+        deviceState?: unknown;
+    },
     parameterId: string
 ): boolean {
     if (device.externalInstanceId !== undefined) {
         return acceptsExternalPluginAutomationParameter(device.externalInstanceId, parameterId);
     }
 
-    if (device.parameterValues[parameterId] === undefined) {
+    if (engineParameterAdmissionRegistry.resolveAutomation(device)?.[parameterId] === undefined) {
         return false;
     }
 

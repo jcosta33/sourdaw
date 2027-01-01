@@ -4,6 +4,9 @@ import { type LoopSlot, type LoopStationState } from '../../../stores/loopStatio
 import { loopStationStore } from '../../../stores/loopStationStore';
 import { clearSlot } from '../clearSlot';
 
+const executeLoopSlotGesture = vi.hoisted(() => vi.fn(() => Promise.resolve()));
+vi.mock('../executeLoopSlotGesture', () => ({ executeLoopSlotGesture }));
+
 const loopStationStoreMock = vi.hoisted(() => ({
     value: null as import('../../../stores/loopStationStore').LoopStationState | null,
     set: vi.fn(),
@@ -18,7 +21,7 @@ describe('clearSlot', () => {
         vi.clearAllMocks();
     });
 
-    it('clears layers on the matching slot id', () => {
+    it('requests Clear with the matching slot and its exact committed buffer', async () => {
         const slot: LoopSlot = {
             id: 'slot-a',
             trackId: 't1',
@@ -26,6 +29,7 @@ describe('clearSlot', () => {
             column: 0,
             state: 'playing',
             lengthBeats: 4,
+            audioBufferId: 'L1',
             layers: [{ id: 'L1', layerIndex: 0, recordedAt: '', muted: false, volume: 1 }],
             loopCount: 1,
             volume: 1,
@@ -43,11 +47,13 @@ describe('clearSlot', () => {
 
         loopStationStoreMock.value = baseState;
 
-        clearSlot('slot-a');
+        await clearSlot('slot-a');
 
-        expect(loopStationStore.set).toHaveBeenCalledTimes(1);
-        const next = vi.mocked(loopStationStore.set).mock.calls[0]![0] as LoopStationState;
-        expect(next.slots[0]!.state).toBe('empty');
-        expect(next.slots[0]!.layers).toHaveLength(0);
+        expect(executeLoopSlotGesture).toHaveBeenCalledExactlyOnceWith({
+            kind: 'clear',
+            slotId: 'slot-a',
+            expectedBufferId: 'L1',
+        });
+        expect(loopStationStore.set).not.toHaveBeenCalled();
     });
 });

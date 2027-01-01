@@ -54,7 +54,7 @@ export type PresenceData = {
  * update, or a playhead-only heartbeat) without nulling fields owned by the
  * other broadcast path. The receiver merges deltas onto a per-peer record,
  * so omitted fields preserve their prior value. This prevents the presence
- * flicker that full overwrites caused (one path nulling the other's fields).
+ * flicker that full overwrites would cause (one path nulling the other's fields).
  */
 export type PresenceDelta = Pick<PresenceData, 'peerId' | 'name' | 'color'> &
     Partial<Omit<PresenceData, 'peerId' | 'name' | 'color'>>;
@@ -66,8 +66,8 @@ export type PresenceDelta = Pick<PresenceData, 'peerId' | 'name' | 'color'> &
 export const JOIN_VERSION = 2;
 
 /**
- * Messages sent over the signaling channel (manual exchange or WebSocket).
- * These are used to establish WebRTC connections, not for project data.
+ * Messages exchanged out-of-band to establish WebRTC connections.
+ * These carry no project data.
  */
 export type SignalingMessage =
     | {
@@ -77,12 +77,6 @@ export type SignalingMessage =
           sessionId: string;
           sdp: string;
           pendingPeerId: PeerId;
-          /**
-           * The room capability the relay checks on `join`. It travels with the
-           * invite because the invite is already the thing that grants access —
-           * carrying it separately would mean a second secret to share.
-           */
-          sessionSecret: string;
       }
     | {
           type: 'answer';
@@ -106,21 +100,21 @@ export type PeerMessage =
 
 /** Peer colors for the first 8 collaborators (host is always the first). */
 export const PEER_COLORS = [
-    '#3b82f6', // blue
-    '#ef4444', // red
-    '#22c55e', // green
-    '#f59e0b', // amber
-    '#8b5cf6', // violet
-    '#ec4899', // pink
-    '#06b6d4', // cyan
-    '#f97316', // orange
+    '#3b82f6',
+    '#ef4444',
+    '#22c55e',
+    '#f59e0b',
+    '#8b5cf6',
+    '#ec4899',
+    '#06b6d4',
+    '#f97316',
 ] as const;
 
 /**
  * Deterministically derive a distinct color for a peer slot beyond the
  * curated {@link PEER_COLORS} palette. Spreads hues around the wheel via the
  * golden-angle (~137.5°) so consecutive overflow peers stay visually distinct
- * instead of all collapsing onto the host's blue (the previous fallback).
+ * instead of all collapsing onto the host's blue.
  */
 export function peerColorForIndex(index: number): string {
     if (index < PEER_COLORS.length) {
@@ -131,8 +125,6 @@ export function peerColorForIndex(index: number): string {
     return `hsl(${hue}, 70%, 55%)`;
 }
 
-// -- Sender-controlled identity bounds --
-//
 // Peer id, name, and color strings arrive from remote senders on several
 // ingress paths — presence broadcasts, `peer-info` messages, invite offers,
 // and signaling answers — and are stored, keyed on, and rendered in the
@@ -155,7 +147,7 @@ export const FALLBACK_PEER_COLOR = '#888888';
  * (`#rgb`/`#rgba`/`#rrggbb`/`#rrggbbaa`) and the functional `hsl()/hsla()/
  * rgb()/rgba()` forms (see {@link PEER_COLORS} and {@link peerColorForIndex}).
  * Anything else is rejected so a sender-supplied string can't break out of
- * the CSS gradient value it is interpolated into at PresenceMarker.tsx
+ * the CSS gradient value it is interpolated into
  * (`repeating-linear-gradient(..., ${color}, ...)`).
  */
 const SAFE_CSS_COLOR_RE =
@@ -199,8 +191,6 @@ export function sanitizePeerColor(color: string): string {
     return SAFE_CSS_COLOR_RE.test(bounded) ? bounded : FALLBACK_PEER_COLOR;
 }
 
-// -- Sender-controlled asset-manifest bounds --
-//
 // An asset manifest arrives from a remote peer and declares the dimensions
 // every later chunk is validated against, so the manifest itself decides how
 // much receiver memory a transfer may claim. Each accepted chunk costs a `Map`
@@ -242,8 +232,6 @@ export const MAX_ASSET_NAME_LEN = 256;
 /** Max accepted length for a sender-supplied asset MIME type. */
 export const MAX_ASSET_MIME_LEN = 128;
 
-// -- Asset request retry policy --
-//
 // The scheduler asks for every missing asset in its lookahead window on every
 // tick (~100/s), so the request path itself carries no memory of failure. That
 // memory lives here: a hash whose transfer just ended must wait before it may

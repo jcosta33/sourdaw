@@ -411,7 +411,6 @@ describe('ElasticEditorPanel', () => {
             expect(frames.size).toBe(1);
             expect(drawing.fill).not.toHaveBeenCalled();
             flushFrame();
-            // contentBeats = 100 + 8 at 40 px per beat; the superseded 80-beat width never paints.
             expect(drawing.fill).toHaveBeenCalledWith(0, 0, 4320, 120);
             expect(drawing.fill).not.toHaveBeenCalledWith(0, 0, 3520, 120);
             drawing.fill.mockClear();
@@ -647,7 +646,6 @@ describe('ElasticEditorPanel', () => {
             const TRANSIENT_BEAT = (TRANSIENT_SECONDS * TEMPO) / 60;
             const PEAK_HEIGHT_Y = 120 / 2 - 1 * (120 / 2) * 0.9;
 
-            /** One loud peak at the bin that holds the transient, for a source of `seconds`. */
             function publishImpulse(seconds: number): number {
                 const bins = Math.floor(((seconds * TEMPO) / 60) * BEAT_WIDTH);
                 const peaks = new Float32Array(bins);
@@ -657,7 +655,6 @@ describe('ElasticEditorPanel', () => {
                 return bin;
             }
 
-            /** The x where the painted waveform peaks, and the x of each marker stroke. */
             function observeBeatSpace() {
                 const drawing = observeDrawing();
                 const moves: number[] = [];
@@ -701,7 +698,6 @@ describe('ElasticEditorPanel', () => {
                 if (!clip) {
                     throw new Error('Missing fixture clip');
                 }
-                // A 240-beat source on a clip as long as the source: the canvas is wider than the source.
                 mocks.source.seconds = 120;
                 clip.endBeat = 240;
                 const bin = publishImpulse(120);
@@ -766,7 +762,6 @@ describe('ElasticEditorPanel', () => {
                 flushFrame();
                 expect(observed.peakXs.at(-1)).toBeCloseTo(2 * BEAT_WIDTH, 0);
 
-                // Move m1 from warpedBeat 2 to 3 -> peak moves from 80 to 120.
                 observed.peakXs.length = 0;
                 mocks.warpStates.set('c1', {
                     ...state,
@@ -780,7 +775,6 @@ describe('ElasticEditorPanel', () => {
                 flushFrame();
                 expect(observed.peakXs.at(-1)).toBeCloseTo(3 * BEAT_WIDTH, 0);
 
-                // Toggle enabled off with identical markers -> must redraw back to linear x = 80.
                 observed.peakXs.length = 0;
                 const movedState = mocks.warpStates.get('c1')!;
                 mocks.warpStates.set('c1', { ...movedState, enabled: false });
@@ -809,7 +803,6 @@ describe('ElasticEditorPanel', () => {
                 expect(observed.peakXs).toHaveLength(1);
                 expect(Math.abs(observed.peakXs[0]! - observed.markerXs[0]!)).toBeLessThanOrEqual(1);
                 expect(observed.peakXs[0]).toBe(bin);
-                // The editor opens scrolled to the audible window and dims the trimmed head.
                 const container = screen.getByTestId('elastic-waveform-canvas').parentElement;
                 expect(container?.scrollLeft).toBe(120 * BEAT_WIDTH);
                 expect(observed.drawing.fill).toHaveBeenCalledWith(0, 0, 120 * BEAT_WIDTH, 120);
@@ -847,7 +840,6 @@ describe('ElasticEditorPanel', () => {
 
             it('ends the audible window at the source position a stretched clip reaches', () => {
                 const clip = fixtureClip();
-                // An 8-beat clip at ratio 2 plays 16 beats of the file.
                 mocks.source.seconds = 40;
                 clip.stretchMode = 'repitch';
                 clip.stretchRatio = 2;
@@ -874,7 +866,6 @@ describe('ElasticEditorPanel', () => {
 
             it('leaves undimmed only the source a looped clip replays on every pass', () => {
                 const clip = fixtureClip() as StretchedClip & { loopEnabled?: boolean; loopLength?: number };
-                // A 16-beat clip looping 4 beats plays file beats 0 to 4 (2 s) on every pass.
                 mocks.source.seconds = 40;
                 clip.endBeat = 16;
                 clip.loopEnabled = true;
@@ -892,7 +883,7 @@ describe('ElasticEditorPanel', () => {
             it('leaves undimmed the source a stretched looped clip consumes on every pass', () => {
                 const clip = fixtureClip() as StretchedClip & { loopEnabled?: boolean; loopLength?: number };
                 // Playback restarts each 4-beat pass at file beat 0 and reads source at twice the timeline
-                // rate (`offset + ratio * elapsed`), so a pass consumes 4 x 2 = 8 file beats.
+                // rate, so a pass consumes 8 file beats.
                 mocks.source.seconds = 40;
                 clip.endBeat = 16;
                 clip.loopEnabled = true;
@@ -911,7 +902,6 @@ describe('ElasticEditorPanel', () => {
 
             it('sizes the canvas to the whole source when the source is far longer than the clip', () => {
                 const clip = fixtureClip();
-                // A 4-beat clip of a 120-beat source: only the source extent makes the canvas this wide.
                 mocks.source.seconds = 60;
                 clip.endBeat = 4;
                 observeDrawing();
@@ -1502,7 +1492,7 @@ describe('ElasticEditorPanel', () => {
 
         expect(screen.queryByLabelText('Stretch mode')).not.toBeInTheDocument();
         // The selector renders from STRETCH_MODES alone: the canonical executor
-        // labels, and never the pre-ADR 0024 names.
+        // labels, never retired names.
         for (const label of ['Repitch', 'Phase-vocoder', 'WSOLA', 'Complex', 'Texture', 'Beats']) {
             expect(screen.queryByRole('option', { name: label })).not.toBeInTheDocument();
         }
@@ -1816,7 +1806,6 @@ describe('ElasticEditorPanel', () => {
         });
         mocks.selectElasticMarkers.mockClear();
 
-        // The marker is hit where it is drawn: the dragged position is gone, the stored one is back.
         fireEvent.pointerDown(canvas, { clientX: 69, pointerId: 6 });
         expect(mocks.selectElasticMarkers).not.toHaveBeenCalled();
         fireEvent.pointerDown(canvas, { clientX: 40, pointerId: 7 });
@@ -1845,7 +1834,6 @@ describe('ElasticEditorPanel', () => {
         });
         mocks.selectElasticMarkers.mockClear();
 
-        // The second marker is still drawn at its dragged position, so a press there hits it.
         fireEvent.pointerDown(canvas, { clientX: 100, pointerId: 6 });
         expect(mocks.selectElasticMarkers).toHaveBeenCalledWith(['m2']);
     });
@@ -1885,8 +1873,6 @@ describe('ElasticEditorPanel', () => {
             fireEvent.pointerMove(canvas, { clientX: 69, pointerId: 4 });
         });
 
-        // A second press while the first drag is unreleased ends that drag, committing its own move,
-        // and the unmoved press on the other marker commits nothing.
         fireEvent.pointerDown(canvas, { clientX: 80, pointerId: 5 });
         await act(async () => {
             fireEvent.pointerUp(canvas, { pointerId: 5 });

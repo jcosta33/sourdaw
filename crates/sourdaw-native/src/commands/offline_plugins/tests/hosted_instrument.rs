@@ -382,3 +382,156 @@ fn hosted_instruments_audition_while_stopped_and_release_on_key_off_or_stop() {
         assert_callback(&mut output, 0.0, false, 3 * BLOCK as u64);
     }
 }
+
+#[test]
+fn hosted_instruments_release_held_live_notes_on_deliberate_rolling_locate() {
+    const BLOCK: u32 = 64;
+    const LOCATE_FRAME: u32 = 4_096;
+    const HELD_VELOCITY: u8 = 91;
+    const FRESH_VELOCITY: u8 = 53;
+    let callback_frames = usize::try_from(BLOCK).expect("callback frame count");
+
+    for format in [Format::Clap, Format::Vst3] {
+        let fx = InstalledFx::create(&format!("rolling-locate-{format:?}"));
+        let (mut engine, mut output) =
+            daw_engine::capture_lifecycle_fixture(callback_frames, false)
+                .expect("native output callback");
+        // Drop the state's command producer before the driver reclaims its consumer.
+        let (state, hosted) = state_with_live_instrument(&fx, format);
+        engine
+            .add_hosted_plugin(ENGINE_PLUGIN_ID, Box::new(HostedPluginSlot::new(hosted)))
+            .expect("register the live instrument as a hosted slot");
+        *state.engine.lock().expect("engine") = Some(engine);
+
+        let apply = |commands| {
+            let result = block_on_test(apply_graph_commands(
+                batch(commands),
+                &state,
+                &CrumbsState::default(),
+            ))
+            .expect("submit the rolling locate to the native graph");
+            assert_eq!(result["application"], "applied", "{format:?}: {result}");
+        };
+        let note = |key: u8, velocity: u8| {
+            json!({ "kind": "send-midi-note", "trackId": "t1", "deviceId": "d-fx",
+                    "note": key, "velocity": velocity, "channel": 0, "isNoteOn": true })
+        };
+        let transport = |frame: u32, locate: bool| {
+            json!({ "kind": "set-transport", "playing": true,
+                    "positionSeconds": f64::from(frame) / LIVE_RATE, "locate": locate })
+        };
+        let assert_callback =
+            |output: &mut daw_engine::CaptureLifecycleDriver, level: f32, playhead: u32| {
+                output.service_owner_commands();
+                let pcm = output
+                    .render_pcm(callback_frames)
+                    .expect("native stereo callback PCM");
+                assert_eq!(pcm.len(), callback_frames * 2);
+                for (frame, stereo) in pcm.as_chunks::<2>().0.iter().enumerate() {
+                    assert_eq!(*stereo, [level; 2], "{format:?} callback frame {frame}");
+                }
+                let position = state
+                    .engine
+                    .lock()
+                    .expect("engine")
+                    .as_mut()
+                    .expect("registered engine")
+                    .transport_position_snapshot();
+                assert!(position.playing, "{format:?} keeps rolling");
+                assert_eq!(position.playhead_frame, u64::from(playhead), "{format:?}");
+            };
+        let held_level = instrument_level(format, HELD_VELOCITY);
+        let fresh_level = instrument_level(format, FRESH_VELOCITY);
+        assert!(held_level > 0.0, "the held voice discriminates silence");
+        assert!(fresh_level > 0.0, "the fresh voice discriminates silence");
+        assert_ne!(
+            held_level, fresh_level,
+            "the new voice has a distinct level"
+        );
+
+        apply(vec![strip("t1", json!([fx_device()])), transport(0, false)]);
+        assert_callback(&mut output, 0.0, BLOCK);
+
+        apply(vec![note(60, HELD_VELOCITY)]);
+        assert_callback(&mut output, held_level, 2 * BLOCK);
+        assert_callback(&mut output, held_level, 3 * BLOCK);
+
+        apply(vec![transport(3 * BLOCK, false)]);
+        assert_callback(&mut output, held_level, 4 * BLOCK);
+        assert_callback(&mut output, held_level, 5 * BLOCK);
+
+        apply(vec![transport(LOCATE_FRAME, true)]);
+        assert_callback(&mut output, 0.0, LOCATE_FRAME + BLOCK);
+        assert_callback(&mut output, 0.0, LOCATE_FRAME + 2 * BLOCK);
+
+        apply(vec![note(72, FRESH_VELOCITY)]);
+        assert_callback(&mut output, fresh_level, LOCATE_FRAME + 3 * BLOCK);
+        assert_callback(&mut output, fresh_level, LOCATE_FRAME + 4 * BLOCK);
+    }
+}
+
+#[test]
+fn hosted_instruments_sound_scheduled_notes_at_exact_callback_frames() {
+    const BLOCK: usize = 128;
+    const NOTES: [(usize, usize, u8, u8); 3] =
+        [(3, 5, 60, 32), (127, 130, 64, 64), (192, 200, 67, 96)];
+
+    for format in [Format::Clap, Format::Vst3] {
+        for silent in [false, true] {
+            let fx = InstalledFx::create(&format!("scheduled-callback-{format:?}-{silent}"));
+            let (mut engine, mut output) = daw_engine::capture_lifecycle_fixture(BLOCK, false)
+                .expect("native output callback");
+            // The state's command producer drops before the driver's consumer.
+            let (state, hosted) = state_with_live_instrument(&fx, format);
+            engine
+                .add_hosted_plugin(ENGINE_PLUGIN_ID, Box::new(HostedPluginSlot::new(hosted)))
+                .expect("register the live instrument as a hosted slot");
+            *state.engine.lock().expect("engine") = Some(engine);
+
+            let mut notes = Vec::new();
+            if !silent {
+                for (on, off, key, velocity) in NOTES {
+                    for (frame, is_note_on) in [(on, true), (off, false)] {
+                        notes.push(json!({ "time": frame as f64 / LIVE_RATE, "note": key,
+                            "velocity": velocity, "channel": 0, "isNoteOn": is_note_on }));
+                    }
+                }
+            }
+            let result = block_on_test(apply_graph_commands(
+                batch(vec![
+                    strip("t1", json!([fx_device()])),
+                    schedule_notes(notes),
+                    json!({ "kind": "set-transport", "playing": true,
+                        "positionSeconds": 0, "locate": false }),
+                ]),
+                &state,
+                &CrumbsState::default(),
+            ))
+            .expect("submit scheduled notes to the native graph");
+            assert_eq!(result["application"], "applied", "{format:?}: {result}");
+
+            for block in 0..3 {
+                output.service_owner_commands();
+                let pcm = output
+                    .render_pcm(BLOCK)
+                    .expect("native stereo callback PCM");
+                assert_eq!(pcm.len(), BLOCK * 2, "{format:?} block {block}");
+                for (offset, stereo) in pcm.as_chunks::<2>().0.iter().enumerate() {
+                    let frame = block * BLOCK + offset;
+                    let mut expected = 0.0;
+                    if !silent {
+                        for (on, off, _, velocity) in NOTES {
+                            if (on..off).contains(&frame) {
+                                expected = instrument_level(format, velocity);
+                            }
+                        }
+                    }
+                    assert_eq!(
+                        *stereo, [expected; 2],
+                        "{format:?} silent={silent} frame {frame}"
+                    );
+                }
+            }
+        }
+    }
+}

@@ -60,6 +60,10 @@ function preservesNativeTabTraversal(event: KeyboardEvent): boolean {
     ) {
         return true;
     }
+    return isNativeTabControl(target);
+}
+
+function isNativeTabControl(target: HTMLElement): boolean {
     return (
         target instanceof HTMLButtonElement ||
         target instanceof HTMLInputElement ||
@@ -104,8 +108,8 @@ function closestButton(target: EventTarget | null): HTMLButtonElement | null {
 
 function isShortcutTextEntryTarget(target: EventTarget | null): boolean {
     // Portaled dialogs and menus keep shortcuts like Delete from reaching the
-    // arrangement behind them (#3618). They share the input policy, including
-    // the command palette exception.
+    // arrangement behind them. They share the input policy, including the
+    // command palette exception.
     // A native select owns its navigation keys here. Native Edit routing
     // retains the narrower shared editable-target contract.
     return (
@@ -115,111 +119,290 @@ function isShortcutTextEntryTarget(target: EventTarget | null): boolean {
     );
 }
 
+function dispatchShortcut(event: KeyboardEvent, pointerButton: Element | null): void {
+    if (preservesNativeTabTraversal(event) || preservesNativeButtonActivation(event, pointerButton)) {
+        return;
+    }
+    // A load that replaced the CRDT authority and then failed leaves the
+    // stores holding an empty project while `projectStore` still carries
+    // the *previous* project's `name`/`createdAt` — the metadata write
+    // lives in the batch that never ran. Every global shortcut is still
+    // reachable from the failure dialog, because its button is not an
+    // input and not a canvas editor, and the worst of them is a save:
+    // `saveProject` keys the recent entry off `project.createdAt`, so it
+    // would serialise the emptied stores straight over the user's real
+    // project. Nothing routes to the app until the session is replaced.
+    //
+    // Deliberately no `preventDefault` — the browser's own handling is
+    // harmless here, and swallowing the event would also take the reload
+    // that the failure surface tells the user to perform.
+    if (!shouldDispatchShortcutAppActions()) {
+        return;
+    }
+
+    // A focused editor claims the keys it handles by calling
+    // `preventDefault` in its own handler (the piano roll canvas does,
+    // for Delete / Backspace and its note edits). React's root listener
+    // runs before this bubbling `window` listener, so the flag is
+    // visible here; a claimed key is the editor's alone and must not
+    // also reach a global shortcut such as arrangement clip-delete.
+    // Keys the editor does not claim (undo, redo, Space, save, ...)
+    // keep routing globally, as in every other DAW's note editor.
+    //
+    // Not covered by a claim, by design:
+    //   • Elastic editor — its Delete is a `window` listener and its
+    //     canvas is not focusable, so no React handler can claim it.
+    //     Its double-fire with the global clip-delete needs a
+    //     different mechanism.
+    if (event.defaultPrevented) {
+        return;
+    }
+
+    const target = event.target;
+    const isTextEntry = isShortcutTextEntryTarget(target);
+    // A focused canvas editor (`data-canvas-editor`) keeps only the
+    // editor-safe global shortcuts.
+    const keyTarget = resolveKeyTarget(isTextEntry, target);
+
+    const shouldPreventDefault = handleKeydown({
+        key: resolveShortcutKey(event, currentKeyboardLayoutMap()),
+        mod: event.metaKey || event.ctrlKey,
+        shift: event.shiftKey,
+        alt: event.altKey,
+        repeat: event.repeat,
+        keyTarget,
+        blocksSelectionDeletion: target instanceof Element && target.closest('[data-block-selection-delete]') !== null,
+    });
+
+    if (shouldPreventDefault || (!isTextEntry && claimsButtonActivation(event, pointerButton))) {
+        event.preventDefault();
+    }
+}
+
+function isWithinControlledPopup(id: string, target: EventTarget | null): boolean {
+    return target instanceof Node && document.getElementById(id)?.contains(target) === true;
+}
+
+// A button whose role cannot say it is expanded marks its open popup instead.
+function isPopupOpen(trigger: HTMLButtonElement): boolean {
+    return trigger.getAttribute('aria-expanded') === 'true' || trigger.hasAttribute('data-popup-open');
+}
+
+type PointerPopup = { trigger: HTMLButtonElement; id: string };
+
+function isPopupOrTrigger(popup: PointerPopup, target: EventTarget | null): boolean {
+    return target === popup.trigger || isWithinControlledPopup(popup.id, target);
+}
+
+function getPointerOpenedPopup(trigger: HTMLButtonElement | null, target: EventTarget | null): PointerPopup | null {
+    if (!trigger || !isPopupOpen(trigger) || !(target instanceof Node)) {
+        return null;
+    }
+    const id = trigger.getAttribute('aria-controls');
+    if (!id || !isWithinControlledPopup(id, target)) {
+        return null;
+    }
+    return { trigger, id };
+}
+
+type PointerFocusState = {
+    pointerPressedButton: HTMLButtonElement | null;
+    pointerFocusedButton: Element | null;
+    pendingTrigger: HTMLButtonElement | null;
+    popup: PointerPopup | null;
+    restoredPointerOwner: HTMLButtonElement | null;
+    pointerOwnedDialog: boolean;
+    tabbingInPopup: boolean;
+};
+
+const MODAL_DIALOG_SELECTOR = '[aria-modal="true"], [role="alertdialog"]';
+
+function isWithinModalDialog(target: EventTarget | null): boolean {
+    return target instanceof Element && target.closest(MODAL_DIALOG_SELECTOR) !== null;
+}
+
+function isPointerOwned(state: PointerFocusState, target: EventTarget | null): boolean {
+    if (target === state.pointerFocusedButton || target === state.restoredPointerOwner) {
+        return true;
+    }
+    return state.popup !== null && isPopupOrTrigger(state.popup, target);
+}
+
+// A press on an open dialog's backdrop drops focus to the body, so where a press or a key lands cannot tell whether
+// the dialog has gone.
+function forgetDialogOwnerOnceGone(state: PointerFocusState): void {
+    if (document.querySelector(MODAL_DIALOG_SELECTOR) === null) {
+        state.pointerOwnedDialog = false;
+    }
+}
+
+function pointerdownHandler(state: PointerFocusState, event: PointerEvent): void {
+    forgetDialogOwnerOnceGone(state);
+    state.pointerPressedButton = closestButton(event.target);
+    state.pendingTrigger = state.pointerPressedButton;
+    if (state.pointerPressedButton === state.restoredPointerOwner) {
+        state.restoredPointerOwner = null;
+    }
+    // A button that already holds focus gets no focusin, so the press itself marks it as the pointer's.
+    if (isFocusedButton(state.pointerPressedButton)) {
+        state.pointerFocusedButton = state.pointerPressedButton;
+    }
+}
+
+function focusinHandler(state: PointerFocusState, event: FocusEvent): void {
+    const target = event.target;
+    const pressedButton = state.pointerPressedButton;
+    state.pointerFocusedButton = target instanceof Element && target === pressedButton ? target : null;
+    state.pointerPressedButton = null;
+
+    if (state.pendingTrigger && target === state.pendingTrigger) {
+        return;
+    }
+
+    const openedPopup = getPointerOpenedPopup(state.pendingTrigger, target);
+    if (openedPopup) {
+        state.popup = openedPopup;
+        state.pendingTrigger = null;
+        state.restoredPointerOwner = null;
+        return;
+    }
+    if (state.popup && target === state.popup.trigger && !isPopupOpen(state.popup.trigger)) {
+        state.restoredPointerOwner = state.popup.trigger;
+        state.popup = null;
+        // A press on another button may be what closed this popup, so that press still awaits its own focus.
+        state.pointerPressedButton = pressedButton;
+        return;
+    }
+    // A popup entry can hand focus to the trigger before the trigger stops reading as open.
+    if (state.popup && isPopupOrTrigger(state.popup, target)) {
+        state.pendingTrigger = null;
+        return;
+    }
+    state.pendingTrigger = null;
+    state.popup = null;
+    state.restoredPointerOwner = null;
+}
+
+// A Tab pressed inside the popup keeps it only while focus stays inside, so landing on its trigger leaves it too.
+function endPopupLeftByTab(state: PointerFocusState, target: EventTarget | null): void {
+    if (state.tabbingInPopup && state.popup && !isWithinControlledPopup(state.popup.id, target)) {
+        state.popup = null;
+    }
+}
+
+// A dialog can return focus to another button than the one that opened it, as when that one was deleted.
+function claimFocusAfterDialog(state: PointerFocusState, target: EventTarget | null): void {
+    if (state.pointerOwnedDialog && target instanceof HTMLButtonElement && !isWithinModalDialog(target)) {
+        state.restoredPointerOwner = target;
+    }
+}
+
+function focusoutHandler(state: PointerFocusState, event: FocusEvent): void {
+    const entersDialog = !isWithinModalDialog(event.target) && isWithinModalDialog(event.relatedTarget);
+    if (entersDialog && isPointerOwned(state, event.target)) {
+        state.pointerOwnedDialog = true;
+    }
+    if (event.target === state.pointerFocusedButton) {
+        state.pointerFocusedButton = null;
+    }
+    if (event.target === state.restoredPointerOwner) {
+        state.restoredPointerOwner = null;
+    }
+}
+
+function handler(state: PointerFocusState, event: KeyboardEvent): void {
+    state.pointerPressedButton = null;
+    if (event.key === 'Tab') {
+        state.pointerFocusedButton = null;
+        state.restoredPointerOwner = null;
+        if (!state.tabbingInPopup) {
+            state.popup = null;
+        }
+    }
+    dispatchShortcut(event, state.pointerFocusedButton);
+}
+
+function captureRestoredActivation(state: PointerFocusState, event: KeyboardEvent): void {
+    state.pendingTrigger = null;
+    if (
+        !state.restoredPointerOwner ||
+        event.target !== state.restoredPointerOwner ||
+        !isFocusedButton(event.target) ||
+        !isUnmodifiedActivationKey(event) ||
+        event.defaultPrevented ||
+        resolveKeyTarget(isShortcutTextEntryTarget(event.target), event.target) !== 'workspace'
+    ) {
+        return;
+    }
+    dispatchShortcut(event, state.restoredPointerOwner);
+}
+
+function isMenuKey(event: KeyboardEvent): boolean {
+    return event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey);
+}
+
+// The menu key opens a button's popup just as a press does.
+function claimMenuKeyTrigger(state: PointerFocusState, event: KeyboardEvent): void {
+    const target = event.target;
+    if (!isMenuKey(event) || !isFocusedButton(target)) {
+        return;
+    }
+    if (target === state.pointerFocusedButton || target === state.restoredPointerOwner) {
+        state.pendingTrigger = target;
+    }
+}
+
+function keydownCaptureHandler(state: PointerFocusState, event: KeyboardEvent): void {
+    forgetDialogOwnerOnceGone(state);
+    state.tabbingInPopup =
+        event.key === 'Tab' && state.popup !== null && isWithinControlledPopup(state.popup.id, event.target);
+    captureRestoredActivation(state, event);
+    claimMenuKeyTrigger(state, event);
+}
+
 /**
  * View-layer keyboard shortcut contract exposed to other modules.
  */
 export const useGlobalKeyboardShortcuts = (): void => {
     useEffect(() => {
-        // Only a button that took focus because the pointer pressed it is
-        // mouse-focused. `:focus-visible` cannot tell that from script focus,
-        // autofocus, or focus restoration, which all keep native activation.
-        let pointerPressedButton: HTMLButtonElement | null = null;
-        let pointerFocusedButton: Element | null = null;
-        const pointerdownHandler = (event: PointerEvent) => {
-            pointerPressedButton = closestButton(event.target);
+        const state: PointerFocusState = {
+            pointerPressedButton: null,
+            pointerFocusedButton: null,
+            pendingTrigger: null,
+            popup: null,
+            restoredPointerOwner: null,
+            pointerOwnedDialog: false,
+            tabbingInPopup: false,
         };
-        const focusinHandler = (event: FocusEvent) => {
-            const target = event.target;
-            pointerFocusedButton = target instanceof Element && target === pointerPressedButton ? target : null;
-            pointerPressedButton = null;
+        const onPointerdown = (event: PointerEvent) => pointerdownHandler(state, event);
+        const onFocusin = (event: FocusEvent) => {
+            endPopupLeftByTab(state, event.target);
+            focusinHandler(state, event);
+            claimFocusAfterDialog(state, event.target);
         };
-        const focusoutHandler = (event: FocusEvent) => {
-            if (event.target === pointerFocusedButton) {
-                pointerFocusedButton = null;
-            }
-        };
-        const handler = (event: KeyboardEvent) => {
-            pointerPressedButton = null;
-            if (event.key === 'Tab') {
-                pointerFocusedButton = null;
-            }
-            if (preservesNativeTabTraversal(event) || preservesNativeButtonActivation(event, pointerFocusedButton)) {
-                return;
-            }
-            // A load that replaced the CRDT authority and then failed leaves the
-            // stores holding an empty project while `projectStore` still carries
-            // the *previous* project's `name`/`createdAt` — the metadata write
-            // lives in the batch that never ran. Every global shortcut is still
-            // reachable from the failure dialog, because its button is not an
-            // input and not a canvas editor, and the worst of them is a save:
-            // `saveProject` keys the recent entry off `project.createdAt`, so it
-            // would serialise the emptied stores straight over the user's real
-            // project. Nothing routes to the app until the session is replaced.
-            //
-            // Deliberately no `preventDefault` — the browser's own handling is
-            // harmless here, and swallowing the event would also take the reload
-            // that the failure surface tells the user to perform.
-            if (!shouldDispatchShortcutAppActions()) {
-                return;
-            }
-
-            // A focused editor claims the keys it handles by calling
-            // `preventDefault` in its own handler (the piano roll canvas does,
-            // for Delete / Backspace and its note edits). React's root listener
-            // runs before this bubbling `window` listener, so the flag is
-            // visible here; a claimed key is the editor's alone and must not
-            // also reach a global shortcut such as arrangement clip-delete.
-            // Keys the editor does not claim (undo, redo, Space, save, ...)
-            // keep routing globally, as in every other DAW's note editor.
-            //
-            // Not covered by a claim, by design:
-            //   • Elastic editor — its Delete is a `window` listener and its
-            //     canvas is not focusable, so no React handler can claim it.
-            //     Its double-fire with the global clip-delete needs a
-            //     different mechanism — see
-            //     FINDING-inventory-decisions-backlog.md (#21 residual).
-            //   • Mixer — has no keyboard Delete of its own, so claiming
-            //     would disable delete with no replacement (same finding).
-            if (event.defaultPrevented) {
-                return;
-            }
-
-            const target = event.target;
-            const isTextEntry = isShortcutTextEntryTarget(target);
-            // A focused canvas editor (`data-canvas-editor`) keeps only the
-            // editor-safe global shortcuts; see NOTE_EDITOR_SHORTCUT_IDS.
-            const keyTarget = resolveKeyTarget(isTextEntry, target);
-
-            const shouldPreventDefault = handleKeydown({
-                key: resolveShortcutKey(event, currentKeyboardLayoutMap()),
-                mod: event.metaKey || event.ctrlKey,
-                shift: event.shiftKey,
-                alt: event.altKey,
-                repeat: event.repeat,
-                keyTarget,
-            });
-
-            if (shouldPreventDefault || (!isTextEntry && claimsButtonActivation(event, pointerFocusedButton))) {
-                event.preventDefault();
-            }
-        };
+        const onFocusout = (event: FocusEvent) => focusoutHandler(state, event);
+        const onKeydown = (event: KeyboardEvent) => handler(state, event);
+        const onKeydownCapture = (event: KeyboardEvent) => keydownCaptureHandler(state, event);
 
         const keyupHandler = (event: KeyboardEvent) => {
+            state.tabbingInPopup = false;
             handleKeyup(event.key);
         };
 
         void loadKeyboardLayoutMap();
-        window.addEventListener('pointerdown', pointerdownHandler, true);
-        window.addEventListener('focusin', focusinHandler, true);
-        window.addEventListener('focusout', focusoutHandler, true);
-        window.addEventListener('keydown', handler);
+        window.addEventListener('pointerdown', onPointerdown, true);
+        window.addEventListener('focusin', onFocusin, true);
+        window.addEventListener('focusout', onFocusout, true);
+        window.addEventListener('keydown', onKeydownCapture, true);
+        window.addEventListener('keydown', onKeydown);
         window.addEventListener('keyup', keyupHandler);
 
         return () => {
-            window.removeEventListener('pointerdown', pointerdownHandler, true);
-            window.removeEventListener('focusin', focusinHandler, true);
-            window.removeEventListener('focusout', focusoutHandler, true);
-            window.removeEventListener('keydown', handler);
+            window.removeEventListener('pointerdown', onPointerdown, true);
+            window.removeEventListener('focusin', onFocusin, true);
+            window.removeEventListener('focusout', onFocusout, true);
+            window.removeEventListener('keydown', onKeydownCapture, true);
+            window.removeEventListener('keydown', onKeydown);
             window.removeEventListener('keyup', keyupHandler);
         };
     }, []);

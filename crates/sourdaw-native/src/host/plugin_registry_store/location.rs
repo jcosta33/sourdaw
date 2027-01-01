@@ -96,16 +96,15 @@ pub(crate) fn plugin_file_fingerprint(path: &Path, format: &str) -> Option<FileF
 /// The file whose fingerprint stands for this plugin's version.
 ///
 /// The resolved binary when there is one, and the scanned path itself when
-/// there is not. The fallback is what keeps a bundle this build cannot resolve
-/// a module inside — a VST3 whose `Info.plist` names an executable by some
-/// other route, a layout added after this code was written — exactly as
-/// fingerprintable as it was before any of it was resolved: its row is written,
-/// hydrated and compared against the bundle directory, which is the weaker
-/// answer the store gave every plugin until now. Weaker, because a directory
-/// does not change when a file inside it is rewritten, so such a bundle's rows
-/// are reused until something about the directory itself moves. Losing the row
-/// instead would be worse than weak reuse: the scan would find the plugin,
-/// publish it, persist nothing, and the next launch could not activate it.
+/// there is not. The fallback keeps a bundle this build cannot resolve a module
+/// inside — a VST3 whose property list names an executable by some other
+/// route, a layout this code does not know — fingerprintable: its row is
+/// written, hydrated and compared against the bundle directory, the weaker
+/// answer. Weaker, because a directory does not change when a file inside it is
+/// rewritten, so such a bundle's rows are reused until something about the
+/// directory itself moves. Losing the row instead would be worse than weak
+/// reuse: the scan would find the plugin, publish it, persist nothing, and the
+/// next launch could not activate it.
 pub(crate) fn scanned_file_path(plugin: &ScannedPlugin) -> Option<PathBuf> {
     plugin_file_path(Path::new(&plugin.path), &plugin.format)
 }
@@ -160,19 +159,19 @@ pub(crate) fn scanned_binary_location(plugin: &ScannedPlugin) -> Option<PathBuf>
 /// The VST3 module inside a bundle, by this platform's layout.
 ///
 /// macOS loads a bundle through `CFBundleCreate`, which takes its executable
-/// from `Info.plist`'s `CFBundleExecutable` and is under no obligation to name
-/// it after the bundle. So the plist's answer is asked for first, through the
-/// same CoreFoundation call the loader makes: a bundle whose executable is
+/// from the property list's `CFBundleExecutable` and is under no obligation to
+/// name it after the bundle. So the plist's answer is asked for first, through
+/// the same CoreFoundation call the loader makes: a bundle whose executable is
 /// named for the vendor rather than for the bundle is fingerprinted from the
 /// file the loader opens, not from a conventional name that is not there.
 ///
 /// The remaining two answers are for a bundle CoreFoundation will not name an
-/// executable for — no `Info.plist`, and nothing where it infers the executable
-/// to be. The stem-named path is the convention, and when it is absent the one
-/// regular file in `Contents/MacOS` is the only candidate left. Lowest path
-/// wins among several, so repeated runs resolve the same file — `read_dir`
-/// order is not stable, and an unstable pick would read as a plugin that
-/// changes every scan.
+/// executable for — no property list, and nothing where it infers the
+/// executable to be. The stem-named path is the convention, and when it is
+/// absent the one regular file in `Contents/MacOS` is the only candidate left.
+/// Lowest path wins among several, so repeated runs resolve the same file —
+/// `read_dir` order is not stable, and an unstable pick would read as a plugin
+/// that changes every scan.
 #[cfg(target_os = "macos")]
 pub(super) fn vst3_bundle_binary_location(bundle: &Path) -> Option<PathBuf> {
     let declared = vst3_module::bundle_executable_path(bundle);

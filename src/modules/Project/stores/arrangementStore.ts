@@ -2,6 +2,9 @@ import { createStore } from '#/infra/store/createStore';
 import { createAutomergeStorage } from '#/infra/store/storage/createAutomergeStorage';
 import { isValidMidiNoteExpression, isValidMidiProbabilitySeed, sanitizeMidiStoreState } from '#/modules/MIDI/stores';
 import { type AudioSourceSnapshot, type AudioSourceTile } from '#/utils/audioSourceTime';
+import { areMidiOutputRoutesStructurallyValid, clearInvalidMidiOutputRoutes } from '#/utils/midiOutputRouting';
+
+import { discardInvalidSnapshotMidiRoutes } from './arrangementSnapshotMidiRoutes';
 
 const DOC_PREFIX_ROOT = 'root';
 
@@ -897,9 +900,21 @@ function is_exact_arrangement_store_state(value: unknown): value is ArrangementS
     );
 }
 
+function clearInvalidSnapshotMidiRoutes(state: ArrangementStoreState): ArrangementStoreState {
+    const arrangements = state.arrangements.map((snapshot) => {
+        const tracks = snapshot.tracks.tracks;
+        if (areMidiOutputRoutesStructurallyValid(tracks)) {
+            return snapshot;
+        }
+        return { ...snapshot, tracks: { ...snapshot.tracks, tracks: clearInvalidMidiOutputRoutes(tracks) } };
+    });
+    const changed = arrangements.some((snapshot, index) => snapshot !== state.arrangements[index]);
+    return changed ? { ...state, arrangements } : state;
+}
+
 export function sanitize_arrangement_store_state(value: unknown): ArrangementStoreState {
     if (is_exact_arrangement_store_state(value)) {
-        return value;
+        return clearInvalidSnapshotMidiRoutes(value);
     }
 
     if (!is_plain_object(value)) {
@@ -920,25 +935,28 @@ export function sanitize_arrangement_store_state(value: unknown): ArrangementSto
     if (typeof value.vcaTracksMigrated === 'boolean') {
         sanitized.vcaTracksMigrated = value.vcaTracksMigrated;
     }
-    return sanitized;
+    return clearInvalidSnapshotMidiRoutes(sanitized);
 }
 
 /**
- * Snapshot keys this store removes on purpose, declared to the raw
+ * Snapshot content this store strips on purpose, declared to the raw
  * projection-loss detector.
  *
- * A key the sanitizer drops is content the projection can never return, and the
+ * Content the sanitizer drops is content the projection can never return, and the
  * detector reads that as unrecoverable — repair-required, which refuses every
  * action and every save, including the save that would rewrite the document
- * without the key. So a deliberate discard has to be declared here as well as
+ * without it. So a deliberate discard has to be declared here as well as
  * implemented above: an already-saved document keeps loading, while an
- * undeclared dropped key still reports, which is the whole point of the
- * detector.
+ * undeclared loss still reports, which is the whole point of the detector.
  *
- * One function per discarded shape. The next transient or retired key is a line
- * in the list its function reads, not a new mechanism.
+ * One function per discarded shape. Each discarded key or cleared value is a
+ * line in the list its function reads, not a new mechanism.
  */
-const SNAPSHOT_RAW_DISCARDS = [discard_transient_tracks_section_keys, discard_retired_automation_lane_keys] as const;
+const SNAPSHOT_RAW_DISCARDS = [
+    discard_transient_tracks_section_keys,
+    discard_retired_automation_lane_keys,
+    discardInvalidSnapshotMidiRoutes,
+] as const;
 
 function discard_snapshot_raw_keys(snapshot: unknown): unknown {
     if (!is_plain_object(snapshot)) {

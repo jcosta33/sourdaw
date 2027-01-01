@@ -3,12 +3,14 @@ import { batchStoreUpdates } from '#/infra/store/createStore';
 import { migrateTrimmedClipPassTakes } from '#/modules/Arrangement/useCases';
 import {
     clearRuntimeCachedAudioBuffers,
+    ensureAudioEngineInitialized,
     getAudioContext,
     prepareCachedAudioBuffersFromIdb,
 } from '#/modules/AudioEngine/useCases';
 import { clearUndoHistory, executeAppAction, reconcileSessionUndoForProject } from '#/modules/Command/useCases';
 import {
     captureDurableDocumentWitness,
+    captureProjectRootIdentity,
     compactProject,
     DOC_PREFIX_ROOT,
     getCrdtDoc,
@@ -17,6 +19,8 @@ import {
     startCrdtAutoSave,
 } from '#/modules/CrdtDocument/useCases';
 import { migrateAbsoluteMidiNotes, readLegacyChordTrackMigration } from '#/modules/MIDI/useCases';
+import { ensureTrackStrips, isTransportIdle } from '#/modules/Transport/useCases';
+import { readCommittedLoopStation } from '#/utils/loopStationProjectData';
 
 import { projectOriginalMediaPort } from '../../ports/projectOriginalMediaPort';
 import {
@@ -67,6 +71,33 @@ type LoadProjectInput = {
 
 type PreparedBuffers =
     PreparedDirectoryAudio | NonNullable<Awaited<ReturnType<typeof prepareCachedAudioBuffersFromIdb>>>;
+
+async function restoreIncomingAudioGraph(
+    directory: PreparedProjectDirectoryRead | undefined,
+    explicit: boolean,
+    incomingRootIdentity: string,
+    isTransactionCurrent: () => boolean
+): Promise<void> {
+    if (!directory || !explicit || directory.audioArrivesFromSession) {
+        return;
+    }
+    const stillOwnsProject = () => isTransactionCurrent() && captureProjectRootIdentity() === incomingRootIdentity;
+
+    try {
+        await ensureAudioEngineInitialized();
+        if (!stillOwnsProject() || !isTransportIdle()) {
+            return;
+        }
+        const result = ensureTrackStrips();
+        if (result.status === 'failed') {
+            logger.warn('[loadProject] Incoming audio graph restoration failed:', result.reason);
+        }
+    } catch (error) {
+        if (stillOwnsProject()) {
+            logger.warn('[loadProject] Incoming audio graph restoration failed:', error);
+        }
+    }
+}
 
 function publishPostSwitchFailure(directory: PreparedProjectDirectoryRead | undefined, loadingSet: boolean): void {
     if (!directory && !loadingSet && !projectStore.value?.loading) {
@@ -212,6 +243,14 @@ async function persistDirectorySnapshot(
     return { status: 'persisted', durable };
 }
 
+function collectRootAudioBufferIds(root: { tracks?: unknown; loopStation?: unknown } | undefined): string[] {
+    const bufferIds = new Set(collectTrackStateAudioBufferIds(root?.tracks));
+    for (const slot of readCommittedLoopStation(root?.loopStation).slots) {
+        bufferIds.add(slot.audioBufferId);
+    }
+    return [...bufferIds];
+}
+
 async function runLegacyChordTrackMigration(
     rootDoc: { chordTrack?: unknown } | undefined,
     isCurrent: () => boolean
@@ -304,6 +343,7 @@ export async function loadProject({
         return false;
     }
 
+    const incomingRootIdentity = captureProjectRootIdentity();
     const preparedDirectoryAudio: PreparedDirectoryAudio | null = sourceOutcome.preparedDirectoryAudio;
     const replacedDirectory: ReplacedProject | null = sourceOutcome.replacedDirectory;
     let directoryResetFinalized = false;
@@ -336,8 +376,8 @@ export async function loadProject({
 
     let directoryDurable = true;
     try {
-        const rootDoc = getCrdtDoc<{ chordTrack?: unknown; tracks?: unknown }>(DOC_PREFIX_ROOT);
-        const referencedBufferIds = collectTrackStateAudioBufferIds(rootDoc?.tracks);
+        const rootDoc = getCrdtDoc<{ chordTrack?: unknown; tracks?: unknown; loopStation?: unknown }>(DOC_PREFIX_ROOT);
+        const referencedBufferIds = collectRootAudioBufferIds(rootDoc);
         const preparedBuffers =
             preparedDirectoryAudio ??
             (await prepareStoredProjectAudio(directory, referencedBufferIds, isTransactionCurrent));
@@ -431,6 +471,8 @@ export async function loadProject({
             // instead of asking for the folder again.
             rememberProjectDirectoryRoot(bootBinding.projectId, bootBinding.root);
         }
+
+        void restoreIncomingAudioGraph(directory, explicit, incomingRootIdentity, isTransactionCurrent);
 
         return true;
     } catch (error) {

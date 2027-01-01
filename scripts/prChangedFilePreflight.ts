@@ -1,27 +1,20 @@
 #!/usr/bin/env node
 
 import { execFile, spawn, spawnSync } from 'node:child_process';
-import { lstatSync, readFileSync } from 'node:fs';
+import { lstatSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { devNull, tmpdir } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { stripVTControlCharacters } from 'node:util';
 
+import { FORMAT_DIAGNOSTIC_BYTE_LIMIT, isFormattingTarget, unsafeFormattingTarget } from './formattingSizeAdvisory.ts';
 import { parseQualityReport, readQualityBudget, reconcileQualityBudget } from './lintQualityBudget.ts';
 import { parseChangedRecords, readCheckoutDiff } from './prValidationScopeCheckout.ts';
 import { buildPublicPluginsArgv, expectedPluginFiles, lintThreads } from './runLint.ts';
 
 // Git pathspecs, Prettier and Oxlint interpret metacharacters in target names.
 // Leave those names to the existing full validation rather than broadening a target.
-const SUPPORTED_PATH = /^(?:src\/.+\.tsx?|(?:scripts|electron|tests\/e2e)\/.+\.ts)$/u;
-const UNSAFE_CHARACTERS = '*?[]{}!\\:';
-
-function unsafeTarget(path: string): boolean {
-    return [...path].some((character) => {
-        const code = character.codePointAt(0)!;
-        return code < 32 || code === 127 || code === 0xfffd || UNSAFE_CHARACTERS.includes(character);
-    });
-}
 const MAX_BATCH_BYTES = 16_000;
 
 function changedTargets(root: string, diff: string): string[] {
@@ -35,7 +28,7 @@ function changedTargets(root: string, diff: string): string[] {
         if (/^[RC]/u.test(record.status)) {
             record = records[++index]!;
         }
-        if (record.status === 'D' || !SUPPORTED_PATH.test(record.path) || unsafeTarget(record.path)) {
+        if (record.status === 'D' || !isFormattingTarget(record.path) || unsafeFormattingTarget(record.path)) {
             continue;
         }
         if (lstatSync(resolve(root, record.path), { throwIfNoEntry: false })?.isFile()) {
@@ -87,7 +80,124 @@ function diagnosticText(text: string): string {
         });
 }
 
-async function formattingSuggestion(root: string, target: string): Promise<void> {
+type SuggestionBudget = { remaining: number; bytes: number };
+
+type Region = { before: number; removed: number; after: number; added: number };
+
+function formattingRegions(source: string, formatted: string): Region[] {
+    const directory = mkdtempSync(resolve(tmpdir(), 'sourdaw-format-'));
+    try {
+        writeFileSync(resolve(directory, 'before'), source);
+        writeFileSync(resolve(directory, 'after'), formatted);
+        const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')));
+        env.GIT_CONFIG_NOSYSTEM = '1';
+        env.GIT_CONFIG_GLOBAL = devNull;
+        env.GIT_ATTR_NOSYSTEM = '1';
+        const result = spawnSync(
+            'git',
+            [
+                'diff',
+                '--no-index',
+                '--no-ext-diff',
+                '--no-textconv',
+                '--no-color',
+                '--unified=0',
+                '--inter-hunk-context=0',
+                '--diff-algorithm=myers',
+                '--no-indent-heuristic',
+                '--',
+                'before',
+                'after',
+            ],
+            { cwd: directory, env, encoding: 'utf8', timeout: 2000, killSignal: 'SIGKILL', maxBuffer: 256 * 1024 }
+        );
+        if (result.error || result.status !== 1 || result.signal) {
+            return [];
+        }
+        const regions: Region[] = [];
+        for (const record of result.stdout.split('\n')) {
+            const match = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/u.exec(record);
+            if (!match) {
+                continue;
+            }
+            regions.push({
+                before: Number(match[1]),
+                removed: Number(match[2] ?? 1),
+                after: Number(match[3]),
+                added: Number(match[4] ?? 1),
+            });
+            if (regions.length === 4) {
+                break;
+            }
+        }
+        return regions;
+    } finally {
+        rmSync(directory, { recursive: true, force: true });
+    }
+}
+
+function reportFormattingRegions(target: string, source: string, formatted: string, budget: SuggestionBudget): void {
+    const before = source.split('\n');
+    const after = formatted.split('\n');
+    let line = 0;
+    while (line < Math.max(before.length, after.length) && before[line] === after[line]) {
+        line++;
+    }
+    const regions = formattingRegions(source, formatted);
+    if (regions.length === 0) {
+        return;
+    }
+    const lines = [`Prettier suggestion for ${diagnosticText(target)}, line ${line + 1}`];
+    for (const region of regions.slice(0, 3)) {
+        lines.push(`  @@ -${region.before},${region.removed} +${region.after},${region.added} @@`);
+        const oldStart = region.removed === 0 ? region.before : region.before - 1;
+        const newStart = region.added === 0 ? region.after : region.after - 1;
+        const { removed, added } = region;
+        for (const value of before.slice(oldStart, oldStart + Math.min(removed, 4))) {
+            lines.push(`  - ${diagnosticText(value)}`);
+        }
+        for (const value of after.slice(newStart, newStart + Math.min(added, 4))) {
+            lines.push(`  + ${diagnosticText(value)}`);
+        }
+        if (removed > 4 || added > 4) {
+            lines.push('  … [additional lines truncated]');
+        }
+    }
+    if (!source.endsWith('\n') && formatted.endsWith('\n')) {
+        lines.push('  [terminal newline added]');
+    }
+    if (regions.length > 3) {
+        lines.push('  … [additional regions truncated]');
+    }
+    for (const output of lines) {
+        const bytes = Buffer.byteLength(output) + 1;
+        const notice = '  … [suggestion output truncated]';
+        const noticeBytes = Buffer.byteLength(notice) + 1;
+        if (bytes + noticeBytes > budget.bytes) {
+            if (budget.bytes >= noticeBytes) {
+                console.error(notice);
+            }
+            budget.bytes = 0;
+            return;
+        }
+        console.error(output);
+        budget.bytes -= bytes;
+    }
+}
+
+function reportOversizedFormattingSuggestion(target: string, budget: SuggestionBudget): void {
+    const message =
+        `Prettier suggestion omitted for ${diagnosticText(target)}: ` +
+        'file exceeds the 64 KiB diagnostic input limit.';
+    const bytes = Buffer.byteLength(message) + 1;
+    if (bytes > budget.bytes) {
+        return;
+    }
+    console.error(message);
+    budget.bytes -= bytes;
+}
+
+async function formattingSuggestion(root: string, target: string, budget: SuggestionBudget): Promise<void> {
     let path = root;
     const parts = target.split('/');
     for (const [index, part] of parts.entries()) {
@@ -100,12 +210,16 @@ async function formattingSuggestion(root: string, target: string): Promise<void>
             if (!stat.isDirectory()) {
                 return;
             }
-        } else if (!stat.isFile() || stat.size > 64 * 1024) {
+        } else if (!stat.isFile()) {
+            return;
+        } else if (stat.size > FORMAT_DIAGNOSTIC_BYTE_LIMIT) {
+            reportOversizedFormattingSuggestion(target, budget);
             return;
         }
     }
     const source = readFileSync(path, 'utf8');
-    if (Buffer.byteLength(source) > 64 * 1024) {
+    if (Buffer.byteLength(source) > FORMAT_DIAGNOSTIC_BYTE_LIMIT) {
+        reportOversizedFormattingSuggestion(target, budget);
         return;
     }
     const require = createRequire(import.meta.url);
@@ -116,7 +230,13 @@ async function formattingSuggestion(root: string, target: string): Promise<void>
         const child = execFile(
             process.execPath,
             [prettier, '--stdin-filepath', target],
-            { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024, timeout: 2000, killSignal: 'SIGKILL' },
+            {
+                cwd: root,
+                encoding: 'utf8',
+                maxBuffer: FORMAT_DIAGNOSTIC_BYTE_LIMIT,
+                timeout: 2000,
+                killSignal: 'SIGKILL',
+            },
             (error, stdout) => {
                 if (error || inputFailed) {
                     _resolve(null);
@@ -133,23 +253,10 @@ async function formattingSuggestion(root: string, target: string): Promise<void>
     if (formatted === null || formatted === source) {
         return;
     }
-    const before = source.split('\n');
-    const after = formatted.split('\n');
-    let line = 0;
-    while (line < Math.max(before.length, after.length) && before[line] === after[line]) {
-        line++;
-    }
-    console.error(`Prettier suggestion for ${diagnosticText(target)}, line ${line + 1}`);
-    console.error('  Excerpt (up to four lines per side):');
-    for (const value of before.slice(line, line + 4)) {
-        console.error(`  - ${diagnosticText(value)}`);
-    }
-    for (const value of after.slice(line, line + 4)) {
-        console.error(`  + ${diagnosticText(value)}`);
-    }
+    reportFormattingRegions(target, source, formatted, budget);
 }
 
-async function checkFormatting(root: string, batch: string[], budget: { remaining: number }): Promise<void> {
+async function checkFormatting(root: string, batch: string[], budget: SuggestionBudget): Promise<void> {
     const args = ['exec', 'prettier', '--check', '--', ...batch];
     if (process.env.GITHUB_ACTIONS !== 'true') {
         run(root, args);
@@ -166,7 +273,7 @@ async function checkFormatting(root: string, batch: string[], budget: { remainin
                     child.stderr.pause();
                     process.stderr.once('drain', () => child.stderr.resume());
                 }
-                if (!saturated && bytes + chunk.length <= 64 * 1024) {
+                if (!saturated && bytes + chunk.length <= FORMAT_DIAGNOSTIC_BYTE_LIMIT) {
                     chunks.push(chunk);
                     bytes += chunk.length;
                 } else {
@@ -197,7 +304,7 @@ async function checkFormatting(root: string, batch: string[], budget: { remainin
             }
             budget.remaining--;
             try {
-                await formattingSuggestion(root, target);
+                await formattingSuggestion(root, target, budget);
             } catch {
                 console.error('Prettier suggestion unavailable.');
             }
@@ -221,7 +328,11 @@ function checkQuality(root: string, targets: string[]): void {
             '--format=json',
             ...targets,
         ],
-        { cwd: root, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 }
+        {
+            cwd: root,
+            encoding: 'utf8',
+            maxBuffer: 256 * 1024 * 1024,
+        }
     );
     if (result.error) {
         throw result.error;
@@ -260,7 +371,7 @@ async function checkBatch(
     batch: string[],
     batchLabel: string,
     failures: string[],
-    budget: { remaining: number }
+    budget: SuggestionBudget
 ): Promise<void> {
     await recordFailure(failures, `prettier${batchLabel}`, () => {
         return checkFormatting(root, batch, budget);
@@ -300,7 +411,7 @@ async function preflight(root: string, base: string, head: string): Promise<void
     }
     const targetBatches = batches(changedTargets(root, readCheckoutDiff(root, base, head).diff));
     const failures: string[] = [];
-    const budget = { remaining: 3 };
+    const budget = { remaining: 3, bytes: 16 * 1024 };
     for (const [index, batch] of targetBatches.entries()) {
         let batchLabel = '';
         if (targetBatches.length > 1) {

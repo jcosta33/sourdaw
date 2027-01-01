@@ -1487,3 +1487,415 @@ describe('handleWebMidiCC passing a controller through to a hosted instrument (#
         expect(send_native_live_midi_channel).not.toHaveBeenCalled();
     });
 });
+
+describe('handleWebMidiCC routed live input', () => {
+    it('sends routed sustain press and lift only to the destination hosted instrument', async () => {
+        target_track_id.value = 'source-track';
+        const send_hosted = vi.fn<typeof sendNativeLiveMidiChannel>(async () => true);
+        const release_holds = vi.fn(async () => undefined);
+        const fn = handleWebMidiCC._factory(
+            make_dependencies({
+                getTrackStoreState: () => ({
+                    tracks: [
+                        {
+                            id: 'source-track',
+                            kind: 'midi',
+                            midiOutputTrackId: 'dest-track',
+                            devices: [
+                                { id: 'source-plugin', type: 'external-plugin', externalInstanceId: 'source-instance' },
+                            ],
+                            clips: [],
+                        },
+                        {
+                            id: 'dest-track',
+                            kind: 'midi',
+                            midiOutputTrackId: null,
+                            devices: [
+                                { id: 'dest-plugin', type: 'external-plugin', externalInstanceId: 'dest-instance' },
+                            ],
+                            clips: [],
+                        },
+                    ],
+                    selectedTrackId: 'source-track',
+                }),
+                isDeviceCarriedByNativeSession: () => true,
+                sendNativeLiveMidiChannel: send_hosted,
+                releaseNativeLiveHolds: release_holds,
+            })
+        );
+
+        fn(3, 64, 127);
+        fn(3, 64, 0);
+        await Promise.all(send_hosted.mock.results.map((result) => result.value));
+
+        expect(send_hosted.mock.calls).toEqual([
+            [
+                {
+                    trackId: 'dest-track',
+                    deviceId: 'dest-plugin',
+                    channel: 3,
+                    message: { kind: 'control-change', controller: 64, value: 127 },
+                },
+            ],
+            [
+                {
+                    trackId: 'dest-track',
+                    deviceId: 'dest-plugin',
+                    channel: 3,
+                    message: { kind: 'control-change', controller: 64, value: 0 },
+                    letsGo: { holds: ['sustain'] },
+                },
+            ],
+        ]);
+        expect(release_holds).not.toHaveBeenCalled();
+    });
+
+    const routed_control_tracks = () => ({
+        tracks: [
+            {
+                id: 'source-track',
+                kind: 'midi',
+                midiOutputTrackId: 'dest-track',
+                devices: [{ id: 'source-instrument', type: 'levain' }],
+                clips: [],
+            },
+            {
+                id: 'dest-track',
+                kind: 'midi',
+                midiOutputTrackId: null,
+                devices: [{ id: 'dest-instrument', type: 'levain' }],
+                clips: [],
+            },
+        ],
+        selectedTrackId: 'source-track',
+    });
+
+    const toaster_child_routed_tracks = () => ({
+        tracks: [
+            {
+                id: 'source-track',
+                kind: 'midi',
+                midiOutputTrackId: 'child-track',
+                devices: [{ id: 'source-instrument', type: 'levain' }],
+                clips: [],
+            },
+            {
+                id: 'parent-track',
+                kind: 'midi',
+                midiOutputTrackId: null,
+                devices: [
+                    { id: 'parent-levain', type: 'levain' },
+                    { id: 'parent-toaster', type: 'toaster' },
+                ],
+                clips: [],
+            },
+            {
+                id: 'child-track',
+                kind: 'midi',
+                midiOutputTrackId: null,
+                parentId: 'parent-track',
+                devices: [],
+                clips: [],
+            },
+        ],
+        selectedTrackId: 'source-track',
+    });
+
+    beforeEach(() => {
+        resetLiveInputDispatchFrameFloor();
+        activeNotes.clear();
+        channelToNote.clear();
+        resetChannelControllerState();
+        apply_note_expression.mockClear();
+        mpe_enabled.value = false;
+        target_track_id.value = null;
+        send_native_live_midi_control.mockClear();
+        get_track_strip.mockReset();
+        set_track_gain.mockReset();
+        set_track_pan.mockReset();
+    });
+
+    it('routes a pedal to the routed destination instrument track', () => {
+        target_track_id.value = 'source-track';
+        const set_sustain = vi.fn();
+        get_track_strip.mockReturnValue({
+            deviceNodes: [
+                {
+                    deviceId: 'gb-dest',
+                    type: 'grand-boule',
+                    grandBouleControls: {
+                        ready: true,
+                        setSustain: set_sustain,
+                        setSostenuto: vi.fn(),
+                        setUnaCorda: vi.fn(),
+                    },
+                },
+            ],
+        });
+        const sendNative = vi.fn(async () => true);
+        const fn = handleWebMidiCC._factory(
+            make_dependencies({
+                getTrackStoreState: () => ({
+                    tracks: [
+                        {
+                            id: 'source-track',
+                            kind: 'midi',
+                            midiOutputTrackId: 'dest-track',
+                            devices: [],
+                            clips: [],
+                        },
+                        {
+                            id: 'dest-track',
+                            kind: 'midi',
+                            devices: [{ id: 'gb-dest', type: 'grand-boule' }],
+                            clips: [],
+                        },
+                    ],
+                    selectedTrackId: 'source-track',
+                }),
+                sendNativeLiveMidiControl: sendNative,
+            })
+        );
+
+        fn(0, 64, 100);
+
+        expect(get_track_strip).toHaveBeenCalledWith('dest-track');
+        expect(get_track_strip).not.toHaveBeenCalledWith('source-track');
+        expect(set_sustain).toHaveBeenCalledOnce();
+        expect(set_sustain.mock.calls[0]?.[0]).toBeCloseTo(100 / 127);
+        expect(set_sustain.mock.calls[0]?.[1]).toBe(LIVE_DISPATCH_FRAME);
+        expect(sendNative).toHaveBeenCalledExactlyOnceWith({
+            trackId: 'dest-track',
+            deviceId: 'gb-dest',
+            controller: 64,
+            value: 100,
+            channel: 0,
+        });
+    });
+
+    it('routes CC7 Channel Volume and its LSB 39 to the resolved destination strip', () => {
+        target_track_id.value = 'source-track';
+        const fn = handleWebMidiCC._factory(make_dependencies({ getTrackStoreState: routed_control_tracks }));
+
+        fn(0, 7, 100);
+        fn(0, 39, 43);
+
+        expect(set_track_gain).toHaveBeenNthCalledWith(1, 'dest-track', 100 / 127);
+        expect(set_track_gain).toHaveBeenNthCalledWith(2, 'dest-track', ((100 << 7) | 43) / 16383);
+        expect(set_track_gain).toHaveBeenCalledTimes(2);
+        expect(set_track_pan).not.toHaveBeenCalled();
+        expect(get_track_strip).not.toHaveBeenCalled();
+        expect(send_native_live_midi_control).not.toHaveBeenCalled();
+    });
+
+    it('routes CC10 Pan and its LSB 42 to the resolved destination strip', () => {
+        target_track_id.value = 'source-track';
+        const fn = handleWebMidiCC._factory(make_dependencies({ getTrackStoreState: routed_control_tracks }));
+
+        fn(0, 10, 32);
+        fn(0, 42, 5);
+
+        expect(set_track_pan).toHaveBeenNthCalledWith(1, 'dest-track', ((32 / 127) * 2 - 1) * 50);
+        expect(set_track_pan).toHaveBeenNthCalledWith(2, 'dest-track', ((((32 << 7) | 5) / 16383) * 2 - 1) * 50);
+        expect(set_track_pan).toHaveBeenCalledTimes(2);
+        expect(set_track_gain).not.toHaveBeenCalled();
+        expect(get_track_strip).not.toHaveBeenCalled();
+        expect(send_native_live_midi_control).not.toHaveBeenCalled();
+    });
+
+    it('routes CC7 Channel Volume and its LSB 39 to a routed Toaster child strip', () => {
+        target_track_id.value = 'source-track';
+        const send_hosted = vi.fn<typeof sendNativeLiveMidiChannel>(async () => true);
+        const parent_handle_cc = vi.fn<(cc: number, value: number, sampleFrame?: number) => void>();
+        get_track_strip.mockReturnValue({
+            deviceNodes: [
+                {
+                    type: 'levain',
+                    deviceId: 'parent-levain',
+                    levainControls: { ready: true, handleCc: parent_handle_cc },
+                },
+            ],
+        });
+        const fn = handleWebMidiCC._factory(
+            make_dependencies({
+                getTrackStoreState: toaster_child_routed_tracks,
+                sendNativeLiveMidiChannel: send_hosted,
+            })
+        );
+
+        fn(0, 7, 100);
+        fn(0, 39, 43);
+
+        expect(set_track_gain).toHaveBeenNthCalledWith(1, 'child-track', 100 / 127);
+        expect(set_track_gain).toHaveBeenNthCalledWith(2, 'child-track', ((100 << 7) | 43) / 16383);
+        expect(set_track_gain).toHaveBeenCalledTimes(2);
+        expect(set_track_pan).not.toHaveBeenCalled();
+        expect(get_track_strip).not.toHaveBeenCalled();
+        expect(parent_handle_cc).not.toHaveBeenCalled();
+        expect(send_native_live_midi_control).not.toHaveBeenCalled();
+        expect(send_hosted).not.toHaveBeenCalled();
+    });
+
+    it('routes CC10 Pan and its LSB 42 to a routed Toaster child strip', () => {
+        target_track_id.value = 'source-track';
+        const send_hosted = vi.fn<typeof sendNativeLiveMidiChannel>(async () => true);
+        const parent_handle_cc = vi.fn<(cc: number, value: number, sampleFrame?: number) => void>();
+        get_track_strip.mockReturnValue({
+            deviceNodes: [
+                {
+                    type: 'levain',
+                    deviceId: 'parent-levain',
+                    levainControls: { ready: true, handleCc: parent_handle_cc },
+                },
+            ],
+        });
+        const fn = handleWebMidiCC._factory(
+            make_dependencies({
+                getTrackStoreState: toaster_child_routed_tracks,
+                sendNativeLiveMidiChannel: send_hosted,
+            })
+        );
+
+        fn(0, 10, 32);
+        fn(0, 42, 5);
+
+        expect(set_track_pan).toHaveBeenNthCalledWith(1, 'child-track', ((32 / 127) * 2 - 1) * 50);
+        expect(set_track_pan).toHaveBeenNthCalledWith(2, 'child-track', ((((32 << 7) | 5) / 16383) * 2 - 1) * 50);
+        expect(set_track_pan).toHaveBeenCalledTimes(2);
+        expect(set_track_gain).not.toHaveBeenCalled();
+        expect(get_track_strip).not.toHaveBeenCalled();
+        expect(parent_handle_cc).not.toHaveBeenCalled();
+        expect(send_native_live_midi_control).not.toHaveBeenCalled();
+        expect(send_hosted).not.toHaveBeenCalled();
+    });
+
+    it('keeps CC7 and CC10 on an unrouted Toaster child’s selected strip', () => {
+        target_track_id.value = 'child-track';
+        const fn = handleWebMidiCC._factory(
+            make_dependencies({
+                getTrackStoreState: () => ({
+                    tracks: [
+                        {
+                            id: 'parent-track',
+                            kind: 'midi',
+                            midiOutputTrackId: null,
+                            devices: [{ id: 'toaster-1', type: 'toaster' }],
+                            clips: [],
+                        },
+                        {
+                            id: 'child-track',
+                            kind: 'midi',
+                            midiOutputTrackId: null,
+                            parentId: 'parent-track',
+                            devices: [],
+                            clips: [],
+                        },
+                    ],
+                    selectedTrackId: 'child-track',
+                }),
+            })
+        );
+
+        fn(0, 7, 100);
+        fn(0, 10, 32);
+
+        expect(set_track_gain).toHaveBeenCalledExactlyOnceWith('child-track', 100 / 127);
+        expect(set_track_pan).toHaveBeenCalledExactlyOnceWith('child-track', ((32 / 127) * 2 - 1) * 50);
+        expect(get_track_strip).not.toHaveBeenCalled();
+        expect(send_native_live_midi_control).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        [
+            'a missing destination',
+            [{ id: 'source-track', kind: 'midi', midiOutputTrackId: 'missing-track', devices: [], clips: [] }],
+        ],
+        [
+            'a non-MIDI destination',
+            [
+                { id: 'source-track', kind: 'midi', midiOutputTrackId: 'audio-track', devices: [], clips: [] },
+                {
+                    id: 'audio-track',
+                    kind: 'audio',
+                    midiOutputTrackId: null,
+                    devices: [{ id: 'dest-instrument', type: 'levain' }],
+                    clips: [],
+                },
+            ],
+        ],
+        [
+            'a disabled destination',
+            [
+                { id: 'source-track', kind: 'midi', midiOutputTrackId: 'dest-track', devices: [], clips: [] },
+                {
+                    id: 'dest-track',
+                    kind: 'midi',
+                    midiOutputTrackId: null,
+                    disabled: true,
+                    devices: [{ id: 'dest-instrument', type: 'levain' }],
+                    clips: [],
+                },
+            ],
+        ],
+        [
+            'a routing cycle',
+            [
+                { id: 'source-track', kind: 'midi', midiOutputTrackId: 'hop-track', devices: [], clips: [] },
+                { id: 'hop-track', kind: 'midi', midiOutputTrackId: 'source-track', devices: [], clips: [] },
+            ],
+        ],
+    ])('keeps CC7 and CC10 on the selected strip for %s', (_case, tracks) => {
+        target_track_id.value = 'source-track';
+        const fn = handleWebMidiCC._factory(
+            make_dependencies({ getTrackStoreState: () => ({ tracks, selectedTrackId: 'source-track' }) })
+        );
+
+        fn(0, 7, 100);
+        fn(0, 39, 43);
+        fn(0, 10, 32);
+        fn(0, 42, 5);
+
+        expect(set_track_gain.mock.calls.map(([trackId]) => trackId)).toEqual(['source-track', 'source-track']);
+        expect(set_track_pan.mock.calls.map(([trackId]) => trackId)).toEqual(['source-track', 'source-track']);
+        expect(get_track_strip).not.toHaveBeenCalled();
+        expect(send_native_live_midi_control).not.toHaveBeenCalled();
+    });
+
+    it('records slide but withholds MPE expression while a routed source is muted', () => {
+        mpe_enabled.value = true;
+        target_track_id.value = 'source-track';
+        const key = createWebMidiNoteKey(2, 60);
+        activeNotes.set(key, {
+            channel: 2,
+            note: 60,
+            trackId: 'source-track',
+            instrumentTrackId: 'dest-track',
+            startTime: 0,
+            startBeat: 0,
+        });
+        channelToNote.set(2, key);
+        const fn = handleWebMidiCC._factory(
+            make_dependencies({
+                getTrackStoreState: () => ({
+                    tracks: [
+                        {
+                            id: 'source-track',
+                            kind: 'midi',
+                            midiOutputTrackId: 'dest-track',
+                            muted: true,
+                            devices: [],
+                            clips: [],
+                        },
+                        { id: 'dest-track', kind: 'midi', devices: [], clips: [] },
+                    ],
+                    selectedTrackId: 'source-track',
+                }),
+            })
+        );
+
+        fn(2, 74, 80);
+
+        expect(apply_note_expression).not.toHaveBeenCalled();
+        expect(activeNotes.get(key)?.slide).toBe(80);
+    });
+});

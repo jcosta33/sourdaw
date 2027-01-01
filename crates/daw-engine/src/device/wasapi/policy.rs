@@ -5,10 +5,9 @@
 //! how a WASAPI `HRESULT` maps onto the engine's fixed stream-error
 //! vocabulary, and when a refused Exclusive claim degrades to the shared
 //! path versus failing outright. The COM plumbing behind these decisions
-//! lives in `backend.rs` and implements [`DeviceNegotiation`]; hosts
-//! without a Windows SDK exercise this module directly under `cfg(test)`
-//! with a scripted fake, which is why nothing in this file may name a
-//! `windows`-crate type.
+//! implements [`DeviceNegotiation`]; hosts without a Windows SDK exercise
+//! this module directly under `cfg(test)` with a scripted fake, which is why
+//! nothing here may name a `windows`-crate type.
 
 use super::super::{
     CaptureFn, InputBackend, InputOpenRefusal, InputOpenRequest, NegotiatedInput, OpenInput,
@@ -17,7 +16,7 @@ use super::super::{
 use crate::audio_thread::PREFERRED_BUFFER_FRAMES;
 use crate::engine_events::StreamErrorKind;
 
-// AUDCLNT_E_* facility codes, from `audioclient.h`:
+// AUDCLNT_E_* facility codes:
 // `AUDCLNT_ERR(n)` is `MAKE_HRESULT(SEVERITY_ERROR, FACILITY_AUDCLNT, n)`
 // with `FACILITY_AUDCLNT = 0x889`, i.e. `0x8889_0000 | n`. Mirrored as
 // plain `i32` values so the taxonomy is testable on every host; the
@@ -79,8 +78,7 @@ pub(crate) struct SharedEnginePeriods {
 /// The period to ask `InitializeSharedAudioStream` for: the engine's
 /// preferred period ([`PREFERRED_BUFFER_FRAMES`], the same number the cpal
 /// side requests), clamped into the driver's reported `[min, max]` range —
-/// not the driver minimum. ADR 0027 commits to "a smaller period where the
-/// driver supports it", and the engine's own reason for 512 holds here too:
+/// not the driver minimum. The engine's own reason for 512 holds here too:
 /// a bridged plugin chain must not be woken more often than it can serve.
 /// The driver minimum is reserved for the future explicit low-latency
 /// opt-in and must not become the default request.
@@ -232,9 +230,8 @@ pub(crate) struct FormatRefusal {
     pub hresult: i32,
 }
 
-/// The path a successful negotiation ended on — the fact the diagnostics
-/// line reports, per ADR 0027's requirement that the engine says which
-/// mode it is actually running in.
+/// The path a successful negotiation ended on — what the diagnostics line
+/// reports so the engine says which mode it is actually running in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum WindowsStreamPath {
     /// WASAPI Exclusive — the endpoint is claimed by this stream alone.
@@ -276,8 +273,8 @@ pub(crate) enum ExclusiveClaimOutcome {
     UseExclusive,
     /// The claim was refused for a reason confined to Exclusive mode —
     /// device busy, format not endpoint-native — so the same device is
-    /// still perfectly usable shared. ADR 0027: a refused claim degrades
-    /// to the shared default, never silently and never fatally.
+    /// still perfectly usable shared. A refused claim degrades to the
+    /// shared default, never silently and never fatally.
     DegradeToShared {
         hresult: i32,
     },
@@ -405,7 +402,7 @@ pub(crate) fn negotiate_windows_stream(
                 Err(hresult) => {
                     // IAudioClient3 missing (E_NOINTERFACE) or the driver
                     // refused to negotiate a period for this format: the
-                    // fallback ADR 0027 names — plain shared Initialize.
+                    // fallback is plain shared Initialize.
                     refusals.push(FormatRefusal {
                         source: candidate.source,
                         stage: NegotiationStage::PeriodNegotiation,
@@ -454,13 +451,13 @@ fn try_shared_default(
 
 /// The Windows capture backend: a refusal by name.
 ///
-/// ADR 0027 commits the Windows *output* path to IAudioClient3 and Exclusive
-/// mode; nothing there negotiates a capture endpoint, and Windows capture is
-/// out of scope until jcosta33/sourdaw#2230 owns it. Answering the seam with
-/// a named refusal rather than leaving Windows without an implementation is
-/// what keeps capture from becoming a compile-time fork of the engine: a
-/// Windows session starts exactly as it does today and reports the absence
-/// instead of pretending to have opened something.
+/// The Windows device layer commits the *output* path to IAudioClient3 and
+/// Exclusive mode; nothing there negotiates a capture endpoint, and Windows
+/// capture is out of scope. Answering the seam with a named refusal rather
+/// than leaving Windows without an implementation keeps capture from becoming
+/// a compile-time fork of the engine: a Windows session starts exactly as it
+/// does today and reports the absence instead of pretending to have opened
+/// something.
 pub(crate) struct WasapiInputBackend;
 
 /// Uninhabited: [`WasapiInputBackend`] never returns an open input, so no
@@ -609,8 +606,6 @@ mod tests {
         }
     }
 
-    // ---- period selection ----------------------------------------------
-
     #[test]
     fn the_preferred_period_is_chosen_when_the_range_contains_it() {
         // Not the driver minimum: that stays reserved for the explicit
@@ -758,8 +753,6 @@ mod tests {
         );
     }
 
-    // ---- ladder shape ----------------------------------------------------
-
     #[test]
     fn the_ladder_offers_mix_then_f32_then_i16_without_duplicating_the_mix_rung() {
         // A float mix format IS the f32 rung; probing it twice would record
@@ -807,8 +800,6 @@ mod tests {
             ]
         );
     }
-
-    // ---- shared negotiation ----------------------------------------------
 
     #[test]
     fn a_healthy_device_negotiates_the_preferred_engine_period_on_its_mix_format() {
@@ -985,8 +976,6 @@ mod tests {
         );
     }
 
-    // ---- the Exclusive opt-in ---------------------------------------------
-
     #[test]
     fn an_accepted_exclusive_claim_takes_the_exclusive_path() {
         let mut session = FakeSession::new(MIX_F32_STEREO_48K);
@@ -1078,8 +1067,6 @@ mod tests {
             );
         }
     }
-
-    // ---- error taxonomy ----------------------------------------------------
 
     #[test]
     fn each_hresult_family_maps_onto_its_engine_stream_error_kind() {

@@ -4,10 +4,10 @@ import { parameterGuidance } from './DescriptorGuidance';
 import { NO_SOURCE_SPECIFIC_MODULATION, instrumentGuidance } from './GuidanceProfiles';
 
 /**
- * Guidance for the Faust instruments registered by PluginHost's builtinDSP.ts:
- * Acid Bass 303 and Minimoog Lead. Both compile as polyphonic Faust instruments
- * whose voice allocator writes `freq`, `gate` and `gain` (velocity / 127) on
- * note-on; inspector and automation writes reach every voice at once.
+ * Guidance for the Faust Acid Bass 303 and Minimoog Lead instruments. Both
+ * compile as polyphonic Faust instruments whose voice allocator writes `freq`,
+ * `gate` and `gain` (velocity / 127) on note-on; inspector and automation
+ * writes reach every voice at once.
  */
 
 const noExternalModulation = NO_SOURCE_SPECIFIC_MODULATION;

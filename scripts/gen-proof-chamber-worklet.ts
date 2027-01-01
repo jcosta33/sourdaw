@@ -1,20 +1,11 @@
 #!/usr/bin/env node
 /**
- * Generates src/modules/AudioEngine/wasm/proof_chamber.js from the wasm-pack output.
+ * Generates the worklet bundle from the wasm-pack output: prepends the
+ * shared AudioWorklet-scope polyfills, rewrites the async-init URL to a
+ * served path, and mirrors the wasm-pack declarations.
  *
- * Run automatically as part of `npm run wasm:proof-chamber`. Also run manually after
- * editing public/wasm/proof-chamber/proof_chamber.js during development.
- *
- * What this does:
- *  1. Reads public/wasm/proof-chamber/proof_chamber.js  (wasm-pack generated)
- *  2. Prepends the shared AudioWorklet-scope polyfills for
- *     TextDecoder/TextEncoder/FinalizationRegistry (see workletPolyfills.ts)
- *  3. Replaces `new URL('proof_chamber_bg.wasm', import.meta.url)` with a string path so
- *     Vite does not try to bundle the .wasm from src/ (it lives in public/ and is
- *     served statically). The async init() is never called from worklet processors —
- *     they always use initSync() with pre-fetched bytes.
- *  4. Writes to src/modules/AudioEngine/wasm/proof_chamber.js
- *  5. Mirrors the wasm-pack .d.ts into the worklet tree unchanged.
+ * Worklet processors never call async init(); they use initSync() with
+ * pre-fetched bytes.
  */
 
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -30,11 +21,11 @@ const destFile = join(root, 'src/modules/AudioEngine/wasm/proof_chamber.js');
 
 const generated = readFileSync(srcFile, 'utf8');
 
-// Rewrite `new URL('proof_chamber_bg.wasm', import.meta.url)` to a served string path
-// so Vite doesn't try to bundle the .wasm from src/ (it doesn't exist there — it lives
-// in public/). `String.replace` silently no-ops when the needle is absent, so assert
-// the wasm-bindgen async-init line matched exactly once; a wasm-bindgen output-format
-// change must fail loudly here rather than ship the co-located _bg.wasm path (WB-3).
+// Rewrite the async-init URL to a served string path so Vite doesn't try to
+// bundle the .wasm from the source tree. `String.replace` silently no-ops when
+// the needle is absent, so assert the wasm-bindgen async-init line matched
+// exactly once; an output-format change must fail loudly here rather than ship
+// the co-located binary path.
 const needle = "module_or_path = new URL('proof_chamber_bg.wasm', import.meta.url);";
 const replacement = "module_or_path = '/wasm/proof-chamber/proof_chamber_bg.wasm'; // served from public/";
 const occurrences = generated.split(needle).length - 1;

@@ -1,7 +1,8 @@
-import { readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
+import { TRUSTED_COMMAND_CLOSURES_PATH, trustedLauncherRuntimeFiles } from '../../trusted-github/command-closures.ts';
 import { GITHUB_ORIGIN_URL } from '../../trustedGithubWriteBootstrap.ts';
 
 /**
@@ -33,6 +34,19 @@ export function writeLocalLauncher(
     source = readFileSync(bootstrapPath, 'utf8')
 ): void {
     writeFileSync(bootstrapPath, localLauncherSource(source, originPath));
+}
+
+/** Writes the launcher's pinned runtime modules and data manifest into a fixture checkout. */
+export function writeTrustedLauncherRuntime(root: string): void {
+    const repositoryRoot = join(import.meta.dirname, '../../..');
+    for (const path of trustedLauncherRuntimeFiles) {
+        const target = join(root, path);
+        mkdirSync(dirname(target), { recursive: true });
+        writeFileSync(target, readFileSync(join(repositoryRoot, path)));
+    }
+    const manifest = join(root, TRUSTED_COMMAND_CLOSURES_PATH);
+    mkdirSync(dirname(manifest), { recursive: true });
+    writeFileSync(manifest, readFileSync(join(repositoryRoot, TRUSTED_COMMAND_CLOSURES_PATH)));
 }
 
 /** Publishes `revision` as the fixture origin's main, which is what the launcher then pins. */

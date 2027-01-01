@@ -14,10 +14,6 @@
                 "!src/**/testing/**!",
                 "!src/routeTree.gen.ts!"
             ]
-        },
-        "server": {
-            "entry": ["collab-server.ts!"],
-            "project": ["*.ts!"]
         }
     }
 }

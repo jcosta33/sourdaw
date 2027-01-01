@@ -1,4 +1,4 @@
-import { type ReactElement } from 'react';
+import { type ReactElement, type RefCallback } from 'react';
 
 import { DawCompactCheckbox } from '#/components/daw/DawCompactCheckbox';
 import { DawCompactSelect } from '#/components/daw/DawCompactSelect';
@@ -24,6 +24,8 @@ type KneadEditorToolbarProps = {
     scaleName: string;
     zoom: number;
     onZoomChange: (zoom: number) => void;
+    /** The commit button is gone once the commit has worked. */
+    commitButtonRef: RefCallback<HTMLButtonElement>;
 };
 
 type KneadBlobClipState = Omit<KneadClipState, 'retuneSpeedMs' | 'humanizePercent' | 'formantPreserve'> & {
@@ -46,6 +48,7 @@ type KneadCommitControlsProps = {
     contour: PitchContour | undefined;
     zoom: number;
     onZoomChange: (zoom: number) => void;
+    commitButtonRef: RefCallback<HTMLButtonElement>;
 };
 
 type KneadStateControlProps = {
@@ -60,10 +63,11 @@ type KneadScaleControlsProps = {
 };
 
 const KneadRetuneControl = ({ clipId, kneadState }: KneadStateControlProps): ReactElement => (
-    <Row gap={2}>
-        <span className="text-[10px] uppercase font-bold text-muted-foreground w-12 text-right">Retune</span>
+    <Row gap={2} className="min-w-26">
+        <span className="text-[10px] uppercase font-bold text-muted-foreground w-12 shrink-0 text-right">Retune</span>
         <Slider
-            className="w-24"
+            className="w-24 min-w-12"
+            aria-label="Retune speed"
             value={[kneadState.retuneSpeedMs ?? 25]}
             min={0}
             max={200}
@@ -73,7 +77,7 @@ const KneadRetuneControl = ({ clipId, kneadState }: KneadStateControlProps): Rea
 );
 
 const KneadScaleControls = ({ clipId, keyRoot, scaleName }: KneadScaleControlsProps): ReactElement => (
-    <Row gap={3}>
+    <Row gap={3} shrink={false}>
         <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Scale</p>
         <Row gap={1}>
             <DawCompactSelect
@@ -116,10 +120,13 @@ const KneadScaleControls = ({ clipId, keyRoot, scaleName }: KneadScaleControlsPr
 
 const KneadHumanizeControls = ({ clipId, kneadState }: KneadStateControlProps): ReactElement => (
     <>
-        <Row gap={2}>
-            <span className="text-[10px] uppercase font-bold text-muted-foreground w-12 text-right">Human</span>
+        <Row gap={2} className="min-w-26">
+            <span className="text-[10px] uppercase font-bold text-muted-foreground w-12 shrink-0 text-right">
+                Human
+            </span>
             <Slider
-                className="w-24"
+                className="w-24 min-w-12"
+                aria-label="Humanize"
                 value={[kneadState.humanizePercent ?? 40]}
                 min={0}
                 max={100}
@@ -129,7 +136,7 @@ const KneadHumanizeControls = ({ clipId, kneadState }: KneadStateControlProps): 
                 }
             />
         </Row>
-        <Row gap={2} className="px-3 border-l border-border">
+        <Row gap={2} shrink={false} className="px-3 border-l border-border">
             <DawCompactCheckbox
                 checked={kneadState.formantPreserve ?? true}
                 onChange={(event) =>
@@ -153,7 +160,7 @@ const KneadHumanizeControls = ({ clipId, kneadState }: KneadStateControlProps): 
 const KneadEditorBlobControls = ({ clipId, kneadState, keyRoot, scaleName }: KneadBlobControlsProps): ReactElement => (
     <>
         <KneadRetuneControl clipId={clipId} kneadState={kneadState} />
-        <div className="h-4 w-[1px] bg-border mx-1" />
+        <div className="h-4 w-[1px] shrink-0 bg-border mx-1" />
         <KneadScaleControls clipId={clipId} keyRoot={keyRoot} scaleName={scaleName} />
         <KneadHumanizeControls clipId={clipId} kneadState={kneadState} />
     </>
@@ -166,6 +173,7 @@ const KneadEditorCommitControls = ({
     contour,
     zoom,
     onZoomChange,
+    commitButtonRef,
 }: KneadCommitControlsProps): ReactElement => {
     // Knead is a non-destructive edit until it is baked. `commitPitchEdit` renders
     // the blob pitch offsets into a new audio file and repoints the clip at it.
@@ -186,9 +194,10 @@ const KneadEditorCommitControls = ({
         });
     };
     return (
-        <Row gap={2} className="ml-auto">
+        <Row gap={2} className={canCommitPitchEdit ? 'ml-auto min-w-48' : 'ml-auto min-w-21'}>
             {canCommitPitchEdit ? (
                 <Button
+                    ref={commitButtonRef}
                     variant="default"
                     size="xs"
                     className="h-7 px-2 text-[11px] font-semibold"
@@ -197,9 +206,10 @@ const KneadEditorCommitControls = ({
                     Bounce & Commit
                 </Button>
             ) : null}
-            <span className="text-[10px] uppercase font-bold text-muted-foreground">Zoom</span>
+            <span className="text-[10px] uppercase font-bold text-muted-foreground shrink-0">Zoom</span>
             <Slider
-                className="w-24"
+                className="w-24 min-w-12"
+                aria-label="Zoom"
                 value={[zoom * 100]}
                 min={50}
                 max={400}
@@ -219,11 +229,9 @@ export const KneadEditorToolbar = ({
     scaleName,
     zoom,
     onZoomChange,
+    commitButtonRef,
 }: KneadEditorToolbarProps): ReactElement => (
-    <Row
-        gap={6}
-        className="absolute top-0 left-0 right-0 h-10 bg-surface-base/90 backdrop-blur-md border-b px-4 z-20 shadow-sm"
-    >
+    <Row gap={3} className="h-[38px] shrink-0 border-b bg-surface-base px-4">
         {hasKnead && kneadState && kneadState.blobs.length > 0 ? (
             <KneadEditorBlobControls clipId={clipId} kneadState={kneadState} keyRoot={keyRoot} scaleName={scaleName} />
         ) : null}
@@ -234,6 +242,7 @@ export const KneadEditorToolbar = ({
             contour={contour}
             zoom={zoom}
             onZoomChange={onZoomChange}
+            commitButtonRef={commitButtonRef}
         />
     </Row>
 );

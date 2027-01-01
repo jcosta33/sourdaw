@@ -1,8 +1,8 @@
 /**
  * AudioWorkletProcessor for the Proof mastering suite.
  *
- * Uses the generated wasm-bindgen JS bindings (daw_dsp.js) via initSync so all
- * WASM memory management is handled by the generated glue — no manual malloc/free.
+ * Uses the generated wasm-bindgen JS bindings via initSync so all WASM memory
+ * management is handled by the generated glue — no manual malloc/free.
  *
  * Effect processor: reads inputs[0], writes outputs[0].
  * Handles the full mastering chain via WASM (EQ → Dynamics → Imager → Exciter → Limiter).
@@ -37,10 +37,9 @@ import { WasmView } from './wasmView';
 import { createProcessFault, reportProcessFault } from './workletProcessFault';
 
 /**
- * Port message discriminants, restated from the app-side owner
- * `src/infra/audioWorklet/workletPortMessages.ts` because this processor runs
- * in the isolated worklet realm and must not import app-side code; pinned
- * equal by `__tests__/workletPortMessageParity.spec.ts`.
+ * Port message discriminants restated for the isolated worklet realm: the
+ * worklet cannot import app-side code, so the main-thread values are mirrored
+ * here.
  */
 export const INIT_SAB_MESSAGE_TYPE = 'init-sab';
 export const LATENCY_CHANGED_MESSAGE_TYPE = 'latency-changed';
@@ -63,8 +62,8 @@ type ProofParamAutomationSchedule = {
 };
 
 /**
- * Telemetry slot geometry, mirroring `engine/telemetryAllocator.ts`. The slot
- * is read as both `Float32Array` and `Int32Array`, so its start must carry
+ * Telemetry slot geometry, mirroring the main-thread telemetry allocator. The
+ * slot is read as both `Float32Array` and `Int32Array`, so its start must carry
  * 4-byte alignment and the whole slot must sit inside the shared buffer.
  */
 const TELEMETRY_SLOT_FLOATS = 32;
@@ -78,19 +77,13 @@ function isRecord(value: unknown): value is UnknownRecord {
 /**
  * True when `value` carries exactly `keys` as own enumerable properties.
  *
- * `Object.keys(value).every(...)` allocated a fresh key array for every
- * inbound record, on the AudioWorklet thread — several per accepted control,
- * since each message is judged by four or five of these calls. `for…in` does
- * not: the engine keeps the enumeration order on the object's shape and reuses
- * it, and control traffic is the same handful of shapes over and over, so the
- * steady-state cost drops to zero arrays per message.
- *
- * What this does *not* buy is a constant bound against a hostile record. The
- * early exit stops the key *comparisons*, but a first-seen shape still has to
- * be enumerated once before the loop body runs, so a record carrying thousands
- * of properties still costs proportional work the first time that shape is
- * seen. Bounding that would mean refusing an oversized record before
- * enumerating it, which the structured-clone boundary gives no way to do.
+ * `for…in` avoids allocating a fresh key array per inbound record on the
+ * AudioWorklet thread, which `Object.keys` would do for every check. The early
+ * exit bounds key comparisons, not enumeration: a first-seen shape is still
+ * enumerated once, so a record carrying thousands of properties costs
+ * proportional work the first time that shape is seen. Bounding that would
+ * mean refusing an oversized record before enumerating it, which the
+ * structured-clone boundary gives no way to do.
  *
  * An inherited enumerable key is rejected rather than skipped, so a hostile
  * prototype cannot smuggle a key past the own-property check.
@@ -171,8 +164,8 @@ class ProofProcessor extends AudioWorkletProcessor {
     _lastFallbackControlSequence = 0;
     _paramAutomation: ProofParamAutomationSchedule[] = [];
     // Cached WASM linear-memory views — reused across render quanta so process()
-    // performs no per-block Float32Array allocation (audit RT-1); each revalidates
-    // on a memory.grow() buffer-identity change (audit RT-7). See wasmView.ts.
+    // performs no per-block Float32Array allocation; each revalidates on a
+    // memory.grow() buffer-identity change.
     _inLeftView = new WasmView();
     _inRightView = new WasmView();
     _outLeftView = new WasmView();
@@ -209,8 +202,7 @@ class ProofProcessor extends AudioWorkletProcessor {
                 // Same policy as the process() catch below. A throw at the wasm
                 // boundary may leave the instance trapped, and a trap carries no
                 // message, so it cannot be told apart from a recoverable error.
-                // Reporting only while `!_ready` left a post-startup fault in a
-                // worklet console, with the device still accepting work after.
+                // Report it and stop accepting work.
                 console.error('ProofProcessor error:', error);
                 this._faulted = true;
                 this.port.postMessage({
@@ -240,13 +232,14 @@ class ProofProcessor extends AudioWorkletProcessor {
     /**
      * Map the telemetry slot that starts at `byteOffset` inside `sab`.
      *
-     * A malformed slot description is ignored, never thrown on. `typeof
-     * byteOffset === 'number'` was the whole guard, so a negative, fractional,
-     * non-finite, misaligned or out-of-bounds offset made `new Float32Array`
-     * throw into the onmessage catch — which marks the processor faulted for
-     * the rest of its life. A bad initialization message must cost telemetry,
-     * not the audio the device was passing perfectly well. Both views must fit
-     * whole, so the offset is bounded by the buffer minus one complete slot.
+     * A malformed slot description is ignored, never thrown on. A negative,
+     * Infinity, misaligned or out-of-bounds offset would make `new Float32Array`
+     * throw into the onmessage catch, which marks the processor faulted for the
+     * rest of its life. A fractional offset truncates and NaN coerces to offset
+     * 0, so either can silently map the wrong slot. A bad initialization message
+     * must cost telemetry, not the audio the device was passing perfectly well.
+     * Both views must fit whole, so the offset is bounded by the buffer minus
+     * one complete slot.
      */
     _initTelemetrySlot(sab: unknown, byteOffset: unknown): void {
         if (
@@ -412,10 +405,10 @@ class ProofProcessor extends AudioWorkletProcessor {
                 break;
             }
             case 'reorder': {
-                // Same shape check the live namespace applies. Indexing an
-                // `order` that is missing, null or not an array threw a
-                // TypeError into the onmessage catch and faulted the device
-                // permanently.
+                // Indexing a missing or null `order` would throw a TypeError
+                // into the onmessage catch and fault the device permanently. A
+                // present `order` must still be the module-index permutation the
+                // live reorder path validates before the reorder call.
                 const order = msg.order;
                 if (isModuleOrder(order)) {
                     inst.reorder(order[0], order[1], order[2], order[3], order[4]);
@@ -527,11 +520,11 @@ class ProofProcessor extends AudioWorkletProcessor {
 
             // Re-read the live buffer AFTER process(): a Rust-side allocation can
             // grow the linear memory mid-call and detach the buffer the inputs were
-            // written into, so output views must map the post-grow buffer (audit
-            // RT-7). Reusing the pre-call `mem` here would let the cache hand back a
-            // view over a detached (zero-length) buffer and silently emit stale
-            // samples. Steady state (no grow) leaves the identity unchanged and
-            // reuses the cached view with no allocation.
+            // written into, so output views must map the post-grow buffer. Reusing
+            // the pre-call `mem` here would let the cache hand back a view over a
+            // detached (zero-length) buffer and silently emit stale samples.
+            // Steady state (no grow) leaves the identity unchanged and reuses the
+            // cached view with no allocation.
             const outMem = this._memory?.buffer ?? mem;
 
             out0.set(this._outLeftView.get(outMem, outLeftPtr, frames));
@@ -544,11 +537,11 @@ class ProofProcessor extends AudioWorkletProcessor {
             if (this._meterCounter >= 8) {
                 this._meterCounter = 0;
                 if (this._sabView) {
-                    // Seqlock publish (audit RT-2): bump the counter odd (write in
-                    // progress), write the 25 fields, then bump it even (write
-                    // complete). A reader that samples an odd or changed counter
-                    // around its read retries, so it never consumes a snapshot torn
-                    // across these non-atomic float writes.
+                    // Seqlock publish: bump the counter odd (write in progress),
+                    // write the 25 fields, then bump it even (write complete). A
+                    // reader that samples an odd or changed counter around its read
+                    // retries, so it never consumes a snapshot torn across these
+                    // non-atomic float writes.
                     beginTelemetryPublish(this._sabSeqView);
                     this._sabView[0] = inst.get_input_lufs();
                     this._sabView[1] = inst.get_output_lufs();

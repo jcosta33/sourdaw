@@ -371,9 +371,8 @@ class CrustProcessor extends AudioWorkletProcessor {
         // so latency is re-read after every accepted control.
         const oldLatency = this._instance.get_latency_samples();
         // `applyCrustParam` names the parameter from `CRUST_DSP_PARAM_NAMES`,
-        // the table the native body reads too (`CrustBody::set_param`,
-        // `crates/daw-engine/src/scheduler.rs`), so a strip that moves between
-        // the two runtimes addresses one limiter.
+        // the table the native body reads too (`CrustBody::set_param`), so a strip
+        // that moves between the two runtimes addresses one limiter.
         applyCrustParam(this._instance, parameterId, value);
         const newLatency = this._instance.get_latency_samples();
         if (newLatency !== oldLatency) {

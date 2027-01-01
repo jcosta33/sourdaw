@@ -51,7 +51,7 @@ const CompRegionOverlay = ({
         <Row
             justify="between"
             gap={1}
-            className="absolute top-0 bottom-0 rounded-sm border border-[var(--color-accent-cyan)]/70 bg-[var(--color-accent-cyan)]/15 px-1.5 text-[9px] font-semibold text-[var(--color-accent-cyan)]"
+            className="absolute top-0 bottom-0 rounded-sm border border-[var(--color-cyan-on-shade)]/70 bg-[var(--color-accent-cyan)]/15 px-1.5 text-[9px] font-semibold text-[var(--color-cyan-on-shade)]"
             style={{ left, width: Math.max(8, width) }}
             title={`Comp: ${take.name} (${region.startBeat.toFixed(2)}–${region.endBeat.toFixed(2)})`}
         >
@@ -332,6 +332,7 @@ export const TakeLanePanel = ({ trackId, trackName, trackColor }: TakeLanePanelP
 
     const [laneWidthPx, setLaneWidthPx] = useState<number>(0);
     const laneStripRef = useRef<HTMLDivElement>(null);
+    const addTakeRef = useRef<HTMLButtonElement>(null);
 
     if (!track) {
         return <div className="px-3 py-2 text-[10px] text-muted-foreground">Track not found.</div>;
@@ -349,8 +350,20 @@ export const TakeLanePanel = ({ trackId, trackName, trackColor }: TakeLanePanelP
     const { minBeat, maxBeat } = resolveTakeLaneSpan(clips, takes);
     const activeCompRegions: CompRegion[] = lane?.activeCompRegions ?? [];
 
-    const handleAddLane = (): void => {
+    const handleAddLane = (event: MouseEvent<HTMLButtonElement>): void => {
+        const initializeButton = event.currentTarget;
+        const hadFocus = document.activeElement === initializeButton;
+        const existingLane = getTakeLaneForTrack(trackId);
+
         addTakeLane(trackId);
+
+        if (event.detail !== 0 || existingLane || !hadFocus || document.activeElement !== initializeButton) {
+            return;
+        }
+
+        if (getTakeLaneForTrack(trackId)) {
+            addTakeRef.current?.focus();
+        }
     };
 
     const handleAddTakeFromClips = (): void => {
@@ -381,7 +394,7 @@ export const TakeLanePanel = ({ trackId, trackName, trackColor }: TakeLanePanelP
     };
 
     return (
-        <div className="border-l-2 border-[var(--color-accent-mint)]/40 bg-surface-well/60 pb-1">
+        <div className="border-l-2 border-[var(--color-accent-mint)]/40 bg-timeline-lane/60 pb-1">
             <Row gap={2} className="px-2 py-1 text-[10px]">
                 <Layers className="size-3 shrink-0 text-[var(--color-accent-mint)]" aria-hidden="true" />
                 <span
@@ -403,6 +416,7 @@ export const TakeLanePanel = ({ trackId, trackName, trackColor }: TakeLanePanelP
                                 size="xs"
                                 aria-label="Add take"
                                 data-testid="take-lane-add"
+                                ref={addTakeRef}
                                 onClick={handleAddTakeFromClips}
                             >
                                 <Plus className="size-3" aria-hidden="true" />

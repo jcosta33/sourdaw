@@ -131,7 +131,7 @@ describe('panicLiveNotes', () => {
 
     it('still releases held notes when the outbound broadcast is suppressed', () => {
         // The incoming-CC-120/123 path suppresses the echo so a loopback port
-        // cannot bounce the panic back at us forever (audit MD-6).
+        // cannot bounce the panic back at us forever.
         panicLiveNotes({ notifyOutputs: false });
 
         expect(release_all_active_notes).toHaveBeenCalledTimes(1);
@@ -144,8 +144,7 @@ describe('panicLiveNotes', () => {
         // needs the two channel-mode messages to reach silence and lift the
         // pedal behind it. Reset All Controllers is also what discharges the
         // renderer's memory of that pedal, so the body the next play builds does
-        // not come up standing on it — `liveMidiControlLatch.ts` owns that half,
-        // and its own spec pins it. The send is unconditional for that second
+        // not come up standing on it. The send is unconditional for that second
         // reason: after a stop the native chains are already gone, and a panic
         // that skipped a device nothing holds would leave the latch standing for
         // the next play's topology batch to carry onto the body it builds.

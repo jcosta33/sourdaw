@@ -11,6 +11,7 @@ import { defaultTransportState, playheadPositionRef, transportStore } from '#/mo
 import { DOC_PREFIX_ROOT } from '../../../models/CrdtDocumentTypes';
 import { automergeRepository } from '../../../repositories/automergeRepository';
 import { branchStore } from '../../../stores/branchStore';
+import { captureProjectRootIdentity } from '../../captureProjectRootIdentity';
 import { mutateCrdtDoc } from '../../mutateCrdtDoc';
 import { runCrdtPersistenceOperation } from '../../runCrdtPersistenceOperation';
 import { forkProjectBranch } from '../forkProjectBranch';
@@ -387,16 +388,11 @@ describe('branch switch stops the transport', () => {
 
     it('keeps the transport running when a fork rolls back, because a fork stays on one lineage', async () => {
         const persistence = holdNextPersistence();
-        const originalReplace = automergeRepository.replaceDoc.bind(automergeRepository);
-        let rootReplaced = false;
-        vi.spyOn(automergeRepository, 'replaceDoc').mockImplementation((id, doc, tx) => {
-            rootReplaced ||= id === DOC_PREFIX_ROOT;
-            originalReplace(id, doc, tx);
-        });
+        const rootBeforeFork = captureProjectRootIdentity();
 
         const forking = forkProjectBranch('feature');
         const forkOutcome = expect(forking).rejects.toThrow('quota exceeded');
-        await vi.waitFor(() => expect(rootReplaced).toBe(true));
+        await vi.waitFor(() => expect(captureProjectRootIdentity()).not.toBe(rootBeforeFork));
         startRecordingSession();
         persistence.reject(new Error('quota exceeded'));
         await forkOutcome;

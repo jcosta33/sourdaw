@@ -2,7 +2,13 @@ import { type Page } from '@playwright/test';
 
 import { chooseProjectDirectory } from './chosenProjectDirectory';
 import { expect, test } from './e2eTest';
-import { add_midi_track, launch_new_project, setupWorkspace, wait_for_workspace_ready } from './e2eUtils';
+import {
+    add_midi_track,
+    choose_view_entry,
+    launch_new_project,
+    setupWorkspace,
+    wait_for_workspace_ready,
+} from './e2eUtils';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 const STEP_TIMEOUT = 30_000;
@@ -55,7 +61,7 @@ async function waitForSavedWorkingView(page: Page, projectId: string): Promise<v
                 };
             }, projectId)
         )
-        .toEqual({ scrollX: 240, pixelsPerBeat: 20, sidebarWidth: 264, virtualKeyboardOpen: true });
+        .toEqual({ scrollX: 240, pixelsPerBeat: 20, sidebarWidth: 262, virtualKeyboardOpen: true });
 }
 
 async function reloadSavedProject(page: Page, expected: { projectId: string; name: string }): Promise<void> {
@@ -93,7 +99,7 @@ test('reopens the project timeline and working panels without restoring transien
     for (let step = 0; step < 4; step += 1) {
         await page.keyboard.press('ArrowRight');
     }
-    await expect(sidebar).toHaveAttribute('aria-valuenow', '264');
+    await expect(sidebar).toHaveAttribute('aria-valuenow', '262');
 
     await palette(page, 'Zoom In');
     await palette(page, 'Zoom In');
@@ -104,7 +110,7 @@ test('reopens the project timeline and working panels without restoring transien
     }
     await expect(minimap).toHaveAttribute('aria-valuenow', '12');
 
-    await page.getByRole('button', { name: 'Toggle virtual keyboard' }).click();
+    await choose_view_entry(page, 'toggle-virtual-keyboard');
     await expect(page.getByRole('region', { name: /Virtual Piano Keyboard/i })).toBeVisible();
 
     await palette(page, 'Save Project');
@@ -116,7 +122,7 @@ test('reopens the project timeline and working panels without restoring transien
     await expect(page.getByTestId('command-palette-input')).toBeVisible();
     await reloadSavedProject(page, project);
 
-    await expect(page.getByRole('separator', { name: 'Resize sidebar' })).toHaveAttribute('aria-valuenow', '264');
+    await expect(page.getByRole('separator', { name: 'Resize sidebar' })).toHaveAttribute('aria-valuenow', '262');
     await expect(page.getByRole('slider', { name: /^Timeline minimap/ })).toHaveAttribute('aria-valuenow', '12');
     await expect(page.getByRole('region', { name: /Virtual Piano Keyboard/i })).toBeVisible();
     await expect(page.getByTestId('command-palette-input')).toHaveCount(0);

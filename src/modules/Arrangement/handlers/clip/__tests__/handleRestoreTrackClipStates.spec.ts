@@ -203,6 +203,93 @@ describe('handleRestoreTrackClipStates', () => {
             expect(mocks.restoreMidiClipData).not.toHaveBeenCalled();
         });
 
+        it('restores guarded MIDI routing patches after replacing the clip state', () => {
+            const destination = TrackDummy.create({ id: 'dest', kind: 'midi' });
+            const track = liveTrack('t1', ['c1']);
+            mocks.getTrackStoreState.mockReturnValue({ tracks: [track, destination] });
+
+            const result = handleRestoreTrackClipStates.execute({
+                type: 'restoreTrackClipStates',
+                payload: {
+                    expected: [snapshotFor('t1', ['c1'])],
+                    replacement: [
+                        snapshotFor('t1', ['c1'], {
+                            trackFields: { ...trackFields(), kind: 'midi' as const },
+                        }),
+                    ],
+                    routingPatches: [
+                        {
+                            trackId: 't1',
+                            expected: { outputId: 'master', sends: [], midiOutputTrackId: null },
+                            replacement: { outputId: 'master', sends: [], midiOutputTrackId: 'dest' },
+                        },
+                    ],
+                },
+            });
+
+            expect(result).toEqual({ status: 'written' });
+            expect(mocks.updateTrack).toHaveBeenCalledTimes(2);
+            const [, routingUpdater] = mocks.updateTrack.mock.calls[1]!;
+            expect(routingUpdater(track).midiOutputTrackId).toBe('dest');
+        });
+
+        it('refuses when a guarded MIDI route changed since its patch was captured', () => {
+            const destination = TrackDummy.create({ id: 'dest', kind: 'midi' });
+            const changedDestination = TrackDummy.create({ id: 'changed', kind: 'midi' });
+            const track = liveTrack('t1', ['c1'], { midiOutputTrackId: 'changed' });
+            mocks.getTrackStoreState.mockReturnValue({ tracks: [track, destination, changedDestination] });
+
+            const result = handleRestoreTrackClipStates.execute({
+                type: 'restoreTrackClipStates',
+                payload: {
+                    expected: [snapshotFor('t1', ['c1'])],
+                    replacement: [
+                        snapshotFor('t1', ['c1'], {
+                            trackFields: { ...trackFields(), kind: 'midi' as const },
+                        }),
+                    ],
+                    routingPatches: [
+                        {
+                            trackId: 't1',
+                            expected: { outputId: 'master', sends: [], midiOutputTrackId: null },
+                            replacement: { outputId: 'master', sends: [], midiOutputTrackId: 'dest' },
+                        },
+                    ],
+                },
+            });
+
+            expect(result).toEqual({ status: 'conflict' });
+            expect(mocks.updateTrack).not.toHaveBeenCalled();
+        });
+
+        it('refuses restored MIDI routes that would target a non-MIDI destination', () => {
+            const destination = TrackDummy.create({ id: 'dest', kind: 'audio' });
+            const track = liveTrack('t1', ['c1']);
+            mocks.getTrackStoreState.mockReturnValue({ tracks: [track, destination] });
+
+            const result = handleRestoreTrackClipStates.execute({
+                type: 'restoreTrackClipStates',
+                payload: {
+                    expected: [snapshotFor('t1', ['c1'])],
+                    replacement: [
+                        snapshotFor('t1', ['c1'], {
+                            trackFields: { ...trackFields(), kind: 'midi' as const },
+                        }),
+                    ],
+                    routingPatches: [
+                        {
+                            trackId: 't1',
+                            expected: { outputId: 'master', sends: [], midiOutputTrackId: null },
+                            replacement: { outputId: 'master', sends: [], midiOutputTrackId: 'dest' },
+                        },
+                    ],
+                },
+            });
+
+            expect(result).toEqual({ status: 'conflict' });
+            expect(mocks.updateTrack).not.toHaveBeenCalled();
+        });
+
         it('refuses when a clip was added on the named track since capture', () => {
             const track = liveTrack('t1', ['c1', 'c2']);
             mocks.getTrackStoreState.mockReturnValue({ tracks: [track] });
@@ -1632,6 +1719,29 @@ describe('handleRestoreTrackClipStates', () => {
                 payload: {
                     expected: [],
                     replacement: [snapshotFor('t1', ['c1', 'c2'])],
+                },
+            });
+
+            expect(isNoop).toBe(false);
+        });
+
+        it('is false while a routing patch still needs to restore its MIDI route', () => {
+            const destination = TrackDummy.create({ id: 'dest', kind: 'midi' });
+            const track = liveTrack('t1', ['c1']);
+            mocks.getTrackStoreState.mockReturnValue({ tracks: [track, destination] });
+
+            const isNoop = handleRestoreTrackClipStates.isNoop?.({
+                type: 'restoreTrackClipStates',
+                payload: {
+                    expected: [],
+                    replacement: [snapshotFor('t1', ['c1'])],
+                    routingPatches: [
+                        {
+                            trackId: 't1',
+                            expected: { outputId: 'master', sends: [], midiOutputTrackId: null },
+                            replacement: { outputId: 'master', sends: [], midiOutputTrackId: 'dest' },
+                        },
+                    ],
                 },
             });
 

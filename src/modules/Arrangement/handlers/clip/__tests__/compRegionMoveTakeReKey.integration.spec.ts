@@ -135,14 +135,12 @@ function resolvedFragments(trackId: string): number[][] {
     ]);
 }
 
-// #5100, reconciled with main's pass-anchored take model: comp regions are
-// timeline-anchored and a pass's material is anchored to its clip's own media
-// (resolveTakeMedia), so moving or nudging the clip never writes the lane —
-// the comped overlap keeps sounding its take in sync with the clip's content,
-// the rest of the clip sounds uncomped, and undo restores the comp exactly.
-// These cases hold that outcome for the legacy-pass corner (takes predating
-// pass placement, resolved by sourceOffsetBeats), which the placed-pass spec
-// handleTrimClipStartTakes.integration.spec.ts does not seed.
+// Comp regions are timeline-anchored and a pass's material is anchored to its
+// clip's own media (resolveTakeMedia), so moving or nudging the clip never writes
+// the lane — the comped overlap keeps sounding its take in sync with the clip's
+// content, the rest of the clip sounds uncomped, and undo restores the comp
+// exactly. These cases hold that outcome for the legacy-pass corner (takes
+// predating pass placement, resolved by sourceOffsetBeats).
 
 describe('Moving a comped clip leaves its takes and comp regions anchored to the timeline', () => {
     beforeEach(() => {

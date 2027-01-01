@@ -1,12 +1,11 @@
 /**
- * The cold-start half of audit M-011: restoring the persisted project at app
- * start must not present it as having unsaved changes.
+ * The cold-start half of restoring the persisted project at app start: it must
+ * not present the project as having unsaved changes.
  *
- * Same mechanism as `saveProject/__tests__/projectLoadDirtyTracking.integration.spec.ts`,
- * different call site. `loadProject` hydrates the stores inside one
- * `batchStoreUpdates` and cleared `loading` inside that same batch, so the
- * composition root's dirty subscription — which only runs when the batch
- * flushes — saw a project that was no longer loading and marked it dirty.
+ * `loadProject` hydrates the stores inside one `batchStoreUpdates` and cleared
+ * `loading` inside that same batch, so the composition root's dirty
+ * subscription — which only runs when the batch flushes — saw a project that
+ * was no longer loading and marked it dirty.
  *
  * The project store, the track store, `batchStoreUpdates` and the dirty
  * subscription are all real. `projectCrdtToStores` stands in for CRDT

@@ -7,6 +7,7 @@ const DISMISSED_REVIEW_STATE = 'DISMISSED';
 export type RemotePublishedReview = {
     id: number;
     state: string;
+    submittedAt?: string;
     body: string;
     commitId: string;
     actorNodeId: string;
@@ -228,6 +229,7 @@ export function readRemoteReview(
     const record = parseJson<{
         id?: unknown;
         state?: unknown;
+        submitted_at?: unknown;
         body?: unknown;
         commit_id?: unknown;
         user?: { node_id?: unknown };
@@ -246,6 +248,7 @@ export function readRemoteReview(
     return {
         id,
         state: record.state,
+        submittedAt: typeof record.submitted_at === 'string' ? record.submitted_at : undefined,
         body: record.body,
         commitId: record.commit_id,
         actorNodeId: record.user.node_id,

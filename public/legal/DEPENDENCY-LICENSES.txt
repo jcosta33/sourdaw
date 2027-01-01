@@ -1,16 +1,15 @@
 Sourdaw third-party dependency licenses
 
-Generated from pnpm-lock.yaml, server/package-lock.json, and a Cargo metadata runtime snapshot bound to Cargo.lock.
+Generated from pnpm-lock.yaml and a Cargo metadata runtime snapshot bound to Cargo.lock.
 Each package keeps its declared license expression and retained legal files or an explicit assembled license record.
 Assembled records use hash-pinned metadata from the lock-resolved install plus canonical SPDX License List 3.28.0 text; they do not authenticate package-specific attribution. Only checked proof archives are byte-authenticated against package integrity.
 Generation fails when configured records are missing or inconsistent.
 
 Source graph digests:
 - Cargo.lock sha256:9ee9fbdcfb1f65b4027b54bc76a9124e0f6c35558bcc6bf5757d2517f480731a
-- pnpm-lock.yaml sha256:84e1d1b2b180fc64c0722a17e666b2dab4f0f2a69fe5241e594b30cb5f72f290
-- server/package-lock.json sha256:b3e3dad92aa9ceef776b2c151646eef168f11a44bdd7dd17d4167ff15c99f896
+- pnpm-lock.yaml sha256:6d28bdca7281fbae5b86690f8cf200a8cbca4bf8784b197217e5e555edaa0cf5
 
-Package inventory: 356 npm, 324 Cargo
+Package inventory: 355 npm, 324 Cargo
 
 cargo:alsa@0.11.0 | Apache-2.0/MIT | sha256:0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594,sha256:3cc33f8e76680b9cba2e2a5bc94de5a92420045863ab2fadbef290a55b4d8530 | Cargo.lock
 cargo:alsa-sys@0.4.0 | MIT | sha256:219766b3420f49f6204143c5f3ef750888fb6de29ce5f63e909f146e90b375a2 | Cargo.lock
@@ -556,7 +555,7 @@ npm:loglevel@1.9.2 | MIT | sha256:18e8cf5f0dbaf13d9562e93b9bef79aff2acff18fab698
 npm:long@4.0.0 | Apache-2.0 | sha256:3ddf9be5c28fe27dad143a5dc76eea25222ad1dd68934a047064e56ed2fa40c5 | pnpm-lock.yaml
 npm:long@5.3.2 | Apache-2.0 | sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30 | pnpm-lock.yaml
 npm:longest-streak@3.1.0 | MIT | sha256:9f084fac69d8cf1e6ce983ba5a3499c7695ed74a26ec625c38f0fd19fddd5e10 | pnpm-lock.yaml
-npm:lucide-react@1.96.0 | ISC | sha256:3f4c11da31b791e87c1266006fd8e8bfdfbb232b6c5be45048b83fed7d8502c8,sha256:5317c39800204405d2de1ba057b35ac8731fd894be58af92a3094bb04f6e577e,sha256:b495047bd93a9b06913511076f504daba17d5bbeb3e0650f3bb53a4220329c57 | pnpm-lock.yaml
+npm:lucide-react@1.97.0 | ISC | sha256:3f4c11da31b791e87c1266006fd8e8bfdfbb232b6c5be45048b83fed7d8502c8,sha256:5317c39800204405d2de1ba057b35ac8731fd894be58af92a3094bb04f6e577e,sha256:b495047bd93a9b06913511076f504daba17d5bbeb3e0650f3bb53a4220329c57 | pnpm-lock.yaml
 npm:markdown-table@3.1.0 | MIT | sha256:dd1081884a92952802f4803110a6bb543acea9a814c786d58605b4c1219b5ebb | pnpm-lock.yaml
 npm:math-intrinsics@1.1.0 | MIT | sha256:2b770a704c15de238c3f622b01b0044ddd60b49ee30608ea6991ebf19db7a7a1 | pnpm-lock.yaml
 npm:mdast-util-find-and-replace@3.0.4 | MIT | sha256:dd1081884a92952802f4803110a6bb543acea9a814c786d58605b4c1219b5ebb | pnpm-lock.yaml
@@ -684,7 +683,6 @@ npm:whatwg-url@5.0.0 | MIT | sha256:6b7a1792144374d84dc5ed3655b8bbe2754d06f4f1f6
 npm:which-module@2.0.1 | ISC | sha256:852bf81203aa93aa89afc9f881ebb035322dc7334aaceff435c557634c94a815 | pnpm-lock.yaml
 npm:wrap-ansi@6.2.0 | MIT | sha256:48da2f39e100d4085767e94966b43f4fa95ff6a0698fba57ed460914e35f94a0 | pnpm-lock.yaml
 npm:wrap-ansi@7.0.0 | MIT | sha256:5c932d88256b4ab958f64a856fa48e8bd1f55bc1d96b8149c65689e0c61789d3 | pnpm-lock.yaml
-npm:ws@8.23.4 | MIT | sha256:2b29dcfe0d6471f7e8c92c5fb38c9f93edee10330937055440192f1832b1ecef | server/package-lock.json
 npm:y18n@4.0.3 | ISC | sha256:2034cce3b6fafcddd642c4175e01d3ddfc332a53b9f20fdc46b1466dc89ac469 | pnpm-lock.yaml
 npm:y18n@5.0.8 | ISC | sha256:2034cce3b6fafcddd642c4175e01d3ddfc332a53b9f20fdc46b1466dc89ac469 | pnpm-lock.yaml
 npm:yargs@15.4.1 | MIT | sha256:2f1a503bfab84b3ba7393627308b3274501e459e3b5185bbb56bbf16cb1602d4 | pnpm-lock.yaml
@@ -5772,33 +5770,6 @@ See the License for the specific language governing permissions and
 limitations under the License.
 
 ===== end sha256:275c491d6d1160553c32fd6127061d7f9606c3ea25abfad6ca3f6ed088785427 =====
-===== sha256:2b29dcfe0d6471f7e8c92c5fb38c9f93edee10330937055440192f1832b1ecef =====
-Evidence labels: LICENSE from https://registry.npmjs.org/ws/-/ws-8.23.4.tgz@sha512-fCvBW950sCPQdxt9hnxMvBNfEuoVX+yoX47AfFV1lrNkH2UVa51ek9M44MbNYqJ8yL6akB3JNdzSYGjeDv3DMw==
-Packages:
-- npm:ws@8.23.4
-
-Copyright (c) 2011 Einar Otto Stangvik <einaros@gmail.com>
-Copyright (c) 2013 Arnout Kazemier and contributors
-Copyright (c) 2016 Luigi Pinca and contributors
-
-Permission is hereby granted, free of charge, to any person obtaining a copy of
-this software and associated documentation files (the "Software"), to deal in
-the Software without restriction, including without limitation the rights to
-use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of
-the Software, and to permit persons to whom the Software is furnished to do so,
-subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS
-FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
-COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
-IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
-CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
-
-===== end sha256:2b29dcfe0d6471f7e8c92c5fb38c9f93edee10330937055440192f1832b1ecef =====
 ===== sha256:2b770a704c15de238c3f622b01b0044ddd60b49ee30608ea6991ebf19db7a7a1 =====
 Evidence labels: LICENSE
 Packages:
@@ -7828,7 +7799,7 @@ SOFTWARE.
 ===== sha256:3f4c11da31b791e87c1266006fd8e8bfdfbb232b6c5be45048b83fed7d8502c8 =====
 Evidence labels: copyright.mjs.map
 Packages:
-- npm:lucide-react@1.96.0
+- npm:lucide-react@1.97.0
 
 {"version":3,"file":"copyright.mjs","sources":[],"sourcesContent":[],"names":[],"mappings":""}
 
@@ -10421,7 +10392,7 @@ DEALINGS IN THE SOFTWARE.
 ===== sha256:5317c39800204405d2de1ba057b35ac8731fd894be58af92a3094bb04f6e577e =====
 Evidence labels: copyright.mjs
 Packages:
-- npm:lucide-react@1.96.0
+- npm:lucide-react@1.97.0
 
 export { default } from './circle-letter-c.mjs';
 //# sourceMappingURL=copyright.mjs.map
@@ -23641,7 +23612,7 @@ published under these same licenses.
 ===== sha256:b495047bd93a9b06913511076f504daba17d5bbeb3e0650f3bb53a4220329c57 =====
 Evidence labels: LICENSE
 Packages:
-- npm:lucide-react@1.96.0
+- npm:lucide-react@1.97.0
 
 ISC License
 

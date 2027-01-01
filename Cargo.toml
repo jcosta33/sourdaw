@@ -21,19 +21,17 @@ license = "Apache-2.0"
 repository = "https://github.com/jcosta33/sourdaw"
 
 [workspace.dependencies]
-# The Windows device layer (ADR 0027) reaches IAudioClient3 and WASAPI
-# Exclusive through the platform's own bindings. Pinned to the version
-# already present in the lockfile through cpal's Windows dependency tree,
-# so both resolve to one copy.
+# The Windows device layer reaches IAudioClient3 and WASAPI Exclusive through
+# the platform's own bindings. Pinned to the version already present in the
+# lockfile through cpal's Windows dependency tree, so both resolve to one copy.
 windows = "0.62.2"
 
 # Workspace lint policy. Every crate opts in with `[lints] workspace = true`.
 # A lint with zero violations is denied. PR clippy enforces it per target:
 # Linux host code for every crate but sourdaw-native, and wasm32 library code
-# for the wasm packages (both in health-gates-rust.sh); macOS for
-# sourdaw-native (native-macos); cfg(windows) code in daw-engine,
-# daw-plugin-host and sourdaw-harness-fx (native-windows). No entry sits
-# at `warn`: a lint either fails the build or is not in the table (#6525).
+# for the wasm packages; macOS for sourdaw-native; cfg(windows) code in
+# daw-engine, daw-plugin-host and sourdaw-harness-fx. No entry sits at
+# `warn`: a lint either fails the build or is not in the table.
 [workspace.lints.rust]
 unused = { level = "deny", priority = -1 }
 nonstandard_style = { level = "deny", priority = -1 }
@@ -44,10 +42,10 @@ unused_assignments = "deny"
 # Restriction lints weighed for this table and left out:
 # Rejected: indexing_slicing. Bounds-checked indexing is the DSP idiom; the
 # alternative adds a fallible branch to every inner render loop.
-# Rejected: mem_forget. Off-callback leaks are the bounded failure ADR 0020
-# prescribes (retrospective capture, a full shutdown retirement ring), and a
-# VST3 module whose factory is non-discardable is kept resident for the
-# process life on purpose.
+# Rejected: mem_forget. Off-callback leaks are the bounded failure this
+# codebase designed for (retrospective capture, a full shutdown retirement
+# ring), and a VST3 module whose factory is non-discardable is kept resident
+# for the process life on purpose.
 # Rejected: print_stderr. The native shell's tagged diagnostics write to
 # stderr by design; print_stdout appears only in tests.
 # Rejected: exit. Its one site is a test crash-boundary child that skips Drop
@@ -76,16 +74,13 @@ lto = true
 codegen-units = 16
 split-debuginfo = "unpacked"
 
-# WB-6 — panic behaviour of the wasm DSP builds.
+# Panic behaviour of the wasm DSP builds.
 #
-# The `wasm32-unknown-unknown` target already ships with `panic-strategy =
-# "abort"` (verified: `rustc --target wasm32-unknown-unknown --print
-# target-spec-json` reports `"panic-strategy": "abort"`), so every wasm release
-# build produced by `wasm-pack` aborts on panic — a panic traps to
-# `unreachable` and definitively kills the instance rather than leaving it
-# half-alive. The missing half of WB-6 was *identifiability*, which is now
-# provided by the per-crate `console_error_panic_hook` installed at wasm module
-# init.
+# The `wasm32-unknown-unknown` target ships with `panic-strategy = "abort"`, so
+# every wasm release build produced by `wasm-pack` aborts on panic — a panic
+# traps to `unreachable` and kills the instance rather than leaving it
+# half-alive. The per-crate `console_error_panic_hook` installed at wasm module
+# init makes the failure identifiable.
 #
 # `panic = "abort"` is deliberately NOT set on this shared release profile:
 # Cargo profiles cannot be scoped by target, so setting it here would also

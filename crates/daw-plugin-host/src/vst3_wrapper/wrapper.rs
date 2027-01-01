@@ -66,6 +66,9 @@ pub struct Vst3Wrapper {
     /// Apart from the gesture queue, which holds what no block has carried:
     /// whatever waits there for one of these parameters is newer.
     failed_writes: HeldHostWrites,
+    parameter_update_origins: [HostParameterOrigin; MAX_PARAMETER_QUEUES],
+    parameter_update_origin_count: usize,
+    gesture_origins: [HostParameterOrigin; MAX_PARAMETER_QUEUES],
     /// The parameters the staged block resends from `failed_writes`;
     /// `resent_count` are live.
     resent: Box<[ParamID; MAX_PARAMETER_GESTURES]>,

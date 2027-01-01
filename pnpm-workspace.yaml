@@ -6,8 +6,14 @@ packages:
 enableGlobalVirtualStore: false
 
 # Refuse stale dependencies before scripts; automatic installs would run before
-# the resource guard package script can reserve memory. Install explicitly.
+# memory is reserved. Install explicitly.
 verifyDepsBeforeRun: error
+
+# Exact-version release-age exemptions for an immediate owner-requested update;
+# later versions remain gated by the default 24h window.
+minimumReleaseAgeExclude:
+    - electron@45.8.3
+    - lucide-react@1.97.0
 
 allowBuilds:
     esbuild: true
@@ -36,14 +42,14 @@ overrides:
     # packaging matcher imports on the pinned release.
     'app-builder-lib@26.18.1>@electron/asar': 4.3.4
     'app-builder-lib@26.18.1>@electron/universal': 3.0.6
-    app-builder-lib@26.18.1>minimatch: 11.0.28
-    '@electron/asar@4.3.4>minimatch': 11.0.28
-    glob@14.0.6>minimatch: 11.0.28
+    app-builder-lib@26.18.1>minimatch: 11.0.31
+    '@electron/asar@4.3.4>minimatch': 11.0.31
+    glob@14.0.6>minimatch: 11.0.31
     # Builder only loads this peer for Squirrel.Windows. Our Windows target is NSIS.
     app-builder-lib@26.18.1>electron-builder-squirrel-windows:peer: '-'
     cross-spawn@^7: 7.1.2
 
-# Two coexisting tfjs-core stacks are deliberate (#4466). The app pins
+# Two coexisting tfjs-core stacks are deliberate. The app pins
 # tfjs-core/converter/backend-webgpu 4.22.0 exactly for its WebGPU DDSP worker;
 # @spotify/basic-pitch owns the @tensorflow/tfjs 3.x umbrella, which pins
 # its own 3.21.0 sub-packages under itself. Neither stack may be repinned
@@ -51,6 +57,6 @@ overrides:
 # (its backend-webgl 3.21 reads ENGINE_COMPILE_ONLY at kernel paths core 4.22
 # no longer registers, so evaluateModel rejects and polyphonic audio-to-MIDI
 # returns null). Keep the stacks internally consistent and never import a
-# second tfjs-core identity into a file: src/modules/BrowserAi/workers/
-# tfjsInferenceWorker.ts derives its types from its own single dynamic import,
-# and app code touches only basic-pitch's own exports, never @tensorflow/tfjs.
+# second tfjs-core identity into a file: WebGPU inference derives its types
+# from its own single dynamic import, and app code touches only
+# basic-pitch's own exports, never @tensorflow/tfjs.

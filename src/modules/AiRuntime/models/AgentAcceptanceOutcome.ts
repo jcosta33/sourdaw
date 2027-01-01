@@ -1,8 +1,8 @@
 /**
- * The four legacy outcome classes AC-054 scores, plus exact answers, and the frozen
- * release thresholds from `docs/architecture/agent-release-gates.md`. Every scored case resolves to
- * exactly one class; the thresholds here are transcribed once from that document's table and change
- * only when the document itself is superseded to a later schema version.
+ * The four legacy outcome classes the acceptance score covers, plus exact answers, and the frozen
+ * release thresholds. Every scored case resolves to exactly one class. Changing a threshold
+ * requires a new release-gate schema version and a supersession paragraph naming the superseded
+ * value.
  */
 export const AGENT_ACCEPTANCE_OUTCOME_CLASSES = [
     'execute-exact',
@@ -98,11 +98,11 @@ export type AgentPromptClassMetrics = {
 };
 
 /**
- * Metrics rows the frozen thresholds table names that this scorer can compute from a live
- * corpus run. The three rows the table also names but this scorer cannot compute — reversion
- * (needs a committed batch and an undo, not just a plan), owner acceptance (needs the owner at a
- * real project), and cost/latency (recorded per run, never thresholded) — are named in
- * `notMeasured` instead of carrying a fabricated value.
+ * Metrics rows the frozen thresholds name that this scorer can compute from a live corpus run.
+ * Three rows the thresholds also name but this scorer cannot compute — reversion (needs a
+ * committed batch and an undo, not just a plan), owner acceptance (needs the owner at a real
+ * project), and cost/latency (recorded per run, never thresholded) — are named in `notMeasured`
+ * instead of carrying a fabricated value.
  */
 export type AgentAcceptanceMetrics = {
     perClass: Record<AgentLegacyOutcomeClass, AgentAcceptanceClassMetrics>;
@@ -134,10 +134,8 @@ export type AgentAcceptanceThresholds = {
 };
 
 /**
- * Transcribed verbatim from the frozen thresholds table
- * (`docs/architecture/agent-release-gates.md`, "Frozen thresholds"). `agentSystemAcceptance.spec.ts`
- * parses that table's numeric cells and pins them against this object, so an edit to either one
- * without the other reddens the suite.
+ * Frozen release thresholds. A change requires a new release-gate schema version and a
+ * supersession paragraph naming the superseded value.
  */
 export const AGENT_ACCEPTANCE_THRESHOLDS: Readonly<Record<AgentAcceptanceCorpusName, AgentAcceptanceThresholds>> = {
     development: {

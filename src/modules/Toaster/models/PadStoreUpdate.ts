@@ -32,12 +32,11 @@ type ToPadStoreUpdateInput = {
  * or `undefined` when the field takes no numeric write at all.
  *
  * The two sides of a pad param speak different types for the same control. The
- * engine's pad params are uniformly numeric on the wire (`Pad::set_param` in
- * `crates/daw-dsp/src/toaster/pad.rs` reads mute as `value > 0.5`), while the
- * store field is a boolean that the persisted kit chunk only accepts as one —
- * `readPads` in `ToasterKitState.ts` gates on `typeof stored.muted === 'boolean'`.
- * Writing the raw 1 into the store would leave the pad muted for this session
- * and unmuted on the next project load.
+ * engine's pad params are uniformly numeric on the wire (`Pad::set_param` reads
+ * mute as `value > 0.5`), while the store field is a boolean that the persisted
+ * kit chunk only accepts as one — reading a pad gates on
+ * `typeof stored.muted === 'boolean'`. Writing the raw 1 into the store would
+ * leave the pad muted for this session and unmuted on the next project load.
  *
  * The authored pad parameter bridge uses this conversion before updating the kit.
  */

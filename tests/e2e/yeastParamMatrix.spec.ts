@@ -6,12 +6,11 @@ import { launch_new_project, setupWorkspace } from './e2eUtils';
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 
 async function openYeastPanel(page: Page): Promise<void> {
-    // The Browser panel is open on a fresh project; scope inside it the way
-    // yeast.spec.ts does ('Browser'-named buttons resolve to both the toggle
-    // and the closer).
+    // The Browser panel is open on a fresh project; scope inside it
+    // ('Browser'-named buttons resolve to both the toggle and the closer).
     const browser = page.getByRole('complementary', { name: 'Browser panel' });
     await browser.getByRole('tab', { name: 'Effects', exact: true }).click();
-    await browser.getByRole('button', { name: 'MIDI FX' }).click();
+    await browser.getByRole('button', { name: 'MIDI Effects' }).click();
 
     const yeastCard = browser.getByRole('button', { name: 'Yeast' });
     await yeastCard.waitFor({ state: 'visible' });
@@ -53,8 +52,8 @@ test.describe('Yeast Phrase arpeggiator controls', () => {
         // NB: Yeast mutations (addYeastProcessor, setYeastProcessorParam)
         // bypass the action boundary entirely, so transport-undo's top entry
         // here is the addTrack action — undoing removes the whole track and
-        // unmounts the panel with it. Yeast undoability is a recorded gap
-        // (ledger #1635), not asserted.
+        // unmounts the panel with it. Yeast undoability is a known gap,
+        // not asserted.
     });
 
     test('Mode select reflects the stored param and Latch flips its pressed state', async ({ page }) => {

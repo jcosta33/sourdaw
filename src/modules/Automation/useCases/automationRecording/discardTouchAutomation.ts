@@ -18,9 +18,17 @@ function resetWholeDiscardedGesture(session: RecordingSession | undefined): void
     session.gestureLaneSnapshot = undefined;
 }
 
-export function discardTouchAutomation(trackId: string, parameterId: string, recordingOwner?: symbol): void {
-    const key = makeKey(trackId, parameterId);
+export function discardTouchAutomation(
+    trackId: string,
+    parameterId: string,
+    recordingOwner?: symbol,
+    recordingKey?: string
+): void {
+    const key = recordingKey ?? makeKey(trackId, parameterId);
     const session = activeRecording.get(key);
+    if (recordingKey && !session) {
+        return;
+    }
 
     const points = pendingPoints.get(key) ?? [];
     const owners = pendingOwners.get(key);

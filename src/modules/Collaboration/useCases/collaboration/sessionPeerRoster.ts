@@ -69,8 +69,8 @@ function handleCrdtSyncPeerMessage(
         return;
     }
     // A `__permissions__` doc used to be routed to a role manager here. That
-    // scaffold is gone (ADR 0016 ruling 4); AutomergeSync drops the docId as
-    // unknown, so a stale peer's role grant has no effect.
+    // scaffold is gone; AutomergeSync drops the docId as unknown, so a stale
+    // peer's role grant has no effect.
     owner.automergeSync?.handlePeerMessage({ peerId, message });
 }
 
@@ -110,10 +110,9 @@ function handleQuarantinePeerMessage(
 }
 
 /**
- * §fix-16 — As host, tell the joiner the color we assigned it (chosen in
- * acceptAnswer) so it can reconcile its locally-picked color. The joiner
- * recognises a peer-info whose id matches its own localPeerId as its
- * host-assigned record.
+ * As host, tell the joiner the color we assigned it (chosen in acceptAnswer)
+ * so it can reconcile its locally-picked color. The joiner recognises a
+ * peer-info whose id matches its own localPeerId as its host-assigned record.
  */
 function sendAssignedPeerInfo(owner: InstalledSessionOwner, peerId: PeerId): void {
     const hostState = collaborationStore.value;
@@ -167,7 +166,7 @@ function handlePeerConnected(
     // *is* the grant: this peer now has unconditional write access to the
     // project. The host previously auto-granted an `editor` role here, which
     // made the permission machinery look meaningful while never denying
-    // anyone — deleted per ADR 0016 ruling 4.
+    // anyone — deleted.
     updatePeerConnectionState(peerId, true);
 
     if (owner.receiver) {
@@ -328,10 +327,10 @@ function addOrUpdatePeer({ senderPeerId, peer }: AddOrUpdatePeerInput): void {
         return;
     }
 
-    // §fix-16 — A peer-info describing *us* is the host's color assignment for
-    // this node. Adopt the assigned color so we render the same color others
-    // see, instead of the one we picked locally on join. Don't add ourselves to
-    // the peer list.
+    // A peer-info describing *us* is the host's color assignment for this node.
+    // Adopt the assigned color so we render the same color others see, instead
+    // of the one we picked locally on join. Don't add ourselves to the peer
+    // list.
     if (peer.id === current.localPeerId) {
         const senderIsHost = current.peers.some((param) => param.id === senderPeerId && param.isHost);
         if (!current.isHost && senderIsHost && peer.color) {
@@ -343,11 +342,11 @@ function addOrUpdatePeer({ senderPeerId, peer }: AddOrUpdatePeerInput): void {
         return;
     }
 
-    // §fix-2 — A peer may not promote itself (or anyone) to host via peer-info.
-    // Host authority is established locally at join/accept time; an incoming
+    // A peer may not promote itself (or anyone) to host via peer-info. Host
+    // authority is established locally at join/accept time; an incoming
     // peer-info can confirm an existing host flag but never grant a new one.
-    // §fix-13 — Functional update so concurrent peer-list writes compose
-    // rather than clobber.
+    // Functional update so concurrent peer-list writes compose rather than
+    // clobber.
     collaborationStore.update((state) => {
         if (!state) {
             return state;

@@ -119,8 +119,7 @@ pub(crate) const GAIN_AVERAGE_MS: f32 = 250.0;
 /// Declared look-ahead range, in milliseconds. `MAX_LOOKAHEAD_MS` also sizes
 /// every buffer at construction: `lim_lookahead` is a live control that lands
 /// on the render thread, so the setter is only allowed to move indices, never
-/// to ask the allocator for room. Mirrored at the worklet wire boundary in
-/// `proofProcessor.ts`.
+/// to ask the allocator for room. Mirrored at the worklet wire boundary.
 const MIN_LOOKAHEAD_MS: f32 = 0.5;
 pub(super) const MAX_LOOKAHEAD_MS: f32 = 10.0;
 const DEFAULT_LOOKAHEAD_MS: f32 = 5.0;
@@ -162,7 +161,6 @@ pub struct LookaheadLimiter {
     max_lookahead_samples: usize,
     sample_rate: f32,
     bypassed: bool,
-    // Metering
     meter_gr_db: f32,
     meter_output_peak: f32,
 }
@@ -329,7 +327,6 @@ impl LookaheadLimiter {
         let mut max_gr = 0.0_f32;
 
         for i in 0..left.len() {
-            // Push current sample into delay
             self.delay_l.push_back(left[i]);
             self.delay_r.push_back(right[i]);
 
@@ -356,7 +353,6 @@ impl LookaheadLimiter {
                 self.advance_gain();
             }
 
-            // Apply gain to delayed sample
             let dl = self.delay_l.pop_front().unwrap_or(0.0);
             let dr = self.delay_r.pop_front().unwrap_or(0.0);
             self.max_peaks.advance();
@@ -364,7 +360,6 @@ impl LookaheadLimiter {
             left[i] = dl * self.current_gain;
             right[i] = dr * self.current_gain;
 
-            // Track metering
             let gr = 20.0 * self.current_gain.log10();
             if gr < max_gr {
                 max_gr = gr;
@@ -572,12 +567,12 @@ mod tests {
     }
 
     /// `lim_lookahead` sits in the live wire namespace, so this setter runs on
-    /// the AudioWorklet render thread during an ordinary parameter change. It
-    /// used to `resize` both delay lines, `reserve(1)` on each, grow the peak
-    /// window and rebuild it — allocator work between two render quanta, which
-    /// can miss the audio deadline and drop out audibly. Every buffer is now
-    /// sized for `MAX_LOOKAHEAD_MS` at construction and the setter only moves
-    /// logical indices.
+    /// the AudioWorklet render thread during an ordinary parameter change.
+    /// Resizing both delay lines, calling `reserve(1)` on each, and growing and
+    /// rebuilding the peak window would do allocator work between two render
+    /// quanta, which can miss the audio deadline and drop out audibly. Every
+    /// buffer is sized for `MAX_LOOKAHEAD_MS` at construction and the setter
+    /// only moves logical indices.
     #[test]
     fn changing_the_lookahead_never_allocates() {
         let mut limiter = LookaheadLimiter::new(48_000.0);
@@ -592,10 +587,9 @@ mod tests {
         );
 
         assert_no_alloc(|| {
-            // Both directions and both ends of the declared range: growing is
-            // what used to reallocate, shrinking is what has to keep working
-            // afterwards, and interleaved render blocks are how the control
-            // actually arrives.
+            // Both directions and both ends of the declared range: growing is the case
+            // that would reallocate, shrinking is what has to keep working afterwards, and
+            // interleaved render blocks are how the control actually arrives.
             for ms in [10.0_f32, 0.5, 7.5, 5.0, 10.0, 0.5] {
                 limiter.set_param("lim_lookahead", ms);
                 limiter.process(&mut left, &mut right);
@@ -769,7 +763,7 @@ mod tests {
     /// A 12 kHz (fs/4) tone offset 45 degrees at amplitude 0.99: every sample
     /// sits at +-0.6999 while the reconstructed waveform reaches 0.99
     /// (-0.09 dBTP). Sample-peak detection sees nothing above the -1.0 dBTP
-    /// ceiling and passes the inter-sample peak straight through (DSP-1).
+    /// ceiling and passes the inter-sample peak straight through.
     #[test]
     fn inter_sample_peaks_above_the_ceiling_are_limited() {
         let ceiling = 10.0_f32.powf(-1.0 / 20.0);
@@ -843,7 +837,7 @@ mod program_dependent_release_tests {
     //! A single fixed one-pole release cannot serve both jobs a
     //! brickwall limiter has. Recover slowly after a brief transient and the
     //! sustained material underneath — which was never over the ceiling — stays
-    //! ducked, which is the pumping the finding names. Recover quickly under
+    //! ducked, which is the pumping this design avoids. Recover quickly under
     //! sustained limiting and the gain rides the waveform instead of its
     //! envelope, folding harmonics back in.
     //!
@@ -865,12 +859,6 @@ mod program_dependent_release_tests {
     //! that sustained gain ripple essentially never clears; at the shortest
     //! release and the lowest frequency the ripple is deepest and a sliver gets
     //! through, three orders of magnitude below audibility.
-    //!
-    //! An earlier version of this note claimed bit-identity across all 15. That
-    //! was read off two-decimal console output, which cannot resolve 0.000979 dB,
-    //! and the committed test covered only 3 of the 15 at a one-sided 0.1 dB
-    //! bound. Both are fixed: the test below sweeps all 15 and compares against
-    //! a live fixed-release limiter rather than recorded numbers.
     //!
     //! Output peak stays at −1.02 dB throughout — the ceiling is a
     //! structural guarantee here, not a tuning outcome, since the attack is
@@ -1002,8 +990,7 @@ mod program_dependent_release_tests {
     #[test]
     fn dense_transients_leave_sustained_material_closer_to_its_own_level() {
         // 150 ms spacing is dense enough that the fixed release never let the
-        // tone back up at all before the next hit — the finding's "dense
-        // transient material" case.
+        // tone back up at all before the next hit — the dense transient material case.
         let curve = curve_for(NOMINAL_MS, 150.0);
         let before_next = *curve.last().unwrap();
         assert!(

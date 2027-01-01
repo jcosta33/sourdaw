@@ -2,30 +2,28 @@
 
 // Reclaims disk from agent lanes by deleting their regenerable build and test products —
 // dependency installs, compiled and bundled output, test and coverage reports, packaged
-// desktop builds, and generated screenshots — the `target/` (1.6–2.0 GB) and
-// `node_modules/` (~1.1 GB) measured per lane chief among them — without touching anything
-// of record. The deletion set is exactly what `disposableIgnored` (`removeLane.ts`, one
-// shared contract) admits: lane removal refuses a lane carrying ignored data that contract
-// does not cover, and pruning deletes exactly what it does. Every other ignored path —
-// credentials (`.env*`), editor state, review bundles — is left alone, as are tracked
-// files, `.git`, and the lane's lock: pruning never touches git state, and the next
+// desktop builds, and generated screenshots — the compiled Rust output (1.6–2.0 GB) and
+// dependency installs (~1.1 GB) measured per lane chief among them — without touching
+// anything of record. The deletion set is exactly what `disposableIgnored` (one shared
+// contract) admits: lane removal refuses a lane carrying ignored data that contract does
+// not cover, and pruning deletes exactly what it does. Every other ignored path —
+// credentials, editor state, review bundles — is left alone, as are tracked files, git
+// state, and the lane's lock: pruning never touches git state, and the next
 // cargo/pnpm/desktop build rebuilds what it deleted.
 //
 // Rules, with reasons:
-// - Registered worktrees under `.agents/worktrees` and explicitly opened external lanes are prunable; the primary
+// - Registered agent worktrees and explicitly opened external lanes are prunable; the primary
 //   checkout is refused outright, because its artifacts serve every lane's workflow.
 // - A lane a process is using — its working directory inside the lane, or any open
 //   file under it (a build run from another directory holding lane files) — is
 //   refused: deleting artifacts under a live cargo/pnpm run breaks that run.
 // - A dirty lane is refused. Dirt means uncommitted work — a lane mid-task, not an
 //   idle one — and the fleet's disk problem is idle lanes.
-// - The author lock (`active:sourdaw-author`) does NOT block pruning. Every lane is
-//   born locked and stays locked until removal (`lane:open` locks on creation,
-//   `lane:remove` drops the lock only when removal proceeds), so on a locked-lanes-
-//   are-untouchable doctrine nothing could ever be pruned. The lock marks ownership,
-//   not activity, and pruning never touches git state. A live `lane-remove:<pid>`
-//   lock (a removal in flight) or any foreign lock reason does block it: another
-//   tool owns the worktree.
+// - The author lock does NOT block pruning. Every lane is born locked and stays locked
+//   until removal, so on a locked-lanes-are-untouchable doctrine nothing could ever be
+//   pruned. The lock marks ownership, not activity, and pruning never touches git state.
+//   A live removal lock (a removal in flight) or any foreign lock reason does block it:
+//   another tool owns the worktree.
 // - `--stale-days <days>` prunes only lanes whose HEAD commit is at least that many
 //   days old — the honest idle signal: a lane with no local commits carries
 //   `origin/main`'s date, and a lane with fresh commits is being worked.
@@ -122,7 +120,8 @@ export function parsePruneArgs(args: string[]): PruneArgs {
 
 /**
  * The ignored entries pruning may delete: exactly the output lane removal tolerates discarding, and
- * never a directory holding an entry it does not — deleting `dist/` would take `dist/.env` with it.
+ * never a directory holding an entry it does not — deleting a build directory would take a hidden
+ * credentials file inside it with it.
  */
 export function prunableEntries(ignored: string[]): string[] {
     const kept = ignored.filter((entry) => !disposableIgnored(entry));
@@ -136,9 +135,9 @@ function directoryPrefix(entry: string): string {
 }
 
 /**
- * `lane:open` locks every lane `active:sourdaw-author` until removal, so that lock marks ownership
- * and never blocks pruning. A live `lane-remove:<pid>` lock means a removal is in flight over this
- * worktree; a dead one is stale leftover; anything else is a foreign tool's lock.
+ * The lane opener locks every lane with the author lock until removal, so that lock marks ownership
+ * and never blocks pruning. A live removal lock means a removal is in flight over this worktree; a
+ * dead one is stale leftover; anything else is a foreign tool's lock.
  */
 export function laneLockRefusal(lane: Worktree, alive: (pid: number) => boolean): string | undefined {
     if (!lane.locked) {
@@ -321,9 +320,9 @@ export function shellPort(shell: PruneShell = { capture }): LanePrunePort {
 }
 
 /**
- * Prune's deletion authority lives as much in `removeLane.ts` and the rest of its import closure as
- * in its entry file, so every file it loads must be the approved origin/main source, as the cleanup
- * installer requires of its runtime.
+ * Prune's deletion authority lives as much in the shared removal code and the rest of its import
+ * closure as in its own entry point, so every module it loads must be the approved origin/main
+ * source, as the cleanup installer requires of its runtime.
  */
 export function assertTrustedClosure(
     entry: string,

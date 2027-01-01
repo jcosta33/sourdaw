@@ -1,0 +1,200 @@
+@theme {
+    /* == Layer 9: Shadcn / Brand Overrides == */
+    --color-background: var(--surface-deep);
+    --color-foreground: var(--color-text-primary);
+    --color-card: var(--surface-default);
+    --color-card-foreground: var(--color-text-primary);
+    --color-popover: var(--surface-overlay);
+    --color-popover-foreground: var(--color-text-primary);
+    --color-primary: #cf9d58;
+    --color-primary-foreground: #0f0600;
+    --color-secondary: var(--surface-raised);
+    --color-secondary-foreground: var(--color-text-primary);
+    --color-muted: var(--surface-deep);
+    --color-muted-foreground: var(--color-text-secondary);
+    --color-accent: #24221f;
+    --color-accent-foreground: var(--color-text-primary);
+    --color-destructive: var(--color-state-danger);
+    --color-destructive-foreground: #ffffff;
+    --color-border: var(--color-border-soft);
+    --color-input: var(--color-bg-panelInset);
+    --color-ring: var(--color-border-focus);
+
+    /* == Layer 10: Track Palette == */
+    --color-palette-red: #b05050;
+    --color-palette-coral: #c06070;
+    --color-palette-orange: #a86838;
+    --color-palette-amber: #b09040;
+    --color-palette-yellow: #c8b860;
+    --color-palette-yellow-green: #8a9450;
+    --color-palette-green: #4a8a42;
+    --color-palette-lime: #6a9844;
+    --color-palette-teal: #4a9090;
+    --color-palette-sky: #5a8aaa;
+    --color-palette-steel: #4a7090;
+    --color-palette-blue: #4a60a0;
+    --color-palette-purple: #7a4a90;
+    --color-palette-sage: #90a878;
+    --color-palette-gray: #888888;
+    --color-palette-light-gray: #c0bebe;
+
+    /* == Layer 11: Muted Tailwind Overrides == */
+    --color-green-300: #7aad7a;
+    --color-green-400: #5c9a5c;
+    --color-green-500: #4a804a;
+    --color-green-600: #3a6a3a;
+    --color-emerald-300: #6aaa8a;
+    --color-emerald-400: #5a9878;
+    --color-emerald-500: #4a8068;
+    --color-blue-300: #7a90b8;
+    --color-blue-400: #6880a8;
+    --color-blue-500: #506898;
+    --color-purple-100: #c0b8c8;
+    --color-purple-200: #a898b8;
+    --color-purple-300: #9080a0;
+    --color-purple-400: #806898;
+    --color-purple-500: #685080;
+    --color-purple-600: #504068;
+    --color-purple-900: #201828;
+    --color-amber-400: #b09050;
+    --color-amber-500: #987840;
+    --color-yellow-400: #b8a050;
+    --color-yellow-500: #a08840;
+    --color-orange-200: #f7c996;
+    --color-orange-300: #f4b771;
+    --color-orange-400: #f1a54b;
+    --color-orange-500: #e58e2d;
+    --color-orange-600: #c87a24;
+    --color-red-400: #b06060;
+    --color-red-500: #984848;
+    --color-cyan-400: #6898a0;
+    --color-cyan-500: #508088;
+    --color-violet-400: #7a6898;
+    --color-violet-500: #605080;
+    --color-indigo-400: #6870a0;
+    --color-indigo-500: #505888;
+    --color-teal-400: #4a8a88;
+    --color-teal-500: #3a7270;
+    --color-pink-400: #a06878;
+    --color-pink-500: #885060;
+    --color-gray-400: #808080;
+    --color-gray-500: #686868;
+
+    /* == Layer 12: Legible DAW typography and semantic roles == */
+    --text-nano: 0.6875rem;
+    --text-micro: 0.6875rem;
+    --text-caption: 0.6875rem;
+    --text-dense: 0.75rem;
+    --text-compact: 0.75rem;
+    --text-metadata: 0.6875rem;
+    --text-label: 0.75rem;
+    --text-value: 0.75rem;
+    --text-body: 0.75rem;
+    /* The title of a screen that stands in for the app: the name being opened, or what went wrong. */
+    --text-heading: 1.4375rem;
+
+    /* Each size carries the weight for its on-screen size (`--text-<name>--font-weight`), so a utility
+       of that size sets it. The default Tailwind steps are listed too, since a size's weight is set here. */
+    --text-nano--font-weight: var(--weight-small);
+    --text-micro--font-weight: var(--weight-small);
+    --text-caption--font-weight: var(--weight-small);
+    --text-metadata--font-weight: var(--weight-small);
+    --text-dense--font-weight: var(--weight-small);
+    --text-compact--font-weight: var(--weight-small);
+    --text-label--font-weight: var(--weight-small);
+    --text-value--font-weight: var(--weight-small);
+    --text-body--font-weight: var(--weight-small);
+    --text-heading--font-weight: var(--weight-large);
+    --text-xs--font-weight: var(--weight-small);
+    --text-sm--font-weight: var(--weight-medium);
+    --text-base--font-weight: var(--weight-medium);
+    --text-lg--font-weight: var(--weight-large);
+    --text-xl--font-weight: var(--weight-large);
+    --text-2xl--font-weight: var(--weight-large);
+    --text-3xl--font-weight: var(--weight-large);
+    --text-4xl--font-weight: var(--weight-large);
+    --text-5xl--font-weight: var(--weight-large);
+    --text-6xl--font-weight: var(--weight-large);
+    --text-7xl--font-weight: var(--weight-large);
+    --text-8xl--font-weight: var(--weight-large);
+    --text-9xl--font-weight: var(--weight-large);
+
+    /* Arrangement track rows: the lamp's light on the top edge; how much of the track colour the
+       selected wash and the edge strip carry, and what each mixes it with. */
+    --track-row-light: inset 0 1px var(--color-border-hairline);
+    --track-wash-weight: 17%;
+    --track-wash-min-lightness: 0;
+    --track-strip-weight: 85%;
+    --track-strip-min-lightness: 0.545;
+    --track-strip-max-lightness: 1;
+    --color-track-wash-base: #121110;
+    --color-track-wash-end: var(--color-surface-overlay);
+    --color-track-strip-mix: #131211;
+
+    /* Loop cells: the record ring and dot, and how much of the track colour a playing cell carries. */
+    --color-loop-record: var(--color-lamp-record);
+    --loop-play-tint: 9%;
+    /* The sound on a loop's disc: how much of the cell's track mark it keeps while not heard, and the lightness
+       each look is held between, which keeps it at 3:1 on the disc's floor. */
+    --loop-sound-stopped-weight: 67%;
+    --loop-sound-playing-min-lightness: 0.5;
+    --loop-sound-playing-max-lightness: 1;
+    --loop-sound-stopped-min-lightness: 0.5;
+    --loop-sound-stopped-max-lightness: 1;
+
+    /* Mixer strips: the hairline between them, the light edge beside it, the selected strip's wash, and
+       what the pan ring and name line mix the track colour with. */
+    --color-mixer-strip-line: #000000;
+    --mixer-strip-light: inset 1px 0 rgba(255, 238, 214, 0.045);
+    --mixer-strip-wash-weight: 15%;
+    --color-mixer-strip-wash-base: #161514;
+    --color-mixer-strip-wash-end: #131211;
+    --color-mixer-track-mark-mix: #fff0d6;
+    --color-meter-clip-mark: #ff5b45;
+    --color-track-focus: #4e8586;
+
+    /* Laid over a level meter's lit scale above the level, so the dark steps stay faintly visible. */
+    --color-meter-unlit: rgba(6, 5, 5, 0.88);
+
+    /* Browser rows: the category glyph, the row's hover fill, the quiet text, and the Play Dough heading. */
+    --color-browser-row-glyph: #a39e98;
+    --color-browser-row-hover: rgb(255 246 235 / 0.055);
+    --color-browser-row-meta: #a39e98;
+    --color-browser-heading-play-dough: #dc9558;
+    /* The glyph of a device in the inspector's list. */
+    --color-device-glyph: #cbb594;
+
+    /* Instrument screens: dark bed in Dark, light well in Light; each theme meets the screen contrast limits */
+    --color-screen: #040303;
+    --color-screen-grid: rgba(255, 255, 255, 0.06);
+    --color-screen-grid-strong: rgba(255, 255, 255, 0.12);
+    --color-screen-label: #a39e98;
+    --color-screen-trace: #7fa6c9;
+    --color-screen-trace-wave: #7fbf93;
+    --color-screen-trace-stereo: #b0a2cc;
+    --color-screen-meter-safe: #5f9c74;
+    --color-screen-meter-hot: #cda75a;
+    --color-screen-meter-clip: #c4574a;
+    --color-screen-heat: #cda75a;
+    --color-screen-lit: #f4c480;
+    /* The reference line a reading on a device's screen is compared with. */
+    --color-screen-reference: #6b655e;
+    /* A needle scale on a screen: its figures and arc, the arc's high end, and the warmth at the foot. */
+    --color-screen-scale: #e0b174;
+    --color-screen-scale-high: #e0703f;
+    --color-screen-glow: rgba(240, 160, 80, 0.26);
+    /* A level history on a screen: the level going in, a fill behind the level coming out, then the gain
+       reduction's line. */
+    --color-screen-before: #3a3630;
+    --color-screen-before-key: #8d867d;
+    --color-screen-reduction: #f0ae62;
+    /* Meter tints are composited over the bed at this alpha; Light uses a higher one so the tints keep 3:1 on the well */
+    --screen-dim-alpha: 0.75;
+
+    /* The waiting bar: segments at rest, and the lit window that travels along them. */
+    --color-progress-off: #1a1715;
+    --color-progress-lit: #f4c47c;
+    /* The sound bars and dots round the loaf, where they are inked rather than drawn from their art. */
+    --color-logo-bar: #fdd1a1;
+    --color-logo-dot: #eea34b;
+}

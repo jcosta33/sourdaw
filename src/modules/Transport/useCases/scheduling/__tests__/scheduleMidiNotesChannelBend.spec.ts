@@ -851,8 +851,8 @@ describe('scheduleMidiNotes with a stored channel pitch bend', () => {
         ]);
     });
 
-    // The export's case: scheduleTrackClips.spec.ts, "keeps a note a trimmed clip head cut on its own bend when the
-    // move carried onto the head was recorded before it": both routes share startNoteExpression.
+    // The export's case: a note a trimmed clip head cut keeps its own bend when the move carried onto the head was
+    // recorded before it. Both routes share startNoteExpression.
     it('keeps a note a trimmed clip head cut on its own bend when the move carried onto the head was recorded before it', async () => {
         stripFor(FERMENTER);
         // The clip sits at 2 and plays from content beat 2, so content beat c lands on c. The note began at

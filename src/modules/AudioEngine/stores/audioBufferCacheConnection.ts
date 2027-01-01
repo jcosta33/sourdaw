@@ -12,14 +12,14 @@ import {
 
 export const RECOVERY_STORE_NAME = 'preparedBufferRecovery';
 
-/** One connection for the life of the module (audit M-045). `get()` and
+/** One connection for the life of the module. `get()` and
  * `getWaveformPeaks()` run per clip per timeline paint, and each one refreshes
  * the buffer's access stamp; before this, every one of those calls opened its
- * own IndexedDB connection that nothing ever closed. Measured in
- * `audioBufferCacheConnectionChurn.spec.ts`: one persist plus six reads that
- * each refreshed a stamp issued seven `indexedDB.open` calls, and now issue
- * one. (Reverting only this memo, with refresh coalescing left in place, gives
- * two — one for the persist and one for the single surviving refresh.)
+ * own IndexedDB connection that nothing ever closed. Measured: one persist plus
+ * six reads that each refreshed a stamp issued seven `indexedDB.open` calls,
+ * and now issue one. (Reverting only this memo, with refresh coalescing left in
+ * place, gives two — one for the persist and one for the single surviving
+ * refresh.)
  *
  * `IDBDatabase` is designed to be held, so the memo is the platform's own
  * shape rather than a pool. It self-heals in the two ways a held connection can

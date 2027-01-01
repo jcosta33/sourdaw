@@ -26,11 +26,10 @@ import {
 /**
  * Plugin descriptors for Faust DSP instruments.
  *
- * Built the same way FaustEffectDescriptors was built: parameters copied from
- * the live `registerFaustDSP` registrations (PluginHost's builtinDSP.ts and
- * Synth's proSynthInstruments.ts), id for id and bound for bound, so the
- * inspector, the write law, and the command contract all resolve against the
- * controls the compiled node actually accepts.
+ * Built the same way as the Faust effect descriptors: parameters are copied
+ * from the live `registerFaustDSP` registrations, id for id and bound for
+ * bound, so the inspector, the write law, and the command contract all resolve
+ * against the controls the compiled node actually accepts.
  */
 
 function fp(
@@ -82,9 +81,7 @@ const FAUST_INSTRUMENT_DESCRIPTOR_DATA: PluginDescriptor[] = [
         // Every input control the compiled node exposes, copied from the
         // registration id for id and bound for bound: algorithm, four
         // ratio/level/ADSR operator blocks, gain, and the note-level freq and
-        // gate. Declaring these with DSP-side defaults is orthogonal to the FM
-        // preset migration (#3155), which maps the retired single-operator
-        // preset keys onto them.
+        // gate.
         id: 'faust-fm-synth',
         name: 'FM Synth',
         vendor: 'Sourdaw',
@@ -151,8 +148,8 @@ const FAUST_INSTRUMENT_DESCRIPTOR_DATA: PluginDescriptor[] = [
         tail: { kind: 'decaySeconds', parameterId: 'release', defaultSeconds: 0.5 },
         // The note-level freq and gate sit after the timbre and envelope
         // controls, copied from the registration bound for bound like every
-        // entry here. This DSP's freq ceiling is 12000, not the 10000 rhodes
-        // and fm-synth declare, because its .dsp says 12000.
+        // entry here. This DSP's freq ceiling is 12000, not the 10000 the
+        // rhodes and fm-synth declare.
         parameters: [
             fp('lfo_rate', 'faust-supersaw-unison', 'LFO Rate', 0.1, 20, 5, 'Hz'),
             fp('lfo_depth', 'faust-supersaw-unison', 'LFO Depth', 0, 1, 0),
@@ -280,7 +277,7 @@ const FAUST_INSTRUMENT_DESCRIPTOR_DATA: PluginDescriptor[] = [
     },
 ];
 
-// No fallback: every parameter is authored in the guidance files above.
+// No fallback: every parameter has authored guidance.
 const FAUST_INSTRUMENT_DESCRIPTORS_GUIDANCE = [
     descriptorGuidance('faust-rhodes', ELECTRIC_PIANO_GUIDANCE, undefined, ELECTRIC_PIANO_PARAMETER_GUIDANCE),
     descriptorGuidance('faust-fm-synth', FM_SYNTH_GUIDANCE, undefined, FM_SYNTH_PARAMETER_GUIDANCE),

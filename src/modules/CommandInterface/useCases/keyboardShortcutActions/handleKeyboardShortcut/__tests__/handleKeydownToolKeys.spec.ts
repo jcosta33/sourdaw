@@ -42,7 +42,13 @@ vi.mock('#/modules/WorkspaceShell/stores', async (importOriginal) => {
 });
 vi.mock('#/modules/Command/useCases', async (importOriginal) => {
     const actual: typeof import('#/modules/Command/useCases') = await importOriginal();
-    return { ...actual, executeUserAppAction: vi.fn(), pushUndoEntry: vi.fn(), redo: vi.fn(), undo: vi.fn() };
+    return {
+        ...actual,
+        executeUserAppAction: vi.fn(),
+        executeUserRedo: vi.fn(),
+        executeUserUndo: vi.fn(),
+        pushUndoEntry: vi.fn(),
+    };
 });
 // Only the side-effecting use cases are doubled: the key maps and the key-listing
 // function are the real exports, because they are what this spec compares.

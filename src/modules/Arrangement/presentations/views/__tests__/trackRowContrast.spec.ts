@@ -50,8 +50,7 @@ const oklab = ([red, green, blue]: Rgba): { l: number; a: number; b: number } =>
 /** The `l` that `oklch(from …)` reads. */
 const oklabLightness = (color: Rgba): number => oklab(color).l;
 
-/** The background `main.css` gives one rule. */
-const backgroundOf = (selector: string): string => {
+const stylesheetBackground = (selector: string): string => {
     const background = stylesheetRules()
         .find((rule) => rule.selector === selector)
         ?.declarations.find(({ property }) => property === 'background')?.value;
@@ -63,17 +62,19 @@ const backgroundOf = (selector: string): string => {
 
 /** The token a row's ground is, at rest and under the pointer. */
 const groundToken = (selector: string): string => {
-    const name = /^var\((--[\w-]+)\)$/u.exec(backgroundOf(selector))?.[1];
+    const name = /^var\((--[\w-]+)\)$/u.exec(stylesheetBackground(selector))?.[1];
     if (name === undefined) {
         throw new Error(`${selector} is not grounded on one token`);
     }
     return name;
 };
 
+const selectorsOf = (list: string): string[] => list.split(',').map((selector) => selector.trim());
+
 /** What the row's own rules set a property to. */
 const rowDeclaration = (name: string): string | undefined =>
     stylesheetRules()
-        .filter((rule) => rule.selector === '.track-row-ground')
+        .filter((rule) => selectorsOf(rule.selector).includes('.track-row-ground'))
         .flatMap((rule) => rule.declarations)
         .find(({ property }) => property === name)?.value;
 
@@ -90,8 +91,7 @@ const tokenInRow = (name: string): string => {
     return reference;
 };
 
-/** The colour the strip and the wash mix, as `main.css` derives it from the track's own. */
-const shownColor = (theme: Theme, color: Rgba): Rgba => {
+const shownTrackColor = (theme: Theme, color: Rgba): Rgba => {
     const derived = rowDeclaration('--track-color-shown');
     const limit = /^oklch\(from var\(--track-color\) l min\(c, var\((--[\w-]+)\)\) h\)$/u.exec(derived ?? '')?.[1];
     if (limit === undefined) {
@@ -100,11 +100,10 @@ const shownColor = (theme: Theme, color: Rgba): Rgba => {
     return limitChroma(color, Number.parseFloat(readThemeToken(theme, limit)));
 };
 
-/** The tokens the colour strip is mixed and bounded by, as `main.css` draws it. */
 const stripTokens = (): { weight: string; base: string; min: string; max: string } => {
     const strip =
         /oklch\( from color-mix\( in oklab, var\(--track-color-shown, var\(--color-text-tertiary\)\) var\((?<weight>--[\w-]+)\), var\((?<base>--[\w-]+)\) \) clamp\(var\((?<min>--[\w-]+)\), l, var\((?<max>--[\w-]+)\)\) c h \)/u.exec(
-            backgroundOf('.track-row-strip')
+            stylesheetBackground('.track-row-strip')
         )?.groups;
     if (!strip?.weight || !strip.base || !strip.min || !strip.max) {
         throw new Error('the colour strip is not mixed from its colour and four tokens');
@@ -114,7 +113,7 @@ const stripTokens = (): { weight: string; base: string; min: string; max: string
 
 /** The mix of the track colour, and the lightness the strip is then held within, from the tokens. */
 const stripMix = (theme: Theme, color: Rgba): Rgba =>
-    mixOklab(shownColor(theme, color), share(theme, stripTokens().weight), token(theme, stripTokens().base));
+    mixOklab(shownTrackColor(theme, color), share(theme, stripTokens().weight), token(theme, stripTokens().base));
 
 const stripLightness = (theme: Theme, color: Rgba): number =>
     Math.min(
@@ -132,9 +131,8 @@ const contrast = (a: Rgba, b: Rgba): number => {
     return (lighter + 0.05) / (darker + 0.05);
 };
 
-const selectedBackground = (): string => backgroundOf('.track-row-ground[data-selected]');
+const selectedBackground = (): string => stylesheetBackground('.track-row-ground[data-selected]');
 
-/** The tokens the selected row's wash starts from, as `main.css` draws it. */
 const washStartTokens = (): { weight: string; base: string; floor: string } => {
     const start =
         /oklch\( from color-mix\( in oklab, var\(--track-color-shown, var\(--color-text-tertiary\)\) var\((?<weight>--[\w-]+)\), var\((?<base>--[\w-]+)\) \) max\(var\((?<floor>--[\w-]+)\), l\) c h \)/u.exec(
@@ -147,7 +145,11 @@ const washStartTokens = (): { weight: string; base: string; floor: string } => {
 };
 
 const washMix = (theme: Theme, color: Rgba): Rgba =>
-    mixOklab(shownColor(theme, color), share(theme, washStartTokens().weight), token(theme, washStartTokens().base));
+    mixOklab(
+        shownTrackColor(theme, color),
+        share(theme, washStartTokens().weight),
+        token(theme, washStartTokens().base)
+    );
 
 const washLightness = (theme: Theme, color: Rgba): number =>
     Math.max(oklabLightness(washMix(theme, color)), Number.parseFloat(readThemeToken(theme, washStartTokens().floor)));
@@ -157,7 +159,6 @@ const washGround = (theme: Theme, color: Rgba): Rgba => {
     return scaleLightness(mixed, washLightness(theme, color) / oklabLightness(mixed));
 };
 
-/** The token the selected row's wash ends in, as `main.css` draws it. */
 const washEndToken = (): string => {
     const end = /var\((--[\w-]+)\) 75%\s*\)$/u.exec(selectedBackground())?.[1];
     if (end === undefined) {
@@ -280,7 +281,7 @@ describe('the chroma a track row shows', () => {
     /** `oklch(from var(--track-color) …)` as the row's rules declare it last, worked out for one colour. */
     const declaredColor = (theme: Theme, [l, c, h]: [number, number, number]): Rgba => {
         const declared = stylesheetRules()
-            .filter((rule) => rule.selector === '.track-row-ground')
+            .filter((rule) => selectorsOf(rule.selector).includes('.track-row-ground'))
             .flatMap((rule) => rule.declarations)
             .findLast(({ property }) => property === '--track-color-shown')?.value;
         const channels = /^oklch\(from var\(--track-color\) (?<l>l) (?<c>.+) (?<h>h)\)$/u.exec(declared ?? '')?.groups;

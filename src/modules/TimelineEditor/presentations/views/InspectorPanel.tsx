@@ -1,12 +1,8 @@
 import { type CSSProperties, type ReactElement, useState } from 'react';
 
-import { X } from 'lucide-react';
-
 import { DawBlockedState } from '#/components/daw/DawBlockedState';
-import { DawHeaderBand } from '#/components/daw/DawHeaderBand';
 import { DawPanelSurface } from '#/components/daw/DawPanelSurface';
 import { Row } from '#/components/layout';
-import { Button } from '#/components/ui/button';
 import { ScrollArea } from '#/components/ui/scroll-area';
 import { useStore } from '#/infra/store/useStore';
 import {
@@ -21,8 +17,8 @@ import {
     selectClipWithFocus,
     selectDevice,
 } from '#/modules/Arrangement/useCases';
-import { toggleInspector } from '#/modules/WorkspaceShell/useCases';
 
+import { useDeviceViewFocus } from '../hooks/useDeviceViewFocus';
 import { useTracks } from '../hooks/useTracks';
 
 import { ClipInspector } from './Inspector/ClipInspector';
@@ -47,7 +43,7 @@ const inspectorSlotWidth = ({ style, isDeviceView }: { style?: CSSProperties; is
     if (slotWidth !== undefined) {
         return slotWidth;
     }
-    return isDeviceView ? 320 : 260;
+    return isDeviceView ? 320 : 252;
 };
 
 const inspectorSlotMinWidth = ({ style, isDeviceView }: { style?: CSSProperties; isDeviceView: boolean }): number => {
@@ -66,6 +62,7 @@ export const InspectorPanel = ({ style }: InspectorPanelProps): ReactElement => 
 
     const selectedClip = selectedTrack?.clips.find((context) => context.id === wsSelectedClipId) ?? null;
     const selectedDevice = selectedTrack?.devices.find((data) => data.id === selectedDeviceId) ?? null;
+    const openDevice = useDeviceViewFocus({ clipId: wsSelectedClipId, device: selectedDevice }, selectDevice);
 
     const isDeviceView = !!selectedDevice;
     const renderInspectorContent = (): ReactElement => {
@@ -83,6 +80,7 @@ export const InspectorPanel = ({ style }: InspectorPanelProps): ReactElement => 
                     clip={selectedClip}
                     trackId={selectedTrack.id}
                     trackName={selectedTrack.name}
+                    trackColor={selectedTrack.color}
                     onBack={clearClipSelection}
                 />
             );
@@ -97,7 +95,7 @@ export const InspectorPanel = ({ style }: InspectorPanelProps): ReactElement => 
                     track={selectedTrack}
                     allTracks={tracks}
                     onSelectClip={selectClipWithFocus}
-                    onSelectDevice={selectDevice}
+                    onSelectDevice={openDevice}
                     signalFlowExpanded={signalFlowExpanded}
                     onSignalFlowExpandedChange={setSignalFlowExpanded}
                 />
@@ -110,7 +108,7 @@ export const InspectorPanel = ({ style }: InspectorPanelProps): ReactElement => 
                     track={masterTrack}
                     allTracks={tracks}
                     onSelectClip={selectClipWithFocus}
-                    onSelectDevice={selectDevice}
+                    onSelectDevice={openDevice}
                     signalFlowExpanded={signalFlowExpanded}
                     onSignalFlowExpandedChange={setSignalFlowExpanded}
                 />
@@ -133,8 +131,8 @@ export const InspectorPanel = ({ style }: InspectorPanelProps): ReactElement => 
     return (
         <DawPanelSurface
             as="aside"
-            tone="tray"
-            className="transition-[width,min-width] duration-200 ease-out"
+            tone="dock"
+            className="contain-strict transition-[width,min-width] duration-200 ease-out"
             style={{
                 ...style,
                 width: inspectorSlotWidth({ style, isDeviceView }),
@@ -143,15 +141,6 @@ export const InspectorPanel = ({ style }: InspectorPanelProps): ReactElement => 
             aria-label="Inspector panel"
             data-onboarding="inspector"
         >
-            <DawHeaderBand
-                title="Inspector"
-                tone="strong"
-                actions={
-                    <Button variant="ghost" size="icon-xs" onClick={toggleInspector} aria-label="Close inspector">
-                        <X className="size-3.5" />
-                    </Button>
-                }
-            />
             <ScrollArea className="flex-1 min-h-0">{renderInspectorContent()}</ScrollArea>
         </DawPanelSurface>
     );

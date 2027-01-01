@@ -482,6 +482,10 @@ impl HostedPluginRuntime for ClapWrapper {
         Ok(ClapWrapper::poll_latency_change(self)?)
     }
 
+    fn has_pending_main_thread_callback(&self) -> bool {
+        self.host_state.main_thread_callback_pending()
+    }
+
     fn service_main_thread_callback(&mut self) {
         ClapWrapper::service_main_thread_callback(self)
     }

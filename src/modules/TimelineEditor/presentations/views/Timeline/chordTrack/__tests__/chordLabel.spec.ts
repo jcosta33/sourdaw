@@ -2,7 +2,13 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { resetResolvedTokenCache } from '#/utils/UI/resolveToken';
 
-import { fitChordLabel, getChordDisplayName, getChordEventName, measureChordLabel } from '../chordLabel';
+import {
+    fitChordLabel,
+    getChordDisplayName,
+    getChordEventName,
+    getShownRootNames,
+    measureChordLabel,
+} from '../chordLabel';
 import { type ChordQuality } from '../chordTrackModel';
 
 const sixPxEach = (text: string): number => text.length * 6;
@@ -62,10 +68,26 @@ describe('getChordEventName', () => {
         expect(getChordEventName(chord(8, 'major'), false)).toBe('G#');
     });
 
-    it('spells roots with flats when useFlats is true', () => {
-        expect(getChordEventName(chord(1, 'maj7'), true)).toBe('Dbmaj7');
-        expect(getChordEventName(chord(8, 'major'), true)).toBe('Ab');
-        expect(getChordEventName(chord(3, 'major'), true)).toBe('Eb');
+    it('spells roots with the flat sign when useFlats is true', () => {
+        expect(getChordEventName(chord(1, 'maj7'), true)).toBe('D♭maj7');
+        expect(getChordEventName(chord(8, 'major'), true)).toBe('A♭');
+        expect(getChordEventName(chord(3, 'major'), true)).toBe('E♭');
+        expect(getChordEventName(chord(10, 'min7'), true)).toBe('B♭m7');
+    });
+
+    it('leaves a B root and the letters of a quality as they are', () => {
+        expect(getChordEventName(chord(11, 'major'), true)).toBe('B');
+        expect(getChordEventName(chord(11, 'dim'), true)).toBe('Bdim');
+    });
+});
+
+describe('getShownRootNames', () => {
+    it('lists the flat roots with the flat sign', () => {
+        expect(getShownRootNames(true)).toEqual(['C', 'D♭', 'D', 'E♭', 'E', 'F', 'G♭', 'G', 'A♭', 'A', 'B♭', 'B']);
+    });
+
+    it('keeps sharps as "#"', () => {
+        expect(getShownRootNames(false)).toEqual(['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B']);
     });
 });
 

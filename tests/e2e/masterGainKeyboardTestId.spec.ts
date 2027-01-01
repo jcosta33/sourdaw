@@ -54,9 +54,9 @@ test.describe('Mixer master gain — keyboard response', () => {
         let menu = await openMenu();
         await expect(menu.getByRole('menuitem')).toHaveCount(4);
         await menu.getByRole('menuitem', { name: 'Enter Value' }).click();
-        const prompt = page.getByRole('dialog', { name: 'Enter Master Gain' });
-        await prompt.getByRole('textbox', { name: 'Enter Master Gain' }).fill('-6 dB');
-        await prompt.getByRole('button', { name: 'Set Gain' }).click();
+        const prompt = page.getByRole('dialog', { name: 'Enter master gain' });
+        await prompt.getByRole('textbox', { name: 'Enter master gain' }).fill('-6 dB');
+        await prompt.getByRole('button', { name: 'Set gain' }).click();
         await expect.poll(async () => Number(await gain.getAttribute('aria-valuenow'))).toBeCloseTo(10 ** (-6 / 20), 5);
 
         const copiedValue = await gain.getAttribute('aria-valuenow');

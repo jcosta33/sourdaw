@@ -30,8 +30,19 @@ import {
 } from '#/modules/Arrangement/useCases';
 import { getAutomationHandlers, setAutomationParameterRangeResolver } from '#/modules/Automation/useCases';
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
-import { clearUndoHistory, executeAppAction, resetActionReplayAuthority } from '#/modules/Command/useCases';
 import {
+    captureUndoHistory,
+    clearUndoHistory,
+    executeAppAction,
+    executeUserAppAction,
+    redo,
+    resetActionReplayAuthority,
+    undo,
+} from '#/modules/Command/useCases';
+import { branchStore, MAIN_BRANCH_ID } from '#/modules/CrdtDocument/stores';
+import {
+    captureProjectIdentity,
+    captureProjectRootIdentity,
     compactProject,
     registerCrdtStorageRuntime,
     removeCrdtDoc,
@@ -326,6 +337,80 @@ describe.each(ROUTES)('%s saves the open project first', (_route, open) => {
         expect(await savedCopy(defaultProjectStoreState.createdAt)).toBe('');
         expect(getRecentProjects().map(({ name }) => name)).not.toContain(defaultProjectStoreState.name);
         expect(confirmUser).not.toHaveBeenCalled();
+    });
+});
+
+describe('Import Project File after a failed pre-save', () => {
+    it('preserves the outgoing project and working undo history when Cancel is chosen', async () => {
+        await addNote();
+        await settleFrames();
+        const baselineNotes = structuredClone(midiStore.value!.notesByClipId.riff);
+        expect(baselineNotes).toHaveLength(1);
+        expect(baselineNotes?.[0]).toMatchObject({ pitch: 101 });
+
+        await executeUserAppAction({
+            type: 'addNotes',
+            payload: {
+                clipId: 'riff',
+                notes: [{ id: 'outgoing-edit', pitch: 64, startBeat: 3, duration: 0.5 }],
+            },
+        });
+        await settleFrames();
+        const editedNotes = structuredClone(midiStore.value!.notesByClipId.riff);
+        const { projectId, createdAt, name } = projectStore.value!;
+        const projectIdentity = captureProjectIdentity();
+        const rootIdentity = captureProjectRootIdentity();
+        const branches = structuredClone(branchStore.value);
+        const history = structuredClone(captureUndoHistory());
+        expect(projectId).toBeTruthy();
+        expect(branches?.activeBranchId).toBe(MAIN_BRANCH_ID);
+        expect(editedNotes).toHaveLength(2);
+        expect(editedNotes).toContainEqual(expect.objectContaining({ id: 'outgoing-edit', pitch: 64 }));
+        expect(history.past.at(-1)).toMatchObject({
+            label: 'Add 1 MIDI note',
+            action: {
+                type: 'addNotes',
+                payload: { clipId: 'riff', notes: [expect.objectContaining({ id: 'outgoing-edit' })] },
+            },
+        });
+        expect(history.future).toEqual([]);
+        vi.mocked(writeNamedProjectJsonByKey).mockRejectedValueOnce(new Error('disk full'));
+        vi.mocked(confirmUser).mockResolvedValue(false);
+
+        await expect(pickAndImportProjectFile()).resolves.toBe(false);
+
+        expect(writeNamedProjectJsonByKey).toHaveBeenCalledOnce();
+        expect(writeNamedProjectJsonByKey).toHaveBeenCalledWith(
+            getProjectSnapshotKey(createdAt),
+            expect.stringContaining('"outgoing-edit"')
+        );
+        expect(confirmUser).toHaveBeenCalledExactlyOnceWith({
+            title: 'Leave “Song” without saving?',
+            fate: { removes: { what: 'Your unsaved changes' }, undo: 'Not possible' },
+            confirmLabel: 'Don’t save',
+            cancelLabel: 'Cancel',
+            variant: 'danger',
+        });
+        expect(projectStore.value).toMatchObject({ projectId, createdAt, name });
+        expect(captureProjectIdentity()).toBe(projectIdentity);
+        expect(captureProjectRootIdentity()).toBe(rootIdentity);
+        expect(branchStore.value).toEqual(branches);
+        expect(captureUndoHistory()).toEqual(history);
+        expect(midiStore.value!.notesByClipId.riff).toEqual(editedNotes);
+
+        expect(await undo()).toEqual({ headConsumed: true });
+        await settleFrames();
+
+        expect(midiStore.value!.notesByClipId.riff).toEqual(baselineNotes);
+        expect(captureUndoHistory().past).toEqual(history.past.slice(0, -1));
+        expect(captureUndoHistory().future).toEqual([history.past.at(-1)]);
+
+        await redo();
+        await settleFrames();
+
+        expect(midiStore.value!.notesByClipId.riff).toEqual(editedNotes);
+        expect(captureUndoHistory().past).toEqual(history.past);
+        expect(captureUndoHistory().future).toEqual([]);
     });
 });
 

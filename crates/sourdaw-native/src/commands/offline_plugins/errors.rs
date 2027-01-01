@@ -59,8 +59,7 @@ pub const OFFLINE_RENDER_CLOSED: &str = "offline-render-closed";
 
 /// Why an offline render, or a cancel of one, refused.
 ///
-/// `Display` is the text the renderer receives, byte-identical to the text it
-/// replaced (ADR 0059); `isNativeOfflineRenderCancelled.ts` matches the
+/// `Display` is the text the renderer receives; the renderer matches the
 /// [`OFFLINE_RENDER_CANCELLED`] prefix of [`Self::Cancelled`].
 #[derive(Debug)]
 pub(crate) enum OfflineRenderError {

@@ -4,19 +4,14 @@ import { vi } from 'vitest';
  * A pull-rendering stand-in for `OfflineAudioContext` that actually runs
  * `AudioWorkletProcessor.process()`.
  *
- * jsdom has no Web Audio implementation and `setupTests.ts` provides only enough
- * of one for `instanceof` checks and node construction, so nothing in the suite
- * could previously assert what an offline render *sounds* like — only which
- * calls it made. That is exactly the wrong instrument for a class of defect where
- * the calls are all correct and the samples are silence: Grand Boule's export was
- * 97–99 % silent while every note reached the engine (INVENTORY-device-clock-parity
- * G-1), and freeze then baked that silence over the track (G-6).
- *
- * This renders. Nodes sum their inputs, gains multiply, panners pan, and a worklet
- * node calls its registered processor once per 128-frame quantum with the real
- * `currentFrame` advancing underneath it. `startRendering()` walks the quanta
- * synchronously and yields only at a `suspend()` checkpoint, which is how a real
- * offline render behaves: it has no deadline (Web Audio §2.6), it does not
+ * jsdom has no Web Audio implementation, and the environment provides only enough
+ * of a stub for `instanceof` checks and node construction, so call-level assertions
+ * cannot catch a defect where every call is correct and the samples are silence.
+ * This harness renders: nodes sum their inputs, gains multiply, panners pan, and
+ * a worklet node calls its registered processor once per 128-frame quantum with
+ * the real `currentFrame` advancing underneath it. `startRendering()` walks the
+ * quanta synchronously and yields only at a `suspend()` checkpoint, which is how
+ * a real offline render behaves: it has no deadline (Web Audio §2.6), it does not
  * interleave with the main thread's macrotask queue between quanta, and the
  * suspend/resume round trip is the one place another thread gets a turn.
  *
@@ -40,6 +35,8 @@ export type HarnessProcessorLike = {
 export type HarnessPort = {
     onmessage: ((event: MessageEvent) => void) | null;
     postMessage: (message: unknown) => void;
+    addEventListener: (type: string, listener: (event: MessageEvent) => void) => void;
+    removeEventListener: (type: string, listener: (event: MessageEvent) => void) => void;
     close: () => void;
 };
 
@@ -55,14 +52,40 @@ function createParam(value: number) {
 }
 
 function createPortPair(): { outer: HarnessPort; inner: HarnessPort } {
+    const outerListeners = new Set<(event: MessageEvent) => void>();
+    const innerListeners = new Set<(event: MessageEvent) => void>();
     const outer: HarnessPort = {
         onmessage: null,
-        postMessage: (message) => inner.onmessage?.({ data: message } as MessageEvent),
+        postMessage: (message) => {
+            const event = { data: message } as MessageEvent;
+            inner.onmessage?.(event);
+            for (const listener of innerListeners) {
+                listener(event);
+            }
+        },
+        addEventListener: (_type, listener) => {
+            outerListeners.add(listener);
+        },
+        removeEventListener: (_type, listener) => {
+            outerListeners.delete(listener);
+        },
         close: () => {},
     };
     const inner: HarnessPort = {
         onmessage: null,
-        postMessage: (message) => outer.onmessage?.({ data: message } as MessageEvent),
+        postMessage: (message) => {
+            const event = { data: message } as MessageEvent;
+            outer.onmessage?.(event);
+            for (const listener of outerListeners) {
+                listener(event);
+            }
+        },
+        addEventListener: (_type, listener) => {
+            innerListeners.add(listener);
+        },
+        removeEventListener: (_type, listener) => {
+            innerListeners.delete(listener);
+        },
         close: () => {},
     };
     return { outer, inner };
@@ -180,8 +203,41 @@ export function createOfflineWorkletRenderHarness(): OfflineWorkletRenderHarness
         readonly playbackRate = createParam(1);
         readonly detune = createParam(0);
         override numberOfInputs = 0;
-        start(): void {}
-        stop(): void {}
+        private startSeconds = Number.POSITIVE_INFINITY;
+        private offsetSeconds = 0;
+        private endSeconds = Number.POSITIVE_INFINITY;
+
+        start(when = 0, offset = 0, duration = Number.POSITIVE_INFINITY): void {
+            this.startSeconds = when;
+            this.offsetSeconds = offset;
+            this.endSeconds = when + duration / this.playbackRate.value;
+        }
+
+        stop(when = 0): void {
+            this.endSeconds = Math.min(this.endSeconds, when);
+        }
+
+        protected override transform(): void {
+            if (!this.buffer) {
+                return;
+            }
+            for (let index = 0; index < HARNESS_QUANTUM_FRAMES; index++) {
+                const time = (harnessFrame + index) / sampleRate;
+                if (time < this.startSeconds || time >= this.endSeconds) {
+                    continue;
+                }
+                const sourceFrame =
+                    (this.offsetSeconds + (time - this.startSeconds) * this.playbackRate.value) *
+                    this.buffer.sampleRate;
+                const frame = Math.floor(sourceFrame);
+                if (frame >= this.buffer.length) {
+                    continue;
+                }
+                this.out.left[index] = this.buffer.getChannelData(0)[frame] ?? 0;
+                this.out.right[index] =
+                    this.buffer.getChannelData(Math.min(1, this.buffer.numberOfChannels - 1))[frame] ?? 0;
+            }
+        }
     }
 
     /**
@@ -190,12 +246,8 @@ export function createOfflineWorkletRenderHarness(): OfflineWorkletRenderHarness
      *
      * `scheduleTrackClips` builds the builtin fallback synth out of these when a
      * track has no instrument. A silent oscillator does not stop that
-     * substitution — it *hides* it: the fallback renders as zeros, so a spec
-     * asserting the fallback is absent passes whether or not it happened. This
-     * harness was written the other way round on the theory that silence stopped
-     * a test passing *on* the fallback, which is true only for a spec asserting
-     * energy. Every spec here asserts its absence, so the polarity was inverted
-     * and the guard was blind.
+     * substitution — it *hides* it: the fallback renders as zeros, so a test
+     * asserting the fallback is absent passes whether or not it happened.
      *
      * It is still a model. It emits a plain sine at `frequency.value` whatever
      * `type` says, and `setValueAtTime` is a spy, so a note's scheduled pitch
@@ -268,8 +320,19 @@ export function createOfflineWorkletRenderHarness(): OfflineWorkletRenderHarness
             }
         }
 
+        private readonly inputLeft = new Float32Array(HARNESS_QUANTUM_FRAMES);
+        private readonly inputRight = new Float32Array(HARNESS_QUANTUM_FRAMES);
+
         protected override transform(): void {
-            this.processor.process([], [[this.out.left, this.out.right]]);
+            if (this.sources.length === 0 || this.numberOfInputs === 0) {
+                this.processor.process([], [[this.out.left, this.out.right]]);
+                return;
+            }
+            this.inputLeft.set(this.out.left);
+            this.inputRight.set(this.out.right);
+            this.out.left.fill(0);
+            this.out.right.fill(0);
+            this.processor.process([[this.inputLeft, this.inputRight]], [[this.out.left, this.out.right]]);
         }
     }
 

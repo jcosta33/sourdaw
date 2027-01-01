@@ -1,0 +1,1 @@
+export const YEAST_TEMPLATE_SCHEMA_VERSION = 1;

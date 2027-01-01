@@ -7,9 +7,8 @@ import type { Stats } from 'node:fs';
 
 /**
  * Removes stale agent scratch from a fixed set of roots. The roots, name rules and age
- * threshold are constants: the CLI accepts no path or tuning argument, so the deny rules
- * in `.claude/settings.json` stay unchanged while agents still have one trusted way to
- * clear scratch. See docs/agent-artifacts.md.
+ * threshold are constants: the CLI accepts no path or tuning argument, so agents keep one
+ * trusted way to clear scratch.
  */
 
 const STALE_AFTER_MS = 24 * 60 * 60 * 1000;
@@ -79,7 +78,7 @@ export function parseCleanScratchArgs(argv: readonly string[]): CleanScratchArgs
     return { kind: 'usage' };
 }
 
-/** lsof reports macOS aliases such as /tmp and /var by their link name on some descriptors. */
+/** lsof reports macOS system directory aliases by their link name on some descriptors. */
 export function normalizeOpenPath(path: string, platform: NodeJS.Platform): string {
     if (platform !== 'darwin') {
         return path;
@@ -167,7 +166,7 @@ function scanTree(path: string, stats: Stats, rootDev: number, lstat: LstatFunct
         return scan;
     }
     for (const name of readdirSync(path)) {
-        // The default APFS volume is case-insensitive, so `.GIT` is a checkout too.
+        // The default APFS volume is case-insensitive, so a differently cased git directory name is a checkout too.
         if (name.toLowerCase() === '.git') {
             scan.hasGit = true;
         }
@@ -250,7 +249,7 @@ function isPrintableAscii(name: string): boolean {
 
 /**
  * `roots[].path` is resolved here; the planner never recurses into a root for candidates.
- * `lstat` exists so a spec can stand in for a mount point or a timestamp; the CLI never passes it.
+ * `lstat` exists so a test can stand in for a mount point or a timestamp; the CLI never passes it.
  */
 export function planScratchCleanup(options: {
     roots: readonly ScratchRoot[];
@@ -273,7 +272,7 @@ export function planScratchCleanup(options: {
                 continue;
             }
             realRoot = realpathSync(root.path);
-            // A symlinked parent (for example ~/.cache) would redirect the whole root elsewhere.
+            // A symlinked parent (for example a home cache directory) would redirect the whole root elsewhere.
             if (realRoot !== root.path) {
                 plan.skips.push({ path: root.path, reason: 'root path passes through a symlink' });
                 continue;

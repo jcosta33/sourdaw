@@ -1,10 +1,13 @@
 import { getSidechainTargetCapability } from '#/modules/AudioEngine/useCases';
 import { addSidechainRouteSnapshot } from '#/modules/Routing/useCases';
 import { createHandler } from '#/utils/createHandler';
-import { type AppAction } from '#/utils/handlerContract';
+import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
 
 import { type SidechainRouteSnapshot } from '../../events/arrangementTrackSnapshots';
+import { type Track } from '../../models/Track';
+import { captureSidechainRouteCommitValidation } from '../../useCases/device/captureSidechainRouteCommitValidation';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
+import { getPlannedTrackState } from '../getPlannedTrackState';
 
 import { describeClapDetectorRoute, resolveClapDetectorRoute } from './resolveClapDetectorRoute';
 
@@ -70,11 +73,10 @@ function hasInvalidExplicitRouteFields(action: AddSidechainRouteAction): boolean
     );
 }
 
-function resolveRoute(action: AddSidechainRouteAction): RouteResolution {
+function resolveRoute(action: AddSidechainRouteAction, tracks: readonly Track[] | undefined): RouteResolution {
     if (hasInvalidExplicitRouteFields(action)) {
         return { status: 'conflict' };
     }
-    const tracks = getTrackStoreState()?.tracks;
     const sourceTrack = tracks?.find((track) => track.id === action.payload.sourceTrackId);
     const targetTrack = tracks?.find((track) => track.id === action.payload.targetTrackId);
     if (!targetTrack) {
@@ -115,9 +117,32 @@ function resolveRoute(action: AddSidechainRouteAction): RouteResolution {
     };
 }
 
-function validateRoute(action: AddSidechainRouteAction): boolean {
+function hasRecordedTargetRestore(action: AddSidechainRouteAction, context: HandlerValidationContext): boolean {
+    if (!context.replaysRecordedHistory || !hasCompleteSnapshot(action)) {
+        return false;
+    }
+    return context.actions.slice(0, context.actionIndex).some((prior) => {
+        if (prior.type !== 'restoreDevice' || prior.payload.trackId !== action.payload.targetTrackId) {
+            return false;
+        }
+        const device = prior.payload.deviceSnapshot;
+        return (
+            device.id === action.payload.targetDeviceId &&
+            getSidechainTargetCapability(device.type)?.targetParameterId === action.payload.targetParameterId
+        );
+    });
+}
+
+function validateRoute(action: AddSidechainRouteAction, context?: HandlerValidationContext): boolean {
     if (action.payload.clapDetector === undefined) {
-        return resolveRoute(action).status !== 'conflict';
+        if (context && hasRecordedTargetRestore(action, context)) {
+            const tracks = [action.payload.sourceTrackId, action.payload.targetTrackId].flatMap((trackId) => {
+                const track = getPlannedTrackState(context, trackId);
+                return track ? [track] : [];
+            });
+            return resolveRoute(action, tracks).status !== 'conflict';
+        }
+        return resolveRoute(action, getTrackStoreState()?.tracks).status !== 'conflict';
     }
     return resolveClapDetectorRoute(action) !== null && !tracksAreProtected(action);
 }
@@ -160,29 +185,34 @@ export const handleAddSidechainRoute = createHandler<'addSidechainRoute'>({
         if (hasCompleteSnapshot(action)) {
             return;
         }
-        if (resolveRoute(action).status === 'conflict') {
+        if (resolveRoute(action, getTrackStoreState()?.tracks).status === 'conflict') {
             throw new Error('Sidechain route arguments conflict with current project state');
         }
     },
-    execute: (action) => {
+    execute: (action, context) => {
         if (action.payload.clapDetector !== undefined) {
             const route = resolveClapDetectorRoute(action);
             return route && !tracksAreProtected(action) ? addSidechainRouteSnapshot(route) : { status: 'conflict' };
         }
-        const resolution = resolveRoute(action);
+        const resolution = resolveRoute(action, getTrackStoreState()?.tracks);
         if (resolution.status === 'absent') {
             return { status: 'no-write' };
         }
         if (resolution.status === 'conflict') {
             return { status: 'conflict' };
         }
-        return addSidechainRouteSnapshot(resolution.route);
+        const commitValidation = captureSidechainRouteCommitValidation(resolution.route, context);
+        const result = addSidechainRouteSnapshot(resolution.route);
+        if (result.status !== 'written' || !commitValidation) {
+            return result;
+        }
+        return { ...result, commitValidation };
     },
     describe: (action) => {
         if (action.payload.clapDetector !== undefined) {
             return describeClapDetectorRoute(action);
         }
-        const resolution = resolveRoute(action);
+        const resolution = resolveRoute(action, getTrackStoreState()?.tracks);
         if (resolution.status !== 'resolved') {
             return {
                 label: 'Add sidechain route',
@@ -204,7 +234,9 @@ export const handleAddSidechainRoute = createHandler<'addSidechainRoute'>({
             },
         };
     },
-    isNoop: (action) => action.payload.clapDetector === undefined && resolveRoute(action).status === 'absent',
+    isNoop: (action) =>
+        action.payload.clapDetector === undefined &&
+        resolveRoute(action, getTrackStoreState()?.tracks).status === 'absent',
     previewExecution: 'isolated-project',
     requiresAbortCompensation: false,
     undoable: true,

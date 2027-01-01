@@ -197,14 +197,12 @@ export function getTrack(id: string): Track {
 }
 
 /**
- * `applyRuntimeGraphDelta` (the real, unmocked seam `setTrackOutput.ts` uses for
- * ordinary, non-pad-bound routing) only accepts a `set-track-output` delta once
- * both the source and destination already have a live engine strip — see
- * `createWebAudioEngine.ts`'s `trackNodes.get`/`matchesRuntimeGraphNode` checks.
- * This fixture creates tracks by writing `trackStore` directly, bypassing
- * whatever reactive plumbing normally calls `ensureTrackStrip` for a
- * project-owned track, so a test that needs the real engine to actually accept
- * the route must register those strips itself first.
+ * `applyRuntimeGraphDelta` (the real, unmocked seam ordinary non-pad-bound routing
+ * uses) only accepts a `set-track-output` delta once both the source and destination
+ * already have a live engine strip. This fixture creates tracks by writing
+ * `trackStore` directly, bypassing the reactive plumbing that normally calls
+ * `ensureTrackStrip` for a project-owned track, so a test that needs the real
+ * engine to actually accept the route must register those strips itself first.
  */
 export function ensureRealTrackStrips(trackIds: readonly string[]): void {
     for (const trackId of trackIds) {
@@ -312,7 +310,7 @@ export function getProviderContext(userMessage: string): Record<string, unknown>
 /**
  * Argument names that `compileVersionedCommandBatchEnvelope`'s scope derivation
  * (`getScopeTargetIds` / `getVersionedCommandTargetReferences`) treats as stable
- * target references for each action type used by this fixture file. `planAgentRun`
+ * target references for each action type used by this fixture. `planAgentRun`
  * compares scopes by sorted membership, so declaration order here does not need
  * to match the application's own `parameters.properties` order. An argument
  * belongs in this mirror exactly when the action's registry `targetRules` names
@@ -628,8 +626,8 @@ export function createEx11ProviderPlanFromUserMessage(userMessage: string) {
 }
 
 /**
- * The EX-11 capability's `protectedObjects` is the application's own reason
- * those ids stay out of `scope.targetIds`; reading it back keeps the fixture's
+ * The drum render comparison capability's `protectedObjects` is the application's own
+ * reason those ids stay out of `scope.targetIds`; reading it back keeps the fixture's
  * declared `plan.scope` in step with whatever `getDrumRenderComparisonPromptScope`
  * actually protected (the room's direct-to-Master route, the bass track, ...).
  */
@@ -796,10 +794,10 @@ export function createMf01ProviderPlanFromUserMessage(userMessage: string) {
 }
 
 /**
- * The MF-01 capability's `protectedReturn` is the application's own reason the
- * parallel-compression return stays out of `scope.targetIds`; reading it back
- * out of the disclosed capability keeps the fixture's declared `plan.scope` in
- * step with whatever `getDrumRoutingPromptScope` actually protected.
+ * The drum routing capability's `protectedReturn` is the application's own reason the
+ * parallel-compression return stays out of `scope.targetIds`; reading it back out of
+ * the disclosed capability keeps the fixture's declared `plan.scope` in step with
+ * whatever `getDrumRoutingPromptScope` actually protected.
  */
 export function getMf01ProtectedTargetIds(userMessage: string): string[] {
     const capability = getProviderContext(userMessage).drumRoutingCapability;
@@ -943,9 +941,9 @@ export function createMf06ProviderPlanFromUserMessage(userMessage: string) {
 }
 
 /**
- * The MF-06/EX-06 sidechain capability's `protectedTargets` is the application's
- * own reason those devices and tracks stay out of `scope.targetIds`; reading it
- * back keeps the fixture's declared `plan.scope` in step with whatever
+ * The sidechain routing capability's `protectedTargets` is the application's own reason
+ * those devices and tracks stay out of `scope.targetIds`; reading it back keeps the
+ * fixture's declared `plan.scope` in step with whatever
  * `getSidechainRoutingPromptScope` actually protected for this project state
  * (frozen tracks, already-satisfied device routes, unsupported devices, ...).
  */

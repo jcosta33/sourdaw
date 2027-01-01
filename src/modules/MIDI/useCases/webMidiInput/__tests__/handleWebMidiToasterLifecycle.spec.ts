@@ -1,5 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { activeRecordingRef, trackStore, type Track } from '#/modules/Arrangement/stores';
+import { createTrack } from '#/modules/Arrangement/useCases';
+
 import { createWebMidiNoteKey } from '../../../models/WebMidiTypes';
 
 const targetTrackId = vi.hoisted(() => ({ value: 'child-a-0' }));
@@ -12,6 +15,18 @@ vi.mock('../../../repositories/webMidi/getMpeEnabled', () => ({
 
 vi.mock('../../../repositories/webMidi/getTargetTrackId', () => ({
     getTargetTrackId: () => targetTrackId.value,
+}));
+
+vi.mock('../recordingMidiAdmissionPort', () => ({
+    recordingMidiAdmissionPort: {
+        getRecordingMidiAdmission: () => undefined,
+        retireRecordingMidiAdmission: () => undefined,
+        takeOwnsRecordingRoot: () => true,
+        isRecordingMidiInputExcluded: () => false,
+        admitRecordingMidiNoteOn: () => null,
+        admitRecordingMidiNoteOff: () => undefined,
+        findOpenRecordingMidiAdmission: () => undefined,
+    },
 }));
 
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
@@ -27,6 +42,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         getTrackStrip,
     };
     return {
+        ...actual,
         resolveStoredControllerHosting: actual.resolveStoredControllerHosting,
         findPadOutputHost: actual.findPadOutputHost,
         hasPadOutputHost: actual.hasPadOutputHost,
@@ -35,6 +51,8 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         isBypassedNoteReceiver: actual.isBypassedNoteReceiver,
         resolveDrumKitBy: actual.resolveDrumKitBy,
         resolveDrumKitOutputGain: actual.resolveDrumKitOutputGain,
+        resolveDrumKitVoice: actual.resolveDrumKitVoice,
+        readSoloWithheldPadIndexes: actual.readSoloWithheldPadIndexes,
         resolveLiveNoteControls: actual.resolveLiveNoteControls,
         resolveNoteReceivingInstrument: actual.resolveNoteReceivingInstrument,
         builtinSynthVoice: { read: vi.fn() },
@@ -165,11 +183,20 @@ function makeNoteOnDependencies(
     };
 }
 
+type ToasterNoteOnCall = (
+    pad: number,
+    velocity: number,
+    midiNote?: number,
+    sampleFrameOrOptions?: number | { sampleFrame?: number; channel?: number; voiceId?: number }
+) => void;
+
+type ToasterNoteOffCall = (pad: number, sampleFrame?: number, channel?: number, voiceId?: number) => void;
+
 function installToasterStrips() {
-    const toasterANoteOn = vi.fn<(pad: number, velocity: number, note: number) => void>();
-    const toasterANoteOff = vi.fn<(pad: number) => void>();
-    const toasterBNoteOn = vi.fn<(pad: number, velocity: number, note: number) => void>();
-    const toasterBNoteOff = vi.fn<(pad: number) => void>();
+    const toasterANoteOn = vi.fn<ToasterNoteOnCall>();
+    const toasterANoteOff = vi.fn<ToasterNoteOffCall>();
+    const toasterBNoteOn = vi.fn<ToasterNoteOnCall>();
+    const toasterBNoteOff = vi.fn<ToasterNoteOffCall>();
     const strips = new Map([
         [
             'parent-a',
@@ -203,8 +230,45 @@ function installToasterStrips() {
     return { toasterANoteOn, toasterANoteOff, toasterBNoteOn, toasterBNoteOff };
 }
 
+/** Publishes kit A to the project store, which is where the solo is read from. */
+function publishKitA({ soloed = [], soloSafe = [] }: { soloed?: string[]; soloSafe?: string[] }): void {
+    const track = (id: string, kind: Track['kind'], over: Partial<Track>): Track => ({
+        ...createTrack({ id, name: id, kind, withoutDefaultDevice: true }),
+        ...over,
+        soloed: soloed.includes(id),
+        soloSafe: soloSafe.includes(id),
+    });
+    const pad = { parentId: 'parent-a', outputId: 'parent-a' };
+    trackStore.set({
+        tracks: [
+            track('parent-a', 'folder', {
+                devices: [{ id: 'toaster-a', name: 'Toaster', type: 'toaster', bypassed: false, parameterValues: {} }],
+            }),
+            track('child-a-0', 'midi', pad),
+            track('child-a-1', 'midi', pad),
+        ],
+        selectedTrackId: null,
+        ghostClips: [],
+    });
+}
+
+const SOLO_CASES = [
+    { name: 'pad 1 is soloed', soloed: ['child-a-1'], soloSafe: [], pads: [1] },
+    { name: 'nothing is soloed', soloed: [], soloSafe: [], pads: [0, 1] },
+    { name: 'the kit is Solo Safe', soloed: ['child-a-1'], soloSafe: ['parent-a'], pads: [0, 1] },
+];
+
+/** A rack that plays back the key it was given. */
+const echo = async ({ note, channel, isNoteOn }: { note: number; channel: number; isNoteOn: boolean }) => [
+    {
+        kind: { type: isNoteOn ? ('noteOn' as const) : ('noteOff' as const), channel, note, velocity: 100 },
+        timeSamples: 0,
+    },
+];
+
 describe('Web MIDI Toaster note lifecycle', () => {
     beforeEach(() => {
+        activeRecordingRef.current = [];
         activeNotes.clear();
         channelToNote.clear();
         ensureTrackStrip.mockReset();
@@ -214,6 +278,136 @@ describe('Web MIDI Toaster note lifecycle', () => {
             tracks: [parentA, childA0, childA1, parentB, childB0],
             selectedTrackId: 'child-a-0',
         };
+        trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
+    });
+
+    it.each(SOLO_CASES)('starts pads $pads from the pad tracks when $name', async ({ soloed, soloSafe, pads }) => {
+        const { toasterANoteOn } = installToasterStrips();
+        const noteOn = handleWebMidiNoteOn._factory(
+            makeNoteOnDependencies(handleWebMidiNoteOff._factory(makeNoteOffDependencies()))
+        );
+        publishKitA({ soloed, soloSafe });
+
+        targetTrackId.value = 'child-a-0';
+        await noteOn(1, 61, 100);
+        targetTrackId.value = 'child-a-1';
+        await noteOn(2, 61, 100);
+
+        expect(toasterANoteOn.mock.calls.map(([pad]) => pad)).toEqual(pads);
+    });
+
+    it.each(SOLO_CASES)('starts pads $pads from kit folder keys when $name', async ({ soloed, soloSafe, pads }) => {
+        const { toasterANoteOn } = installToasterStrips();
+        const noteOn = handleWebMidiNoteOn._factory(
+            makeNoteOnDependencies(handleWebMidiNoteOff._factory(makeNoteOffDependencies()))
+        );
+        publishKitA({ soloed, soloSafe });
+        targetTrackId.value = 'parent-a';
+
+        await noteOn(1, 36, 100);
+        await noteOn(2, 37, 100);
+
+        expect(toasterANoteOn.mock.calls.map(([pad]) => pad)).toEqual(pads);
+    });
+
+    it('records a withheld note and sends no release for it', async () => {
+        const { toasterANoteOn, toasterANoteOff } = installToasterStrips();
+        const appendRecordedMidiNote = vi.fn();
+        const recording = () => ({ isRecording: true });
+        trackState.value.tracks = [
+            parentA,
+            { ...childA0, armed: true, clips: [{ id: 'take', type: 'midi', startBeat: 0, endBeat: 8 }] },
+            childA1,
+        ] as TestTrack[];
+        activeRecordingRef.current = ['take'];
+        const noteOff = handleWebMidiNoteOff._factory({
+            ...makeNoteOffDependencies(),
+            getTransportStoreValue: recording,
+            appendRecordedMidiNote,
+        });
+        const noteOn = handleWebMidiNoteOn._factory({
+            ...makeNoteOnDependencies(noteOff),
+            getTransportStoreValue: recording,
+        });
+        publishKitA({ soloed: ['child-a-1'] });
+
+        await noteOn(1, 61, 100);
+        await noteOff(1, 61);
+
+        expect(toasterANoteOn).not.toHaveBeenCalled();
+        expect(toasterANoteOff).not.toHaveBeenCalled();
+        expect(appendRecordedMidiNote).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ clipId: 'take' }));
+    });
+
+    it('releases a pad that was sounding when the solo started', async () => {
+        const { toasterANoteOff } = installToasterStrips();
+        const noteOff = handleWebMidiNoteOff._factory(makeNoteOffDependencies());
+        const noteOn = handleWebMidiNoteOn._factory(makeNoteOnDependencies(noteOff));
+        publishKitA({});
+        await noteOn(1, 61, 100);
+        publishKitA({ soloed: ['child-a-1'] });
+
+        await noteOff(1, 61);
+
+        expect(toasterANoteOff).toHaveBeenCalledExactlyOnceWith(0, undefined, 1, expect.any(Number));
+    });
+
+    it.each(SOLO_CASES)(
+        'starts and releases pads $pads from Yeast-generated notes when $name',
+        async ({ soloed, soloSafe, pads }) => {
+            const { toasterANoteOn, toasterANoteOff } = installToasterStrips();
+            const yeastKit = {
+                ...parentA,
+                devices: [{ id: 'yeast-a', type: 'yeast' }, ...parentA.devices],
+            };
+            trackState.value.tracks = [yeastKit, childA0, childA1];
+            const noteOff = handleWebMidiNoteOff._factory({
+                ...makeNoteOffDependencies(),
+                processRealtimeMidiInput: echo,
+            });
+            const noteOn = handleWebMidiNoteOn._factory({
+                ...makeNoteOnDependencies(noteOff),
+                processRealtimeMidiInput: echo,
+            });
+            publishKitA({ soloed, soloSafe });
+
+            targetTrackId.value = 'child-a-0';
+            await noteOn(1, 61, 100);
+            targetTrackId.value = 'child-a-1';
+            await noteOn(2, 61, 100);
+            await noteOff(1, 61);
+            await noteOff(2, 61);
+
+            expect(toasterANoteOn.mock.calls.map(([pad]) => pad)).toEqual(pads);
+            expect(toasterANoteOff.mock.calls.map(([pad]) => pad)).toEqual(pads);
+        }
+    );
+
+    it('starts only the soloed pad from Yeast-generated notes of kit folder keys', async () => {
+        const { toasterANoteOn, toasterANoteOff } = installToasterStrips();
+        const yeastKit = {
+            ...parentA,
+            devices: [{ id: 'yeast-a', type: 'yeast' }, ...parentA.devices],
+        };
+        trackState.value.tracks = [yeastKit, childA0, childA1];
+        const noteOff = handleWebMidiNoteOff._factory({
+            ...makeNoteOffDependencies(),
+            processRealtimeMidiInput: echo,
+        });
+        const noteOn = handleWebMidiNoteOn._factory({
+            ...makeNoteOnDependencies(noteOff),
+            processRealtimeMidiInput: echo,
+        });
+        publishKitA({ soloed: ['child-a-1'] });
+        targetTrackId.value = 'parent-a';
+
+        await noteOn(1, 36, 100);
+        await noteOn(2, 37, 100);
+        await noteOff(1, 36);
+        await noteOff(2, 37);
+
+        expect(toasterANoteOn.mock.calls.map(([pad]) => pad)).toEqual([1]);
+        expect(toasterANoteOff.mock.calls.map(([pad]) => pad)).toEqual([1]);
     });
 
     it('releases the exact resolved pad after selection changes and the source track is removed', async () => {
@@ -223,7 +417,11 @@ describe('Web MIDI Toaster note lifecycle', () => {
 
         await noteOn(1, 61, 100);
 
-        expect(toasterANoteOn).toHaveBeenCalledWith(0, 100, 61, LIVE_DISPATCH_FRAME);
+        expect(toasterANoteOn).toHaveBeenCalledWith(0, 100, 61, {
+            sampleFrame: LIVE_DISPATCH_FRAME,
+            channel: 1,
+            voiceId: expect.any(Number),
+        });
         expect(activeNotes.get(createWebMidiNoteKey(1, 61))).toEqual(
             expect.objectContaining({
                 trackId: 'child-a-0',
@@ -238,7 +436,7 @@ describe('Web MIDI Toaster note lifecycle', () => {
         };
         await noteOff(1, 61);
 
-        expect(toasterANoteOff).toHaveBeenCalledExactlyOnceWith(0);
+        expect(toasterANoteOff).toHaveBeenCalledExactlyOnceWith(0, undefined, 1, expect.any(Number));
         expect(toasterBNoteOff).not.toHaveBeenCalled();
         expect(activeNotes.size).toBe(0);
     });
@@ -253,15 +451,23 @@ describe('Web MIDI Toaster note lifecycle', () => {
         targetTrackId.value = 'child-b-0';
         await noteOn(2, 61, 80);
 
-        expect(toasterANoteOn).toHaveBeenCalledWith(1, 90, 61, LIVE_DISPATCH_FRAME);
-        expect(toasterBNoteOn).toHaveBeenCalledWith(0, 80, 61, LIVE_DISPATCH_FRAME);
+        expect(toasterANoteOn).toHaveBeenCalledWith(1, 90, 61, {
+            sampleFrame: LIVE_DISPATCH_FRAME,
+            channel: 1,
+            voiceId: expect.any(Number),
+        });
+        expect(toasterBNoteOn).toHaveBeenCalledWith(0, 80, 61, {
+            sampleFrame: LIVE_DISPATCH_FRAME,
+            channel: 2,
+            voiceId: expect.any(Number),
+        });
 
         trackState.value.selectedTrackId = 'child-a-0';
         await noteOff(2, 61);
         await noteOff(1, 61);
 
-        expect(toasterANoteOff).toHaveBeenCalledExactlyOnceWith(1);
-        expect(toasterBNoteOff).toHaveBeenCalledExactlyOnceWith(0);
+        expect(toasterANoteOff).toHaveBeenCalledExactlyOnceWith(1, undefined, 1, expect.any(Number));
+        expect(toasterBNoteOff).toHaveBeenCalledExactlyOnceWith(0, undefined, 2, expect.any(Number));
     });
 
     it('settles the stored route before a same-key retrigger replaces it', async () => {

@@ -78,16 +78,16 @@ Verify with: `manual` — render the component gallery in both themes and confir
 ### AC-004 — Signal colors follow DAW conventions
 
 Solo, mute, record-arm, playback-active, and selection must each render from the defined
-signal tokens (solo yellow from `--color-lamp-solo` and `--color-letter-solo`, mute pink from
-`--color-lamp-mute` and `--color-letter-mute`, record red, playback green, selection blue). Solo and
+signal tokens (solo yellow from `--color-letter-solo`, mute pink from `--color-letter-mute`,
+record red, playback green, selection blue). Solo and
 mute must stay distinct and must not be told apart by colour alone: each key carries its own letter.
 Brass (`--color-primary`) must paint the primary action; the focused skip links and the error screen
 are the only other uses. Lit (`--color-lit`) must mean on, selected, active, in
 progress, drop target, or lit readout, and never fill a large area.
 
-The mix-analysis track list marks Solo in the peach accent and Mute in a neutral badge, the Toaster
-pad grid's Mute tag is white on black, and the clip inspector's Muted checkbox takes the orange
-accent.
+The mix-analysis track list marks Solo in the peach accent and Mute in a neutral badge, a muted
+Toaster pad says Mute in quiet text on the pad, and the clip inspector's Muted checkbox takes the
+orange accent.
 
 Verify with: `manual` — toggle each transport/track state and confirm it matches its signal token
 
@@ -193,10 +193,14 @@ Verify with: `manual` — read the implementation-status section and confirm it 
 
 ### AC-016 — Level meters follow the named ballistics
 
-Level meters must follow the named ballistics (near-instant attack, 1.5–3s exponential decay,
-2s 2px peak-hold, segmented-LED overlay, 4–8px/12–20px widths).
+Level meters must draw the instantaneous digital peak on the -60 to 0 dB scale (with colour
+steps at -12 dB and -3 dB), a dimmed VU/RMS layer behind it, a segmented-LED overlay (2 px lit /
+1 px gap, hidden under forced colours), a 5 px width, and a 1.5 px peak-hold line that holds
+for 1.5 s and then falls linearly in amplitude at 1.2/s (elapsed time, equal to 0.02/frame at
+60 Hz) with per-frame elapsed time clamped to [0, 100] ms so 60 Hz and 120 Hz displays fall at
+the same rate and pauses do not jump the peak.
 
-Verify with: `manual` — drive a meter and confirm its ballistics match the spec
+Verify with: `manual` — drive a meter and confirm its ballistics, 1.5 s hold, 1.5 px peak-hold line, elapsed-time fall, LED gaps, and 5 px width match the spec
 
 ### AC-017 — Visualizers render on Canvas with their coloring and scaling
 
@@ -223,14 +227,15 @@ delay; and during an active adjustment the value display must remain visible nea
 
 Verify with: `manual` — hover a control and confirm the status bar updates instantly; keep hovering and confirm the tooltip appears after 300–500ms; drag a control and confirm the value display stays visible throughout
 
-### AC-020 — VU-style meters follow symmetrical ballistics distinct from digital peak
+### AC-020 — VU-style layer follows symmetrical 300 ms exponential ballistics
 
-A meter rendered in VU mode must use a 300ms symmetrical attack/release that is distinct from the
-near-instant digital-peak ballistics in AC-016, smoothed per frame as
-`displayValue += (targetValue - displayValue) * smoothingFactor` with an attack factor of
-~0.3–0.5 and a release factor of ~0.005–0.01.
+The dimmed VU/RMS layer rendered behind the digital peak in `LevelMeter` (via `VUMeter`) must
+use symmetrical 300 ms exponential rise and fall time constants (`1 - exp(-deltaTime / 0.3)`),
+driven by elapsed time in seconds (with `LevelMeter` clamping per-frame elapsed time to
+[0, 100] ms), distinct from the instantaneous digital-peak layer in AC-016. No separate
+selectable VU mode is exposed.
 
-Verify with: `manual` — drive a VU-mode meter and confirm its attack and release are symmetrical at ~300ms and visibly slower than the digital-peak meter
+Verify with: `manual` — drive a level meter and confirm the dimmed VU/RMS layer rises and falls symmetrically with ~300 ms exponential smoothing and visibly lags the instantaneous digital peak
 
 ### AC-021 — Tailwind/shadcn implementation recipes are specified
 

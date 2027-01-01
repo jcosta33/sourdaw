@@ -1,7 +1,9 @@
+import { handleEditLoopStationSlot } from '../handlers/sessionLauncher/handleEditLoopStationSlot';
 import { handleToggleLoopRecord } from '../handlers/sessionLauncher/handleToggleLoopRecord';
 import { handleTriggerScene } from '../handlers/sessionLauncher/handleTriggerScene';
 
 export type SessionLauncherHandlersMap = {
+    editLoopStationSlot: typeof handleEditLoopStationSlot;
     toggleLoopRecord: typeof handleToggleLoopRecord;
     triggerScene: typeof handleTriggerScene;
 };
@@ -12,6 +14,7 @@ export type SessionLauncherHandlersMap = {
  */
 export function getSessionLauncherHandlers(): SessionLauncherHandlersMap {
     return {
+        editLoopStationSlot: handleEditLoopStationSlot,
         toggleLoopRecord: handleToggleLoopRecord,
         triggerScene: handleTriggerScene,
     };

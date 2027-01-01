@@ -6,18 +6,14 @@ import { NATIVE_DSP_DESCRIPTORS } from '../NativeDspDescriptors';
  * Pins the declared range of the `dutch-oven` algorithm selector to the wire
  * values the product can actually produce.
  *
- * What this range does and does not do is worth stating, because the number
- * reads like a safety check and is not one. No code clamps or rejects a device
- * parameter write against its descriptor; the write path's only guard is
- * `Number.isFinite`. `maxValue` feeds the modulation clamp and the automation
- * lane picker, and nothing else. The engine dispatch in
- * `crates/proof-chamber/src/lib.rs` is what actually decides which values are
- * safe to act on, and it is what stops 4 and 5 — the two convolution-backed
- * engines, which have no impulse response to render — from engaging.
+ * The declared range is enforced on writes, but it does not express legality:
+ * 4 and 5 remain inside the numeric range and are mapped to Plate by both the
+ * legal-set fallback and the engine dispatch. They belong to the
+ * convolution-backed engines, which need an impulse response no code can
+ * supply.
  *
- * So this assertion is about the range being honest, not about it being
- * enforcing: it declared `maxValue: 5`, which was one short of what the engine
- * accepted and two beyond what the UI could produce, and matched neither.
+ * So this assertion is about the range honestly matching the wire values the
+ * selector can produce.
  */
 describe('dutch-oven algorithm range', () => {
     const dutchOven = NATIVE_DSP_DESCRIPTORS.find((descriptor) => descriptor.id === 'dutch-oven');

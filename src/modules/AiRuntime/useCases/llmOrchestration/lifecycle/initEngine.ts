@@ -1,12 +1,25 @@
 import { logger } from '#/infra/logger/appLogger';
 
 import { createAiRuntimeError } from '../../../errors/AiRuntimeError';
+import { isLocalModelRefusalError } from '../../../errors/LocalModelRefusalError';
 import { type AiBackend } from '../../../models/LlmOrchestrationTypes';
 import { getActiveModelId } from '../../../repositories/webLlm/getActiveModelId';
 import { initWebLlmEngine } from '../../../repositories/webLlm/initWebLlmEngine';
 import { answeringStatus } from '../../../stores/answeringStatus';
 import { engineInitializationState } from '../../../stores/engineInitializationState';
+import { type LlmEngineStatus } from '../../../stores/llmStatusStore';
 import { getBackendChain } from '../backendResolution/getBackendChain';
+
+type InitializationFailure = { status: LlmEngineStatus; thrownMessage: string };
+
+/** A refusal keeps its own sentence and type, so a surface can still name what this machine cannot run. */
+function describeInitializationFailure(lastError: Error | null): InitializationFailure {
+    const thrownMessage = `AI engine failed to load: ${lastError?.message ?? 'Unknown initialization failure'}`;
+    if (isLocalModelRefusalError(lastError)) {
+        return { thrownMessage, status: { state: 'error', message: lastError.message, refusal: lastError.refusal } };
+    }
+    return { thrownMessage, status: { state: 'error', message: thrownMessage } };
+}
 
 /**
  * Initialize the selected backend plan. Explicit preferences contain one
@@ -67,9 +80,9 @@ export async function initEngine(modelId?: string, options: InitEngineOptions = 
             }
         }
 
-        const message = lastError?.message ?? 'Unknown initialization failure';
-        answeringStatus.publishEngineStatus({ state: 'error', message: `AI engine failed to load: ${message}` });
-        throw createAiRuntimeError(`AI engine failed to load: ${message}`);
+        const failure = describeInitializationFailure(lastError);
+        answeringStatus.publishEngineStatus(failure.status);
+        throw createAiRuntimeError(failure.thrownMessage);
     } finally {
         engineInitializationState.finish(controller);
     }

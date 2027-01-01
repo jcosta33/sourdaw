@@ -44,6 +44,7 @@ import { projectStore } from '#/modules/Project/stores';
 import { runProjectLoadTransaction, setProjectIdentityTransitionDependencies } from '#/modules/Project/useCases';
 import { setNotificationEventBus } from '#/utils/Notification/notificationEventBus';
 
+import { LEVAIN_MISSING_DEVICE_STATE } from '../../../models/LevainDeviceState';
 import { type MicPositionType } from '../../../models/LevainPatch';
 import { levainStore, setLoadedMicPositions } from '../../../stores/levainStore';
 import { type autoLoadLevainSamples as loadSamples } from '../../../useCases/autoLoadSamples';
@@ -51,7 +52,6 @@ import { getLevainHandlers } from '../../../useCases/getLevainHandlers';
 import { levainBridge } from '../../../useCases/levainParamBridge/levainBridge';
 import { registerLevainDevice } from '../../../useCases/levainParamBridge/registerLevainDevice';
 import { reconcileLevainDeviceStateFromProject } from '../../../useCases/reconcileLevainDeviceStateFromProject';
-import { setLevainPanelUiLevel } from '../../../useCases/setLevainPanelUiLevel';
 import { LevainPanel } from '../LevainPanel';
 
 import type { TrackStoreState } from '#/modules/Arrangement/stores';
@@ -185,7 +185,8 @@ async function mountOutputMaster() {
     await registerLevainDevice(deviceId, { setParam: vi.fn(), handleCc: vi.fn() }, channel.port1);
     render(<LevainPanel deviceId={deviceId} />);
     const before = projectState();
-    openSection('Output');
+    openTab('Playing');
+    openTab('Stage');
     expect(projectState()).toEqual(before);
     const master = await screen.findByRole('slider', { name: 'Master' });
     Object.defineProperties(master, {
@@ -246,11 +247,12 @@ function holdAnimationFrames(): () => void {
     };
 }
 
-async function mountIdentityControls(section = 'Instruments') {
+/** Mounts the editor with its instrument list open, so instruments and articulations can both be chosen. */
+async function mountIdentityControls() {
     const setParam = vi.fn();
     await registerLevainDevice(deviceId, { setParam, handleCc: vi.fn() }, channel.port1);
     render(<LevainPanel deviceId={deviceId} />);
-    openSection(section);
+    toggleInstrumentList();
     setParam.mockClear();
     autoLoadLevainSamples.mockClear();
     writeNativeBuiltinParameters.mockClear();
@@ -281,12 +283,23 @@ function editIncomingDevice(edit: (device: NonNullable<ReturnType<typeof project
     });
 }
 
-function openSection(section: string): void {
-    fireEvent.change(screen.getByRole('combobox', { name: 'Levain section' }), { target: { value: section } });
+function openTab(tab: 'Stage' | 'Playing'): void {
+    fireEvent.click(screen.getByRole('tab', { name: tab }));
+}
+
+function toggleInstrumentList(): void {
+    fireEvent.click(screen.getByRole('button', { name: 'Instruments' }));
 }
 
 async function writeLegacyTier(level: 1 | 6): Promise<void> {
-    await act(async () => setLevainPanelUiLevel(deviceId, level));
+    if (!projectDevice() || !levainStore.value?.[deviceId]) {
+        return;
+    }
+    const chunk = projectState() ?? LEVAIN_MISSING_DEVICE_STATE;
+    const state = { ...chunk, data: { ...chunk.data, disclosureTier: level === 6 ? 'expert' : 'basic' } };
+    await act(async () => {
+        await executeAppAction({ type: 'setDeviceState', payload: { deviceId, state } });
+    });
 }
 
 it('replays the mounted articulation without reloading its bank or rewinding an earlier rename', async () => {
@@ -296,7 +309,6 @@ it('replays the mounted articulation without reloading its bank or rewinding an 
     });
     const setParam = await mountIdentityControls();
     await executeAppAction({ type: 'renameTrack', payload: { trackId: 'track-2', name: 'Keep this rename' } });
-    openSection('Articulations');
     const selection = selectionButton('Staccato');
     await act(async () => fireEvent.click(selection));
 
@@ -401,7 +413,6 @@ it('undoes and redoes the mounted articulation without changing a later layout o
     const setParam = await mountIdentityControls();
     await executeAppAction({ type: 'renameTrack', payload: { trackId: 'track-2', name: 'Keep this rename' } });
     await writeLegacyTier(6);
-    openSection('Articulations');
     const articulation = selectionButton('Staccato');
     await act(async () => fireEvent.click(articulation));
     await writeLegacyTier(1);
@@ -426,7 +437,25 @@ it('undoes and redoes the mounted articulation without changing a later layout o
     expect(setParam).toHaveBeenLastCalledWith('current_articulation', 8);
 });
 
-it('undoes the first Browse choice and keeps a layout saved afterward', async () => {
+it('keeps the step key focused and the title following through an instrument change and its Undo', async () => {
+    await registerLevainDevice(deviceId, { setParam: vi.fn(), handleCc: vi.fn() }, channel.port1);
+    render(<LevainPanel deviceId={deviceId} />);
+    const slot = screen.getByRole('group', { name: 'Instrument' });
+    const next = within(slot).getByRole('button', { name: 'Next instrument' });
+    next.focus();
+
+    await act(async () => fireEvent.click(next));
+    expect(projectState()?.data.instrumentId).toBe('double-bass');
+    expect(slot).toHaveTextContent('Basses');
+    expect(next).toHaveFocus();
+
+    await act(async () => undo());
+    expect(projectState()).toEqual(saved);
+    expect(slot).toHaveTextContent('Cellos');
+    expect(next).toHaveFocus();
+});
+
+it('undoes the first listed instrument choice and keeps a layout saved afterward', async () => {
     editIncomingDevice((device) => {
         delete device.deviceState;
         device.parameterValues = { master_gain: 0.42 };
@@ -483,7 +512,7 @@ it('saves an initial layout with the default bank and no authored articulation',
 });
 
 it.each(['owned gain', 'unsupported device state'] as const)(
-    'keeps a newer %s when a layout-aware Browse Undo conflicts',
+    'keeps a newer %s when a layout-aware instrument choice Undo conflicts',
     async (newer) => {
         const setParam = await mountIdentityControls();
         await act(async () => fireEvent.click(selectionButton('Flutes')));
@@ -509,7 +538,7 @@ it.each(['owned gain', 'unsupported device state'] as const)(
     }
 );
 
-it('resets the current bank once and cancels only queued parameters that Browse owns', async () => {
+it('resets the current bank once and cancels only queued parameters that the instrument choice owns', async () => {
     const releaseFrame = holdAnimationFrames();
     const setParam = await mountIdentityControls();
     act(() => {
@@ -577,7 +606,7 @@ it('cancels a held Master drag when the loaded mic bank changes under Output', a
     expect(updateDeviceParam).toHaveBeenCalledTimes(2);
 });
 
-it('keeps refused Browse from changing the frozen device, history or runtime', async () => {
+it('keeps a refused instrument choice from changing the frozen device, history or runtime', async () => {
     const setParam = await mountIdentityControls();
     await act(async () => {
         mutateCrdtDoc<{ tracks: Pick<TrackStoreState, 'tracks'> }>({
@@ -605,7 +634,7 @@ it.each<NonNullable<ReturnType<typeof projectState>>>([
     { version: 99, data: { instrumentId: 'cello', currentArticulation: 'pizzicato', future: 'keep' } },
     { version: 1, data: { instrumentId: 'flute', currentArticulation: 'unrecognized-articulation' } },
     { version: 1, data: { instrumentId: 'unrecognized-instrument', currentArticulation: 'sustain' } },
-])('preserves an unsupported saved identity when Browse is attempted', async (original) => {
+])('preserves an unsupported saved identity when an instrument choice is attempted', async (original) => {
     editIncomingDevice((device) => {
         device.deviceState = original;
     });
@@ -647,7 +676,6 @@ it.each([
             currentArticulation: 'sustain',
         });
 
-        openSection(label === 'Staccato' ? 'Articulations' : 'Instruments');
         await act(async () => fireEvent.click(selectionButton(label)));
         const changed = { version: 1, data: { ...original.data, instrumentId, currentArticulation: articulation } };
         expect(projectState()).toEqual(changed);
@@ -681,7 +709,7 @@ it.each([
     }
 );
 
-it('drops a queued Browse request after its registered port is replaced under the same id', async () => {
+it('drops a queued instrument request after its registered port is replaced under the same id', async () => {
     const oldSetParam = await mountIdentityControls();
     const held = Promise.withResolvers<void>();
     const release = Promise.withResolvers<void>();
@@ -713,7 +741,7 @@ it('drops a queued Browse request after its registered port is replaced under th
     }
 });
 
-it('aborts a staged Browse patch when its port is replaced before publication', async () => {
+it('aborts a staged instrument patch when its port is replaced before publication', async () => {
     const releaseFrame = holdAnimationFrames();
     const oldSetParam = await mountIdentityControls();
     const newChannel = new MessageChannel();
@@ -749,7 +777,7 @@ it('aborts a staged Browse patch when its port is replaced before publication', 
     }
 });
 
-it('keeps a new Browse bank and its loaded mic positions after the previous bank finishes late', async () => {
+it('keeps a newly chosen bank and its loaded mic positions after the previous bank finishes late', async () => {
     await mountIdentityControls();
     const flute = Promise.withResolvers<readonly (MicPositionType | null)[]>();
     const trumpet = Promise.withResolvers<readonly (MicPositionType | null)[]>();
@@ -955,7 +983,7 @@ it('invalidates the held gesture when its owner freezes', async () => {
     );
 });
 
-it.each(['closing the editor', 'leaving Output'])('restores a held Master write when %s', async (exit) => {
+it.each(['closing the editor', 'leaving the Stage tab'])('restores a held Master write when %s', async (exit) => {
     const readRuntime = installRuntimeWriteFixture();
     const master = await mountOutputMaster();
     const history = undoStore.value;
@@ -965,8 +993,8 @@ it.each(['closing the editor', 'leaving Output'])('restores a held Master write 
     expect(readRuntime('track-1', deviceId)).toEqual({ value: 0.48, owner });
     expect(master).toHaveAttribute('aria-valuenow', '0.48');
 
-    if (exit === 'leaving Output') {
-        openSection('Expression');
+    if (exit === 'leaving the Stage tab') {
+        openTab('Playing');
     } else {
         cleanup();
     }
@@ -1086,17 +1114,20 @@ it('clears the held display when project admission refuses a release', async () 
     );
 });
 
-it('exposes family filters as checked radios without pressed-button semantics', () => {
+it('exposes family filters as pressed keys in a named group', () => {
     render(<LevainPanel deviceId={deviceId} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Browse instruments' }));
-    const familyFilters = screen.getByRole('radiogroup', { name: 'Filter instruments by family' });
-    const all = within(familyFilters).getByRole('radio', { name: 'All' });
-    const strings = within(familyFilters).getByRole('radio', { name: 'Strings' });
+    toggleInstrumentList();
+    const familyFilters = screen.getByRole('group', { name: 'Filter instruments by family' });
+    const all = within(familyFilters).getByRole('button', { name: 'All' });
+    const strings = within(familyFilters).getByRole('button', { name: 'Strings' });
 
-    expect(all).toHaveAttribute('aria-checked', 'true');
-    expect(all).not.toHaveAttribute('aria-pressed');
-    expect(strings).toHaveAttribute('aria-checked', 'false');
-    expect(strings).not.toHaveAttribute('aria-pressed');
+    expect(all).toHaveAttribute('aria-pressed', 'true');
+    expect(strings).toHaveAttribute('aria-pressed', 'false');
+
+    fireEvent.click(strings);
+
+    expect(all).toHaveAttribute('aria-pressed', 'false');
+    expect(strings).toHaveAttribute('aria-pressed', 'true');
 });
 
 it('admits legacy tier writes only after registration, even while the engine is loading', async () => {
@@ -1117,28 +1148,41 @@ it('admits legacy tier writes only after registration, even while the engine is 
     });
 });
 
-it.each(['basic', 'expert'])('opens each section without project writes at legacy tier %s', async (tier) => {
+it.each(['basic', 'expert'])('opens each tab and the list without project writes at legacy tier %s', async (tier) => {
     editIncomingDevice((device) => {
         device.deviceState = { ...saved, data: { ...saved.data, disclosureTier: tier } };
     });
-    const setParam = await mountIdentityControls('Expression');
+    const setParam = await mountIdentityControls();
     const heads = captureRootDocumentHeads();
     expect(heads.length).toBeGreaterThan(0);
     const device = projectDevice();
     const dirty = projectStore.value?.dirty;
     const history = undoStore.value;
     const historyView = undoHistoryStore.value;
-    const sections = screen.getByRole('combobox', { name: 'Levain section' });
 
-    for (const name of ['Instruments', 'Articulations', 'Humanize', 'Legato', 'Mics', 'Output', 'Expression']) {
-        await act(async () => fireEvent.change(sections, { target: { value: name } }));
-        expect(screen.getByRole('region', { name })).toBeVisible();
+    function expectNoProjectWrite(): void {
         expect(captureRootDocumentHeads()).toEqual(heads);
         expect(projectDevice()).toEqual(device);
         expect(projectStore.value?.dirty).toBe(dirty);
         expect(undoStore.value).toEqual(history);
         expect(undoHistoryStore.value).toEqual(historyView);
     }
+
+    for (const [tab, sections] of [
+        ['Playing', ['Expression', 'Humanize']],
+        ['Stage', ['Articulation', 'Legato', 'Play', 'Shape', 'Mics', 'Output']],
+    ] as const) {
+        await act(async () => openTab(tab));
+        for (const name of sections) {
+            expect(screen.getByRole('region', { name })).toBeVisible();
+        }
+        expectNoProjectWrite();
+    }
+    await act(async () => toggleInstrumentList());
+    await act(async () => toggleInstrumentList());
+    expect(screen.getByRole('dialog', { name: 'Levain instruments' })).toBeVisible();
+    expectNoProjectWrite();
+
     expect(setParam).not.toHaveBeenCalled();
     expect(autoLoadLevainSamples).not.toHaveBeenCalled();
 });

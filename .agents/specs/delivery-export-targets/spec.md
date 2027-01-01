@@ -2,7 +2,7 @@
 type: spec
 id: SPEC-delivery-export-targets
 title: Delivery manager with platform-aware export
-status: draft
+status: in-progress
 owner: The Sourdaw team
 sources:
   - intake/full-spec.md

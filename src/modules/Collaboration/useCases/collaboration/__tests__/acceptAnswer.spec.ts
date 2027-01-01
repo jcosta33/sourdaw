@@ -21,11 +21,9 @@ const mockRuntime = vi.hoisted(() => {
     const state: {
         peerManager: AnswerPeerManager | null;
         pendingInviteId: string | null;
-        sessionSecret: string | null;
     } = {
         peerManager: null,
         pendingInviteId: null,
-        sessionSecret: null,
     };
     return {
         state,
@@ -120,7 +118,6 @@ describe('acceptAnswer', () => {
             peers.delete(peerId);
         });
         mockRuntime.state.peerManager = { createPeer, getPeer, rekeyPeer, removePeer };
-        mockRuntime.state.sessionSecret = 'session-secret';
         mockRuntime.compressInvite.mockImplementation((json: string) => Promise.resolve(`z:${json}`));
         mockRuntime.decompressInvite.mockImplementation((raw: string) => Promise.resolve(raw));
         mockRuntime.generatePeerId.mockReturnValue('pending-new');

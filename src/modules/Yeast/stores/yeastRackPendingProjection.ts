@@ -39,7 +39,9 @@ export function projectPendingRackView(input: {
     if (deviceId === null) {
         return buildView(baseline);
     }
-    const authored = orderPendingRackWrites(journals).filter((intent) => intent.deviceId === deviceId);
+    const authored = orderPendingRackWrites(journals).filter(
+        (intent) => intent.kind !== 'remove' && intent.deviceId === deviceId
+    );
     const intents = rebaseRackWriteIntents(authored, () => decodeProcessors(baseline));
     const processors = lastDeviceRackWrite(intents, deviceId);
     let view: YeastState;

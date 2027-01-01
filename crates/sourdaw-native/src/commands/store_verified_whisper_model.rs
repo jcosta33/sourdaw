@@ -26,7 +26,7 @@ mod tests {
 
     #[test]
     fn whisper_model_spec_pins_the_admitted_release_artifact() {
-        // ADR 0030 admits exactly this artifact; the renderer's download
+        // The model spec admits exactly this artifact; the renderer's download
         // descriptor mirrors these values and fails closed against them.
         assert_eq!(WHISPER_MODEL.filename, "ggml-base.en.bin");
         assert_eq!(WHISPER_MODEL.expected_size_bytes, 147_964_211);

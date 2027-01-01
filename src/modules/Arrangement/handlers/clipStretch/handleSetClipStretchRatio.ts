@@ -2,13 +2,16 @@ import { createHandler } from '#/utils/createHandler';
 
 import { type ClipStretchStateSnapshot } from '../../events/arrangementClipAppActions';
 import { clampRatio } from '../../useCases/clipStretch/helpers';
+import { planStretchLoopFields, type StretchLoopFields } from '../../useCases/clipStretch/planStretchLoopFields';
+import { readStretchLoopFields } from '../../useCases/clipStretch/readStretchLoopFields';
 import { setClipStretchRatio } from '../../useCases/clipStretch/setClipStretchRatio';
+import { stretchLoopFieldsMatch } from '../../useCases/clipStretch/stretchLoopFieldsMatch';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
 
 import { isSetClipStretchRatioSessionEntry } from './isClipStretchSessionEntry';
 
-type StretchableClip = {
+type StretchableClip = StretchLoopFields & {
     endBeat: number;
     startBeat: number;
     stretchMode?: 'off' | 'repitch' | 'timestretch';
@@ -58,6 +61,10 @@ function statesMatch(left: ClipStretchStateSnapshot, right: ClipStretchStateSnap
     );
 }
 
+function stretchStateMatches(clip: StretchableClip, state: ClipStretchStateSnapshot): boolean {
+    return statesMatch(readStretchState(clip), state) && stretchLoopFieldsMatch(clip, state);
+}
+
 function findClip(clipId: string) {
     const state = getTrackStoreState();
     if (!state || !Array.isArray(state.tracks)) {
@@ -84,7 +91,7 @@ function findRefusal(action: { payload: { clipId: string; ratio: number } }): st
         return `Clip "${action.payload.clipId}" does not exist`;
     }
     const captured = capturedStretchStates.get(action);
-    if (captured !== undefined && !statesMatch(readStretchState(clip), captured)) {
+    if (captured !== undefined && !stretchStateMatches(clip, captured)) {
         return `Clip "${action.payload.clipId}" stretch state has changed`;
     }
     return null;
@@ -99,7 +106,7 @@ export const handleSetClipStretchRatio = createHandler<'setClipStretchRatio'>({
         const captured = capturedStretchStates.get(action);
         if (captured !== undefined) {
             const clip = findClip(action.payload.clipId);
-            if (!clip || !isValidRatio(action.payload.ratio) || !statesMatch(readStretchState(clip), captured)) {
+            if (!clip || !isValidRatio(action.payload.ratio) || !stretchStateMatches(clip, captured)) {
                 return { status: 'conflict' };
             }
         }
@@ -118,13 +125,18 @@ export const handleSetClipStretchRatio = createHandler<'setClipStretchRatio'>({
                 inverseAction: null,
             };
         }
-        const previousState = readStretchState(clip);
+        const next = getNextStretchState(clip, action.payload.ratio);
+        const loopFields = planStretchLoopFields(clip, {
+            stretchMode: clip.stretchMode,
+            stretchRatio: next.ratio.value,
+        });
+        const previousState = { ...readStretchState(clip), ...readStretchLoopFields(clip, loopFields) };
         if ((context?.actionIndex ?? 0) === 0) {
             capturedStretchStates.set(action, previousState);
         } else {
             capturedStretchStates.delete(action);
         }
-        const nextState = getNextStretchState(clip, action.payload.ratio);
+        const nextState = { ...next, ...loopFields };
         return {
             label: `Set clip "${clip.name}" (${clip.id}) stretch ratio to ${action.payload.ratio}`,
             inverseAction: {
@@ -142,7 +154,15 @@ export const handleSetClipStretchRatio = createHandler<'setClipStretchRatio'>({
             return false;
         }
         const clip = findClip(action.payload.clipId);
-        return clip ? Object.is(clip.stretchRatio ?? 1, clampRatio(action.payload.ratio)) : false;
+        if (!clip || !Object.is(clip.stretchRatio ?? 1, clampRatio(action.payload.ratio))) {
+            return false;
+        }
+        const next = getNextStretchState(clip, action.payload.ratio);
+        const loopFields = planStretchLoopFields(clip, {
+            stretchMode: clip.stretchMode,
+            stretchRatio: next.ratio.value,
+        });
+        return stretchLoopFieldsMatch(clip, loopFields);
     },
     validateSessionEntry: isSetClipStretchRatioSessionEntry,
     undoable: true,

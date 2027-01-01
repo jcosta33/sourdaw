@@ -37,12 +37,12 @@ describe('helpCommands', () => {
         expect(onCommitted).toHaveBeenCalledOnce();
     });
 
-    it('toggles the undo history panel', () => {
+    it('toggles the undo history panel, asking for keyboard focus', () => {
         const onCommitted = vi.fn();
 
         runCommand('toggle-undo-history', onCommitted);
 
-        expect(toggleUndoHistoryMock).toHaveBeenCalledOnce();
+        expect(toggleUndoHistoryMock).toHaveBeenCalledExactlyOnceWith({ openedFrom: 'undo' });
         expect(onCommitted).toHaveBeenCalledOnce();
     });
 });

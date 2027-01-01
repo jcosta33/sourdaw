@@ -464,20 +464,56 @@ export function estimateAffectedUnitCostMs(selectedSpecs: readonly string[]): nu
     return total;
 }
 
-export function budgetFallbackReasons(selectedSpecs: readonly string[]): AffectedUnitReason[] {
+export function budgetLimitReasons(affectedSpecs: readonly string[]): AffectedUnitReason[] {
     const reasons: AffectedUnitReason[] = [];
-    if (selectedSpecs.length > MAX_SELECTED_UNIT_SPECS) {
+    if (affectedSpecs.length > MAX_SELECTED_UNIT_SPECS) {
         reasons.push({
             code: 'budget-spec-count',
-            detail: `selectedCount ${selectedSpecs.length} exceeds ${MAX_SELECTED_UNIT_SPECS}`,
+            detail: `affectedCount ${affectedSpecs.length} exceeds ${MAX_SELECTED_UNIT_SPECS}`,
         });
     }
-    const estimatedMs = estimateAffectedUnitCostMs(selectedSpecs);
+    const estimatedMs = estimateAffectedUnitCostMs(affectedSpecs);
     if (estimatedMs > MAX_SELECTED_UNIT_ESTIMATED_MS) {
         reasons.push({
             code: 'budget-estimated-cost',
-            detail: `estimatedMs ${estimatedMs} exceeds ${MAX_SELECTED_UNIT_ESTIMATED_MS}`,
+            detail: `affectedMs ${estimatedMs} exceeds ${MAX_SELECTED_UNIT_ESTIMATED_MS}`,
         });
     }
     return reasons;
+}
+
+export function boundAffectedUnitSelection(
+    affectedSpecs: readonly string[],
+    changedSpecs: readonly string[] = []
+): {
+    selectedSpecs: string[];
+    affectedCount: number;
+    reasons: AffectedUnitReason[];
+} {
+    const complete = [...new Set(affectedSpecs)].sort(compareText);
+    const reasons = budgetLimitReasons(complete);
+    if (reasons.length === 0) {
+        return { selectedSpecs: complete, affectedCount: complete.length, reasons };
+    }
+
+    const changed = new Set(changedSpecs);
+    const prioritized = [
+        ...complete.filter((spec) => changed.has(spec)),
+        ...complete.filter((spec) => !changed.has(spec)),
+    ];
+
+    const selectedSpecs: string[] = [];
+    let estimatedMs = 0;
+    for (const spec of prioritized) {
+        const specCost = estimateAffectedUnitCostMs([spec]);
+        if (
+            selectedSpecs.length + 1 > MAX_SELECTED_UNIT_SPECS ||
+            estimatedMs + specCost > MAX_SELECTED_UNIT_ESTIMATED_MS
+        ) {
+            continue;
+        }
+        selectedSpecs.push(spec);
+        estimatedMs += specCost;
+    }
+    return { selectedSpecs: selectedSpecs.sort(compareText), affectedCount: complete.length, reasons };
 }

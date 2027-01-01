@@ -5,7 +5,7 @@ import { type DeviceOwnerIncarnation } from '#/utils/handlerContract';
 import { type DeviceSnapshot } from '../models/DeviceSnapshot';
 
 import { type DeviceStateChunkSnapshot } from './arrangementDeviceStateSnapshots';
-import { type TrackKind } from './arrangementTrackSnapshots';
+import { type SidechainRouteSnapshot, type TrackKind } from './arrangementTrackSnapshots';
 
 export type BatchRestoreDeviceSnapshot = {
     readonly trackId: string;
@@ -106,10 +106,12 @@ export type ArrangementDeviceAppAction =
               deviceIndex: number;
               expectedDeviceIds?: readonly string[];
               expectedFrozen?: boolean;
-              /** Raw owner retired by a locally recorded Grinder removal. */
+              /** Raw owner retired by a locally recorded device removal. */
               removedOwner?: DeviceOwnerIncarnation;
+              replacementOwner?: DeviceOwnerIncarnation;
               /** Internal grouped-history context for compositionally restoring sibling devices. */
               batchRestoreDevices?: readonly BatchRestoreDeviceSnapshot[];
+              sidechainRouteSnapshots?: readonly SidechainRouteSnapshot[];
           };
       }
     | {

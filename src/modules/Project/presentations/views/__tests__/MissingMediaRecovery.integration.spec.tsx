@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { fillCommittedLoopSlotsPort } from '#/app/__tests__/fillCommittedLoopSlotsPort';
 import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
 import { MockAudioBuffer } from '#/helpers/__tests__/audioContext.mock';
 import {
@@ -30,6 +31,8 @@ import { runProjectLoadTransaction } from '../../../useCases/projectPersistence/
 import { verifyAudioBufferReferences } from '../../../useCases/projectPersistence/helpers/verifyAudioBufferReferences';
 import { setProjectIdentityTransitionDependencies } from '../../../useCases/projectPersistence/projectIdentityTransitionDependencies';
 import { MissingMediaPanel } from '../MissingMediaPanel';
+
+fillCommittedLoopSlotsPort();
 
 const io = vi.hoisted(() => ({
     buffers: new Map<string, AudioBuffer>(),
@@ -157,7 +160,7 @@ describe('MissingMediaPanel frozen source recovery', () => {
             expect(missingMediaStore.value?.items.map(({ kind, clipId }) => ({ kind, clipId }))).toEqual(expectedRows);
             const before = JSON.stringify(getCrdtDoc<Root>('root')?.tracks);
             const view = render(<MissingMediaPanel />);
-            fireEvent.click(screen.getByRole('button', { name: /1 missing file/ }));
+            fireEvent.click(screen.getByRole('button', { name: /1 file missing/ }));
             expect(screen.getAllByText(/Unfreeze/)).toHaveLength(3);
             expect(screen.queryByRole('button', { name: 'Locate…' })).toBeNull();
             expect(screen.getAllByRole('button', { name: 'Reveal clip' })).toHaveLength(3);

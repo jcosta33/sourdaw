@@ -73,7 +73,14 @@ describe('applyNoteExpression', () => {
         });
         expect(result).toBe(true);
         expect(mockNormalize).toHaveBeenCalledWith({ pitchBend: 2048, pressure: 0.5, slide: 0 }, 12);
-        expect(mockNoteExpression).toHaveBeenCalledWith(64, 3, 0, 0.5, 0, 1024);
+        expect(mockNoteExpression).toHaveBeenCalledWith({
+            note: 64,
+            channel: 3,
+            bendSemitones: 0,
+            pressure: 0.5,
+            slide: 0,
+            sampleFrame: 1024,
+        });
     });
 
     it('defaults channel to 0 when not provided', () => {
@@ -84,6 +91,6 @@ describe('applyNoteExpression', () => {
             note: 60,
             expression: { pitchBend: 100, pressure: 0, slide: 0 },
         });
-        expect(mockNoteExpression.mock.calls[0]?.[1]).toBe(0);
+        expect(mockNoteExpression.mock.calls[0]?.[0]?.channel).toBe(0);
     });
 });

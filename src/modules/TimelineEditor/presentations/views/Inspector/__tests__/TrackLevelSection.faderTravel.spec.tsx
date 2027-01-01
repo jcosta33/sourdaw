@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { trackStore } from '#/modules/Arrangement/stores';
@@ -9,8 +9,11 @@ import { TrackLevelSection } from '../TrackLevelSection';
 import type { Track as ArrangementTrack } from '#/modules/Arrangement/stores';
 import type { Track } from '../../../../models/TrackViewTypes';
 
-vi.mock('#/modules/ControlSurface/presentations/views', () => ({
-    MidiLearnButton: () => <button type="button">Learn</button>,
+const mockExecuteAppAction = vi.fn<(action: unknown) => Promise<void>>(() => Promise.resolve());
+
+vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Command/useCases')>()),
+    executeAppAction: (action: unknown) => mockExecuteAppAction(action),
 }));
 
 const PAD_PARENT_ID = 'track-toaster';
@@ -58,16 +61,12 @@ const storeTrack = (id: string, overrides: Partial<ArrangementTrack> = {}): Arra
 });
 
 /**
- * The control's own travel, read off the rendered element rather than off the
- * prop the component passed down.
- *
- * A mocked `Slider` that echoed `max` back as an attribute would pass whatever
- * the component handed it, including a value the real control would reject —
- * so these render the shipped Radix slider and assert `aria-valuemax`, which is
- * the bound a user's drag actually stops at.
+ * The control's own travel, read off what its End key writes rather than off the
+ * prop the component passed down: that is the bound a user's gesture stops at.
  */
 describe('TrackLevelSection — gain travel', () => {
     beforeEach(() => {
+        vi.clearAllMocks();
         trackStore.set({
             selectedTrackId: null,
             tracks: [
@@ -88,16 +87,20 @@ describe('TrackLevelSection — gain travel', () => {
         });
     });
 
-    it('lets the gain slider reach the fader ceiling, in the percent-of-unity its readout uses', () => {
-        // A track pushed into the fader's `+6 dB` from the mixer reads about
-        // 200% here. A control that stopped at 100 could not represent that
-        // value, and the first touch would have written the make-up gain away.
+    it('lets the gain readout reach the fader ceiling, from a level already above unity', () => {
+        // A track pushed into the fader's `+6 dB` from the mixer reads so here.
+        // A control that stopped at unity could not represent that value, and
+        // the first touch would have written the make-up gain away.
         render(<TrackLevelSection track={viewTrack(PLAIN_ID, 1.5)} />);
+        const control = screen.getByRole('spinbutton', { name: 'Test Track volume' });
+        expect(control).toHaveAttribute('aria-valuetext', '3.5 dB');
 
-        expect(screen.getByRole('slider', { name: 'Test Track gain' })).toHaveAttribute(
-            'aria-valuemax',
-            String(FADER_MAX_GAIN * 100)
-        );
+        fireEvent.keyDown(control, { key: 'End' });
+
+        expect(mockExecuteAppAction).toHaveBeenCalledWith({
+            type: 'setTrackGain',
+            payload: { trackId: PLAIN_ID, gain: FADER_MAX_GAIN, expectedGain: 1.5 },
+        });
     });
 
     it('gives a Toaster pad child the same fader travel as any other track', () => {
@@ -107,9 +110,11 @@ describe('TrackLevelSection — gain travel', () => {
         // control and the writer ever diverge again.
         render(<TrackLevelSection track={viewTrack(PAD_CHILD_ID, 0.75)} />);
 
-        expect(screen.getByRole('slider', { name: 'Test Track gain' })).toHaveAttribute(
-            'aria-valuemax',
-            String(FADER_MAX_GAIN * 100)
-        );
+        fireEvent.keyDown(screen.getByRole('spinbutton', { name: 'Test Track volume' }), { key: 'End' });
+
+        expect(mockExecuteAppAction).toHaveBeenCalledWith({
+            type: 'setTrackGain',
+            payload: { trackId: PAD_CHILD_ID, gain: FADER_MAX_GAIN, expectedGain: 0.75 },
+        });
     });
 });

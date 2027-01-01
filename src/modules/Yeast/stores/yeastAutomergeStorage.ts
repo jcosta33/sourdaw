@@ -7,6 +7,7 @@ import { type YeastProcessorInfo, type YeastState } from '../models/YeastState';
 import { rebasePendingYeastState } from './rebasePendingYeastState';
 import { type MutableRecord, type RackCrdtState } from './yeastRackCodec';
 import { orderPendingRackWrites, projectPendingRackView } from './yeastRackPendingProjection';
+import { createRackRemoval } from './yeastRackRemoval';
 import {
     decodeProcessors,
     isSlotCrdtState,
@@ -78,6 +79,12 @@ export type YeastAutomergeStorageView = {
      */
     withRackWrittenForDevice(deviceId: string, processors: readonly YeastProcessorInfo[], write: () => void): void;
     /**
+     * Run `write` (a store `set`) so the write it authors drops the racks stored under `deviceIds`
+     * from the document slot — the maintenance write for racks no track, device or undo entry can
+     * reach any more. It edits no rack and writes no processors.
+     */
+    withRacksRemoved(deviceIds: readonly string[], write: () => void): void;
+    /**
      * Every device id the adapter holds a rack for — document-decoded and
      * locally written alike, including the parked legacy key. The union the
      * whole-project readers (groove-assignment reconcile) iterate; unlike a
@@ -108,6 +115,7 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
         reconciledSlotState: null,
     };
     const rackSlotWriter = createYeastRackSlotWriter({ mirror, resolveFirstYeastDeviceId });
+    const rackRemoval = createRackRemoval({ nextWriteSequence });
 
     function buildViewState(rack: RackCrdtState | undefined): YeastState {
         const local = getLocalState();
@@ -215,6 +223,10 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
                 if (operation === 'clear') {
                     return null;
                 }
+                const removalIntent = rackRemoval.captureIntent();
+                if (removalIntent !== null) {
+                    return [removalIntent];
+                }
                 if (deviceRackWriteInProgress) {
                     return [deviceRackWriteInProgress];
                 }
@@ -263,9 +275,15 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
             const intents = rebaseRackWriteIntents(authored, (deviceId) =>
                 rackSlotWriter.hydratedProcessorsFromDoc(doc, key, deviceId)
             );
-            applyRackWriteIntents(intents, (deviceId, processors) => {
-                rackSlotWriter.mutateRackSlot({ doc, key, deviceId, processors });
-            });
+            applyRackWriteIntents(
+                intents,
+                (deviceId, processors) => {
+                    rackSlotWriter.mutateRackSlot({ doc, key, deviceId, processors });
+                },
+                (deviceIds) => {
+                    rackSlotWriter.removeDeviceRacks({ doc, key, deviceIds });
+                }
+            );
         },
         pendingView: {
             project: (groups) => projectRackView(authoringDeviceId(), groups),
@@ -387,6 +405,7 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
                 deviceRackWriteInProgress = null;
             }
         },
+        withRacksRemoved: rackRemoval.withRacksRemoved,
         listRackDeviceIds: () => {
             // The same journals the rack projection reads, so a device whose only rack is a pending
             // write is listed from outside its owner's scope too, and inside a transaction only its own.

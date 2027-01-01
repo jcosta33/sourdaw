@@ -74,7 +74,8 @@ vi.mock('../../../stores/chatStore', () => ({
     updateChatMessage: mocks.updateChat,
 }));
 
-vi.mock('../../../stores/pendingActionConfirmationStore', () => ({
+vi.mock('../../../stores/pendingActionConfirmationStore', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('../../../stores/pendingActionConfirmationStore')>()),
     getPendingActionConfirmation: () => undefined,
     replacePendingActionExecutions: () => undefined,
     updatePendingActionConfirmationStatus: mocks.updateConfirmation,

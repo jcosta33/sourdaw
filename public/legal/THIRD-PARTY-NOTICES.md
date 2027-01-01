@@ -2,7 +2,7 @@
 
 ## Desktop runtime
 
-Desktop builds bundle [Electron 45.8.2](https://github.com/electron/electron/tree/829b69e8cb3579771a0412e5ba35f46aabc55de8)
+Desktop builds bundle [Electron 45.8.3](https://github.com/electron/electron/tree/3063fa910c04f81378d6d50fe1927cad605131bf)
 under the MIT license. That release embeds
 [Chromium 156.0.8078.159](https://chromium.googlesource.com/chromium/src/+/cabfd9f86d24cac5d80b14fe5922086df8517f4d)
 and [Node v24.24.0](https://github.com/nodejs/node/tree/5ce7963b998f5e944b6f18def1dbe23e7e2e164d).

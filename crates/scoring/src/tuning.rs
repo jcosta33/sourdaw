@@ -5,22 +5,21 @@ const NOTE_NAMES: [&str; 12] = [
     "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B",
 ];
 
-// ── 12-TET anchor ──────────────────────────────────────────────────────
-//
-// Restated per the TS↔Rust lockstep rule (scoring cannot depend on the
-// owners): `daw_core::tuning` owns the Rust pair, `src/utils/pitch.ts` the
-// TypeScript one, and — inside daw-dsp, which also cannot depend on the
-// owners — `crumbs/analysis/pitch.rs`, `fermenter/voice.rs`,
-// `levain/fallback.rs`, and `grand_boule/parameters.rs` carry the rest of
-// the copies. Every copy must stay equal.
-
+// The TypeScript tuning utilities define `STANDARD_A4_HZ = 440`,
+// `A4_MIDI_NOTE = 69`, and `SEMITONES_PER_OCTAVE = 12`; keep these copies
+// equal. Project tuning repeats the A4 anchor as MIDI note
+// `STANDARD_A4_ROOT_NOTE = 69` and frequency `STANDARD_A4_ROOT_FREQ = 440` Hz.
 /// Concert-A reference frequency the 12-TET grid is anchored to. The tuner's
-/// `a4_hz` control starts here and the user may retune it (415–466 Hz).
+/// `a4_hz` control starts here and the user may retune it (400–490 Hz).
 pub(crate) const STANDARD_A4_HZ: f32 = 440.0;
 /// MIDI note number of concert A (the A above middle C) on that grid.
 pub(crate) const A4_MIDI_NOTE: f32 = 69.0;
 /// Semitones per octave in twelve-tone equal temperament.
 pub(crate) const SEMITONES_PER_OCTAVE: f32 = 12.0;
+/// Note-name index of A in `NOTE_NAMES`.
+const A4_NOTE_INDEX: usize = 9;
+/// Octave of concert A (A4).
+const A4_OCTAVE: i32 = 4;
 
 pub struct TuningSystem {
     pub a4_hz: f32,
@@ -43,23 +42,21 @@ impl TuningSystem {
     /// Given a detected frequency, return (midi_note, note_name_index, octave, cents_deviation).
     pub fn map_frequency(&self, freq: f32) -> (i32, usize, i32, f32) {
         if !freq.is_finite() || freq <= 0.0 {
-            return (A4_MIDI_NOTE as i32, 9, 4, 0.0); // default A4
+            return (A4_MIDI_NOTE as i32, A4_NOTE_INDEX, A4_OCTAVE, 0.0);
         }
 
         let ratio = freq / self.a4_hz;
         if !ratio.is_finite() || ratio <= 0.0 {
-            return (A4_MIDI_NOTE as i32, 9, 4, 0.0);
+            return (A4_MIDI_NOTE as i32, A4_NOTE_INDEX, A4_OCTAVE, 0.0);
         }
 
-        // Continuous MIDI note number relative to A4=69
         let semitones_from_a4 = SEMITONES_PER_OCTAVE * ratio.log2();
         let midi_continuous = A4_MIDI_NOTE + semitones_from_a4;
 
-        // Apply transpose and capo
         let adjusted =
             midi_continuous - self.transpose_semitones as f32 - self.capo_semitones as f32;
         if !adjusted.is_finite() {
-            return (A4_MIDI_NOTE as i32, 9, 4, 0.0);
+            return (A4_MIDI_NOTE as i32, A4_NOTE_INDEX, A4_OCTAVE, 0.0);
         }
 
         // Nearest note on the *tempered* grid. Rounding `adjusted` alone picks
@@ -234,7 +231,7 @@ mod tests {
     #[test]
     fn sweetener_offset_is_applied_at_any_transpose() {
         let mut tuning = TuningSystem::new();
-        tuning.offsets[9] = 10.0; // A
+        tuning.offsets[9] = 10.0;
         let (_, _, _, cents) = tuning.map_frequency(440.0);
         assert!(
             (cents + 10.0).abs() < 0.01,
@@ -280,7 +277,7 @@ mod tests {
     #[test]
     fn note_choice_is_made_on_the_tempered_grid() {
         let mut tuning = TuningSystem::new();
-        tuning.offsets[0] = -40.0; // C
+        tuning.offsets[0] = -40.0;
         let freq = 261.625_57_f32 * (2.0_f32).powf(-55.0 / 1200.0);
         let (midi, note_index, octave, cents) = tuning.map_frequency(freq);
         assert_eq!(

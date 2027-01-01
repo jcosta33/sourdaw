@@ -1,6 +1,6 @@
 type MidiFxNotesProjection = () => void;
 
-function noNotesProjection(): void {
+export function noNotesProjection(): void {
     return undefined;
 }
 

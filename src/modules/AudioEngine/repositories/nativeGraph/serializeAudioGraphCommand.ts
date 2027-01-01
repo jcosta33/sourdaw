@@ -43,6 +43,7 @@ import {
     type AudioGraphClipWindow,
     type AudioGraphClearClipsCommand,
     type AudioGraphCommand,
+    type AudioGraphHostedParameterTouchCommand,
     type AudioGraphCorrelation,
     type AudioGraphDevice,
     type AudioGraphDeviceParameterTarget,
@@ -71,6 +72,7 @@ import {
     type NativeModAssignmentRow,
 } from '../../models/AudioGraphBackend';
 
+import { serializeFade } from './serializeFade';
 import { serializeReleaseLiveHolds } from './serializeReleaseLiveHolds';
 import {
     ROUTE_COMMAND_SET,
@@ -163,6 +165,7 @@ type NativeClapDetectorTarget = Readonly<{
  * to the native wire contract alone.
  */
 export type NativeGraphWireCommand =
+    | AudioGraphHostedParameterTouchCommand
     | Readonly<{
           kind: 'create-track-strip';
           trackId: string;
@@ -242,6 +245,7 @@ export type NativeGraphWireCommand =
           note: number;
           velocity: number;
           channel: number;
+          voiceId?: number;
           isNoteOn: boolean;
       }>
     | Readonly<{
@@ -313,18 +317,6 @@ function serializeDevice(device: AudioGraphDevice): NativeGraphWireDevice {
     return wire;
 }
 
-function serializeFade(fade: AudioGraphClipFade): AudioGraphClipFade {
-    return {
-        ...(fade.fadeIn
-            ? { fadeIn: fade.fadeIn.reachesFullAt !== undefined ? { reachesFullAt: fade.fadeIn.reachesFullAt } : {} }
-            : {}),
-        ...(fade.fadeOut
-            ? { fadeOut: fade.fadeOut.beginsAt !== undefined ? { beginsAt: fade.fadeOut.beginsAt } : {} }
-            : {}),
-        microFadeSeconds: fade.microFadeSeconds,
-    };
-}
-
 function serializePlayback(playback: AudioGraphClipPlayback): NativeGraphWireClipPlayback {
     if (playback.envelope !== undefined) {
         // The native wire has no envelope vocabulary, and a dropped curve is a
@@ -376,23 +368,32 @@ function serializeScheduledMidiEvent(
 }
 
 function serializeMidiNote(note: AudioGraphMidiNoteEvent): NativeGraphWireMidiNote {
-    return {
+    let wire: NativeGraphWireMidiNote = {
         time: note.time,
         note: note.note,
         velocity: note.velocity,
         channel: note.channel,
         isNoteOn: note.isNoteOn,
-        // Absence is the mirror's default on each of these, and the default is
-        // the meaning the contract gives an absent field, so only a stated one
-        // travels.
-        ...(note.probability !== undefined ? { probability: note.probability } : {}),
-        ...(note.clipIdHash !== undefined ? { clipIdHash: note.clipIdHash } : {}),
-        ...(note.eventIdHash !== undefined ? { eventIdHash: note.eventIdHash } : {}),
-        ...(note.absoluteOccurrenceIndex !== undefined
-            ? { absoluteOccurrenceIndex: note.absoluteOccurrenceIndex }
-            : {}),
-        ...(note.articulationId !== undefined ? { articulationId: note.articulationId } : {}),
     };
+    // Absence is the mirror's default on each of these, and the default is
+    // the meaning the contract gives an absent field, so only a stated one
+    // travels.
+    if (note.probability !== undefined) {
+        wire = { ...wire, probability: note.probability };
+    }
+    if (note.clipIdHash !== undefined) {
+        wire = { ...wire, clipIdHash: note.clipIdHash };
+    }
+    if (note.eventIdHash !== undefined) {
+        wire = { ...wire, eventIdHash: note.eventIdHash };
+    }
+    if (note.absoluteOccurrenceIndex !== undefined) {
+        wire = { ...wire, absoluteOccurrenceIndex: note.absoluteOccurrenceIndex };
+    }
+    if (note.articulationId !== undefined) {
+        wire = { ...wire, articulationId: note.articulationId };
+    }
+    return wire;
 }
 
 /**
@@ -499,8 +500,8 @@ function serializeLiveInput(command: AudioGraphLiveInputCommand): NativeGraphWir
     }
     const target = { trackId: command.target.trackId, deviceId: command.target.deviceId };
     switch (command.kind) {
-        case 'send-midi-note':
-            return {
+        case 'send-midi-note': {
+            const note = {
                 kind: command.kind,
                 ...target,
                 note: command.note,
@@ -508,6 +509,11 @@ function serializeLiveInput(command: AudioGraphLiveInputCommand): NativeGraphWir
                 channel: command.channel,
                 isNoteOn: command.isNoteOn,
             };
+            if (command.voiceId === undefined) {
+                return note;
+            }
+            return { ...note, voiceId: command.voiceId };
+        }
         case 'send-midi-channel':
         case 'chase-midi-channel':
             return { kind: command.kind, ...target, channel: command.channel, message: command.message };
@@ -552,6 +558,7 @@ function serializeDeviceWrite(
     command:
         | AudioGraphWriteParameterCommand
         | AudioGraphWriteDeviceParameterCommand
+        | AudioGraphHostedParameterTouchCommand
         | AudioGraphSetDeviceParametersCommand
         | AudioGraphSetGrinderModelCommand
         | AudioGraphSetDeviceBypassCommand
@@ -560,6 +567,16 @@ function serializeDeviceWrite(
     switch (command.kind) {
         case 'write-parameter':
             return { kind: 'write-parameter', target: { ...command.target }, write: { ...command.write } };
+        case 'hosted-parameter-touch':
+            return {
+                ...command,
+                target: {
+                    kind: command.target.kind,
+                    trackId: command.target.trackId,
+                    deviceId: command.target.deviceId,
+                    parameterId: command.target.parameterId,
+                },
+            };
         case 'write-device-parameter':
             return { kind: 'write-device-parameter', target: { ...command.target }, write: { ...command.write } };
         case 'set-grinder-model':
@@ -594,6 +611,7 @@ function serializeDeviceWrite(
 type AudioGraphDeviceWriteCommand =
     | AudioGraphWriteParameterCommand
     | AudioGraphWriteDeviceParameterCommand
+    | AudioGraphHostedParameterTouchCommand
     | AudioGraphSetDeviceParametersCommand
     | AudioGraphSetGrinderModelCommand
     | AudioGraphSetDeviceBypassCommand
@@ -602,6 +620,7 @@ type AudioGraphDeviceWriteCommand =
 const DEVICE_WRITE_COMMAND_KINDS: ReadonlySet<AudioGraphDeviceWriteCommand['kind']> = new Set([
     'write-parameter',
     'write-device-parameter',
+    'hosted-parameter-touch',
     'set-device-parameters',
     'set-grinder-model',
     'set-device-bypass',

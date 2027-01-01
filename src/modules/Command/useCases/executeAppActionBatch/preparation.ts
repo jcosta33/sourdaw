@@ -9,6 +9,7 @@ import { getVersionedCommandArgumentsDigest } from '../getVersionedCommandArgume
 import { materializeCommandApplicationIds } from '../materializeCommandApplicationIds';
 import { materializeCommandHandlerArguments } from '../materializeCommandHandlerArguments';
 import { productionBriefAdmissionPort } from '../productionBriefAdmissionPort';
+import { recordedHistoryExecutionContext } from '../recordedHistoryExecutionContext';
 
 import { admitPreparedBatchActions } from './admission';
 import { compensationRefusal } from './compensationRefusal';
@@ -56,10 +57,7 @@ function materializationContext(input: {
         context = { ...context, undoEntryId };
     }
     const recordedRedo = input.recordedRedos.get(input.action);
-    if (recordedRedo !== undefined) {
-        context = { ...context, recordedRedo };
-    }
-    return context;
+    return { ...context, ...recordedHistoryExecutionContext(undoEntryId, recordedRedo) };
 }
 
 function materializeAdmissionBatchActions(input: {
@@ -128,10 +126,7 @@ function canonicalMaterializationContext(input: {
         context = { ...context, undoEntryId };
     }
     const recordedRedo = input.recordedRedos.get(input.requestedAction);
-    if (recordedRedo !== undefined) {
-        context = { ...context, recordedRedo };
-    }
-    return context;
+    return { ...context, ...recordedHistoryExecutionContext(undoEntryId, recordedRedo) };
 }
 
 function envelopeRejectsAction(input: {
@@ -338,15 +333,13 @@ function prepareActionBatchCommands(input: {
     for (const [index, canonicalized] of input.canonicalizedActions.entries()) {
         const { handler } = canonicalized;
         const action = canonicalized.action;
-        let context: HandlerValidationContext = {
+        const recordedRedo = input.recordedRedos.get(canonicalized.requestedAction);
+        const context: HandlerValidationContext = {
             actions: canonicalActions,
             actionIndex: index,
             signal: input.options?.signal,
+            ...recordedHistoryExecutionContext(input.undoEntryIds?.[index], recordedRedo),
         };
-        const recordedRedo = input.recordedRedos.get(canonicalized.requestedAction);
-        if (recordedRedo) {
-            context = { ...context, recordedRedo };
-        }
         if (handler.undoable || handler.executionKind === 'runtime') {
             input.describedActions.track(action, handler);
         }

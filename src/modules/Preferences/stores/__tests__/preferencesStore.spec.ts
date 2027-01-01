@@ -5,14 +5,10 @@ import { defaultPreferences } from '../../models/Preferences';
 import { preferencesStore } from '../preferencesStore';
 
 describe('preferencesStore', () => {
-    beforeEach(() => {
-        // Reset to a known state if possible, though createStore might be a singleton
-        // For unit tests, we mainly care about the store instance behavior
-    });
+    beforeEach(() => {});
 
     it('should have initial preferences', () => {
         expect(preferencesStore.value).toBeDefined();
-        // Check for some expected default keys from helpers.ts
         expect(preferencesStore.value).toHaveProperty('theme');
         expect(preferencesStore.value).toHaveProperty('autoSave');
     });
@@ -26,7 +22,6 @@ describe('preferencesStore', () => {
 
         expect(preferencesStore.value?.theme).toBe('light');
 
-        // Restore
         preferencesStore.set(original);
     });
 });
@@ -56,9 +51,9 @@ describe('preferencesStore — present-but-corrupt persisted blob', () => {
 
         // Read boundary must return the sanitized form: invalid fields fall back
         // to defaults, valid fields are preserved.
-        expect(fresh.value?.theme).toBe('system'); // invalid null → default
-        expect(fresh.value?.autoSave).toBe(true); // invalid 'yes' → default
-        expect(fresh.value?.uiScale).toBe(1.5); // valid → preserved
+        expect(fresh.value?.theme).toBe('system');
+        expect(fresh.value?.autoSave).toBe(true);
+        expect(fresh.value?.uiScale).toBe(1.5);
 
         // And the validated form is the actual stored form (write-through), so a
         // later consumer reading the raw blob also sees the sanitized values.

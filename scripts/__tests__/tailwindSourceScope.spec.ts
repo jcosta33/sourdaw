@@ -5,7 +5,8 @@ import { describe, expect, it } from 'vitest';
 
 // Pull-request planning keeps scripts, docs and tool configuration off the browser suite because
 // none of them reaches the bundle. Tailwind's automatic source detection would scan them all for
-// class names, so the stylesheets must name the app's sources explicitly, and only main.css may.
+// class names, so the stylesheets must name the app's sources explicitly, and only the entry
+// stylesheet may.
 const root = process.cwd();
 const stylesheets = readdirSync(join(root, 'src'), { recursive: true, encoding: 'utf8' })
     .filter((path) => path.endsWith('.css'))

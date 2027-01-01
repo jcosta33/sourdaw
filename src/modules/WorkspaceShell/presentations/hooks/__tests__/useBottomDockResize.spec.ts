@@ -91,19 +91,19 @@ it('fits Mixer to both panels, keeps the preference at saturation, and resizes f
     expect(disconnect).toHaveBeenCalledOnce();
 });
 
-// A 600px window: less the 6px margin above and below, the 72px header, the 6px gap on each side of
-// the middle row and a one-line 16px status bar, the centre column is 488px. The arrangement floor is
+// A 600px window: less the 6px margin above and below, the 102px header, the 6px gap on each side of
+// the middle row and a one-line 16px status bar, the centre column is 458px. The arrangement floor is
 // 124px with one normal-height track.
 it.each([
-    { keyboard: false, height: 208, max: 358 },
-    { keyboard: true, height: 208, max: 224 },
+    { keyboard: false, height: 297, max: 328 },
+    { keyboard: true, height: 194, max: 194 },
 ])('fits Mixer at 1024 x 600 with the keyboard open: $keyboard', ({ keyboard, height, max }) => {
     workspaceStore.set({
         ...defaultWorkspaceState,
         mixerOpen: true,
         virtualKeyboardOpen: keyboard,
     });
-    const columnHeight = 600 - 2 * SHELL_WINDOW_PADDING - 72 - 2 * SHELL_WINDOW_PADDING - 16;
+    const columnHeight = 600 - 2 * SHELL_WINDOW_PADDING - 102 - 2 * SHELL_WINDOW_PADDING - 16;
     const column = document.createElement('div');
     const columnRect = new DOMRect(0, 0, 800, columnHeight);
     const rects = [columnRect];

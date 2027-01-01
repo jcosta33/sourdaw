@@ -17,7 +17,7 @@ const FAMILY_TOKENS = {
 
 /**
  * The text weight for an on-screen size, the same rule the stylesheet applies through
- * `--weight-*` in tokens.css: up to 13px is 500, 14 to 17px is 400, 18px and up is 300.
+ * `--weight-*`: up to 13px is 500, 14 to 17px is 400, 18px and up is 300.
  */
 export function textWeightForSizePx(sizePx: number): 300 | 400 | 500 {
     if (sizePx < 14) {
@@ -32,7 +32,7 @@ export function textWeightForSizePx(sizePx: number): 300 | 400 | 500 {
 /**
  * Returns the canvas `font` shorthand for a token-backed family. Canvas cannot
  * read `var(--font-…)`, so the family list is resolved from the same tokens the
- * DOM uses. The weight follows the size (see `textWeightForSizePx`).
+ * DOM uses. The weight follows the size.
  */
 export function canvasFont(spec: CanvasFontSpec): string {
     const { property, fallback } = FAMILY_TOKENS[spec.family];

@@ -48,8 +48,8 @@ import { renderOffline } from '../renderOffline';
 
 registerDeviceEnginePorts();
 
-// Local, field-identical replica of Arrangement's TrackDummy fixture — foreign
-// test fixtures have no compliant cross-module path (models are not re-exported).
+// Local, field-identical track factory; models are not re-exported, so this
+// shape cannot be imported across modules.
 const TrackDummy = {
     create: (overrides?: Partial<Track>): Track => ({
         id: 'track-1',
@@ -115,7 +115,7 @@ const mocks = vi.hoisted(() => {
          *
          * The refusals the contract defines — a schema mismatch, a stale
          * correlation, an unimplemented command — are all unreachable through
-         * `renderOffline` today, because it issues a literal `schemaVersion`, no
+         * `renderOffline`, because it issues a literal `schemaVersion`, no
          * correlation, and only supported commands. That makes them exactly the
          * kind of guard that rots: the code assuming a batch always applies sits
          * three lines from the code that guarantees it. This injects the refusal
@@ -214,9 +214,7 @@ vi.mock('../offlineRender/schedulePendingSuspends', async (importOriginal) => {
 vi.mock('../offlineRender/renderWithTimeout', () => ({
     renderWithTimeout: mocks.renderWithTimeout,
 }));
-// The rendered buffer here is a stand-in object, which no head can be cropped
-// from; the printed compensation head has its own spec
-// (`renderOfflineCompensationHead.spec.ts`).
+// The rendered buffer here is a stand-in object, which no head can be cropped from.
 vi.mock('../offlineRender/webCompensationHeadFrames', () => ({
     webCompensationHeadFrames: () => 0,
 }));
@@ -1188,13 +1186,12 @@ describe('renderOffline — graph construction and lifecycle', () => {
         expect(track.gain).toBe(0.3);
     });
 
-    // Native export capture (#4685 slice 2): `captureOfflineRenderInput` builds
-    // `nativeDevices` from `projectDeviceForNativeBody`, which folds a
-    // bacteria device's modulation-assignment table in through the runtime
-    // sink's `nativeModAssignments` hook rather than reading `deviceState`
-    // itself — the same seam `projectDeviceForNativeBody.spec.ts` proves in
-    // isolation. This proves the wiring one level up, where the native export
-    // actually reads the captured value from.
+    // `captureOfflineRenderInput` builds `nativeDevices` from
+    // `projectDeviceForNativeBody`, which folds a bacteria device's
+    // modulation-assignment table in through the runtime sink's
+    // `nativeModAssignments` hook rather than reading `deviceState` itself.
+    // This proves the wiring one level up, where the native export actually
+    // reads the captured value from.
     it('carries a bacteria device’s modulation-assignment rows into the captured native device', () => {
         const track = TrackDummy.create({
             id: 'bacteria-track',
@@ -1259,9 +1256,8 @@ describe('renderOffline — graph construction and lifecycle', () => {
     });
 
     it('clamps an out-of-range project master gain into the fader ceiling and defaults to 80% when transport is missing', async () => {
-        // 300 / 100 = 3.0, still past FADER_MAX_GAIN (≈ 1.995) — the ceiling
-        // moved from unity to +6 dB, so a value that used to prove clamping
-        // (150 -> linear 1.5) no longer does; 300 keeps the product past it.
+        // 300 / 100 = 3.0, still past FADER_MAX_GAIN (≈ 1.995), so the product
+        // is clamped.
         mocks.resolveRenderContext.mockReturnValue(makeContext({ transport: { masterGain: 300 } as TransportState }));
         await renderOffline(4);
         expect(createdContexts[0]!.gains[0]!.gain.value).toBeCloseTo(FADER_MAX_GAIN, 6);
@@ -1442,8 +1438,8 @@ describe('renderOffline — graph construction and lifecycle', () => {
         );
         const routeGain = createdContexts[0]!.gains[1]!;
         expect(routeGain.gain.value).toBe(1);
-        // FX-5 — the key runs source → alignment delay → route gain → detector
-        // input, so the source tap feeds the delay, not the gain directly.
+        // The key runs source → alignment delay → route gain → detector input,
+        // so the source tap feeds the delay, not the gain directly.
         const keyDelay = createdContexts[0]!.delays[0]!;
         expect(keyDelay.delayTime.value).toBeCloseTo(0.006, 9);
         expect(stripsByTrack.get(kick.id)!.outputNode.connect).toHaveBeenCalledWith(keyDelay);
