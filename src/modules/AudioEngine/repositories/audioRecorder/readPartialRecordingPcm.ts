@@ -115,13 +115,19 @@ function hasValidPartialReadRequest(
     );
 }
 
-async function tryReadPatchedPartialWav(
-    owner: PartialBackingOwner,
-    tempFile: string,
-    format: PartialRecordingFormat,
-    context: AudioContext,
-    ownsSession: () => boolean
-): Promise<{ buffer: AudioBuffer; frameCount: number } | null> {
+async function tryReadPatchedPartialWav({
+    owner,
+    tempFile,
+    format,
+    context,
+    ownsSession,
+}: {
+    owner: PartialBackingOwner;
+    tempFile: string;
+    format: PartialRecordingFormat;
+    context: AudioContext;
+    ownsSession: () => boolean;
+}): Promise<{ buffer: AudioBuffer; frameCount: number } | null> {
     const { sampleRate, channelCount, expectedFrameCount, prefixFrames, headerPatched } = format;
     if (!headerPatched || expectedFrameCount === undefined || expectedFrameCount <= 0) {
         return null;
@@ -162,7 +168,7 @@ export async function readPartialRecordingPcm(
         return null;
     }
 
-    const patched = await tryReadPatchedPartialWav(owner, tempFile, format, context, ownsSession);
+    const patched = await tryReadPatchedPartialWav({ owner, tempFile, format, context, ownsSession });
     if (patched !== null || !ownsSession() || recordingTempFilesBeingRead.has(tempFile)) {
         return patched;
     }

@@ -303,7 +303,7 @@ export const startAudioRecording: StartAudioRecording = inject({ audioEngine: Au
                     } else if (msg.type === 'finalized') {
                         void readAndDeliver(session, msg, ctx);
                     } else if (msg.type === 'partial') {
-                        void readAndDeliverPartialFromWorker(session, msg, ctx);
+                        void readAndDeliverPartialFromWorker(session, { rawReceipt: msg, control }, ctx);
                     } else {
                         logger.error(new Error(`Recording worker error on track ${trackId}: ${msg.message}`));
                         // Settlement owns the temp file's removal — the session
@@ -546,10 +546,19 @@ function isWorkerPartialReason(reason: unknown): reason is 'storage-write-failed
 }
 
 function isPositivePartialFrameCount(value: unknown): value is number {
-    return typeof value === 'number' && Number.isSafeInteger(value) && value > 0 && value <= MAX_MONO_FLOAT32_RIFF_SAMPLES;
+    return (
+        typeof value === 'number' &&
+        Number.isSafeInteger(value) &&
+        value > 0 &&
+        value <= MAX_MONO_FLOAT32_RIFF_SAMPLES
+    );
 }
 
-function hasValidPartialAudioFormat(channelCount: unknown, sampleRate: unknown, captureSampleRate: number): sampleRate is number {
+function hasValidPartialAudioFormat(
+    channelCount: unknown,
+    sampleRate: unknown,
+    captureSampleRate: number
+): sampleRate is number {
     return (
         channelCount === 1 &&
         typeof sampleRate === 'number' &&
@@ -564,10 +573,17 @@ function validatePartialReceipt(
     session: RecordingSession
 ): ValidatedPartialReceipt | null {
     const { frameCount, channelCount, sampleZeroContextFrame, sampleRate, reason, message, headerPatched } = receipt;
-    if (!isPositivePartialFrameCount(frameCount) || !hasValidPartialAudioFormat(channelCount, sampleRate, session.captureSampleRate)) {
+    if (
+        !isPositivePartialFrameCount(frameCount) ||
+        !hasValidPartialAudioFormat(channelCount, sampleRate, session.captureSampleRate)
+    ) {
         return null;
     }
-    if (typeof sampleZeroContextFrame !== 'number' || !isRecordingSampleCount(sampleZeroContextFrame) || !isWorkerPartialReason(reason)) {
+    if (
+        typeof sampleZeroContextFrame !== 'number' ||
+        !isRecordingSampleCount(sampleZeroContextFrame) ||
+        !isWorkerPartialReason(reason)
+    ) {
         return null;
     }
     return {
@@ -597,8 +613,7 @@ function resolvePartialPrefixFrames(
 
 async function decodeAndSettlePartialFromWorker(
     session: RecordingSession,
-    receipt: ValidatedPartialReceipt,
-    prefixFrames: number | undefined,
+    { receipt, prefixFrames }: { receipt: ValidatedPartialReceipt; prefixFrames: number | undefined },
     ctx: AudioContext,
     ownsSession: () => boolean
 ): Promise<void> {
@@ -638,7 +653,9 @@ async function decodeAndSettlePartialFromWorker(
         });
     } catch (error) {
         if (ownsSession()) {
-            logger.error(new Error(`Failed to read partial recorded PCM for track ${session.trackId}`, { cause: error }));
+            logger.error(
+                new Error(`Failed to read partial recorded PCM for track ${session.trackId}`, { cause: error })
+            );
             settleRecordingSession(session, { kind: 'failed', reason: 'pcm-read-failed' });
         }
     }
@@ -646,7 +663,7 @@ async function decodeAndSettlePartialFromWorker(
 
 async function readAndDeliverPartialFromWorker(
     session: RecordingSession,
-    rawReceipt: PartialRecordingReceipt,
+    { rawReceipt, control }: { rawReceipt: PartialRecordingReceipt; control: Int32Array },
     ctx: AudioContext
 ): Promise<void> {
     const { trackId } = session;
@@ -659,6 +676,10 @@ async function readAndDeliverPartialFromWorker(
     session.settlingPartial = true;
     terminateRecordingWorker(session);
     cleanupNodesForRecordingSession(session);
+    if (readRecordingPublication(control).status === 'protocol-error') {
+        settleRecordingSession(session, { kind: 'failed', reason: 'invalid-capture-metadata' });
+        return;
+    }
 
     const receipt = validatePartialReceipt(rawReceipt, session);
     const prefix = session.manualStop?.prefix;
@@ -671,7 +692,7 @@ async function readAndDeliverPartialFromWorker(
         settleRecordingSession(session, { kind: 'failed', reason: 'empty-wav' });
         return;
     }
-    await decodeAndSettlePartialFromWorker(session, receipt, prefixFrames, ctx, ownsSession);
+    await decodeAndSettlePartialFromWorker(session, { receipt, prefixFrames }, ctx, ownsSession);
 }
 
 function hasNoCapturedSamplesForRecovery(

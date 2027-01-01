@@ -62,8 +62,6 @@ function captureToRollSeconds(
 function preserveMissingManualClipPartial(
     result: Extract<ManualRecordingTerminalInput['result'], { kind: 'partial' }>
 ): void {
-    void result.finalizeTempFile('preserve-for-recovery');
-    void recoveredRecordingsScanState.requestSilentScan?.();
     notifyUser(
         formatPartialRecordingNotice({
             reason: result.reason,
@@ -74,6 +72,9 @@ function preserveMissingManualClipPartial(
         }),
         'error'
     );
+    void result.finalizeTempFile('preserve-for-recovery').then(() => {
+        void recoveredRecordingsScanState.requestSilentScan?.();
+    });
 }
 
 function prepareManualNativeTerminal(
@@ -224,14 +225,68 @@ function computeManualRawOriginSeconds(input: {
     return captureStartSeconds - offsetSeconds;
 }
 
+function commitPreparedManualTake({
+    prepared,
+    recClip,
+    result,
+    sampleZeroContextFrame,
+    totalLatencySec,
+    stillOwnsCaptureRoot,
+}: {
+    prepared: Extract<ReturnType<typeof prepareManualCapture>, { kind: 'ready' }>;
+    recClip: NonNullable<ManualRecordingTerminalInput['recClip']>;
+    result: Extract<ManualRecordingTerminalInput['result'], { kind: 'completed' | 'partial' }>;
+    sampleZeroContextFrame: number;
+    totalLatencySec: number;
+    stillOwnsCaptureRoot: () => boolean;
+}): void {
+    const { buffer: captureBuffer, trimSeconds, startBeat, exactEndBeat, audioOffsetBeats, capture } = prepared;
+    const bufferId = `rec-${crypto.randomUUID()}`;
+    const takeHold = openCachedAudioBufferHold();
+    takeHold.retain(bufferId);
+    cacheAudioBuffer({ buffer: captureBuffer, bufferId });
+    const recordedClip = { ...recClip, audioBufferId: bufferId, startBeat, endBeat: exactEndBeat };
+    if (audioOffsetBeats > 0) {
+        recordedClip.audioOffsetBeats = audioOffsetBeats;
+    }
+    const captureEvidence = {
+        ...capture,
+        sourceContextOriginSeconds: sampleZeroContextFrame / result.sampleRate - totalLatencySec + trimSeconds,
+        sourceDurationSeconds: captureBuffer.duration,
+    };
+    let commitPromise: Promise<void | 'refused'>;
+    if (result.kind === 'partial') {
+        commitPromise = commitPartialManualTake({
+            recordedClip,
+            captureEvidence,
+            bufferId,
+            reason: result.reason,
+            endBeat: exactEndBeat,
+            durationSeconds: captureBuffer.duration,
+            stillOwnsCaptureRoot,
+            finalizeTempFile: result.finalizeTempFile,
+        });
+    } else {
+        commitPromise = commitManualTake(recordedClip, captureEvidence, stillOwnsCaptureRoot);
+    }
+    recordingLifecycle.trackCommit(commitPromise.finally(takeHold.release));
+}
+
 function placeAndCommitOwnedTake(
     input: ManualRecordingTerminalInput,
     result: Extract<ManualRecordingTerminalInput['result'], { kind: 'completed' | 'partial' }>,
     recClip: NonNullable<ManualRecordingTerminalInput['recClip']>,
     sampleZeroContextFrame: number
 ): void {
-    const { totalLatencySec, transportHold, captureClock, admissionChanges, admissionTempo, nowContextSeconds, stillOwnsCaptureRoot } =
-        input;
+    const {
+        totalLatencySec,
+        transportHold,
+        captureClock,
+        admissionChanges,
+        admissionTempo,
+        nowContextSeconds,
+        stillOwnsCaptureRoot,
+    } = input;
     const transport = getTransportState();
     const defaultTempo = transport?.tempo ?? DEFAULT_TEMPO_BPM;
     const tempoChanges = tempoMapStore.value?.changes ?? [];
@@ -276,36 +331,14 @@ function placeAndCommitOwnedTake(
         return;
     }
 
-    const { buffer: captureBuffer, trimSeconds, startBeat, exactEndBeat, audioOffsetBeats, capture } = prepared;
-    const bufferId = `rec-${crypto.randomUUID()}`;
-    const takeHold = openCachedAudioBufferHold();
-    takeHold.retain(bufferId);
-    cacheAudioBuffer({ buffer: captureBuffer, bufferId });
-    const recordedClip = { ...recClip, audioBufferId: bufferId, startBeat, endBeat: exactEndBeat };
-    if (audioOffsetBeats > 0) {
-        recordedClip.audioOffsetBeats = audioOffsetBeats;
-    }
-    const captureEvidence = {
-        ...capture,
-        sourceContextOriginSeconds: sampleZeroContextFrame / result.sampleRate - totalLatencySec + trimSeconds,
-        sourceDurationSeconds: captureBuffer.duration,
-    };
-    let commitPromise: Promise<void | 'refused'>;
-    if (result.kind === 'partial') {
-        commitPromise = commitPartialManualTake({
-            recordedClip,
-            captureEvidence,
-            bufferId,
-            reason: result.reason,
-            endBeat: exactEndBeat,
-            durationSeconds: captureBuffer.duration,
-            stillOwnsCaptureRoot,
-            finalizeTempFile: result.finalizeTempFile,
-        });
-    } else {
-        commitPromise = commitManualTake(recordedClip, captureEvidence, stillOwnsCaptureRoot);
-    }
-    recordingLifecycle.trackCommit(commitPromise.finally(takeHold.release));
+    commitPreparedManualTake({
+        prepared,
+        recClip,
+        result,
+        sampleZeroContextFrame,
+        totalLatencySec,
+        stillOwnsCaptureRoot,
+    });
 }
 
 /** Settle a manual recording terminal callback, placing completed or partial audio on the timeline. */

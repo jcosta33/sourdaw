@@ -212,7 +212,6 @@ export function commitRecoveredAudioRecording(
     if (!recovered || !recovered.audioBufferId) {
         if (options?.partial) {
             const { partial } = options;
-            void recoveredRecordingsScanState.requestSilentScan?.();
             notifyUser(
                 formatPartialRecordingNotice({
                     reason: partial.reason,
@@ -223,7 +222,9 @@ export function commitRecoveredAudioRecording(
                 }),
                 'error'
             );
-            return partial.finalizeTempFile('preserve-for-recovery');
+            return partial.finalizeTempFile('preserve-for-recovery').then(() => {
+                void recoveredRecordingsScanState.requestSilentScan?.();
+            });
         }
         return Promise.resolve();
     }

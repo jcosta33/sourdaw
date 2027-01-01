@@ -187,8 +187,6 @@ function preserveMissingClipPartial(
     durationSeconds: number
 ): void {
     admission.retireCommit();
-    void partial.finalizeTempFile('preserve-for-recovery');
-    void recoveredRecordingsScanState.requestSilentScan?.();
     notifyUser(
         formatPartialRecordingNotice({
             reason: partial.reason,
@@ -199,6 +197,9 @@ function preserveMissingClipPartial(
         }),
         'error'
     );
+    void partial.finalizeTempFile('preserve-for-recovery').then(() => {
+        void recoveredRecordingsScanState.requestSilentScan?.();
+    });
 }
 
 function requiresUndatedNativeRecovery(captureClock: PunchAudioTrackAdmission['captureClock']): boolean {

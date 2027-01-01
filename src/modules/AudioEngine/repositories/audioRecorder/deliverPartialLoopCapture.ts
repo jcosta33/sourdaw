@@ -59,7 +59,12 @@ function isWorkerPartialReason(reason: unknown): reason is 'storage-write-failed
 }
 
 function isValidWorkerPartialFrameCount(value: unknown): value is number {
-    return typeof value === 'number' && Number.isSafeInteger(value) && value > 0 && value <= MAX_MONO_FLOAT32_RIFF_SAMPLES;
+    return (
+        typeof value === 'number' &&
+        Number.isSafeInteger(value) &&
+        value > 0 &&
+        value <= MAX_MONO_FLOAT32_RIFF_SAMPLES
+    );
 }
 
 function hasValidWorkerReplyFormat(
@@ -90,10 +95,17 @@ function validateWorkerReply(
     headerPatched: boolean;
 } | null {
     const { frameCount, channelCount, sampleZeroContextFrame, sampleRate, reason, message, headerPatched } = reply;
-    if (!isValidWorkerPartialFrameCount(frameCount) || !hasValidWorkerReplyFormat(channelCount, sampleRate, expectedChannelCount, expectedSampleRate)) {
+    if (
+        !isValidWorkerPartialFrameCount(frameCount) ||
+        !hasValidWorkerReplyFormat(channelCount, sampleRate, expectedChannelCount, expectedSampleRate)
+    ) {
         return null;
     }
-    if (typeof sampleZeroContextFrame !== 'number' || !isRecordingSampleCount(sampleZeroContextFrame) || !isWorkerPartialReason(reason)) {
+    if (
+        typeof sampleZeroContextFrame !== 'number' ||
+        !isRecordingSampleCount(sampleZeroContextFrame) ||
+        !isWorkerPartialReason(reason)
+    ) {
         return null;
     }
     return {
@@ -208,7 +220,7 @@ function hasRecoverableFallbackLoopSamples(
     stoppedSampleCount: number | null
 ): boolean {
     const { tempFile } = resources;
-    if (tempFile === null || recordingTempFilesBeingRead.has(tempFile) || publication.status === 'protocol-error') {
+    if (tempFile === null || recordingTempFilesBeingRead.has(tempFile)) {
         return false;
     }
     if (publication.status === 'stable' && publication.sampleCount === 0 && stoppedSampleCount === null) {
@@ -261,6 +273,15 @@ async function deliverFallbackPartialLoop(
 /** Read flushed partial PCM for a Loop Station capture and settle or fail cleanly. */
 export async function deliverPartialLoopCapture(input: DeliverPartialLoopInput): Promise<void> {
     const publication = readRecordingPublication(input.control);
+    if (publication.status === 'protocol-error') {
+        if (input.source.kind === 'worker') {
+            input.retireRuntime();
+            input.fail('The recording ring protocol became invalid.');
+        } else {
+            input.fail(input.source.fallbackMessage);
+        }
+        return;
+    }
     const correctedQuanta = publication.status === 'stable' ? publication.correctedQuanta : 0;
     if (input.source.kind === 'worker') {
         await deliverWorkerPartialLoop(input, input.source.reply, correctedQuanta);
