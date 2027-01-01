@@ -298,7 +298,6 @@
     "src/modules/MixerConsole/presentations/views/Mixer/MixHealthDialog.tsx": 600,
     "src/modules/Onboarding/presentations/views/OnboardingTour.tsx": 600,
     "src/modules/PluginHost/stores/pluginScanStore.ts": 600,
-    "src/modules/PluginHost/useCases/faustEngine/builtinDSP.ts": 1223,
     "src/modules/PluginHost/useCases/faustEngine/createFaustNode.ts": 600,
     "src/modules/PluginHost/useCases/faustEngine/registerSupersawUnison.ts": 600,
     "src/modules/PluginHost/useCases/getAgentDeviceFactoryManifest.ts": 600,

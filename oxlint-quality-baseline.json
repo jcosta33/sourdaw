@@ -11839,11 +11839,6 @@
             "count": 1
         }
     },
-    "src/modules/PluginHost/useCases/faustEngine/builtinDSP.ts": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
     "src/modules/PluginHost/useCases/faustEngine/compileEffectFreeFaustPolyDsp.ts": {
         "sourdaw-craft/no-external-data-assertion": {
             "count": 1
