@@ -68,6 +68,7 @@ describe('MasterGainControl', () => {
         expect(cap.style.bottom).toBe('calc(70% - 20px)');
 
         fireEvent.keyDown(slider, { key: 'ArrowUp' });
+        fireEvent.keyUp(slider, { key: 'ArrowUp' });
         expect(onChange).toHaveBeenCalledWith(1.01, false);
     });
 

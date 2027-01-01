@@ -308,6 +308,7 @@ describe('DeviceControlReason', () => {
         expect(screen.getByRole('slider', { name: 'Knee' })).toBe(knee);
         expect(knee).not.toHaveAttribute('aria-describedby');
         fireEvent.keyDown(knee, { key: 'ArrowUp' });
+        fireEvent.keyUp(knee, { key: 'ArrowUp' });
         expect(onChange).toHaveBeenCalledWith(6.5, false);
     });
 
@@ -391,6 +392,7 @@ describe('DeviceControlReason', () => {
         expect(knee).toHaveAccessibleDescription(REASON);
         expect(knee).not.toHaveAttribute('aria-disabled');
         fireEvent.keyDown(knee, { key: 'ArrowUp' });
+        fireEvent.keyUp(knee, { key: 'ArrowUp' });
         expect(onChange).toHaveBeenCalledWith(6.5, false);
     });
 

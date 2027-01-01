@@ -140,6 +140,7 @@ describe('MidiFxSection', () => {
         expect(modeCombobox).toHaveValue('0');
 
         fireEvent.keyDown(rateSlider, { key: 'ArrowRight' });
+        fireEvent.keyUp(rateSlider, { key: 'ArrowRight' });
         expect(mocks.executeUserAppAction).toHaveBeenCalledWith({
             type: 'updateMidiFxParam',
             payload: {
@@ -149,7 +150,12 @@ describe('MidiFxSection', () => {
                 value: 0.375,
             },
         });
-        expect(mocks.previewMidiFxParam).not.toHaveBeenCalled();
+        expect(mocks.previewMidiFxParam).toHaveBeenCalledWith({
+            trackId: 'track-1',
+            fxId: 'fx1',
+            paramId: 'rate',
+            value: 0.375,
+        });
 
         fireEvent.change(modeCombobox, { target: { value: '3' } });
         expect(mocks.executeUserAppAction).toHaveBeenCalledWith({
@@ -235,6 +241,7 @@ describe('MidiFxSection', () => {
         expect(offsetSlider).toHaveAttribute('aria-valuenow', '0');
 
         fireEvent.keyDown(scaleSlider, { key: 'ArrowRight' });
+        fireEvent.keyUp(scaleSlider, { key: 'ArrowRight' });
         expect(mocks.executeUserAppAction).toHaveBeenCalledWith({
             type: 'updateMidiFxParam',
             payload: {
@@ -246,6 +253,7 @@ describe('MidiFxSection', () => {
         });
 
         fireEvent.keyDown(offsetSlider, { key: 'ArrowRight' });
+        fireEvent.keyUp(offsetSlider, { key: 'ArrowRight' });
         expect(mocks.executeUserAppAction).toHaveBeenCalledWith({
             type: 'updateMidiFxParam',
             payload: {
@@ -287,6 +295,7 @@ describe('MidiFxSection', () => {
         expect(seedSlider).toHaveAttribute('aria-valuenow', '12345');
 
         fireEvent.keyDown(chanceSlider, { key: 'ArrowLeft' });
+        fireEvent.keyUp(chanceSlider, { key: 'ArrowLeft' });
         expect(mocks.executeUserAppAction).toHaveBeenCalledWith({
             type: 'updateMidiFxParam',
             payload: {
@@ -298,6 +307,7 @@ describe('MidiFxSection', () => {
         });
 
         fireEvent.keyDown(seedSlider, { key: 'ArrowRight' });
+        fireEvent.keyUp(seedSlider, { key: 'ArrowRight' });
         expect(mocks.executeUserAppAction).toHaveBeenCalledWith({
             type: 'updateMidiFxParam',
             payload: {
@@ -728,7 +738,9 @@ describe('MidiFxSection', () => {
 
         fireEvent.pointerUp(rateSlider, { pointerId: 1 });
         fireEvent.keyDown(rateSlider, { key: 'ArrowRight' });
+        fireEvent.keyUp(rateSlider, { key: 'ArrowRight' });
         expect(mocks.executeUserAppAction).toHaveBeenCalledTimes(2);
+        mocks.previewMidiFxParam.mockClear();
 
         await act(async () => {
             deferred1.resolve();

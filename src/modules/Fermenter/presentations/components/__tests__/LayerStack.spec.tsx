@@ -202,6 +202,7 @@ describe('LayerStack', () => {
             const levelSlider = screen.getAllByRole('slider')[0]!;
             levelSlider.focus();
             fireEvent.keyDown(levelSlider, { key: 'ArrowUp' });
+            fireEvent.keyUp(levelSlider, { key: 'ArrowUp' });
             expect(onLevelChange).toHaveBeenCalledWith(0.51, false);
         });
 
@@ -211,6 +212,7 @@ describe('LayerStack', () => {
             const panSlider = screen.getAllByRole('slider')[1]!;
             panSlider.focus();
             fireEvent.keyDown(panSlider, { key: 'ArrowUp' });
+            fireEvent.keyUp(panSlider, { key: 'ArrowUp' });
             expect(onPanChange).toHaveBeenCalledWith(0.01, false);
         });
 

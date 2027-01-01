@@ -121,11 +121,15 @@ describe('MacroRig macros', () => {
         expect(punch).toHaveAttribute('aria-valuemax', '1');
 
         fireEvent.keyDown(punch, { key: 'End' });
+        fireEvent.keyUp(punch, { key: 'End' });
         fireEvent.keyDown(punch, { key: 'Home' });
+        fireEvent.keyUp(punch, { key: 'Home' });
         fireEvent.doubleClick(punch);
 
         expect(onMacroChange.mock.calls).toEqual([
             [5, 1],
+            [5, 1],
+            [5, 0],
             [5, 0],
             [5, 0.5],
         ]);

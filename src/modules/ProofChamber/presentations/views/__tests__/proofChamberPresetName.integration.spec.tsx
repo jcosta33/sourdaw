@@ -56,7 +56,11 @@ async function stepPreset(name: 'Previous preset' | 'Next preset'): Promise<void
 }
 
 async function shrinkSize(): Promise<void> {
-    await written(() => fireEvent.keyDown(screen.getByRole('slider', { name: 'Size' }), { key: 'ArrowDown' }));
+    await written(() => {
+        const size = screen.getByRole('slider', { name: 'Size' });
+        fireEvent.keyDown(size, { key: 'ArrowDown' });
+        fireEvent.keyUp(size, { key: 'ArrowDown' });
+    });
 }
 
 describe('the name in the Dutch Oven preset slot', () => {

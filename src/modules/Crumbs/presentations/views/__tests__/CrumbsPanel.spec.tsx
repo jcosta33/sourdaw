@@ -266,7 +266,11 @@ describe('CrumbsPanel', () => {
         const gain = screen.getByRole('slider', { name: 'Gain' });
         expect(gain).toHaveAttribute('aria-valuenow', '0.8');
         fireEvent.keyDown(gain, { key: 'ArrowUp' });
-        expect(setParamMock).toHaveBeenCalledExactlyOnceWith(DEVICE, 'masterGain', 0.81, false);
+        fireEvent.keyUp(gain, { key: 'ArrowUp' });
+        expect(setParamMock.mock.calls).toEqual([
+            [DEVICE, 'masterGain', 0.81, true],
+            [DEVICE, 'masterGain', 0.81, false],
+        ]);
     });
 
     it('prompts to drop a sample when none is loaded', () => {
@@ -642,7 +646,11 @@ describe('CrumbsPanel', () => {
         const gain = screen.getByRole('slider', { name: 'Gain' });
         expect(region).toContainElement(gain);
         fireEvent.keyDown(gain, { key: 'ArrowUp' });
-        expect(setParamMock).toHaveBeenCalledExactlyOnceWith(DEVICE, 'masterGain', 0.81, false);
+        fireEvent.keyUp(gain, { key: 'ArrowUp' });
+        expect(setParamMock.mock.calls).toEqual([
+            [DEVICE, 'masterGain', 0.81, true],
+            [DEVICE, 'masterGain', 0.81, false],
+        ]);
     });
 
     it('prevents the sample screen from collapsing when the panel is compressed', () => {
