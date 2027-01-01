@@ -1092,16 +1092,41 @@ describe('useGlobalKeyboardShortcuts — canvas editors claim their own keys (#2
 
                 expect(mocks.handleKeydown).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ key: ' ' }));
                 expect(event.defaultPrevented).toBe(true);
-
-                if (mode === 'direct') {
-                    mocks.handleKeydown.mockClear();
-                    opener.focus();
-                    const openerEvent = dispatchKey(opener, { key: ' ' });
-                    expect(mocks.handleKeydown).not.toHaveBeenCalled();
-                    expect(openerEvent.defaultPrevented).toBe(false);
-                }
             }
         );
+
+        it('clears the stale popup after a direct press on second so later focusing opener keeps Space native', () => {
+            openSessionWithCommandHandlers();
+            mocks.handleKeydown.mockReturnValue(true);
+            render(<Host />);
+            const opener = mount(document.createElement('button'));
+            const second = mount(document.createElement('button'));
+            focusByPointer(opener);
+            const popup = mount(document.createElement('div'));
+            popup.id = 'controlled-menu-popup';
+            popup.setAttribute('role', 'menu');
+            const entry = popup.appendChild(document.createElement('button'));
+            opener.setAttribute('aria-expanded', 'true');
+            opener.setAttribute('aria-controls', popup.id);
+            entry.focus();
+
+            second.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
+            opener.focus();
+            opener.removeAttribute('aria-expanded');
+            popup.remove();
+            second.focus();
+            const secondEvent = dispatchKey(second, { key: ' ' });
+
+            expect(mocks.handleKeydown).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ key: ' ' }));
+            expect(secondEvent.defaultPrevented).toBe(true);
+
+            mocks.handleKeydown.mockClear();
+            opener.focus();
+            const openerEvent = dispatchKey(opener, { key: ' ' });
+
+            expect(mocks.handleKeydown).not.toHaveBeenCalled();
+            expect(openerEvent.defaultPrevented).toBe(false);
+        });
 
         it('clears pointerPressedButton on a stopped-propagation keydown after returning focus from a menu', () => {
             openSessionWithCommandHandlers();
