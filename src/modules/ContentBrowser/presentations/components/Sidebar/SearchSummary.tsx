@@ -10,7 +10,7 @@ type SearchSummaryProps = HTMLAttributes<HTMLDivElement> & {
 export const SearchSummary = ({ count, query, className, ...props }: SearchSummaryProps): ReactElement => (
     <div
         className={cn(
-            'py-0.5 pl-3 text-[11px] leading-[1.3] wrap-anywhere text-[var(--color-browser-row-meta)]',
+            'py-0.5 px-1 text-[11px] leading-[1.3] wrap-anywhere text-[var(--color-browser-row-meta)]',
             className
         )}
         {...props}

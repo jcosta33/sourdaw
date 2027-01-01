@@ -18,7 +18,7 @@ describe('SearchSummary', () => {
         render(<SearchSummary count={2} query="pad" />);
         const summary = screen.getByText('2 results for "pad"');
 
-        expect(summary).toHaveClass('text-[11px]', 'text-[var(--color-browser-row-meta)]', 'pl-3');
+        expect(summary).toHaveClass('text-[11px]', 'text-[var(--color-browser-row-meta)]', 'px-1');
         expect(summary).not.toHaveClass('uppercase', 'tracking-widest');
     });
 });

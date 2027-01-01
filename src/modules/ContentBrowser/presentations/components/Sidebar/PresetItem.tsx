@@ -19,7 +19,7 @@ import { type SoundPresetView as SoundPreset } from '../../../models/SoundPreset
 import { type PreviewHandle } from '../../hooks/usePreviewAudio';
 
 import { type MenuOwnerAttributes, PreviewButton } from './PreviewButton';
-import { CATEGORY_ICONS } from './sidebarConstants';
+import { CATEGORY_ICONS, formatCategoryLabel } from './sidebarConstants';
 
 /** The row's buttons; a `data-preset-control` attribute marks those that are not the row itself. */
 export type PresetControl = 'row' | 'preview' | 'favorite';
@@ -58,17 +58,37 @@ const SHOWN_KEY_CLASS_NAME = 'pointer-events-auto opacity-100';
 const COVERED_GLYPH_CLASS_NAME =
     'group-hover:opacity-0 group-focus-within:opacity-0 group-has-[[aria-expanded=true]]:opacity-0 [@media(hover:none)]:opacity-0';
 
+// The favorite key lies over the category on pointer devices, so the category gives way to it.
+const CATEGORY_UNDER_KEY_CLASS_NAME =
+    '[@media(hover:hover)]:group-hover:opacity-0 [@media(hover:hover)]:group-focus-within:opacity-0 [@media(hover:hover)]:group-has-[[aria-expanded=true]]:opacity-0';
+
+const STAR_SLOT_CLASS_NAME = '-ml-1.5 size-3.5 shrink-0';
+
 type PresetRowContentProps = {
     preset: SoundPreset;
     chain: string;
     ids: { category: string; kind: string; chain: string };
     isPlaying: boolean;
+    isFavorite: boolean;
     showCategory: boolean;
 };
 
 /** The glyph, name and category, with room for the favorite key, and the hidden parts of the description. */
-const PresetRowContent = ({ preset, chain, ids, isPlaying, showCategory }: PresetRowContentProps): ReactElement => {
+const PresetRowContent = ({
+    preset,
+    chain,
+    ids,
+    isPlaying,
+    isFavorite,
+    showCategory,
+}: PresetRowContentProps): ReactElement => {
     const CategoryIcon = CATEGORY_ICONS[preset.category];
+    // A touch screen always shows the star, so it keeps its room there even when the row has no star.
+    const starSlotVisibility = isFavorite || !showCategory ? 'block' : 'hidden [@media(hover:none)]:block';
+    const categoryClassName = cn(
+        'shrink-0 text-[11px] leading-[1.3] text-[var(--color-browser-row-meta)] transition-opacity',
+        !isFavorite && CATEGORY_UNDER_KEY_CLASS_NAME
+    );
 
     return (
         <>
@@ -86,15 +106,13 @@ const PresetRowContent = ({ preset, chain, ids, isPlaying, showCategory }: Prese
             </span>
             {showCategory ? (
                 <>
-                    <span className="shrink-0 text-[11px] leading-[1.3] text-[var(--color-browser-row-meta)] capitalize">
-                        {preset.category}
-                    </span>
+                    <span className={categoryClassName}>{formatCategoryLabel(preset.category)}</span>
                     <span id={ids.category} hidden>
                         {preset.category}
                     </span>
                 </>
             ) : null}
-            <span className="-ml-1.5 size-3.5 shrink-0" aria-hidden="true" />
+            <span className={cn(STAR_SLOT_CLASS_NAME, starSlotVisibility)} aria-hidden="true" />
             <span id={ids.kind} hidden>
                 {preset.trackKind === 'midi' ? 'MIDI track' : 'Audio track'}
             </span>
@@ -166,6 +184,7 @@ export const PresetItem = ({
     const action = selectedTrackId ? 'Click to load onto selected track' : 'Click to create a new track';
     const tooltip = chain === '' ? action : `${chain}. ${action}`;
     const isPlaying = preview.playingId === preset.id;
+    const isFavorite = favorites.has(preset.id);
     // The shortcut layer reads these to keep Space on the transport when a pointer-opened menu hands focus back.
     const openedFrom = (control: PresetControl): MenuOwnerAttributes | undefined =>
         menuOwner?.control === control ? { 'aria-expanded': true, 'aria-controls': menuOwner.menuId } : undefined;
@@ -209,13 +228,14 @@ export const PresetItem = ({
                         chain={chain}
                         ids={ids}
                         isPlaying={isPlaying}
+                        isFavorite={isFavorite}
                         showCategory={!hideCategory}
                     />
                 </DawBrowserRowButton>
             </DawBrowserRowTooltip>
             <FavoriteToggle
                 presetName={preset.name}
-                isFavorite={favorites.has(preset.id)}
+                isFavorite={isFavorite}
                 onToggle={() => onToggleFavorite(preset.id)}
                 menuOwner={openedFrom('favorite')}
             />

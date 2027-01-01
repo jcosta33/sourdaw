@@ -96,16 +96,61 @@ describe('PresetItem — device chain summary', () => {
 describe('PresetItem — category', () => {
     it('shows the category as title-case meta text, with no tag, when hideCategory is false', () => {
         renderItem();
-        const [shown, described] = screen.getAllByText('synth');
+        const shown = screen.getByText('Synth');
+        const described = screen.getByText('synth', { hidden: true });
         expect(shown).toBeVisible();
-        expect(shown).toHaveClass('capitalize', 'text-[11px]', 'text-[var(--color-browser-row-meta)]');
+        expect(shown).toHaveClass('text-[11px]', 'text-[var(--color-browser-row-meta)]');
+        expect(shown).not.toHaveClass('capitalize');
         expect(shown).not.toHaveClass('uppercase');
         expect(described).not.toBeVisible();
+    });
+
+    it('shows the fx category as FX', () => {
+        renderItem({ preset: makePreset({ category: 'fx' }) });
+        expect(screen.getByText('FX')).toBeVisible();
+        expect(screen.queryByText('Fx')).toBeNull();
     });
 
     it('leaves the category out when hideCategory is true', () => {
         renderItem({ hideCategory: true });
         expect(screen.queryByText('synth')).toBeNull();
+        expect(screen.queryByText('Synth')).toBeNull();
+    });
+});
+
+describe('PresetItem — star slot', () => {
+    const starSlot = (name: string): Element | null =>
+        screen.getByRole('button', { name }).querySelector('.-ml-1\\.5');
+
+    it('reserves the star slot on a favorite row', () => {
+        renderItem({ favorites: new Set(['p1']) });
+        expect(starSlot('Warm Pad')).toHaveClass('block');
+        expect(starSlot('Warm Pad')).not.toHaveClass('hidden');
+    });
+
+    it('reserves the star slot on a row with its category hidden', () => {
+        renderItem({ hideCategory: true });
+        expect(starSlot('Warm Pad')).toHaveClass('block');
+        expect(starSlot('Warm Pad')).not.toHaveClass('hidden');
+    });
+
+    it('keeps the star slot out of layout on a pointer device for a non-favorite row with a category', () => {
+        renderItem();
+        expect(starSlot('Warm Pad')).toHaveClass('hidden', '[@media(hover:none)]:block');
+        expect(starSlot('Warm Pad')).not.toHaveClass('block');
+    });
+
+    it('fades the category under the star on a non-favorite row', () => {
+        renderItem();
+        expect(screen.getByText('Synth')).toHaveClass(
+            '[@media(hover:hover)]:group-hover:opacity-0',
+            'transition-opacity'
+        );
+    });
+
+    it('keeps the category of a favorite row visible under the star', () => {
+        renderItem({ favorites: new Set(['p1']) });
+        expect(screen.getByText('Synth')).not.toHaveClass('[@media(hover:hover)]:group-hover:opacity-0');
     });
 });
 
