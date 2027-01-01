@@ -874,7 +874,11 @@ fn get_plugin_parameters_does_not_revert_a_write_that_drains_before_cache_public
     let instance_id = PluginInstanceId("inst-1".to_string());
 
     let initial_cache = {
-        let engine_plugins = live.state.engine_plugins.lock().expect("engine_plugins lock");
+        let engine_plugins = live
+            .state
+            .engine_plugins
+            .lock()
+            .expect("engine_plugins lock");
         gain_value(&engine_plugins["inst-1"].parameters)
     };
     assert_eq!(initial_cache, Some(GAIN_DEFAULT));
@@ -902,7 +906,10 @@ fn get_plugin_parameters_does_not_revert_a_write_that_drains_before_cache_public
         assert_eq!(write_result, Ok(()));
         assert!(hook_runtime.has_pending_parameter_writes());
         let cached_after_write = {
-            let engine_plugins = hook_state.engine_plugins.lock().expect("engine_plugins lock");
+            let engine_plugins = hook_state
+                .engine_plugins
+                .lock()
+                .expect("engine_plugins lock");
             gain_value(&engine_plugins["inst-1"].parameters)
         };
         assert_eq!(cached_after_write, Some(0.75));
@@ -930,7 +937,11 @@ fn get_plugin_parameters_does_not_revert_a_write_that_drains_before_cache_public
         "get_plugin_parameters must return the newer accepted write, not the stale poll"
     );
     let cached_after_poll = {
-        let engine_plugins = live.state.engine_plugins.lock().expect("engine_plugins lock");
+        let engine_plugins = live
+            .state
+            .engine_plugins
+            .lock()
+            .expect("engine_plugins lock");
         gain_value(&engine_plugins["inst-1"].parameters)
     };
     assert_eq!(
@@ -954,13 +965,8 @@ fn get_plugin_parameters_still_observes_plugin_changes_after_a_drained_write() {
     let mut slot = HostedPluginSlot::new(Arc::clone(&runtime));
     let instance_id = PluginInstanceId("instance-post-drain-poll".to_string());
 
-    crate::block_on_test(set_plugin_parameter(
-        instance_id.clone(),
-        7,
-        0.75,
-        &state,
-    ))
-    .expect("the host accepts the parameter write");
+    crate::block_on_test(set_plugin_parameter(instance_id.clone(), 7, 0.75, &state))
+        .expect("the host accepts the parameter write");
     assert!(runtime.has_pending_parameter_writes());
 
     let mut left = [0.0; 64];
