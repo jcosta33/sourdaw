@@ -14,9 +14,6 @@ import { previousItem } from '../../useCases/setlist/previousItem';
 import { describeSetlistItemEnd } from '../helpers/describeSetlistItemEnd';
 import { navigateSetlist } from '../helpers/navigateSetlist';
 
-export const SETLIST_SESSION_ONLY_NOTICE =
-    'Setlist setup is session-only. It is not saved with the project and is lost when the browser reloads.';
-
 // This column gives way while the list keeps 400px beside it. In a panel too narrow for that it is one strip
 // over the list.
 const COLUMN_CLASS_NAME = cn(
@@ -25,7 +22,7 @@ const COLUMN_CLASS_NAME = cn(
     '@max-[720px]/setlist:pr-1.5 @max-[720px]/setlist:pb-0'
 );
 
-// In a narrow panel the readout is a strip: the name on one line, then the end wording and the notice. In a short
+// In a narrow panel the readout is a strip: the name on one line, then the end wording. In a short
 // panel it gives up height before the keys under it do.
 const CARD_CLASS_NAME = cn(
     '@container daw-recess flex min-h-[98px] min-w-0 flex-[1_1_149px] flex-col overflow-y-auto rounded-sm',
@@ -33,12 +30,6 @@ const CARD_CLASS_NAME = cn(
     '@max-[720px]/setlist:min-h-0 @max-[720px]/setlist:flex-1 @max-[720px]/setlist:flex-row',
     '@max-[720px]/setlist:flex-wrap @max-[720px]/setlist:items-baseline @max-[720px]/setlist:gap-x-2',
     '@max-[720px]/setlist:px-1.5 @max-[720px]/setlist:py-1'
-);
-
-// The one line nobody may miss, so it never shrinks: what stands beside it gives way.
-const NOTICE_CLASS_NAME = cn(
-    'shrink-0 text-xs leading-4 whitespace-nowrap text-text-tertiary',
-    '@max-[720px]/setlist:order-4 @max-[720px]/setlist:ml-auto'
 );
 
 // The size follows the column's width up to the drawn 46px; the line stays 58px, so nothing under it moves.
@@ -82,15 +73,7 @@ const readSongNow = (items: SetlistItem[], currentIndex: number, autoAdvance: bo
 const NowReadout = ({ name, durationLabel, ending }: SongNow): ReactElement => (
     // Named, because a card that scrolls in a short dock becomes a Tab stop.
     <div className={CARD_CLASS_NAME} role="group" aria-label="Now" data-testid="setlist-now">
-        <div className="flex flex-wrap items-start justify-between gap-x-3 @max-[720px]/setlist:contents">
-            <p className="text-[13px] leading-[18px] text-text-tertiary @max-[720px]/setlist:hidden">Now</p>
-            <p className={NOTICE_CLASS_NAME} title={SETLIST_SESSION_ONLY_NOTICE}>
-                <span aria-hidden="true">
-                    Not saved<span className="@max-[720px]/setlist:hidden">: lost on reload</span>
-                </span>
-                <span className="sr-only">{SETLIST_SESSION_ONLY_NOTICE}</span>
-            </p>
-        </div>
+        <p className="text-[13px] leading-[18px] text-text-tertiary @max-[720px]/setlist:hidden">Now</p>
         <p className={SONG_NAME_CLASS_NAME} title={name}>
             {name}
         </p>

@@ -350,6 +350,7 @@ export const masterGainProjectionByActionType: {
     completeMidiLearn: keepMasterPercent,
     removeMidiMapping: keepMasterPercent,
     restoreMidiLearnMappings: keepMasterPercent,
+    setSetlist: keepMasterPercent,
     toggleScratchPad: keepMasterPercent,
     captureScratchPad: keepMasterPercent,
     commitScratchPad: keepMasterPercent,

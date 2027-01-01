@@ -434,6 +434,7 @@ const lowerByActionType: {
     completeMidiLearn: cloneForReplay,
     removeMidiMapping: cloneForReplay,
     restoreMidiLearnMappings: cloneForReplay,
+    setSetlist: cloneForReplay,
     toggleScratchPad: cloneForReplay,
     captureScratchPad: cloneForReplay,
     commitScratchPad: cloneForReplay,

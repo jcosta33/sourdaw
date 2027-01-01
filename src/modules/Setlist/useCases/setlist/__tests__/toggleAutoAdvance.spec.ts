@@ -1,16 +1,11 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { type SetlistState } from '../../../stores/setlistStore';
+import { Container } from '#/infra/di/Container';
+import { injectDependencies } from '#/infra/di/testing/injectDependencies';
+import { type executeUserAppAction as ExecuteUserAppAction } from '#/modules/Command/useCases';
+
+import { setlistStore, type SetlistState } from '../../../stores/setlistStore';
 import { toggleAutoAdvance } from '../toggleAutoAdvance';
-
-const mockSetlistStore = vi.hoisted(() => ({
-    value: null as SetlistState | null,
-    set: vi.fn<(state: SetlistState) => void>(),
-}));
-
-vi.mock('../../../stores/setlistStore', () => ({
-    setlistStore: mockSetlistStore,
-}));
 
 function emptySetlist(overrides: Partial<SetlistState> = {}): SetlistState {
     return {
@@ -24,13 +19,42 @@ function emptySetlist(overrides: Partial<SetlistState> = {}): SetlistState {
 }
 
 describe('toggleAutoAdvance', () => {
+    let executeUserAppAction: ReturnType<typeof vi.fn<typeof ExecuteUserAppAction>>;
+
     beforeEach(() => {
-        vi.clearAllMocks();
+        Container.clear();
+        executeUserAppAction = vi.fn<typeof ExecuteUserAppAction>(async () => undefined);
+        injectDependencies(toggleAutoAdvance, { executeUserAppAction });
+        setlistStore.set(emptySetlist({ autoAdvance: false }));
     });
 
-    it('flips autoAdvance', () => {
-        mockSetlistStore.value = emptySetlist({ autoAdvance: false });
+    afterEach(() => {
+        Container.clear();
+    });
+
+    it('dispatches setSetlist flipping autoAdvance to true and false', () => {
         toggleAutoAdvance();
-        expect(mockSetlistStore.set).toHaveBeenCalledWith(expect.objectContaining({ autoAdvance: true }));
+
+        expect(executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
+            type: 'setSetlist',
+            payload: {
+                label: 'Enable auto-advance',
+                expected: { name: 'Test', items: [], autoAdvance: false, countInBars: 1 },
+                replacement: { name: 'Test', items: [], autoAdvance: true, countInBars: 1 },
+            },
+        });
+
+        executeUserAppAction.mockClear();
+        setlistStore.set(emptySetlist({ autoAdvance: true }));
+        toggleAutoAdvance();
+
+        expect(executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
+            type: 'setSetlist',
+            payload: {
+                label: 'Disable auto-advance',
+                expected: { name: 'Test', items: [], autoAdvance: true, countInBars: 1 },
+                replacement: { name: 'Test', items: [], autoAdvance: false, countInBars: 1 },
+            },
+        });
     });
 });

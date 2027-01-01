@@ -1,33 +1,23 @@
-import { pushUndoEntry } from '#/modules/Command/useCases';
+import { inject } from '#/infra/di/inject';
+import { executeUserAppAction } from '#/modules/Command/useCases';
 
 import { setlistStore } from '../../stores/setlistStore';
 
-export function setCountIn(bars: number): void {
-    const state = setlistStore.value;
-    if (!state) {
-        return;
-    }
-    const previous = state.countInBars;
-    if (previous === bars) {
-        return;
-    }
-    setlistStore.set({ ...state, countInBars: bars });
+import { snapshotSetlistDocument } from './snapshotSetlistDocument';
 
-    pushUndoEntry(
-        'Set count-in bars',
-        () => {
-            const current = setlistStore.value;
-            if (!current) {
+export const setCountIn = inject({ executeUserAppAction })(
+    ({ executeUserAppAction }) =>
+        function setCountIn(bars: number): void {
+            const state = setlistStore.value;
+            if (!state || state.countInBars === bars) {
                 return;
             }
-            setlistStore.set({ ...current, countInBars: previous });
-        },
-        () => {
-            const current = setlistStore.value;
-            if (!current) {
-                return;
-            }
-            setlistStore.set({ ...current, countInBars: bars });
+
+            const expected = snapshotSetlistDocument(state);
+            const replacement = { ...expected, countInBars: bars };
+            void executeUserAppAction({
+                type: 'setSetlist',
+                payload: { label: 'Set count-in bars', expected, replacement },
+            });
         }
-    );
-}
+);

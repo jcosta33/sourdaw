@@ -385,6 +385,7 @@ const executionPolicyByActionType: { readonly [Type in AppActionType]: AppAction
     completeMidiLearn: defaultPolicy,
     removeMidiMapping: defaultPolicy,
     restoreMidiLearnMappings: defaultPolicy,
+    setSetlist: defaultPolicy,
     toggleScratchPad: defaultPolicy,
     captureScratchPad: defaultPolicy,
     commitScratchPad: defaultPolicy,

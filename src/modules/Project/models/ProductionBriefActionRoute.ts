@@ -323,6 +323,7 @@ export const productionBriefRouteByActionType: { readonly [Type in AppActionType
     completeMidiLearn: 'content',
     removeMidiMapping: 'content',
     restoreMidiLearnMappings: 'content',
+    setSetlist: 'content',
     toggleScratchPad: 'content',
     captureScratchPad: 'content',
     commitScratchPad: 'content',

@@ -318,6 +318,7 @@ export const commandRequiresDynamicEffectsByActionType: { readonly [Type in AppA
     completeMidiLearn: false,
     removeMidiMapping: false,
     restoreMidiLearnMappings: false,
+    setSetlist: false,
     toggleScratchPad: false,
     captureScratchPad: false,
     commitScratchPad: false,

@@ -176,7 +176,7 @@ test.describe('Bottom Dock — Setlist & Loop Station', () => {
             expect(wrapped.x).toBeCloseTo((await boxOf(nameKey)).x, 0);
         });
 
-        test('A narrow panel keeps one left edge and shows the whole not-saved warning', async ({ page }) => {
+        test('A narrow panel keeps one left edge and fits without overflowing', async ({ page }) => {
             const toolbar = page.getByRole('toolbar', { name: 'Setlist' });
             const add = page.getByTestId('setlist-add-item');
             await add.click();
@@ -197,8 +197,6 @@ test.describe('Bottom Dock — Setlist & Loop Station', () => {
             const nameKey = toolbar.getByRole('button', { name: 'Untitled Setlist' });
             const now = page.getByTestId('setlist-now');
             const firstRow = page.getByRole('grid', { name: 'Setlist items' }).getByRole('row').first();
-            const notice = now.getByTitle(/^Setlist setup is session-only\./);
-            const words = notice.locator('[aria-hidden="true"]');
 
             for (const width of ['380px', '260px']) {
                 await toolbar.evaluate(
@@ -218,10 +216,6 @@ test.describe('Bottom Dock — Setlist & Loop Station', () => {
                 const textEdge = await leftOf(nameKey.getByText('Untitled Setlist'));
                 expect(await leftOf(now.getByTitle('Song 1'))).toBeCloseTo(textEdge, 0);
                 expect(await leftOf(firstRow.locator('[data-setlist-strip]'))).toBeCloseTo(textEdge, 0);
-
-                await expect(words).toHaveText('Not saved', { useInnerText: true });
-                await expect(words).toBeInViewport({ ratio: 0.99 });
-                expect(await notice.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
             }
         });
 

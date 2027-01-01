@@ -318,6 +318,7 @@ export const paletteColoredByActionType: { readonly [Type in AppActionType]: boo
     completeMidiLearn: false,
     removeMidiMapping: false,
     restoreMidiLearnMappings: false,
+    setSetlist: false,
     toggleScratchPad: false,
     captureScratchPad: false,
     commitScratchPad: false,

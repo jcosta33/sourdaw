@@ -318,6 +318,7 @@ export const projectsTakeLaneStateByActionType: { readonly [Type in AppActionTyp
     completeMidiLearn: false,
     removeMidiMapping: false,
     restoreMidiLearnMappings: false,
+    setSetlist: false,
     toggleScratchPad: false,
     captureScratchPad: false,
     commitScratchPad: false,

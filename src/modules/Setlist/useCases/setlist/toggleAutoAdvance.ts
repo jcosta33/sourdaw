@@ -1,31 +1,28 @@
-import { pushUndoEntry } from '#/modules/Command/useCases';
+import { inject } from '#/infra/di/inject';
+import { executeUserAppAction } from '#/modules/Command/useCases';
 
 import { setlistStore } from '../../stores/setlistStore';
 
-export function toggleAutoAdvance(): void {
-    const state = setlistStore.value;
-    if (!state) {
-        return;
-    }
-    const previous = state.autoAdvance;
-    const next = !previous;
-    setlistStore.set({ ...state, autoAdvance: next });
+import { snapshotSetlistDocument } from './snapshotSetlistDocument';
 
-    pushUndoEntry(
-        next ? 'Enable auto-advance' : 'Disable auto-advance',
-        () => {
-            const current = setlistStore.value;
-            if (!current) {
+export const toggleAutoAdvance = inject({ executeUserAppAction })(
+    ({ executeUserAppAction }) =>
+        function toggleAutoAdvance(): void {
+            const state = setlistStore.value;
+            if (!state) {
                 return;
             }
-            setlistStore.set({ ...current, autoAdvance: previous });
-        },
-        () => {
-            const current = setlistStore.value;
-            if (!current) {
-                return;
-            }
-            setlistStore.set({ ...current, autoAdvance: next });
+
+            const next = !state.autoAdvance;
+            const expected = snapshotSetlistDocument(state);
+            const replacement = { ...expected, autoAdvance: next };
+            void executeUserAppAction({
+                type: 'setSetlist',
+                payload: {
+                    label: next ? 'Enable auto-advance' : 'Disable auto-advance',
+                    expected,
+                    replacement,
+                },
+            });
         }
-    );
-}
+);

@@ -334,6 +334,7 @@ const restoredMidiOwnerIdsByActionType: {
     completeMidiLearn: noOwnerIds,
     removeMidiMapping: noOwnerIds,
     restoreMidiLearnMappings: noOwnerIds,
+    setSetlist: noOwnerIds,
     toggleScratchPad: noOwnerIds,
     captureScratchPad: noOwnerIds,
     commitScratchPad: noOwnerIds,

@@ -1,27 +1,12 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { type SetlistItem, type SetlistState } from '../../../stores/setlistStore';
+import { Container } from '#/infra/di/Container';
+import { injectDependencies } from '#/infra/di/testing/injectDependencies';
+import { type executeUserAppAction as ExecuteUserAppAction } from '#/modules/Command/useCases';
+
+import { defaultSetlistState, setlistStore, type SetlistItem, type SetlistState } from '../../../stores/setlistStore';
 import { MAX_SETLIST_ITEM_DURATION_SECONDS } from '../isValidSetlistDuration';
 import { updateSetlistItem } from '../updateSetlistItem';
-
-const { pushUndoEntryMock } = vi.hoisted(() => ({
-    pushUndoEntryMock: vi.fn(),
-}));
-
-vi.mock('#/modules/Command/useCases', () => ({
-    pushUndoEntry: pushUndoEntryMock,
-}));
-
-const mockSetlistStore = vi.hoisted(() => ({
-    value: null as SetlistState | null,
-    set: vi.fn<(state: SetlistState) => void>((next) => {
-        mockSetlistStore.value = next;
-    }),
-}));
-
-vi.mock('../../../stores/setlistStore', () => ({
-    setlistStore: mockSetlistStore,
-}));
 
 function item(id: string): SetlistItem {
     return {
@@ -41,43 +26,60 @@ function item(id: string): SetlistItem {
 }
 
 describe('updateSetlistItem', () => {
+    let executeUserAppAction: ReturnType<typeof vi.fn<typeof ExecuteUserAppAction>>;
+
     beforeEach(() => {
-        vi.clearAllMocks();
-        mockSetlistStore.value = null;
+        Container.clear();
+        executeUserAppAction = vi.fn<typeof ExecuteUserAppAction>(async () => undefined);
+        injectDependencies(updateSetlistItem, { executeUserAppAction });
+        setlistStore.set({ ...defaultSetlistState, items: [] });
     });
 
-    it('merges updates into matching item', () => {
-        const state: SetlistState = {
+    afterEach(() => {
+        Container.clear();
+    });
+
+    it('dispatches setSetlist merging updates into matching item', () => {
+        const before = item('x');
+        setlistStore.set({
             name: 'S',
-            items: [item('x')],
+            items: [before],
             currentIndex: 0,
             autoAdvance: false,
             countInBars: 1,
-        };
-        mockSetlistStore.value = state;
+        });
 
         updateSetlistItem('x', { name: 'New' });
-        const next = mockSetlistStore.set.mock.calls[0]![0];
-        expect(next.items[0]!.name).toBe('New');
+
+        expect(executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
+            type: 'setSetlist',
+            payload: {
+                label: 'Update setlist item: Old',
+                expected: { name: 'S', items: [before], autoAdvance: false, countInBars: 1 },
+                replacement: { name: 'S', items: [{ ...before, name: 'New' }], autoAdvance: false, countInBars: 1 },
+            },
+        });
     });
 
-    it('applies an estimatedDuration edit to the item (F7)', () => {
-        // Durations live only on the items now: the stored set total was
-        // write-only and went stale on edits, so it was removed rather than
-        // maintained. Anything needing a set total sums the items at read time.
-        mockSetlistStore.value = {
+    it('applies an estimatedDuration edit only to the target item', () => {
+        const x = item('x');
+        const y = item('y');
+        setlistStore.set({
             name: 'S',
-            items: [item('x'), item('y')],
+            items: [x, y],
             currentIndex: 0,
             autoAdvance: false,
             countInBars: 1,
-        };
+        });
 
         updateSetlistItem('x', { estimatedDuration: 241 });
 
-        const next = mockSetlistStore.set.mock.calls[0]![0];
-        expect(next.items[0]!.estimatedDuration).toBe(241);
-        expect(next.items[1]!.estimatedDuration).toBe(1);
+        const action = executeUserAppAction.mock.calls[0]?.[0];
+        if (action?.type !== 'setSetlist') {
+            throw new TypeError('expected setSetlist action');
+        }
+        expect(action.payload.replacement.items[0]?.estimatedDuration).toBe(241);
+        expect(action.payload.replacement.items[1]?.estimatedDuration).toBe(1);
     });
 
     it.each([
@@ -88,82 +90,61 @@ describe('updateSetlistItem', () => {
         Number.POSITIVE_INFINITY,
         Number.NEGATIVE_INFINITY,
         MAX_SETLIST_ITEM_DURATION_SECONDS + 1,
-    ])('rejects invalid estimatedDuration (%s) without writing or pushing undo', (invalidDuration) => {
-        mockSetlistStore.value = {
+    ])('rejects invalid estimatedDuration (%s) without dispatching', (invalidDuration) => {
+        setlistStore.set({
             name: 'S',
             items: [item('x')],
             currentIndex: 0,
             autoAdvance: false,
             countInBars: 1,
-        };
+        });
 
         updateSetlistItem('x', { estimatedDuration: invalidDuration });
 
-        expect(mockSetlistStore.set).not.toHaveBeenCalled();
-        expect(pushUndoEntryMock).not.toHaveBeenCalled();
+        expect(executeUserAppAction).not.toHaveBeenCalled();
     });
 
-    it('applies mixed changed and unchanged fields and pushes undo', () => {
-        mockSetlistStore.value = {
+    it('applies mixed changed and unchanged fields', () => {
+        const x = item('x');
+        setlistStore.set({
             name: 'S',
-            items: [item('x')],
+            items: [x],
             currentIndex: 0,
             autoAdvance: false,
             countInBars: 1,
-        };
+        });
 
         updateSetlistItem('x', { name: 'New', estimatedDuration: 1 });
 
-        expect(mockSetlistStore.set).toHaveBeenCalledTimes(1);
-        expect(mockSetlistStore.value.items[0]!.name).toBe('New');
-        expect(mockSetlistStore.value.items[0]!.estimatedDuration).toBe(1);
-        expect(pushUndoEntryMock).toHaveBeenCalledTimes(1);
+        expect(executeUserAppAction).toHaveBeenCalledTimes(1);
+        const action = executeUserAppAction.mock.calls[0]?.[0];
+        if (action?.type !== 'setSetlist') {
+            throw new TypeError('expected setSetlist action');
+        }
+        expect(action.payload.replacement.items[0]?.name).toBe('New');
+        expect(action.payload.replacement.items[0]?.estimatedDuration).toBe(1);
     });
 
-    it('skips no-op updates without writing or pushing undo', () => {
-        mockSetlistStore.value = {
+    it('skips no-op updates without dispatching', () => {
+        setlistStore.set({
             name: 'S',
             items: [item('x')],
             currentIndex: 0,
             autoAdvance: false,
             countInBars: 1,
-        };
+        });
 
         updateSetlistItem('x', { estimatedDuration: 1 });
 
-        expect(mockSetlistStore.set).not.toHaveBeenCalled();
-        expect(pushUndoEntryMock).not.toHaveBeenCalled();
+        expect(executeUserAppAction).not.toHaveBeenCalled();
     });
 
-    it('undoes and redoes estimatedDuration against live state without clobbering currentIndex or other items', () => {
-        mockSetlistStore.value = {
-            name: 'S',
-            items: [item('x'), item('y')],
-            currentIndex: 0,
-            autoAdvance: false,
-            countInBars: 1,
-        };
+    it('does nothing when store is null or item id is missing', () => {
+        updateSetlistItem('missing', { name: 'New' });
+        expect(executeUserAppAction).not.toHaveBeenCalled();
 
-        updateSetlistItem('x', { estimatedDuration: 241 });
-        const [, undoFn, redoFn] = pushUndoEntryMock.mock.calls[0]!;
-
-        // Simulate concurrent navigation and edit on another item.
-        mockSetlistStore.value = {
-            ...mockSetlistStore.value,
-            currentIndex: 1,
-            items: mockSetlistStore.value.items.map((entry) =>
-                entry.id === 'y' ? { ...entry, estimatedDuration: 99 } : entry
-            ),
-        };
-
-        (undoFn as () => void)();
-        expect(mockSetlistStore.value.currentIndex).toBe(1);
-        expect(mockSetlistStore.value.items[0]!.estimatedDuration).toBe(1);
-        expect(mockSetlistStore.value.items[1]!.estimatedDuration).toBe(99);
-
-        (redoFn as () => void)();
-        expect(mockSetlistStore.value.currentIndex).toBe(1);
-        expect(mockSetlistStore.value.items[0]!.estimatedDuration).toBe(241);
-        expect(mockSetlistStore.value.items[1]!.estimatedDuration).toBe(99);
+        setlistStore.set(null as unknown as SetlistState);
+        updateSetlistItem('x', { name: 'New' });
+        expect(executeUserAppAction).not.toHaveBeenCalled();
     });
 });

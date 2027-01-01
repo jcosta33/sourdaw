@@ -484,6 +484,7 @@ const describerByActionType: { readonly [Type in AppActionType]: PlannedActionDe
     completeMidiLearn: describeFromRegistry,
     removeMidiMapping: describeFromRegistry,
     restoreMidiLearnMappings: describeFromRegistry,
+    setSetlist: describeFromRegistry,
     toggleScratchPad: describeFromRegistry,
     captureScratchPad: describeFromRegistry,
     commitScratchPad: describeFromRegistry,

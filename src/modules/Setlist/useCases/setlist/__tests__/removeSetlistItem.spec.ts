@@ -1,21 +1,16 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { type SetlistItem, type SetlistState } from '../../../stores/setlistStore';
+import { Container } from '#/infra/di/Container';
+import { injectDependencies } from '#/infra/di/testing/injectDependencies';
+import { type executeUserAppAction as ExecuteUserAppAction } from '#/modules/Command/useCases';
+
+import { defaultSetlistState, setlistStore, type SetlistItem, type SetlistState } from '../../../stores/setlistStore';
 import { removeSetlistItem } from '../removeSetlistItem';
-
-const mockSetlistStore = vi.hoisted(() => ({
-    value: null as SetlistState | null,
-    set: vi.fn<(state: SetlistState) => void>(),
-}));
-
-vi.mock('../../../stores/setlistStore', () => ({
-    setlistStore: mockSetlistStore,
-}));
 
 function item(id: string, dur: number): SetlistItem {
     return {
         id,
-        name: 'A',
+        name: `Song ${id}`,
         projectPath: null,
         bpm: null,
         timeSignature: null,
@@ -30,129 +25,84 @@ function item(id: string, dur: number): SetlistItem {
 }
 
 describe('removeSetlistItem', () => {
+    let executeUserAppAction: ReturnType<typeof vi.fn<typeof ExecuteUserAppAction>>;
+
     beforeEach(() => {
-        vi.clearAllMocks();
+        Container.clear();
+        executeUserAppAction = vi.fn<typeof ExecuteUserAppAction>(async () => undefined);
+        injectDependencies(removeSetlistItem, { executeUserAppAction });
+        setlistStore.set({ ...defaultSetlistState, items: [] });
     });
 
-    it('removes item and subtracts duration', () => {
-        const state: SetlistState = {
+    afterEach(() => {
+        Container.clear();
+    });
+
+    it('dispatches setSetlist without the matching item', () => {
+        const only = item('x', 30);
+        setlistStore.set({
             name: 'S',
-            items: [item('x', 30)],
+            items: [only],
             currentIndex: 0,
             autoAdvance: false,
             countInBars: 1,
-        };
-        mockSetlistStore.value = state;
+        });
 
         removeSetlistItem('x');
-        expect(mockSetlistStore.set).toHaveBeenCalledWith(expect.objectContaining({ items: [] }));
+
+        expect(executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
+            type: 'setSetlist',
+            payload: {
+                label: 'Remove setlist item: Song x',
+                expected: { name: 'S', items: [only], autoAdvance: false, countInBars: 1 },
+                replacement: { name: 'S', items: [], autoAdvance: false, countInBars: 1 },
+            },
+        });
     });
 
     it('does nothing when the store has no value', () => {
-        mockSetlistStore.value = null;
+        setlistStore.set(null as unknown as SetlistState);
 
         removeSetlistItem('x');
 
-        expect(mockSetlistStore.set).not.toHaveBeenCalled();
+        expect(executeUserAppAction).not.toHaveBeenCalled();
     });
 
     it('does nothing when the id does not match any item', () => {
-        const state: SetlistState = {
+        setlistStore.set({
             name: 'S',
             items: [item('x', 30)],
             currentIndex: 0,
             autoAdvance: false,
             countInBars: 1,
-        };
-        mockSetlistStore.value = state;
+        });
 
         removeSetlistItem('missing');
 
-        expect(mockSetlistStore.set).not.toHaveBeenCalled();
+        expect(executeUserAppAction).not.toHaveBeenCalled();
     });
 
     it('removes only the matching item, keeping the rest and their order', () => {
-        const state: SetlistState = {
+        const a = item('a', 10);
+        const b = item('b', 20);
+        const c = item('c', 5);
+        setlistStore.set({
             name: 'S',
-            items: [item('a', 10), item('b', 20), item('c', 5)],
-            currentIndex: 0,
-            autoAdvance: false,
-            countInBars: 1,
-        };
-        mockSetlistStore.value = state;
-
-        removeSetlistItem('b');
-
-        expect(mockSetlistStore.set).toHaveBeenCalledWith(
-            expect.objectContaining({
-                items: [item('a', 10), item('c', 5)],
-            })
-        );
-    });
-
-    // The cursor sits at an interior index with a song still after it, so the
-    // out-of-range clamp cannot stand in for the shift and make this pass.
-    it('keeps the cursor on the same song when an earlier song is removed', () => {
-        mockSetlistStore.value = {
-            name: 'S',
-            items: [item('a', 10), item('b', 20), item('c', 5), item('d', 5)],
-            currentIndex: 2,
-            autoAdvance: false,
-            countInBars: 1,
-        };
-
-        removeSetlistItem('a');
-
-        const next = mockSetlistStore.set.mock.calls[0]![0];
-        expect(next.items[next.currentIndex]?.id).toBe('c');
-        expect(next.currentIndex).toBe(1);
-    });
-
-    it('leaves the cursor alone when a later song is removed', () => {
-        mockSetlistStore.value = {
-            name: 'S',
-            items: [item('a', 10), item('b', 20), item('c', 5)],
+            items: [a, b, c],
             currentIndex: 1,
             autoAdvance: false,
             countInBars: 1,
-        };
+        });
 
-        removeSetlistItem('c');
+        removeSetlistItem('b');
 
-        const next = mockSetlistStore.set.mock.calls[0]![0];
-        expect(next.items[next.currentIndex]?.id).toBe('b');
-        expect(next.currentIndex).toBe(1);
-    });
-
-    it('clamps the cursor back into range when the current last song is removed', () => {
-        mockSetlistStore.value = {
-            name: 'S',
-            items: [item('a', 10), item('b', 20), item('c', 5)],
-            currentIndex: 2,
-            autoAdvance: false,
-            countInBars: 1,
-        };
-
-        removeSetlistItem('c');
-
-        const next = mockSetlistStore.set.mock.calls[0]![0];
-        expect(next.currentIndex).toBe(1);
-        expect(next.items[next.currentIndex]?.id).toBe('b');
-    });
-
-    it('resets the cursor to zero when the last remaining song is removed', () => {
-        mockSetlistStore.value = {
-            name: 'S',
-            items: [item('a', 10)],
-            currentIndex: 0,
-            autoAdvance: false,
-            countInBars: 1,
-        };
-
-        removeSetlistItem('a');
-
-        const next = mockSetlistStore.set.mock.calls[0]![0];
-        expect(next.items).toEqual([]);
-        expect(next.currentIndex).toBe(0);
+        expect(executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
+            type: 'setSetlist',
+            payload: {
+                label: 'Remove setlist item: Song b',
+                expected: { name: 'S', items: [a, b, c], autoAdvance: false, countInBars: 1 },
+                replacement: { name: 'S', items: [a, c], autoAdvance: false, countInBars: 1 },
+            },
+        });
     });
 });

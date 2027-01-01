@@ -412,6 +412,7 @@ export const commandBatchEffectByActionType: { readonly [Type in AppActionType]:
     completeMidiLearn: NONE,
     removeMidiMapping: NONE,
     restoreMidiLearnMappings: NONE,
+    setSetlist: NONE,
     toggleScratchPad: NONE,
     captureScratchPad: NONE,
     commitScratchPad: NONE,

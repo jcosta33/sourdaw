@@ -338,6 +338,7 @@ const tempoScalarTransitionByActionType: {
     completeMidiLearn: notATempoAction,
     removeMidiMapping: notATempoAction,
     restoreMidiLearnMappings: notATempoAction,
+    setSetlist: notATempoAction,
     toggleScratchPad: notATempoAction,
     captureScratchPad: notATempoAction,
     commitScratchPad: notATempoAction,

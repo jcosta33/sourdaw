@@ -28,6 +28,7 @@ import {
     setSidechainRoutes,
 } from '#/modules/Routing/useCases';
 import { resetLoopStationForProject, restoreCommittedLoopStationSnapshot } from '#/modules/SessionLauncher/useCases';
+import { restoreSetlistSnapshot } from '#/modules/Setlist/useCases';
 import { resetToasterForProject } from '#/modules/Toaster/useCases';
 import {
     defaultTransportState,
@@ -167,6 +168,11 @@ function buildProductionParticipants(): ProjectLifecycleParticipants {
         },
         { module: 'CvGate', hydrateFromProjectData: (data) => hydrateCvGateState(data.cvGate) },
         { module: 'ControlSurface', hydrateFromProjectData: (data) => restoreMidiLearnSnapshot(data.midiLearn) },
+        {
+            module: 'Setlist',
+            resetForProject: () => restoreSetlistSnapshot(undefined),
+            hydrateFromProjectData: (data) => restoreSetlistSnapshot(data.setlist),
+        },
         buildRoutingParticipant(),
         { module: 'Gluten', resetForProject: () => resetGlutenForProject() },
         { module: 'Fermenter', resetForProject: () => resetFermenterForProject() },

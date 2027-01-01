@@ -17,12 +17,13 @@ import { pluginStateEditCount } from '../../saveProject/pluginStateEditCount';
 import { cvGateProjection } from '../cvGateProjection';
 import { exportProjectFile } from '../exportProjectFile';
 import { midiLearnProjection } from '../midiLearnProjection';
+import { setlistProjection } from '../setlistProjection';
 
 import type { Track } from '#/modules/Arrangement/stores';
 import type { DownloadProjectFileOutcome } from '../../../../repositories/project/downloadProjectFile';
 
 const SETLIST_SENTENCE =
-    'Setlist is not included in the exported project file — it stays in this live session only. Committed Loop Station pads and their audio are included; live Loop Station setup and runtime settings are not.';
+    'Committed Loop Station pads and their audio are included; live Loop Station setup and runtime settings are not.';
 const CHANGES_SENTENCE =
     'Changes made during the export are not in it — the file holds the project from when the export began.';
 const NOT_READY = 'Project not exported — it is still loading. Try again in a moment.';
@@ -250,6 +251,7 @@ function requireRepair(): void {
 // CV/gate projection holding no outputs: the registrar itself cannot load
 // while whole module barrels are mocked.
 midiLearnProjection.configure({ readMidiLearn: () => midiLearnStore.value });
+setlistProjection.configure({ readSetlist: () => null });
 cvGateProjection.configure({ readCvGate: () => null });
 
 describe('exportProjectFile', () => {

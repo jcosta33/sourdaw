@@ -126,6 +126,7 @@ vi.mock('../../../../stores/arrangementStore', async (importOriginal) => {
 });
 
 import { midiLearnStore } from '#/modules/ControlSurface/stores';
+import { setlistStore } from '#/modules/Setlist/stores';
 import { readYeastRack } from '#/modules/Yeast/stores';
 
 import { type ProjectClapAuxReturn, type ProjectSidechainRoute } from '../../../../models/ProjectData';
@@ -134,6 +135,7 @@ import { buildProjectData } from '../buildProjectData';
 import { cvGateProjection } from '../cvGateProjection';
 import { midiLearnProjection } from '../midiLearnProjection';
 import { rackProcessorReader } from '../rackProcessorReader';
+import { setlistProjection } from '../setlistProjection';
 
 // The composition root's rack reader over the doubled Yeast barrel, its MIDI
 // learn projection over the live store, and a CV/gate projection holding no
@@ -141,6 +143,7 @@ import { rackProcessorReader } from '../rackProcessorReader';
 // are mocked.
 rackProcessorReader.configure({ readProcessors: (deviceId) => readYeastRack(deviceId).processors });
 midiLearnProjection.configure({ readMidiLearn: () => midiLearnStore.value });
+setlistProjection.configure({ readSetlist: () => setlistStore.value });
 cvGateProjection.configure({ readCvGate: () => null });
 
 // Minimal runtime track for the builder's walks (devices, clips,

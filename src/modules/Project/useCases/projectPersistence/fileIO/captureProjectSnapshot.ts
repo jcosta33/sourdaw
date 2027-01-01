@@ -45,6 +45,7 @@ import { rackProcessorReader } from './rackProcessorReader';
 import { serializeArrangementTracks } from './serializeArrangementTracks';
 import { serializeProjectGrooves } from './serializeProjectGrooves';
 import { serializeProjectMidi } from './serializeProjectMidi';
+import { setlistProjection } from './setlistProjection';
 
 /**
  * Yeast device ids on a set of tracks, in track order — one rack per id.
@@ -319,6 +320,19 @@ function readMidiLearn(): ProjectData['midiLearn'] {
     };
 }
 
+function readSetlist(): ProjectData['setlist'] {
+    const liveSetlist = setlistProjection.read('buildProjectData').readSetlist();
+    if (!liveSetlist) {
+        return undefined;
+    }
+    return {
+        name: liveSetlist.name,
+        items: structuredClone(liveSetlist.items),
+        autoAdvance: liveSetlist.autoAdvance,
+        countInBars: liveSetlist.countInBars,
+    };
+}
+
 function readGainEnvelopes(): ProjectData['gainEnvelopes'] {
     return Object.values(gainEnvelopeStore.value?.envelopes ?? {}).map((envelope) => structuredClone(envelope));
 }
@@ -464,6 +478,7 @@ function serializeProjectData(
         timeSignatureMap: readTimeSignatureMap(),
         markers: readMarkers(),
         midiLearn: readMidiLearn(),
+        setlist: readSetlist(),
         ...readCommittedLoopMedia(loopStation),
         takeLanes: readTakeLanes(),
         ...routing,

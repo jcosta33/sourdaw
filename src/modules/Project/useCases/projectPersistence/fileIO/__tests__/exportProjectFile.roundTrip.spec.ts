@@ -17,6 +17,7 @@ import {
 import { cvGateStore } from '#/modules/CvGate/stores';
 import { midiStore } from '#/modules/MIDI/stores';
 import { clapAuxReturnStore } from '#/modules/Routing/stores';
+import { setlistStore } from '#/modules/Setlist/stores';
 import { defaultTransportState, transportStore } from '#/modules/Transport/stores';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
@@ -34,6 +35,7 @@ import { cvGateProjection } from '../cvGateProjection';
 import { exportProjectFile } from '../exportProjectFile';
 import { hydrateProjectMidi } from '../hydrateProjectMidi';
 import { midiLearnProjection } from '../midiLearnProjection';
+import { setlistProjection } from '../setlistProjection';
 
 // Heavy / side-effecting boundaries — stubbed so the export runs deterministically
 // against the real stores we seed below. vi.mock is hoisted above these imports.
@@ -263,6 +265,7 @@ function replaceRootWithMalformedAdjustmentLayers(): void {
 // stores: the registrar itself cannot load while whole module barrels are
 // mocked.
 midiLearnProjection.configure({ readMidiLearn: () => midiLearnStore.value });
+setlistProjection.configure({ readSetlist: () => setlistStore.value });
 cvGateProjection.configure({ readCvGate: () => cvGateStore.value });
 
 describe('exportProjectFile round-trip shape', () => {

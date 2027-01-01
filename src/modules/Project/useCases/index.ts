@@ -57,6 +57,7 @@ export { agentCapabilityDiscoveryPort } from './agentCapabilityDiscoveryPort';
 export { rackProcessorReader } from './projectPersistence/fileIO/rackProcessorReader';
 export { cvGateProjection } from './projectPersistence/fileIO/cvGateProjection';
 export { midiLearnProjection } from './projectPersistence/fileIO/midiLearnProjection';
+export { setlistProjection } from './projectPersistence/fileIO/setlistProjection';
 export { sampleDiscoverySource } from './agentDiscovery/sampleDiscoverySource';
 export { templateArpeggiatorAuthoring } from './projectTemplates/templateHelpers/templateArpeggiatorAuthoring';
 export { templateDeviceContent } from './projectTemplates/templateHelpers/templateDeviceContent';

@@ -327,6 +327,7 @@ export const clipSatelliteReplacementByActionType: {
     completeMidiLearn: noReplacements,
     removeMidiMapping: noReplacements,
     restoreMidiLearnMappings: noReplacements,
+    setSetlist: noReplacements,
     toggleScratchPad: noReplacements,
     captureScratchPad: noReplacements,
     commitScratchPad: noReplacements,

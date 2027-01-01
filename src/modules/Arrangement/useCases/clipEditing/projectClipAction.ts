@@ -439,6 +439,7 @@ const projectClipActionByActionType: {
     completeMidiLearn: keepState,
     removeMidiMapping: keepState,
     restoreMidiLearnMappings: keepState,
+    setSetlist: keepState,
     toggleScratchPad: keepState,
     captureScratchPad: keepState,
     commitScratchPad: keepState,

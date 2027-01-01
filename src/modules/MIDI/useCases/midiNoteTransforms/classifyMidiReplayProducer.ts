@@ -340,6 +340,7 @@ const midiReplayProducerByActionType: {
     completeMidiLearn: producesNothing,
     removeMidiMapping: producesNothing,
     restoreMidiLearnMappings: producesNothing,
+    setSetlist: producesNothing,
     toggleScratchPad: producesNothing,
     captureScratchPad: producesNothing,
     commitScratchPad: producesNothing,

@@ -499,6 +499,7 @@ const editsByActionType: { readonly [Type in AppActionType]: EditReader<Type> } 
     completeMidiLearn: readEffectDeclaredEdits,
     removeMidiMapping: readEffectDeclaredEdits,
     restoreMidiLearnMappings: readEffectDeclaredEdits,
+    setSetlist: readEffectDeclaredEdits,
     toggleScratchPad: readEffectDeclaredEdits,
     captureScratchPad: readEffectDeclaredEdits,
     commitScratchPad: readEffectDeclaredEdits,

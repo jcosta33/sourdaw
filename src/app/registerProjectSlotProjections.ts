@@ -22,6 +22,7 @@ import { arrangementStore, hasLiveTrackReference, projectStore } from '#/modules
 import { clapAuxReturnStore, sidechainStore } from '#/modules/Routing/stores';
 import { hydrateSidechainRoutes } from '#/modules/Routing/useCases';
 import { committedLoopStationStore } from '#/modules/SessionLauncher/stores';
+import { setlistStore } from '#/modules/Setlist/stores';
 import {
     projectCommittedLoopSlots,
     readCommittedTrackLoopSlots,
@@ -74,6 +75,7 @@ function buildProductionProjections(): ProjectSlotProjections {
         slotProjection({ slot: 'projectMeta', getStore: () => projectStore }),
         slotProjection({ slot: 'cvGate', getStore: () => cvGateStore }),
         slotProjection({ slot: 'midiLearn', getStore: () => midiLearnStore }),
+        slotProjection({ slot: 'setlist', getStore: () => setlistStore }),
         kernelSlotProjections.actionHistory,
         kernelSlotProjections.commandBatchIdempotency,
         slotProjection({ slot: 'midi', getStore: () => midiStore }),

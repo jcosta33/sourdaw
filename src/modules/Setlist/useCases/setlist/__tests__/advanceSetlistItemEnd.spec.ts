@@ -5,6 +5,7 @@ import { injectDependencies } from '#/infra/di/testing/injectDependencies';
 import { playheadPositionRef, transportStore } from '#/modules/Transport/stores';
 import { stopPlayback } from '#/modules/Transport/useCases';
 
+import { handleSetSetlist } from '../../../handlers/setlist/handleSetSetlist';
 import { setlistStore, type SetlistItem, type SetlistState } from '../../../stores/setlistStore';
 import { advanceSetlistItemEnd } from '../advanceSetlistItemEnd';
 import { goToItem } from '../goToItem';
@@ -25,8 +26,11 @@ const transportRuntime = vi.hoisted(() => ({
 vi.mock('#/modules/Command/useCases', () => ({
     executeAppActionBatch: vi.fn(async () => ({ status: 'committed' as const, actions: [] })),
     generateGroupId: (label: string) => ({ groupId: 'setlist-transport-test', groupLabel: label }),
-    executeUserAppAction: vi.fn(),
-    pushUndoEntry: vi.fn(),
+    executeUserAppAction: vi.fn(async (action: { type: string }) => {
+        if (action.type === 'setSetlist') {
+            handleSetSetlist.execute(action as Parameters<typeof handleSetSetlist.execute>[0]);
+        }
+    }),
 }));
 
 vi.mock('#/modules/Transport/useCases', () => ({

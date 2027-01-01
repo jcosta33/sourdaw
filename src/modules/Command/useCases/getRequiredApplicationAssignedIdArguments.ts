@@ -370,6 +370,7 @@ const REQUIRED_ID_ARGUMENTS: { readonly [Type in AppActionType]: RequiredIdArgum
     completeMidiLearn: ruleDrivenArguments,
     removeMidiMapping: ruleDrivenArguments,
     restoreMidiLearnMappings: ruleDrivenArguments,
+    setSetlist: ruleDrivenArguments,
     toggleScratchPad: ruleDrivenArguments,
     captureScratchPad: ruleDrivenArguments,
     commitScratchPad: ruleDrivenArguments,
