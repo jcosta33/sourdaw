@@ -199,6 +199,7 @@ export const automationFallbackScopeByActionType: { readonly [Type in AppActionT
     restoreCrossfadeClips: noFallbackScope,
     setClipGain: noFallbackScope,
     setClipColor: noFallbackScope,
+    setClipFollowAction: noFallbackScope,
     lockClip: noFallbackScope,
     consolidateSelection: noFallbackScope,
     bounceSelection: noFallbackScope,

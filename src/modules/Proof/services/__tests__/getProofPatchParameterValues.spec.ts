@@ -22,8 +22,15 @@ vi.mock('#/modules/Arrangement/stores', () => ({
         deviceId,
     }),
 }));
-vi.mock('#/modules/Arrangement/useCases', () => ({ getTrackStoreState: () => null }));
-vi.mock('#/modules/AudioEngine/useCases', () => ({ updateDeviceParam: vi.fn(), updateDevicePatch: vi.fn() }));
+vi.mock('#/modules/Arrangement/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Arrangement/useCases')>()),
+    getTrackStoreState: () => null,
+}));
+vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/AudioEngine/useCases')>()),
+    updateDeviceParam: vi.fn(),
+    updateDevicePatch: vi.fn(),
+}));
 
 function minimalPatch(overrides: Partial<ProofPatch> = {}): ProofPatch {
     return {

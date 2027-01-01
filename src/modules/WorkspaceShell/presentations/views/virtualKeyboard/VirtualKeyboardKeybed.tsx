@@ -20,6 +20,7 @@ import { type VirtualKeyboardPointerHandlers } from './useVirtualKeyboardPointer
 type VirtualKeyboardKeybedProps = {
     pressedNotes: Set<number>;
     octave: number;
+    layoutMap: ReadonlyMap<string, string> | null;
     /** The selected track's stored colour, which held keys take; null with no track selected. */
     trackColor: string | null;
     handlers: VirtualKeyboardPointerHandlers;
@@ -95,11 +96,12 @@ function heldKeyColorStyle(color: string | null): CSSProperties & { '--track-col
 export const VirtualKeyboardKeybed = ({
     pressedNotes,
     octave,
+    layoutMap,
     trackColor,
     handlers,
     scrollRef,
 }: VirtualKeyboardKeybedProps): ReactElement => {
-    const letters = computerKeyLetters(octave);
+    const letters = computerKeyLetters(octave, layoutMap);
 
     return (
         <div className="virtual-keyboard-bed min-w-0 flex-1" style={heldKeyColorStyle(trackColor)}>

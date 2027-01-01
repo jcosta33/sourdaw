@@ -281,6 +281,7 @@ export const macroReplayPayloadResetByActionType: {
     restoreCrossfadeClips: keepRecordedPayload,
     setClipGain: keepRecordedPayload,
     setClipColor: keepRecordedPayload,
+    setClipFollowAction: keepRecordedPayload,
     lockClip: keepRecordedPayload,
     consolidateSelection: keepRecordedPayload,
     bounceSelection: keepRecordedPayload,

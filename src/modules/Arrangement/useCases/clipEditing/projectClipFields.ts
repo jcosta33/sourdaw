@@ -24,6 +24,7 @@ export type ClipFieldEditAction = ActionOf<
     | 'muteClip'
     | 'lockClip'
     | 'setClipColor'
+    | 'setClipFollowAction'
     | 'setClipFade'
     | 'setClipGain'
     | 'trimClipEnd'
@@ -62,6 +63,18 @@ function projectClipColor(action: ActionOf<'setClipColor'>, projected: Track): v
     const clip = findProjectedClip(projected, action.payload.clipId);
     if (clip) {
         clip.color = action.payload.color;
+    }
+}
+
+function projectClipFollowAction(action: ActionOf<'setClipFollowAction'>, projected: Track): void {
+    const clip = findProjectedClip(projected, action.payload.clipId);
+    if (!clip) {
+        return;
+    }
+    if (action.payload.followAction === null) {
+        delete clip.followAction;
+    } else {
+        clip.followAction = action.payload.followAction;
     }
 }
 
@@ -204,6 +217,9 @@ export function projectClipFields(
             break;
         case 'setClipColor':
             projectClipColor(action, projected);
+            break;
+        case 'setClipFollowAction':
+            projectClipFollowAction(action, projected);
             break;
         case 'setClipFade':
             projectClipFade(action, projected);

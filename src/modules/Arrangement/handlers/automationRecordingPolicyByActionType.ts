@@ -196,6 +196,7 @@ export const automationRecordingPolicyByActionType: {
     restoreCrossfadeClips: noPolicy,
     setClipGain: noPolicy,
     setClipColor: noPolicy,
+    setClipFollowAction: noPolicy,
     lockClip: noPolicy,
     consolidateSelection: noPolicy,
     bounceSelection: noPolicy,

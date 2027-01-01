@@ -290,6 +290,7 @@ export const plannedDeviceWriteStepByActionType: {
     restoreCrossfadeClips: commandStep,
     setClipGain: commandStep,
     setClipColor: commandStep,
+    setClipFollowAction: commandStep,
     lockClip: commandStep,
     consolidateSelection: commandStep,
     bounceSelection: commandStep,

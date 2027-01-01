@@ -14,20 +14,20 @@ import { previousItem } from '../../useCases/setlist/previousItem';
 import { describeSetlistItemEnd } from '../helpers/describeSetlistItemEnd';
 import { navigateSetlist } from '../helpers/navigateSetlist';
 
-// This column gives way while the list keeps 400px beside it. In a panel too narrow for that it is one strip
-// over the list.
+// This column gives way while the list keeps 400px beside it, keeping the step keys pinned under the card.
+// In a panel too narrow for that it is one strip over the list.
 const COLUMN_CLASS_NAME = cn(
-    'flex min-h-0 min-w-0 flex-[0_1_430px] flex-col gap-2 overflow-y-auto pb-1 pl-1.5',
+    'flex min-h-0 min-w-0 flex-[0_1_430px] flex-col gap-2 pb-1 pl-1.5',
     '@max-[720px]/setlist:flex-none @max-[720px]/setlist:flex-row @max-[720px]/setlist:gap-1.5',
     '@max-[720px]/setlist:pr-1.5 @max-[720px]/setlist:pb-0'
 );
 
 // In a narrow panel the readout is a strip: the name on one line, then the end wording. In a short
-// panel it gives up height before the keys under it do.
+// panel the card shrinks and scrolls internally so the keys under it stay visible.
 const CARD_CLASS_NAME = cn(
-    '@container daw-recess flex min-h-[98px] min-w-0 flex-[1_1_149px] flex-col overflow-y-auto rounded-sm',
+    '@container daw-recess flex min-h-0 min-w-0 flex-[1_1_149px] flex-col overflow-y-auto rounded-sm',
     'px-5 py-[15px]',
-    '@max-[720px]/setlist:min-h-0 @max-[720px]/setlist:flex-1 @max-[720px]/setlist:flex-row',
+    '@max-[720px]/setlist:flex-1 @max-[720px]/setlist:flex-row',
     '@max-[720px]/setlist:flex-wrap @max-[720px]/setlist:items-baseline @max-[720px]/setlist:gap-x-2',
     '@max-[720px]/setlist:px-1.5 @max-[720px]/setlist:py-1'
 );
@@ -79,10 +79,21 @@ const readSongNow = ({ items, currentIndex, autoAdvance, endPassed, blockedByLoo
     return { name: current.name, durationLabel: formatSetlistDuration(current.estimatedDuration), ending };
 };
 
+type NowReadoutProps = SongNow & {
+    focusHandlers: Pick<ComponentProps<'div'>, 'onFocus' | 'onBlur' | 'onPointerDown'>;
+};
+
 // The two wrapping rows step out of the strip's way, so one set of elements serves both shapes.
-const NowReadout = ({ name, durationLabel, ending }: SongNow): ReactElement => (
+const NowReadout = ({ name, durationLabel, ending, focusHandlers }: NowReadoutProps): ReactElement => (
     // Named, because a card that scrolls in a short dock becomes a Tab stop.
-    <div className={CARD_CLASS_NAME} role="group" aria-label="Now" data-testid="setlist-now">
+    <div
+        className={CARD_CLASS_NAME}
+        role="group"
+        aria-label="Now"
+        data-testid="setlist-now"
+        data-setlist-control="now"
+        {...focusHandlers}
+    >
         <p className="text-[13px] leading-[18px] text-text-tertiary @max-[720px]/setlist:hidden">Now</p>
         <p className={SONG_NAME_CLASS_NAME} title={name}>
             {name}
@@ -188,6 +199,7 @@ type SetlistNowDisplayProps = {
     autoAdvance: boolean;
     endPassed: boolean;
     blockedByLoop: boolean;
+    nowFocusHandlers: Pick<ComponentProps<'div'>, 'onFocus' | 'onBlur' | 'onPointerDown'>;
     keyFocusHandlers: StepKeysProps['focusHandlers'];
 };
 
@@ -198,13 +210,14 @@ export const SetlistNowDisplay = ({
     autoAdvance,
     endPassed,
     blockedByLoop,
+    nowFocusHandlers,
     keyFocusHandlers,
 }: SetlistNowDisplayProps): ReactElement => {
     const song = readSongNow({ items, currentIndex, autoAdvance, endPassed, blockedByLoop });
 
     return (
         <div className={COLUMN_CLASS_NAME}>
-            <NowReadout {...song} />
+            <NowReadout {...song} focusHandlers={nowFocusHandlers} />
             <StepKeys items={items} currentIndex={currentIndex} focusHandlers={keyFocusHandlers} />
         </div>
     );

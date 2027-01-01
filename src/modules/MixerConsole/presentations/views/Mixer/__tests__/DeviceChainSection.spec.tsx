@@ -32,6 +32,7 @@ vi.mock('#/modules/Arrangement/useCases', () => ({
     executeAddDeviceAction: mocks.executeAddDeviceAction,
     executeRemoveDeviceAction: mocks.executeRemoveDeviceAction,
     getPlatformPlugins: mocks.getPlatformPlugins,
+    previewMidiFxParam: vi.fn(),
 }));
 
 vi.mock('#/modules/Command/useCases', () => ({

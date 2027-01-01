@@ -16,7 +16,8 @@ type GuardedAction =
     | Extract<AppAction, { type: 'hideTrack' }>
     | Extract<AppAction, { type: 'setTrackHeight' }>
     | Extract<AppAction, { type: 'setTrackNotes' }>
-    | Extract<AppAction, { type: 'selectTake' }>;
+    | Extract<AppAction, { type: 'selectTake' }>
+    | Extract<AppAction, { type: 'setClipFollowAction' }>;
 
 const INTERNAL_REPLAY_GUARD_REASON = 'Command arguments may not include internal replay guards';
 const BASE_REVISION = 'revision-1';
@@ -163,4 +164,17 @@ describe('internal replay guard keys on versioned command envelopes', () => {
             expect(validateVersionedCommandArguments(entry.operation, entry.guarded.payload)).toBe(true);
         }
     );
+
+    it('refuses setClipFollowAction.expectedFollowAction on external command envelopes while keeping it valid for internal replay', () => {
+        const guardedFollowAction: GuardedAction = {
+            type: 'setClipFollowAction',
+            payload: { clipId: 'clip-1', followAction: 'stop', expectedFollowAction: null },
+        };
+
+        expect(parseVersionedCommandEnvelope(serializeCommand(guardedFollowAction))).toEqual({
+            status: 'invalid',
+            reason: INTERNAL_REPLAY_GUARD_REASON,
+        });
+        expect(validateVersionedCommandArguments('setClipFollowAction', guardedFollowAction.payload)).toBe(true);
+    });
 });

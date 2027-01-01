@@ -191,6 +191,7 @@ export const clipSatelliteReplacementByActionType: {
     restoreCrossfadeClips: noReplacements,
     setClipGain: noReplacements,
     setClipColor: noReplacements,
+    setClipFollowAction: noReplacements,
     lockClip: noReplacements,
     consolidateSelection: noReplacements,
     bounceSelection: noReplacements,

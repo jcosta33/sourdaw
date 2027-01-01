@@ -2,11 +2,12 @@ import { act, render, screen, fireEvent, waitFor, within } from '@testing-librar
 import { describe, it, expect, beforeEach, afterEach, vi, type Mock } from 'vitest';
 
 import { defaultTrackState, trackStore } from '#/modules/Arrangement/stores';
-import { createTrack } from '#/modules/Arrangement/useCases';
+import { createTrack, persistDevicePatch } from '#/modules/Arrangement/useCases';
 import { updateDeviceParam } from '#/modules/AudioEngine/useCases';
-import { executeUserAppAction } from '#/modules/Command/useCases';
+import { executeUserAppAction, executeUserAppActionBatch } from '#/modules/Command/useCases';
 
 import { getProofPatchSnapshot, type ProofTarget } from '../../../models/ProofPatch';
+import { getProofPatchParameterValues } from '../../../services/getProofPatchParameterValues';
 import {
     proofStore,
     getProofState,
@@ -17,7 +18,9 @@ import {
 import { prepareProofPatchSelection } from '../../../useCases/prepareProofPatchSelection';
 import { bridges, type ProofAudioBridge } from '../../../useCases/proofParamBridge/helpers';
 import { loadProofPatchWithAudio } from '../../../useCases/proofParamBridge/loadProofPatchWithAudio';
+import { proofParamCommit } from '../../../useCases/proofParamBridge/proofParamCommit';
 import { proofLimiterCeilingProjection } from '../../../useCases/proofParamBridge/reconcileProofLimiterCeiling';
+import { proofPatchProjection } from '../../../useCases/proofParamBridge/reconcileProofPatch';
 import { PROOF_PRESETS } from '../../../useCases/proofPresets';
 import { ProofPanel } from '../ProofPanel';
 
@@ -27,18 +30,7 @@ import { ProofPanel } from '../ProofPanel';
 // spies; the other AudioEngine keys listed in the mock are unread graph-coverage
 // stubs (`vi.fn()`).
 const sampleRateMock = vi.fn<() => number>(() => 48_000);
-const { persistDevicePatchMock, persistedProjectPatches } = vi.hoisted(() => {
-    const persistedProjectPatches = new Map<string, Record<string, unknown>>();
-    return {
-        persistedProjectPatches,
-        persistDevicePatchMock: vi.fn((deviceId: string, patch: Record<string, unknown>): void => {
-            persistedProjectPatches.set(deviceId, {
-                ...persistedProjectPatches.get(deviceId),
-                ...patch,
-            });
-        }),
-    };
-});
+const committedProjectPatches = new Map<string, Record<string, number>>();
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
     return {
@@ -178,7 +170,7 @@ vi.mock('../../../models/ProofPatch', async (importOriginal) => {
 
 vi.mock('#/modules/Arrangement/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/Arrangement/useCases')>()),
-    persistDevicePatch: persistDevicePatchMock,
+    persistDevicePatch: vi.fn(),
     // This view fixture has a synthetic track but no raw document owner.
     captureDevicePatchCommitValidation: () => ({ matchesCommittedParameters: () => true }),
 }));
@@ -186,6 +178,7 @@ vi.mock('#/modules/Arrangement/useCases', async (importOriginal) => ({
 vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/Command/useCases')>()),
     executeUserAppAction: vi.fn(),
+    executeUserAppActionBatch: vi.fn(),
 }));
 
 vi.mock('../../../useCases/prepareProofPatchSelection', () => ({
@@ -392,21 +385,114 @@ function knobsForSelectedSection(container: HTMLElement): HTMLElement[] {
     return Array.from(section?.querySelectorAll<HTMLElement>('.cursor-ns-resize') ?? []);
 }
 
-function seedState(overrides: Partial<ProofState> = {}): void {
-    proofStore.set({
-        [DEVICE_ID]: { ...getProofState(DEVICE_ID), ...overrides },
+function seedProofTrack(
+    devices: Array<{ id: string; parameterValues?: Record<string, number>; uiLevel?: number }>
+): void {
+    trackStore.set({
+        ...defaultTrackState,
+        tracks: [
+            {
+                ...createTrack({ id: 'track-1', name: 'Proof track', kind: 'audio' }),
+                devices: devices.map(({ id, parameterValues, uiLevel }) => {
+                    const device: {
+                        id: string;
+                        type: 'proof';
+                        name: string;
+                        bypassed: boolean;
+                        parameterValues: Record<string, number>;
+                        deviceState?: { version: 1; data: { uiLevel: number } };
+                    } = {
+                        id,
+                        type: 'proof',
+                        name: 'Proof',
+                        bypassed: false,
+                        parameterValues: parameterValues ?? {},
+                    };
+                    if (uiLevel !== undefined) {
+                        device.deviceState = { version: 1, data: { uiLevel } };
+                    }
+                    return device;
+                }),
+            },
+        ],
     });
+}
+
+function recordCommittedParam(deviceId: string, paramId: string, value: number): void {
+    committedProjectPatches.set(deviceId, {
+        ...committedProjectPatches.get(deviceId),
+        [paramId]: value,
+    });
+    const current = trackStore.value;
+    if (!current) {
+        return;
+    }
+    trackStore.set({
+        ...current,
+        tracks: current.tracks.map((track) => ({
+            ...track,
+            devices: track.devices.map((device) => {
+                if (device.id !== deviceId) {
+                    return device;
+                }
+                return { ...device, parameterValues: { ...device.parameterValues, [paramId]: value } };
+            }),
+        })),
+    });
+}
+
+function installDefaultCommandMocks(): void {
+    vi.mocked(executeUserAppAction).mockImplementation(async (action, options) => {
+        if (options?.shouldExecute?.() === false || options?.shouldCommit?.() === false) {
+            return;
+        }
+        if (action.type === 'setDeviceParameter') {
+            recordCommittedParam(action.payload.deviceId, action.payload.paramId, action.payload.value);
+        }
+        options?.onCommitted?.();
+    });
+    vi.mocked(executeUserAppActionBatch).mockImplementation(async (actions, options) => {
+        if (options?.shouldExecute?.() === false) {
+            return;
+        }
+        for (const action of actions) {
+            if (action.type === 'setDeviceParameter') {
+                recordCommittedParam(action.payload.deviceId, action.payload.paramId, action.payload.value);
+            }
+        }
+        options?.onCommitted?.(actions);
+    });
+}
+
+function seedState(overrides: Partial<ProofState> = {}): void {
+    const next = { ...getProofState(DEVICE_ID), ...overrides };
+    proofStore.set({
+        [DEVICE_ID]: next,
+    });
+    seedProofTrack([
+        {
+            id: DEVICE_ID,
+            parameterValues: overrides.patch ? getProofPatchParameterValues(overrides.patch) : {},
+            uiLevel: overrides.uiLevel,
+        },
+        { id: OTHER_DEVICE_ID },
+        { id: 'a' },
+    ]);
 }
 
 beforeEach(() => {
     sampleRateMock.mockReturnValue(48_000);
-    persistedProjectPatches.clear();
+    committedProjectPatches.clear();
     bridges.clear();
     proofStore.set({});
+    seedProofTrack([{ id: DEVICE_ID }, { id: OTHER_DEVICE_ID }, { id: 'a' }]);
+    installDefaultCommandMocks();
 });
 
 afterEach(() => {
     proofLimiterCeilingProjection.reset();
+    proofPatchProjection.reset();
+    proofParamCommit.reset();
     act(() => trackStore.set(defaultTrackState));
     bridges.clear();
     proofStore.set({});
@@ -514,7 +600,7 @@ describe('ProofPanel', () => {
         expect(new Set(labels).size).toBe(labels.length);
     });
 
-    it('finalizes a rotary preview before dispatching an interrupted target selection', () => {
+    it('finalizes a rotary preview before dispatching an interrupted target selection', async () => {
         const bridge = makeBridge();
         bridges.set(DEVICE_ID, bridge);
         seedState({ uiLevel: 3 });
@@ -529,21 +615,28 @@ describe('ProofPanel', () => {
 
         const previewFrequency = getProofState(DEVICE_ID).patch.eqBands[0]?.freq;
         expect(previewFrequency).not.toBe(initialFrequency);
-        expect(persistDevicePatchMock).not.toHaveBeenCalled();
+        expect(executeUserAppAction).not.toHaveBeenCalled();
 
         fireEvent.change(screen.getByRole('combobox', { name: 'Target' }), { target: { value: 'broadcast' } });
 
-        expect(persistDevicePatchMock).toHaveBeenCalledTimes(1);
-        expect(persistDevicePatchMock).toHaveBeenNthCalledWith(
+        await waitFor(() => expect(executeUserAppAction).toHaveBeenCalledTimes(1));
+        expect(executeUserAppAction).toHaveBeenNthCalledWith(
             1,
-            DEVICE_ID,
-            expect.objectContaining({ eq_band0_freq: previewFrequency })
+            expect.objectContaining({
+                type: 'setDeviceParameter',
+                payload: expect.objectContaining({
+                    deviceId: DEVICE_ID,
+                    paramId: 'eq_band0_freq',
+                    value: previewFrequency,
+                }),
+            }),
+            expect.any(Object)
         );
         expect(prepareProofPatchSelection).toHaveBeenCalledExactlyOnceWith(DEVICE_ID, {
             kind: 'target',
             target: 'broadcast',
         });
-        const [paramPersistOrder] = persistDevicePatchMock.mock.invocationCallOrder;
+        const [paramPersistOrder] = vi.mocked(executeUserAppAction).mock.invocationCallOrder;
         const [targetPersistOrder] = vi.mocked(prepareProofPatchSelection).mock.invocationCallOrder;
         if (paramPersistOrder === undefined || targetPersistOrder === undefined) {
             throw new Error('expected a parameter write and a target selection');
@@ -552,11 +645,12 @@ describe('ProofPanel', () => {
 
         fireEvent.pointerUp(knob, { pointerId: 61 });
 
-        expect(persistDevicePatchMock).toHaveBeenCalledTimes(1);
+        expect(executeUserAppAction).toHaveBeenCalledTimes(1);
+        expect(persistDevicePatch).not.toHaveBeenCalled();
         expect(getProofState(DEVICE_ID).patch.eqBands[0]?.freq).toBe(previewFrequency);
     });
 
-    it('finalizes an EQ curve preview before dispatching an interrupted target selection', () => {
+    it('finalizes an EQ curve preview before dispatching an interrupted target selection', async () => {
         const bridge = makeBridge();
         bridges.set(DEVICE_ID, bridge);
         seedState({ uiLevel: 3 });
@@ -592,24 +686,36 @@ describe('ProofPanel', () => {
         const previewBand = getProofState(DEVICE_ID).patch.eqBands[2];
         expect(previewBand?.freq).not.toBe(initialBand.freq);
         expect(previewBand?.gain).not.toBe(initialBand.gain);
-        expect(persistDevicePatchMock).not.toHaveBeenCalled();
+        expect(executeUserAppActionBatch).not.toHaveBeenCalled();
 
         fireEvent.change(screen.getByRole('combobox', { name: 'Target' }), { target: { value: 'broadcast' } });
 
-        expect(persistDevicePatchMock).toHaveBeenCalledTimes(1);
-        expect(persistDevicePatchMock).toHaveBeenNthCalledWith(
+        await waitFor(() => expect(executeUserAppActionBatch).toHaveBeenCalledTimes(1));
+        expect(executeUserAppActionBatch).toHaveBeenNthCalledWith(
             1,
-            DEVICE_ID,
-            expect.objectContaining({
-                eq_band2_freq: previewBand?.freq,
-                eq_band2_gain: previewBand?.gain,
-            })
+            [
+                expect.objectContaining({
+                    payload: expect.objectContaining({
+                        deviceId: DEVICE_ID,
+                        paramId: 'eq_band2_freq',
+                        value: previewBand?.freq,
+                    }),
+                }),
+                expect.objectContaining({
+                    payload: expect.objectContaining({
+                        deviceId: DEVICE_ID,
+                        paramId: 'eq_band2_gain',
+                        value: previewBand?.gain,
+                    }),
+                }),
+            ],
+            expect.any(Object)
         );
         expect(prepareProofPatchSelection).toHaveBeenCalledExactlyOnceWith(DEVICE_ID, {
             kind: 'target',
             target: 'broadcast',
         });
-        const [paramPersistOrder] = persistDevicePatchMock.mock.invocationCallOrder;
+        const [paramPersistOrder] = vi.mocked(executeUserAppActionBatch).mock.invocationCallOrder;
         const [targetPersistOrder] = vi.mocked(prepareProofPatchSelection).mock.invocationCallOrder;
         if (paramPersistOrder === undefined || targetPersistOrder === undefined) {
             throw new Error('expected a parameter write and a target selection');
@@ -618,12 +724,13 @@ describe('ProofPanel', () => {
 
         fireEvent.pointerUp(canvas, { pointerId: 62 });
 
-        expect(persistDevicePatchMock).toHaveBeenCalledTimes(1);
+        expect(executeUserAppActionBatch).toHaveBeenCalledTimes(1);
+        expect(persistDevicePatch).not.toHaveBeenCalled();
         expect(getProofState(DEVICE_ID).patch.eqBands[2]?.freq).toBe(previewBand?.freq);
         expect(getProofState(DEVICE_ID).patch.eqBands[2]?.gain).toBe(previewBand?.gain);
     });
 
-    it('cancels stale rotary authority when the panel switches devices with an identical patch snapshot', () => {
+    it('cancels stale rotary authority when the panel switches devices with an identical patch snapshot', async () => {
         const bridgeA = makeBridge();
         const bridgeB = makeBridge();
         bridges.set(DEVICE_ID, bridgeA);
@@ -640,7 +747,7 @@ describe('ProofPanel', () => {
         const previewPatch = getProofState(DEVICE_ID).patch;
         expect(previewPatch.inputGain).not.toBe(initialGain);
         expect(deviceWrites(DEVICE_ID)).toHaveLength(1);
-        expect(persistDevicePatchMock).not.toHaveBeenCalled();
+        expect(executeUserAppAction).not.toHaveBeenCalled();
 
         act(() => {
             proofStore.set({
@@ -651,6 +758,10 @@ describe('ProofPanel', () => {
                     patch: { ...previewPatch },
                 },
             });
+            seedProofTrack([
+                { id: DEVICE_ID, uiLevel: 4 },
+                { id: OTHER_DEVICE_ID, uiLevel: 4, parameterValues: getProofPatchParameterValues(previewPatch) },
+            ]);
         });
         expect(getProofState(OTHER_DEVICE_ID).patch).toEqual(previewPatch);
         expect(getProofState(OTHER_DEVICE_ID).patch).not.toBe(previewPatch);
@@ -658,10 +769,13 @@ describe('ProofPanel', () => {
 
         fireEvent.pointerUp(staleKnob, { pointerId: 66 });
 
-        expect(persistDevicePatchMock).not.toHaveBeenCalled();
-        expect(persistedProjectPatches.has(DEVICE_ID)).toBe(false);
-        expect(persistedProjectPatches.has(OTHER_DEVICE_ID)).toBe(false);
-        expect(deviceWrites(DEVICE_ID)).toHaveLength(1);
+        expect(executeUserAppAction).not.toHaveBeenCalled();
+        expect(committedProjectPatches.has(DEVICE_ID)).toBe(false);
+        expect(committedProjectPatches.has(OTHER_DEVICE_ID)).toBe(false);
+        expect(deviceWrites(DEVICE_ID)).toEqual([
+            ['input_gain', previewPatch.inputGain],
+            ['input_gain', initialGain],
+        ]);
         expect(deviceWrites(OTHER_DEVICE_ID)).toEqual([]);
 
         selectSection('Chain');
@@ -672,15 +786,26 @@ describe('ProofPanel', () => {
         const finalDeviceBGain = getProofState(OTHER_DEVICE_ID).patch.inputGain;
         fireEvent.pointerUp(freshKnob, { pointerId: 67 });
 
+        await waitFor(() => expect(executeUserAppAction).toHaveBeenCalledOnce());
         expect(finalDeviceBGain).not.toBe(initialDeviceBGain);
-        expect(persistDevicePatchMock).toHaveBeenCalledOnce();
-        expect(persistDevicePatchMock).toHaveBeenCalledWith(OTHER_DEVICE_ID, {
-            input_gain: finalDeviceBGain,
-        });
-        expect(deviceWrites(DEVICE_ID)).toHaveLength(1);
+        expect(executeUserAppAction).toHaveBeenCalledWith(
+            expect.objectContaining({
+                type: 'setDeviceParameter',
+                payload: expect.objectContaining({
+                    deviceId: OTHER_DEVICE_ID,
+                    paramId: 'input_gain',
+                    value: finalDeviceBGain,
+                }),
+            }),
+            expect.any(Object)
+        );
+        expect(deviceWrites(DEVICE_ID)).toEqual([
+            ['input_gain', previewPatch.inputGain],
+            ['input_gain', initialGain],
+        ]);
         expect(deviceWrites(OTHER_DEVICE_ID)).toHaveLength(1);
         expect(deviceWrites(OTHER_DEVICE_ID)).toContainEqual(['input_gain', finalDeviceBGain]);
-        expect(persistedProjectPatches.get(OTHER_DEVICE_ID)).toEqual({
+        expect(committedProjectPatches.get(OTHER_DEVICE_ID)).toEqual({
             input_gain: finalDeviceBGain,
         });
     });
@@ -688,28 +813,9 @@ describe('ProofPanel', () => {
     it('settles a Level 2 ceiling through the owning action before a module bypass commit', async () => {
         bridges.set(DEVICE_ID, makeBridge());
         seedState({ uiLevel: 2 });
-        trackStore.set({
-            ...defaultTrackState,
-            tracks: [
-                {
-                    ...createTrack({ id: 'track-1', name: 'Proof track', kind: 'audio' }),
-                    devices: [
-                        {
-                            id: DEVICE_ID,
-                            type: 'proof',
-                            name: 'Proof',
-                            bypassed: false,
-                            parameterValues: {},
-                            deviceState: { version: 1, data: { disclosureTier: 'shape' } },
-                        },
-                    ],
-                },
-            ],
-        });
         const admission = Promise.withResolvers<void>();
         vi.mocked(executeUserAppAction).mockImplementationOnce(async (_action, options) => {
             await admission.promise;
-            expect(persistDevicePatchMock).not.toHaveBeenCalled();
             expect(options?.shouldExecute?.()).toBe(true);
             options?.onCommitted?.();
         });
@@ -721,7 +827,7 @@ describe('ProofPanel', () => {
         fireEvent.pointerMove(knob, { pointerId: 63, clientY: 70 });
         const previewCeiling = getProofState(DEVICE_ID).patch.limCeiling;
         expect(previewCeiling).not.toBe(initialCeiling);
-        expect(persistDevicePatchMock).not.toHaveBeenCalled();
+        expect(executeUserAppAction).not.toHaveBeenCalled();
 
         fireEvent.click(screen.getByRole('button', { name: 'EQ module' }));
         await waitFor(() =>
@@ -737,26 +843,34 @@ describe('ProofPanel', () => {
                 expect.objectContaining({ onCommitted: expect.any(Function) })
             )
         );
-        expect(persistDevicePatchMock).not.toHaveBeenCalled();
+        expect(executeUserAppAction).toHaveBeenCalledTimes(1);
         await act(async () => {
             admission.resolve();
         });
         await waitFor(() =>
-            expect(persistDevicePatchMock).toHaveBeenCalledExactlyOnceWith(DEVICE_ID, { eq_bypass: 1 })
+            expect(executeUserAppAction).toHaveBeenNthCalledWith(
+                2,
+                expect.objectContaining({
+                    type: 'setDeviceParameter',
+                    payload: expect.objectContaining({
+                        deviceId: DEVICE_ID,
+                        paramId: 'eq_bypass',
+                        value: 1,
+                    }),
+                }),
+                expect.any(Object)
+            )
         );
-        expect(deviceWrites(DEVICE_ID)).toEqual([
-            ['lim_ceiling', previewCeiling],
-            ['eq_bypass', 1],
-        ]);
+        expect(deviceWrites(DEVICE_ID)).toEqual([['lim_ceiling', previewCeiling]]);
 
         fireEvent.pointerUp(knob, { pointerId: 63 });
-        expect(executeUserAppAction).toHaveBeenCalledTimes(1);
-        expect(persistDevicePatchMock).toHaveBeenCalledTimes(1);
-        expect(deviceWrites(DEVICE_ID)).toHaveLength(2);
+        expect(executeUserAppAction).toHaveBeenCalledTimes(2);
+        expect(persistDevicePatch).not.toHaveBeenCalled();
+        expect(deviceWrites(DEVICE_ID)).toHaveLength(1);
         expect(getProofState(DEVICE_ID).patch).toMatchObject({ limCeiling: previewCeiling, eqBypassed: true });
     });
 
-    it('finalizes an EQ curve preview before a same-view granular commit', () => {
+    it('finalizes an EQ curve preview before a same-view granular commit', async () => {
         const bridge = makeBridge();
         bridges.set(DEVICE_ID, bridge);
         seedState({ uiLevel: 3 });
@@ -792,34 +906,40 @@ describe('ProofPanel', () => {
         const previewBand = getProofState(DEVICE_ID).patch.eqBands[2];
         expect(previewBand?.freq).not.toBe(initialBand.freq);
         expect(previewBand?.gain).not.toBe(initialBand.gain);
-        expect(persistDevicePatchMock).not.toHaveBeenCalled();
+        expect(executeUserAppActionBatch).not.toHaveBeenCalled();
 
         fireEvent.click(
             within(screen.getByRole('region', { name: 'EQ controls' })).getByRole('button', { name: 'EQ module' })
         );
 
-        expect(persistDevicePatchMock).toHaveBeenCalledTimes(2);
-        expect(persistDevicePatchMock).toHaveBeenNthCalledWith(
-            1,
-            DEVICE_ID,
-            expect.objectContaining({
-                eq_band2_freq: previewBand?.freq,
-                eq_band2_gain: previewBand?.gain,
-            })
+        await waitFor(() => expect(executeUserAppActionBatch).toHaveBeenCalledTimes(1));
+        await waitFor(() => expect(executeUserAppAction).toHaveBeenCalledTimes(1));
+        expect(executeUserAppActionBatch).toHaveBeenCalledWith(
+            [
+                expect.objectContaining({
+                    payload: expect.objectContaining({ paramId: 'eq_band2_freq', value: previewBand?.freq }),
+                }),
+                expect.objectContaining({
+                    payload: expect.objectContaining({ paramId: 'eq_band2_gain', value: previewBand?.gain }),
+                }),
+            ],
+            expect.any(Object)
         );
-        expect(persistDevicePatchMock).toHaveBeenNthCalledWith(2, DEVICE_ID, {
-            eq_bypass: 1,
-        });
-        expect(deviceWrites(DEVICE_ID)).toHaveLength(3);
+        expect(executeUserAppAction).toHaveBeenCalledWith(
+            expect.objectContaining({
+                payload: expect.objectContaining({ deviceId: DEVICE_ID, paramId: 'eq_bypass', value: 1 }),
+            }),
+            expect.any(Object)
+        );
+        expect(deviceWrites(DEVICE_ID)).toHaveLength(2);
         expect(deviceWrites(DEVICE_ID)[0]).toEqual(['eq_band2_freq', previewBand?.freq]);
         expect(deviceWrites(DEVICE_ID)[1]).toEqual(['eq_band2_gain', previewBand?.gain]);
-        expect(deviceWrites(DEVICE_ID)[2]).toEqual(['eq_bypass', 1]);
         expect(getProofState(DEVICE_ID).patch.eqBands[2]).toMatchObject({
             freq: previewBand?.freq,
             gain: previewBand?.gain,
         });
         expect(getProofState(DEVICE_ID).patch.eqBypassed).toBe(true);
-        expect(persistedProjectPatches.get(DEVICE_ID)).toMatchObject({
+        expect(committedProjectPatches.get(DEVICE_ID)).toMatchObject({
             eq_band2_freq: previewBand?.freq,
             eq_band2_gain: previewBand?.gain,
             eq_bypass: 1,
@@ -827,8 +947,10 @@ describe('ProofPanel', () => {
 
         fireEvent.pointerUp(canvas, { pointerId: 64 });
 
-        expect(persistDevicePatchMock).toHaveBeenCalledTimes(2);
-        expect(deviceWrites(DEVICE_ID)).toHaveLength(3);
+        expect(executeUserAppActionBatch).toHaveBeenCalledTimes(1);
+        expect(executeUserAppAction).toHaveBeenCalledTimes(1);
+        expect(persistDevicePatch).not.toHaveBeenCalled();
+        expect(deviceWrites(DEVICE_ID)).toHaveLength(2);
         expect(getProofState(DEVICE_ID).patch.eqBands[2]).toMatchObject({
             freq: previewBand?.freq,
             gain: previewBand?.gain,
@@ -836,7 +958,7 @@ describe('ProofPanel', () => {
         expect(getProofState(DEVICE_ID).patch.eqBypassed).toBe(true);
     });
 
-    it('finalizes a Level 4 rotary preview before a chain reorder commit', () => {
+    it('finalizes a Level 4 rotary preview before a chain reorder commit', async () => {
         const bridge = makeBridge();
         bridges.set(DEVICE_ID, bridge);
         seedState({ uiLevel: 4 });
@@ -851,22 +973,29 @@ describe('ProofPanel', () => {
 
         const previewGain = getProofState(DEVICE_ID).patch.inputGain;
         expect(previewGain).not.toBe(initialGain);
-        expect(persistDevicePatchMock).not.toHaveBeenCalled();
+        expect(executeUserAppAction).not.toHaveBeenCalled();
 
         fireEvent.click(screen.getByRole('button', { name: 'Move EQ later in the chain' }));
 
         const expectedOrder: [number, number, number, number, number] = [1, 0, 2, 3, 4];
-        expect(persistDevicePatchMock).toHaveBeenCalledTimes(2);
-        expect(persistDevicePatchMock).toHaveBeenNthCalledWith(1, DEVICE_ID, {
-            input_gain: previewGain,
-        });
-        expect(persistDevicePatchMock).toHaveBeenNthCalledWith(2, DEVICE_ID, {
-            chain_order_0: 1,
-            chain_order_1: 0,
-            chain_order_2: 2,
-            chain_order_3: 3,
-            chain_order_4: 4,
-        });
+        await waitFor(() => expect(executeUserAppAction).toHaveBeenCalledTimes(1));
+        await waitFor(() => expect(executeUserAppActionBatch).toHaveBeenCalledTimes(1));
+        expect(executeUserAppAction).toHaveBeenCalledWith(
+            expect.objectContaining({
+                payload: expect.objectContaining({ deviceId: DEVICE_ID, paramId: 'input_gain', value: previewGain }),
+            }),
+            expect.any(Object)
+        );
+        expect(executeUserAppActionBatch).toHaveBeenCalledWith(
+            [
+                expect.objectContaining({ payload: expect.objectContaining({ paramId: 'chain_order_0', value: 1 }) }),
+                expect.objectContaining({ payload: expect.objectContaining({ paramId: 'chain_order_1', value: 0 }) }),
+                expect.objectContaining({ payload: expect.objectContaining({ paramId: 'chain_order_2', value: 2 }) }),
+                expect.objectContaining({ payload: expect.objectContaining({ paramId: 'chain_order_3', value: 3 }) }),
+                expect.objectContaining({ payload: expect.objectContaining({ paramId: 'chain_order_4', value: 4 }) }),
+            ],
+            expect.any(Object)
+        );
         expect(deviceWrites(DEVICE_ID)).toHaveLength(1);
         expect(deviceWrites(DEVICE_ID)).toContainEqual(['input_gain', previewGain]);
         expect(bridge.reorderModules).toHaveBeenCalledTimes(1);
@@ -876,12 +1005,14 @@ describe('ProofPanel', () => {
 
         fireEvent.pointerUp(knob, { pointerId: 65 });
 
-        expect(persistDevicePatchMock).toHaveBeenCalledTimes(2);
+        expect(executeUserAppAction).toHaveBeenCalledTimes(1);
+        expect(executeUserAppActionBatch).toHaveBeenCalledTimes(1);
+        expect(persistDevicePatch).not.toHaveBeenCalled();
         expect(deviceWrites(DEVICE_ID)).toHaveLength(1);
         expect(bridge.reorderModules).toHaveBeenCalledTimes(1);
         expect(getProofState(DEVICE_ID).patch.inputGain).toBe(previewGain);
         expect(getProofState(DEVICE_ID).patch.chainOrder).toEqual(expectedOrder);
-        expect(persistedProjectPatches.get(DEVICE_ID)).toMatchObject({
+        expect(committedProjectPatches.get(DEVICE_ID)).toMatchObject({
             input_gain: previewGain,
             chain_order_0: 1,
             chain_order_1: 0,
@@ -891,7 +1022,7 @@ describe('ProofPanel', () => {
         });
     });
 
-    it('sends only fields that changed during repeated Level 2 Exciter moves', () => {
+    it('sends only fields that changed during repeated Level 2 Exciter moves', async () => {
         const bridge = makeBridge();
         bridges.set(DEVICE_ID, bridge);
         seedState({ uiLevel: 2 });
@@ -911,13 +1042,14 @@ describe('ProofPanel', () => {
         expect(deviceWrites(DEVICE_ID)[1]).toEqual(['exc_band1_drive', expect.any(Number)]);
         expect(deviceWrites(DEVICE_ID)[2]).toEqual(['exc_band2_drive', expect.any(Number)]);
         expect(deviceWrites(DEVICE_ID)[3]).toEqual(['exc_band3_drive', expect.any(Number)]);
-        expect(persistDevicePatchMock).not.toHaveBeenCalled();
+        expect(executeUserAppActionBatch).not.toHaveBeenCalled();
 
         fireEvent.pointerUp(exciterKnob, { pointerId: 7 });
-        expect(persistDevicePatchMock).toHaveBeenCalledTimes(1);
+        await waitFor(() => expect(executeUserAppActionBatch).toHaveBeenCalledTimes(1));
+        expect(persistDevicePatch).not.toHaveBeenCalled();
     });
 
-    it('persists an accepted transient edit when the panel unmounts during a drag', () => {
+    it('persists an accepted transient edit when the panel unmounts during a drag', async () => {
         const bridge = makeBridge();
         bridges.set(DEVICE_ID, bridge);
         seedState({ uiLevel: 2 });
@@ -933,14 +1065,12 @@ describe('ProofPanel', () => {
 
         unmount();
 
-        expect(persistDevicePatchMock).toHaveBeenCalledTimes(1);
-        expect(persistDevicePatchMock).toHaveBeenCalledWith(
-            DEVICE_ID,
-            expect.objectContaining({ exc_band0_drive: transientValue })
-        );
+        await waitFor(() => expect(executeUserAppActionBatch).toHaveBeenCalledTimes(1));
+        expect(committedProjectPatches.get(DEVICE_ID)).toMatchObject({ exc_band0_drive: transientValue });
+        expect(persistDevicePatch).not.toHaveBeenCalled();
     });
 
-    it('persists an accepted EQ drag when the active level tears down', () => {
+    it('persists an accepted EQ drag when the active level tears down', async () => {
         const bridge = makeBridge();
         bridges.set(DEVICE_ID, bridge);
         seedState({ uiLevel: 3 });
@@ -958,21 +1088,18 @@ describe('ProofPanel', () => {
         fireEvent.pointerMove(canvas, { clientX: peakX + 10, clientY: 30, pointerId: 14 });
         const transientBand = getProofState(DEVICE_ID).patch.eqBands[2];
 
-        expect(persistDevicePatchMock).not.toHaveBeenCalled();
+        expect(executeUserAppActionBatch).not.toHaveBeenCalled();
 
         selectSection('Chain');
 
-        expect(persistDevicePatchMock).toHaveBeenCalledTimes(1);
-        expect(persistDevicePatchMock).toHaveBeenCalledWith(
-            DEVICE_ID,
-            expect.objectContaining({
-                eq_band2_freq: transientBand?.freq,
-                eq_band2_gain: transientBand?.gain,
-            })
-        );
+        await waitFor(() => expect(executeUserAppActionBatch).toHaveBeenCalledTimes(1));
+        expect(committedProjectPatches.get(DEVICE_ID)).toMatchObject({
+            eq_band2_freq: transientBand?.freq,
+            eq_band2_gain: transientBand?.gain,
+        });
 
         unmount();
-        expect(persistDevicePatchMock).toHaveBeenCalledTimes(1);
+        expect(executeUserAppActionBatch).toHaveBeenCalledTimes(1);
     });
 
     it('does not finalize an EQ drag after a preset replacement', () => {
@@ -998,14 +1125,14 @@ describe('ProofPanel', () => {
             kind: 'preset',
             presetId: 'streaming',
         });
-        expect(persistDevicePatchMock).not.toHaveBeenCalled();
+        expect(executeUserAppActionBatch).not.toHaveBeenCalled();
 
         fireEvent.pointerUp(canvas, { pointerId: 15 });
 
-        expect(persistDevicePatchMock).not.toHaveBeenCalled();
+        expect(executeUserAppActionBatch).not.toHaveBeenCalled();
     });
 
-    it('lets a newer section gesture supersede an EQ curve without a stale finalization', () => {
+    it('lets a newer section gesture supersede an EQ curve without a stale finalization', async () => {
         const bridge = makeBridge();
         bridges.set(DEVICE_ID, bridge);
         seedState({ uiLevel: 3 });
@@ -1030,41 +1157,36 @@ describe('ProofPanel', () => {
 
         fireEvent.pointerDown(dynamicsCrossover, { button: 0, pointerId: 22, clientY: 100 });
         fireEvent.pointerMove(dynamicsCrossover, { pointerId: 22, clientY: 80 });
+        await waitFor(() => expect(executeUserAppActionBatch).toHaveBeenCalledTimes(1));
         const crossoverValue = getProofState(DEVICE_ID).patch.dynCrossoverFreqs[0];
-        expect(persistDevicePatchMock).toHaveBeenCalledTimes(1);
-        expect(persistDevicePatchMock).toHaveBeenCalledWith(
-            DEVICE_ID,
-            expect.objectContaining({
-                eq_band2_freq: curveBand?.freq,
-                eq_band2_gain: curveBand?.gain,
-            })
-        );
+        expect(committedProjectPatches.get(DEVICE_ID)).toMatchObject({
+            eq_band2_freq: curveBand?.freq,
+            eq_band2_gain: curveBand?.gain,
+        });
 
         try {
             fireEvent.pointerUp(canvas, { pointerId: 21 });
 
-            expect(persistDevicePatchMock).toHaveBeenCalledTimes(1);
+            expect(executeUserAppActionBatch).toHaveBeenCalledTimes(1);
+            expect(executeUserAppAction).not.toHaveBeenCalled();
 
             fireEvent.pointerUp(dynamicsCrossover, { pointerId: 22 });
 
-            expect(persistDevicePatchMock).toHaveBeenCalledTimes(2);
+            await waitFor(() => expect(executeUserAppAction).toHaveBeenCalledTimes(1));
             expect(getProofState(DEVICE_ID).patch.eqBands[2]).toMatchObject({
                 freq: curveBand?.freq,
                 gain: curveBand?.gain,
             });
             expect(getProofState(DEVICE_ID).patch.dynCrossoverFreqs[0]).toBe(crossoverValue);
-            expect(persistDevicePatchMock).toHaveBeenCalledWith(
-                DEVICE_ID,
-                expect.objectContaining({
-                    dyn_xover0: crossoverValue,
-                })
-            );
+            expect(committedProjectPatches.get(DEVICE_ID)).toMatchObject({
+                dyn_xover0: crossoverValue,
+            });
         } finally {
             unmount();
         }
     });
 
-    it('keeps a superseded curve preview while the newer other-band knob commits', () => {
+    it('keeps a superseded curve preview while the newer other-band knob commits', async () => {
         const bridge = makeBridge();
         bridges.set(DEVICE_ID, bridge);
         seedState({ uiLevel: 3 });
@@ -1089,43 +1211,38 @@ describe('ProofPanel', () => {
 
         fireEvent.pointerDown(otherEqGain, { button: 0, pointerId: 24, clientY: 100 });
         fireEvent.pointerMove(otherEqGain, { pointerId: 24, clientY: 80 });
+        await waitFor(() => expect(executeUserAppActionBatch).toHaveBeenCalledTimes(1));
         const otherBand = getProofState(DEVICE_ID).patch.eqBands[3];
-        expect(persistDevicePatchMock).toHaveBeenCalledTimes(1);
-        expect(persistDevicePatchMock).toHaveBeenCalledWith(
-            DEVICE_ID,
-            expect.objectContaining({
-                eq_band2_freq: curveBand?.freq,
-                eq_band2_gain: curveBand?.gain,
-            })
-        );
+        expect(committedProjectPatches.get(DEVICE_ID)).toMatchObject({
+            eq_band2_freq: curveBand?.freq,
+            eq_band2_gain: curveBand?.gain,
+        });
 
         try {
             fireEvent.pointerUp(canvas, { pointerId: 23 });
 
-            expect(persistDevicePatchMock).toHaveBeenCalledTimes(1);
+            expect(executeUserAppActionBatch).toHaveBeenCalledTimes(1);
+            expect(executeUserAppAction).not.toHaveBeenCalled();
 
             fireEvent.pointerUp(otherEqGain, { pointerId: 24 });
 
-            expect(persistDevicePatchMock).toHaveBeenCalledTimes(2);
+            await waitFor(() => expect(executeUserAppAction).toHaveBeenCalledTimes(1));
             expect(getProofState(DEVICE_ID).patch.eqBands[2]).toMatchObject({
                 freq: curveBand?.freq,
                 gain: curveBand?.gain,
             });
             expect(getProofState(DEVICE_ID).patch.eqBands[3]?.gain).toBe(otherBand?.gain);
-            expect(persistDevicePatchMock).toHaveBeenCalledWith(
-                DEVICE_ID,
-                expect.objectContaining({
-                    eq_band2_freq: curveBand?.freq,
-                    eq_band2_gain: curveBand?.gain,
-                    eq_band3_gain: otherBand?.gain,
-                })
-            );
+            expect(committedProjectPatches.get(DEVICE_ID)).toMatchObject({
+                eq_band2_freq: curveBand?.freq,
+                eq_band2_gain: curveBand?.gain,
+                eq_band3_gain: otherBand?.gain,
+            });
         } finally {
             unmount();
         }
     });
 
-    it('keeps a newer rotary gesture current after finalizing a factory-preset drag', () => {
+    it('keeps a newer rotary gesture current after finalizing a factory-preset drag', async () => {
         const bridge = makeBridge();
         bridges.set(DEVICE_ID, bridge);
         const factoryPreset = PROOF_PRESETS.find((preset) => preset.id === 'streaming');
@@ -1147,37 +1264,49 @@ describe('ProofPanel', () => {
         fireEvent.pointerMove(firstKnob, { pointerId: 41, clientY: 80 });
         const firstTransientPatch = getProofState(DEVICE_ID).patch;
         expect(firstTransientPatch.presetId).toBe('streaming');
-        expect(persistDevicePatchMock).not.toHaveBeenCalled();
+        expect(executeUserAppAction).not.toHaveBeenCalled();
 
         const secondStartGain = getProofState(DEVICE_ID).patch.eqBands[3]?.gain;
         fireEvent.pointerDown(secondKnob, { button: 0, pointerId: 42, clientY: 100 });
 
-        expect(persistDevicePatchMock).toHaveBeenCalledTimes(1);
-        expect(persistDevicePatchMock).toHaveBeenNthCalledWith(
+        await waitFor(() => expect(executeUserAppAction).toHaveBeenCalledTimes(1));
+        expect(executeUserAppAction).toHaveBeenNthCalledWith(
             1,
-            DEVICE_ID,
-            expect.objectContaining({ eq_band2_freq: firstTransientPatch.eqBands[2]?.freq })
+            expect.objectContaining({
+                payload: expect.objectContaining({
+                    deviceId: DEVICE_ID,
+                    paramId: 'eq_band2_freq',
+                    value: firstTransientPatch.eqBands[2]?.freq,
+                }),
+            }),
+            expect.any(Object)
         );
 
         fireEvent.pointerMove(secondKnob, { pointerId: 42, clientY: 80 });
         const secondTransientPatch = getProofState(DEVICE_ID).patch;
         expect(secondTransientPatch.eqBands[3]?.gain).not.toBe(secondStartGain);
-        expect(persistDevicePatchMock).toHaveBeenCalledTimes(1);
+        expect(executeUserAppAction).toHaveBeenCalledTimes(1);
 
         fireEvent.pointerUp(secondKnob, { pointerId: 42 });
 
-        expect(persistDevicePatchMock).toHaveBeenCalledTimes(2);
-        expect(persistDevicePatchMock).toHaveBeenNthCalledWith(
+        await waitFor(() => expect(executeUserAppAction).toHaveBeenCalledTimes(2));
+        expect(executeUserAppAction).toHaveBeenNthCalledWith(
             2,
-            DEVICE_ID,
-            expect.objectContaining({ eq_band3_gain: secondTransientPatch.eqBands[3]?.gain })
+            expect.objectContaining({
+                payload: expect.objectContaining({
+                    deviceId: DEVICE_ID,
+                    paramId: 'eq_band3_gain',
+                    value: secondTransientPatch.eqBands[3]?.gain,
+                }),
+            }),
+            expect.any(Object)
         );
         expect(getProofState(DEVICE_ID).patch.eqBands[3]?.gain).toBe(secondTransientPatch.eqBands[3]?.gain);
         expect(getProofState(DEVICE_ID).patch.presetId).toBeUndefined();
 
         fireEvent.pointerUp(firstKnob, { pointerId: 41 });
 
-        expect(persistDevicePatchMock).toHaveBeenCalledTimes(2);
+        expect(executeUserAppAction).toHaveBeenCalledTimes(2);
         expect(getProofState(DEVICE_ID).patch.eqBands[3]?.gain).toBe(secondTransientPatch.eqBands[3]?.gain);
 
         unmount();
@@ -1185,7 +1314,7 @@ describe('ProofPanel', () => {
 
     it.each(CURVE_KNOB_OVERLAP_CASES)(
         'serializes curve and same-band %s knob gestures when %s wins and the loser ends via %s',
-        (field, winner, _end, endGesture) => {
+        async (field, winner, _end, endGesture) => {
             const bridge = makeBridge();
             bridges.set(DEVICE_ID, bridge);
             seedState({ uiLevel: 3 });
@@ -1260,11 +1389,14 @@ describe('ProofPanel', () => {
                 fireEvent.pointerMove(winningElement, { pointerId: winningPointerId, clientY: 65 });
             }
 
+            const totalCommitsAfterFirst = () =>
+                vi.mocked(executeUserAppAction).mock.calls.length +
+                vi.mocked(executeUserAppActionBatch).mock.calls.length;
+            await waitFor(() => expect(totalCommitsAfterFirst()).toBe(1));
             const expectedBand = getProofState(DEVICE_ID).patch.eqBands[2];
             if (!expectedBand) {
                 throw new Error('Expected the winning EQ band 2 edit');
             }
-            expect(persistDevicePatchMock).toHaveBeenCalledTimes(1);
             const transientEngineWriteCount = deviceWrites(DEVICE_ID).length;
             if (winner === 'curve') {
                 fireEvent.pointerMove(loser, { pointerId: loserPointerId, clientY: 40 });
@@ -1289,18 +1421,15 @@ describe('ProofPanel', () => {
                 fireEvent.pointerUp(winningElement, { pointerId: winningPointerId });
             }
 
+            await waitFor(() => expect(totalCommitsAfterFirst()).toBe(2));
             expect(getProofState(DEVICE_ID).patch.eqBands[2]).toMatchObject({
                 freq: expectedBand.freq,
                 gain: expectedBand.gain,
             });
-            expect(persistDevicePatchMock).toHaveBeenCalledTimes(2);
-            expect(persistDevicePatchMock).toHaveBeenCalledWith(
-                DEVICE_ID,
-                expect.objectContaining({
-                    eq_band2_freq: expectedBand.freq,
-                    eq_band2_gain: expectedBand.gain,
-                })
-            );
+            expect(committedProjectPatches.get(DEVICE_ID)).toMatchObject({
+                eq_band2_freq: expectedBand.freq,
+                eq_band2_gain: expectedBand.gain,
+            });
             expect(deviceWrites(DEVICE_ID)).toHaveLength(transientEngineWriteCount);
 
             if (_end !== 'unmount') {
@@ -1339,12 +1468,12 @@ describe('ProofPanel', () => {
             }
             act(() => loadProofPatchWithAudio({ deviceId: DEVICE_ID, patch: replacement.patch }));
             expect(getProofState(DEVICE_ID).patch).toEqual(replacement.patch);
-            expect(persistDevicePatchMock).not.toHaveBeenCalled();
+            expect(executeUserAppAction).not.toHaveBeenCalled();
 
             endGesture(knob, unmount);
 
             expect(getProofState(DEVICE_ID).patch).toEqual(replacement.patch);
-            expect(persistDevicePatchMock).not.toHaveBeenCalled();
+            expect(executeUserAppAction).not.toHaveBeenCalled();
         }
     );
 
@@ -1373,12 +1502,12 @@ describe('ProofPanel', () => {
             });
 
             expect(getProofState(DEVICE_ID).patch).toEqual(replacementPatch);
-            expect(persistDevicePatchMock).not.toHaveBeenCalled();
+            expect(executeUserAppAction).not.toHaveBeenCalled();
 
             endGesture(knob, unmount);
 
             expect(getProofState(DEVICE_ID).patch).toEqual(replacementPatch);
-            expect(persistDevicePatchMock).not.toHaveBeenCalled();
+            expect(executeUserAppAction).not.toHaveBeenCalled();
         }
     );
 
@@ -1386,7 +1515,7 @@ describe('ProofPanel', () => {
         ['frequency', 0],
         ['gain', 1],
         ['Q', 2],
-    ] as const)('finalizes an accepted EQ %s rotary drag exactly once', (_field, fieldIndex) => {
+    ] as const)('finalizes an accepted EQ %s rotary drag exactly once', async (_field, fieldIndex) => {
         const bridge = makeBridge();
         bridges.set(DEVICE_ID, bridge);
         seedState({ uiLevel: 3 });
@@ -1400,11 +1529,11 @@ describe('ProofPanel', () => {
 
         fireEvent.pointerDown(knob, { button: 0, pointerId: 17, clientY: 100 });
         fireEvent.pointerMove(knob, { pointerId: 17, clientY: 80 });
-        expect(persistDevicePatchMock).not.toHaveBeenCalled();
+        expect(executeUserAppAction).not.toHaveBeenCalled();
 
         fireEvent.pointerUp(knob, { pointerId: 17 });
 
-        expect(persistDevicePatchMock).toHaveBeenCalledTimes(1);
+        await waitFor(() => expect(executeUserAppAction).toHaveBeenCalledTimes(1));
         expect(getProofState(DEVICE_ID).patch.presetId).toBeUndefined();
     });
 
@@ -1663,7 +1792,8 @@ describe('ProofPanel', () => {
         // bypassed Proof chain on the next project load.
         expect(deviceWrites(DEVICE_ID)).toContainEqual(['ab_bypass', 1]);
         expect(getProofState(DEVICE_ID).abBypass).toBe(true);
-        expect(persistDevicePatchMock).not.toHaveBeenCalled();
+        expect(persistDevicePatch).not.toHaveBeenCalled();
+        expect(executeUserAppAction).not.toHaveBeenCalled();
         expect(dry).toHaveAttribute('aria-checked', 'true');
         expect(wet).toHaveAttribute('aria-checked', 'false');
         expect(trackStore.value).toEqual(projectBefore);
@@ -1672,7 +1802,8 @@ describe('ProofPanel', () => {
         expect(dry).toHaveAttribute('aria-checked', 'false');
         expect(wet).toHaveAttribute('aria-checked', 'true');
         expect(getProofState(DEVICE_ID).abBypass).toBe(false);
-        expect(persistDevicePatchMock).not.toHaveBeenCalled();
+        expect(persistDevicePatch).not.toHaveBeenCalled();
+        expect(executeUserAppAction).not.toHaveBeenCalled();
         expect(trackStore.value).toEqual(projectBefore);
     });
 
@@ -1787,7 +1918,7 @@ describe('ProofPanel', () => {
         expect(screen.queryByText('Output Gain')).not.toBeInTheDocument();
     });
 
-    it('routes Level 3 patch edits through owned patch persistence and engine sync', () => {
+    it('routes Level 3 patch edits through owned setDeviceParameter actions', async () => {
         const bridge = makeBridge();
         bridges.set(DEVICE_ID, bridge);
         seedState({ uiLevel: 3 });
@@ -1801,9 +1932,16 @@ describe('ProofPanel', () => {
         expect(limiterToggle).toHaveAttribute('aria-pressed', 'true');
         fireEvent.click(limiterToggle);
 
+        await waitFor(() => expect(executeUserAppAction).toHaveBeenCalledTimes(1));
         expect(getProofState(DEVICE_ID).patch.limBypassed).toBe(true);
-        expect(persistDevicePatchMock).toHaveBeenCalledWith(DEVICE_ID, { lim_bypass: 1 });
-        expect(deviceWrites(DEVICE_ID)).toContainEqual(['lim_bypass', 1]);
+        expect(executeUserAppAction).toHaveBeenCalledWith(
+            expect.objectContaining({
+                type: 'setDeviceParameter',
+                payload: expect.objectContaining({ deviceId: DEVICE_ID, paramId: 'lim_bypass', value: 1 }),
+            }),
+            expect.any(Object)
+        );
+        expect(persistDevicePatch).not.toHaveBeenCalled();
     });
 
     const minHeightClasses = (element: HTMLElement | null | undefined): string[] =>

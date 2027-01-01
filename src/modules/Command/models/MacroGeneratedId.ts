@@ -249,6 +249,7 @@ export const macroGeneratedIdByActionType: {
     restoreCrossfadeClips: noGeneratedId,
     setClipGain: noGeneratedId,
     setClipColor: noGeneratedId,
+    setClipFollowAction: noGeneratedId,
     lockClip: noGeneratedId,
     consolidateSelection: noGeneratedId,
     bounceSelection: noGeneratedId,

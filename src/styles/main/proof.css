@@ -1,0 +1,210 @@
+/* Proof mastering panel: Chain loudness screen, target radio list, and whole-song readout. */
+.proof-loudness-top {
+    --proof-dev: var(--color-device-proof);
+    --proof-over: #e0a45c;
+    --proof-grid: rgb(255 238 214 / 0.055);
+    --proof-axis: rgb(255 238 214 / 0.16);
+    --proof-lead: rgb(255 238 214 / 0.2);
+    --proof-mark: #f0ece7;
+    --proof-row: #88837d;
+    --proof-body: 0.46;
+    --proof-foot: 0.1;
+    --proof-hot: 0.42;
+
+    display: flex;
+    gap: 18px;
+    height: 231px;
+    flex: none;
+    margin-top: 14px;
+}
+
+:root.light .proof-loudness-top {
+    --proof-dev: var(--color-device-proof);
+    --proof-over: #784307;
+    --proof-grid: rgb(48 42 36 / 0.1);
+    --proof-axis: rgb(48 42 36 / 0.26);
+    --proof-lead: rgb(48 42 36 / 0.34);
+    --proof-mark: #26221f;
+    --proof-row: #4d4640;
+    --proof-body: 0.5;
+    --proof-foot: 0.12;
+    --proof-hot: 0.42;
+}
+
+.proof-loudness-screen {
+    position: relative;
+    flex: 1 1 0;
+    min-width: 0;
+    height: 231px;
+    overflow: hidden;
+    border-radius: 4px;
+    background-color: var(--color-screen);
+    box-shadow: var(--shadow-recess);
+}
+
+.proof-loudness-screen svg {
+    display: block;
+}
+
+.proof-loudness-screen text {
+    font-family: var(--font-sans);
+    font-weight: 500;
+    font-size: 11px;
+    fill: var(--color-text-tertiary);
+    font-variant-numeric: tabular-nums;
+}
+
+.proof-loudness-targets {
+    position: absolute;
+    top: 26px;
+    right: 6px;
+    width: 130px;
+}
+
+.proof-loudness-target {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    width: 100%;
+    height: 28px;
+    padding: 0 10px;
+    border: 0;
+    border-radius: 3px;
+    background: transparent;
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 1.3;
+    font-variant-numeric: tabular-nums;
+    color: var(--proof-row);
+    cursor: pointer;
+}
+
+.proof-loudness-target:hover {
+    background: var(--color-choice-fill-hover);
+    color: var(--color-choice);
+}
+
+.proof-loudness-target[aria-checked='true'] {
+    background: var(--color-choice-fill);
+    color: var(--color-choice);
+}
+
+.proof-loudness-target:focus-visible {
+    outline: 1px solid var(--color-border-focus);
+    outline-offset: 2px;
+}
+
+.proof-whole {
+    flex: 0 0 202px;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    height: 231px;
+}
+
+.proof-whole-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-width: 0;
+}
+
+.proof-whole-title {
+    margin: 0;
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 1.3;
+    color: var(--color-text-primary);
+}
+
+.proof-whole-big {
+    display: block;
+    font-size: 56px;
+    font-weight: 300;
+    line-height: 56px;
+    letter-spacing: -0.02em;
+    margin: 6px 0 0 -3px;
+    color: var(--color-text-primary);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.proof-whole-big small {
+    font-size: 14px;
+    font-weight: 400;
+    letter-spacing: 0;
+    margin-left: 7px;
+    color: var(--color-text-tertiary);
+}
+
+.proof-whole-delta {
+    margin: 11px 0 0;
+    font-size: 12px;
+    line-height: 15px;
+    color: var(--color-text-secondary);
+}
+
+.proof-whole-alert {
+    margin: 2px 0 0;
+    font-size: 11px;
+    line-height: 14px;
+    color: var(--proof-over);
+}
+
+.proof-whole-dl {
+    margin: auto 0 0;
+}
+
+.proof-whole-row {
+    display: flex;
+    justify-content: space-between;
+    font-size: 12px;
+    line-height: 22px;
+    font-variant-numeric: tabular-nums;
+}
+
+.proof-whole:has([role='alert']) .proof-whole-row {
+    line-height: 18px;
+}
+
+@supports not selector(:has(*)) {
+    .proof-whole-has-alert .proof-whole-row {
+        line-height: 18px;
+    }
+}
+
+.proof-whole-row dt {
+    color: var(--color-text-tertiary);
+}
+
+.proof-whole-row dd {
+    margin: 0;
+    color: var(--color-text-primary);
+}
+
+.proof-hr {
+    height: 2px;
+    flex: none;
+    margin: 14px 0;
+    background: linear-gradient(180deg, var(--color-shadow-edge) 1px, var(--color-edge-sheet) 1px);
+}
+
+:root.light .proof-hr {
+    background: linear-gradient(180deg, var(--color-border-tile) 1px, transparent 1px);
+}
+
+@media (forced-colors: active) {
+    .proof-loudness-screen {
+        border: 1px solid CanvasText;
+    }
+
+    .proof-loudness-target[aria-checked='true'] {
+        outline: 1px solid Highlight;
+        color: HighlightText;
+        background: Highlight;
+    }
+
+    .proof-loudness-target:focus-visible {
+        outline: 2px solid Highlight;
+    }
+}

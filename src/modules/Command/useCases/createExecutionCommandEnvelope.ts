@@ -224,6 +224,7 @@ const seedMaterializerByActionType: {
     restoreCrossfadeClips: leaveSeedUnminted,
     setClipGain: leaveSeedUnminted,
     setClipColor: leaveSeedUnminted,
+    setClipFollowAction: leaveSeedUnminted,
     lockClip: leaveSeedUnminted,
     consolidateSelection: leaveSeedUnminted,
     bounceSelection: leaveSeedUnminted,

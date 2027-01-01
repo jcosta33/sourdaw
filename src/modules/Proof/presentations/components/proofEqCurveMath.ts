@@ -26,7 +26,10 @@ export const BAND_TYPE_LABELS: Record<number, string> = {
 
 export const clampFreq = (freq: number): number => Math.round(Math.max(MIN_FREQ, Math.min(MAX_FREQ, freq)));
 
-export const clampGain = (gain: number): number => Math.round(Math.max(-DB_RANGE, Math.min(DB_RANGE, gain)) * 2) / 2;
+export const clampGain = (gain: number): number => {
+    const rounded = Math.round(Math.max(-DB_RANGE, Math.min(DB_RANGE, gain)) * 2) / 2;
+    return rounded === 0 ? 0 : rounded;
+};
 
 export const freqToX = (freq: number, w: number): number =>
     (Math.log10(freq / MIN_FREQ) / Math.log10(MAX_FREQ / MIN_FREQ)) * w;

@@ -13,6 +13,7 @@ vi.mock('#/modules/Command/useCases', () => ({
     isAppActionCommittedError: vi.fn(() => false),
 }));
 vi.mock('#/modules/Arrangement/useCases', () => ({
+    describeTrackFlatten: vi.fn(),
     removeTrack: vi.fn(),
     splitClip: vi.fn(),
 }));

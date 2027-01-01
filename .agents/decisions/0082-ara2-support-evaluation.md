@@ -1,9 +1,10 @@
 ---
 type: adr
 id: 0082
-title: Defer ARA 2 support pending hosting isolation and archive storage
-status: proposed
+title: Support VST3 ARA 2 after helper-process isolation and archive storage
+status: accepted
 date: 2027-01-01
+accepted: 2027-01-01
 owner: The Sourdaw team
 sources:
     - https://github.com/Celemony/ARA_SDK
@@ -24,12 +25,13 @@ sources:
     - SECURITY.md
 ---
 
-# 0082 — Defer ARA 2 support pending hosting isolation and archive storage
+# 0082 — Support VST3 ARA 2 after helper-process isolation and archive storage
 
-**Proposed 2027-01-01 (pending owner decision; related #11022).** Research-only evaluation of
-ARA 2 (Audio Random Access) for pitch, timing, and spectral editing. No implementation or issue
-split is committed by this record; only the owner may mark this ADR accepted or select another
-option.
+**Accepted 2027-01-01 (owner decision for #11022).** The owner accepted **Build VST3 ARA 2 in
+sequence** behind concrete prerequisites (superseding the earlier proposed deferral draft), rather
+than deferring ARA 2 or pursuing CLAP/multi-format ARA 2. No runtime or host code, dependencies, or
+legal notice files change in this decision commit itself; implementation is split across the
+sequenced issues listed below.
 
 ## Context
 
@@ -52,8 +54,8 @@ performed.
 - **License terms.** `Celemony/ARA_SDK` is distributed under the **Apache License, Version 2.0**
   (`Copyright (c) 2012-2025, Celemony Software GmbH`). There are no direct licensing fees and no
   mandatory host certification or qualification program. Because Sourdaw's own `LICENSE` is
-  Apache-2.0, the license is compatible with Sourdaw's codebase and distribution. Adoption would
-  require retaining copyright/attribution notices and `NOTICE.txt` contents under Apache-2.0
+  Apache-2.0, the license is compatible with Sourdaw's codebase and distribution. Adoption requires
+  retaining copyright/attribution notices and `NOTICE.txt` contents under Apache-2.0
   Sections 4(c)–4(d), mirroring Sourdaw's existing `NOTICE` and
   `public/legal/PLUGIN-INTERFACE-NOTICES.txt` pattern.
 - **Trademarks.** Apache-2.0 Section 6 grants no trademark rights. "ARA", "Audio Random Access",
@@ -187,54 +189,73 @@ What ARA 2 uniquely adds beyond Knead:
 
 ## Options considered
 
-- **Option A — Defer ARA 2 (recommended).** Keep
-  [ADR 0031](0031-native-plugin-format-strategy.md),
-  [ADR 0003](0003-engine-owned-plugin-runtime-owner.md), and
-  [ADR 0021](0021-plugin-isolation-by-binary-with-per-plugin-override.md) as the current roadmap
-  focus. Close baseline plugin-hosting isolation and VST3 maturity first, continue improving built-in
-  Knead for monophonic editing, and keep `#11022` open until an owner decision.
-  - *Tradeoffs and risks:* Lowest near-term risk and zero C/C++ build-chain or archive-bloat burden;
-    leaves users needing polyphonic, spectral, or multi-track alignment ARA workflows on standard
-    insert-mode plugins or external editors.
-- **Option B — Scoped VST3-only ARA 2 prototype.** Add pure-Rust bindings against tagged
-  `Celemony/ARA_SDK` `2.3.0` (`ARAInterface.h` / `ARAVST3.h`, Apache-2.0, zero C/C++ build step),
-  scoped to a single-track clip effect, storing the ARA archive as a content-addressed `.sdaw`
-  sidecar blob outside inline Automerge and restricting it to single-user sessions (disabled or
-  conflict-locked during collaboration).
-  - *Tradeoffs and risks:* Avoids a C++ toolchain and inline CRDT bloat, but still forces deep
-    cross-cutting changes across clip identity, `HostedRuntime`, undo hooks, and freeze/offline
-    readiness onto an unisolated in-process plugin runtime.
-- **Option C — Full multi-format ARA 2 host (VST3 + CLAP).** Implement both `ARAVST3.h` and
-  `ARACLAP.h`, multi-track guide/region binding, collaborative archive UX, offline/freeze
-  readiness, and custom out-of-process ARA IPC.
+- **Option A — Build VST3 ARA 2 in sequence (accepted).** Commit to VST3 ARA 2 behind concrete
+  prerequisites: helper-process isolation (`#590` /
+  [ADR 0021](0021-plugin-isolation-by-binary-with-per-plugin-override.md); broader hosting
+  correctness tracked in `#6576`), out-of-band
+  content-addressed archive storage (`#11343`), `Celemony/ARA_SDK` `2.3.0` Apache-2.0
+  notice/trademark byte-pinning plus pure-Rust `ARA_API` (`ARAVST3.h`) C-vtable bindings
+  (`#11344`), and a first single-clip working case (`#11347`). This accepted Option A replaces the
+  earlier proposed deferral draft (from PR `#11305`).
+  - *Tradeoffs and risks:* Avoids a C/C++ toolchain and inline CRDT bloat, and avoids compounding
+    risk on an in-process plugin runtime, at the cost of a longer sequenced runway before ARA 2
+    workflows ship.
+- **Option B — Defer ARA 2 (not selected).** Keep hosting isolation and Knead focus without
+  committing a VST3 ARA 2 build sequence or splitting implementation issues. Rejected by the owner in
+  favor of a concrete sequenced build plan.
+- **Option C — Full multi-format ARA 2 host (VST3 + CLAP) (not selected).** Implement both
+  `ARAVST3.h` and `ARACLAP.h`, multi-track guide/region binding, collaborative archive UX,
+  offline/freeze readiness, and custom out-of-process ARA IPC.
   - *Tradeoffs and risks:* Highest cost and premature today: flagship ARA editors do not ship CLAP
-    builds, `free-audio/clap` has no ratified core ARA extension, baseline hosting isolation is
+    builds, `free-audio/clap` lacks a ratified core ARA extension, baseline hosting isolation is
     unshipped, and Celemony pruned draft ARA IPC in the 2.3 cycle.
 
-## Proposed recommendation & reopen criteria
+## Decision & sequenced build plan
 
-**Proposed recommendation: Option A (Defer ARA 2).**
+**Accepted decision: Option A — Build VST3 ARA 2 in sequence behind concrete prerequisites.**
 
-Re-evaluate ARA 2 in a follow-up decision or implementation plan only when all four triggers hold:
+Implementation follows this dependency chain:
 
-1. Helper-process plugin hosting isolation
-   ([ADR 0021](0021-plugin-isolation-by-binary-with-per-plugin-override.md)) is implemented and
-   stable.
-2. A content-addressed binary-asset storage design exists for large opaque plugin and document
-   archives outside inline Automerge state, with explicit collaboration conflict semantics and undo
-   snapshot bounds.
-3. Owner and user demand justifies polyphonic, spectral, or multi-track alignment workflows beyond
-   built-in Knead.
-4. Any future acceptance pins the exact tagged `Celemony/ARA_SDK` commit, retains its `LICENSE` and
-   `NOTICE.txt` in `public/legal/` and `release/open-source-inventory.json`, and complies with
-   Celemony trademark attribution.
+0. **Prerequisite 0 — Helper-process plugin hosting isolation (`#590`, [ADR 0021](0021-plugin-isolation-by-binary-with-per-plugin-override.md); broader plugin-hosting correctness tracked in `#6576`, which lists out-of-process containment as a non-goal pointing to `#590`).**
+   Baseline hosting isolation must exist before ARA 2 plugin code runs; `SECURITY.md` notes scan
+   isolation is not hosting isolation.
+1. **Step 1 — Out-of-band content-addressed binary archive store (`#11343`).**
+   Store opaque multi-clip plugin archives outside inline Automerge CRDT history (aligned with
+   [ADR 0014](0014-project-persistence-architecture.md) and collaboration asset bounds), with
+   bounded undo/redo archive-pointer swaps, explicit collaboration conflict outcomes (no silent
+   merge), and freeze staleness digest integration (`digestFreezePrintInput`).
+2. **Step 2 — Pin `Celemony/ARA_SDK` `2.3.0` Apache-2.0 notices and add pure-Rust `ARA_API` (`ARAVST3.h`) C-vtable bindings (`#11344`).**
+   Explicit **first ARA gate** before any ARA runtime code lands: byte-pin upstream `LICENSE` and
+   `NOTICE.txt` at tagged `Celemony/ARA_SDK` `2.3.0` under Apache-2.0 Sections 4(c)–4(d) in
+   `public/legal/PLUGIN-INTERFACE-NOTICES.txt` and `release/open-source-inventory.json` (plus
+   `public/legal/DEPENDENCY-LICENSES.txt` if a crate dependency is added), enforce Section 6
+   trademark non-endorsement for "ARA", "Audio Random Access", "Celemony", and "Melodyne" (no
+   Celemony logos), and declare pure-Rust `#[repr(C)]` vtable bindings preserving the zero C/C++
+   build edge per [ADR 0031](0031-native-plugin-format-strategy.md) (no C++ `ARA_Library`).
+3. **Step 3 — First working single-clip VST3 ARA 2 host case (`#11347`).**
+   Single audio clip on one audio track bound to a VST3 ARA 2 plugin inside helper-process
+   isolation ([ADR 0021](0021-plugin-isolation-by-binary-with-per-plugin-override.md)), non-RT
+   `DocumentController` / `AudioSource` / `AudioModification` / `PlaybackRegion` lifecycle
+   ([ADR 0003](0003-engine-owned-plugin-runtime-owner.md)), archive persistence via `#11343` with
+   save/reopen/undo/redo and explicit collaboration conflict handling, and freeze/offline export
+   readiness (`freezeTrack.ts`, `offline.rs`, `initStalenessDetection.ts`).
 
-## Consequences (if accepted as proposed)
+**Explicit scope exclusions:**
 
-- No ARA 2 runtime or host code, dependencies, legal notices, or implementation issues are added now.
-- VST3 and CLAP hosting work continues without adding ARA complexity; Knead remains Sourdaw's
-  built-in pitch-editing surface.
-- Users relying on Melodyne, SpectraLayers, Revoice Pro, VocAlign, Auto-Tune Graph Mode, or
-  Synthesizer V via ARA 2 cannot use clip-integrated ARA workflows in Sourdaw (standard insert-mode
-  plugins remain governed by [ADR 0031](0031-native-plugin-format-strategy.md)).
-- Issue `#11022` remains open until the owner ratifies Option A or directs Option B or Option C.
+- CLAP ARA 2 (`ARACLAP.h`).
+- Multi-track guide/dub alignment beyond the first working case.
+- AU and VST2 (permanently excluded per [ADR 0031](0031-native-plugin-format-strategy.md)).
+- Field-level CRDT merging of opaque ARA archives.
+
+## Consequences
+
+- Accepting this ADR resolves `#11022` (closed when this change merges) and transfers
+  implementation tracking to `#590`, `#6576`, `#11343`, `#11344`, and `#11347`.
+- No runtime or host code, dependencies, or legal notice files change in this commit; `#11344` gates
+  any ARA runtime code behind byte-pinned Apache-2.0 notices and trademark attribution.
+- Built-in Knead remains Sourdaw's monophonic pitch-editing surface while VST3 ARA 2 prerequisites
+  advance.
+- Standard insert-mode VST3 and CLAP hosting continues under
+  [ADR 0031](0031-native-plugin-format-strategy.md); VST2 and AU remain permanently excluded.
+- Until `#11347` lands, clip-integrated ARA workflows for Melodyne, SpectraLayers, Revoice Pro,
+  VocAlign, Auto-Tune Graph Mode, and Synthesizer V are not yet available.

@@ -63,6 +63,7 @@ export const SetlistPanel = (): ReactElement => {
                     autoAdvance={state.autoAdvance}
                     endPassed={endPassed}
                     blockedByLoop={blockedByLoop}
+                    nowFocusHandlers={controlFocusHandlers}
                     keyFocusHandlers={controlFocusHandlers}
                 />
                 <SetlistSongList

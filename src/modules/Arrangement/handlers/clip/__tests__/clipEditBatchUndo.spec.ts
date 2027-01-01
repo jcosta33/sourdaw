@@ -257,6 +257,10 @@ const midiEdits: Array<{ name: string; edit: AppAction }> = [
     { name: 'muteClip', edit: { type: 'muteClip', payload: { clipId: CLIP_ID, muted: true } } },
     { name: 'lockClip', edit: { type: 'lockClip', payload: { clipId: CLIP_ID, locked: true } } },
     { name: 'setClipColor', edit: { type: 'setClipColor', payload: { clipId: CLIP_ID, color: '#00ff00' } } },
+    {
+        name: 'setClipFollowAction',
+        edit: { type: 'setClipFollowAction', payload: { clipId: CLIP_ID, followAction: 'stop' } },
+    },
     { name: 'nudgeClip', edit: { type: 'nudgeClip', payload: { clipId: CLIP_ID, beats: 1 } } },
     { name: 'trimClipEnd', edit: { type: 'trimClipEnd', payload: { clipId: CLIP_ID, newEndBeat: 3 } } },
     { name: 'trimClipEnd past the split', edit: { type: 'trimClipEnd', payload: { clipId: CLIP_ID, newEndBeat: 6 } } },
@@ -359,6 +363,10 @@ const RIGHT_FRAGMENT_EDITS: Array<{ name: string; edit: AppAction }> = [
     },
     { name: 'renameClip', edit: { type: 'renameClip', payload: { clipId: RIGHT_CLIP_ID, name: 'Renamed' } } },
     { name: 'setClipColor', edit: { type: 'setClipColor', payload: { clipId: RIGHT_CLIP_ID, color: '#00ff00' } } },
+    {
+        name: 'setClipFollowAction',
+        edit: { type: 'setClipFollowAction', payload: { clipId: RIGHT_CLIP_ID, followAction: 'stop' } },
+    },
     { name: 'muteClip', edit: { type: 'muteClip', payload: { clipId: RIGHT_CLIP_ID, muted: true } } },
     { name: 'lockClip', edit: { type: 'lockClip', payload: { clipId: RIGHT_CLIP_ID, locked: true } } },
     {
@@ -474,6 +482,7 @@ const EDIT_NAMES = [
     'muteClip',
     'lockClip',
     'setClipColor',
+    'setClipFollowAction',
     'setClipFade',
     'nudgeClip',
     'trimClipStart',
@@ -489,6 +498,7 @@ function editOf(name: EditName, kind: ClipKind): AppAction {
         muteClip: { type: 'muteClip', payload: { clipId: CLIP_ID, muted: true } },
         lockClip: { type: 'lockClip', payload: { clipId: CLIP_ID, locked: true } },
         setClipColor: { type: 'setClipColor', payload: { clipId: CLIP_ID, color: '#00ff00' } },
+        setClipFollowAction: { type: 'setClipFollowAction', payload: { clipId: CLIP_ID, followAction: 'stop' } },
         setClipFade: { type: 'setClipFade', payload: { clipId: CLIP_ID, fadeInBeats: 1, fadeOutBeats: 1 } },
         nudgeClip: nudgeBy(1),
         trimClipStart: trimStartTo(startBeat),

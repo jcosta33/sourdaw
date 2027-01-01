@@ -254,6 +254,7 @@ vi.mock('#/modules/Routing/useCases', async (importOriginal) => {
         restoreClapAuxReturnFromProject: actual.restoreClapAuxReturnFromProject,
         addSidechainRoute: vi.fn(),
         addSidechainRouteSnapshot: vi.fn(),
+        readSidechainRouteSnapshot: vi.fn(),
         ensureBusStrip: vi.fn(),
         getAllSidechainRoutes: vi.fn(),
         getSidechainRoutesForTrack: vi.fn(),

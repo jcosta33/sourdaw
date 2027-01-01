@@ -130,19 +130,27 @@ export const KEYBOARD_BLACK_MAP: Record<string, number> = {
     KeyP: 15, // D#+1
 };
 
-/** The character a mapped physical key carries on a US layout. */
-function computerKeyLetter(code: string): string {
+/** The character a mapped physical key carries in the active layout, falling back to US labels. */
+export function computerKeyLabel(code: string, layoutMap: ReadonlyMap<string, string> | null = null): string {
+    const trimmed = layoutMap?.get(code)?.trim();
+    if (trimmed !== undefined && trimmed.length > 0) {
+        const upper = trimmed.toUpperCase();
+        return upper.length === 1 ? upper : trimmed;
+    }
     if (code === 'Semicolon') {
         return ';';
     }
     return code.replaceAll('Key', '');
 }
 
-/** The notes the computer keyboard reaches at an octave, each with the letter of the key that plays it. */
-export function computerKeyLetters(octave: number): ReadonlyMap<number, string> {
+/** The notes the computer keyboard reaches at an octave, each with the label of the key that plays it. */
+export function computerKeyLetters(
+    octave: number,
+    layoutMap: ReadonlyMap<string, string> | null = null
+): ReadonlyMap<number, string> {
     const rootMidi = (octave + 1) * 12;
     const mapped = Object.entries({ ...KEYBOARD_WHITE_MAP, ...KEYBOARD_BLACK_MAP });
-    return new Map(mapped.map(([code, semitone]) => [rootMidi + semitone, computerKeyLetter(code)]));
+    return new Map(mapped.map(([code, semitone]) => [rootMidi + semitone, computerKeyLabel(code, layoutMap)]));
 }
 
 /**

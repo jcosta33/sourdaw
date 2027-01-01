@@ -55,6 +55,7 @@ import {
 import { runProjectLoadTransaction, setProjectIdentityTransitionDependencies } from '#/modules/Project/useCases';
 import { defaultTransportState, transportStore } from '#/modules/Transport/stores';
 
+import { TARGET_LABELS, type ProofTarget } from '../../../models/ProofPatch';
 import { getProofPatchParameterValues } from '../../../services/getProofPatchParameterValues';
 import { getProofState, proofStore, updateProofMeters } from '../../../stores/proofStore';
 import { proofLimiterCeiling } from '../../../useCases/proofParamBridge/proofLimiterCeiling';
@@ -175,8 +176,14 @@ function selectSection(name: string): void {
     expect(within(tablist).getByRole('tab', { name })).toHaveAttribute('aria-selected', 'true');
 }
 
-function chooseTarget(value: string): void {
-    fireEvent.change(screen.getByRole('combobox', { name: 'Target' }), { target: { value } });
+function getTargetRadio(value: Exclude<ProofTarget, 'custom'>): HTMLElement {
+    const label = TARGET_LABELS[value];
+    const group = screen.getByRole('radiogroup', { name: 'Target' });
+    return within(group).getByRole('radio', { name: new RegExp(`^${label}(?:$|−|-)`) });
+}
+
+function chooseTarget(value: Exclude<ProofTarget, 'custom'>): void {
+    fireEvent.click(getTargetRadio(value));
 }
 
 function choosePreset(presetId: string): void {
@@ -403,7 +410,7 @@ describe('Proof cumulative disclosure in project truth', () => {
         await act(() => redo());
         expectProofParameters({ ...initial, target_mode: 3, target_lufs: -23 });
         expect(getProofState('a').patch).toMatchObject({ target: 'broadcast', targetLufs: -23, limCeiling: -3 });
-        expect(screen.getByRole('combobox', { name: 'Target' })).toHaveValue('broadcast');
+        expect(getTargetRadio('broadcast')).toHaveAttribute('aria-checked', 'true');
         expect(audioEngine.updateDeviceParam).not.toHaveBeenCalled();
         expect(audioEngine.updateDevicePatch).not.toHaveBeenCalled();
     });
@@ -477,15 +484,15 @@ describe('Proof cumulative disclosure in project truth', () => {
         await seedSentinel();
         render(<ProofPanel deviceId="a" />);
 
-        const streaming = screen.getByRole('combobox', { name: 'Target' });
-        expect(streaming).toHaveValue('streaming');
-        fireEvent.click(screen.getByRole('button', { name: 'Apply target' }));
+        const streaming = getTargetRadio('streaming');
+        expect(streaming).toHaveAttribute('aria-checked', 'true');
+        fireEvent.click(streaming);
         await waitFor(() => expectProofParameters({ target_mode: 0, target_lufs: -14 }));
         expect(captureUndoHistory().past).toHaveLength(2);
 
         await act(() => undo());
         expectProofParameters({ target_mode: 0 });
-        expect(streaming).toHaveValue('streaming');
+        expect(streaming).toHaveAttribute('aria-checked', 'true');
     });
 
     it('reapplies a selected preset and leaves a saved custom Target untouched', async () => {
@@ -503,16 +510,21 @@ describe('Proof cumulative disclosure in project truth', () => {
 
         seedProofParameters({ target_mode: 5, target_lufs: -18 });
         act(() => proofStore.set({}));
-        await waitFor(() => expect(screen.getByRole('combobox', { name: 'Target' })).toHaveValue('custom'));
-        expect(screen.getByRole('button', { name: 'Apply target' })).toBeDisabled();
+        const loudness = screen.getByRole('region', { name: 'Loudness' });
+        const radios = within(within(loudness).getByRole('radiogroup', { name: 'Target' })).getAllByRole('radio');
+        await waitFor(() => {
+            for (const radio of radios) {
+                expect(radio).toHaveAttribute('aria-checked', 'false');
+            }
+        });
         expect(projectParameter('a', 'target_lufs')).toBe(-18);
-        expect(screen.getByLabelText('Target loudness')).toHaveTextContent('-18.0 LUFS');
+        expect(within(loudness).getByText('Custom')).toBeVisible();
+        expect(within(loudness).getByText('−18 LUFS')).toBeVisible();
     });
 
     it('recovers explicit preset identity through target Undo and the saved session history', async () => {
         render(<ProofPanel deviceId="a" />);
         const preset = screen.getByRole('group', { name: 'Preset' });
-        const target = screen.getByRole('combobox', { name: 'Target' });
         choosePreset('streaming');
         await waitFor(() => expect(preset).toHaveTextContent(/^Streaming Master$/));
         const history = captureUndoHistory();
@@ -523,12 +535,12 @@ describe('Proof cumulative disclosure in project truth', () => {
         expect(preset).toHaveTextContent(/^Streaming Master$/);
         expect(captureUndoHistory()).toEqual(history);
         expect(audioEngine.updateDeviceParam).toHaveBeenCalledWith('track', 'a', 'lim_ceiling', -1);
-        await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Apply target' })));
+        await act(async () => fireEvent.click(getTargetRadio('streaming')));
         expect(preset).toHaveTextContent(/^Streaming Master$/);
         expect(captureUndoHistory()).toEqual(history);
 
         chooseTarget('broadcast');
-        await waitFor(() => expect(target).toHaveValue('broadcast'));
+        await waitFor(() => expect(getTargetRadio('broadcast')).toHaveAttribute('aria-checked', 'true'));
         expect(preset).toHaveTextContent(/^Custom · Streaming Master$/);
         expect(getProofState('a').patch.name).toBe('Streaming Master');
         expect(captureUndoHistory().past).toHaveLength(2);
@@ -539,7 +551,7 @@ describe('Proof cumulative disclosure in project truth', () => {
 
         await act(() => undo());
         expect(preset).toHaveTextContent(/^Streaming Master$/);
-        expect(target).toHaveValue('streaming');
+        expect(getTargetRadio('streaming')).toHaveAttribute('aria-checked', 'true');
         expect(getProofState('a').patch.name).toBe('Streaming Master');
         stampSessionUndoWitness();
         registerHandlers();
@@ -547,11 +559,11 @@ describe('Proof cumulative disclosure in project truth', () => {
 
         await act(() => redo());
         expect(preset).toHaveTextContent(/^Custom · Streaming Master$/);
-        expect(target).toHaveValue('broadcast');
+        expect(getTargetRadio('broadcast')).toHaveAttribute('aria-checked', 'true');
         expect(getProofState('a').patch.name).toBe('Streaming Master');
 
         chooseTarget('streaming');
-        await waitFor(() => expect(target).toHaveValue('streaming'));
+        await waitFor(() => expect(getTargetRadio('streaming')).toHaveAttribute('aria-checked', 'true'));
         expect(preset).toHaveTextContent(/^Custom · Streaming Master$/);
         const numericallyEqual = captureUndoHistory();
         choosePreset('streaming');
@@ -1375,6 +1387,7 @@ describe('Proof cumulative disclosure in project truth', () => {
             expect(captureUndoHistory().past).toMatchObject([
                 { action: { type: 'setDeviceParameter', payload: { paramId: 'lim_ceiling', value: first } } },
                 { action: { type: 'setDeviceParameter', payload: { paramId: 'lim_ceiling', value: -12 } } },
+                { action: { type: 'setDeviceParameter', payload: { paramId: 'eq_bypass', value: 1 } } },
             ]);
         } finally {
             held.resolve();

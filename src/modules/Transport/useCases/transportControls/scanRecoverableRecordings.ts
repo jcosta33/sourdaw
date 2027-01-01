@@ -8,11 +8,33 @@ import {
     type RecoverableRecordingTakeItem,
 } from '../../stores/recoveredRecordingsStore';
 
+function notifyFoundRecoverableTakes({
+    count,
+    hadTakesForProject,
+    silent,
+}: {
+    count: number;
+    hadTakesForProject: boolean;
+    silent: boolean;
+}): void {
+    if (silent || count === 0 || hadTakesForProject) {
+        return;
+    }
+    let countLabel = `${String(count)} unfinished recordings were found from a previous session.`;
+    if (count === 1) {
+        countLabel = '1 unfinished recording was found from a previous session.';
+    }
+    notifyUser(`${countLabel} Recover or discard it from the project bar.`, 'warning');
+}
+
 /**
  * Scan OPFS for unlocked crash-recovered takes belonging to `projectId` and
  * publish them to `recoveredRecordingsStore` if the scan is still current.
  */
-export async function scanRecoverableRecordings(projectId: string | null): Promise<RecoverableRecordingTakeItem[]> {
+export async function scanRecoverableRecordings(
+    projectId: string | null,
+    options?: { silent?: boolean }
+): Promise<RecoverableRecordingTakeItem[]> {
     const generation = ++recoveredRecordingsScanState.generation;
     const previousState = recoveredRecordingsStore.value;
     const hadTakesForProject =
@@ -26,12 +48,6 @@ export async function scanRecoverableRecordings(projectId: string | null): Promi
         return [];
     }
     recoveredRecordingsStore.set({ projectId, takes });
-    if (takes.length > 0 && !hadTakesForProject) {
-        const countLabel =
-            takes.length === 1
-                ? '1 unfinished recording was found from a previous session.'
-                : `${String(takes.length)} unfinished recordings were found from a previous session.`;
-        notifyUser(`${countLabel} Recover or discard it from the project bar.`, 'warning');
-    }
+    notifyFoundRecoverableTakes({ count: takes.length, hadTakesForProject, silent: options?.silent === true });
     return takes;
 }

@@ -303,6 +303,7 @@ const projectClipActionByActionType: {
     restoreCrossfadeClips: keepState,
     setClipGain: projectClipFieldEdit,
     setClipColor: projectClipFieldEdit,
+    setClipFollowAction: projectClipFieldEdit,
     lockClip: projectClipFieldEdit,
     consolidateSelection: keepState,
     bounceSelection: keepState,

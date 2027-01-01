@@ -36,4 +36,6 @@
 
 @import './main/undo-history.css';
 
+@import './main/proof.css';
+
 @import './main/branches.css';

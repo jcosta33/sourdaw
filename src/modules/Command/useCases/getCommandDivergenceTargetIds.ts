@@ -233,6 +233,7 @@ const extraTargetsByActionType: {
     restoreCrossfadeClips: noExtraTargets,
     setClipGain: noExtraTargets,
     setClipColor: noExtraTargets,
+    setClipFollowAction: noExtraTargets,
     lockClip: noExtraTargets,
     consolidateSelection: noExtraTargets,
     bounceSelection: noExtraTargets,

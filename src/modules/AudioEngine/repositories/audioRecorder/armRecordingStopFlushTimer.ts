@@ -7,7 +7,7 @@ export function armRecordingStopFlushTimer(session: RecordingSession): void {
     const { trackId } = session;
     session.stopFlushTimer = setTimeout(() => {
         const stalled = activeSessions.get(trackId);
-        if (stalled !== session) {
+        if (stalled !== session || session.settlingPartial) {
             return;
         }
         logger.error(
@@ -15,6 +15,10 @@ export function armRecordingStopFlushTimer(session: RecordingSession): void {
                 `Recording worker did not flush within ${STOP_FLUSH_TIMEOUT_MS}ms on track ${trackId}; forcing teardown`
             )
         );
+        if (session.onFlushTimeout) {
+            session.onFlushTimeout();
+            return;
+        }
         settleRecordingSession(session, { kind: 'failed', reason: 'flush-timeout' });
     }, STOP_FLUSH_TIMEOUT_MS);
 }

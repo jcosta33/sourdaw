@@ -18,11 +18,24 @@ import { resetLoopStationForProject } from '../resetLoopStationForProject';
 import { stopSlot } from '../stopSlot';
 import { triggerSlot } from '../triggerSlot';
 
-const { cacheAudioBuffer, getAudioContext, notifyUser, projectPosition } = vi.hoisted(() => ({
+const {
+    cacheAudioBuffer,
+    ensureCachedAudioBuffersDurable,
+    getAudioContext,
+    notifyUser,
+    projectPosition,
+    scanRecoverableRecordings,
+} = vi.hoisted(() => ({
     cacheAudioBuffer: vi.fn(),
+    ensureCachedAudioBuffersDurable: vi.fn(async () => ({
+        status: 'durable' as const,
+        isCurrent: () => true,
+        release: vi.fn(),
+    })),
     getAudioContext: vi.fn(),
     notifyUser: vi.fn(),
     projectPosition: vi.fn(),
+    scanRecoverableRecordings: vi.fn().mockResolvedValue([]),
 }));
 const command = vi.hoisted(() => ({ executeAppAction: vi.fn() }));
 
@@ -37,6 +50,7 @@ vi.mock('#/modules/Arrangement/useCases', () => ({
 vi.mock('#/modules/AudioEngine/useCases', () => ({
     cacheAudioBuffer,
     createNativeRecordingCaptureClock: () => ({ read: () => ({ carrier: 'browser' }) }),
+    ensureCachedAudioBuffersDurable,
     getAudioContext,
     getCompensationDelay: () => 0,
     openCachedAudioBufferHold: () => ({ retain: vi.fn(), release: vi.fn() }),
@@ -68,6 +82,7 @@ vi.mock('#/modules/Transport/useCases', async () => {
         beatAtSecondsFromAnchor: vi.fn((_changes: unknown, anchor: number, seconds: number) => anchor + 2 * seconds),
         createMusicalPositionProjector: () => projectPosition,
         getConstantMeterInRange: mockGetConstantMeterInRange,
+        scanRecoverableRecordings,
         secondsBetweenBeats: (_changes: unknown, from: number, to: number, tempo: number) => ((to - from) * 60) / tempo,
     };
 });
@@ -118,13 +133,27 @@ function createBuffer(numberOfChannels: number, length: number, rate: number): A
 
 function openCapture() {
     const firstFrame = Promise.withResolvers<{ sampleZeroContextFrame: number; sampleRate: number }>();
-    const terminal = Promise.withResolvers<{
-        kind: 'completed';
-        sampleZeroContextFrame: number;
-        sampleRate: number;
-        inputLatencySeconds: null;
-        buffer: AudioBuffer;
-    }>();
+    const terminal = Promise.withResolvers<
+        | {
+              kind: 'completed';
+              sampleZeroContextFrame: number;
+              sampleRate: number;
+              inputLatencySeconds: null;
+              buffer: AudioBuffer;
+          }
+        | {
+              kind: 'partial';
+              sampleZeroContextFrame: number | null;
+              sampleRate: number;
+              frameCount: number;
+              reason: 'storage-write-failed' | 'ring-overrun' | 'worker-crash' | 'worker-error' | 'flush-timeout';
+              detail: string;
+              inputLatencySeconds: null;
+              correctedQuanta: number;
+              buffer: AudioBuffer;
+              finalizeTempFile: (outcome: 'committed' | 'preserve-for-recovery') => Promise<void>;
+          }
+    >();
     const handle = { firstFrame: firstFrame.promise, terminal: terminal.promise, stop: vi.fn(), dispose: vi.fn() };
     const startCapture = vi.fn(() => handle);
     injectDependencies(beginLoopStationFirstPass, { startCapture });
@@ -142,6 +171,26 @@ function openCapture() {
                 inputLatencySeconds: null,
                 buffer: createBuffer(2, frames, sampleRate),
             }),
+        partial: (
+            sampleZeroContextFrame: number | null,
+            frames: number,
+            reason: 'storage-write-failed' | 'ring-overrun' | 'worker-crash' = 'storage-write-failed',
+            finalizeTempFile = vi.fn().mockResolvedValue(undefined)
+        ) => {
+            terminal.resolve({
+                kind: 'partial',
+                sampleZeroContextFrame,
+                sampleRate,
+                frameCount: frames,
+                reason,
+                detail: 'stopped early',
+                inputLatencySeconds: null,
+                correctedQuanta: 0,
+                buffer: createBuffer(2, frames, sampleRate),
+                finalizeTempFile,
+            });
+            return finalizeTempFile;
+        },
     };
 }
 
@@ -654,6 +703,53 @@ describe('fixed Loop Station first-pass capture', () => {
 
         await vi.waitFor(() =>
             expect(readSlot()).toMatchObject({ lengthBeats: 4, recordedBeatsPerBar: null, state: 'stopped' })
+        );
+    });
+
+    it('installs a partial first pass ending at the last good frame and commits temp file removal', async () => {
+        const input = openCapture();
+        vi.mocked(beatAtSecondsFromAnchor).mockImplementation((_c, anchor, seconds) => anchor + seconds * 2);
+        beginLoopStationFirstPass(slot);
+        input.publishStart(20_000);
+        const finalizeTempFile = input.partial(20_000, 1_500, 'ring-overrun');
+
+        await vi.waitFor(() => expect(finalizeTempFile).toHaveBeenCalledExactlyOnceWith('committed'));
+        expect(readSlot()).toMatchObject({ lengthBeats: 3, state: 'stopped', layers: [{ layerIndex: 0 }] });
+        expect(notifyUser).toHaveBeenCalledWith(expect.stringContaining('computer fell behind'), 'warning');
+    });
+
+    it('preserves Loop Station temp file for recovery when partial first-pass commit fails', async () => {
+        const input = openCapture();
+        command.executeAppAction.mockRejectedValueOnce(new Error('storage full'));
+        beginLoopStationFirstPass(slot);
+        input.publishStart(20_000);
+        const finalizeTempFile = input.partial(20_000, 1_500, 'storage-write-failed');
+
+        await vi.waitFor(() => expect(finalizeTempFile).toHaveBeenCalledExactlyOnceWith('preserve-for-recovery'));
+        expect(readSlot()).toMatchObject({ state: 'empty', layers: [] });
+        expect(scanRecoverableRecordings).toHaveBeenCalledWith(null, { silent: true });
+        expect(notifyUser).toHaveBeenCalledWith(
+            expect.stringContaining('temporary recording was kept for recovery'),
+            'error'
+        );
+    });
+
+    it('preserves Loop Station temp file for recovery when partial first-pass durability fails', async () => {
+        const input = openCapture();
+        vi.mocked(beatAtSecondsFromAnchor).mockImplementation((_c, anchor, seconds) => anchor + seconds * 2);
+        ensureCachedAudioBuffersDurable.mockResolvedValueOnce({
+            status: 'failed',
+            failedIds: ['layer-1'],
+        } as unknown as Awaited<ReturnType<typeof ensureCachedAudioBuffersDurable>>);
+        beginLoopStationFirstPass(slot);
+        input.publishStart(20_000);
+        const finalizeTempFile = input.partial(20_000, 1_500, 'storage-write-failed');
+
+        await vi.waitFor(() => expect(finalizeTempFile).toHaveBeenCalledExactlyOnceWith('preserve-for-recovery'));
+        expect(scanRecoverableRecordings).toHaveBeenCalledWith(null, { silent: true });
+        expect(notifyUser).toHaveBeenCalledWith(
+            expect.stringContaining('temporary recording was kept for recovery'),
+            'error'
         );
     });
 });

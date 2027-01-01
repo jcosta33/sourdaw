@@ -198,6 +198,7 @@ const restoredMidiOwnerIdsByActionType: {
     restoreCrossfadeClips: noOwnerIds,
     setClipGain: noOwnerIds,
     setClipColor: noOwnerIds,
+    setClipFollowAction: noOwnerIds,
     lockClip: noOwnerIds,
     consolidateSelection: noOwnerIds,
     bounceSelection: noOwnerIds,

@@ -186,6 +186,7 @@ export const dynamicEffectProofKindByActionType: { readonly [Type in AppActionTy
     restoreCrossfadeClips: 'none',
     setClipGain: 'none',
     setClipColor: 'none',
+    setClipFollowAction: 'none',
     lockClip: 'none',
     consolidateSelection: 'none',
     bounceSelection: 'none',
