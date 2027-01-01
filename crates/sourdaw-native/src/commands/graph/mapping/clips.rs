@@ -1,15 +1,16 @@
 use super::super::registry::{GraphRegistry, RealizedClip, StripKind};
 use super::super::wire::{
-    ClipPlaybackPayload, ClipWindowPayload, FadeInPayload, FadeOutPayload, GraphBatchPayload,
-    GraphCommandPayload,
+    ClipPlaybackPayload, ClipWindowPayload, FadeInPayload, FadeOutPayload, FractionalFadeInterval,
+    GraphBatchPayload, GraphCommandPayload,
 };
 use super::units::{finite, frames_u32, seconds_to_frames};
 use super::MappedBatch;
-use crate::commands::graph_refusals::GraphRefusal;
+use crate::commands::graph_refusals::{GraphRefusal, ValueRefusal};
 use crate::state::TimelineSamplePool;
 use daw_engine::scheduler::GraphCommand;
 use daw_engine::timeline::{
-    ClipFade, ClipPassScope, ClipPlacement, ClipPlayback, ClipWindow, TimelineClip, MAX_TRACK_CLIPS,
+    ClipFade, ClipFadeInterval, ClipPassScope, ClipPlacement, ClipPlayback, ClipWindow,
+    TimelineClip, MAX_TRACK_CLIPS,
 };
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -82,13 +83,13 @@ pub(in crate::commands::graph) fn map_schedule_clip(
 
     let micro_fade_frames = frames_u32(
         seconds_to_frames(
-            playback.fade.micro_fade_seconds,
+            playback.fade.legacy.micro_fade_seconds,
             sample_rate,
             "microFadeSeconds",
         )?,
         "microFadeSeconds",
     )?;
-    let fade_in_frames = match &playback.fade.fade_in {
+    let mut fade_in_frames = match &playback.fade.legacy.fade_in {
         None => None,
         Some(FadeInPayload {
             reaches_full_at: None,
@@ -104,7 +105,7 @@ pub(in crate::commands::graph) fn map_schedule_clip(
         }
     };
     let clip_end_frame = start_frame.saturating_add(length_frames);
-    let fade_out_frames = match &playback.fade.fade_out {
+    let mut fade_out_frames = match &playback.fade.legacy.fade_out {
         None => None,
         Some(FadeOutPayload { begins_at: None }) => Some(0),
         Some(FadeOutPayload {
@@ -126,6 +127,29 @@ pub(in crate::commands::graph) fn map_schedule_clip(
                 clip_end_frame.saturating_sub(at),
                 "fadeOut span",
             )?)
+        }
+    };
+
+    let (fade_in_interval, fade_out_interval) = match &playback.fade.intervals {
+        None => (None, None),
+        Some(intervals) => {
+            let fade_in = intervals
+                .fade_in
+                .as_ref()
+                .map(|side| map_fade_interval(side, sample_rate, start_frame))
+                .transpose()?;
+            let fade_out = intervals
+                .fade_out
+                .as_ref()
+                .map(|side| map_fade_interval(side, sample_rate, start_frame))
+                .transpose()?;
+            if fade_in.is_some() {
+                fade_in_frames = None;
+            }
+            if fade_out.is_some() {
+                fade_out_frames = None;
+            }
+            (fade_in, fade_out)
         }
     };
 
@@ -170,6 +194,8 @@ pub(in crate::commands::graph) fn map_schedule_clip(
         placement,
         window,
         actual_playback,
+        fade_in_interval,
+        fade_out_interval,
         scope,
     );
     let clip = TimelineClip::new(
@@ -181,6 +207,7 @@ pub(in crate::commands::graph) fn map_schedule_clip(
         placement,
         actual_playback,
     )
+    .with_fade_intervals(fade_in_interval, fade_out_interval)
     .with_pass_scope(scope)
     .with_window(window)
     .ok_or(GraphRefusal::ClipWindowPastParent {
@@ -192,6 +219,34 @@ pub(in crate::commands::graph) fn map_schedule_clip(
         return Err(unknown_strip());
     }
     Ok(())
+}
+
+pub(in crate::commands::graph) fn map_fade_interval(
+    side: &FractionalFadeInterval,
+    sample_rate: f32,
+    parent_start: u64,
+) -> Result<ClipFadeInterval, ValueRefusal> {
+    const MAX_EXACT_FRAME: f64 = 9_007_199_254_740_992.0;
+    let refusal = || ValueRefusal::ExceedsFrameRange {
+        what: "fractional fade interval".to_string(),
+    };
+    let start = side.start_time * f64::from(sample_rate);
+    let end = side.end_time * f64::from(sample_rate);
+    if parent_start > MAX_EXACT_FRAME as u64
+        || !start.is_finite()
+        || !end.is_finite()
+        || start.abs() > MAX_EXACT_FRAME
+        || end.abs() > MAX_EXACT_FRAME
+    {
+        return Err(refusal());
+    }
+    ClipFadeInterval::new(
+        start - parent_start as f64,
+        end - parent_start as f64,
+        side.start_gain as f32,
+        side.end_gain as f32,
+    )
+    .ok_or_else(refusal)
 }
 
 /// One window frame as the whole engine frame it must already be. A frame

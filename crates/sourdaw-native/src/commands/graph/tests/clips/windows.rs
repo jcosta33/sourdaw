@@ -9,7 +9,9 @@ use crate::commands::graph_refusals::GraphRefusal;
 use crate::state::{TimelineSample, TimelineSamplePool};
 use daw_engine::offline::OfflineRenderer;
 use daw_engine::scheduler::GraphCommand;
-use daw_engine::timeline::{ClipPassScope, ClipPlacement, ClipWindow, TimelineClip};
+use daw_engine::timeline::{
+    ClipFadeInterval, ClipPassScope, ClipPlacement, ClipWindow, TimelineClip,
+};
 use serde_json::json;
 use serde_json::Value;
 use std::sync::Arc;
@@ -113,6 +115,89 @@ fn map_windowed_clip(extra: Value) -> Result<Box<TimelineClip>, String> {
             _ => None,
         })
         .expect("the batch must add its clip"))
+}
+
+fn fractional_fade() -> Value {
+    json!({"fractionalIntervals": {
+        "legacy": {"fadeIn": {}, "fadeOut": {"beginsAt": 1.4}, "microFadeSeconds": 0.001},
+        "fadeIn": {"startTime": -0.00003125, "endTime": 1.00003125, "startGain": 0.2, "endGain": 1.0}
+    }})
+}
+
+#[test]
+fn fractional_fade_wire_dispatch_refuses_invalid_and_legacy_readers() {
+    let legacy = json!({"fadeIn": {"futureEdge": true}, "fadeOut": {"futureEdge": true}, "microFadeSeconds": 0.0, "futureField": true});
+    assert!(serde_json::from_value::<ClipFadePayload>(legacy).is_ok());
+    let extended = fractional_fade();
+    assert!(serde_json::from_value::<ClipFadePayload>(extended.clone()).is_ok());
+    assert!(serde_json::from_value::<LegacyClipFadePayload>(extended.clone()).is_err());
+    let mut mixed = extended.clone();
+    mixed["microFadeSeconds"] = json!(0);
+    let mut bad_gain = extended.clone();
+    bad_gain["fractionalIntervals"]["fadeIn"]["startGain"] = json!(1.1);
+    let mut inverted = extended.clone();
+    inverted["fractionalIntervals"]["fadeIn"]["endTime"] = json!(-1);
+    let mut nested_marker = extended.clone();
+    nested_marker["fractionalIntervals"]["legacy"]["fractionalIntervals"] = json!({});
+    let mut in_unknown = extended.clone();
+    in_unknown["fractionalIntervals"]["legacy"]["fadeIn"]["unknown"] = json!(true);
+    let mut out_unknown = extended.clone();
+    out_unknown["fractionalIntervals"]["legacy"]["fadeOut"]["unknown"] = json!(true);
+    let mut in_wrong_shape = extended.clone();
+    in_wrong_shape["fractionalIntervals"]["legacy"]["fadeIn"] = json!([]);
+    let mut out_wrong_shape = extended.clone();
+    out_wrong_shape["fractionalIntervals"]["legacy"]["fadeOut"] = json!(42);
+    for invalid in [
+        mixed,
+        bad_gain,
+        inverted,
+        nested_marker,
+        in_unknown,
+        out_unknown,
+        in_wrong_shape,
+        out_wrong_shape,
+        json!({"fractionalIntervals": null}),
+        json!({"fractionalIntervals": {"legacy": {"microFadeSeconds": 0}}}),
+        json!({"fractionalIntervals": {"legacy": {"microFadeSeconds": 0}, "fadeIn": {}}}),
+    ] {
+        assert!(serde_json::from_value::<ClipFadePayload>(invalid).is_err());
+    }
+}
+
+#[test]
+fn fractional_fade_maps_parent_relative_and_controls_replacement_identity() {
+    let side = FractionalFadeInterval {
+        start_time: -0.00003125,
+        end_time: 1.00003125,
+        start_gain: 0.2,
+        end_gain: 1.0,
+    };
+    assert_eq!(
+        map_fade_interval(&side, 48_000.0, 48_000).unwrap(),
+        ClipFadeInterval::new(-48_001.5, 1.5, 0.2, 1.0).unwrap()
+    );
+    assert!(map_fade_interval(&side, 48_000.0, 9_007_199_254_740_993).is_err());
+
+    let samples = sample_pool();
+    let mut first = GraphRegistry::default();
+    let mut second = GraphRegistry::default();
+    let mut changed = GraphRegistry::default();
+    let batch = parse_batch(windowed_clip_batch(json!({"fade": fractional_fade()}))).unwrap();
+    map_unbound_batch(&batch, &mut first, &samples, 48_000.0).unwrap();
+    map_unbound_batch(&batch, &mut second, &samples, 48_000.0).unwrap();
+    let identity = Arc::new(());
+    first.strip_clips_mut("t1").unwrap()[0].set_material(Some(Arc::clone(&identity)));
+    second.strip_clips_mut("t1").unwrap()[0].set_material(Some(Arc::clone(&identity)));
+    let original = &first.strip("t1").unwrap().clips()[0];
+    assert!(original.identical(&second.strip("t1").unwrap().clips()[0]));
+    assert_eq!(original.fade().fade_in_frames, None);
+    assert_eq!(original.fade().fade_out_frames, Some(4_800));
+    let mut different = fractional_fade();
+    different["fractionalIntervals"]["fadeIn"]["startGain"] = json!(0.3);
+    let batch = parse_batch(windowed_clip_batch(json!({"fade": different}))).unwrap();
+    map_unbound_batch(&batch, &mut changed, &samples, 48_000.0).unwrap();
+    changed.strip_clips_mut("t1").unwrap()[0].set_material(Some(identity));
+    assert!(!original.identical(&changed.strip("t1").unwrap().clips()[0]));
 }
 
 #[test]

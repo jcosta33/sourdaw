@@ -103,7 +103,8 @@ export async function tryNativeOfflineRender(
     });
     if (selection.engine === 'native/offline') {
         const native = await renderOfflineWithNativeEngine({
-            transport: selection.transport,
+            transport: 'receipt' in selection ? selection.receipt.transport : selection.transport,
+            receipt: 'receipt' in selection ? selection.receipt : undefined,
             captured: input,
             sampleRate,
             frameCount,
