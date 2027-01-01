@@ -1,13 +1,6 @@
-import { type ReactElement, useState, useEffect } from 'react';
+import { Fragment, type ReactElement, useEffect, useState } from 'react';
 
-import { Keyboard } from 'lucide-react';
-
-import { DawEyebrowLabel } from '#/components/daw/DawEyebrowLabel';
-import { DawHeaderBand } from '#/components/daw/DawHeaderBand';
-import { DawUtilityPanel } from '#/components/daw/DawUtilityPanel';
-import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
-import { Dialog, DialogContent } from '#/components/ui/dialog';
 import { currentKeyboardLayoutMap, loadKeyboardLayoutMap } from '#/infra/keyboardLayout/keyboardLayoutMap';
 import { useStore } from '#/infra/store/useStore';
 import { shortcutStore, type ShortcutDefinition, type ShortcutStoreState } from '#/modules/CommandInterface/stores';
@@ -19,10 +12,14 @@ import {
     shortcutComboFromKeyPress,
 } from '#/modules/CommandInterface/useCases';
 import { confirmUser } from '#/utils/Notification/confirmUser';
-import { cn } from '#/utils/Styles/cn';
 
-import { CaptureKeyButton } from '../components/CaptureKeyButton';
-
+import { LoopStationShortcutsGrid } from './preferences/LoopStationShortcutsGrid';
+import {
+    CATEGORY_LABELS,
+    LEFT_COLUMN_CATEGORIES,
+    partitionShortcuts,
+    RIGHT_COLUMN_CATEGORIES,
+} from './preferences/shortcutsLayout';
 import { PreferencesPage } from './PreferencesPage';
 
 // §10.2 item 1 — This section used to read from a second, parallel
@@ -32,21 +29,12 @@ import { PreferencesPage } from './PreferencesPage';
 // now unified under `CommandInterface/stores/shortcutStore` — this component is
 // the editor for that single source of truth.
 
-const CATEGORY_ORDER: Record<ShortcutDefinition['category'], number> = {
-    transport: 0,
-    editing: 1,
-    view: 2,
-    workflow: 3,
-};
-
-const CATEGORY_LABELS: Record<ShortcutDefinition['category'], string> = {
-    transport: 'Transport',
-    editing: 'Editing',
-    view: 'View',
-    workflow: 'Workflow',
-};
-
 const CAPTURE_IGNORED_KEYS = ['Meta', 'Shift', 'Alt', 'Control', 'CapsLock'];
+
+const FALLBACK_STATE: ShortcutStoreState = {
+    definitions: [],
+    customMappings: {},
+};
 
 /** A bare Escape ends the capture; Escape with modifiers (Shift+Escape is MIDI panic) is still bindable. */
 function isCaptureCancel(event: KeyboardEvent): boolean {
@@ -79,26 +67,144 @@ async function assignShortcut(definitionId: string, combo: string): Promise<void
     setShortcutMapping(definitionId, combo);
 }
 
-function formatBinding(keys: string[]): string {
-    return keys.length === 0 ? 'Unassigned' : keys.map(formatShortcutCombo).join(' / ');
+function formatPendingDisplay(pendingCombo: string | null): string | null {
+    if (pendingCombo === null) {
+        return null;
+    }
+    return formatShortcutCombo(pendingCombo);
 }
 
 function resetMappings(): void {
     resetShortcutMappings();
 }
 
-const FALLBACK_STATE: ShortcutStoreState = {
-    definitions: [],
-    customMappings: {},
+const ShortcutKeysDisplay = ({ keys }: { keys: readonly string[] }): ReactElement => {
+    if (keys.length === 0) {
+        return <span className="shrink-0 text-choice-idle">Unassigned</span>;
+    }
+    return (
+        <span className="shrink-0 text-text-primary [word-spacing:1px]">
+            {keys.map((combo, index) => (
+                <Fragment key={combo}>
+                    {index > 0 ? <span aria-hidden="true" className="mx-1.5 text-choice-idle">/</span> : null}
+                    {formatShortcutCombo(combo)}
+                </Fragment>
+            ))}
+        </span>
+    );
+};
+
+type ShortcutRowProps = {
+    definition: ShortcutDefinition;
+    keys: readonly string[];
+    isEditing: boolean;
+    pendingDisplay: string | null;
+    onStartEdit: (definitionId: string) => void;
+    onCancelEdit: () => void;
+};
+
+const ShortcutRow = ({
+    definition,
+    keys,
+    isEditing,
+    pendingDisplay,
+    onStartEdit,
+    onCancelEdit,
+}: ShortcutRowProps): ReactElement => {
+    if (isEditing) {
+        return (
+            <div className="flex h-6 w-full items-center justify-between gap-2 rounded-sm text-xs leading-4 text-text-primary">
+                <span className="min-w-0 truncate">{definition.label}</span>
+                <span className="inline-flex shrink-0 items-center gap-2.5">
+                    <button
+                        type="button"
+                        className="inline-flex h-6 cursor-pointer items-center rounded-sm text-xs text-text-secondary hover:text-text-primary focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                        onClick={onCancelEdit}
+                    >
+                        Cancel
+                    </button>
+                    <span
+                        role="status"
+                        className="daw-recess inline-flex h-6 items-center rounded-sm px-[9px] text-xs leading-4 whitespace-nowrap text-lit"
+                    >
+                        {pendingDisplay ?? 'Press keys…'}
+                    </span>
+                </span>
+            </div>
+        );
+    }
+
+    return (
+        <button
+            type="button"
+            className="flex h-6 w-full cursor-pointer items-center justify-between gap-2 rounded-sm text-left text-xs leading-4 text-text-secondary transition-colors hover:text-text-primary focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            onClick={() => onStartEdit(definition.id)}
+        >
+            <span className="min-w-0 truncate">{definition.label}</span>
+            <ShortcutKeysDisplay keys={keys} />
+        </button>
+    );
+};
+
+type ShortcutColumnProps = {
+    categories: readonly ShortcutDefinition['category'][];
+    grouped: Map<ShortcutDefinition['category'], ShortcutDefinition[]>;
+    customMappings: Record<string, string[]>;
+    editingId: string | null;
+    pendingDisplay: string | null;
+    onStartEdit: (definitionId: string) => void;
+    onCancelEdit: () => void;
+};
+
+const ShortcutColumn = ({
+    categories,
+    grouped,
+    customMappings,
+    editingId,
+    pendingDisplay,
+    onStartEdit,
+    onCancelEdit,
+}: ShortcutColumnProps): ReactElement | null => {
+    const visibleCategories = categories.filter((category) => (grouped.get(category)?.length ?? 0) > 0);
+    if (visibleCategories.length === 0) {
+        return null;
+    }
+
+    return (
+        <div className="min-w-0 [&>section+section]:mt-[30px]">
+            {visibleCategories.map((category) => {
+                const items = grouped.get(category) ?? [];
+                return (
+                    <section key={category}>
+                        <h3 className="h-[22px] text-[13px] leading-[18px] text-text-primary">
+                            {CATEGORY_LABELS[category]}
+                        </h3>
+                        {items.map((def) => (
+                            <ShortcutRow
+                                key={def.id}
+                                definition={def}
+                                keys={customMappings[def.id] ?? def.defaultKeys}
+                                isEditing={editingId === def.id}
+                                pendingDisplay={pendingDisplay}
+                                onStartEdit={onStartEdit}
+                                onCancelEdit={onCancelEdit}
+                            />
+                        ))}
+                    </section>
+                );
+            })}
+        </div>
+    );
 };
 
 export const ShortcutsSection = (): ReactElement => {
     const state = useStore<ShortcutStoreState>(shortcutStore, FALLBACK_STATE);
     const [editingId, setEditingId] = useState<string | null>(null);
     // A captured combo that another command holds waits on the reassignment
-    // prompt. The capture stays open until that answer is applied, and stops
-    // listening meanwhile so the prompt's own keys reach it.
-    const [assigning, setAssigning] = useState(false);
+    // prompt. The inline status field keeps showing that combo until answered,
+    // and the capture listener pauses so the prompt's own keys reach it.
+    const [pendingCombo, setPendingCombo] = useState<string | null>(null);
+    const assigning = pendingCombo !== null;
 
     useEffect(() => {
         if (!editingId || assigning) {
@@ -116,9 +222,10 @@ export const ShortcutsSection = (): ReactElement => {
                 setEditingId(null);
                 return;
             }
-            setAssigning(true);
-            void assignShortcut(editingId, shortcutComboFromKeyPress(event, currentKeyboardLayoutMap())).finally(() => {
-                setAssigning(false);
+            const combo = shortcutComboFromKeyPress(event, currentKeyboardLayoutMap());
+            setPendingCombo(combo);
+            void assignShortcut(editingId, combo).finally(() => {
+                setPendingCombo(null);
                 setEditingId(null);
             });
         };
@@ -127,105 +234,54 @@ export const ShortcutsSection = (): ReactElement => {
         return () => window.removeEventListener('keydown', handleKey, true);
     }, [editingId, assigning]);
 
-    // Group definitions by category and sort stably within each.
-    const grouped = new Map<ShortcutDefinition['category'], ShortcutDefinition[]>();
-    for (const def of state.definitions) {
-        const bucket = grouped.get(def.category);
-        if (bucket) {
-            bucket.push(def);
-        } else {
-            grouped.set(def.category, [def]);
-        }
-    }
-    for (const bucket of grouped.values()) {
-        bucket.sort((alpha, b) => alpha.label.localeCompare(b.label));
-    }
-
-    const categories = [...grouped.keys()].sort(
-        (alpha, b) => (CATEGORY_ORDER[alpha] ?? 999) - (CATEGORY_ORDER[b] ?? 999)
-    );
-
-    const editingDefinition = editingId
-        ? (state.definitions.find((definition) => definition.id === editingId) ?? null)
-        : null;
+    const { grouped, loopStationPads, loopStationRowCount } = partitionShortcuts(state.definitions);
+    const pendingDisplay = formatPendingDisplay(pendingCombo);
+    const cancelEdit = (): void => setEditingId(null);
 
     return (
         <PreferencesPage
             title="Keyboard Shortcuts"
             actions={
-                <Button size="sm" lamp={false} onClick={resetMappings}>
+                <Button size="sm" lamp={false} className="px-2.5 text-xs" onClick={resetMappings}>
                     Reset to Defaults
                 </Button>
             }
         >
-            <Stack gap={4}>
-                {categories.map((category) => (
-                    <div key={category}>
-                        <h3 className="mb-2">
-                            <DawEyebrowLabel size="sm" className="text-foreground">
-                                {CATEGORY_LABELS[category] ?? category}
-                            </DawEyebrowLabel>
-                        </h3>
-                        <div className="grid grid-cols-[1fr_auto] gap-y-2 gap-x-4">
-                            {(grouped.get(category) ?? []).map((def) => {
-                                const keys = state.customMappings[def.id] ?? def.defaultKeys;
-                                const display = formatBinding(keys);
-                                const isEditing = editingId === def.id;
-                                return (
-                                    <Row justify="between" className="group col-span-2" key={def.id}>
-                                        <span className="text-xs text-muted-foreground">{def.label}</span>
-                                        <CaptureKeyButton
-                                            listening={isEditing}
-                                            className={cn(
-                                                'min-w-[80px] px-2 py-1 text-right text-xs',
-                                                !isEditing && 'border-transparent hover:border-border'
-                                            )}
-                                            onClick={() => setEditingId(def.id)}
-                                        >
-                                            {isEditing ? 'Press keys...' : display}
-                                        </CaptureKeyButton>
-                                    </Row>
-                                );
-                            })}
-                        </div>
-                    </div>
-                ))}
-            </Stack>
+            <div>
+                <div className="grid grid-cols-2 gap-x-10 @max-[780px]:grid-cols-1 @max-[780px]:gap-y-[30px]">
+                    <ShortcutColumn
+                        categories={LEFT_COLUMN_CATEGORIES}
+                        grouped={grouped}
+                        customMappings={state.customMappings}
+                        editingId={editingId}
+                        pendingDisplay={pendingDisplay}
+                        onStartEdit={setEditingId}
+                        onCancelEdit={cancelEdit}
+                    />
+                    <ShortcutColumn
+                        categories={RIGHT_COLUMN_CATEGORIES}
+                        grouped={grouped}
+                        customMappings={state.customMappings}
+                        editingId={editingId}
+                        pendingDisplay={pendingDisplay}
+                        onStartEdit={setEditingId}
+                        onCancelEdit={cancelEdit}
+                    />
+                </div>
 
-            <Dialog
-                open={Boolean(editingDefinition)}
-                onOpenChange={(open) => {
-                    if (!open) {
-                        setEditingId(null);
-                    }
-                }}
-            >
-                {editingDefinition ? (
-                    <DialogContent
-                        showCloseButton={false}
-                        frame="none"
-                        aria-modal="true"
-                        aria-label={`Binding: ${editingDefinition.label}`}
-                        className="w-full max-w-sm sm:max-w-sm"
-                    >
-                        <DawUtilityPanel className="w-full">
-                            <DawHeaderBand
-                                className="px-4 py-3"
-                                startSlot={<Keyboard className="size-3.5 text-lit" />}
-                                title={`Binding: ${editingDefinition.label}`}
-                                titleClassName="text-[11px] text-text-name normal-case tracking-normal"
-                            />
-                            <Stack data-slot="dialog-footer" align="center" gap={3} className="px-4 py-5 text-center">
-                                <Keyboard className="size-8 text-lit" />
-                                <p className="text-sm text-text-tertiary">Press the desired key combination.</p>
-                                <Button variant="ghost" size="sm" onClick={() => setEditingId(null)}>
-                                    Cancel
-                                </Button>
-                            </Stack>
-                        </DawUtilityPanel>
-                    </DialogContent>
+                {loopStationPads.length > 0 ? (
+                    <LoopStationShortcutsGrid
+                        pads={loopStationPads}
+                        rowCount={loopStationRowCount}
+                        customMappings={state.customMappings}
+                        editingId={editingId}
+                        pendingDisplay={pendingDisplay}
+                        formatCombo={formatShortcutCombo}
+                        onStartEdit={setEditingId}
+                        onCancelEdit={cancelEdit}
+                    />
                 ) : null}
-            </Dialog>
+            </div>
         </PreferencesPage>
     );
 };
