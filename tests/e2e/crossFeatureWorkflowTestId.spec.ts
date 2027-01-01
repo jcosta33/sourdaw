@@ -11,6 +11,7 @@ import {
     setupWorkspace,
 } from './e2eUtils';
 import { pianoRollTool } from './helpers/pianoRollToolbar';
+import { expectNewMidiClip } from './helpers/timelineClips';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 
@@ -46,6 +47,7 @@ async function openPianoRollOnNewClip(page: Page): Promise<void> {
     await addMidiTrack(page);
     const trackList = page.getByRole('grid', { name: /Track list/i }).first();
     const row = trackList.getByRole('row').last();
+    const trackName = await row.locator('[data-track-name]').innerText();
     await row.click({ position: { x: 8, y: 8 } });
     const rowBox = await row.boundingBox();
     const canvas = page.getByLabel('Timeline editor surface');
@@ -57,7 +59,7 @@ async function openPianoRollOnNewClip(page: Page): Promise<void> {
     const y = Math.min(Math.max(rowBox.y - canvasBox.y + rowBox.height / 2, 8), canvasBox.height - 8);
     await canvas.click({ button: 'right', position: { x: 300, y } });
     await page.getByRole('menuitem', { name: /Add Clip Here/i }).click();
-    await expect(page.getByText(/New midi clip/i).first()).toBeVisible();
+    await expectNewMidiClip(page, trackName);
     await canvas.click({ position: { x: 300, y } });
     await openBottomTab(page, 'Editor');
     await expect(page.getByLabel('Piano roll editor')).toBeVisible();

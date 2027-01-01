@@ -9,6 +9,7 @@ import { isBuiltE2eShardRun } from '../../scripts/e2eServerIdentity';
 import { expect, test } from './e2eTest';
 import { launch_new_project, setupWorkspace } from './e2eUtils';
 import { pianoRollTool } from './helpers/pianoRollToolbar';
+import { expectNewMidiClip } from './helpers/timelineClips';
 
 const ROOT = realpathSync(fileURLToPath(new URL('../../', import.meta.url)));
 const ENTRY = isBuiltE2eShardRun(env) ? '/e2e/persisted-hydration.js' : '/tests/e2e/persistedHydrationEntry.ts';
@@ -166,11 +167,17 @@ test('Mixer Master and Out show real in-clip C4 playback without consuming each 
     await browser.getByRole('button', { name: /^Crust/ }).click();
     await expect(page.getByRole('slider', { name: 'Push, input gain', exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Close Crust', exact: true }).click();
+    const trackName = await page
+        .getByRole('grid', { name: 'Track list' })
+        .getByRole('row')
+        .first()
+        .locator('[data-track-name]')
+        .innerText();
     const timeline = page.getByLabel('Timeline editor surface');
     await expect(timeline).toBeVisible();
     await timeline.click({ button: 'right', position: { x: 80, y: 30 } });
     await page.getByRole('menuitem', { name: /Add Clip Here/i }).click();
-    await expect(page.getByText(/New midi clip/i).first()).toBeVisible();
+    await expectNewMidiClip(page, trackName);
     await timeline.dblclick({ position: { x: 80, y: 30 } });
     await expect(page.getByLabel('Piano roll editor')).toBeVisible();
     await pianoRollTool(page, 'Paint').click();

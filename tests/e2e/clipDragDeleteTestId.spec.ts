@@ -3,6 +3,7 @@ import { type Locator, type Page } from '@playwright/test';
 import { expect, test } from './e2eTest';
 import { launch_new_project, setupWorkspace } from './e2eUtils';
 import { open_inspector_row } from './helpers/inspectorRows';
+import { expectNewMidiClip } from './helpers/timelineClips';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 
@@ -26,7 +27,7 @@ async function addMidiClip(page: Page): Promise<void> {
     await expect(canvas).toBeVisible();
     await canvas.click({ button: 'right', position: { x: 300, y: 30 } });
     await page.getByRole('menuitem', { name: /Add Clip Here/i }).click();
-    await expect(page.getByText(/New midi clip/i).first()).toBeVisible();
+    await expectNewMidiClip(page, 'MIDI 1');
 }
 
 async function tabToControl(page: Page, anchor: Locator, control: Locator): Promise<void> {
@@ -98,7 +99,12 @@ test.describe('Clip delete', () => {
 
             const canvas = page.getByLabel('Timeline editor surface');
             await canvas.click({ position: { x: 300, y: 30 } });
-            const clip = page.getByText('New midi clip', { exact: true }).first();
+            await open_inspector_row(page, 'Clips');
+            const inspector = page.getByRole('complementary', { name: 'Inspector panel' });
+            const clip = inspector.getByRole('button', {
+                name: 'Select or drag New midi clip as groove source',
+                exact: true,
+            });
             await expect(clip).toBeVisible();
 
             const category = browser.getByRole('button', { name: 'EQ & Filter' });
