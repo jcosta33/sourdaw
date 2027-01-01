@@ -2,9 +2,15 @@ import { RECORDING_RING_CONTROL_INTS } from '#/infra/audioWorklet/recordingRingL
 import { logger } from '#/infra/logger/appLogger';
 import { runAllEffects } from '#/utils/runEffects';
 
+import {
+    recordingMetaFileName,
+    recordingPcmFileName,
+    type RecordingStartRecoveryMetadata,
+} from '../../models/RecordingRecovery';
 import { readRecordingPublication } from '../../models/RecordingRingProtocol';
 import { MAX_MONO_FLOAT32_RIFF_SAMPLES } from '../../models/RecordingWavLimits';
 
+import { acquireRecordingTakeLock } from './acquireRecordingTakeLock';
 import { acquireSharedMediaStream } from './acquireSharedMediaStream';
 import { cleanupNodesForRecordingSession } from './cleanupNodesForRecordingSession';
 import { liveLoopRecordingTempFiles } from './loopRecordingTempFiles';
@@ -13,6 +19,7 @@ import { SAB_BYTES, STOP_FLUSH_TIMEOUT_MS } from './recordingSession';
 import { releaseSharedMediaStream } from './releaseSharedMediaStream';
 import { removeRecordingTempFile } from './removeRecordingTempFile';
 import { sweepAbandonedRecordingTempFilesOnce } from './sweepAbandonedRecordingTempFiles';
+import { writeRecordingTakeMetadata } from './writeRecordingTakeMetadata';
 
 import type { AudioEngine } from '../../models/AudioEngineState';
 import type { OverdubCaptureRing } from '../../models/LoopStationOverdubPages';
@@ -24,6 +31,7 @@ type LoopCaptureInput = {
     inputId: string | null;
     startFrame?: number;
     prepareLivePreview?: (capture: OverdubCaptureRing) => Promise<void>;
+    recoveryMetadata?: RecordingStartRecoveryMetadata;
 };
 type CaptureFrame = { sampleZeroContextFrame: number; sampleRate: number };
 type Terminal =
@@ -44,7 +52,11 @@ type CaptureHandle = {
 };
 
 type CaptureNodes = Parameters<typeof cleanupNodesForRecordingSession>[0];
-type CaptureResources = CaptureNodes & { worker: Worker | null; tempFile: string | null };
+type CaptureResources = CaptureNodes & {
+    worker: Worker | null;
+    tempFile: string | null;
+    releaseTakeLock: (() => Promise<void>) | null;
+};
 type CaptureStatus = 'opening' | 'starting' | 'recording' | 'stopping' | 'settled';
 type WorkerReply =
     | { type: 'ready' }
@@ -109,6 +121,12 @@ function retireResources(resources: CaptureResources): void {
             if (tempFile !== null) {
                 removeRecordingTempFile(resources);
                 liveLoopRecordingTempFiles.delete(tempFile);
+            } else if (resources.releaseTakeLock) {
+                const release = resources.releaseTakeLock;
+                resources.releaseTakeLock = null;
+                void release().catch((error: unknown) =>
+                    logger.debug('Failed to release Loop Station take lock', error)
+                );
             }
         },
     ]);
@@ -151,6 +169,7 @@ function createCaptureSession(
             recordingNode: null,
             worker: null,
             tempFile: null,
+            releaseTakeLock: null,
         },
         status: 'opening',
         startFrame,
@@ -410,10 +429,100 @@ function armRecorder(session: CaptureSession, worker: Worker, node: AudioWorklet
     node.onprocessorerror = (event) => session.fail('The audio capture processor stopped unexpectedly.', event);
 }
 
+async function prepareLoopTakeRecovery(input: {
+    session: CaptureSession;
+    trackId: string;
+    sampleRate: number;
+    channelCount: 1 | 2;
+    recoveryMetadata?: RecordingStartRecoveryMetadata;
+    isOpening: () => boolean;
+}): Promise<string | null> {
+    const { session, trackId, sampleRate, channelCount, recoveryMetadata, isOpening } = input;
+    const takeId = crypto.randomUUID();
+    const tempFile = recordingPcmFileName(takeId);
+    const releaseTakeLock = await acquireRecordingTakeLock(takeId);
+    if (!isOpening()) {
+        await releaseTakeLock().catch((error: unknown) => {
+            logger.debug('Failed to release Loop Station take lock after cancelled open', error);
+        });
+        return null;
+    }
+    session.resources.releaseTakeLock = releaseTakeLock;
+    liveLoopRecordingTempFiles.add(tempFile);
+    session.resources.tempFile = tempFile;
+
+    if (recoveryMetadata) {
+        await writeRecordingTakeMetadata({
+            version: 1,
+            takeId,
+            tempFile,
+            projectId: recoveryMetadata.projectId,
+            trackId,
+            trackName: recoveryMetadata.trackName,
+            startBeat: recoveryMetadata.startBeat,
+            sampleRate,
+            channelCount,
+            latencySeconds: recoveryMetadata.latencySeconds,
+            startedAtMs: recoveryMetadata.startedAtMs ?? Date.now(),
+            source: 'loopStation',
+        });
+        if (!isOpening()) {
+            const storage: Partial<StorageManager> | undefined =
+                typeof navigator === 'undefined' ? undefined : navigator.storage;
+            if (storage && typeof storage.getDirectory === 'function') {
+                await storage
+                    .getDirectory()
+                    .then((root) => root.removeEntry(recordingMetaFileName(takeId)))
+                    .catch((error: unknown) => {
+                        logger.debug('Failed to remove Loop Station metadata after cancelled open', error);
+                    });
+            }
+            return null;
+        }
+    }
+    return tempFile;
+}
+
+function createCapturePipeline(
+    session: CaptureSession,
+    context: AudioContext,
+    stream: MediaStream
+): {
+    node: AudioWorkletNode;
+    sab: SharedArrayBuffer;
+    control: Int32Array;
+    channelCount: 1 | 2;
+    inputLatencySeconds: number | null;
+} {
+    const inputTrack = stream.getAudioTracks().at(0);
+    session.inputTrack = inputTrack;
+    if (!inputTrack || inputTrack.readyState !== 'live') {
+        throw new Error('The selected input did not offer a live audio track.');
+    }
+    const settings = inputTrack.getSettings();
+    const channelCount = settings.channelCount === 1 ? 1 : 2;
+    inputTrack.addEventListener('ended', session.inputEnded);
+    const sab = new SharedArrayBuffer(SAB_BYTES);
+    const control = new Int32Array(sab, 0, RECORDING_RING_CONTROL_INTS);
+    const source = context.createMediaStreamSource(stream);
+    session.resources.sourceNode = source;
+    const node = new AudioWorkletNode(context, 'recording-processor', {
+        numberOfInputs: 1,
+        numberOfOutputs: 0,
+        channelCount,
+        channelCountMode: 'clamped-max',
+        channelInterpretation: 'discrete',
+    });
+    session.resources.recordingNode = node;
+    node.port.postMessage({ type: 'init', sab, channelCount });
+    source.connect(node);
+    return { node, sab, control, channelCount, inputLatencySeconds: readInputLatency(settings) };
+}
+
 async function openCapture(
     session: CaptureSession,
     engine: CaptureEngine,
-    { inputId, prepareLivePreview }: LoopCaptureInput
+    { trackId, inputId, prepareLivePreview, recoveryMetadata }: LoopCaptureInput
 ): Promise<void> {
     const { context, resources } = session;
     if (!engine.isAudioAvailable()) {
@@ -432,29 +541,7 @@ async function openCapture(
         return;
     }
     resources.mediaStream = stream;
-    const inputTrack = stream.getAudioTracks().at(0);
-    session.inputTrack = inputTrack;
-    if (!inputTrack || inputTrack.readyState !== 'live') {
-        throw new Error('The selected input did not offer a live audio track.');
-    }
-    const settings = inputTrack.getSettings();
-    const channelCount = settings.channelCount === 1 ? 1 : 2;
-    inputTrack.addEventListener('ended', session.inputEnded);
-    const sab = new SharedArrayBuffer(SAB_BYTES);
-    const control = new Int32Array(sab, 0, RECORDING_RING_CONTROL_INTS);
-    const source = context.createMediaStreamSource(stream);
-    resources.sourceNode = source;
-    const node = new AudioWorkletNode(context, 'recording-processor', {
-        numberOfInputs: 1,
-        numberOfOutputs: 0,
-        channelCount,
-        channelCountMode: 'clamped-max',
-        channelInterpretation: 'discrete',
-    });
-    resources.recordingNode = node;
-    node.port.postMessage({ type: 'init', sab, channelCount });
-    source.connect(node);
-    const inputLatencySeconds = readInputLatency(settings);
+    const { node, sab, control, channelCount, inputLatencySeconds } = createCapturePipeline(session, context, stream);
     if (prepareLivePreview) {
         await prepareLivePreview({ sab, channelCount, inputLatencySeconds });
         if (!isOpening()) {
@@ -465,9 +552,21 @@ async function openCapture(
             return;
         }
     }
-    const tempFile = `rec-tmp-${crypto.randomUUID()}.pcm`;
-    liveLoopRecordingTempFiles.add(tempFile);
-    resources.tempFile = tempFile;
+    const tempFile = await prepareLoopTakeRecovery({
+        session,
+        trackId,
+        sampleRate: context.sampleRate,
+        channelCount,
+        recoveryMetadata,
+        isOpening,
+    });
+    if (tempFile === null) {
+        return;
+    }
+    if (context !== engine.context) {
+        session.fail('The audio engine changed while preparing recording storage.');
+        return;
+    }
     const worker = new Worker(new URL('../../workers/recordingWorker.ts', import.meta.url), { type: 'module' });
     resources.worker = worker;
     session.status = 'starting';

@@ -78,6 +78,10 @@ export { toggleOverdub } from './transportControls/toggleOverdub';
 export { togglePlayback } from './transportControls/togglePlayback';
 export { togglePunchEnabled } from './transportControls/togglePunchEnabled';
 export { toggleRecording } from './transportControls/toggleRecording';
+export { initRecoverableRecordingTracking } from './transportControls/initRecoverableRecordingTracking';
+export { scanRecoverableRecordings } from './transportControls/scanRecoverableRecordings';
+export { recoverCrashedRecording } from './transportControls/recoverCrashedRecording';
+export { discardRecoveredRecordingTake } from './transportControls/discardRecoveredRecordingTake';
 
 export { addTimeSignatureChange } from './timeSignatureChanges/addTimeSignatureChange';
 export { removeTimeSignatureChange } from './timeSignatureChanges/removeTimeSignatureChange';

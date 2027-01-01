@@ -5,7 +5,6 @@ import {
     readAudioEngine,
     resumeEngine,
     getAudioContext,
-    startAudioRecording,
     stopAudioRecording,
     getCompensationDelay,
     cacheAudioBuffer,
@@ -37,9 +36,11 @@ import { refusesWithoutTakeTarget } from './refusesWithoutTakeTarget';
 import { resolveRollStartBeat } from './resolveRollStartBeat';
 import { runAfterPreviewOutputRestored } from './runAfterPreviewOutputRestored';
 import { scheduleCountInClicks, type CountIn } from './scheduleCountInClicks';
+import { startManualTrackCapture } from './startManualTrackCapture';
 import { startPlayback } from './startPlayback';
 import { stopActiveRecording } from './stopActiveRecording';
 
+import type { startAudioRecording } from '#/modules/AudioEngine/useCases';
 import type { TransportState } from '../../models/TransportState';
 
 /**
@@ -367,19 +368,40 @@ function completeManualRecording(input: ManualRecordingTerminalInput): void {
     }
 }
 
-function createCaptureClockObserver(
-    captureClock: CaptureClock,
-    startToken: number,
-    hasBrowserStopClock: () => boolean
-): NonNullable<Parameters<typeof startAudioRecording>[3]> {
-    return Object.assign(
-        (readStart: Parameters<NonNullable<Parameters<typeof startAudioRecording>[3]>>[0]) => {
-            if (recordingLifecycle.ownsPendingRecordingStart(startToken)) {
-                captureClock.setReader(readStart);
-            }
-        },
-        { hasBrowserStopClock }
-    );
+function createManualCaptureSession(
+    ctx: AudioContext,
+    transportHold: TransportHold,
+    captureClocks: ReturnType<typeof createManualCaptureClocks>,
+    stillOwnsCaptureRoot: () => boolean
+) {
+    return {
+        clips: [] as ReturnType<typeof startRecording>,
+        changes: structuredClone(tempoMapStore.value?.changes ?? []),
+        tempo: getTransportState()?.tempo ?? DEFAULT_TEMPO_BPM,
+        transportHold,
+        captureClocks,
+        nowContextSeconds: () => ctx.currentTime,
+        stillOwnsCaptureRoot,
+    };
+}
+
+function completeOwnerRecording(
+    owner: ReturnType<typeof createCaptureOwner>,
+    result: Parameters<Parameters<typeof startAudioRecording>[1]>[0],
+    session: ReturnType<typeof createManualCaptureSession>
+): void {
+    session.captureClocks.remove(owner.track.id);
+    completeManualRecording({
+        result,
+        recClip: session.clips.find((clip) => clip.trackId === owner.track.id),
+        totalLatencySec: owner.totalLatencySec,
+        transportHold: session.transportHold,
+        captureClock: owner.captureClock,
+        admissionChanges: session.changes,
+        admissionTempo: session.tempo,
+        nowContextSeconds: session.nowContextSeconds(),
+        stillOwnsCaptureRoot: session.stillOwnsCaptureRoot,
+    });
 }
 
 async function beginActualRecording(
@@ -393,11 +415,7 @@ async function beginActualRecording(
     const captureRootIdentity = captureProjectRootIdentity();
     const stillOwnsCaptureRoot = (): boolean => captureProjectRootIdentity() === captureRootIdentity;
     const totalHardwareLatencySec = (ctx.baseLatency || 0) + (ctx.outputLatency || 0);
-    let admissionTempo = getTransportState()?.tempo ?? DEFAULT_TEMPO_BPM;
-    let admissionChanges = structuredClone(tempoMapStore.value?.changes ?? []);
     const audioTracks = readTakeTargetAudioTracks();
-    let clips: ReturnType<typeof startRecording> = [];
-
     const captureClocks = createManualCaptureClocks(ctx, transportHold);
     // Every producer may publish while another input still awaits permission.
     // Retain the rolling correlation and observe seams before starting any of them.
@@ -408,35 +426,17 @@ async function beginActualRecording(
         createCaptureOwner(track, captureClocks, transportHold, totalHardwareLatencySec)
     );
     captureClocks.register();
-    const recordingStarts = captureOwners.map(({ track, captureClock, totalLatencySec }) => {
-        return startAudioRecording(
-            track.id,
-            (result) => {
-                captureClock.readStart = null;
-                captureClocks.remove(track.id);
-                completeManualRecording({
-                    result,
-                    recClip: clips.find((clip) => clip.trackId === track.id),
-                    totalLatencySec,
-                    transportHold,
-                    captureClock,
-                    admissionChanges,
-                    admissionTempo,
-                    nowContextSeconds: ctx.currentTime,
-                    stillOwnsCaptureRoot,
-                });
-            },
-            track.inputId,
-            createCaptureClockObserver(
-                captureClock,
-                startToken,
-                () =>
-                    stillOwnsCaptureRoot() &&
-                    !captureClock.nativeOwned &&
-                    captureClocks.nativeClock.read(ctx).carrier === 'browser'
-            )
-        );
-    });
+    const captureSession = createManualCaptureSession(ctx, transportHold, captureClocks, stillOwnsCaptureRoot);
+    const recordingStarts = captureOwners.map((owner) =>
+        startManualTrackCapture({
+            owner,
+            startToken,
+            anchorBeat,
+            isBrowserCarrier: () => captureClocks.nativeClock.read(ctx).carrier === 'browser',
+            stillOwnsCaptureRoot,
+            onTerminal: (result) => completeOwnerRecording(owner, result, captureSession),
+        })
+    );
 
     if (recordingStarts.length > 0) {
         const starts = await Promise.allSettled(recordingStarts);
@@ -475,16 +475,16 @@ async function beginActualRecording(
         detachReaders: captureClocks.dispose,
         owners: captureOwners,
         openClips: (admitted) => {
-            admissionTempo = admitted.tempo;
-            admissionChanges = admitted.changes;
-            clips = openManualRecordingClips(
+            captureSession.tempo = admitted.tempo;
+            captureSession.changes = admitted.changes;
+            captureSession.clips = openManualRecordingClips(
                 admitted.rolling,
                 anchorBeat,
                 transportHold,
-                admissionChanges,
-                admissionTempo
+                captureSession.changes,
+                captureSession.tempo
             );
-            return clips;
+            return captureSession.clips;
         },
     });
 }
