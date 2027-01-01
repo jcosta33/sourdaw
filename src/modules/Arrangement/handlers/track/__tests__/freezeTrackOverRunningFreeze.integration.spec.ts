@@ -928,4 +928,22 @@ describe('freezeTrack started over a running freeze', () => {
         first.release();
         await running;
     });
+
+    it('undoes an earlier rename of another track while a freeze render is still suspended', async () => {
+        seedTracks([TrackDummy.create({ id: 'freeze-track' }), TrackDummy.create({ id: 'other-track', name: 'Other' })]);
+        await executeAppAction({ type: 'renameTrack', payload: { trackId: 'other-track', name: 'Renamed' } });
+        const first = holdFirstRender();
+        const running = freeze();
+        try {
+            await first.entered;
+            expect(projectedTrackById('freeze-track').freezeState.status).toBe('freezing');
+            await expect(undo()).resolves.toEqual({ headConsumed: true });
+            for (const track of [rawTrackById('other-track'), projectedTrackById('other-track')]) {
+                expect(track.name).toBe('Other');
+            }
+        } finally {
+            first.release();
+            await running;
+        }
+    });
 });
