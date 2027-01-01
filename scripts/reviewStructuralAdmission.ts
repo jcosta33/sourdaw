@@ -33,11 +33,10 @@ function stanceKey(stance: string): string {
 }
 
 /**
- * The machine-checked minimum (ADR 0054): the round's completed draws cover at least the plan's
- * stance floor in distinct stances and every effective draw meets the review-model cost ceiling.
- * It checks the record's shape only; whether the stances attack independent risks, and whether each
- * reviewer ran its probe, stays the orchestrator's judgement. Exact replay and recovered binding
- * never call it.
+ * The machine-checked minimum: the round's completed draws cover at least the plan's stance floor in
+ * distinct stances and every effective draw meets the review-model cost ceiling. It checks the
+ * record's shape only; whether the stances attack independent risks, and whether each reviewer ran
+ * its probe, stays the orchestrator's judgement. Exact replay and recovered binding never call it.
  */
 export function assertReviewDrawFloor(plan: ReviewRiskPlan, draws: readonly CompletedReviewStance[]): void {
     const floor = reviewStanceFloor(plan);
@@ -48,7 +47,7 @@ export function assertReviewDrawFloor(plan: ReviewRiskPlan, draws: readonly Comp
         );
     }
     for (const [index, draw] of draws.entries()) {
-        // Pre-ADR caller documents can reuse an unpublished dossier instead of declaring draws.
+        // Older caller documents can reuse an unpublished dossier instead of declaring draws.
         assertReviewModelEligible(draw.reviewerModel, `review dossier draws[${index}].reviewerModel`, draw.modelTier);
     }
 }

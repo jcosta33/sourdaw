@@ -15,7 +15,10 @@
  */
 
 import { getAgentCapabilityCatalog } from '#/modules/AiRuntime/useCases';
-import { parseVersionedCommandBatchEnvelope, previewVersionedCommandBatchEnvelope } from '#/modules/Command/useCases';
+import {
+    parseProviderVersionedCommandBatchEnvelope,
+    previewVersionedCommandBatchEnvelope,
+} from '#/modules/Command/useCases';
 import {
     parseAgentDiscoveryInput,
     parseSemanticProjectQueryInput,
@@ -76,7 +79,7 @@ function runPreview(payload: unknown): CliClientResult {
     if (typeof payload !== 'string') {
         return payloadInvalid;
     }
-    const parsed = parseVersionedCommandBatchEnvelope(payload);
+    const parsed = parseProviderVersionedCommandBatchEnvelope(payload);
     if (parsed.status === 'invalid') {
         return payloadInvalid;
     }

@@ -1,5 +1,5 @@
 import { type DeviceStateChunk } from '#/modules/Arrangement/stores';
-import { captureOfflineGrandBoule, projectGrandBouleCalibrationToNativePatch } from '#/modules/GrandBoule/useCases';
+import { captureOfflineGrandBoule, projectGrandBouleMorphToNativePatch } from '#/modules/GrandBoule/useCases';
 import { projectLevainDeviceStateToNativePatch } from '#/modules/Levain/useCases';
 import { projectToasterKitToNativePatch } from '#/modules/Toaster/useCases';
 import { type NativeDspDeviceType, resolveNativeDspDeviceType } from '#/utils/nativeDspDeviceTypes';
@@ -17,6 +17,8 @@ export type ProjectNativeDeviceStateInput = {
      * alone, whatever live per-device state shares its id.
      */
     projectOnly?: boolean;
+    /** Null is an explicitly absent calibration; omission resolves it normally. */
+    calibration?: Readonly<Record<string, number>> | null;
 };
 
 /**
@@ -33,18 +35,18 @@ type ProjectDeviceState = (input: {
     deviceId: string;
     deviceState: DeviceStateChunk | undefined;
     projectOnly: boolean;
+    calibration?: Readonly<Record<string, number>> | null;
 }) => Readonly<Record<string, number>> | null;
 
 /**
  * Every native-DSP device, and what of its `deviceState` a native body needs
  * folded into `parameterValues`.
  *
- * Mirrors `OFFLINE_DEVICE_HYDRATION` in `prepareOfflineDeviceSetup.ts`. `null`
- * is a decision, not a gap: most native bodies' whole DSP surface already
+ * `null` is a decision, not a gap: most native bodies' whole DSP surface already
  * arrives as `parameterValues`, so there is nothing else to project. The table
  * stays exhaustive over `NativeDspDeviceType` so a new native device fails to
  * compile here until someone decides whether its native body needs anything
- * `parameterValues` cannot carry — the same reason that table exists.
+ * `parameterValues` cannot carry.
  *
  * Ordered to match `NATIVE_DSP_DEVICE_TYPES` so the two tables read as one list.
  */
@@ -60,26 +62,23 @@ const NATIVE_DEVICE_STATE_PROJECTIONS: Record<NativeDspDeviceType, ProjectDevice
     // The sampler's articulation choice is a string in `deviceState`, not a
     // `parameterValues` entry, and the engine takes it as the numeric
     // `current_articulation`. Its sample zones are not projected at all: they
-    // reach the engine as a staged bank, which `nativeSampleBanks.ts` answers
-    // for through this sink's own bank door.
+    // reach the engine as a staged bank, answered through this sink's own bank
+    // door.
     levain: ({ deviceState }) => (deviceState ? projectLevainDeviceStateToNativePatch({ deviceState }) : null),
     // No native body: Crumbs streaming is native-only through its own registry,
     // not through a built-in body.
     'builtin-crumbs': null,
-    // Its knobs are a `parameterValues` table (`GrandBouleDspParamNames.ts`).
-    // Its own `deviceState` also carries a piano-morph state
-    // (`GrandBouleDeviceState.ts`) whose derived overrides
-    // (`projectGrandBouleMorphState`) reach the web offline worklet the same
-    // way Toaster's kit does — a parallel gap this projection does not close.
-    // A native Grand Boule strip with morph enabled renders the unmorphed base
-    // model until that gap has its own lane.
+    // Its knobs are a `parameterValues` table. Its own `deviceState` also
+    // carries a piano-morph state whose derived overrides
+    // (`projectGrandBouleMorphState`) reach both the web offline worklet and
+    // the rebuilt native body after the parameter table.
     //
     // What this arm does project is the state `parameterValues` cannot carry:
-    // the temperament and preset voicing folded from the chunk (#4727) and the
-    // MIDI calibration from the per-device store
+    // the temperament and preset voicing folded from the chunk and the MIDI
+    // calibration from the per-device store
     // (`createGrandBouleStore(deviceId)`), which is why the arm reads
     // `deviceId` too — a native body built fresh at Play must start on the
-    // calibrated half-pedal edge (#4302) and on the saved tuning and voicing,
+    // calibrated half-pedal edge and on the saved tuning and voicing,
     // not the DSP's Equal/neutral defaults. The chunk is decoded through
     // `captureOfflineGrandBoule`, the same capture the offline render restores
     // from, so a rebuilt body and a bounce agree by construction; the capture
@@ -91,10 +90,9 @@ const NATIVE_DEVICE_STATE_PROJECTIONS: Record<NativeDspDeviceType, ProjectDevice
     // genuinely uncommitted transient drag, whose in-flight preview the
     // document has not yet seen. Every document-origin change — a peer's
     // commit, an undo, a bulk load — reconciles the store through
-    // `initGrandBouleDocumentReconciliation` (#4894), so the window closes
+    // `initGrandBouleDocumentReconciliation`, so the window closes
     // without a reload. The five snake_case names are the DSP's own
-    // `set_param` vocabulary (`GrandBouleEngine::set_param`,
-    // `crates/daw-dsp/src/grand_boule/engine.rs`), the same names
+    // `set_param` vocabulary (`GrandBouleEngine::set_param`), the same names
     // `prepareOfflineGrandBoule` posts; the `temperament` write rides as a
     // `set_param` name here because the native body has no message port — the
     // engine's dedicated `set_temperament` door is the live handle's
@@ -104,12 +102,26 @@ const NATIVE_DEVICE_STATE_PROJECTIONS: Record<NativeDspDeviceType, ProjectDevice
     // and never the live store, which may belong to the live device it
     // rewrote; its calibration, never project state, is the live store's or a
     // fresh store's.
-    'grand-boule': ({ deviceId, deviceState, projectOnly }) => {
-        if (deviceState === undefined) {
-            return projectGrandBouleCalibrationToNativePatch({ deviceId, projectOnly });
+    'grand-boule': ({ deviceId, deviceState, projectOnly, calibration: capturedCalibration }) => {
+        const { morph, calibration, voicing, sessionVoicing } = captureOfflineGrandBoule({
+            deviceId,
+            deviceState,
+            projectOnly,
+            calibration: capturedCalibration,
+        });
+        let sessionPatch: { stretch_amount: number; attack_bite: number } | null = null;
+        if (sessionVoicing !== null) {
+            sessionPatch = { stretch_amount: sessionVoicing.stretchAmount, attack_bite: sessionVoicing.attackBite };
         }
-        const { calibration, voicing } = captureOfflineGrandBoule({ deviceId, deviceState, projectOnly });
+        if (deviceState === undefined) {
+            if (sessionPatch === null) {
+                return calibration;
+            }
+            return { ...sessionPatch, ...calibration };
+        }
         const patch: Record<string, number> = {
+            ...sessionPatch,
+            ...projectGrandBouleMorphToNativePatch(morph),
             temperament: voicing.temperament,
             hammer_hardness: voicing.parameters.hammerHardness,
             tone_tilt: voicing.parameters.toneTilt,
@@ -148,7 +160,7 @@ const NATIVE_DEVICE_STATE_PROJECTIONS: Record<NativeDspDeviceType, ProjectDevice
 
 /**
  * A device's `deviceState` as the numeric record its native body needs merged
- * into `parameterValues` (#3124).
+ * into `parameterValues`.
  *
  * Registered as `AudioDeviceRuntimeSink.projectNativeDeviceState`, the
  * live/offline-via-native mirror of `prepareOfflineDeviceSetup` for the web
@@ -175,5 +187,6 @@ export function projectNativeDeviceState(
         deviceId: input.deviceId,
         deviceState: input.deviceState,
         projectOnly: input.projectOnly === true,
+        calibration: input.calibration,
     });
 }

@@ -317,6 +317,132 @@ describe('buildReviewDossier', () => {
         ).toThrow(/publication recommendation mismatch/u);
     });
 
+    it('records the bounded exhaustion reason on each author-matched draw and names every draw model', () => {
+        const reason = 'every other harness on this machine is logged out or broken';
+        const result = build({ modelExhaustion: reason, authorMatchedModels: ['model-one'] });
+
+        expect(completedStances(result.dossier)).toEqual([
+            {
+                stance: 'stale replay binding',
+                reviewerModel: 'model-one',
+                modelTier: 'strongest',
+                outcome: 'blocker-found',
+                exhaustion: reason,
+            },
+            {
+                stance: 'probe that never fails',
+                reviewerModel: 'model-two',
+                modelTier: 'standard',
+                outcome: 'clean',
+                exhaustion: undefined,
+            },
+        ]);
+        expect(result.dossier.limitations).toEqual([]);
+        expect(JSON.stringify(result.dossier)).toContain(reason);
+        expect(serializeReviewDossier(parseReviewDossier(JSON.parse(result.canonical)))).toBe(result.canonical);
+    });
+
+    it('persists no exhaustion or fallback limitation when a same-model build supplies no reason', () => {
+        const result = build({ authorMatchedModels: ['model-one'] });
+
+        expect(completedStances(result.dossier).every((stance) => stance.exhaustion === undefined)).toBe(true);
+        expect(result.dossier.limitations).toEqual([]);
+        expect(result.canonical).not.toContain('same-model reviewer fallback:');
+    });
+
+    it('keeps a blind-session draw free of the exhaustion reason and its private session receipt', () => {
+        const draws = DRAWS.map((draw, index) => ({
+            ...draw,
+            session: { id: `private-session-${index}`, headSha: PLAN.headSha },
+        }));
+        const result = build({ draws, modelExhaustion: 'stale reason from an earlier round' });
+
+        expect(completedStances(result.dossier).every((stance) => stance.exhaustion === undefined)).toBe(true);
+        expect(result.dossier.limitations).toEqual([]);
+        expect(result.canonical).not.toContain('private-session-');
+        expect(result.canonical).not.toContain('stale reason from an earlier round');
+    });
+
+    it('records a round limitation when only the summary reviewer model matched the authoring fence', () => {
+        const reason = 'every other harness on this machine is logged out or broken';
+        const result = build({
+            comments: [],
+            recommendation: 'approve',
+            modelExhaustion: reason,
+            authorMatchedModels: ['model-summary'],
+        });
+
+        expect(completedStances(result.dossier).every((stance) => stance.exhaustion === undefined)).toBe(true);
+        expect(result.dossier.limitations).toEqual([`same-model reviewer fallback: ${reason}`]);
+        expect(serializeReviewDossier(parseReviewDossier(JSON.parse(result.canonical)))).toBe(result.canonical);
+    });
+
+    it('replays a published fallback record unchanged and refuses a changed exhaustion reason', () => {
+        const reason = 'every other harness on this machine is logged out or broken';
+        const draws: readonly ReviewDraw[] = [
+            { stance: 'correctness', reviewerModel: 'model-one', tier: 'standard', outcome: 'clean' },
+        ];
+        const first = buildReviewDossier({
+            plan: PLAN,
+            persisted: undefined,
+            draws,
+            evidence: EVIDENCE,
+            comments: [],
+            recommendation: 'approve',
+            modelExhaustion: reason,
+            authorMatchedModels: ['model-one'],
+        });
+        const persisted = appendReviewDossierEvents(first.dossier, [
+            { kind: 'review-published', reviewId: 5272945685 },
+        ]);
+        const replay = (modelExhaustion: string) =>
+            buildReviewDossier({
+                plan: PLAN,
+                persisted,
+                draws,
+                evidence: EVIDENCE,
+                comments: [],
+                recommendation: 'approve',
+                modelExhaustion,
+                authorMatchedModels: ['model-one'],
+            });
+
+        expect(replay(reason).fromPersisted).toBe(true);
+        expect(replay(reason).canonical).toBe(serializeReviewDossier(persisted));
+        expect(() => replay('a different reason')).toThrow(/modelExhaustion mismatch/u);
+    });
+
+    it('refuses a changed reason for a summary-only fallback replayed from its round limitation', () => {
+        const reason = 'every other harness on this machine is logged out or broken';
+        const first = buildReviewDossier({
+            plan: PLAN,
+            persisted: undefined,
+            draws: DRAWS,
+            evidence: EVIDENCE,
+            comments: [],
+            recommendation: 'approve',
+            modelExhaustion: reason,
+            authorMatchedModels: ['model-summary'],
+        });
+        const persisted = appendReviewDossierEvents(first.dossier, [
+            { kind: 'review-published', reviewId: 5272945685 },
+        ]);
+        const replay = (modelExhaustion: string) =>
+            buildReviewDossier({
+                plan: PLAN,
+                persisted,
+                draws: DRAWS,
+                evidence: EVIDENCE,
+                comments: [],
+                recommendation: 'approve',
+                modelExhaustion,
+                authorMatchedModels: ['model-summary'],
+            });
+
+        expect(replay(reason).canonical).toBe(serializeReviewDossier(persisted));
+        expect(() => replay('a different reason')).toThrow(/modelExhaustion mismatch for round limitation/u);
+    });
+
     it('recognizes only the canonical format as a persisted record', () => {
         expect(persistedReviewDossier(undefined)).toBeUndefined();
         expect(persistedReviewDossier([])).toBeUndefined();

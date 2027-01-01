@@ -33,8 +33,8 @@ proof-chamber = { version = "0.1.0", path = "../proof-chamber" }
 scoring = { version = "0.1.0", path = "../scoring" }
 triple_buffer = "9.0.0"
 
-# The IAudioClient3/WASAPI device backend (ADR 0027). Target-gated so no
-# other platform compiles or downloads the Windows bindings.
+# The IAudioClient3/WASAPI device backend. Target-gated so no other platform
+# compiles or downloads the Windows bindings.
 #
 # Keep the workspace `windows` dependency on the same windows-core family that
 # cpal resolves. Splitting the graph across windows-core families breaks the
@@ -42,9 +42,9 @@ triple_buffer = "9.0.0"
 # verify one family remains and cross-check daw-engine for
 # x86_64-pc-windows-msvc.
 [dev-dependencies]
-# The allocation guard for the audio-callback command drain
-# (`scheduler` test module). Already in the workspace lockfile through
-# daw-dsp and proof-chamber, so this adds no new external package.
+# The allocation guard for the audio-callback command drain. Already in the
+# workspace lockfile through daw-dsp and proof-chamber, so this adds no new
+# external package.
 assert_no_alloc = "1.1"
 
 [target.'cfg(windows)'.dependencies]

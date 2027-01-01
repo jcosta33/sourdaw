@@ -1,6 +1,42 @@
+import { DawDeferredSlot } from '#/components/daw/DawDeferredSlot';
+import { DawFailureScreen } from '#/components/daw/DawFailureScreen';
+import { Button } from '#/components/ui/button';
+import { logger } from '#/infra/logger/appLogger';
+
 type DesktopStartupErrorProps = {
     onReload: () => void;
     message?: string;
+};
+
+// This screen is in the first chunk and may be reporting that the app did not load, so the code that draws the window
+// buttons is never imported statically.
+const loadWindowButtonStrip = async () => {
+    const [{ UnlitTitleStrip }, { windowChromeControls }] = await Promise.all([
+        import('#/modules/WorkspaceShell/presentations/views'),
+        import('#/modules/WorkspaceShell/useCases'),
+    ]);
+
+    return windowChromeControls().frameless ? <UnlitTitleStrip /> : null;
+};
+
+const reportWindowButtonsMissing = (error: unknown): void => {
+    logger.warn('The window buttons did not load', error);
+};
+
+/** The desktop connection may be what failed, so the strip that moves the window is judged from the user agent. */
+const titleStripFor = (userAgent: string) => {
+    if (!userAgent.includes('Electron/') || userAgent.includes('Windows')) {
+        return null;
+    }
+
+    const bareStrip = <div data-title-strip className="desktop-titlebar-region--frameless h-7 shrink-0" />;
+    if (!userAgent.includes('Linux')) {
+        return bareStrip;
+    }
+
+    return (
+        <DawDeferredSlot load={loadWindowButtonStrip} fallback={bareStrip} onLoadError={reportWindowButtonsMissing} />
+    );
 };
 
 export function DesktopStartupError({
@@ -8,24 +44,19 @@ export function DesktopStartupError({
     message = 'The desktop connection did not load. Reload Sourdaw to try starting it again.',
 }: DesktopStartupErrorProps) {
     return (
-        <main className="flex min-h-screen items-center justify-center bg-background p-6 text-foreground">
-            <section
-                aria-labelledby="desktop-startup-error-title"
-                className="daw-floating-surface w-full max-w-md rounded-lg p-6 text-center"
+        <main className="h-screen w-screen">
+            <DawFailureScreen
+                title="Sourdaw could not start"
+                titleId="desktop-startup-error-title"
+                note={message}
                 role="alert"
-            >
-                <h1 id="desktop-startup-error-title" className="text-lg font-semibold">
-                    Sourdaw could not start
-                </h1>
-                <p className="mt-2 text-sm text-muted-foreground">{message}</p>
-                <button
-                    className="mt-5 rounded border border-border bg-surface-raised px-4 py-2 text-sm font-medium hover:bg-accent focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-                    onClick={onReload}
-                    type="button"
-                >
-                    Reload Sourdaw
-                </button>
-            </section>
+                titleStrip={titleStripFor(navigator.userAgent)}
+                actions={
+                    <Button variant="primary" size="lg" type="button" onClick={onReload}>
+                        Reload Sourdaw
+                    </Button>
+                }
+            />
         </main>
     );
 }

@@ -10,7 +10,7 @@ export type BranchRevisionReader = {
 export type BranchClass =
     'protected' | 'unlisted' | 'open' | 'unpublished' | 'moved' | 'unmerged' | 'superseded' | 'spent';
 
-/** The classes `branch:prune` deletes: both lose the branch once nothing else needs its commits. */
+/** The classes pruning deletes: both lose the branch once nothing else needs its commits. */
 export function isDeletableClass(branchClass: BranchClass | undefined): boolean {
     return branchClass === 'spent' || branchClass === 'superseded';
 }
@@ -79,18 +79,17 @@ function wrapCompareError(branch: RemoteBranch, revision: string, error: unknown
 }
 
 /**
- * The tracked tables that record the source revision their measured digests were taken against.
- * `assertGrandBouleMeasurementAdmission` resolves each recorded `sourceRevision` by SHA, so the
- * revision has to stay reachable from some remote branch (#4364, ADR 0038). The revisions
- * themselves are read from these tables at run time, so a re-measurement protects its own revision
- * without editing this guard.
+ * The tracked tables that record the source revision their measured digests were taken against. The
+ * measurement admission resolves each recorded `sourceRevision` by SHA, so the revision has to stay
+ * reachable from some remote branch. The revisions themselves are read from these tables at run
+ * time, so a re-measurement protects its own revision without editing this guard.
  */
 const RECORDED_MEASUREMENT_TABLES = ['crates/daw-dsp/benches/quantum-cost-table.json'] as const;
 
 /**
  * Every full-hexadecimal `sourceRevision` the supplied table contents record, deduplicated.
  * Deriving the revisions from what the tracked tables say at run time is what lets a future
- * re-measurement protect its own revision without editing the guard (#4364).
+ * re-measurement protect its own revision without editing the guard.
  */
 export function recordedRevisionsInTables(tables: string[]): string[] {
     const recorded = tables
@@ -157,12 +156,9 @@ export function branchHoldsRevision(
 
 /**
  * Whether GitHub answered that it cannot resolve a comparison at all. The text is the only status
- * signal the gh wrapper carries, and the exact shape was reproduced read-only against the live API
- * with
- * `gh api repos/:owner/:repo/compare/0000000000000000000000000000000000000000...<tip> --jq .status`.
- *
- * The identical answer covers a missing revision and an unresolvable branch tip, so this alone
- * never proves a revision gone: it only means the pair could not be compared.
+ * signal the gh wrapper carries. The identical answer covers a missing revision and an unresolvable
+ * branch tip, so this alone never proves a revision gone: it only means the pair could not be
+ * compared.
  */
 export function isUnresolvableRevisionError(error: unknown): error is Error {
     if (error instanceof MeasurementCompareError) {
@@ -253,10 +249,10 @@ function resolveRevisionHolders(
 
 /**
  * Retains a spent or superseded branch when deleting it would make a recorded measurement source revision
- * unreachable. `assertGrandBouleMeasurementAdmission` resolves that revision by SHA, and a squash
- * merge never makes a measured lane head an ancestor of `main`, so its lane branch is often the
- * only remote holder; pruning it breaks the required Gate on `main` for every later pull request
- * with no source change to blame (#4364).
+ * unreachable. The measurement admission resolves that revision by SHA, and a squash merge never
+ * makes a measured lane head an ancestor of `main`, so its lane branch is often the only remote
+ * holder; pruning it breaks the required Gate on `main` for every later pull request with no source
+ * change to blame.
  *
  * A revision some surviving branch still holds pins nothing, and one no branch holds at all is
  * already unresolvable, so both cases prune as before. A retained branch is reclassified as `open`

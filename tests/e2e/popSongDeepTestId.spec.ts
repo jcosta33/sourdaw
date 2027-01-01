@@ -1,17 +1,17 @@
 import { test, expect } from './e2eTest';
-import { setupWorkspace, wait_for_workspace_ready } from './e2eUtils';
+import { open_tempo_popover, setupWorkspace, wait_for_workspace_ready } from './e2eUtils';
 
 test.describe('Pop Song template deep', () => {
     test.beforeEach(async ({ page }) => {
         test.setTimeout(120000);
         await setupWorkspace(page);
         await page.getByLabel('Sourdaw — start a project').waitFor({ state: 'visible' });
-        await page.locator('#launch-from-template').click();
         await page.getByRole('button', { name: 'Pop Song' }).click();
         await wait_for_workspace_ready(page);
     });
 
     test('Pop Song shows BPM readout', async ({ page }) => {
+        await open_tempo_popover(page);
         const bpm = page.getByTestId('transport-tempo-bpm');
         await expect(bpm).toBeVisible({ timeout: 15_000 });
         const spinbutton = bpm.getByRole('spinbutton');

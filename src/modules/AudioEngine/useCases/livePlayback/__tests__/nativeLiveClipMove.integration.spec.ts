@@ -468,6 +468,8 @@ describe('committed audio clip moves during native play', () => {
                 commitLevainBank: unexpected,
                 releaseLevainBank: unexpected,
                 renderGraphOffline: unexpected,
+                beginGraphOffline: unexpected,
+                nextGraphOfflineSection: unexpected,
                 mapGraphBatch: unexpected,
             });
             const nativeLifecycle = base.timelineSampleLifecycle;

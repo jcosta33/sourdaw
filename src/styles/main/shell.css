@@ -1,0 +1,346 @@
+/*
+ * Which platform chrome the shell runs is decided by the renderer, not by CSS:
+ * Electron reports `display-mode: browser` on every platform, so a
+ * `(display-mode: window-controls-overlay)` query never matches and would gate
+ * these rules out of existence. The titlebar row carries the matching modifier
+ * class instead.
+ */
+
+/* Both desktop chromes hand the titlebar row, and the window margin above it, to the window manager. */
+.desktop-titlebar-region--overlay,
+.desktop-titlebar-region--frameless,
+.desktop-titlebar-strip {
+    -webkit-app-region: drag;
+    app-region: drag;
+}
+
+/* Out of flow above the header, out to the window's top corners. */
+.desktop-titlebar-strip {
+    position: absolute;
+    bottom: 100%;
+    left: -6px;
+    right: -6px;
+    height: 6px;
+}
+
+/*
+ * Everything clickable in that row takes its clicks back, stated once so the
+ * two chromes cannot drift apart. The window manager swallows a press on a drag
+ * region as the start of a window move, so anything missing from this list
+ * stops responding altogether.
+ *
+ * Popup surfaces are named by ARIA role rather than by tag: the row hosts menus,
+ * listboxes and dialogs rendered inline, whose rows are plain divs carrying
+ * `onClick`. Opting a surface out clears its whole rectangle, so every control
+ * inside it stays clickable whatever it is built from. A group of keys that
+ * can all turn unavailable opts out as one, marked `data-titlebar-no-drag`.
+ */
+:is(.desktop-titlebar-region--overlay, .desktop-titlebar-region--frameless)
+    :is(
+        a,
+        button,
+        input,
+        label,
+        select,
+        textarea,
+        [role='button'],
+        [role='dialog'],
+        [role='listbox'],
+        [role='menu'],
+        [tabindex],
+        [data-titlebar-no-drag]
+    ) {
+    -webkit-app-region: no-drag;
+    app-region: no-drag;
+}
+
+.desktop-titlebar-region--overlay {
+    /*
+     * The system draws the window buttons: they end 80px from the window's edge at every interface size, and only
+     * the page scales.
+     */
+    --window-buttons-inset: calc(80px / var(--display-scale, 1));
+
+    margin-left: var(--window-buttons-inset);
+    width: calc(min(env(titlebar-area-x, 0px) + env(titlebar-area-width, 100%), 100%) - var(--window-buttons-inset));
+}
+
+/* The transport header owns its fit modes. These are container, not viewport,
+ * queries because browser display scale and docked desktop sessions change the
+ * renderer width without changing the outer window. The header is the window less
+ * its 6px margin on each side, so each threshold below is 12px under the window
+ * width it switches at. */
+.transport-bar {
+    container-type: inline-size;
+}
+
+.transport-bar__title-row,
+.transport-bar__action-row {
+    display: grid;
+    align-items: center;
+    min-width: 0;
+    /* The plates own the bars' heights; the single row must fill that height rather than take
+     * its content's intrinsic height, so no control can push a row past its plate. */
+    grid-template-rows: minmax(0, 1fr);
+}
+
+/* The title row is one flex line: the project on the left, the command field, the panel keys. */
+.transport-bar__title-row {
+    display: flex;
+}
+
+.transport-bar__project-plate {
+    flex: none;
+    height: 38px;
+}
+
+.transport-bar__title-row {
+    height: 100%;
+    /* With the plate's 1px border, the drawn 8px from its edge. */
+    padding-inline: 7px;
+    column-gap: 14px;
+}
+
+.transport-bar__title-project,
+.transport-bar__title-panels {
+    flex: 1 1 0;
+}
+
+.transport-bar__title-prompt {
+    flex: 0 1 380px;
+}
+
+/* A long name gives way at every width, so the project part never reaches the command field. */
+.transport-bar__project-title {
+    max-width: 14rem;
+}
+
+.transport-bar__title-project,
+.transport-bar__title-prompt,
+.transport-bar__action-left,
+.transport-bar__action-right {
+    min-width: 0;
+}
+
+/* The panel keys never give way: the command field shrinks instead. */
+.transport-bar__title-panels {
+    min-width: max-content;
+}
+
+.transport-bar__title-prompt > :first-child {
+    min-width: 0;
+}
+
+/* The command field's text is drawn larger than the shared inline field's. */
+.transport-bar__prompt-field input {
+    font-size: 13px;
+}
+
+/* Where the field is too narrow to centre its opened window on, the window spans the project plate instead. */
+@container (max-width: 727px) {
+    .transport-bar__project-plate {
+        position: relative;
+    }
+
+    .transport-bar__prompt-field {
+        position: static;
+    }
+
+    .transport-bar__prompt-window {
+        /* Hung from the plate's inner edge here, not from the field, so less clears the bar. */
+        margin-top: 5px;
+        left: 0.5rem;
+        right: 0.5rem;
+        width: auto;
+        translate: none;
+    }
+}
+
+.transport-bar__action-row {
+    flex: none;
+    height: 58px;
+    /* With the plate's 1px border, the drawn 12px from its edge. */
+    padding-inline: 11px;
+    column-gap: 18px;
+    grid-template-columns: minmax(max-content, 1fr) auto minmax(max-content, 1fr);
+}
+
+.transport-bar__keys {
+    column-gap: 18px;
+}
+
+/* The drawn icon line, 1.2px at 16px, for the library icons on the two plates. Popups rendered inside a plate
+ * keep theirs, and a glyph drawn here keeps its own stroke. */
+.transport-bar__project-plate svg.lucide:not([role='dialog'] *, [role='listbox'] *, [role='menu'] *),
+.transport-bar__action-row svg.lucide:not([role='dialog'] *, [role='listbox'] *, [role='menu'] *) {
+    stroke-width: 1.8;
+}
+
+.transport-bar__toggles {
+    position: relative;
+}
+
+/* Outside the flow, so the centre group stays centred on the plate without it. */
+.transport-bar__options-key {
+    position: absolute;
+    top: 0;
+    left: calc(100% + 8px);
+    width: 20px;
+    height: 36px;
+    border-radius: var(--radius-sm);
+}
+
+/* Drawn 20px wide, pressed 26px wide. */
+.transport-bar__options-key::after {
+    content: '';
+    position: absolute;
+    inset: 0 -3px;
+}
+
+/* Its forced-colours border narrows the box the area is measured from. */
+@media (forced-colors: active) {
+    .transport-bar__options-key::after {
+        inset: 0 -4px;
+    }
+}
+
+/* Record while a track is armed: the key's own edge turns red. An outline lies over the inset line the key's
+ * shadow draws there, and leaves the shadows and the focus ring as they are. */
+@media (forced-colors: none) {
+    .transport-bar__primary > [data-armed] {
+        outline: 1px solid var(--color-record-outline);
+        outline-offset: -1px;
+    }
+}
+
+/* Forced colours: a thicker edge says it by shape, and leaves the outline to focus. */
+@media (forced-colors: active) {
+    .transport-bar__primary > [data-armed] {
+        border: 2px solid CanvasText;
+    }
+}
+
+/* A sheet opened from the keyboard that holds focus itself. Inside the edge, so it keeps its shadow. */
+.daw-sheet-focus:focus-visible {
+    outline: 1px solid var(--color-ring);
+    outline-offset: -1px;
+}
+
+/* Forced colours: clear of the sheet's own border, which is drawn in a system colour too. */
+@media (forced-colors: active) {
+    .daw-sheet-focus:focus-visible {
+        outline: 2px solid Highlight;
+        outline-offset: -4px;
+    }
+}
+
+/* The options key's pressed area reaches this far past the column gap. */
+.transport-bar__action-right {
+    padding-inline-start: 13px;
+}
+
+/* Back in the flow, and still the box its pressed area is measured from. */
+.transport-bar--narrow .transport-bar__options-key {
+    position: relative;
+    left: 0;
+}
+
+.transport-bar--narrow .transport-bar__action-right {
+    padding-inline-start: 0;
+}
+
+.transport-bar__action-more {
+    display: inline-flex;
+}
+
+/* Under an 1180px window "Saved" goes and "Unsaved" stays. The command field stops being centred: the side
+ * parts take what they hold and the field takes the room between them, 200 to 380px. */
+@container (max-width: 1167px) {
+    .transport-bar__saved {
+        display: none;
+    }
+
+    .transport-bar__title-project {
+        flex: 0 1 auto;
+    }
+
+    .transport-bar__title-prompt {
+        flex: 1 1 0;
+        min-width: 200px;
+        max-width: 380px;
+    }
+
+    .transport-bar__title-panels {
+        flex: none;
+        margin-left: auto;
+    }
+
+    .transport-bar__project-title {
+        max-width: 9rem;
+    }
+}
+
+@container (max-width: 727px) {
+    .transport-bar__project-title {
+        max-width: 6rem;
+    }
+
+    .transport-bar__title-prompt {
+        min-width: 0;
+    }
+
+    /* The section column is the first of the readouts to go. */
+    .transport-bar__section {
+        display: none;
+    }
+}
+
+@container (max-width: 467px) {
+    .transport-bar__playhead {
+        display: none;
+    }
+
+    .transport-bar__action-row {
+        grid-template-columns: auto 1fr auto;
+    }
+}
+
+@container (max-width: 307px) {
+    .transport-bar__title-prompt {
+        display: none;
+    }
+}
+
+/* Where the drawn transport sizes do not fit: smaller gaps, then padding, then narrower keys. */
+@container (max-width: 507px) {
+    .transport-bar__action-row,
+    .transport-bar__keys {
+        column-gap: 6px;
+    }
+
+    .transport-bar__primary,
+    .transport-bar__toggles,
+    .transport-bar__action-right {
+        column-gap: 4px;
+    }
+}
+
+@container (max-width: 287px) {
+    .transport-bar__action-row {
+        padding-inline: 3px;
+    }
+}
+
+@container (max-width: 267px) {
+    .transport-bar__primary > button {
+        width: 30px;
+    }
+
+    .transport-bar__primary > [data-testid='transport-play'] {
+        width: 44px;
+    }
+
+    .transport-bar__toggles > [data-testid='transport-loop'] {
+        width: 28px;
+    }
+}

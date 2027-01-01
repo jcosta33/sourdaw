@@ -13,8 +13,9 @@ import { type AppAction, type HandlerValidationContext } from '#/utils/handlerCo
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { clampTrackGain } from '../../useCases/setTrackGainPan/clampTrackGain';
 import { setTrackGain } from '../../useCases/setTrackGainPan/setTrackGain';
-import { sessionEntryAgreesOnAutomationRecordingPolicy } from '../automationRecordingPolicy';
 import { getPlannedTrackState } from '../getPlannedTrackState';
+
+import { isSetTrackGainSessionEntry } from './isSetTrackGainSessionEntry';
 
 type SetTrackGainAction = Extract<AppAction, { type: 'setTrackGain' }>;
 
@@ -98,7 +99,7 @@ export const handleSetTrackGain = createHandler<'setTrackGain'>({
         });
         return { status: 'written' };
     },
-    validateSessionEntry: sessionEntryAgreesOnAutomationRecordingPolicy,
+    validateSessionEntry: isSetTrackGainSessionEntry,
     isNoop: (action) => {
         const currentGain = storedGain(action.payload.trackId);
         if (currentGain === undefined || currentGain !== action.payload.expectedGain) {

@@ -22,7 +22,7 @@ work.
 ## Non-goals
 
 - Classic-synth preset templates (`../fermenter-presets/spec.md`).
-- The shared parameter and block contract (`../fermenter/spec.md`).
+- The shared parameter and block contract.
 
 ## Requirements
 

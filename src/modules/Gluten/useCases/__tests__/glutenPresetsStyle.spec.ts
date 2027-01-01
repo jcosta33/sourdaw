@@ -3,16 +3,14 @@ import { describe, it, expect } from 'vitest';
 import { GLUTEN_PRESETS } from '../glutenPresets';
 
 /**
- * inferStyle is a private function in glutenPresets.ts that maps topology → style.
- * Its branches: explicit override (style truthy), fet→punch, opto→smooth,
- * diode→glue, fallback→glue. These specs observe the result through each preset's
- * .patch.style, exercising every branch.
+ * The private inferStyle maps topology → style: explicit override (style truthy),
+ * fet→punch, opto→smooth, diode→glue, fallback→glue. These tests observe the
+ * result through each preset's .patch.style, exercising every branch.
  */
 
 describe('GLUTEN_PRESETS — inferStyle topology mapping', () => {
     it('fet topology presets map to punch style', () => {
         const fet = GLUTEN_PRESETS.filter((p) => p.patch.topology === 'fet');
-        // Every FET preset must infer 'punch' (unless it has an explicit style).
         for (const preset of fet) {
             expect(preset.patch.style).toBe('punch');
         }
@@ -48,7 +46,6 @@ describe('GLUTEN_PRESETS — inferStyle topology mapping', () => {
 describe('GLUTEN_PRESETS — explicit style override', () => {
     it('pump-edm preset has explicit pump style that overrides topology inference', () => {
         const pump = GLUTEN_PRESETS.find((p) => p.id === 'pump-edm')!;
-        // topology is vca → would infer 'glue', but explicit style: 'pump' wins.
         expect(pump.patch.topology).toBe('vca');
         expect(pump.patch.style).toBe('pump');
     });
@@ -71,7 +68,6 @@ describe('GLUTEN_PRESETS — style never defaults to an invalid value', () => {
 describe('GLUTEN_PRESETS — topology coverage', () => {
     it('exercises all four topology values across the preset list', () => {
         const topologies = new Set(GLUTEN_PRESETS.map((p) => p.patch.topology));
-        // All four topologies must be represented to fully exercise inferStyle.
         expect(topologies).toEqual(new Set(['vca', 'fet', 'opto', 'diode']));
     });
 });

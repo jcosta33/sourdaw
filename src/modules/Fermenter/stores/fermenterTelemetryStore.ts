@@ -21,30 +21,49 @@ export const fermenterTelemetry: ReadableStore<TelemetryInstances> = {
     getSnapshot: store.getSnapshot,
 };
 
-const queue = new Map<string, FermenterTelemetry>();
+// The web lease's latest reading per device. Kept even while a native reading
+// wins, so a native source that clears reveals the current web truth rather
+// than a gap or a value the web graph has already replaced.
+const webReadings = new Map<string, FermenterTelemetry>();
+// The complete native source, replaced as one map on every transport poll.
+let nativeReadings: TelemetryInstances = {};
 const owners = new Map<string, object>();
 let rafId: number | null = null;
 
+// Native takes precedence over the web lease for each device while present.
+function visibleReadings(): TelemetryInstances {
+    const merged: Record<string, FermenterTelemetry> = Object.fromEntries(webReadings);
+    for (const [deviceId, telemetry] of Object.entries(nativeReadings)) {
+        merged[deviceId] = telemetry;
+    }
+    return merged;
+}
+
 function flushTelemetry(): void {
     rafId = null;
-    if (queue.size === 0) {
+    store.set(visibleReadings());
+}
+
+function scheduleTelemetryFlush(): void {
+    if (rafId !== null) {
         return;
     }
-    const instances = { ...store.value, ...Object.fromEntries(queue) };
-    queue.clear();
-    store.set(instances);
+    if (typeof requestAnimationFrame !== 'undefined') {
+        rafId = requestAnimationFrame(flushTelemetry);
+    } else {
+        rafId = window.setTimeout(flushTelemetry, 16);
+    }
 }
 
 // The runtime supplies an already-copied scope buffer; retain its reference without copying.
 function setFermenterTelemetry(deviceId: string, telemetry: FermenterTelemetry): void {
-    queue.set(deviceId, telemetry);
-    if (rafId === null) {
-        if (typeof requestAnimationFrame !== 'undefined') {
-            rafId = requestAnimationFrame(flushTelemetry);
-        } else {
-            rafId = window.setTimeout(flushTelemetry, 16);
-        }
-    }
+    webReadings.set(deviceId, telemetry);
+    scheduleTelemetryFlush();
+}
+
+function clearWebReading(deviceId: string): void {
+    webReadings.delete(deviceId);
+    store.set(visibleReadings());
 }
 
 export function selectFermenterActiveVoiceCount(
@@ -60,16 +79,7 @@ export function acquireFermenterTelemetry(deviceId: string): {
 } {
     const owner = {};
     owners.set(deviceId, owner);
-    queue.delete(deviceId);
-    function clear(): void {
-        const instances = store.value;
-        if (instances === null || !Object.hasOwn(instances, deviceId)) {
-            return;
-        }
-        const { [deviceId]: _removed, ...rest } = instances;
-        store.set(rest);
-    }
-    clear();
+    clearWebReading(deviceId);
     return {
         publish: (telemetry) => {
             if (owners.get(deviceId) === owner) {
@@ -81,14 +91,28 @@ export function acquireFermenterTelemetry(deviceId: string): {
                 return;
             }
             owners.delete(deviceId);
-            queue.delete(deviceId);
-            clear();
+            clearWebReading(deviceId);
         },
     };
 }
 
+/**
+ * Replace the complete native Fermenter telemetry source.
+ *
+ * Entries absent from `readings` disappear now, not at a later frame, so a
+ * stopped engine, a shadowed session or a device that left the graph clears
+ * the previous reading while the next poll can bring a fresh one. The native
+ * entries win over the web lease's readings while present; those web readings
+ * stay recorded and show again once the native source stops carrying them.
+ */
+export function updateNativeFermenterTelemetry(readings: Readonly<Record<string, FermenterTelemetry>>): void {
+    nativeReadings = readings;
+    store.set(visibleReadings());
+}
+
 export function resetFermenterTelemetry(): void {
     owners.clear();
-    queue.clear();
+    webReadings.clear();
+    nativeReadings = {};
     store.set({});
 }

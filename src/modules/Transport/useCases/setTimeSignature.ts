@@ -1,5 +1,7 @@
+import { addTimeSignatureChangeTo, findTimeSignatureChangeAt } from '../models/TimeSignatureChangeEdits';
 import { getTransportState } from '../repositories/transport/getTransportState';
 import { updateTransportState } from '../repositories/transport/updateTransportState';
+import { timeSignatureMapStore } from '../stores/timeSignatureMapStore';
 
 const VALID_DENOMINATORS = [2, 4, 8, 16] as const;
 
@@ -23,4 +25,12 @@ export function setTimeSignature(numerator: number, denominator: number): void {
         timeSignatureNumerator: numerator,
         timeSignatureDenominator: denominator,
     });
+
+    const timeSignatureMap = timeSignatureMapStore.value;
+    if (timeSignatureMap && findTimeSignatureChangeAt(timeSignatureMap.changes, 0)) {
+        timeSignatureMapStore.set({
+            ...timeSignatureMap,
+            changes: addTimeSignatureChangeTo(timeSignatureMap.changes, 0, numerator, denominator),
+        });
+    }
 }

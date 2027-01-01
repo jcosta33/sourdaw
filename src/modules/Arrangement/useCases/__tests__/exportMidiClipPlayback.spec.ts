@@ -11,6 +11,7 @@ import {
     createGrooveTemplate,
     projectClipControllerEvents,
     projectClipMidiEvents,
+    projectMidiClipPlayback,
 } from '#/modules/MIDI/useCases';
 import * as downloadFile from '#/utils/downloadFile';
 
@@ -90,6 +91,7 @@ type ClipFixture = {
     midiOffsetBeats?: number;
     loopEnabled?: boolean;
     loopLength?: number;
+    loopOriginBeat?: number;
 };
 
 type NoteFixture = { id: string; pitch: number; startBeat: number; duration: number; velocity: number };
@@ -172,6 +174,35 @@ describe('exportMidiClip writes what the clip plays', () => {
 
         expect(events.filter((event) => event.data1 === 62)).toEqual([]);
         expect(ticks(events, 'on')).toEqual([0, 1, 2, 3].map((beat) => beat * TICKS_PER_BEAT));
+    });
+
+    it('leaves out a row the loop anchor keeps silent once the head is trimmed past a whole loop', () => {
+        // A four-beat loop anchored at beat 0 with its head at beat 6: rows -4 to -1 are the loop and row 1
+        // lies past it.
+        const clip = {
+            startBeat: 6,
+            endBeat: 14,
+            midiOffsetBeats: 2,
+            loopEnabled: true,
+            loopLength: 4,
+            loopOriginBeat: 0,
+        };
+        const stored = [
+            ...[-4, -3, -2, -1].map((beat, index) => note(`loop-${String(index)}`, beat, 0.5, 60 + index)),
+            note('past-loop', 1, 0.5, 72),
+        ];
+
+        const events = exportClip(clip, stored, []);
+
+        const played = projectMidiClipPlayback({ notes: stored, controlChanges: [], clip: { id: 'clip', ...clip } });
+        const playedStarts = played.notes.map(({ startBeat, pitch }) => [
+            Math.round(startBeat * TICKS_PER_BEAT),
+            pitch,
+        ]);
+        const fileStarts = events.filter((event) => event.kind === 'on').map((event) => [event.tick, event.data1]);
+        expect(fileStarts).toHaveLength(8);
+        expect(fileStarts).toEqual(playedStarts.sort(byTickThenPitch));
+        expect(events.filter((event) => event.data1 === 72)).toEqual([]);
     });
 
     it('writes the notes the scheduler projection plays for a slipped looped clip', () => {

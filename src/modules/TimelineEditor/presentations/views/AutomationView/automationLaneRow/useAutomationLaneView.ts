@@ -6,20 +6,20 @@ import { toggleAutomationVisibility, zoomToUsedRange } from '#/modules/Automatio
 import { transportStore } from '#/modules/Transport/stores';
 import { defaultTransportState } from '#/modules/Transport/useCases';
 import { defaultWorkspaceState, workspaceStore, type WorkspaceState } from '#/modules/WorkspaceShell/stores';
-import { cn } from '#/utils/Styles/cn';
 
-import { type AutomationLane, type AutomationPoint } from '../../../../models/AutomationViewTypes';
+import { type AutomationLane } from '../../../../models/AutomationViewTypes';
 import { useAutomationParameterUnit } from '../../../hooks/useAutomationParameterUnit';
 
+import { buildLineColor } from './buildLineColor';
 import {
-    type CurvePathSegment,
+    type KeyedPoint,
     type LaneGeometry,
-    type SelectionBounds,
+    type RowCurve,
     type TensionHandle,
     buildLaneGeometry,
-    buildRowPathSegments,
+    buildRowCurve,
     buildTensionHandles,
-    getRowSelectionBounds,
+    keyPointsNearView,
     visibleLanePoints,
 } from './rowGeometry';
 import {
@@ -32,15 +32,16 @@ import { type AutomationLaneTransportState, useLanePlayheadReadout } from './use
 export type AutomationLaneView = {
     isDrawMode: boolean;
     curveColor: string;
+    lineColor: string;
     isDisabled: boolean;
     snapValue: number;
     parameterUnit: string | undefined;
     containerWidth: number;
     geometry: LaneGeometry;
-    visiblePoints: AutomationPoint[];
-    pathSegments: CurvePathSegment[];
+    keyedPoints: KeyedPoint[];
+    visiblePoints: KeyedPoint[];
+    curve: RowCurve;
     tensionHandles: TensionHandle[];
-    selectionBounds: SelectionBounds | null;
     currentValue: number | null;
 };
 
@@ -55,11 +56,10 @@ type AutomationLaneViewOptions = {
     pixelsPerBeat: number;
     scrollX: number;
     containerWidth: number;
-    state: AutomationLaneRowState;
 };
 
 const resolveCurveColor = (laneColor: string | undefined, trackColor: string | undefined): string =>
-    laneColor ?? trackColor ?? '#a78bfa';
+    laneColor ?? trackColor ?? 'var(--color-text-tertiary)';
 
 export const useAutomationLaneView = ({
     lane,
@@ -67,7 +67,6 @@ export const useAutomationLaneView = ({
     pixelsPerBeat,
     scrollX,
     containerWidth,
-    state,
 }: AutomationLaneViewOptions): AutomationLaneViewResult => {
     const workspace = useStore<WorkspaceState>(workspaceStore, defaultWorkspaceState);
     const transport = useStore<AutomationLaneTransportState>(transportStore, defaultTransportState);
@@ -81,45 +80,34 @@ export const useAutomationLaneView = ({
     const curveColor = resolveCurveColor(lane.color, trackColor);
     const isDisabled = lane.enabled === false;
     const geometry = buildLaneGeometry({ lane, pixelsPerBeat, scrollX, containerWidth });
-    const visiblePoints = visibleLanePoints(lane, geometry);
-    const pathSegments = buildRowPathSegments({
-        lane,
-        visiblePoints,
-        beatToX: geometry.beatToX,
-        valueToY: geometry.valueToY,
-    });
-    const tensionHandles = buildTensionHandles({
-        visiblePoints,
-        beatToX: geometry.beatToX,
-        valueToY: geometry.valueToY,
-    });
-    const selectionBounds = getRowSelectionBounds(lane.id, state.selectedPoints);
+    const keyedPoints = keyPointsNearView(lane.points, geometry);
+    const visiblePoints = visibleLanePoints(keyedPoints, geometry);
+    const curve = buildRowCurve({ lane, keyedPoints, geometry });
+    const tensionHandles = buildTensionHandles({ lane, keyedPoints, geometry });
     const { currentValue, currentValueRef } = useLanePlayheadReadout({ lane, parameterUnit, transport });
 
     return {
         view: {
             isDrawMode,
             curveColor,
+            lineColor: buildLineColor(curveColor),
             isDisabled,
             snapValue,
             parameterUnit,
             containerWidth,
             geometry,
+            keyedPoints,
             visiblePoints,
-            pathSegments,
+            curve,
             tensionHandles,
-            selectionBounds,
             currentValue,
         },
         currentValueRef,
     };
 };
 
-export const automationLaneRowClassName = (isDisabled: boolean): string =>
-    cn(
-        'relative border-b border-border/20 outline-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-border-focus',
-        isDisabled ? 'opacity-50' : ''
-    );
+export const AUTOMATION_LANE_ROW_CLASS =
+    'relative select-none border-b border-border/20 bg-[var(--color-automation-lane)] outline-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-border-focus';
 
 export const buildAutomationLaneHeaderProps = (lane: AutomationLane, view: AutomationLaneView) => ({
     parameterName: lane.parameterName,
@@ -156,18 +144,22 @@ type AutomationLaneGraphPropsInput = {
 export const buildAutomationLaneGraphProps = ({ lane, view, state, interactions }: AutomationLaneGraphPropsInput) => ({
     lane,
     geometry: view.geometry,
-    curveColor: view.curveColor,
+    lineColor: view.lineColor,
     containerWidth: view.containerWidth,
     isDisabled: view.isDisabled,
     isDrawMode: view.isDrawMode,
     parameterUnit: view.parameterUnit,
+    keyedPoints: view.keyedPoints,
     visiblePoints: view.visiblePoints,
-    pathSegments: view.pathSegments,
+    curve: view.curve,
     tensionHandles: view.tensionHandles,
     selectedPoints: state.selectedPoints,
-    selectionBounds: view.selectionBounds,
+    currentValue: view.currentValue,
     dragPointBeat: state.dragPointBeat,
     hoveredBeat: state.hoveredBeat,
+    pressedPoint: state.pressedPoint,
+    pressedRingKey: state.pressedRingKey,
+    enteredPoint: state.enteredPoint,
     rubberBand: state.rubberBand,
     tensionDrag: state.tensionDrag,
     handlers: interactions,

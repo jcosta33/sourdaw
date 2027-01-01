@@ -209,6 +209,27 @@ describe('handleSetClipGain', () => {
 
             expect(mocks.setClipGain).toHaveBeenCalledWith('c1', 0.5);
         });
+
+        it('returns conflict instead of no-write when expectedGain matches but setClipGain returns false', () => {
+            mocks.getTrackStoreState.mockReturnValue({
+                tracks: [{ id: 't1', clips: [{ id: 'c1', gain: 0.8 }] }],
+            });
+            mocks.setClipGain.mockReturnValue(false);
+
+            expect(
+                handleSetClipGain.execute({
+                    type: 'setClipGain',
+                    payload: { clipId: 'c1', gain: 0.5, expectedGain: 0.8 },
+                })
+            ).toEqual({ status: 'conflict' });
+
+            expect(
+                handleSetClipGain.execute({
+                    type: 'setClipGain',
+                    payload: { clipId: 'c1', gain: 0.5 },
+                })
+            ).toEqual({ status: 'no-write' });
+        });
     });
 
     describe('batch prefix validate and describe', () => {

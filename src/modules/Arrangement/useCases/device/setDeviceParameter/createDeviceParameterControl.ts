@@ -4,6 +4,7 @@ import { captureProjectIdentity } from '#/modules/CrdtDocument/stores';
 import { projectTransitionEpoch } from '#/modules/Project/stores';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
+import { valueWhenParameterIsAbsent } from '../../../models/ValueWhenParameterIsAbsent';
 import { clampDeviceParamWrite } from '../../../stores/clampDeviceParamWrite';
 import { resolveEligibleDeviceWriteTarget } from '../../../stores/resolveEligibleDeviceWriteTarget';
 import { trackStore } from '../../../stores/trackStore';
@@ -40,6 +41,8 @@ function readParameterOwner(deviceId: string, parameter: Parameter) {
             present: Object.hasOwn(device.parameterValues, parameter.id),
             value: device.parameterValues[parameter.id],
         },
+        /** What the parameter plays while the project saves no value for it. */
+        absentValue: valueWhenParameterIsAbsent(device, parameter.id) ?? parameter.defaultValue,
     };
 }
 
@@ -96,7 +99,9 @@ function baselineMatches(owner: ParameterOwner, current: ParameterOwner | undefi
         current !== undefined &&
         sameOwner(owner, current) &&
         owner.baseline.present === current.baseline.present &&
-        Object.is(owner.baseline.value, current.baseline.value)
+        Object.is(owner.baseline.value, current.baseline.value) &&
+        // With no saved value, what plays in its place is the value the gesture started from.
+        (current.baseline.present || Object.is(owner.absentValue, current.absentValue))
     );
 }
 
@@ -128,7 +133,7 @@ function restorePreview(gesture: ParameterGesture): void {
         return;
     }
     try {
-        const restored = latest.baseline.value ?? owner.parameter.defaultValue;
+        const restored = latest.baseline.value ?? latest.absentValue;
         if (restored !== preview) {
             writePreview(gesture, restored);
         }
@@ -295,7 +300,7 @@ function queueParameter(control: ParameterControl, gesture: ParameterGesture, va
     // Consecutive key presses build on the immediately preceding intent. Its
     // committed receipt and the expected parameter guard both have to agree.
     const owner = previous ? { ...originalOwner, baseline: { present: true, value: previous.value } } : originalOwner;
-    if (value === (owner.baseline.value ?? owner.parameter.defaultValue)) {
+    if (value === (owner.baseline.value ?? owner.absentValue)) {
         restorePreview(gesture);
         releaseUnusedRuntime(control, gesture.runtime);
         control.show(previous?.value);
@@ -317,7 +322,7 @@ function previewParameter(control: ParameterControl, gesture: ParameterGesture, 
         gesture.preview = value;
         control.show(value);
     } catch (error) {
-        if (value !== (gesture.owner.baseline.value ?? control.parameter.defaultValue)) {
+        if (value !== (gesture.owner.baseline.value ?? gesture.owner.absentValue)) {
             gesture.preview = value;
         }
         cancelHeldGesture(control);

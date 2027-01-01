@@ -1,13 +1,8 @@
 /**
- * Shared helpers for WASM-backed AudioWorklet plugin node initialization.
- *
- * Consolidates the three duplicated patterns identified in audit §39.1/§39.2:
- *   1. Per-context worklet-module registration caching (`ensureWorkletRegistered`)
- *   2. Per-context WASM bundle-version ownership plus compiled-module caching
- *      (`fetchWasmModule`)
- *   3. "ready / error / timeout" handshake factory (`createReadyHandshake`)
- *
- * Used by every `create*Node` factory under `src/modules/AudioEngine/engine/`.
+ * Shared helpers for WASM-backed AudioWorklet plugin node initialization:
+ * per-context worklet-module registration caching, per-context WASM bundle-version
+ * ownership with compiled-module caching, and the "ready / error / timeout"
+ * handshake factory.
  *
  * Why a handshake factory rather than a hard-coded `onmessage` setter: some
  * nodes (ProofNode, LevainNode, GrinderNode, GrandBouleNode) need to layer
@@ -239,7 +234,7 @@ export type CreateReadyHandshakeInput = {
     pluginName: string;
     /** Success discriminant, defaults to the initialization 'ready' message. */
     readyMessageType?: string;
-    /** Defaults to 10_000 ms — match the original inline value. */
+    /** Defaults to 10_000 ms. */
     timeoutMs?: number;
 };
 

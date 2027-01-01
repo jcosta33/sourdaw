@@ -1,18 +1,15 @@
 import { render } from '@testing-library/react';
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-import { TooltipProvider } from '#/components/ui/tooltip';
-
-import { screenColor } from '../../renderers/screenPalette';
 import { LevelMeter } from '../LevelMeter';
 
 const mocks = vi.hoisted(() => ({
     getMasterPeakLevel: vi.fn<(frameTime?: number) => number | null>(() => 0),
     getTrackPeakLevel: vi.fn(() => 0),
+    getMasterStereoPeak: vi.fn<(frameTime?: number) => { left: number; right: number } | null>(() => null),
     register: vi.fn(),
     unregister: vi.fn(),
     scheduledTick: null as ((currentTime: DOMHighResTimeStamp, deltaMs: number) => void) | null,
-    observedHeight: 100,
 }));
 
 vi.mock('#/modules/AudioEngine/useCases', async () => {
@@ -24,6 +21,7 @@ vi.mock('#/modules/AudioEngine/useCases', async () => {
         ...actual,
         getMasterPeakLevel: mocks.getMasterPeakLevel,
         getTrackPeakLevel: mocks.getTrackPeakLevel,
+        getMasterStereoPeak: mocks.getMasterStereoPeak,
     };
 });
 
@@ -38,390 +36,400 @@ vi.mock('#/utils/DOM/AnimationScheduler', () => ({
     },
 }));
 
-const OriginalResizeObserver = globalThis.ResizeObserver;
+type MeterProps = Parameters<typeof LevelMeter>[0];
 
-class LevelMeterResizeObserver {
-    private callback: ResizeObserverCallback;
+const renderMeter = (props: MeterProps = { side: 'left' }) => {
+    const { container, unmount } = render(<LevelMeter {...props} />);
+    const meter = container.querySelector<HTMLElement>('[role="meter"]')!;
+    const bar = container.querySelector<HTMLElement>('[data-role="meter-bar"]')!;
+    const vu = container.querySelector<HTMLElement>('[data-role="meter-vu"]')!;
+    const peak = container.querySelector<HTMLElement>('[data-role="meter-peak"]')!;
+    const gaps = container.querySelector<HTMLElement>('[data-role="meter-gaps"]')!;
+    const hold = container.querySelector<HTMLElement>('[data-role="meter-peak-hold"]')!;
+    return { meter, bar, vu, peak, gaps, hold, unmount };
+};
 
-    constructor(callback: ResizeObserverCallback) {
-        this.callback = callback;
-    }
+const covered = (element: HTMLElement): string => element.style.getPropertyValue('--meter-covered');
+const coveredPercent = (element: HTMLElement): number => Number.parseFloat(covered(element));
 
-    observe(target: Element): void {
-        this.callback(
-            [
-                {
-                    target,
-                    contentRect: DOMRectReadOnly.fromRect({ width: 8, height: mocks.observedHeight }),
-                } as ResizeObserverEntry,
-            ],
-            this
-        );
-    }
-
-    unobserve(): void {}
-
-    disconnect(): void {}
-}
-
-const renderWithTooltip = (ui: React.ReactElement) => {
-    return render(<TooltipProvider>{ui}</TooltipProvider>);
+/** One frame at `time` with both sides of the master bus reading `level`. */
+const tickMaster = (level: number | null, time = 0, deltaMs = 16): void => {
+    const reading = level === null ? null : { left: level, right: level };
+    mocks.getMasterStereoPeak.mockReturnValue(reading);
+    mocks.scheduledTick!(time, deltaMs);
 };
 
 describe('LevelMeter', () => {
     beforeEach(() => {
         vi.clearAllMocks();
-        mocks.getMasterPeakLevel.mockReturnValue(0);
-        mocks.getTrackPeakLevel.mockReturnValue(0);
         mocks.scheduledTick = null;
-        mocks.observedHeight = 100;
-        globalThis.ResizeObserver = LevelMeterResizeObserver;
+        mocks.getMasterStereoPeak.mockReturnValue({ left: 0, right: 0 });
+        mocks.getTrackPeakLevel.mockReturnValue(0);
     });
 
-    afterEach(() => {
-        globalThis.ResizeObserver = OriginalResizeObserver;
+    it('is a named meter that reads "unavailable" and draws no bar before the first frame', () => {
+        const { meter, bar, hold } = renderMeter({ trackId: 'track-17' });
+
+        expect(meter).toHaveAccessibleName('Level meter');
+        expect(meter).toHaveAttribute('aria-valuemin', '-60');
+        expect(meter).toHaveAttribute('aria-valuemax', '0');
+        expect(meter).toHaveAttribute('aria-valuenow', '-60');
+        expect(meter).toHaveAttribute('aria-valuetext', 'unavailable');
+        expect(bar).not.toBeVisible();
+        expect(hold).not.toBeVisible();
     });
 
-    it('should render without crashing', () => {
-        renderWithTooltip(<LevelMeter trackId={null} />);
-        expect(document.body).toBeTruthy();
+    it('steps the colours at -12 and -3 dB on the -60 to 0 dB scale', () => {
+        const { meter, vu, peak } = renderMeter();
+
+        expect(meter.style.getPropertyValue('--meter-hot-from')).toBe('80%');
+        expect(meter.style.getPropertyValue('--meter-clip-from')).toBe('95%');
+        expect(peak.className).toContain(
+            'var(--color-meter-safe)_var(--meter-hot-from),var(--color-meter-hot)_var(--meter-hot-from)_var(--meter-clip-from),var(--color-meter-clip)_var(--meter-clip-from)'
+        );
+        expect(vu.className).toContain('linear-gradient(to_top,var(--color-meter-safe)');
+        expect(vu).toHaveClass('opacity-35');
     });
 
-    it('should render with useCase bindings', () => {
-        renderWithTooltip(<LevelMeter trackId={null} />);
-        expect(document.body).toBeTruthy();
+    it('paints the dim VU fill behind the peak, then the LED gaps and hold line', () => {
+        const { bar, gaps } = renderMeter();
+        const layerRoles = Array.from(bar.children).map((child) => child.getAttribute('data-role'));
+
+        expect(layerRoles).toEqual(['meter-vu', 'meter-peak', 'meter-gaps', 'meter-peak-hold']);
+        expect(gaps.className).toContain(
+            'repeating-linear-gradient(0deg,transparent_0_2px,var(--color-bg-well)_2px_3px)'
+        );
+        expect(gaps).toHaveClass('forced-colors:hidden');
     });
 
-    it('should hold transient peak level separately from smoothed VU level', () => {
-        const canvasContext = document.createElement('canvas').getContext('2d');
-        expect(canvasContext).not.toBeNull();
-        const fillRectSpy = vi.spyOn(canvasContext!, 'fillRect');
+    it('covers the share of the scale the level has not reached', () => {
+        const { meter, bar } = renderMeter();
 
-        mocks.getMasterPeakLevel.mockReturnValue(1);
-        renderWithTooltip(<LevelMeter trackId={null} />);
+        // 0.5 is -6.0 dB, 90% of the way from the -60 dB floor to 0 dB.
+        tickMaster(0.5);
 
-        expect(mocks.scheduledTick).not.toBeNull();
-        mocks.scheduledTick!(0, 16);
-
-        const peakHoldCalls = fillRectSpy.mock.calls.filter((call) => call[3] === 1.5);
-        expect(peakHoldCalls).toContainEqual([0, 0, 8, 1.5]);
+        expect(bar).toBeVisible();
+        expect(covered(meter)).toBe('10.0%');
+        expect(meter).toHaveAttribute('aria-valuetext', '−6.0 dB');
+        expect(meter).toHaveAttribute('aria-valuenow', '-6.0');
     });
 
-    it('never writes shadowBlur while drawing the peak hold', () => {
-        const canvasContext = document.createElement('canvas').getContext('2d')!;
-        const fillRectSpy = vi.spyOn(canvasContext, 'fillRect');
-        const shadowBlurWrites: unknown[] = [];
-        const originalShadowBlur = Object.getOwnPropertyDescriptor(canvasContext, 'shadowBlur');
-        Object.defineProperty(canvasContext, 'shadowBlur', {
-            configurable: true,
-            get: () => 0,
-            set: (value: unknown) => {
-                shadowBlurWrites.push(value);
-            },
-        });
+    it('draws measured silence as a fully covered bar and an unmeasured bus as no bar', () => {
+        const { meter, bar, vu, hold } = renderMeter();
 
-        try {
-            // A full-scale reading parks the peak hold line on screen.
-            mocks.getMasterPeakLevel.mockReturnValue(1);
-            renderWithTooltip(<LevelMeter trackId={null} />);
-            mocks.scheduledTick!(0, 16);
-        } finally {
-            if (originalShadowBlur) {
-                Object.defineProperty(canvasContext, 'shadowBlur', originalShadowBlur);
-            }
+        tickMaster(0);
+        expect(bar).toBeVisible();
+        expect(covered(meter)).toBe('100.0%');
+        expect(covered(vu)).toBe('100.0%');
+        expect(hold).not.toBeVisible();
+
+        tickMaster(null, 16);
+        expect(bar).not.toBeVisible();
+        expect(hold).not.toBeVisible();
+        expect(meter).toHaveAttribute('aria-valuetext', 'unavailable');
+    });
+
+    it('shows the live level again once the tap returns, even at the level it had before', () => {
+        const { meter, bar } = renderMeter();
+        tickMaster(0.5);
+        tickMaster(null, 16);
+
+        tickMaster(0.5, 32);
+
+        expect(bar).toBeVisible();
+        expect(covered(meter)).toBe('10.0%');
+        expect(meter).toHaveAttribute('aria-valuetext', '−6.0 dB');
+    });
+
+    it('shows the smoothed VU/RMS charge separately from the instantaneous peak', () => {
+        const { meter, vu } = renderMeter();
+
+        tickMaster(0.5, 0);
+        expect(covered(meter)).toBe('10.0%');
+        const firstVuCover = coveredPercent(vu);
+        expect(firstVuCover).toBeGreaterThan(10);
+
+        for (let frame = 1; frame <= 19; frame += 1) {
+            tickMaster(0.5, frame * 16);
+        }
+        const settledVuCover = coveredPercent(vu);
+        expect(covered(meter)).toBe('10.0%');
+        expect(settledVuCover).toBeLessThan(firstVuCover);
+        expect(settledVuCover).toBeGreaterThan(10);
+        expect(settledVuCover).toBeLessThan(20);
+
+        // 0.1 is -20.0 dB: 66.7% of the scale is lit, leaving 33.3% covered at the top.
+        tickMaster(0.1, 400);
+        expect(covered(meter)).toBe('33.3%');
+        expect(coveredPercent(vu)).toBeLessThan(33.3);
+
+        for (let frame = 1; frame <= 100; frame += 1) {
+            tickMaster(0.1, 400 + frame * 16);
+        }
+        expect(Math.abs(coveredPercent(vu) - coveredPercent(meter))).toBeLessThan(1);
+    });
+
+    it('keeps the peak-hold line at the top until the hold window, then lets it fall and disappear', () => {
+        const { meter, hold } = renderMeter();
+        expect(hold).toHaveClass('h-[1.5px]', 'bg-[var(--color-meter-peakHold)]');
+
+        tickMaster(1, 0);
+        expect(covered(meter)).toBe('0.0%');
+        expect(hold).toBeVisible();
+        expect(Number.parseFloat(hold.style.top)).toBe(0);
+
+        tickMaster(0, 500);
+        expect(hold).toBeVisible();
+        expect(Number.parseFloat(hold.style.top)).toBe(0);
+
+        tickMaster(0, 1600);
+        expect(hold).toBeVisible();
+        expect(Number.parseFloat(hold.style.top)).toBeGreaterThan(0);
+
+        for (let frame = 0; frame < 60; frame += 1) {
+            tickMaster(0, 2000 + frame * 16);
+        }
+        expect(hold).not.toBeVisible();
+    });
+
+    it('announces an over as measured while the bar stops at full scale', () => {
+        const { meter } = renderMeter();
+
+        tickMaster(1.5);
+
+        expect(meter).toHaveAttribute('aria-valuetext', '3.5 dB');
+        expect(meter).toHaveAttribute('aria-valuenow', '0.0');
+        expect(covered(meter)).toBe('0.0%');
+    });
+
+    it('draws an infinite peak as full scale, announces "+∞ dB", and recovers', () => {
+        const { meter, vu, hold } = renderMeter();
+
+        tickMaster(Number.POSITIVE_INFINITY);
+        expect(meter).toHaveAttribute('aria-valuetext', '+∞ dB');
+        expect(meter).toHaveAttribute('aria-valuenow', '0.0');
+        expect(covered(meter)).toBe('0.0%');
+        expect(Number.isFinite(coveredPercent(vu))).toBe(true);
+        expect(hold).toBeVisible();
+        expect(Number.isFinite(Number.parseFloat(hold.style.top))).toBe(true);
+
+        tickMaster(0.1, 16);
+        expect(meter).toHaveAttribute('aria-valuetext', '−20.0 dB');
+        expect(covered(meter)).toBe('33.3%');
+        expect(Number.isFinite(coveredPercent(vu))).toBe(true);
+
+        // Ten frames past the hold window move the held line down from the top.
+        // A steady lower level would re-latch the hold there, so the disappearance
+        // phase below drops to silence.
+        for (let frame = 0; frame < 10; frame += 1) {
+            tickMaster(0.1, 2000 + frame * 16);
         }
 
-        expect(fillRectSpy.mock.calls).toContainEqual([0, 0, 8, 1.5]);
-        expect(shadowBlurWrites).toEqual([]);
+        expect(Number.isFinite(coveredPercent(vu))).toBe(true);
+        expect(hold).toBeVisible();
+        expect(Number.parseFloat(hold.style.top)).toBeGreaterThan(0);
+
+        for (let frame = 0; frame < 60; frame += 1) {
+            tickMaster(0, 3000 + frame * 16);
+        }
+
+        expect(covered(meter)).toBe('100.0%');
+        expect(Number.isFinite(coveredPercent(vu))).toBe(true);
+        expect(hold).not.toBeVisible();
     });
 
-    // A blown-up native output reads as +Infinity. It is a measurement the meter
-    // must draw as a full-scale clip, then recover from: Infinity carried into
-    // the VU ballistics becomes NaN, and carried into the peak hold it never
-    // decays, so one overload frame would otherwise break the meter until remount.
-    describe('an infinite peak', () => {
-        const drawnArguments = (spy: { mock: { calls: number[][] } }) => spy.mock.calls.flat();
+    it('drops the VU charge so no partial RMS fill survives the outage', () => {
+        const { vu } = renderMeter();
 
-        it('announces "+∞ dB" with a finite numeric value on the infinite frame', () => {
-            mocks.getMasterPeakLevel.mockReturnValue(Number.POSITIVE_INFINITY);
-            const { container } = renderWithTooltip(<LevelMeter trackId={null} />);
-            mocks.scheduledTick!(0, 16);
+        tickMaster(1, 0);
+        expect(coveredPercent(vu)).toBeLessThan(100);
 
-            const meter = container.querySelector('[role="meter"]');
-            expect(meter!.getAttribute('aria-valuetext')).toBe('+∞ dB');
-            expect(Number.isFinite(Number(meter!.getAttribute('aria-valuenow')))).toBe(true);
+        tickMaster(null, 16);
+        tickMaster(0, 32);
+
+        expect(covered(vu)).toBe('100.0%');
+    });
+
+    it('drops the held peak so a stale hold line does not survive the outage', () => {
+        const { meter, hold } = renderMeter();
+
+        tickMaster(1, 0);
+        expect(hold).toBeVisible();
+        expect(Number.parseFloat(hold.style.top)).toBe(0);
+
+        tickMaster(null, 16);
+        expect(hold).not.toBeVisible();
+
+        tickMaster(0, 32);
+
+        expect(hold).not.toBeVisible();
+        expect(covered(meter)).toBe('100.0%');
+    });
+
+    it('keeps the peak bar and announced value still while the VU layer follows its ballistics', () => {
+        const { meter, vu, hold } = renderMeter();
+        tickMaster(0.5);
+        const peakSetProperty = vi.spyOn(meter.style, 'setProperty');
+        const meterSetAttribute = vi.spyOn(meter, 'setAttribute');
+        const holdSetProperty = vi.spyOn(hold.style, 'setProperty');
+        const vuCoverBefore = covered(vu);
+
+        tickMaster(0.5, 16);
+
+        expect(peakSetProperty).not.toHaveBeenCalled();
+        expect(meterSetAttribute).not.toHaveBeenCalled();
+        expect(holdSetProperty).not.toHaveBeenCalled();
+        expect(covered(meter)).toBe('10.0%');
+        expect(meter).toHaveAttribute('aria-valuetext', '−6.0 dB');
+        expect(covered(vu)).not.toBe(vuCoverBefore);
+    });
+
+    it('unregisters its frame tick on unmount', () => {
+        const { unmount } = renderMeter();
+        const id = mocks.register.mock.calls[0]![0] as string;
+
+        unmount();
+
+        expect(mocks.unregister).toHaveBeenCalledWith(id);
+    });
+
+    it('forwards the exact scheduler frame to the master side peak query', () => {
+        renderMeter({ side: 'right' });
+        expect(mocks.scheduledTick).not.toBeNull();
+
+        mocks.scheduledTick!(123.456, 16);
+
+        expect(mocks.getMasterStereoPeak).toHaveBeenCalledExactlyOnceWith(123.456);
+        expect(mocks.getTrackPeakLevel).not.toHaveBeenCalled();
+    });
+
+    it('forwards the exact scheduler frame to the track peak query', () => {
+        renderMeter({ trackId: 'track-17' });
+        expect(mocks.scheduledTick).not.toBeNull();
+
+        mocks.scheduledTick!(123.456, 16);
+
+        expect(mocks.getTrackPeakLevel).toHaveBeenCalledExactlyOnceWith('track-17', 123.456);
+        expect(mocks.getMasterPeakLevel).not.toHaveBeenCalled();
+        expect(mocks.getMasterStereoPeak).not.toHaveBeenCalled();
+    });
+
+    it('draws one side of the master bus per meter, and no bar while nothing is measured', () => {
+        const sides = (['left', 'right'] as const).map((side) => {
+            const { container } = render(<LevelMeter side={side} />);
+            const meter = container.querySelector<HTMLElement>('[role="meter"]')!;
+            const bar = container.querySelector<HTMLElement>('[data-role="meter-bar"]')!;
+            const vu = container.querySelector<HTMLElement>('[data-role="meter-vu"]')!;
+            const hold = container.querySelector<HTMLElement>('[data-role="meter-peak-hold"]')!;
+            return { meter, bar, vu, hold, tick: mocks.scheduledTick! };
         });
-
-        it('draws the infinite frame as a full-scale clip', () => {
-            const canvasContext = document.createElement('canvas').getContext('2d');
-            const fillRectSpy = vi.spyOn(canvasContext!, 'fillRect');
-
-            mocks.getMasterPeakLevel.mockReturnValue(Number.POSITIVE_INFINITY);
-            renderWithTooltip(<LevelMeter trackId={null} />);
-            mocks.scheduledTick!(0, 16);
-
-            expect(fillRectSpy.mock.calls).toContainEqual([0, 0, 8, 100]);
-            expect(fillRectSpy.mock.calls).toContainEqual([0, 0, 8, 1.5]);
-        });
-
-        it('recovers: the RMS and peak fills stay finite and the hold falls off the top', () => {
-            const canvasContext = document.createElement('canvas').getContext('2d');
-            const fillRectSpy = vi.spyOn(canvasContext!, 'fillRect');
-
-            mocks.getMasterPeakLevel.mockReturnValue(Number.POSITIVE_INFINITY);
-            renderWithTooltip(<LevelMeter trackId={null} />);
-            mocks.scheduledTick!(0, 16);
-
-            mocks.getMasterPeakLevel.mockReturnValue(0.1);
-            fillRectSpy.mockClear();
-            // Past the 1500 ms hold duration the hold decays a step per frame.
-            for (let frame = 0; frame < 60; frame++) {
-                mocks.scheduledTick!(2000 + frame * 16, 16);
+        const tickBoth = (time: number): void => {
+            for (const side of sides) {
+                side.tick(time, 16);
             }
+        };
+        const [left, right] = sides;
+        expect(left!.meter).toHaveAccessibleName('Level meter, left');
+        expect(right!.meter).toHaveAccessibleName('Level meter, right');
 
-            expect(drawnArguments(fillRectSpy).every(Number.isFinite)).toBe(true);
-            const lastFrameHold = fillRectSpy.mock.calls.findLast((call) => call[3] === 1.5);
-            expect(lastFrameHold).toBeDefined();
-            expect(lastFrameHold![1]).toBeGreaterThan(0);
-        });
+        mocks.getMasterStereoPeak.mockReturnValue({ left: 0.5, right: 0 });
+        tickBoth(0);
+        expect(covered(left!.meter)).toBe('10.0%');
+        expect(covered(right!.meter)).toBe('100.0%');
+        expect(mocks.getMasterStereoPeak).toHaveBeenCalledWith(0);
+        expect(coveredPercent(left!.vu)).toBeLessThan(100);
+        expect(covered(right!.vu)).toBe('100.0%');
+        expect(left!.hold).toBeVisible();
+        expect(Number.parseFloat(left!.hold.style.top)).toBe(10);
+        expect(right!.hold).not.toBeVisible();
+
+        mocks.getMasterStereoPeak.mockReturnValue(null);
+        tickBoth(16);
+        expect(left!.bar).not.toBeVisible();
+        expect(right!.bar).not.toBeVisible();
+        expect(right!.meter).toHaveAttribute('aria-valuetext', 'unavailable');
     });
 
-    // ── "no meter tap" and "measured silence" must not paint the same frame ─────
-    //
-    // getMasterPeakLevel() returns null when the engine has no metering tap in the
-    // master chain. Feeding that through the -∞ path draws the same bed-and-gaps
-    // frame a genuinely silent mix draws, so a user with audio playing sees a dead
-    // meter and debugs the wrong thing (ADR 0012: no silent downgrade).
-    describe('master bus with no meter tap', () => {
-        it('paints no meter frame at all when the level is unavailable', () => {
-            const canvasContext = document.createElement('canvas').getContext('2d');
-            expect(canvasContext).not.toBeNull();
-            const fillRectSpy = vi.spyOn(canvasContext!, 'fillRect');
-            const clearRectSpy = vi.spyOn(canvasContext!, 'clearRect');
+    it('falls the peak-hold line at the same rate at 60 Hz and 120 Hz using elapsed time', () => {
+        const meter60 = renderMeter();
+        const tick60 = mocks.scheduledTick!;
+        const meter120 = renderMeter();
+        const tick120 = mocks.scheduledTick!;
 
-            mocks.getMasterPeakLevel.mockReturnValue(null);
-            renderWithTooltip(<LevelMeter trackId={null} />);
+        const runHalfSecondFall = (
+            tick: (currentTime: DOMHighResTimeStamp, deltaMs: number) => void,
+            hold: HTMLElement,
+            frameMs: number,
+            frames: number
+        ): void => {
+            mocks.getMasterStereoPeak.mockReturnValue({ left: 1, right: 1 });
+            tick(0, frameMs);
+            mocks.getMasterStereoPeak.mockReturnValue({ left: 0, right: 0 });
+            tick(1500, frameMs);
+            expect(hold).toBeVisible();
+            expect(Number.parseFloat(hold.style.top)).toBe(0);
 
-            expect(mocks.scheduledTick).not.toBeNull();
-            mocks.scheduledTick!(0, 16);
-
-            expect(clearRectSpy).toHaveBeenCalledWith(0, 0, 8, 100);
-            expect(fillRectSpy).not.toHaveBeenCalled();
-        });
-
-        it('announces "unavailable" instead of a level a screen reader would read as silence', () => {
-            // Driven live first, so the assertion cannot be satisfied by the
-            // pre-tick markup — the attribute has to be moved off a real reading.
-            mocks.getMasterPeakLevel.mockReturnValue(0.5);
-            const { container } = renderWithTooltip(<LevelMeter trackId={null} />);
-            mocks.scheduledTick!(0, 16);
-            const meter = container.querySelector('[role="meter"]');
-            expect(meter).not.toBeNull();
-            expect(meter!.getAttribute('aria-valuetext')).toBe('-6.0 dB');
-
-            mocks.getMasterPeakLevel.mockReturnValue(null);
-            mocks.scheduledTick!(16, 16);
-
-            // aria-valuetext is what assistive tech announces when present, so the
-            // blank canvas and the spoken value now agree.
-            expect(meter!.getAttribute('aria-valuetext')).toBe('unavailable');
-        });
-
-        it('announces the live level again once the tap returns', () => {
-            mocks.getMasterPeakLevel.mockReturnValue(null);
-            const { container } = renderWithTooltip(<LevelMeter trackId={null} />);
-            mocks.scheduledTick!(0, 16);
-            const meter = container.querySelector('[role="meter"]');
-            expect(meter!.getAttribute('aria-valuetext')).toBe('unavailable');
-
-            // 0.5 amplitude → 20*log10(0.5) ≈ -6.0 dB.
-            mocks.getMasterPeakLevel.mockReturnValue(0.5);
-            mocks.scheduledTick!(16, 16);
-
-            expect(meter!.getAttribute('aria-valuetext')).toBe('-6.0 dB');
-            expect(meter!.getAttribute('aria-valuenow')).toBe('-6.0');
-        });
-
-        it('drops the VU charge so no partial RMS fill survives the outage', () => {
-            const canvasContext = document.createElement('canvas').getContext('2d');
-            expect(canvasContext).not.toBeNull();
-            const fillRectSpy = vi.spyOn(canvasContext!, 'fillRect');
-
-            // Charge the 300 ms VU ballistics at full scale.
-            mocks.getMasterPeakLevel.mockReturnValue(1);
-            renderWithTooltip(<LevelMeter trackId={null} />);
-            mocks.scheduledTick!(0, 16);
-
-            mocks.getMasterPeakLevel.mockReturnValue(null);
-            mocks.scheduledTick!(16, 16);
-            fillRectSpy.mockClear();
-
-            // First recovered frame is silent. A retained VU charge (~0.049 linear,
-            // ≈ -26 dB, ≈ 56% of the meter) would paint a partial RMS band here.
-            mocks.getMasterPeakLevel.mockReturnValue(0);
-            mocks.scheduledTick!(32, 16);
-
-            // Legitimate heights on a silent frame: 100 (the bed), 1 (LED gaps),
-            // 0 (the zero-height RMS and peak rects). Anything between is a fill.
-            const partialFills = fillRectSpy.mock.calls.filter((call) => {
-                const rectHeight = call[3];
-                return rectHeight > 1 && rectHeight < 100;
-            });
-            expect(partialFills).toEqual([]);
-        });
-
-        it('drops the held peak so a stale hold line does not survive the outage', () => {
-            const canvasContext = document.createElement('canvas').getContext('2d');
-            expect(canvasContext).not.toBeNull();
-            const fillRectSpy = vi.spyOn(canvasContext!, 'fillRect');
-
-            mocks.getMasterPeakLevel.mockReturnValue(1);
-            renderWithTooltip(<LevelMeter trackId={null} />);
-            // Full-scale frame parks the hold indicator at the top of the meter.
-            mocks.scheduledTick!(0, 16);
-            expect(fillRectSpy.mock.calls.filter((call) => call[3] === 1.5)).toContainEqual([0, 0, 8, 1.5]);
-
-            // The tap goes away, then comes back reporting silence — well inside
-            // the 1500 ms hold window, so an undropped hold would still be drawn.
-            mocks.getMasterPeakLevel.mockReturnValue(null);
-            mocks.scheduledTick!(16, 16);
-            fillRectSpy.mockClear();
-            mocks.getMasterPeakLevel.mockReturnValue(0);
-            mocks.scheduledTick!(32, 16);
-
-            expect(fillRectSpy.mock.calls.filter((call) => call[3] === 1.5)).toEqual([]);
-        });
-
-        it('still paints the silent-mix frame when the tap measured a real zero', () => {
-            const canvasContext = document.createElement('canvas').getContext('2d');
-            expect(canvasContext).not.toBeNull();
-            const fillRectSpy = vi.spyOn(canvasContext!, 'fillRect');
-
-            // 0 is a measurement: the worklet ran and the block was silent.
-            mocks.getMasterPeakLevel.mockReturnValue(0);
-            renderWithTooltip(<LevelMeter trackId={null} />);
-            mocks.scheduledTick!(0, 16);
-
-            // The deep-black bed spanning the full meter — the frame the
-            // unavailable case must not produce.
-            expect(fillRectSpy.mock.calls).toContainEqual([0, 0, 8, 100]);
-        });
-    });
-
-    describe('unlit segments and scale marks', () => {
-        const DB_MARK_LABELS = ['0', '-6', '-12', '-24', '-48'];
-        const labelFor = (container: HTMLElement, text: string): HTMLElement => {
-            const label = [...container.querySelectorAll<HTMLElement>('[role="meter"] span')].find(
-                (span) => span.textContent === text
-            );
-            expect(label).toBeDefined();
-            return label!;
+            for (let frame = 1; frame <= frames; frame += 1) {
+                mocks.getMasterStereoPeak.mockReturnValue({ left: 0, right: 0 });
+                tick(1500 + frame * frameMs, frameMs);
+            }
         };
 
-        it('fills the whole column with the unlit colour before the measured levels are drawn', () => {
-            const canvasContext = document.createElement('canvas').getContext('2d');
-            expect(canvasContext).not.toBeNull();
-            const painted: { args: number[]; style: unknown }[] = [];
-            vi.spyOn(canvasContext!, 'fillRect').mockImplementation((x, y, w, h) => {
-                painted.push({ args: [x, y, w, h], style: canvasContext!.fillStyle });
-            });
+        runHalfSecondFall(tick60, meter60.hold, 1000 / 60, 30);
+        runHalfSecondFall(tick120, meter120.hold, 1000 / 120, 60);
 
-            mocks.getMasterPeakLevel.mockReturnValue(0.5);
-            renderWithTooltip(<LevelMeter trackId={null} />);
-            mocks.scheduledTick!(0, 16);
-
-            const unlitIndex = painted.findIndex((call) => call.style === screenColor.grid());
-            const firstMeasuredIndex = painted.findIndex(
-                (call) => call.style !== screenColor.grid() && call.style !== screenColor.bed()
-            );
-            expect(unlitIndex).toBeGreaterThanOrEqual(0);
-            expect(painted[unlitIndex]!.args).toEqual([0, 0, 8, 100]);
-            expect(unlitIndex).toBeLessThan(firstMeasuredIndex);
-        });
-
-        it('centres each scale mark on its dB height and keeps only the top mark inside the column', () => {
-            const { container } = renderWithTooltip(<LevelMeter trackId={null} />);
-
-            expect(labelFor(container, '0').style.top).toBe('0%');
-            // The floor is METER_FLOOR_DB (-60 dB), so each mark sits at (floor - db) / floor.
-            expect(labelFor(container, '-6').style.top).toBe('10%');
-            expect(labelFor(container, '-12').style.top).toBe('20%');
-            expect(labelFor(container, '-24').style.top).toBe('40%');
-            expect(labelFor(container, '-48').style.top).toBe('80%');
-
-            expect(labelFor(container, '-12').style.transform).toBe('translateY(-50%)');
-            expect(labelFor(container, '0').style.transform).toBe('translateY(0px)');
-            expect(labelFor(container, '-48').style.transform).toBe('translateY(-50%)');
-        });
-
-        it('hides a scale mark that would sit on the one above it, and keeps it in the DOM', () => {
-            // At 40px the marks sit at 0, 4, 8, 16 and 32px. The "0" label is pushed
-            // down by half a line, so its drawn centre is 5.5px; "-24" is 10.5px
-            // below that, closer than one 11px line, so it is hidden too.
-            mocks.observedHeight = 40;
-            const { container } = renderWithTooltip(<LevelMeter trackId={null} />);
-
-            expect(labelFor(container, '0').classList.contains('invisible')).toBe(false);
-            expect(labelFor(container, '-6').classList.contains('invisible')).toBe(true);
-            expect(labelFor(container, '-12').classList.contains('invisible')).toBe(true);
-            expect(labelFor(container, '-24').classList.contains('invisible')).toBe(true);
-            expect(labelFor(container, '-48').classList.contains('invisible')).toBe(false);
-        });
-
-        it('shows 0, -24 and -48 at 59px, where "0" and "-12" would be drawn on top of each other', () => {
-            // At 59px the marks sit at 0, 5.9, 11.8, 23.6 and 47.2px. The drawn
-            // centre of "0" is 5.5px, so "-12" (centre 11.8px) is 6.3px below it.
-            mocks.observedHeight = 59;
-            const { container } = renderWithTooltip(<LevelMeter trackId={null} />);
-
-            const visibleMarks = DB_MARK_LABELS.filter(
-                (text) => !labelFor(container, text).classList.contains('invisible')
-            );
-            expect(visibleMarks).toEqual(['0', '-24', '-48']);
-        });
-
-        it('gives the label column an in-flow aria-hidden sizer of five scale lines plus 4px padding', () => {
-            // jsdom has no layout, so this pins the markup that gives the column its
-            // intrinsic height: the absolutely placed marks contribute none on their own.
-            const { container } = renderWithTooltip(<LevelMeter trackId={null} />);
-
-            const labelColumn = container.querySelector<HTMLElement>('[role="meter"] > div');
-            expect(labelColumn).not.toBeNull();
-            const sizer = labelColumn!.querySelector<HTMLElement>(':scope > [aria-hidden="true"]');
-            expect(sizer).not.toBeNull();
-            expect(sizer!.classList.contains('absolute')).toBe(false);
-            expect(sizer!.style.height).toBe('59px');
-        });
-    });
-    it('caps the backing store at a device ratio of 2', () => {
-        vi.stubGlobal('devicePixelRatio', 3);
-        try {
-            const { container } = renderWithTooltip(<LevelMeter trackId={null} />);
-            const canvas = container.querySelector('canvas')!;
-            // The resize double reports an 8px wide column: 8 x 2 = 16 backing pixels, not 8 x 3.
-            expect(canvas.width).toBe(16);
-        } finally {
-            vi.unstubAllGlobals();
-        }
+        expect(meter60.hold).toBeVisible();
+        expect(meter120.hold).toBeVisible();
+        expect(meter60.hold.style.top).toBe(meter120.hold.style.top);
+        expect(meter60.hold.style.top).toBe('13.3%');
     });
 
-    it('puts 4px (gap-1) between the scale numbers and the meter, not 1px', () => {
-        const { container } = renderWithTooltip(<LevelMeter trackId={null} />);
-        const meter = container.querySelector('[role="meter"]');
-        expect(meter).toHaveClass('gap-1');
-        expect(meter).not.toHaveClass('gap-px');
+    it('clamps elapsed frame time at 100 ms on long pauses so hold and VU do not jump', () => {
+        const paused = renderMeter();
+        const tickPaused = mocks.scheduledTick!;
+        const capped = renderMeter();
+        const tickCapped = mocks.scheduledTick!;
+
+        const primeAndDrop = (
+            tick: (currentTime: DOMHighResTimeStamp, deltaMs: number) => void,
+            pauseTime: number,
+            pauseDeltaMs: number
+        ): void => {
+            mocks.getMasterStereoPeak.mockReturnValue({ left: 1, right: 1 });
+            tick(0, 16);
+            mocks.getMasterStereoPeak.mockReturnValue({ left: 0, right: 0 });
+            tick(1500, 16);
+            mocks.getMasterStereoPeak.mockReturnValue({ left: 0, right: 0 });
+            tick(pauseTime, pauseDeltaMs);
+        };
+
+        primeAndDrop(tickPaused, 6500, 5000);
+        primeAndDrop(tickCapped, 1600, 100);
+
+        expect(paused.hold).toBeVisible();
+        expect(paused.hold.style.top).toBe('1.9%');
+        expect(paused.hold.style.top).toBe(capped.hold.style.top);
+        expect(covered(paused.vu)).toBe(covered(capped.vu));
     });
 
-    it.each([null, 'track-17'])('forwards the exact scheduler frame to the %s peak query', (trackId) => {
-        renderWithTooltip(<LevelMeter trackId={trackId} />);
-        expect(mocks.scheduledTick).not.toBeNull();
-        mocks.scheduledTick!(123.456, 16);
-        if (trackId === null) {
-            expect(mocks.getMasterPeakLevel).toHaveBeenCalledExactlyOnceWith(123.456);
-            expect(mocks.getTrackPeakLevel).not.toHaveBeenCalled();
-        } else {
-            expect(mocks.getTrackPeakLevel).toHaveBeenCalledExactlyOnceWith(trackId, 123.456);
-            expect(mocks.getMasterPeakLevel).not.toHaveBeenCalled();
-        }
+    it('ignores non-positive and non-finite deltaMs values without corrupting hold or VU state', () => {
+        const { vu, hold } = renderMeter();
+
+        tickMaster(1, 0, 16);
+        tickMaster(0, 1500, 16);
+        tickMaster(0, 1600, 16);
+
+        const holdTopAfterFirstDrop = hold.style.top;
+        const vuCoverAfterFirstDrop = covered(vu);
+
+        tickMaster(0, 1616, 0);
+        tickMaster(0, 1632, -50);
+        tickMaster(0, 1648, Number.NaN);
+
+        expect(hold).toBeVisible();
+        expect(hold.style.top).toBe(holdTopAfterFirstDrop);
+        expect(Number.isFinite(Number.parseFloat(hold.style.top))).toBe(true);
+        expect(covered(vu)).toBe(vuCoverAfterFirstDrop);
+        expect(Number.isFinite(coveredPercent(vu))).toBe(true);
     });
 });

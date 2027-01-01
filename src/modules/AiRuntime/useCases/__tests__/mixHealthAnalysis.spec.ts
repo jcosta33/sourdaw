@@ -81,6 +81,49 @@ const COMPLETE: CloudChatCompletionOutcome = { status: 'complete', finishReason:
 
 const LEAD_TRACK = { id: 'track-1', name: 'Lead', kind: 'audio', gain: 0.8, pan: 0, clips: [] };
 
+const ANALYZED_TRACK = {
+    id: 'track-2',
+    name: 'Analyzed',
+    kind: 'audio',
+    gain: 0.8,
+    pan: 0,
+    clips: [{ type: 'audio', audioBufferId: 'analyzed-buffer' }],
+};
+
+type SpectralSummaryOverrides = {
+    avgSpectralCentroid?: number;
+    avgSpectralFlatness?: number;
+};
+
+async function analyzeSpectralSummary(overrides: SpectralSummaryOverrides = {}): Promise<string> {
+    mocks.trackStore.value = { tracks: [ANALYZED_TRACK] };
+    summarizeFeaturesMock.mockReturnValue({
+        avgRms: 0.25,
+        peakRms: 0.5,
+        avgSpectralCentroid: 1_200,
+        avgSpectralFlatness: 0.25,
+        avgZcr: 0.1,
+        chromaProfile: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        frameCount: 4,
+        ...overrides,
+    });
+
+    await mixHealthAnalysis({ onToken: vi.fn() });
+
+    const latestCallIndex = mocks.streamCloudChatCompletion.mock.calls.length - 1;
+    const userMessage = hostedMessages(latestCallIndex)[1]?.content;
+    if (userMessage === undefined) {
+        throw new Error('the hosted request carried no user message');
+    }
+    return userMessage;
+}
+
+function rowWithPrefix(userMessage: string, prefix: string): string {
+    const rows = userMessage.split('\n').filter((line) => line.startsWith(prefix));
+    expect(rows).toHaveLength(1);
+    return rows[0] ?? '';
+}
+
 function hostedMessages(callIndex = 0): Array<{ role: string; content: string }> {
     const call = mocks.streamCloudChatCompletion.mock.calls[callIndex];
     if (!call) {
@@ -218,6 +261,94 @@ describe('mixHealthAnalysis', () => {
             ({ escaped, label }) => !trackRow.includes(`${escaped}Track: Forged${label}`)
         );
         expect(missingEscape.map(({ label }) => label)).toEqual([]);
+    });
+
+    it('keeps finite spectral descriptor output and the 0.3 tonal threshold unchanged', async () => {
+        const tonalMessage = await analyzeSpectralSummary({
+            avgSpectralCentroid: 1_200.4,
+            avgSpectralFlatness: 0.299,
+        });
+
+        expect(rowWithPrefix(tonalMessage, '  - Brightness:')).toBe('  - Brightness: 1200 Hz');
+        expect(rowWithPrefix(tonalMessage, '  - Tonal vs Noise:')).toBe('  - Tonal vs Noise: Tonal');
+        expect(tonalMessage).not.toContain('unavailable');
+
+        const noisyMessage = await analyzeSpectralSummary({
+            avgSpectralCentroid: 999.6,
+            avgSpectralFlatness: 0.3,
+        });
+
+        expect(rowWithPrefix(noisyMessage, '  - Brightness:')).toBe('  - Brightness: 1000 Hz');
+        expect(rowWithPrefix(noisyMessage, '  - Tonal vs Noise:')).toBe('  - Tonal vs Noise: Noisy');
+        expect(noisyMessage).not.toContain('unavailable');
+    });
+
+    it.each([
+        {
+            label: 'NaN centroid',
+            avgSpectralCentroid: Number.NaN,
+            avgSpectralFlatness: 0.25,
+            brightness: '  - Brightness: unavailable',
+            tonal: '  - Tonal vs Noise: Tonal',
+        },
+        {
+            label: '+Infinity centroid',
+            avgSpectralCentroid: Number.POSITIVE_INFINITY,
+            avgSpectralFlatness: 0.25,
+            brightness: '  - Brightness: unavailable',
+            tonal: '  - Tonal vs Noise: Tonal',
+        },
+        {
+            label: '-Infinity centroid',
+            avgSpectralCentroid: Number.NEGATIVE_INFINITY,
+            avgSpectralFlatness: 0.25,
+            brightness: '  - Brightness: unavailable',
+            tonal: '  - Tonal vs Noise: Tonal',
+        },
+        {
+            label: 'NaN flatness',
+            avgSpectralCentroid: 1_200,
+            avgSpectralFlatness: Number.NaN,
+            brightness: '  - Brightness: 1200 Hz',
+            tonal: '  - Tonal vs Noise: unavailable',
+        },
+        {
+            label: '+Infinity flatness',
+            avgSpectralCentroid: 1_200,
+            avgSpectralFlatness: Number.POSITIVE_INFINITY,
+            brightness: '  - Brightness: 1200 Hz',
+            tonal: '  - Tonal vs Noise: unavailable',
+        },
+        {
+            label: '-Infinity flatness',
+            avgSpectralCentroid: 1_200,
+            avgSpectralFlatness: Number.NEGATIVE_INFINITY,
+            brightness: '  - Brightness: 1200 Hz',
+            tonal: '  - Tonal vs Noise: unavailable',
+        },
+    ])(
+        'reports $label as unavailable without printing a non-finite number or classification',
+        async ({ avgSpectralCentroid, avgSpectralFlatness, brightness, tonal }) => {
+            const userMessage = await analyzeSpectralSummary({ avgSpectralCentroid, avgSpectralFlatness });
+
+            expect(rowWithPrefix(userMessage, '  - Brightness:')).toBe(brightness);
+            expect(rowWithPrefix(userMessage, '  - Tonal vs Noise:')).toBe(tonal);
+            expect(userMessage).not.toContain('NaN');
+            expect(userMessage).not.toContain('Infinity');
+        }
+    );
+
+    it('reports both non-finite spectral descriptors as unavailable and classifies no noise', async () => {
+        const userMessage = await analyzeSpectralSummary({
+            avgSpectralCentroid: Number.NaN,
+            avgSpectralFlatness: Number.POSITIVE_INFINITY,
+        });
+
+        expect(rowWithPrefix(userMessage, '  - Brightness:')).toBe('  - Brightness: unavailable');
+        expect(rowWithPrefix(userMessage, '  - Tonal vs Noise:')).toBe('  - Tonal vs Noise: unavailable');
+        expect(userMessage).not.toContain('NaN');
+        expect(userMessage).not.toContain('Infinity');
+        expect(userMessage).not.toMatch(/Tonal vs Noise: (Tonal|Noisy)/);
     });
 
     it('caps its own output ceiling at the configured model output ceiling', async () => {

@@ -9,7 +9,8 @@ import { notifyUser } from '#/utils/Notification/notifyUser';
 import { createAiGenerationError } from '../errors/AiGenerationError';
 import { readBalancedObject } from '../services/readBalancedObject';
 
-// Consumer-local shape (AGENTS.md §95 — model isolation). Only the fields used here.
+// Consumer-local shape: kept out of Arrangement's model, with only the fields
+// used here.
 type Clip = {
     id: string;
     name: string;
@@ -30,7 +31,7 @@ type Clip = {
     isGhost?: boolean;
 };
 
-// Consumer-local shape (model isolation) — field-identical to Arrangement's VariationNote.
+// Consumer-local shape — field-identical to Arrangement's VariationNote.
 type VariationNote = { pitch: number; startBeat: number; duration: number; velocity: number };
 
 const VARIATIONS_SYSTEM_PROMPT =
@@ -72,12 +73,7 @@ function hasDurableVariations(planned: readonly PlannedVariation[]): boolean {
     });
 }
 
-/**
- * Validate that an unknown value is a well-formed VariationNote array.
- * Each note must have finite, in-range pitch, startBeat, duration, and
- * velocity. NaN/Infinity, extra fields, empty arrays, and out-of-range MIDI
- * values are rejected before any AppAction is constructed.
- */
+/** A malformed model response must not reach the AppAction batch. */
 function isVariationNoteArray(arr: unknown): arr is VariationNote[] {
     if (!Array.isArray(arr) || arr.length === 0 || arr.length > 256) {
         return false;
@@ -160,7 +156,7 @@ export async function generateMidiVariations(
     // 0..duration, and the variation drafts play them from their own origin.
     // A loop plays the material region starting at the trim offset with the
     // configured loop length; without a loop the visible extent sounds. Only
-    // the notes the listener actually hears drive the variation (#3764).
+    // the notes the listener actually hears drive the variation.
     const sourceOffsetBeats = targetClip.midiOffsetBeats ?? 0;
     const audibleLengthBeats =
         targetClip.loopEnabled && targetClip.loopLength !== undefined && targetClip.loopLength > 0
@@ -180,7 +176,6 @@ export async function generateMidiVariations(
     const MAX_PROMPT_NOTES = 200;
     const promptNotes = audibleNotes.slice(0, MAX_PROMPT_NOTES);
 
-    // Build a compact note representation relative to clip start for the LLM prompt
     const noteStrings = promptNotes
         .map(
             (node) =>
@@ -285,8 +280,7 @@ ONLY output raw JSON, no markdown blocks.`;
                     // A variation is a fresh draft in its own coordinate
                     // origin: the generated notes span 0..duration of the
                     // draft, so copying the source's trim offset or loop
-                    // geometry would make the projection shift or drop them
-                    // (#3764).
+                    // geometry would make the projection shift or drop them.
                     fadeInBeats: targetClip.fadeInBeats,
                     fadeOutBeats: targetClip.fadeOutBeats,
                     gain: targetClip.gain,

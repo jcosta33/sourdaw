@@ -1,13 +1,18 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+import { fillCommittedLoopSlotsPort } from '#/app/__tests__/fillCommittedLoopSlotsPort';
 import { Container } from '#/infra/di/Container';
 import { stopPlayback } from '#/modules/Transport/useCases';
 
 import { arrangementStore, defaultArrangementStoreState } from '../../stores/arrangementStore';
+import { projectLoadFailureStore } from '../../stores/projectLoadFailureStore';
+import { defaultProjectStoreState, projectStore } from '../../stores/projectStore';
 import { switchArrangement } from '../arrangement/switchArrangement';
 import { runProjectLoadTransaction } from '../projectPersistence/helpers/runProjectLoadTransaction';
 import { setProjectIdentityTransitionDependencies } from '../projectPersistence/projectIdentityTransitionDependencies';
 import { markDirty } from '../projectPersistence/saveProject/markDirty';
+
+fillCommittedLoopSlotsPort();
 
 const { cancelPreparedBuffers, prepareCachedAudioBuffersFromIdb, publishPreparedBuffers } = vi.hoisted(() => ({
     cancelPreparedBuffers: vi.fn(),
@@ -20,10 +25,14 @@ const { cancelPreparedBuffers, prepareCachedAudioBuffersFromIdb, publishPrepared
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
     return {
+        readSoloWithheldPadIndexes: actual.readSoloWithheldPadIndexes,
+        initializeRetiredCrumbsFromSnapshot: vi.fn(),
+        engineParameterAdmissionRegistry: actual.engineParameterAdmissionRegistry,
         scheduleTrackVcaMultiplier: vi.fn(),
         setTrackVcaMultiplier: vi.fn(),
         isNativeProgrammeOutputOwned: () => false,
         requestNativeLiveClipMove: vi.fn(),
+        captureLiveClapAuxReturnRemoval: vi.fn(() => null),
         clearParkedNativeClapAuxReturn: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
         engineSampleRateOf: vi.fn((): number | null => null),
         acceptsSidechainInput: actual.acceptsSidechainInput,
@@ -51,6 +60,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         isDrumDevice: actual.isDrumDevice,
         resolveDrumKitBy: actual.resolveDrumKitBy,
         resolveDrumKitOutputGain: actual.resolveDrumKitOutputGain,
+        resolveDrumKitVoice: actual.resolveDrumKitVoice,
         resolveLiveNoteControls: actual.resolveLiveNoteControls,
         resolveNoteReceivingInstrument: actual.resolveNoteReceivingInstrument,
         captureOfflineRenderProjectSource: vi.fn(() => {
@@ -69,6 +79,13 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         rearmCommittedTrackInputMonitoring: vi.fn(async () => undefined),
         reconcileAutoInputMonitoring: vi.fn(),
         suspendAutoInputMonitoring: vi.fn(() => vi.fn()),
+        listLiveRuntimeGraphTopology: vi.fn(() => ({
+            trackStripIds: [],
+            busStripIds: [],
+            sendEdges: [],
+            sidechainEdges: [],
+            getToasterPadBinding: () => undefined,
+        })),
         stopTrackInputMonitoring: vi.fn(),
 
         startFaustNote: vi.fn(),
@@ -169,6 +186,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         unwireSidechainRoute: vi.fn(),
         updateDeviceBypass: vi.fn(),
         updateDeviceParam: vi.fn(),
+        updateDeviceParameters: vi.fn(),
         updateMidiFxBypass: vi.fn(),
         updateMidiFxParam: vi.fn(),
         updateNativeLiveGraphSessionTransportMaps: vi.fn(),
@@ -240,6 +258,7 @@ vi.mock('#/modules/Arrangement/useCases', async () => {
         observeRecordingPassEntry: vi.fn(),
         prepareRecoveredRecording: vi.fn(),
         discardRecording: vi.fn(),
+        placeRecordingClipStart: vi.fn((_clipId: string, openingBeat: number) => openingBeat),
         stageRecordingTake: vi.fn(),
         applySoloLogic: vi.fn(),
         clampDeviceParameterValue: vi.fn(),
@@ -248,6 +267,7 @@ vi.mock('#/modules/Arrangement/useCases', async () => {
         getEffectiveGain: vi.fn(),
         getGainAtBeat: vi.fn(),
         getHeldClips: actual.getHeldClips,
+        keptLinkedDeviceParameterValues: actual.keptLinkedDeviceParameterValues,
         getLastClipEndBeat: vi.fn(() => 0),
         getMarkerState: vi.fn(),
         getSynthParamsForTrack: vi.fn(),
@@ -259,6 +279,7 @@ vi.mock('#/modules/Arrangement/useCases', async () => {
         resolveClipsWithComping: vi.fn(),
         restoreArrangementMetadataSnapshot: actual.restoreArrangementMetadataSnapshot,
         restoreTrackSnapshot: actual.restoreTrackSnapshot,
+        runtimeGraphTopology: actual.runtimeGraphTopology,
         startRecording: vi.fn(),
         stopRecording: vi.fn(),
         updateClip: vi.fn(),
@@ -280,6 +301,7 @@ vi.mock('#/modules/Automation/useCases', async () => {
         captureAutomationRecordingRollback: vi.fn(),
         clipAutomationMoveStateMatches: vi.fn(),
         cloneClipAutomationLanes: vi.fn(),
+        cloneTrackAutomationLanes: vi.fn(() => []),
         duplicateClipAutomation: vi.fn(),
         duplicateClipAutomationBatch: vi.fn(),
         getAutomationLanes: vi.fn(),
@@ -289,7 +311,9 @@ vi.mock('#/modules/Automation/useCases', async () => {
         isExactAutomationLaneSnapshots: actual.isExactAutomationLaneSnapshots,
         isExactClipAutomationMoveSnapshots: actual.isExactClipAutomationMoveSnapshots,
         isRecordingAutomation: vi.fn(),
+        readActiveModulationValue: vi.fn(() => undefined),
         recordAutomationValue: vi.fn(),
+        releaseTouchAutomationForTrack: vi.fn(),
         removeAutomationLane: vi.fn(),
         removeAutomationLanesForTrack: vi.fn(),
         removeMapping: vi.fn(),
@@ -391,6 +415,8 @@ vi.mock('#/modules/MIDI/useCases', async () => {
 
 describe('switchArrangement', () => {
     beforeEach(() => {
+        projectStore.set({ ...structuredClone(defaultProjectStoreState), initialized: true, loading: false });
+        projectLoadFailureStore.set(null);
         Container.clear();
         vi.clearAllMocks();
         setProjectIdentityTransitionDependencies({ leaveCollaborationSession: () => Promise.resolve() });

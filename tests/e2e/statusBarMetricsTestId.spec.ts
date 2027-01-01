@@ -17,21 +17,19 @@ test.describe('Status bar metrics — live readout formats', () => {
         const status = page.getByRole('contentinfo', { name: 'Application status' });
         await expect(status).toBeVisible({ timeout: 5000 });
 
-        // The Rate readout starts as the literal "0kHz" placeholder; after the
-        // audio context initializes it becomes a real value like "44.1kHz" or
-        // "48kHz" — the "0kHz" placeholder is gone.
-        const rateRow = status.getByText('Rate').locator('..');
-        const rateValue = rateRow.locator('span').last();
-        await expect.poll(async () => rateValue.innerText(), { timeout: 15_000 }).not.toBe('0kHz');
+        // The rate starts as a dash; after the audio context initializes it
+        // becomes a real value like "44.1 kHz" or "48 kHz".
+        const rateValue = status.getByTestId('status-sample-rate');
+        await expect.poll(async () => rateValue.innerText(), { timeout: 15_000 }).toMatch(/^[1-9]\d*(\.\d+)? kHz$/);
     });
 
     test('Latency readout shows a real ms value after boot', async ({ page }) => {
         const status = page.getByRole('contentinfo', { name: 'Application status' });
         await expect(status).toBeVisible({ timeout: 5000 });
 
-        // Same contract: the "0.0ms" placeholder is replaced by a live value.
-        const latencyRow = status.getByText('Latency').locator('..');
-        const latencyValue = latencyRow.locator('span').last();
-        await expect.poll(async () => latencyValue.innerText(), { timeout: 15_000 }).not.toBe('0.0ms');
+        // Same contract: the dash placeholder is replaced by a live value.
+        const latencyValue = status.getByTestId('status-latency');
+        await expect.poll(async () => latencyValue.innerText(), { timeout: 15_000 }).toMatch(/^\d+\.\d ms$/);
+        await expect.poll(async () => latencyValue.innerText()).not.toBe('0.0 ms');
     });
 });

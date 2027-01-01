@@ -46,14 +46,18 @@ describe('executableAppActionRegistry', () => {
         }
     });
 
-    it('declares audio clip splitting as zero-crossing adjusted', () => {
+    it('describes the preference and buffer conditions for audio clip splitting', () => {
         const descriptor = executableAppActionDescriptors.find((candidate) => candidate.actionType === 'splitClip');
 
         expect(descriptor?.description).toContain('nearest zero crossing');
-        expect(descriptor?.description).toContain("when the clip's audio buffer is available");
+        expect(descriptor?.description).toContain(
+            "when Snap to Zero Crossing is on and the clip's audio buffer is available"
+        );
         expect(descriptor?.description).toContain('requested beat');
         expect(descriptor?.parameters.properties.beat.description).toContain('nearest zero crossing');
-        expect(descriptor?.parameters.properties.beat.description).toContain('when the audio buffer is available');
+        expect(descriptor?.parameters.properties.beat.description).toContain(
+            'when Snap to Zero Crossing is on and the audio buffer is available'
+        );
         expect(descriptor?.parameters.properties.beat.description).toContain('requested beat');
     });
 
@@ -63,7 +67,7 @@ describe('executableAppActionRegistry', () => {
         expect(descriptor).toMatchObject({
             actionType: 'addClip',
             risk: 'bounded-reversible',
-            targetRules: [{ argument: 'trackId', capability: 'track', promptRole: 'container' }],
+            targetRules: [{ argument: 'trackId', capability: 'track' }],
             parameters: {
                 required: ['trackId', 'startBeat', 'endBeat', 'name'],
                 properties: {

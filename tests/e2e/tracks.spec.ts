@@ -68,4 +68,24 @@ test.describe('Track Management', () => {
         // Verify track is deleted
         await expect(synthLeadTrackNames).toHaveCount(1);
     });
+
+    test('returns focus to the arrangement after deleting the last track with the keyboard', async ({ page }) => {
+        const emptyStateMidiButton = page.locator('button').filter({ hasText: 'MIDI' }).filter({ hasText: 'Keys' });
+        await emptyStateMidiButton.waitFor({ state: 'visible' });
+        await emptyStateMidiButton.click();
+
+        const grid = page.getByRole('grid', { name: /Track list/i }).first();
+        const row = grid.getByRole('row').first();
+        await expect(row).toBeVisible();
+
+        await row.focus();
+        await row.press('Delete');
+
+        const dialog = page.getByRole('dialog', { name: /Delete/i });
+        await expect(dialog).toBeVisible();
+        await dialog.getByRole('button', { name: 'Delete' }).click();
+
+        await expect(grid).toHaveCount(0);
+        await expect(page.locator('main#main-content')).toBeFocused();
+    });
 });

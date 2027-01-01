@@ -14,6 +14,7 @@ import { closeCommandPalette } from '#/modules/WorkspaceShell/useCases';
 import { cn } from '#/utils/Styles/cn';
 
 import { type CommandContext } from '../../models/CommandContext';
+import { COMMAND_PALETTE_LABELS } from '../../useCases/commandPaletteLabels';
 import { getCommandContext } from '../../useCases/getCommandContext';
 import { getCommandInapplicabilityReason } from '../../useCases/getCommandInapplicabilityReason';
 
@@ -22,6 +23,13 @@ import { discoverCommands, searchCommands, updateRecentCommandIds, type CommandE
 const handlePaletteOpenChange = (open: boolean): void => {
     if (!open) {
         closeCommandPalette();
+    }
+};
+
+/** A command that put focus somewhere keeps it there; the closing dialog would send it back to its opener. */
+const keepCommandFocus = (event: Event): void => {
+    if (document.activeElement !== document.body) {
+        event.preventDefault();
     }
 };
 
@@ -239,8 +247,9 @@ export const CommandPalette = (): ReactElement | null => {
                     event.preventDefault();
                     inputRef.current?.focus();
                 }}
+                onCloseAutoFocus={keepCommandFocus}
             >
-                <DialogTitle className="sr-only">Command Palette</DialogTitle>
+                <DialogTitle className="sr-only">{COMMAND_PALETTE_LABELS.title}</DialogTitle>
                 <Row className="daw-header-band rounded-t-lg px-3">
                     <span className="mr-2 text-sm text-muted-foreground">&gt;</span>
                     <Input

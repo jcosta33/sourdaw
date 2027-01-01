@@ -24,7 +24,7 @@ test.describe('Devices & Routing', () => {
         // Without it the whole test passes against whatever track the template
         // left selected.
         const inspector = page.getByRole('complementary', { name: 'Inspector panel' });
-        await expect(inspector.getByRole('button', { name: 'Kick', exact: true })).toBeVisible();
+        await expect(inspector.getByRole('button', { name: 'Rename track: Kick', exact: true })).toBeVisible();
 
         // 2. Add a device via the track inspector's Devices section
         const addDeviceButton = inspector.getByLabel('Add device');

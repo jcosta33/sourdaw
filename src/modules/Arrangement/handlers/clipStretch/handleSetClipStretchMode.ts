@@ -1,13 +1,16 @@
 import { createHandler } from '#/utils/createHandler';
 
 import { type ClipStretchStateSnapshot } from '../../events/arrangementClipAppActions';
+import { planStretchLoopFields, type StretchLoopFields } from '../../useCases/clipStretch/planStretchLoopFields';
+import { readStretchLoopFields } from '../../useCases/clipStretch/readStretchLoopFields';
 import { setClipStretchMode } from '../../useCases/clipStretch/setClipStretchMode';
+import { stretchLoopFieldsMatch } from '../../useCases/clipStretch/stretchLoopFieldsMatch';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
 
 import { isSetClipStretchModeSessionEntry } from './isClipStretchSessionEntry';
 
-type StretchableClip = {
+type StretchableClip = StretchLoopFields & {
     endBeat: number;
     startBeat: number;
     stretchMode?: 'off' | 'repitch' | 'timestretch';
@@ -40,6 +43,10 @@ function statesMatch(left: ClipStretchStateSnapshot, right: ClipStretchStateSnap
     );
 }
 
+function stretchStateMatches(clip: StretchableClip, state: ClipStretchStateSnapshot): boolean {
+    return statesMatch(readStretchState(clip), state) && stretchLoopFieldsMatch(clip, state);
+}
+
 function findClip(clipId: string) {
     const state = getTrackStoreState();
     if (!state || !Array.isArray(state.tracks)) {
@@ -66,7 +73,7 @@ function findRefusal(action: { payload: { clipId: string; mode: 'off' | 'repitch
         return `Clip "${action.payload.clipId}" does not exist`;
     }
     const captured = capturedStretchStates.get(action);
-    if (captured !== undefined && !statesMatch(readStretchState(clip), captured)) {
+    if (captured !== undefined && !stretchStateMatches(clip, captured)) {
         return `Clip "${action.payload.clipId}" stretch state has changed`;
     }
     return null;
@@ -81,7 +88,7 @@ export const handleSetClipStretchMode = createHandler<'setClipStretchMode'>({
         const captured = capturedStretchStates.get(action);
         if (captured !== undefined) {
             const clip = findClip(action.payload.clipId);
-            if (!clip || !isValidStretchMode(action.payload.mode) || !statesMatch(readStretchState(clip), captured)) {
+            if (!clip || !isValidStretchMode(action.payload.mode) || !stretchStateMatches(clip, captured)) {
                 return { status: 'conflict' };
             }
         }
@@ -100,7 +107,11 @@ export const handleSetClipStretchMode = createHandler<'setClipStretchMode'>({
                 inverseAction: null,
             };
         }
-        const previousState = readStretchState(clip);
+        const loopFields = planStretchLoopFields(clip, {
+            stretchMode: action.payload.mode,
+            stretchRatio: clip.stretchRatio,
+        });
+        const previousState = { ...readStretchState(clip), ...readStretchLoopFields(clip, loopFields) };
         if ((context?.actionIndex ?? 0) === 0) {
             capturedStretchStates.set(action, previousState);
         } else {
@@ -109,6 +120,7 @@ export const handleSetClipStretchMode = createHandler<'setClipStretchMode'>({
         const nextState: ClipStretchStateSnapshot = {
             ...previousState,
             mode: { present: true, value: action.payload.mode },
+            ...loopFields,
         };
         return {
             label: `Set clip "${clip.name}" (${clip.id}) stretch mode to ${action.payload.mode}`,

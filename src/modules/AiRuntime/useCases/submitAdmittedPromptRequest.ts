@@ -1,22 +1,15 @@
 import { logger } from '#/infra/logger/appLogger';
 import { parseVersionedCommandBatchEnvelope } from '#/modules/Command/useCases';
-import {
-    captureProjectIdentity,
-    captureProjectRootIdentity,
-    settlePendingProjectWritesAndCaptureRevision,
-} from '#/modules/CrdtDocument/useCases';
-import { canonicalJson } from '#/utils/canonicalDigest';
+import { captureProjectIdentity, settlePendingProjectWritesAndCaptureRevision } from '#/modules/CrdtDocument/useCases';
 import { type AppAction } from '#/utils/handlerContract';
 
 import { AiProposalInvalidatedError } from '../errors/AiProposalInvalidatedError';
-import { type AgentExecutionMode } from '../models/AgentExecutionMode';
 import { describeAgentRunCreationRefusal } from '../models/AgentResourceLimits';
-import { getCreativeSelectionSnapshot } from '../models/CreativeInterpretation';
 import { type ModelProviderResult } from '../models/ModelProviderProtocol';
+import { aiBackendPreferenceStore } from '../stores/aiBackendPreferenceStore';
 import { appendChatMessage } from '../stores/chatStore';
 import { describePlanningOutcome } from '../transformers/describePlanningOutcome';
 import { describePlanningRejection } from '../transformers/describePlanningRejection';
-import { buildPresetContext } from '../transformers/promptParser/parsing';
 import { unionProtectedObjects } from '../transformers/unionProtectedObjects';
 
 import { persistPromptActionConfirmation } from './agentRequestOrchestration/persistPromptActionConfirmation';
@@ -37,9 +30,10 @@ import { getProjectContext } from './getProjectContext';
 import { handPromptRequestToChat } from './handPromptRequestToChat';
 import { notifyAiAnswer } from './notifyAiAnswer';
 import { notifyAiChange } from './notifyAiChange';
-import { parsePromptToActions } from './parsePromptToActions';
+import { type parsePromptToActions } from './parsePromptToActions';
 import { planAndRecordPromptBarRun } from './planAndRecordPromptBarRun';
 import { type PlannedPromptActions, planPromptActions } from './planPromptActions';
+import { planSelectedPresetRequest } from './planSelectedPresetRequest';
 import { unionProposalProtectionFacts } from './proposalShape/proposalGroundingBasis';
 import { recordAgentProviderUsage } from './recordAgentProviderUsage';
 import { settledProjectContentMatches } from './settledProjectContentMatches';
@@ -71,9 +65,8 @@ export type SubmitAdmittedPromptRequestResult =
     /** The request runs in the agent chat instead; the Prompt Bar shows no approval of its own. */
     | { status: 'handed-off'; runId: string };
 
-function getPromptRunMode(_source: PromptRequestSource): AgentExecutionMode {
-    return 'apply';
-}
+const getRequestedProviderRoute = (canPlanWithProvider: boolean) =>
+    canPlanWithProvider ? (aiBackendPreferenceStore.value ?? 'auto') : undefined;
 
 function resolvePromptBarProtections(planned: PlannedPromptActions): {
     targetIds: string[];
@@ -130,41 +123,6 @@ function transitionTerminalRun(runId: string, phase: 'completed' | 'failed' | 'c
     }
 }
 
-async function planSelectedPresetRequest(
-    input: Pick<SubmitAdmittedPromptRequestInput, 'prompt' | 'preset' | 'signal'> & {
-        preset: NonNullable<SubmitAdmittedPromptRequestInput['preset']>;
-    },
-    projectRevision: string
-): Promise<PlannedPromptActions> {
-    const projectRoot = captureProjectRootIdentity();
-    const context = getProjectContext();
-    const selection = canonicalJson(getCreativeSelectionSnapshot(context));
-    const presetContext = canonicalJson(buildPresetContext(context));
-    if (!settledProjectContentMatches(projectRevision)) {
-        throw new AiProposalInvalidatedError();
-    }
-    const result = await parsePromptToActions({
-        prompt: input.prompt,
-        context,
-        projectRevision,
-        preset: input.preset,
-        signal: input.signal,
-        providerPlanning: 'disabled',
-    });
-    if (!input.signal?.aborted) {
-        const currentContext = getProjectContext();
-        if (
-            captureProjectRootIdentity() !== projectRoot ||
-            !settledProjectContentMatches(projectRevision) ||
-            canonicalJson(getCreativeSelectionSnapshot(currentContext)) !== selection ||
-            canonicalJson(buildPresetContext(currentContext)) !== presetContext
-        ) {
-            throw new AiProposalInvalidatedError();
-        }
-    }
-    return { context, result, projectRevision };
-}
-
 /**
  * Admits submitting prompt surfaces into one persistent run before either local
  * planning or provider work starts. Presentation receives canonical confirmation
@@ -176,11 +134,13 @@ export async function submitAdmittedPromptRequest(
     const prompt = input.prompt.trim();
     const runId = `agent-run-${crypto.randomUUID()}`;
     const createdRevision = settlePendingProjectWritesAndCaptureRevision();
+    const canPlanWithProvider = input.actions === undefined && input.preset === undefined;
     const admission = agentRunLifecycle.create({
         runId,
         request: prompt,
-        mode: getPromptRunMode(input.source),
+        mode: 'apply',
         createdRevision,
+        requestedRoute: getRequestedProviderRoute(canPlanWithProvider),
     });
     if (admission.status === 'hard-limit-reached') {
         notifyAiChange(describeAgentRunCreationRefusal(admission.reason), []);
@@ -273,7 +233,7 @@ export async function submitAdmittedPromptRequest(
             notifyAiChange('Command not executed: a selected preset cannot include caller actions.', []);
             return { status: 'rejected', runId };
         }
-        if (input.actions === undefined && input.preset === undefined) {
+        if (canPlanWithProvider) {
             const claim = agentRunWorkLease.claim({
                 runId,
                 workId: 'provider-planning',
@@ -529,6 +489,7 @@ export async function submitAdmittedPromptRequest(
                 content: prompt,
                 timestamp: Date.now(),
                 isCommandAction: true,
+                agentRunId: runId,
             });
             const protectedUnchanged = mapProtectedTargets(authority.scope.protectedTargetIds, protections.names);
             const confirmationId = persistPromptActionConfirmation({

@@ -27,7 +27,7 @@ const mocks = vi.hoisted(() => ({
     persistCrdtProject: vi.fn<() => Promise<void>>(),
     captureProjectRevision: vi.fn<() => string>(),
     flushAutomergeStorageWrites: vi.fn<() => void>(),
-    addToRecentProjects: vi.fn<(name: string, key: string) => void>(),
+    addToRecentProjects: vi.fn<(name: string, key: string, projectId?: string) => void>(),
     buildProjectData: vi.fn<
         () => Promise<{
             data: unknown;
@@ -171,7 +171,14 @@ describe('saveProject durability', () => {
         mocks.flushAutomergeStorageWrites.mockImplementation(() => undefined);
         mocks.captureExternalPluginStates.mockResolvedValue({ rejectedPlugins: [] });
         mocks.buildProjectData.mockResolvedValue({
-            data: { version: 1, meta: { name: 'My Song', updatedAt: 1700000000000 } },
+            data: {
+                version: 1,
+                meta: {
+                    name: 'My Song',
+                    projectId: '11111111-2222-4333-8444-555555555555',
+                    updatedAt: 1700000000000,
+                },
+            },
             requiredAudioBufferIds: [],
             snapshotRevision: 'saved-revision',
         });
@@ -182,16 +189,15 @@ describe('saveProject durability', () => {
         vi.resetModules();
     });
 
-    // AC-1, scale evidence. Runs the real writeNamedProjectJsonByKey against a
-    // fake IndexedDB with the payload size the AC names.
+    // Scale evidence: runs the real writeNamedProjectJsonByKey against a fake
+    // IndexedDB with an oversized payload.
     //
     // Note on mutation: restoring the dual-write does NOT red this test, and
     // that is the defect rather than a gap. A 30 MB value blows the
     // localStorage quota, `setItem` throws, and the restored `catch` swallows
     // it — which is precisely how the mirror froze in production. The
-    // mutation-reddable AC-1 guard for this path is the small-project save
-    // below (and `writeNamedProjectJsonByKey.spec.ts`), where the write
-    // succeeds and is therefore observable.
+    // mutation-reddable guard for this path is the small-project save below,
+    // where the write succeeds and is therefore observable.
     it('writes no project content to localStorage when saving 60 seconds of stereo audio', async () => {
         const controls = installFakeIndexedDb();
         mocks.buildProjectData.mockResolvedValue(makeProjectDataWithSixtySecondsOfStereoAudio());
@@ -214,7 +220,7 @@ describe('saveProject durability', () => {
         }
     });
 
-    // AC-3. Mutation: reverting saveProject to call writeNamedProjectJsonByKey
+    // Mutation: reverting saveProject to call writeNamedProjectJsonByKey
     // without awaiting it reds `resolves.toBe(false)` and
     // `expect(addToRecentProjects).not.toHaveBeenCalled()`.
     it('reports failure and lists nothing when the snapshot transaction aborts', async () => {
@@ -342,8 +348,8 @@ describe('saveProject durability', () => {
         expect(mocks.notifyUser).toHaveBeenCalledWith(expect.stringContaining('unsaved changes'), 'warning');
     });
 
-    // #5989: the project already reads dirty while it saves, so markDirty cannot
-    // carry a plugin edit made after its state was read; the edit count does.
+    // The project already reads dirty while it saves, so markDirty cannot carry
+    // a plugin edit made after its state was read; the edit count does.
     it('keeps the project dirty when a plugin reports an edit while the save writes', async () => {
         installFakeIndexedDb();
         const saveProject = await importSaveProject();
@@ -430,7 +436,7 @@ describe('saveProject durability', () => {
         expect(lockedRelease).toHaveBeenCalledOnce();
     });
 
-    // AC-3. The listed-project-points-at-nothing case: buildProjectData returns
+    // The listed-project-points-at-nothing case: buildProjectData returns
     // null, so no snapshot exists under the recent key, yet the entry was still
     // recorded. Mutation: making the addToRecentProjects call unconditional
     // again reds `expect(addToRecentProjects).not.toHaveBeenCalled()`.
@@ -501,9 +507,20 @@ describe('saveProject durability', () => {
 
         await expect(saveProject()).resolves.toBe(true);
 
-        expect(mocks.addToRecentProjects).toHaveBeenCalledWith('My Song', RECENT_KEY);
+        expect(mocks.addToRecentProjects).toHaveBeenCalledWith(
+            'My Song',
+            RECENT_KEY,
+            '11111111-2222-4333-8444-555555555555'
+        );
         expect(controls.values.get(RECENT_KEY)).toBe(
-            JSON.stringify({ version: 1, meta: { name: 'My Song', updatedAt: 1700000000000 } })
+            JSON.stringify({
+                version: 1,
+                meta: {
+                    name: 'My Song',
+                    projectId: '11111111-2222-4333-8444-555555555555',
+                    updatedAt: 1700000000000,
+                },
+            })
         );
         expect(localStorage.getItem(RECENT_KEY)).toBeNull();
     });

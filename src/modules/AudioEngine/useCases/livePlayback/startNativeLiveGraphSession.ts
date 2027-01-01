@@ -82,51 +82,58 @@
  */
 
 import { logger } from '#/infra/logger/appLogger';
-import { trackStore, type Track } from '#/modules/Arrangement/stores';
+import { type Track } from '#/modules/Arrangement/stores';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
-import {
-    type AudioGraphApplyResult,
-    type AudioGraphCommand,
-    type AudioGraphStripReport,
-} from '../../models/AudioGraphBackend';
-import { type EngineTransportMaps } from '../../models/EngineTransportPosition';
-import { type NativeRecordingGeometry, type NativeRecordingRootWitness } from '../../models/NativeRecordingCapture';
+import { type AudioGraphCommand } from '../../models/AudioGraphBackend';
 import { type createNativeLiveGraphBackend } from '../../repositories/nativeGraph/createNativeLiveGraphBackend';
-import { type NativeGraphTransport } from '../../repositories/nativeGraph/nativeGraphTransport';
 import { nativeTimelineMaterialLeases } from '../../repositories/nativeGraph/nativeTimelineMaterialLeases';
 import { probeNativeGraphTransport } from '../../repositories/nativeGraph/probeNativeGraphTransport';
 
 import { admitNativeClapAuxReturn } from './admitNativeClapAuxReturn';
+import { applyFirstSessionTopology } from './applyFirstSessionTopology';
+import { applyTopologyBatch, type TopologyBatchOutcome } from './applyTopologyBatch';
+import { bindAttachedPlugins, type InstalledProjection } from './bindAttachedPlugins';
+import { captureSavedClapDetectorStart } from './captureSavedClapDetectorStart';
+import { carriedStripIds } from './carriedStripIds';
 import { claimCarriedStrips } from './claimCarriedStrips';
 import { clearNativeChains } from './clearNativeChains';
 import { clearPendingLiveHoldReleases } from './clearPendingLiveHoldReleases';
 import { clipProgrammeSource } from './clipProgrammeSource';
 import { disarmNativeLiveAutomationWriter } from './disarmNativeLiveAutomationWriter';
 import { disarmNativeLiveMidiWriter } from './disarmNativeLiveMidiWriter';
+import { finalRollAdmission } from './finalRollAdmission';
 import { invalidateNativeAuditionMonitoring } from './invalidateNativeAuditionMonitoring';
 import { isHostedPluginDevice } from './isHostedPluginDevice';
-import { latchedPedalCommands } from './latchedPedalCommands';
+import { nativeEnginePlayheadFeed } from './nativeEnginePlayheadFeedState';
 import { nativeInputMonitorTrackIds } from './nativeInputMonitorTrackIds';
 import { nativeLiveGraphSession, queueOnNativeLiveGraphSession } from './nativeLiveGraphSessionState';
-import { prepareHostedEffectSplices, type HostedEffectActivations } from './prepareHostedEffectSplices';
+import { type NativeLiveGraphSessionResult, type StartNativeLiveGraphSessionInput } from './nativeSessionStartTypes';
+import { notifyPartialHostedBusProcessing } from './notifyPartialHostedBusProcessing';
+import { prepareHostedEffectSplices } from './prepareHostedEffectSplices';
 import { prepareNativeSessionStart } from './prepareNativeSessionStart';
+import { programmeEndSeconds } from './programmeEndSeconds';
 import { type LiveGraphProgramme } from './projectLiveGraphProgramme';
 import { type LiveGraphMonitorMode } from './projectLiveGraphTopology';
-import { readAttachedEngineInstanceIds } from './readAttachedEngineInstanceIds';
 import { readBuiltTopologyChains } from './readBuiltTopologyChains';
 import { readSessionProgramme } from './readSessionProgramme';
 import { releaseStagedNativeInputs } from './releaseStagedNativeInputs';
 import { replaceNativeChains } from './replaceNativeChains';
-import { reportAttachedPlugins } from './reportAttachedPlugins';
 import { restoreNativeChains } from './restoreNativeChains';
 import { rollNativeSessionTransport } from './rollNativeSessionTransport';
-import { sendNativeGrinderNeuralPatch } from './sendNativeGrinderNeuralPatch';
+import { stageSavedClapDetector } from './stageSavedClapDetector';
 import { startNativeEnginePlayheadFeed } from './startNativeEnginePlayheadFeed';
+import { stopNativeEnginePlayheadFeed } from './stopNativeEnginePlayheadFeed';
 import { projectStripCarriers, type StripCarrier } from './stripCarriers';
 import { waitForNativeMonitorFence } from './waitForNativeMonitorFence';
 import { startNativeEngineLivenessWatch } from './watchNativeEngineLiveness';
-import { watchNativePluginAttachments } from './watchNativePluginAttachments';
+import { wrapCountInStartRequest } from './wrapCountInStartRequest';
+
+export type {
+    NativeLiveGraphSessionResult,
+    NativeSessionTransport,
+    StartNativeLiveGraphSessionInput,
+} from './nativeSessionStartTypes';
 
 /**
  * What a session runs at unless a caller asks for the shadow.
@@ -139,84 +146,6 @@ import { watchNativePluginAttachments } from './watchNativePluginAttachments';
  */
 
 const DEFAULT_MONITOR: LiveGraphMonitorMode = 'audible';
-
-/**
- * What the Web Audio transport is doing while this session starts.
- *
- * Both kinds answer one question, and the roll is aimed by the answer: when did
- * Web Audio stand at {@link StartNativeLiveGraphSessionInput.positionSeconds}
- * on the audio context clock — the clock the scheduler integrates to advance
- * the playhead. `rolling` answers it up front, because it was already sounding
- * before it asked. `held` answers it late, because the answer does not exist
- * yet when the start is requested.
- *
- * `held` says the caller is holding the Web Audio transport start for this
- * session's answer. While the hold stands, `webAudioRollingSince` returns
- * `null`: nothing has sounded, so the engine rolls at `positionSeconds` with no
- * locate and the material standing there is this session's to deliver. A caller
- * that gives the hold up — `createNativeSessionHold` does when
- * its cap fires on a start slower than the cap — starts Web Audio at
- * `positionSeconds` and the reader then returns the context instant it did so,
- * from which the roll projects exactly as a `rolling` one does. Without that,
- * the engine would roll at the parked position while Web Audio had been rolling
- * for the rest of the cap, and it would stay that far behind for the whole play.
- *
- * `rolling` says Web Audio has been rolling since `positionSeconds` was read,
- * at `anchoredAtContextSeconds`. The roll is projected to where Web Audio has
- * reached by the time it is sent ({@link projectRollPosition}) and locates
- * there, because the listener is already past the position the start was asked
- * for.
- *
- * A required union rather than an optional anchor: which of the two a caller is
- * has to be a stated decision, never a forgotten one. An absent anchor would
- * silently pick `held` for whoever left it out, and the caller most likely to
- * leave it out is the mid-play re-arm — the one caller whose transport has been
- * rolling for seconds before it asks.
- */
-export type NativeSessionTransport = Parameters<typeof rollNativeSessionTransport>[0]['transport'];
-
-export type StartNativeLiveGraphSessionInput = Readonly<{
-    recordingGeometry?: NativeRecordingGeometry;
-    recordingOwner?: NativeRecordingRootWitness;
-    /** Where playback begins, on the engine's clock. */
-    positionSeconds: number;
-    /**
-     * Whether the Web Audio transport is waiting for this session or already
-     * rolling past it. See {@link NativeSessionTransport}.
-     */
-    transport: NativeSessionTransport;
-    /**
-     * The arrangement's tempo map, meter map and loop region, already projected
-     * into engine coordinates.
-     *
-     * Passed in rather than read here because the arrangement owns them: this
-     * module owns the shape the engine reads, not what the timeline says.
-     */
-    transportMaps: EngineTransportMaps;
-    /**
-     * The frame grid this session's programme is placed on.
-     *
-     * Passed in for the same reason `transportMaps` is: the clock belongs to
-     * whoever owns the transport, and every beat in the batch is rounded onto
-     * this grid (`projectPpqEndpoints`). A session projected on one rate and an
-     * export bounced on another place the same clip on the same sample only
-     * when both are told which grid to use.
-     */
-    sampleRate: number;
-    /**
-     * Whether this session's engine may reach the speakers.
-     *
-     * Absent means {@link DEFAULT_MONITOR}, which is `audible`: the transport
-     * asks for nothing here. An explicit `shadowed` is for a caller that wants
-     * the engine to hold this session's material without sounding any of it.
-     */
-    monitor?: LiveGraphMonitorMode;
-}> &
-    HostedEffectActivations;
-
-export type NativeLiveGraphSessionResult =
-    | Readonly<{ outcome: 'started'; runtimeRevision: number; reports: readonly AudioGraphStripReport[] }>
-    | Readonly<{ outcome: 'declined'; reason: string }>;
 
 type PreparedSession = Extract<ReturnType<typeof prepareNativeSessionStart>, { outcome: 'prepared' }>;
 
@@ -237,22 +166,6 @@ function claimInitialNativeCarriers(prepared: PreparedSession): void {
     if (audible) {
         replaceNativeChains(readBuiltTopologyChains(prepared.firstCommands));
     }
-}
-
-/**
- * The tracks this batch tells the engine to sound, read back off the batch
- * itself.
- *
- * One record of the split, rather than a second derivation beside the
- * producer's: whatever the engine was told to contribute is exactly what Web
- * Audio stops letting out.
- */
-function carriedStripIds(commands: readonly AudioGraphCommand[]): ReadonlySet<string> {
-    return new Set(
-        commands.flatMap((command) =>
-            command.kind === 'create-track-strip' && command.contributesAudio ? [command.trackId] : []
-        )
-    );
 }
 
 /**
@@ -313,15 +226,14 @@ function notifySilentHostedPlugins(input: {
  * notice is what tells a musician why the plugin on a strip that stayed behind
  * produces nothing.
  */
-function claimCarriersOf(input: {
-    commands: readonly AudioGraphCommand[];
-    stripTracks: readonly Track[];
-    projectTracks: readonly Track[];
-    attachedInstanceIds: ReadonlySet<string>;
-    programme: LiveGraphProgramme;
-    inputMonitoredTrackIds: ReadonlySet<string>;
-}): void {
+function claimCarriersOf(
+    input: PreparedSession['topology'] & {
+        commands: readonly AudioGraphCommand[];
+        programme: LiveGraphProgramme;
+    }
+): void {
     claimCarriedStrips(carriedStripIds(input.commands), input.commands);
+    notifyPartialHostedBusProcessing(input);
     notifySilentHostedPlugins({
         stripTracks: input.stripTracks,
         carriers: projectStripCarriers({
@@ -333,151 +245,6 @@ function claimCarriersOf(input: {
             nativeMonitoredTrackIds: new Set(nativeInputMonitorTrackIds(input.commands)),
         }),
     });
-}
-
-/**
- * Where this session's programme ends, on the engine clock.
- *
- * The bound a non-looping automation pass is written into. The session is the
- * only thing that knows it: automation past the last thing this engine plays
- * reaches nobody, and the programme is the record of what that is.
- */
-function programmeEndSeconds(programme: LiveGraphProgramme): number {
-    let end = 0;
-    for (const playbacks of programme.playbacksByStripId.values()) {
-        for (const playback of playbacks) {
-            end = Math.max(end, playback.startTime + playback.durationSeconds);
-        }
-    }
-    return end;
-}
-
-/**
- * Every device a batch builds a body for, addressed the way a controller
- * addresses one.
- *
- * A topology batch states a whole chain on the command that creates its strip,
- * and the mapper registers each of those devices as it maps that command — so
- * a strip's chain is where a session start's bodies come from, and a bare
- * `insert-device` is the same thing for a batch that edits a chain it already
- * built. Both are read here so one reading serves every topology this function
- * sends.
- *
- * What the batch *asked for*, not what the engine reports: the reports arrive
- * after the batch, and a pedal has to be inside it.
- */
-function builtDeviceAddresses(
-    commands: readonly AudioGraphCommand[]
-): readonly Readonly<{ trackId: string; deviceId: string }>[] {
-    return commands.flatMap((command) => {
-        if (command.kind === 'create-track-strip') {
-            return command.devices.map((device) => ({ trackId: command.trackId, deviceId: device.id }));
-        }
-        if (command.kind === 'create-bus-strip') {
-            return command.devices.map((device) => ({ trackId: command.busId, deviceId: device.id }));
-        }
-        if (command.kind === 'insert-device') {
-            return [{ trackId: command.trackId, deviceId: command.device.id }];
-        }
-        return [];
-    });
-}
-
-/**
- * What one whole-topology batch left behind.
- *
- * Three outcomes rather than two, because a caller with a topology already
- * installed has to know whether this batch touched it. `refused` is a batch the
- * engine never began: `map_batch` builds the mapping on a clone of the registry
- * and commits it only on success, so a `rejected` result leaves whatever was
- * installed exactly as it was — and so does material registration that never
- * reached an apply at all. `unreconciled` is the half-applied case, where the
- * graph is neither the batch's nor the one before it.
- */
-type TopologyBatchOutcome =
-    | Readonly<{
-          outcome: 'applied';
-          result: Extract<AudioGraphApplyResult, { application: 'applied' }>;
-          commands: readonly AudioGraphCommand[];
-      }>
-    | Readonly<{ outcome: 'refused'; reason: string }>
-    | Readonly<{ outcome: 'unreconciled'; reason: string }>;
-
-/**
- * Send one whole-topology batch: its material, then the batch that names it,
- * then whatever it says it attached.
- *
- * Every topology a session sends goes through here, so the ordering contract
- * holds for a re-send exactly as it does for the first batch, and no route
- * drops an attach report. The registration is a memo lookup once the prime has
- * run (`primeNativeTimelineSamples`), which is what makes asking a second time
- * cost nothing.
- *
- * It replaces rather than adds. The native registry lives as long as the
- * process and has no remove-strip command, so an additive batch would collide
- * with its own strip ids the second time; replacing also means topology the
- * engineer changed between plays actually reaches the engine, rather than only
- * the transport doing so.
- *
- * Every body it builds comes up with its pedals raised, so the batch carries
- * the pedals the player is standing on behind the commands that build them
- * ({@link latchedPedalCommands}) rather than leaving them to a send behind this
- * task — the engine would render that round trip with the foot lifted. The
- * material registration reads the batch as projected: it looks for sample
- * material, and a controller carries none.
- */
-async function applyTopologyBatch(input: {
-    transport: NativeGraphTransport;
-    backend: ReturnType<typeof createNativeLiveGraphBackend>;
-    commands: readonly AudioGraphCommand[];
-}): Promise<TopologyBatchOutcome> {
-    const { backend } = input;
-    const session = { backend: nativeLiveGraphSession.backend, epoch: nativeLiveGraphSession.rearmEpoch };
-    const project = trackStore.value;
-    const projected = input.commands.map((command): AudioGraphCommand => {
-        if (command.kind !== 'set-monitor-shadow') {
-            return command;
-        }
-        return { ...command, shadowed: command.shadowed || nativeLiveGraphSession.auditionOwner !== null };
-    });
-    const commands = [...projected, ...latchedPedalCommands(builtDeviceAddresses(input.commands))];
-    watchNativePluginAttachments();
-    const result = await backend.apply({ schemaVersion: 1, replaceTopology: true, commands });
-    // A batch that starts the engine takes over the plugin instances loaded
-    // before there was one — reported to their devices as loaded but processing
-    // no audio, and corrected nowhere else. Reported before the session
-    // bookkeeping, because a device told late has already been read as degraded.
-    //
-    // Ahead of the acceptance checks, as every other route reports, because the
-    // native Crumbs attach pass runs *before* the batch is mapped: a batch the
-    // ring or the mapper then refuses has still taken those instances and names
-    // them. Judging acceptance first would drop the only report of an attach
-    // this Play will get, leaving the sampler on Web Audio with the engine
-    // holding it. The plugin half is unaffected — its attach is behind the
-    // fence, and both `markAttachedInstances` and `spliceInstancesAttachedBy`
-    // read applied answers only.
-    reportAttachedPlugins(result);
-    if (result.acceptance === 'rejected') {
-        return { outcome: 'refused', reason: result.reason };
-    }
-    if (result.application !== 'applied') {
-        return { outcome: 'unreconciled', reason: result.reason };
-    }
-    if (result.grinderModels?.length) {
-        try {
-            await sendNativeGrinderNeuralPatch({ kind: 'drain', backend, result, session });
-            if (trackStore.value !== project) {
-                return { outcome: 'unreconciled', reason: 'Native NAM project changed during callback drain' };
-            }
-        } catch (error) {
-            return { outcome: 'unreconciled', reason: reasonOf(error) };
-        }
-    }
-    // Replaced rather than merged: this batch tore every strip down inside its
-    // own fence, so a strip missing from these reports is a strip the engine no
-    // longer has, and a mirror addressing one must find nothing.
-    replaceNativeChains(result.reports);
-    return { outcome: 'applied', result, commands };
 }
 
 /**
@@ -533,24 +300,6 @@ async function applyTopologyBatch(input: {
 function reasonOf(error: unknown): string {
     return error instanceof Error ? error.message : String(error);
 }
-
-function finalRollAdmission(
-    validateModel: (() => void) | undefined,
-    validateInput: (() => void) | undefined,
-    claim: () => void
-): Readonly<{ validate: () => void; claim: () => void }> | undefined {
-    if (!validateModel && !validateInput) {
-        return undefined;
-    }
-    return {
-        validate: () => {
-            validateModel?.();
-            validateInput?.();
-        },
-        claim,
-    };
-}
-
 /**
  * Undo an optimistic carrier claim whose session start then threw.
  *
@@ -607,112 +356,19 @@ function releaseCarriedStrips(): void {
     claimCarriedStrips(new Set());
 }
 
-/**
- * The attach state the topology the engine actually holds was built from, and
- * the programme read against that same set.
- *
- * One pair, always read together: whether a strip is web-voiced and whether its
- * instrument has a native body are the same question asked twice, and a caller
- * answering them from different sets gates Web Audio out of a strip the engine
- * has no body for.
- */
-type InstalledProjection = Readonly<{
-    attachedInstanceIds: ReadonlySet<string>;
-    programme: LiveGraphProgramme;
-}>;
-
-/**
- * Instances the batch reported held that the projection it was built from
- * lacked — hosted plugins and Crumbs alike.
- *
- * The comparison, not the count, is what says a re-send has anything to do. A
- * report names every instance the engine holds, including the ones the first
- * projection already knew about and bound, so a batch answering "still held"
- * would re-send on every Play. Only a name the projection did not carry can
- * have gone out with no body.
- */
-function instancesTheProjectionLacked(
-    result: Extract<AudioGraphApplyResult, { application: 'applied' }>,
-    projected: ReadonlySet<string>
-): readonly string[] {
-    const reported = [
-        ...(result.attachedPlugins ?? []).map((plugin) => plugin.instanceId),
-        ...(result.attachedCrumbs ?? []).map((instance) => instance.instanceId),
-    ];
-    return reported.filter((instanceId) => !projected.has(instanceId));
-}
-
 function mergeStagedMonitorIds(staged: readonly string[], commands: readonly AudioGraphCommand[]): readonly string[] {
     return Array.from(new Set([...staged, ...nativeInputMonitorTrackIds(commands)]));
-}
-
-/**
- * Send the topology once more, bound to the instances the first batch attached.
- *
- * The batch that attached them was mapped before the engine held them, so their
- * strips went out with no body for the plugin; one more parked batch, built
- * against the attach state those reports have just written, is what binds them
- * — see the header for why there is never a third. Nothing is re-sent when the
- * first batch bound nothing the first projection lacked, because there is
- * nothing new to bind.
- *
- * Crumbs instances count here for the same reason hosted ones do, and on a
- * first Play they are the only ones that can (#4204). A lazily started engine
- * answers `createCrumbsInstance` with `attached: false`, so the first
- * projection sees an empty mirror and marks that strip web-carried; the batch
- * then attaches the instance and reports it under `attachedCrumbs` while
- * `attachedPlugins` stays empty. Reading the plugin report alone left the
- * sampler on Web Audio for the whole take.
- *
- * The re-send answers with what now stands rather than only what was applied: a
- * refused re-send leaves the *first* batch's graph installed, and that graph is
- * the one every carrier decision past here has to be read against.
- */
-
-async function bindAttachedPlugins(input: {
-    transport: NativeGraphTransport;
-    backend: ReturnType<typeof createNativeLiveGraphBackend>;
-    topology: PreparedSession['topology'];
-    sampleRate: number;
-    started: Extract<TopologyBatchOutcome, { outcome: 'applied' }>;
-    programme: LiveGraphProgramme;
-    projectTopology: (
-        attachedInstanceIds: ReadonlySet<string>,
-        against: LiveGraphProgramme
-    ) => readonly AudioGraphCommand[];
-    onReprojected: (commands: readonly AudioGraphCommand[]) => void;
-}): Promise<Readonly<{ resent: TopologyBatchOutcome; installed: InstalledProjection }>> {
-    const { transport, backend, topology, started, programme, projectTopology } = input;
-    const first: InstalledProjection = { attachedInstanceIds: topology.attachedInstanceIds, programme };
-    if (instancesTheProjectionLacked(started.result, topology.attachedInstanceIds).length === 0) {
-        return { resent: started, installed: first };
-    }
-    const attachedInstanceIds = readAttachedEngineInstanceIds();
-    // Re-projected, not reused: binding an instrument moves a MIDI strip out of
-    // `webVoicedStripIds`, and the first programme was read before the engine
-    // held that instrument.
-    const bound: InstalledProjection = {
-        attachedInstanceIds,
-        programme: readSessionProgramme({
-            stripTracks: topology.stripTracks,
-            projectTracks: topology.projectTracks,
-            inputMonitoredTrackIds: topology.inputMonitoredTrackIds,
-            nativeMonitoredTrackIds: topology.nativeMonitoredTrackIds,
-            attachedInstanceIds,
-            sampleRate: input.sampleRate,
-        }),
-    };
-    const commands = projectTopology(bound.attachedInstanceIds, bound.programme);
-    input.onReprojected(commands);
-    const resent = await applyTopologyBatch({ transport, backend, commands });
-    return { resent, installed: resent.outcome === 'applied' ? bound : first };
 }
 
 function reconcileStartedCarriers(
     prepared: PreparedSession,
     commands: readonly AudioGraphCommand[],
-    installed: InstalledProjection
+    installed: InstalledProjection,
+    deferCountInCarrier: boolean
 ): void {
+    if (deferCountInCarrier) {
+        return;
+    }
     // Plugin attachment can move a strip from Web Audio to native after the
     // initial claim. Use whichever batch the engine actually installed.
     if (
@@ -732,6 +388,8 @@ function reconcileStartedCarriers(
         releaseCarriedStrips();
     }
 }
+
+type ConnectedDetector = Extract<Awaited<ReturnType<typeof stageSavedClapDetector>>, { outcome: 'connected' }>;
 
 async function settleRollOutcome(
     rollOutcome: Awaited<ReturnType<typeof rollNativeSessionTransport>>,
@@ -759,6 +417,26 @@ async function settleRollOutcome(
     // about the engine under both — so the watch runs whichever this session is.
     startNativeEngineLivenessWatch();
     return null;
+}
+
+function claimInstalledRollCarriers(input: {
+    shadowed: boolean;
+    topology: PreparedSession['topology'];
+    rebound: Extract<TopologyBatchOutcome, { outcome: 'applied' }>;
+    installed: InstalledProjection;
+    reboundStripIds: ReadonlySet<string>;
+}): void {
+    if (!input.shadowed) {
+        claimCarriersOf({
+            ...input.topology,
+            commands: input.rebound.commands,
+            attachedInstanceIds: input.installed.attachedInstanceIds,
+            programme: input.installed.programme,
+        });
+    }
+    nativeLiveGraphSession.programmeCarrier = input.reboundStripIds.size > 0 && !input.shadowed;
+    nativeLiveGraphSession.audibleCarrier =
+        nativeLiveGraphSession.programmeCarrier && !nativeLiveGraphSession.auditionOutputSuppressed;
 }
 
 /**
@@ -790,6 +468,8 @@ async function installRolledSession(input: {
     monitor: LiveGraphMonitorMode;
     validateModelRoll?: () => void;
     validateInputMonitor?: () => void;
+    deferCountInCarrier: boolean;
+    detector?: ConnectedDetector;
 }): Promise<string | null> {
     const { session, backend, topology, installed, rebound, monitor } = input;
     // Its admission already preempted older gestures. Installing that request
@@ -806,6 +486,8 @@ async function installRolledSession(input: {
     nativeLiveGraphSession.loopProjection = 'unqualified';
     nativeLiveGraphSession.preparedLoopHold = false;
     nativeLiveGraphSession.loopFence = null;
+    // Replacing backend/topology in place can outlive a running playhead feed.
+    nativeEnginePlayheadFeed.rearmEpoch += 1;
     // A release owed names the replaced session's claims; the topology batch
     // that built this one replaced them.
     clearPendingLiveHoldReleases();
@@ -819,7 +501,11 @@ async function installRolledSession(input: {
     const reboundStripIds = carriedStripIds(rebound.commands);
     const monitorTrackIds = nativeInputMonitorTrackIds(rebound.commands);
     nativeLiveGraphSession.inputMonitorTrackIds = monitorTrackIds;
-    const defersClaim = input.validateModelRoll !== undefined || input.validateInputMonitor !== undefined;
+    const defersClaim =
+        input.validateModelRoll !== undefined ||
+        input.validateInputMonitor !== undefined ||
+        input.detector !== undefined ||
+        input.deferCountInCarrier;
     // A model roll defers the programme claim to its admitted roll below.
     nativeLiveGraphSession.compensationDelaysByStripId = installed.programme.compensationDelaysByStripId;
     nativeLiveGraphSession.clipProgrammeSource = clipProgrammeSource({
@@ -850,29 +536,59 @@ async function installRolledSession(input: {
         sampleRate: session.sampleRate,
         programmeEndSeconds: programmeEndSeconds(installed.programme),
         opensInputMonitor: monitorTrackIds.length > 0,
-        modelRollAdmission: finalRollAdmission(input.validateModelRoll, input.validateInputMonitor, () => {
-            if (!shadowed) {
-                claimCarriersOf({
-                    ...topology,
-                    commands: rebound.commands,
-                    attachedInstanceIds: installed.attachedInstanceIds,
-                    programme: installed.programme,
-                });
-            }
-            nativeLiveGraphSession.programmeCarrier = reboundStripIds.size > 0 && !shadowed;
-            nativeLiveGraphSession.audibleCarrier =
-                nativeLiveGraphSession.programmeCarrier && !nativeLiveGraphSession.auditionOutputSuppressed;
+        installedCountInMaps: rebound.countInMaps,
+        modelRollAdmission: finalRollAdmission({
+            validateModel: input.validateModelRoll,
+            validateInput: input.validateInputMonitor,
+            ownsDetector: input.detector?.isCurrent,
+            claim: () => claimInstalledRollCarriers({ shadowed, topology, rebound, installed, reboundStripIds }),
+            deferCountInCarrier: input.deferCountInCarrier,
         }),
     });
+    return settleInstalledRoll({
+        rollOutcome,
+        backend,
+        monitor,
+        monitorTrackIds,
+        detector: input.detector,
+    });
+}
+
+function parkedRollReason(rollOutcome: Awaited<ReturnType<typeof rollNativeSessionTransport>>): string | null {
+    if (rollOutcome.kind === 'rolled') {
+        return null;
+    }
+    if (rollOutcome.kind === 'cancelled') {
+        return 'transport start cancelled';
+    }
+    return rollOutcome.reason;
+}
+
+async function settleInstalledRoll(input: {
+    rollOutcome: Awaited<ReturnType<typeof rollNativeSessionTransport>>;
+    backend: ReturnType<typeof createNativeLiveGraphBackend>;
+    monitor: LiveGraphMonitorMode;
+    monitorTrackIds: readonly string[];
+    detector?: ConnectedDetector;
+}): Promise<string | null> {
+    const { rollOutcome, backend, monitor, monitorTrackIds, detector } = input;
+    const parkedReason = parkedRollReason(rollOutcome);
+    detector?.settleRoll(parkedReason);
+    if (parkedReason !== null && detector && !detector.isCurrent()) {
+        await abandonStagedDetectorStart(backend, monitorTrackIds, parkedReason);
+        return parkedReason;
+    }
     return settleRollOutcome(rollOutcome, backend, monitorTrackIds, monitor);
 }
 
-async function declineFirstTopology(
-    backend: ReturnType<typeof createNativeLiveGraphBackend>,
-    stagedMonitors: readonly string[],
-    outcome: Exclude<TopologyBatchOutcome, { outcome: 'applied' }>,
-    priorChains: Parameters<typeof restoreNativeChains>[0]
-): Promise<NativeLiveGraphSessionResult> {
+async function declineFirstTopology(input: {
+    backend: ReturnType<typeof createNativeLiveGraphBackend>;
+    stagedMonitors: readonly string[];
+    outcome: Exclude<TopologyBatchOutcome, { outcome: 'applied' }>;
+    priorChains: Parameters<typeof restoreNativeChains>[0];
+    silent?: boolean;
+}): Promise<NativeLiveGraphSessionResult> {
+    const { backend, stagedMonitors, outcome, priorChains, silent = false } = input;
     if (outcome.outcome === 'unreconciled') {
         await releaseStagedNativeInputs(backend, stagedMonitors);
     }
@@ -883,7 +599,9 @@ async function declineFirstTopology(
         backend.dispose();
         settleRefusedStartRecord(priorChains);
     }
-    notifyNativeDecline(outcome.reason);
+    if (!silent) {
+        notifyNativeDecline(outcome.reason);
+    }
     return { outcome: 'declined', reason: outcome.reason };
 }
 
@@ -910,52 +628,117 @@ async function cleanUpFailedStart(
     abandonSessionStart(backend);
 }
 
+async function abandonStagedDetectorStart(
+    backend: ReturnType<typeof createNativeLiveGraphBackend>,
+    monitorTracks: readonly string[],
+    reason: string
+): Promise<NativeLiveGraphSessionResult> {
+    // A detector IPC can have landed even when its caller lost authority or
+    // cannot read the reply. Keep the transport parked and discard the handles
+    // for the replaced topology. A fresh start must install its own graph.
+    nativeLiveGraphSession.rolling = false;
+    nativeLiveGraphSession.audibleCarrier = false;
+    nativeLiveGraphSession.programmeCarrier = false;
+    disarmNativeLiveAutomationWriter();
+    disarmNativeLiveMidiWriter();
+    stopNativeEnginePlayheadFeed();
+    const replaced = nativeLiveGraphSession.backend;
+    nativeLiveGraphSession.backend = null;
+    if (replaced !== backend) {
+        replaced?.dispose();
+    }
+    return declineUnreconciledStart(backend, monitorTracks, reason);
+}
+
+type MonitorFenceResult =
+    | Readonly<{ outcome: 'declined'; reason: string }>
+    | Readonly<{
+          outcome: 'ready';
+          installed: InstalledProjection;
+          rebound: Extract<TopologyBatchOutcome, { outcome: 'applied' }>;
+          validateInputMonitor?: () => void;
+      }>;
+
+async function awaitNativeMonitorFenceOrFallback(input: {
+    prepared: PreparedSession;
+    installed: InstalledProjection;
+    rebound: Extract<TopologyBatchOutcome, { outcome: 'applied' }>;
+    sampleRate: number;
+}): Promise<MonitorFenceResult> {
+    const { prepared, installed, rebound, sampleRate } = input;
+    const monitorTracks = nativeInputMonitorTrackIds(rebound.commands);
+    if (monitorTracks.length === 0) {
+        return { outcome: 'ready', installed, rebound };
+    }
+    function ownsInput(): boolean {
+        return prepared.stillMonitorsDefaultInput(monitorTracks);
+    }
+    if (await waitForNativeMonitorFence(rebound.result, ownsInput, (position) => position.inputMonitorReady === true)) {
+        return {
+            outcome: 'ready',
+            installed,
+            rebound,
+            validateInputMonitor: () => {
+                if (!ownsInput()) {
+                    throw new Error('Default input monitoring changed before the native roll');
+                }
+            },
+        };
+    }
+    const programme = readSessionProgramme({
+        ...prepared.topology,
+        nativeMonitoredTrackIds: new Set(),
+        attachedInstanceIds: installed.attachedInstanceIds,
+        sampleRate,
+    });
+    const commands = prepared.projectTopology(installed.attachedInstanceIds, programme, false);
+    const fallback = await applyTopologyBatch({ backend: prepared.backend, commands });
+    if (fallback.outcome !== 'applied') {
+        await releaseStagedNativeInputs(prepared.backend, monitorTracks);
+        abandonSessionStart(prepared.backend);
+        notifyNativeDecline(fallback.reason);
+        return { outcome: 'declined', reason: fallback.reason };
+    }
+    return { outcome: 'ready', installed: { ...installed, programme }, rebound: fallback };
+}
+
 async function settleInputMonitorStart(input: {
     prepared: PreparedSession;
     installed: InstalledProjection;
     rebound: Extract<TopologyBatchOutcome, { outcome: 'applied' }>;
     session: StartNativeLiveGraphSessionInput;
-    transport: NativeGraphTransport;
+    deferCountInCarrier: boolean;
+    savedDetector: ReturnType<typeof captureSavedClapDetectorStart>;
 }): Promise<NativeLiveGraphSessionResult> {
-    const { prepared, session, transport } = input;
-    let { rebound, installed } = input;
-    const monitorTracks = nativeInputMonitorTrackIds(rebound.commands);
-    let validateInputMonitor: (() => void) | undefined;
-    if (monitorTracks.length > 0) {
-        const ownsInput = () => prepared.stillMonitorsDefaultInput(monitorTracks);
-        if (
-            await waitForNativeMonitorFence(
-                rebound.result,
-                ownsInput,
-                (position) => position.inputMonitorReady === true
-            )
-        ) {
-            validateInputMonitor = () => {
-                if (!ownsInput()) {
-                    throw new Error('Default input monitoring changed before the native roll');
-                }
-            };
-        } else {
-            const programme = readSessionProgramme({
-                ...prepared.topology,
-                nativeMonitoredTrackIds: new Set(),
-                attachedInstanceIds: installed.attachedInstanceIds,
-                sampleRate: session.sampleRate,
-            });
-            const commands = prepared.projectTopology(installed.attachedInstanceIds, programme, false);
-            const fallback = await applyTopologyBatch({ transport, backend: prepared.backend, commands });
-            if (fallback.outcome !== 'applied') {
-                await releaseStagedNativeInputs(prepared.backend, monitorTracks);
-                abandonSessionStart(prepared.backend);
-                notifyNativeDecline(fallback.reason);
-                return { outcome: 'declined', reason: fallback.reason };
-            }
-            installed = { ...installed, programme };
-            rebound = fallback;
-        }
+    const { prepared, session } = input;
+    const fenced = await awaitNativeMonitorFenceOrFallback({
+        prepared,
+        installed: input.installed,
+        rebound: input.rebound,
+        sampleRate: session.sampleRate,
+    });
+    if (fenced.outcome === 'declined') {
+        return fenced;
     }
+    const { rebound, installed, validateInputMonitor } = fenced;
     await admitNativeClapAuxReturn(prepared.backend, rebound.result);
-    reconcileStartedCarriers(prepared, rebound.commands, installed);
+    let detector: Awaited<ReturnType<typeof stageSavedClapDetector>> | null = null;
+    if (input.savedDetector) {
+        detector = await stageSavedClapDetector({
+            capture: input.savedDetector,
+            result: rebound.result,
+            commands: rebound.commands,
+            backend: prepared.backend,
+        });
+    }
+    if (detector?.outcome === 'declined') {
+        return abandonStagedDetectorStart(
+            prepared.backend,
+            nativeInputMonitorTrackIds(rebound.commands),
+            detector.reason
+        );
+    }
+    reconcileStartedCarriers(prepared, rebound.commands, installed, input.deferCountInCarrier);
     const abandonedReason = await installRolledSession({
         session,
         backend: prepared.backend,
@@ -965,19 +748,78 @@ async function settleInputMonitorStart(input: {
         monitor: prepared.monitor,
         validateInputMonitor,
         validateModelRoll: prepared.validateModelRoll,
+        deferCountInCarrier: input.deferCountInCarrier,
+        detector: detector?.outcome === 'connected' ? detector : undefined,
     });
     if (abandonedReason !== null) {
         return { outcome: 'declined', reason: abandonedReason };
     }
-    return {
-        outcome: 'started',
-        runtimeRevision: rebound.result.runtimeRevision,
-        reports: rebound.result.reports,
-    };
+    const { runtimeRevision, reports } = rebound.result;
+    return { outcome: 'started', runtimeRevision, reports };
+}
+
+async function executePreparedSessionStart(params: {
+    prepared: PreparedSession;
+    input: StartNativeLiveGraphSessionInput;
+    savedDetector: ReturnType<typeof captureSavedClapDetectorStart>;
+}): Promise<NativeLiveGraphSessionResult> {
+    const { prepared, input, savedDetector } = params;
+    const { topology, programme, backend, firstCommands, projectTopology } = prepared;
+    let stagedMonitors = nativeInputMonitorTrackIds(firstCommands);
+    try {
+        const chainsTheStartFound = captureNativeChains();
+        const { started, deferCountInCarrier, countInSuperseded } = await applyFirstSessionTopology({
+            prepared,
+            session: input,
+            savedDetector,
+            claimInitialNativeCarriers,
+        });
+        if (started.outcome !== 'applied') {
+            return await declineFirstTopology({
+                backend,
+                stagedMonitors,
+                outcome: started,
+                priorChains: chainsTheStartFound,
+                silent: countInSuperseded,
+            });
+        }
+        const { resent, installed } = await bindAttachedPlugins({
+            backend,
+            topology,
+            sampleRate: input.sampleRate,
+            started,
+            programme,
+            projectTopology,
+            onReprojected: (commands) => {
+                stagedMonitors = mergeStagedMonitorIds(stagedMonitors, commands);
+            },
+        });
+        if (resent.outcome === 'unreconciled') {
+            return await declineUnreconciledStart(backend, stagedMonitors, resent.reason);
+        }
+        if (resent.outcome === 'refused') {
+            logger.warn(`[AudioEngine] native engine refused the plugin-attach re-send: ${resent.reason}`);
+        }
+        const rebound = resent.outcome === 'applied' ? resent : started;
+        stagedMonitors = nativeInputMonitorTrackIds(rebound.commands);
+        return await settleInputMonitorStart({
+            prepared,
+            session: input,
+            installed,
+            rebound,
+            deferCountInCarrier,
+            savedDetector,
+        });
+    } catch (error) {
+        await cleanUpFailedStart(backend, stagedMonitors);
+        throw error;
+    } finally {
+        prepared.finishCountInAdmission();
+    }
 }
 
 export function startNativeLiveGraphSession(
-    input: StartNativeLiveGraphSessionInput
+    request: StartNativeLiveGraphSessionInput
 ): Promise<NativeLiveGraphSessionResult> {
     invalidateNativeAuditionMonitoring();
     // Synchronously, before anything is queued: a start is the session for the
@@ -988,6 +830,12 @@ export function startNativeLiveGraphSession(
     // is itself a start (see `nativeLiveGraphSessionState.ts`).
     const materialOwner = nativeTimelineMaterialLeases.captureOwner();
     nativeLiveGraphSession.rearmEpoch += 1;
+    const savedDetector = captureSavedClapDetectorStart();
+    const input = wrapCountInStartRequest({
+        request,
+        startEpoch: nativeLiveGraphSession.rearmEpoch,
+        materialOwner,
+    });
     const finishNativeStart = prepareHostedEffectSplices(input, nativeLiveGraphSession.rearmEpoch);
     // And the pending count with it, synchronously for the same reason: a
     // retire already queued ahead of this start would otherwise read an epoch
@@ -1000,6 +848,10 @@ export function startNativeLiveGraphSession(
             if (!availability.available) {
                 return { outcome: 'declined', reason: availability.reason };
             }
+            const countIn = input.transport.kind === 'held' ? input.transport.countIn : undefined;
+            if (countIn && (!countIn.stillOwnsRequest() || !countIn.mapsCurrent())) {
+                return { outcome: 'declined', reason: 'Count-in projection was superseded' };
+            }
             const prepared = prepareNativeSessionStart({
                 session: input,
                 transport: availability.transport,
@@ -1011,75 +863,12 @@ export function startNativeLiveGraphSession(
                 notifyNativeDecline(reason);
                 return { outcome: 'declined', reason };
             }
-            const { topology, programme, backend, firstCommands, projectTopology } = prepared;
-            let stagedMonitors = nativeInputMonitorTrackIds(firstCommands);
-            // Everything past the claim, so that every way out of it reopens the
-            // gates — a rejected sample registration, a bridge that drops mid-apply,
-            // a reporter that throws. An unwind that left them shut would silence
-            // every carried track with no session standing to account for it.
-            try {
-                // Before the first await, and only for an audible session — see the
-                // header for why the claim is made ahead of the answer rather than after
-                // it. A shadowed session sounds nothing, so it releases instead.
-                // The chains travel with the claim (#4785): recorded from the
-                // projected batch, they carry the carriage answer the write
-                // doors read across the whole start window, and every way out
-                // of the start that reopens the gates below also settles the
-                // record — dropping it, restoring it, or replacing it with the
-                // applied batch's reports.
-                const chainsTheStartFound = captureNativeChains();
-                claimInitialNativeCarriers(prepared);
-                const started = await applyTopologyBatch({
-                    transport: availability.transport,
-                    backend,
-                    commands: firstCommands,
-                });
-                if (started.outcome !== 'applied') {
-                    return await declineFirstTopology(backend, stagedMonitors, started, chainsTheStartFound);
-                }
-                const { resent, installed } = await bindAttachedPlugins({
-                    transport: availability.transport,
-                    backend,
-                    topology,
-                    sampleRate: input.sampleRate,
-                    started,
-                    programme,
-                    projectTopology,
-                    onReprojected: (commands) => {
-                        stagedMonitors = mergeStagedMonitorIds(stagedMonitors, commands);
-                    },
-                });
-                if (resent.outcome === 'unreconciled') {
-                    return await declineUnreconciledStart(backend, stagedMonitors, resent.reason);
-                }
-                if (resent.outcome === 'refused') {
-                    // Nothing moved: the first batch's topology is still installed and
-                    // still a session. Discarding it here would leave the engine parked
-                    // with the whole project mirrored while every caller was told there
-                    // is no live session to stop, reposition or re-map. What is lost is
-                    // the binding, which the next play sends again.
-                    logger.warn(`[AudioEngine] native engine refused the plugin-attach re-send: ${resent.reason}`);
-                }
-                const rebound = resent.outcome === 'applied' ? resent : started;
-                stagedMonitors = nativeInputMonitorTrackIds(rebound.commands);
-                return await settleInputMonitorStart({
-                    prepared,
-                    session: input,
-                    installed,
-                    rebound,
-                    transport: availability.transport,
-                });
-            } catch (error) {
-                await cleanUpFailedStart(backend, stagedMonitors);
-                // Rethrown untouched: the gates are the only thing this repairs, and
-                // a caller told the session started when it threw would be worse off
-                // than one that sees the failure.
-                throw error;
-            }
+            return await executePreparedSessionStart({ prepared, input, savedDetector });
         } finally {
             // Exactly once per request, whichever way this start ended — a
             // decline, a throw, or an installed session. A count left standing
             // would withhold every later offer for the rest of the process.
+            savedDetector?.release();
             nativeLiveGraphSession.startsPending -= 1;
         }
     });

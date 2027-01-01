@@ -4,12 +4,17 @@ import { isRecord, valuesEqual } from '#/utils/structuralEquality';
 import { clipLoopLengthStatesMatch } from './clipLoopLengthState';
 
 const RESTORE_KEYS = ['clipId', 'expected', 'replacement'] as const;
-const LOOP_STATE_KEYS = ['present', 'enabled', 'loopOriginBeat'] as const;
+const LOOP_STATE_KEYS = ['present', 'enabled', 'loopOriginBeat', 'loopLength'] as const;
 const LOOP_LENGTH_STATE_KEYS = ['present', 'value'] as const;
 const SET_LOOP_KEYS = ['clipId', 'enabled'] as const;
 const SET_LOOP_LENGTH_KEYS = ['clipId', 'loopLength'] as const;
 
-type ClipLoopStateSnapshot = { present: boolean; enabled: boolean; loopOriginBeat?: number | null };
+type ClipLoopStateSnapshot = {
+    present: boolean;
+    enabled: boolean;
+    loopOriginBeat?: number | null;
+    loopLength?: number | null;
+};
 type ClipLoopLengthStateSnapshot = { present: boolean; value: number };
 
 function isNonEmptyString(value: unknown): value is string {
@@ -19,6 +24,22 @@ function isNonEmptyString(value: unknown): value is string {
 function hasExactKeys(value: Record<string, unknown>, keys: readonly string[]): boolean {
     const ownKeys = Object.keys(value);
     return ownKeys.length === keys.length && keys.every((key) => Object.hasOwn(value, key));
+}
+
+function isOptionalLoopAnchor(value: Record<string, unknown>): boolean {
+    if (!Object.hasOwn(value, 'loopOriginBeat')) {
+        return true;
+    }
+    const anchor = value.loopOriginBeat;
+    return anchor === null || (typeof anchor === 'number' && Number.isFinite(anchor));
+}
+
+function isOptionalLoopLength(value: Record<string, unknown>): boolean {
+    if (!Object.hasOwn(value, 'loopLength')) {
+        return true;
+    }
+    const length = value.loopLength;
+    return length === null || (typeof length === 'number' && Number.isFinite(length) && length > 0);
 }
 
 function isClipLoopState(value: unknown): value is ClipLoopStateSnapshot {
@@ -32,11 +53,7 @@ function isClipLoopState(value: unknown): value is ClipLoopStateSnapshot {
     if (!value.present && value.enabled) {
         return false;
     }
-    if (Object.hasOwn(value, 'loopOriginBeat')) {
-        const anchor = value.loopOriginBeat;
-        return anchor === null || (typeof anchor === 'number' && Number.isFinite(anchor));
-    }
-    return true;
+    return isOptionalLoopAnchor(value) && isOptionalLoopLength(value);
 }
 
 export function isRestoreClipLoopPayload(payload: unknown): payload is {
@@ -80,12 +97,47 @@ function isLoopAnchorTransitionValid(
     next: ClipLoopStateSnapshot,
     previous: ClipLoopStateSnapshot
 ): boolean {
+    if (
+        !next.present ||
+        next.enabled !== enabled ||
+        previous.enabled === enabled ||
+        !Object.hasOwn(previous, 'loopOriginBeat')
+    ) {
+        return false;
+    }
+    if (!Object.hasOwn(next, 'loopOriginBeat')) {
+        return true;
+    }
+    if (enabled) {
+        return typeof next.loopOriginBeat === 'number' && Number.isFinite(next.loopOriginBeat);
+    }
+    return next.loopOriginBeat === previous.loopOriginBeat;
+}
+
+/**
+ * A loop length is recorded only when enabling writes one into a clip that had
+ * none. No other toggle changes it, so snapshots carrying it must describe
+ * exactly that enable; a disable cannot smuggle a length back.
+ */
+function isLoopLengthTransitionValid(
+    enabled: boolean,
+    next: ClipLoopStateSnapshot,
+    previous: ClipLoopStateSnapshot
+): boolean {
+    const previousHasLength = Object.hasOwn(previous, 'loopLength');
+    const nextHasLength = Object.hasOwn(next, 'loopLength');
+    if (!previousHasLength && !nextHasLength) {
+        return true;
+    }
     return (
-        next.present &&
-        next.enabled === enabled &&
-        !Object.hasOwn(next, 'loopOriginBeat') &&
-        previous.enabled !== enabled &&
-        Object.hasOwn(previous, 'loopOriginBeat')
+        previousHasLength &&
+        nextHasLength &&
+        enabled &&
+        next.enabled &&
+        !previous.enabled &&
+        previous.loopLength === null &&
+        typeof next.loopLength === 'number' &&
+        next.loopLength > 0
     );
 }
 
@@ -106,7 +158,8 @@ export function isSetClipLoopSessionEntry(entry: HandlerSessionActionEntry): boo
     }
     return (
         loopRestorePairMatches(clipId, inverse, redo) &&
-        isLoopAnchorTransitionValid(enabled, inverse.expected, inverse.replacement)
+        isLoopAnchorTransitionValid(enabled, inverse.expected, inverse.replacement) &&
+        isLoopLengthTransitionValid(enabled, inverse.expected, inverse.replacement)
     );
 }
 

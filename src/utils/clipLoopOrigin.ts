@@ -281,6 +281,36 @@ export function continuesLoopingMidiPhase(clip: Pick<MidiFragmentSource, 'type' 
     return clip.type === 'midi' && clip.loopEnabled === true;
 }
 
+type LoopLengthSource = Readonly<{
+    startBeat: number;
+    endBeat: number;
+    loopLength?: number;
+}>;
+
+/** The loop length a looping clip plays now: its usable stored length, or else its own duration. */
+function playedClipLoopLengthBeats(clip: LoopLengthSource): number {
+    return projectClipLoopExpansion({
+        clipDurationBeats: clip.endBeat - clip.startBeat,
+        configuredLoopLengthBeats: clip.loopLength,
+        loopEnabled: true,
+    }).loopLengthBeats;
+}
+
+/**
+ * The spread entry that writes out the length a clip plays when it stores no
+ * usable one, so that moving its end repeats that content instead of growing
+ * the loop with it. A clip with a usable stored length, or with no length to
+ * write, keeps what it has.
+ */
+export function unstoredLoopLengthEntry(clip: LoopLengthSource): { loopLength: number } | Record<string, never> {
+    const storesUsableLength = clip.loopLength !== undefined && Number.isFinite(clip.loopLength) && clip.loopLength > 0;
+    const durationBeats = clip.endBeat - clip.startBeat;
+    if (storesUsableLength || !Number.isFinite(durationBeats) || durationBeats <= 0) {
+        return {};
+    }
+    return { loopLength: playedClipLoopLengthBeats(clip) };
+}
+
 /**
  * The loop length both fragments of a looping MIDI cut store: the length the
  * source played, written out, because a clip with no `loopLength` loops its
@@ -292,12 +322,7 @@ export function loopingMidiLengthEntry(
     if (!continuesLoopingMidiPhase(clip)) {
         return {};
     }
-    const { loopLengthBeats } = projectClipLoopExpansion({
-        clipDurationBeats: clip.endBeat - clip.startBeat,
-        configuredLoopLengthBeats: clip.loopLength,
-        loopEnabled: true,
-    });
-    return { loopLength: loopLengthBeats };
+    return { loopLength: playedClipLoopLengthBeats(clip) };
 }
 
 /**
@@ -352,6 +377,14 @@ export function midiFragmentWindowEntry(
  * about 1e-16 per beat, six orders below any length a musician places.
  */
 export const CLIP_LOOP_WINDOW_BEAT_TOLERANCE = 1e-9;
+
+/**
+ * Whether a clip still holds a recorded loop anchor. A move and its undo can
+ * bring an anchor back a rounding step off, so the two are compared as beats.
+ */
+export function holdsLoopAnchorBeat(heldBeat: number | undefined, recordedBeat: number): boolean {
+    return heldBeat !== undefined && Math.abs(heldBeat - recordedBeat) <= CLIP_LOOP_WINDOW_BEAT_TOLERANCE;
+}
 
 type ClipLoopWindowMembershipInput = Readonly<{
     /**

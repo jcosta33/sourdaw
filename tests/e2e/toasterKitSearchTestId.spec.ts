@@ -7,6 +7,7 @@ test.describe('Toaster kit search', () => {
         await setupWorkspace(page);
         await launch_new_project(page);
         await open_browser_instrument({ page, instrument: 'Toaster' });
+        await page.getByRole('button', { name: 'Kits', exact: true }).click();
     });
 
     test('trap query keeps Trap Dough and hides Sourdough 808 until cleared', async ({ page }) => {

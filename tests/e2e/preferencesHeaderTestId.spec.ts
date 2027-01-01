@@ -1,19 +1,19 @@
 import { type Locator, type Page } from '@playwright/test';
 
 import { test, expect } from './e2eTest';
-import { launch_new_project, setupWorkspace } from './e2eUtils';
+import { choose_view_entry, launch_new_project, setupWorkspace } from './e2eUtils';
 
 // The smallest window the desktop shell allows: `minWidth` and `minHeight` in `electron/main.ts`.
 const SMALLEST_WINDOW = { width: 1024, height: 600 };
 const USUAL_WINDOW = { width: 1440, height: 900 };
+// The browser build also runs in windows the desktop shell would not allow.
+const PHONE_WINDOW = { width: 360, height: 740 };
 
 const PAGES = [
     { nav: 'General', title: 'General' },
     { nav: 'Appearance', title: 'Appearance' },
-    { nav: 'Layout', title: 'Layout' },
     { nav: 'Audio', title: 'Audio' },
     { nav: 'MIDI', title: 'MIDI' },
-    { nav: 'Performance', title: 'Performance' },
     { nav: 'AI', title: 'AI' },
     { nav: 'Shortcuts', title: 'Keyboard Shortcuts' },
 ] as const;
@@ -69,7 +69,7 @@ async function controlsUnderCloseButton(dialog: Locator): Promise<string[]> {
 }
 
 async function openPreferences(page: Page): Promise<Locator> {
-    await page.getByTestId('toggle-preferences').click();
+    await choose_view_entry(page, 'toggle-preferences');
     const dialog = page.getByRole('dialog');
     await dialog.waitFor({ state: 'visible' });
     await dialog.evaluate((element) => Promise.all(element.getAnimations().map((animation) => animation.finished)));
@@ -77,6 +77,56 @@ async function openPreferences(page: Page): Promise<Locator> {
 }
 
 test.describe('Preferences page header', () => {
+    test('gives each page the width of a 360px window', async ({ page }) => {
+        await setupWorkspace(page);
+        await launch_new_project(page);
+        await page.setViewportSize(USUAL_WINDOW);
+        const dialog = await openPreferences(page);
+        await page.setViewportSize(PHONE_WINDOW);
+
+        const sections = dialog.getByRole('combobox', { name: 'Preferences section' });
+        const reset = dialog.getByRole('button', { name: 'Reset Defaults' });
+        const close = dialog.getByRole('button', { name: 'Close' });
+        await expect(sections).toBeVisible();
+        await expect(dialog.getByRole('navigation')).toBeHidden();
+        await expect(reset).toBeInViewport();
+
+        await sections.selectOption('shortcuts');
+        const heading = dialog.getByRole('heading', { level: 2, name: 'Keyboard Shortcuts' });
+        await expect(heading).toBeAttached();
+        const resetMappings = dialog.getByRole('button', { name: 'Reset to Defaults' });
+        await expect(resetMappings).toBeInViewport();
+        // The dialog is still easing to its new size after a resize, so each layout fact is polled.
+        await expect
+            .poll(() =>
+                heading.evaluate((element) => {
+                    const column = element.parentElement?.parentElement;
+                    const owner = element.closest('[role="dialog"]');
+                    if (!column || !owner) {
+                        return 0;
+                    }
+                    return column.getBoundingClientRect().width / owner.getBoundingClientRect().width;
+                })
+            )
+            .toBeGreaterThan(0.98);
+        await expect
+            .poll(async () => {
+                const select = await sections.boundingBox();
+                const key = await reset.boundingBox();
+                const closeBox = await close.boundingBox();
+                const mappings = await resetMappings.boundingBox();
+                if (!select || !key || !closeBox || !mappings) {
+                    return null;
+                }
+                return {
+                    selectClearOfReset: select.x + select.width <= key.x,
+                    resetClearOfClose: key.x + key.width <= closeBox.x,
+                    mappingsBelowClose: mappings.y >= closeBox.y + closeBox.height,
+                };
+            })
+            .toEqual({ selectClearOfReset: true, resetClearOfClose: true, mappingsBelowClose: true });
+    });
+
     for (const viewport of [USUAL_WINDOW, SMALLEST_WINDOW]) {
         test(`keeps the close button clear of every page at ${viewport.width}x${viewport.height}`, async ({ page }) => {
             test.setTimeout(150_000);

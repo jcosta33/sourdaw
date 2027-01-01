@@ -5,14 +5,9 @@ import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 
 export type ClipLoopLengthState = { present: boolean; value: number };
 
-// Read the transport through its store, not through `#/modules/Transport/useCases`. A clip handler
-// reaching that barrel closes a five-hop cycle:
-//
-//   Transport/useCases/index -> ensureTrackStrips -> Arrangement/useCases/index
-//     -> getArrangementHandlers -> clipHandlers -> this handler -> Transport/useCases/index
-//
-// which on its own reds `deps:validate` with 27 no-circular rows. `getTransportState()` is itself
-// only `transportStore.value`, so nothing is lost by reading the store directly.
+// Read the transport through its store: importing the transport use cases closes a
+// dependency cycle. `getTransportState()` is only `transportStore.value`, so
+// reading the store directly loses nothing.
 export function transportIsBusy(): boolean {
     const transport = transportStore.value;
     return transport?.isPlaying === true || transport?.isRecording === true;

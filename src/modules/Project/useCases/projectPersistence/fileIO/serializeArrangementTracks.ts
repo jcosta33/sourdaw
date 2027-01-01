@@ -9,17 +9,18 @@ import { type ProjectClip, type ProjectTrack, type ProjectTrackAlternative } fro
 import { serializeProjectMidiNote } from './serializeProjectMidiNote';
 
 /**
- * This file is the authority for track, clip, and automation field names on the
- * wire. `hydrateArrangementTracks.ts` is its inverse and must move with it.
+ * This module is the authority for track and clip field names on the wire,
+ * including the track's `automationMode`. Its hydration inverse must move with
+ * it. Project automation lanes belong to the separate `ProjectAutomation`
+ * project-data shape.
  *
- * The Rust side deliberately does not mirror these names: `crates/daw-collab`'s
- * `schema.rs` owns the root document's keys only. A second definition of the
- * same shape in another language is not checked against this one, so a rename
- * there would keep compiling and only surface when a user opens a shared
- * project and finds fields missing.
+ * `daw-collab`'s `DocumentStore` deliberately does not mirror these names: its
+ * `schema` module owns the root document's keys only. Adding a Rust copy of
+ * these names would create a second definition that no compiler or test checks
+ * against this one: a rename on either side would keep compiling and surface
+ * only when a user opens a shared project and finds fields missing.
  */
 
-/** Per-clip note map as exported alongside the arrangement. */
 type NotesByClipId = MidiStoreState['notesByClipId'];
 
 /**
@@ -28,15 +29,13 @@ type NotesByClipId = MidiStoreState['notesByClipId'];
  *
  * The two clip types diverge on audio fields: the runtime store names the
  * sample reference `audioBufferId` and its in-clip offset `audioOffsetBeats`,
- * while the serialized schema names them `bufferId` and `sampleStartBeat`. The
- * export previously wrote the runtime clip straight into the serialized slot, so
- * the import's `clip.bufferId` lookup never resolved and no audio buffers were
- * restored from IDB. Mapping the field names here is what makes the import side
- * resolve referenced buffer ids.
+ * while the serialized schema names them `bufferId` and `sampleStartBeat`.
+ * Mapping the field names here is what makes the import resolve referenced
+ * buffer ids.
  *
  * Runtime clips carry no inline MIDI notes — a clip's notes live in the MIDI
  * store keyed by clip id. The optional `notesByClipId` map supplies them so the
- * exported clip carries its notes inline (mirroring the import-side read).
+ * exported clip carries its notes inline.
  */
 function serializeClip(clip: Clip, notesByClipId?: NotesByClipId): ProjectClip {
     const notes = notesByClipId?.[clip.id];
@@ -91,6 +90,12 @@ function serializeClip(clip: Clip, notesByClipId?: NotesByClipId): ProjectClip {
         notes: notes ? notes.map(serializeProjectMidiNote) : undefined,
         kneadState: clip.kneadState,
     };
+    if (clip.originalAudioBufferId !== undefined) {
+        serialized.originalAudioBufferId = clip.originalAudioBufferId;
+    }
+    if (clip.denoisedAudioBufferId !== undefined) {
+        serialized.denoisedAudioBufferId = clip.denoisedAudioBufferId;
+    }
     if (clip.skipMicroFadeIn === true) {
         serialized.skipMicroFadeIn = true;
     }

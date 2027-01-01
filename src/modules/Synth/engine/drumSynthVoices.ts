@@ -24,7 +24,15 @@ import { fillSeededNoise, NOISE_STREAM_SEEDS } from './fillSeededNoise';
 // this, stopped 808 nodes stay connected to `dest` until GC collects them; on a
 // dense pattern that lets AudioNodes accumulate. `disconnect` on an
 // already-disconnected node throws, so each call is guarded.
-function disconnectOnEnded(lastSource: AudioScheduledSourceNode, nodes: AudioNode[]): void {
+//
+// Skip on OfflineAudioContext: asynchronous main-thread `onended` fires at a
+// varying render quantum while the offline render thread advances, cutting
+// ringing filter tails (such as Cowbell and Clave). Offline contexts and all
+// their nodes are discarded after `startRendering()`.
+function disconnectOnEnded(ctx: BaseAudioContext, lastSource: AudioScheduledSourceNode, nodes: AudioNode[]): void {
+    if (typeof OfflineAudioContext !== 'undefined' && ctx instanceof OfflineAudioContext) {
+        return;
+    }
     lastSource.onended = () => {
         for (const node of nodes) {
             try {
@@ -96,7 +104,7 @@ function schedule808Kick(
 
     osc.start(startTime);
     osc.stop(startTime + 0.9);
-    disconnectOnEnded(osc, [osc, shaper, gain]);
+    disconnectOnEnded(ctx, osc, [osc, shaper, gain]);
 }
 
 function schedule808Snare(
@@ -121,7 +129,7 @@ function schedule808Snare(
     bodyGain.connect(dest);
     bodyOsc.start(startTime);
     bodyOsc.stop(startTime + 0.2);
-    disconnectOnEnded(bodyOsc, [bodyOsc, bodyGain]);
+    disconnectOnEnded(ctx, bodyOsc, [bodyOsc, bodyGain]);
 
     const noiseBuffer = createNoiseBuffer(ctx, 0.3, NOISE_STREAM_SEEDS.snare);
     const noise = ctx.createBufferSource();
@@ -140,7 +148,7 @@ function schedule808Snare(
     noiseGain.connect(dest);
     noise.start(startTime);
     noise.stop(startTime + 0.3);
-    disconnectOnEnded(noise, [noise, noiseFilter, noiseGain]);
+    disconnectOnEnded(ctx, noise, [noise, noiseFilter, noiseGain]);
 }
 
 function schedule808Clap(
@@ -178,7 +186,7 @@ function schedule808Clap(
         connectToFilter(env);
         noise.start(startTime + offset);
         noise.stop(startTime + offset + 0.03);
-        disconnectOnEnded(noise, [noise, env]);
+        disconnectOnEnded(ctx, noise, [noise, env]);
     }
 
     const tailNoise = ctx.createBufferSource();
@@ -193,7 +201,7 @@ function schedule808Clap(
 
     filter.connect(dest);
     // tailNoise is the last source to end; tear down the shared filter with it.
-    disconnectOnEnded(tailNoise, [tailNoise, tailEnv, filter]);
+    disconnectOnEnded(ctx, tailNoise, [tailNoise, tailEnv, filter]);
 }
 
 function schedule808HiHat(
@@ -241,7 +249,7 @@ function schedule808HiHat(
     hpf.connect(bpf);
     bpf.connect(dest);
     // All oscillators stop together; tear the graph down on the last one's end.
-    disconnectOnEnded(oscillators[oscillators.length - 1]!, [...oscillators, oscGain, hpf, bpf]);
+    disconnectOnEnded(ctx, oscillators[oscillators.length - 1]!, [...oscillators, oscGain, hpf, bpf]);
 }
 
 function schedule808Tom(
@@ -273,7 +281,7 @@ function schedule808Tom(
     gain.connect(dest);
     osc.start(startTime);
     osc.stop(startTime + 0.35);
-    disconnectOnEnded(osc, [osc, gain]);
+    disconnectOnEnded(ctx, osc, [osc, gain]);
 }
 
 function schedule808Cowbell(
@@ -309,7 +317,7 @@ function schedule808Cowbell(
 
     bpf.connect(envGain);
     envGain.connect(dest);
-    disconnectOnEnded(oscillators[oscillators.length - 1]!, [...oscillators, bpf, envGain]);
+    disconnectOnEnded(ctx, oscillators[oscillators.length - 1]!, [...oscillators, bpf, envGain]);
 }
 
 function schedule808Rimshot(
@@ -333,7 +341,7 @@ function schedule808Rimshot(
     bodyGain.connect(dest);
     osc.start(startTime);
     osc.stop(startTime + 0.04);
-    disconnectOnEnded(osc, [osc, bodyGain]);
+    disconnectOnEnded(ctx, osc, [osc, bodyGain]);
 
     const noiseBuffer = createNoiseBuffer(ctx, 0.05, NOISE_STREAM_SEEDS.rimshot);
     const noise = ctx.createBufferSource();
@@ -349,7 +357,7 @@ function schedule808Rimshot(
     nGain.connect(dest);
     noise.start(startTime);
     noise.stop(startTime + 0.05);
-    disconnectOnEnded(noise, [noise, hpf, nGain]);
+    disconnectOnEnded(ctx, noise, [noise, hpf, nGain]);
 }
 
 function schedule808Conga(
@@ -377,7 +385,7 @@ function schedule808Conga(
     gain.connect(dest);
     osc.start(startTime);
     osc.stop(startTime + 0.25);
-    disconnectOnEnded(osc, [osc, gain]);
+    disconnectOnEnded(ctx, osc, [osc, gain]);
 }
 
 function schedule808Maracas(
@@ -405,7 +413,7 @@ function schedule808Maracas(
     gain.connect(dest);
     noise.start(startTime);
     noise.stop(startTime + 0.1);
-    disconnectOnEnded(noise, [noise, hpf, gain]);
+    disconnectOnEnded(ctx, noise, [noise, hpf, gain]);
 }
 
 function schedule808Clave(
@@ -434,7 +442,7 @@ function schedule808Clave(
     gain.connect(dest);
     osc.start(startTime);
     osc.stop(startTime + 0.05);
-    disconnectOnEnded(osc, [osc, bpf, gain]);
+    disconnectOnEnded(ctx, osc, [osc, bpf, gain]);
 }
 
 /**

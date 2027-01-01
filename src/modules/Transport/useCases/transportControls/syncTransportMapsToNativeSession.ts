@@ -121,58 +121,13 @@ import { logger } from '#/infra/logger/appLogger';
 import { hasLiveNativeGraphSession, updateNativeLiveGraphSessionTransportMaps } from '#/modules/AudioEngine/useCases';
 
 import { playheadSeekRequestRef } from '../../stores/playheadSeekRequestRef';
-import { type TempoChange, tempoMapStore } from '../../stores/tempoMapStore';
-import { type TimeSignatureChange, timeSignatureMapStore } from '../../stores/timeSignatureMapStore';
+import { tempoMapStore } from '../../stores/tempoMapStore';
+import { timeSignatureMapStore } from '../../stores/timeSignatureMapStore';
 import { transportStore } from '../../stores/transportStore';
 import { projectEngineTransportMaps } from '../tempoMap/projectEngineTransportMaps';
 
 import { captureNativeRecordingContext } from './captureNativeRecordingContext';
-
-type MapsRelevantSnapshot = Readonly<{
-    tempo: number;
-    timeSignatureNumerator: number;
-    timeSignatureDenominator: number;
-    isLooping: boolean;
-    loopStart: number;
-    loopEnd: number;
-    tempoChanges: readonly TempoChange[];
-    timeSignatureChanges: readonly TimeSignatureChange[];
-}>;
-
-/** `null` when any of the three stores has not been seeded yet. */
-function readCurrentSnapshot(): MapsRelevantSnapshot | null {
-    const transport = transportStore.value;
-    const tempoMap = tempoMapStore.value;
-    const timeSignatureMap = timeSignatureMapStore.value;
-    if (!transport || !tempoMap || !timeSignatureMap) {
-        return null;
-    }
-    return {
-        tempo: transport.tempo,
-        timeSignatureNumerator: transport.timeSignatureNumerator,
-        timeSignatureDenominator: transport.timeSignatureDenominator,
-        isLooping: transport.isLooping,
-        loopStart: transport.loopStart,
-        loopEnd: transport.loopEnd,
-        tempoChanges: tempoMap.changes,
-        timeSignatureChanges: timeSignatureMap.changes,
-    };
-}
-
-function snapshotsMatch(left: MapsRelevantSnapshot, right: MapsRelevantSnapshot): boolean {
-    return (
-        left.tempo === right.tempo &&
-        left.timeSignatureNumerator === right.timeSignatureNumerator &&
-        left.timeSignatureDenominator === right.timeSignatureDenominator &&
-        left.isLooping === right.isLooping &&
-        left.loopStart === right.loopStart &&
-        left.loopEnd === right.loopEnd &&
-        // Reference compares — see the module doc on why a writer's own
-        // array identity is a sound and cheap stand-in for its content.
-        left.tempoChanges === right.tempoChanges &&
-        left.timeSignatureChanges === right.timeSignatureChanges
-    );
-}
+import { type MapsRelevantSnapshot, readTransportMapsSnapshot } from './readTransportMapsSnapshot';
 
 type TransportSyncState = {
     preparedExternalEligibility: (() => boolean) | undefined;
@@ -211,11 +166,11 @@ function attemptSend(state: TransportSyncState): void {
         state.laterTempoSeek = null;
         return;
     }
-    const snapshot = readCurrentSnapshot();
+    const snapshot = readTransportMapsSnapshot();
     if (!snapshot) {
         return;
     }
-    if (state.lastSent && snapshotsMatch(state.lastSent, snapshot)) {
+    if (state.lastSent && state.lastSent.matches(snapshot)) {
         state.pendingTempoSeek = null;
         return;
     }
@@ -229,8 +184,8 @@ function attemptSend(state: TransportSyncState): void {
             ...captureNativeRecordingContext(),
             preparedExternalEligibility: state.preparedExternalEligibility,
             preparedAdmission: () => {
-                const current = readCurrentSnapshot();
-                if (!current || !snapshotsMatch(current, snapshot)) {
+                const current = readTransportMapsSnapshot();
+                if (!current || !current.matches(snapshot)) {
                     throw new Error('Transport maps changed during prepared loop admission');
                 }
                 return tempoSeek !== null && playheadSeekRequestRef.current === tempoSeek
@@ -293,10 +248,17 @@ function scheduleFlush(state: TransportSyncState): void {
     void Promise.resolve().then(() => flush(state));
 }
 
-/** Subscribe to transport maps; the caller owns the returned teardown. */
+/**
+ * Subscribes to `transportStore`, `tempoMapStore`, and `timeSignatureMapStore`
+ * and returns the unsubscribe. Callers own the teardown, the same contract
+ * `syncKneadToEngine` follows.
+ */
 export function syncTransportMapsToNativeSession(preparedExternalEligibility?: () => boolean): () => void {
-    // Subscribers see the next write, so start with the current map.
-    const lastSent = readCurrentSnapshot();
+    // Seeded from the current stores rather than left `null`: a subscriber
+    // fires on the *next* write, not the one already in effect, so an
+    // unseeded baseline would read the first write after subscribing as a
+    // change even when it touched only `isPlaying` or master gain.
+    const lastSent = readTransportMapsSnapshot();
     const state: TransportSyncState = {
         preparedExternalEligibility,
         lastSent,

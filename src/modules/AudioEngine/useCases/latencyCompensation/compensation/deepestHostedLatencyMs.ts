@@ -5,10 +5,9 @@ import { type LatencyCompensationInput } from './LatencyCompensationInput';
 
 /**
  * How deep the native engine's own compensation already holds its mix, in
- * milliseconds (#4153).
+ * milliseconds.
  *
- * The engine runs a plugin delay compensation pass of its own
- * (`Timeline::compensate`, `crates/daw-engine/src/timeline.rs`): it holds every
+ * The engine runs a plugin delay compensation pass of its own: it holds every
  * route it carries back to the deepest figure any of its own devices declares,
  * on top of whatever delay the programme asked for. So a programme aimed at a
  * native strip has to know that figure to avoid asking for it twice, and the

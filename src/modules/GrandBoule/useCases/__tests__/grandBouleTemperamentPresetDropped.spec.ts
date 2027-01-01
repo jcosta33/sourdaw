@@ -18,6 +18,7 @@ const mocks = vi.hoisted(() => ({
         noteOff: vi.fn(),
         noteOnMidi2: vi.fn(),
         setParam: vi.fn(),
+        setMorphParameters: vi.fn(),
         setCalibration: vi.fn(),
         setSustain: vi.fn(),
         setUnaCorda: vi.fn(),

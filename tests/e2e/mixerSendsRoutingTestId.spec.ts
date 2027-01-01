@@ -29,8 +29,8 @@ async function openMixer(page: import('@playwright/test').Page): Promise<void> {
 // E2E: the existing mixerWidthSendsTestId spec asserts only width/snapshot
 // existence (no send interaction), and the only routing test opens the menu
 // without changing the target. These specs cover the real flows: raising a
-// send level moves the slider, toggling pre/post flips the latch, and routing a
-// channel to a bus updates the output readout.
+// send level moves the slider, the row's menu moves the send before the fader,
+// and routing a channel to a bus updates the output readout.
 test.describe('Mixer sends + output routing — state changes', () => {
     test.beforeEach(async ({ page }) => {
         test.setTimeout(120000);
@@ -39,6 +39,10 @@ test.describe('Mixer sends + output routing — state changes', () => {
         await add_track(page, 'Audio');
         await create_bus(page);
         await openMixer(page);
+        await page.getByRole('button', { name: 'Mixer options' }).click();
+        await page.getByRole('menuitemcheckbox', { name: 'Sends' }).click();
+        await page.getByRole('menuitemcheckbox', { name: 'Inputs and Outputs' }).click();
+        await page.keyboard.press('Escape');
     });
 
     test('raising a send level moves the send slider value', async ({ page }) => {
@@ -56,38 +60,31 @@ test.describe('Mixer sends + output routing — state changes', () => {
         expect(after).toBeGreaterThan(before);
     });
 
-    test('toggling a send flips pre/post latch label and aria-label', async ({ page }) => {
+    test('the send row menu moves a send before the fader, and the row says Pre', async ({ page }) => {
         const audio = page.getByRole('row', { name: 'Audio 1 channel' });
         const send = audio.getByRole('slider', { name: 'Send to Bus 1' });
-        const latch = audio.getByRole('button', { name: /Toggle send to Bus 1 .*-fader/i });
-        await expect(latch).toBeVisible({ timeout: 10_000 });
+        const row = audio.getByRole('group', { name: /^Bus 1(, pre-fader)?$/ });
+        await expect(send).toHaveAttribute('aria-valuetext', 'Off', { timeout: 10_000 });
 
-        // The send must exist before its pre/post flag can toggle — a brand-new
-        // send at zero level has no send object (a PRE/POST edit needs an existing
-        // send), so raise the level first.
-        await send.focus();
-        await page.keyboard.press('ArrowUp');
-        await page.waitForTimeout(200);
+        // A bus at zero level has no send yet, and only a send has a menu.
+        await send.press('ArrowUp');
+        await expect(send).toHaveAttribute('aria-valuetext', /dB$/);
+        await expect(row).toHaveAttribute('title', 'Bus 1, right-click for more actions');
+        await expect(row).toHaveAccessibleName('Bus 1');
 
-        // Default is post-fader: the label shows POST, and the aria-label names
-        // the action that toggling performs (switch TO pre): "pre-fader".
-        await expect(latch).toContainText('POST');
-        await expect(latch).toHaveAttribute('aria-label', /Toggle send to Bus 1 pre-fader/i);
+        await send.press('Shift+F10');
+        await page.getByRole('menuitemcheckbox', { name: 'Pre-fader' }).click();
 
-        await latch.click();
-        await page.waitForTimeout(200);
-
-        // Toggling flips to pre-fader: label PRE, and the aria-label now names
-        // the switch-TO-post action.
-        await expect(latch).toContainText('PRE');
-        await expect(latch).toHaveAttribute('aria-label', /Toggle send to Bus 1 post-fader/i);
+        await expect(row).toHaveAccessibleName('Bus 1, pre-fader');
+        await expect(row.getByText('Pre', { exact: true })).toBeVisible();
     });
 
     test('routing a channel to a bus updates the output readout', async ({ page }) => {
         // Scope to the Audio channel strip so the master/bus output buttons
         // do not collide.
         const audio = page.getByRole('row', { name: 'Audio 1 channel' });
-        const outputButton = audio.locator('button[aria-haspopup="listbox"]');
+        // The output button is named by the destination it shows.
+        const outputButton = audio.getByRole('button', { name: /^(Master|Bus 1)$/ });
         await expect(outputButton).toContainText('Master');
 
         // Open the routing menu — aria-expanded flips false→true.
@@ -96,8 +93,8 @@ test.describe('Mixer sends + output routing — state changes', () => {
         await expect(outputButton).toHaveAttribute('aria-expanded', 'true');
 
         // Selecting the bus routes the channel to it; the readout changes Master→Bus 1.
-        const menu = page.getByRole('listbox', { name: 'Output routing' });
-        await menu.getByRole('option', { name: 'Bus 1' }).click();
+        const menu = page.getByRole('menu', { name: 'Output routing' });
+        await menu.getByRole('menuitemradio', { name: 'Bus 1' }).click();
         await expect(outputButton).toContainText('Bus 1');
     });
 });

@@ -32,6 +32,11 @@ vi.mock('#/modules/AiRuntime/useCases', () => ({
 }));
 
 vi.mock('#/modules/Arrangement/stores', () => ({
+    readSoloWithheldPadTrackIds: () => new Set<string>(),
+    readSoloPadWithholding: () => ({
+        withheldPadTrackIds: new Set<string>(),
+        withheldPadHostTrackIds: new Set<string>(),
+    }),
     sanitizeTrackSnapshot: vi.fn(),
     getTrackEligibility: vi.fn(),
     readMusicalRangeInputs: vi.fn(() => []),
@@ -994,6 +999,71 @@ describe('captureCommandBatchPreflightState', () => {
         const state = captureCommandBatchPreflightState({ assetReferences: [], targetIds: [] });
 
         expect(state.projectInvariantsValid).toBe(false);
+    });
+
+    describe('device-local Yeast processor IDs', () => {
+        const processor = (id: string) => ({
+            deleted: false,
+            order: 0,
+            value: { id, type: 'arpeggiator', name: 'Arpeggiator', bypassed: false, params: {} },
+        });
+        const project = (secondProcessors: Record<string, unknown>, duplicateDevice = false) =>
+            rootDocumentWith({
+                tracks: {
+                    tracks: [
+                        {
+                            id: 'yeast-track',
+                            kind: 'midi',
+                            gain: 1,
+                            pan: 0,
+                            outputId: 'master',
+                            clips: [],
+                            sends: [],
+                            devices: [
+                                { id: duplicateDevice ? 'yeast-track' : 'yeast-device-a', type: 'yeast' },
+                                { id: 'yeast-device-b', type: 'yeast' },
+                            ],
+                        },
+                    ],
+                },
+                yeast: {
+                    schemaVersion: 2,
+                    racks: {
+                        'yeast-device-a': { schemaVersion: 1, processors: { 'shared-arp': processor('shared-arp') } },
+                        'yeast-device-b': { schemaVersion: 1, processors: secondProcessors },
+                    },
+                },
+            });
+
+        it('admits the same processor identity in two separate racks', () => {
+            const state = inspectInsideDocumentChange(project({ 'shared-arp': processor('shared-arp') }));
+            expect(state.projectInvariantsValid).toBe(true);
+        });
+
+        it('rejects duplicate processor identities within one rack', () => {
+            const state = inspectInsideDocumentChange(
+                project({ first: processor('shared-arp'), second: processor('shared-arp') })
+            );
+            expect(state.projectInvariantsValid).toBe(false);
+        });
+
+        it('still rejects a duplicate between the track and a neighboring device', () => {
+            const state = inspectInsideDocumentChange(project({ 'shared-arp': processor('shared-arp') }, true));
+            expect(state.audioGraphValid).toBe(true);
+            expect(state.projectInvariantsValid).toBe(false);
+        });
+
+        it('keeps a single legacy processor valid and rejects duplicates in the legacy slot', () => {
+            const legacy = (processors: Record<string, unknown>) =>
+                rootDocumentWith({ yeast: { schemaVersion: 1, processors } });
+            expect(inspectInsideDocumentChange(legacy({ first: processor('legacy') })).projectInvariantsValid).toBe(
+                true
+            );
+            expect(
+                inspectInsideDocumentChange(legacy({ first: processor('legacy'), second: processor('legacy') }))
+                    .projectInvariantsValid
+            ).toBe(false);
+        });
     });
 
     describe('device-local Toaster pattern IDs', () => {

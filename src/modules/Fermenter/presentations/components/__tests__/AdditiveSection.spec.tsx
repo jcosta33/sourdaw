@@ -23,7 +23,7 @@ describe('AdditiveSection', () => {
 
         it('formats the tilt with one decimal in dB', () => {
             render(<AdditiveSection {...defaultProps({ tilt: -3.25 })} />);
-            expect(screen.getByText('-3.3dB')).toBeInTheDocument();
+            expect(screen.getByText('−3.3 dB')).toBeInTheDocument();
         });
 
         it('formats the odd emphasis as a whole-number percentage', () => {
@@ -31,10 +31,10 @@ describe('AdditiveSection', () => {
             expect(screen.getByText('67%')).toBeInTheDocument();
         });
 
-        it('formats inharmonicity in per-mille (×1000, one decimal)', () => {
+        it('formats inharmonicity in percent with one decimal', () => {
             render(<AdditiveSection {...defaultProps({ inharmonicity: 0.0456 })} />);
-            // 0.0456 * 1000 = 45.6 → "45.6"
-            expect(screen.getByText('45.6')).toBeInTheDocument();
+            // 0.0456 * 100 = 4.56 → "4.6%"
+            expect(screen.getByText('4.6%')).toBeInTheDocument();
         });
     });
 

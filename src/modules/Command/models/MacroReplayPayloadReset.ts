@@ -41,6 +41,14 @@ function dropSplitPlan(action: ActionOf<'splitClip'>): AppAction {
     return action;
 }
 
+// The recorded plan names the clips and notes the recorded gesture created against the project it
+// read; a replay is a new gesture, so clear it and let admission plan it against the project as it
+// now is.
+function dropGlobalTimeReplayPlan(action: ActionOf<'deleteTime'> | ActionOf<'duplicateTimeRange'>): AppAction {
+    delete action.payload.replayPlan;
+    return action;
+}
+
 function dropGluePlan(action: ActionOf<'glueClips'>): AppAction {
     delete action.payload.expected;
     delete action.payload.replacement;
@@ -239,6 +247,7 @@ export const macroReplayPayloadResetByActionType: {
     removeShortMidiOverlaps: keepRecordedPayload,
     createDrumPreviewBranches: keepRecordedPayload,
     deleteDrumPreviewBranches: keepRecordedPayload,
+    pruneUnreachableYeastRacks: keepRecordedPayload,
     copyMidiArticulations: keepRecordedPayload,
     restoreMidiClipNotes: keepRecordedPayload,
     quantizeNoteLengths: keepRecordedPayload,
@@ -259,6 +268,7 @@ export const macroReplayPayloadResetByActionType: {
     importMidiFile: keepRecordedPayload,
     normalizeClip: keepRecordedPayload,
     relinkClipAudioSources: keepRecordedPayload,
+    setClipDenoiseAudio: keepRecordedPayload,
     reverseClip: dropRecordedReversedBufferId,
     restoreReversedClip: keepRecordedPayload,
     glueClips: dropGluePlan,
@@ -314,6 +324,7 @@ export const macroReplayPayloadResetByActionType: {
     thinAutomation: keepRecordedPayload,
     quantizeAutomation: keepRecordedPayload,
     restoreAutomationLanePoints: keepRecordedPayload,
+    recordHostedParameterTouch: keepRecordedPayload,
     restoreAutomationPointPresence: keepRecordedPayload,
     loadPreset: keepRecordedPayload,
     restorePresetDeviceChain: keepRecordedPayload,
@@ -327,6 +338,8 @@ export const macroReplayPayloadResetByActionType: {
     restoreClipLoopLength: keepRecordedPayload,
     createGrooveTemplate: keepRecordedPayload,
     renameGrooveTemplate: keepRecordedPayload,
+    editMixerSnapshot: keepRecordedPayload,
+    applyMixerSnapshot: keepRecordedPayload,
     restoreGrooveTemplateName: keepRecordedPayload,
     deleteGrooveTemplate: keepRecordedPayload,
     restoreDeletedGrooveTemplate: keepRecordedPayload,
@@ -355,9 +368,9 @@ export const macroReplayPayloadResetByActionType: {
     clearSolos: keepRecordedPayload,
     restoreTrackSoloStates: keepRecordedPayload,
     setTrackNotes: keepRecordedPayload,
-    deleteTime: keepRecordedPayload,
+    deleteTime: dropGlobalTimeReplayPlan,
     insertTime: keepRecordedPayload,
-    duplicateTimeRange: keepRecordedPayload,
+    duplicateTimeRange: dropGlobalTimeReplayPlan,
     restoreTimeOperationState: keepRecordedPayload,
     restoreTrackHeights: keepRecordedPayload,
     restoreTrackGroupMemberships: keepRecordedPayload,
@@ -439,6 +452,7 @@ export const macroReplayPayloadResetByActionType: {
     searchSamples: keepRecordedPayload,
     createCompGroup: keepRecordedPayload,
     togglePunchRecording: keepRecordedPayload,
+    editLoopStationSlot: keepRecordedPayload,
     toggleLoopRecord: keepRecordedPayload,
     triggerScene: keepRecordedPayload,
     nextSetlistItem: keepRecordedPayload,
@@ -489,5 +503,9 @@ export const macroReplayPayloadResetByActionType: {
     discardRecording: keepRecordedPayload,
     restoreRecording: keepRecordedPayload,
     appendOverdubControllers: keepRecordedPayload,
+    addMidiFx: keepRecordedPayload,
+    removeMidiFx: keepRecordedPayload,
+    bypassMidiFx: keepRecordedPayload,
+    updateMidiFxParam: keepRecordedPayload,
     removeOverdubControllers: keepRecordedPayload,
 };

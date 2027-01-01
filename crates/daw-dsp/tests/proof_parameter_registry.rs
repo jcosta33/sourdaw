@@ -1,4 +1,4 @@
-//! Contract and actual PCM admission; all new checks were authored unexecuted.
+//! Contract and actual PCM admission.
 
 #![allow(clippy::unwrap_used, reason = "tests assert by unwrapping")]
 
@@ -161,8 +161,8 @@ fn proof_registry_covers_the_existing_setter_families_without_prefix_aliases() {
 
 #[test]
 fn existing_live_namespace_keeps_its_assigned_order() {
-    // Pre-registry ProofRuntimeControl.ts at 41c1bb6c: these ordinal names
-    // participate in the existing ready handshake and cannot be reordered.
+    // These ordinal names participate in the existing ready handshake and
+    // cannot be reordered.
     let mut expected: Vec<String> = [
         "bypass",
         "ab_bypass",
@@ -277,4 +277,76 @@ fn proof_instance_refusal_preserves_nondefault_pcm() {
     assert!(nondefault.iter().any(|s| *s != 0.0));
     assert_eq!(nondefault, render(-6.0, true));
     assert_ne!(nondefault, render(3.0, false));
+}
+
+#[test]
+fn proof_parameter_ids_round_trip_to_their_names() {
+    for parameter in registry::PARAMETERS {
+        assert_eq!(
+            registry::by_id(parameter.id).map(|found| found.name),
+            Some(parameter.name)
+        );
+    }
+    assert_eq!(
+        registry::by_id(3).map(|found| found.name),
+        Some("output_gain")
+    );
+    assert!(registry::by_id(u16::MAX).is_none());
+}
+
+fn render_output_gain_with(set_output_gain: impl FnOnce(&mut ProofInstance)) -> Vec<f32> {
+    let mut instance = ProofInstance::new(48_000.0);
+    for stage in [
+        "eq_bypass",
+        "dyneq_bypass",
+        "dyn_bypass",
+        "img_bypass",
+        "exc_bypass",
+        "lim_bypass",
+    ] {
+        instance.set_param(stage, 1.0);
+    }
+    set_output_gain(&mut instance);
+    let mut result = Vec::new();
+    for _ in 0..8 {
+        for frame in 0..128 {
+            let left_ptr = instance.get_input_left_ptr();
+            // SAFETY: `left_ptr` is the instance's input-left buffer, which `ProofInstance::new`
+            // allocates at 4096 samples and nothing resizes; `frame < 128`, so the offset stays
+            // inside it.
+            let left_slot = unsafe { left_ptr.add(frame) };
+            // SAFETY: `left_slot` is in bounds of that initialised buffer, and no borrow of the
+            // instance is live while the slot is written.
+            unsafe { *left_slot = 0.1 };
+            let right_ptr = instance.get_input_right_ptr();
+            // SAFETY: `right_ptr` is the input-right buffer, also 4096 samples from `new`, and
+            // `frame < 128`, so the offset stays inside it.
+            let right_slot = unsafe { right_ptr.add(frame) };
+            // SAFETY: `right_slot` is in bounds of that initialised buffer, and no borrow of the
+            // instance is live while the slot is written.
+            unsafe { *right_slot = 0.07 };
+        }
+        let pointer = instance.process(128);
+        // SAFETY: `pointer` is the instance's output-left buffer, 4096 samples from `new` and
+        // never resized; `process(128)` just filled the first 128, and the slice is copied out
+        // before the next `process` call.
+        result.extend_from_slice(unsafe { std::slice::from_raw_parts(pointer, 128) });
+    }
+    result
+}
+
+#[test]
+fn proof_set_param_by_id_matches_the_named_output_gain() {
+    let by_name = render_output_gain_with(|instance| instance.set_param("output_gain", -24.0));
+    let by_id = render_output_gain_with(|instance| instance.set_param_by_id(3, -24.0));
+    let unity = render_output_gain_with(|instance| instance.set_param("output_gain", 0.0));
+
+    assert_eq!(by_name, by_id);
+    assert_ne!(by_name, unity);
+
+    let invalid = render_output_gain_with(|instance| {
+        instance.set_param_by_id(9999, -24.0);
+        instance.set_param_by_id(u32::MAX, -24.0);
+    });
+    assert_eq!(invalid, unity);
 }

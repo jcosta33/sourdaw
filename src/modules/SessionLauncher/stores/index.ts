@@ -15,3 +15,6 @@ export { readLoopStationNativeLoopBusy } from './readLoopStationNativeLoopBusy';
 
 export { loopStationStore } from './loopStationStore';
 export type { LoopSlot, LoopSlotState, LoopLayer, LoopStationState } from './loopStationStore';
+
+export { committedLoopStationStore } from './committedLoopStationStore';
+export { loopStationProjectRevisionStore } from './loopStationProjectRevisionStore';

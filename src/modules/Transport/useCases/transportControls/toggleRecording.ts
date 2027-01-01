@@ -1,5 +1,6 @@
 import { logger } from '#/infra/logger/appLogger';
 import { getTrackStoreState, startRecording, discardRecording } from '#/modules/Arrangement/useCases';
+import { readNativeClapAuxReturnRecordingRefusal } from '#/modules/AudioEngine/stores';
 import {
     readAudioEngine,
     resumeEngine,
@@ -11,13 +12,11 @@ import {
     openCachedAudioBufferHold,
 } from '#/modules/AudioEngine/useCases';
 import { captureProjectRootIdentity } from '#/modules/CrdtDocument/useCases';
-import { isDesktopRuntime } from '#/utils/desktopRuntime';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { getTempoAtBeat, samplesToBeat, secondsBetweenBeats, type TempoChange } from '../../models/TempoMap';
 import { getTimeSignatureAtBeat } from '../../models/TimeSignatureMap';
 import { getTransportState } from '../../repositories/transport/getTransportState';
-import { updateTransportState } from '../../repositories/transport/updateTransportState';
 import { playheadClockRef } from '../../stores/playheadClockRef';
 import { playheadPositionRef } from '../../stores/playheadPositionRef';
 import { playheadSeekRequestRef } from '../../stores/playheadSeekRequestRef';
@@ -30,10 +29,11 @@ import { nativeRecordingEntry } from '../playheadScheduler/nativeRecordingEntry'
 import { commitManualTake } from './commitManualTake';
 import { commitRecoveredAudioRecording } from './commitRecoveredAudioRecording';
 import { createRecordingCaptureClocks } from './createRecordingCaptureClocks';
+import { finishManualRecordingStart } from './finishManualRecordingStart';
+import { prepareManualCapture } from './prepareManualCapture';
 import { readTakeTargetAudioTracks } from './readTakeTargetAudioTracks';
 import { recordingLifecycle } from './recordingLifecycle';
 import { refusesWithoutTakeTarget } from './refusesWithoutTakeTarget';
-import { releaseStartWithoutTakeTarget } from './releaseStartWithoutTakeTarget';
 import { resolveRollStartBeat } from './resolveRollStartBeat';
 import { runAfterPreviewOutputRestored } from './runAfterPreviewOutputRestored';
 import { scheduleCountInClicks, type CountIn } from './scheduleCountInClicks';
@@ -57,6 +57,8 @@ type TransportHold = {
     requestedAtContextSeconds: number | null;
     rolledAtContextSeconds: number | null;
     rollLeadBeats: number | null;
+    rollTempoChanges: readonly TempoChange[] | null;
+    rollDefaultTempo: number | null;
     captureStartSongSeconds: number | null;
     firstPassContextSeconds: number | null;
     endedAtContextSeconds: number | null;
@@ -88,13 +90,14 @@ function capturePlayingAdmissionClock(
     );
 }
 
-function createCaptureOwnerClock(
-    trackId: string,
+function createCaptureOwner(
+    track: ReturnType<typeof readTakeTargetAudioTracks>[number],
     captureClocks: ReturnType<typeof createRecordingCaptureClocks>,
     hold: TransportHold,
-    latencySeconds: number
-): CaptureClock {
-    const clock = captureClocks.create(trackId, latencySeconds);
+    hardwareLatencySeconds: number
+) {
+    const latencySeconds = hardwareLatencySeconds + getCompensationDelay(track.id);
+    const clock = captureClocks.create(track.id, latencySeconds);
     if (hold.rolledAtContextSeconds !== null && hold.captureStartSongSeconds !== null) {
         clock.relocation = {
             contextSeconds: hold.rolledAtContextSeconds,
@@ -104,7 +107,7 @@ function createCaptureOwnerClock(
             clock.relocation.effectiveFromContextSeconds = hold.rolledAtContextSeconds + latencySeconds;
         }
     }
-    return clock;
+    return { track, totalLatencySec: latencySeconds, captureClock: clock };
 }
 
 function createManualCaptureClocks(ctx: AudioContext, hold: TransportHold) {
@@ -163,66 +166,6 @@ function captureToRollSeconds(hold: TransportHold, sourceContextSeconds: number,
         return 0;
     }
     return (hold.rolledAtContextSeconds ?? hold.endedAtContextSeconds ?? nowContextSeconds) - sourceContextSeconds;
-}
-
-type CapturePlacementInput = {
-    originSeconds: number;
-    recordPointBeat: number;
-    rollLeadBeats: number;
-    tempoChanges: readonly TempoChange[];
-    defaultTempo: number;
-};
-
-type CapturePlacement = {
-    startBeat: number;
-    audioOffsetBeats: number;
-    capture: { provisionalStartBeat: number; mediaOriginSeconds: number };
-};
-
-/**
- * Where a capture's clip opens on the timeline and how far into the file it
- * enters.
- *
- * A take recorded from the top of the song has its origin before beat 0.
- * Clamping the clip to the timeline must not take the media with it: the clip
- * starts at 0 and its content offset skips the pre-origin samples (#4662).
- *
- * Pre-roll audio is a non-destructive handle in the same way: the clip opens at
- * the record point and the pre-roll head is trimmed through the same offset, so
- * the take neither shifts nor grows by the pre-roll.
- *
- * A loop recording begun inside the loop has passes reaching before this beat;
- * the commit opens the clip at its earliest pass instead, writing the offset in
- * the same unit, so no pass sounds outside its clip.
- *
- * The offset is in the unit the readers seek in, not a timeline span.
- * `scheduleAudioClips` and `projectOfflineAudioClipPlaybacks` turn
- * `audioOffsetBeats` into a file position at the one tempo governing the clip's
- * start beat, without integrating the tempo map across the offset. So it is the
- * capture's lead-in before the clip's first beat in seconds, converted at that
- * tempo, and the file is entered at exactly the capture time of that beat.
- * `startBeat - audioOffsetBeats` lands on the capture's origin beat (the law
- * #2050 introduced for punched takes) only while the tempo is constant across
- * the offset span; across a tempo change it is not the origin beat.
- *
- * `capture` is where the media truly begins, pre-roll lead and latency
- * included, as the commit needs it: the recorder minted every take against the
- * record point, and the commit places them against the clip's media.
- */
-function placeCapture(input: CapturePlacementInput): CapturePlacement {
-    const { originSeconds, recordPointBeat, rollLeadBeats, tempoChanges, defaultTempo } = input;
-    const originBeat = samplesToBeat(tempoChanges, originSeconds, defaultTempo, 1);
-    const capture = { provisionalStartBeat: recordPointBeat, mediaOriginSeconds: originSeconds };
-    const prerollTrimBeat = rollLeadBeats > 0 ? recordPointBeat : 0;
-    const startBeat = Math.max(0, originBeat, prerollTrimBeat);
-    // The clip opens on the origin itself: nothing precedes it in the file, and
-    // the two conversions below would only leave float noise.
-    if (startBeat === originBeat) {
-        return { startBeat, audioOffsetBeats: 0, capture };
-    }
-    const leadInSeconds = secondsBetweenBeats(tempoChanges, 0, startBeat, defaultTempo) - originSeconds;
-    const startBeatTempo = getTempoAtBeat(tempoChanges, startBeat, defaultTempo);
-    return { startBeat, audioOffsetBeats: (leadInSeconds * startBeatTempo) / 60, capture };
 }
 
 type ManualRecordingTerminalInput = {
@@ -360,44 +303,38 @@ function completeManualRecording(input: ManualRecordingTerminalInput): void {
             captureClock.freeze(sampleZeroContextSeconds);
         }
         const relocation = captureClock.relocation;
-        let originSeconds = captureStartSeconds - offsetSeconds;
+        let rawOriginSeconds = captureStartSeconds - offsetSeconds;
         if (relocation) {
-            originSeconds =
+            rawOriginSeconds =
                 relocation.songSeconds + sampleZeroContextSeconds - relocation.contextSeconds - totalLatencySec;
         }
-        const { startBeat, audioOffsetBeats, capture } = placeCapture({
-            originSeconds,
+        const prepared = prepareManualCapture({
+            buffer,
+            clipId: recClip.id,
             recordPointBeat: recClip.startBeat,
             rollLeadBeats,
+            originSeconds: rawOriginSeconds,
             tempoChanges,
             defaultTempo,
+            audioContext: getAudioContext(),
+            captureClock,
+            hold: transportHold,
+            sampleZeroContextSeconds,
+            admissionChanges,
+            admissionTempo,
         });
-        const exactEndBeat = samplesToBeat(tempoChanges, originSeconds + buffer.duration, defaultTempo, 1);
-        // A capture shorter than the offset that precedes it ends
-        // before the timeline begins: `startBeat` clamps to 0 and
-        // nothing audible remains. Committing it would write an
-        // inverted clip (`endBeat < startBeat`) — the shape every
-        // clip writer refuses and playback skips — with a take-lane
-        // entry claiming audio that does not exist. Refuse the take
-        // the way a capture that never completes is refused, matching
-        // the scheduler's own `playDuration <= 0` do-not-start rule:
-        // the provisional clip — and with it the staged take and the
-        // lane it would leave empty — is discarded before anything
-        // is cached or committed.
-        if (exactEndBeat <= startBeat) {
-            notifyUser(
-                'Recording discarded — the take was shorter than its latency offset, so nothing audible was captured.',
-                'warning'
-            );
+        if (prepared.kind === 'discard') {
+            notifyUser(prepared.warning, 'warning');
             discardRecording(recClip.id);
             return;
         }
+        const { buffer: captureBuffer, trimSeconds, startBeat, exactEndBeat, audioOffsetBeats, capture } = prepared;
 
         const bufferId = `rec-${crypto.randomUUID()}`;
         // The take stays resident until its commit places it or fails.
         const takeHold = openCachedAudioBufferHold();
         takeHold.retain(bufferId);
-        cacheAudioBuffer({ buffer, bufferId });
+        cacheAudioBuffer({ buffer: captureBuffer, bufferId });
 
         const recordedClip = {
             ...recClip,
@@ -420,37 +357,13 @@ function completeManualRecording(input: ManualRecordingTerminalInput): void {
         // and says so the way the capture-failure sibling does.
         const captureEvidence = {
             ...capture,
-            sourceContextOriginSeconds: result.sampleZeroContextFrame / result.sampleRate - totalLatencySec,
-            sourceDurationSeconds: buffer.duration,
+            sourceContextOriginSeconds:
+                result.sampleZeroContextFrame / result.sampleRate - totalLatencySec + trimSeconds,
+            sourceDurationSeconds: captureBuffer.duration,
         };
         recordingLifecycle.trackCommit(
             commitManualTake(recordedClip, captureEvidence, stillOwnsCaptureRoot).finally(takeHold.release)
         );
-    }
-}
-
-function readManualRecordingAdmission() {
-    const transport = getTransportState();
-    return {
-        tempo: transport?.tempo ?? DEFAULT_TEMPO_BPM,
-        changes: structuredClone(tempoMapStore.value?.changes ?? []),
-        rolling: transport?.isPlaying === true,
-    };
-}
-
-function markManualRecordingStarted(
-    clips: ReturnType<typeof startRecording>,
-    owners: { track: { id: string }; captureClock: CaptureClock }[]
-): void {
-    for (const { track, captureClock } of owners) {
-        const clip = clips.find((candidate) => candidate.trackId === track.id);
-        if (clip) {
-            captureClock.bind(clip.id);
-        }
-    }
-    updateTransportState({ isRecording: true });
-    if (!isDesktopRuntime() && owners.some(({ track }) => clips.some((clip) => clip.trackId === track.id))) {
-        notifyUser('Browser recording in Arrangement captures one input channel per audio track.', 'info');
     }
 }
 
@@ -486,20 +399,14 @@ async function beginActualRecording(
     let clips: ReturnType<typeof startRecording> = [];
 
     const captureClocks = createManualCaptureClocks(ctx, transportHold);
-    const detachReaders = captureClocks.dispose;
     // Every producer may publish while another input still awaits permission.
     // Retain the rolling correlation and observe seams before starting any of them.
     if (getTransportState()?.isPlaying) {
         capturePlayingAdmissionClock(transportHold, captureClocks);
     }
-    const captureOwners = audioTracks.map((track) => {
-        const totalLatencySec = totalHardwareLatencySec + getCompensationDelay(track.id);
-        return {
-            track,
-            totalLatencySec,
-            captureClock: createCaptureOwnerClock(track.id, captureClocks, transportHold, totalLatencySec),
-        };
-    });
+    const captureOwners = audioTracks.map((track) =>
+        createCaptureOwner(track, captureClocks, transportHold, totalHardwareLatencySec)
+    );
     captureClocks.register();
     const recordingStarts = captureOwners.map(({ track, captureClock, totalLatencySec }) => {
         return startAudioRecording(
@@ -539,47 +446,47 @@ async function beginActualRecording(
             }
         }
         if (!recordingLifecycle.ownsPendingRecordingStart(startToken)) {
-            detachReaders();
+            captureClocks.dispose();
             return false;
         }
-        if (starts.some((start) => start.status === 'rejected' || !start.value)) {
-            detachReaders();
+        const failedInput = starts.some((start) => start.status === 'rejected' || !start.value);
+        // Hardware admission can resolve after a fork installed a successor.
+        if (failedInput || !stillOwnsCaptureRoot()) {
+            captureClocks.dispose();
             recordingLifecycle.completePendingRecordingStart(startToken);
             await stopAudioRecording();
-            notifyUser('Unable to start recording. Check the selected audio input.', 'error');
-            return false;
-        }
-        // Hardware admission may resolve after a fork installed a successor.
-        // Refuse before staging a provisional clip on that different root.
-        if (!stillOwnsCaptureRoot()) {
-            detachReaders();
-            recordingLifecycle.completePendingRecordingStart(startToken);
-            await stopAudioRecording();
-            notifyUser('Recording was not started — the project moved to another branch. Try again.', 'error');
+            const reason = failedInput
+                ? 'Unable to start recording. Check the selected audio input.'
+                : 'Recording was not started — the project moved to another branch. Try again.';
+            notifyUser(reason, 'error');
             return false;
         }
     }
 
-    if (!recordingLifecycle.completePendingRecordingStart(startToken)) {
-        detachReaders();
+    if (!recordingLifecycle.ownsPendingRecordingStart(startToken)) {
+        captureClocks.dispose();
         await stopAudioRecording();
         return false;
     }
-    // Record engaged while the transport is already rolling: anchor the clips at
-    // the live playhead. The transport store is written on discrete events only,
-    // so during playback its `playheadPosition` still holds the beat playback
-    // started at — `startRecording`'s default would open the clip back there.
-    // Otherwise an armed count-in hands in the boundary beat it counted to;
-    // `undefined` keeps the stationary default.
-    const admitted = readManualRecordingAdmission();
-    admissionTempo = admitted.tempo;
-    admissionChanges = admitted.changes;
-    clips = openManualRecordingClips(admitted.rolling, anchorBeat, transportHold, admissionChanges, admissionTempo);
-    if (await releaseStartWithoutTakeTarget(detachReaders)) {
-        return false;
-    }
-    markManualRecordingStarted(clips, captureOwners);
-    return true;
+    // A take joining playback starts at the audible playhead. A stopped take
+    // keeps the requested count-in boundary or the stationary default.
+    return finishManualRecordingStart({
+        startToken,
+        detachReaders: captureClocks.dispose,
+        owners: captureOwners,
+        openClips: (admitted) => {
+            admissionTempo = admitted.tempo;
+            admissionChanges = admitted.changes;
+            clips = openManualRecordingClips(
+                admitted.rolling,
+                anchorBeat,
+                transportHold,
+                admissionChanges,
+                admissionTempo
+            );
+            return clips;
+        },
+    });
 }
 
 function beginRecordingAndMaybePlayback(anchorBeat?: number): void {
@@ -599,6 +506,8 @@ function beginRecordingAndMaybePlayback(anchorBeat?: number): void {
         requestedAtContextSeconds: null,
         rolledAtContextSeconds: null,
         rollLeadBeats: null,
+        rollTempoChanges: null,
+        rollDefaultTempo: null,
         captureStartSongSeconds: null,
         firstPassContextSeconds: null,
         endedAtContextSeconds: null,
@@ -614,19 +523,24 @@ function beginRecordingAndMaybePlayback(anchorBeat?: number): void {
                 const recordPointBeat = current.playheadPosition;
                 const rollStartBeat = resolveRollStartBeat(current, timeSignatureMapStore.value?.changes ?? []);
                 transportHold.rollLeadBeats = recordPointBeat - rollStartBeat;
-                await startPlayback((contextSeconds, beat) => {
-                    if (transportHold.endedAtContextSeconds !== null) {
-                        return;
-                    }
-                    const rolled = getTransportState();
-                    const changes = structuredClone(tempoMapStore.value?.changes ?? []);
-                    const tempo = rolled?.tempo ?? DEFAULT_TEMPO_BPM;
-                    transportHold.rolledAtContextSeconds = contextSeconds;
-                    transportHold.captureStartSongSeconds = secondsBetweenBeats(changes, 0, beat, tempo);
-                    const firstPassBeat = Math.max(recordPointBeat, rolled?.loopStart ?? recordPointBeat);
-                    transportHold.firstPassContextSeconds =
-                        contextSeconds + secondsBetweenBeats(changes, beat, firstPassBeat, tempo);
-                });
+                await startPlayback(
+                    (contextSeconds, beat) => {
+                        if (transportHold.endedAtContextSeconds !== null) {
+                            return;
+                        }
+                        const rolled = getTransportState();
+                        const changes = structuredClone(tempoMapStore.value?.changes ?? []);
+                        const tempo = rolled?.tempo ?? DEFAULT_TEMPO_BPM;
+                        transportHold.rolledAtContextSeconds = contextSeconds;
+                        transportHold.rollTempoChanges = changes;
+                        transportHold.rollDefaultTempo = tempo;
+                        transportHold.captureStartSongSeconds = secondsBetweenBeats(changes, 0, beat, tempo);
+                        const firstPassBeat = Math.max(recordPointBeat, rolled?.loopStart ?? recordPointBeat);
+                        transportHold.firstPassContextSeconds =
+                            contextSeconds + secondsBetweenBeats(changes, beat, firstPassBeat, tempo);
+                    },
+                    anchorBeat !== undefined ? { countIn: true } : undefined
+                );
                 if (transportHold.rolledAtContextSeconds === null && stillOwnsStoppedRecording()) {
                     await stopActiveRecording(stillOwnsStoppedRecording);
                 }
@@ -696,6 +610,15 @@ function armCountInRecordingStart(countInEndTimeSec: number, countInDurationSec:
     recordingLifecycle.setCountInTimerId(wakeTimerId);
 }
 
+function refusesWhileDisconnectingClapReturn(): boolean {
+    const reason = readNativeClapAuxReturnRecordingRefusal();
+    if (!reason) {
+        return false;
+    }
+    notifyUser(reason, 'warning');
+    return true;
+}
+
 function startCountInRecording(state: TransportState, previewReady: Promise<void> | undefined): void {
     // The count-in establishes the pulse the musician is about to play to, so
     // it takes the meter *and* the tempo in force where recording begins —
@@ -753,13 +676,12 @@ export function toggleRecording(): void {
         return;
     }
 
-    if (recordingLifecycle.hasPendingRecordingStart()) {
+    if (recordingLifecycle.hasPendingRecordingStart() || state.isRecording) {
         void stopActiveRecording();
         return;
     }
 
-    if (state.isRecording) {
-        void stopActiveRecording();
+    if (refusesWhileDisconnectingClapReturn()) {
         return;
     }
 

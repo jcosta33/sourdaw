@@ -1,12 +1,11 @@
 import { execFileSync } from 'node:child_process';
 
 /**
- * The Grand Boule measurement census (ADR 0038): exactly the source inputs
- * that determine grand_boule codegen. `run.mjs` records one sha256 per path
- * into the retained table and `assertGrandBouleMeasurementAdmission`
- * re-derives the same census to compare against, so both sides import this
- * one list — two independently maintained copies is the drift ADR 0015
- * rule 2 warns about.
+ * The Grand Boule measurement census: exactly the source inputs that determine
+ * grand_boule codegen. The runner records one sha256 per path into the
+ * retained table and `assertGrandBouleMeasurementAdmission` re-derives the
+ * same census to compare against, so both sides import this one list — two
+ * independently maintained copies would drift apart.
  */
 export const GRAND_BOULE_MEASUREMENT_SOURCE_FILES = [
     'crates/daw-dsp/benches/quantum.rs',
@@ -37,7 +36,7 @@ function trackedFileList(root) {
 
 /**
  * Sorted repo-relative census paths: the explicit files plus every tracked
- * file under the census directories, recursing into `time_stretch`.
+ * file under the census directories.
  *
  * @param {string} root
  * @returns {string[]}

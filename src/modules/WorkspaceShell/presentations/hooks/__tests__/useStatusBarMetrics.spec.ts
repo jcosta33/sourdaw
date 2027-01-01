@@ -3,7 +3,6 @@ import { type RefObject, createRef } from 'react';
 import { renderHook } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
-import { getDawStatusDotClassName } from '#/components/daw/DawStatusDot';
 import {
     collectAudioDeadlineEvidence,
     getEngineDiagnostics,
@@ -16,6 +15,7 @@ import {
 } from '#/modules/AudioEngine/useCases';
 import { animationScheduler } from '#/utils/DOM/AnimationScheduler';
 
+import { getEngineLampClassName } from '../../helpers/getEngineLampClassName';
 import { useStatusBarMetrics, type StatusBarMetricRefs } from '../useStatusBarMetrics';
 
 // The native diagnostics shape derives from the barrel's own contract rather
@@ -24,16 +24,21 @@ type EngineRtDiagnostics = Exclude<Awaited<ReturnType<typeof refreshEngineRtDiag
 
 type TickFn = (frameTime: DOMHighResTimeStamp, deltaMs: number) => void;
 
-vi.mock('#/modules/AudioEngine/useCases', () => ({
-    collectAudioDeadlineEvidence: vi.fn(),
-    getEngineDiagnostics: vi.fn(),
-    getEngineHealth: vi.fn(),
-    getEngineState: vi.fn(),
-    getMasterPeakLevel: vi.fn(),
-    readNativeEngineStatus: vi.fn(() => ({ audibleCarrier: false, diagnostics: null })),
-    readNativeOutputLatency: vi.fn(() => null),
-    refreshEngineRtDiagnostics: vi.fn(() => Promise.resolve()),
-}));
+vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
+    // The latency rule itself stays real: these cases assert the text it produces.
+    const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
+    return {
+        describeOutputLatency: actual.describeOutputLatency,
+        collectAudioDeadlineEvidence: vi.fn(),
+        getEngineDiagnostics: vi.fn(),
+        getEngineHealth: vi.fn(),
+        getEngineState: vi.fn(),
+        getMasterPeakLevel: vi.fn(),
+        readNativeEngineStatus: vi.fn(() => ({ audibleCarrier: false, diagnostics: null })),
+        readNativeOutputLatency: vi.fn(() => null),
+        refreshEngineRtDiagnostics: vi.fn(() => Promise.resolve()),
+    };
+});
 
 let capturedTick: TickFn | null = null;
 let capturedId: string | null = null;
@@ -52,13 +57,18 @@ function makeRefs(): StatusBarMetricRefs {
     return {
         cpuBar: createRef<HTMLDivElement>(),
         cpuText: createRef<HTMLSpanElement>(),
+        cpuAlert: createRef<HTMLSpanElement>(),
         memContainer: createRef<HTMLDivElement>(),
         memText: createRef<HTMLSpanElement>(),
         sampleRate: createRef<HTMLSpanElement>(),
+        cardSampleRate: createRef<HTMLSpanElement>(),
         latency: createRef<HTMLSpanElement>(),
-        masterLevelBar: createRef<HTMLDivElement>(),
-        masterLevelText: createRef<HTMLSpanElement>(),
-        engineState: createRef<HTMLSpanElement>(),
+        cardLatency: createRef<HTMLSpanElement>(),
+        engineState: createRef<HTMLButtonElement>(),
+        engineLamp: createRef<HTMLSpanElement>(),
+        engineWord: createRef<HTMLSpanElement>(),
+        cardEngineWord: createRef<HTMLSpanElement>(),
+        cardEngineHelp: createRef<HTMLParagraphElement>(),
     };
 }
 
@@ -242,14 +252,10 @@ describe('useStatusBarMetrics', () => {
         capturedTick!(performance.now(), 16);
 
         // 48000 Hz → "48kHz"; 0.005s context + 0.003s device → 8.0ms heard.
-        expect(refs.sampleRate.current!.textContent).toBe('48kHz');
-        expect(refs.latency.current!.textContent).toBe('8.0ms');
-        expect(getMasterPeakLevel).toHaveBeenLastCalledWith(0);
-        capturedTick!(123.456, 16);
-        expect(getMasterPeakLevel).toHaveBeenLastCalledWith(123.456);
+        expect(refs.sampleRate.current!.textContent).toBe('48 kHz');
+        expect(refs.latency.current!.textContent).toBe('8.0 ms');
     });
 
-    // ── Output latency readout ───────────────────────────────────────────
     // Web Audio splits the output path into two disjoint successive segments:
     // `baseLatency` (AudioDestinationNode → audio subsystem) and `outputLatency`
     // (UA hands the host a buffer → the device plays its first sample). The delay
@@ -278,7 +284,7 @@ describe('useStatusBarMetrics', () => {
         capturedTick!(performance.now(), 16);
 
         // 5.333ms + 10.667ms = 16.0ms. Reporting either term alone reads 5.3ms or 10.7ms.
-        expect(refs.latency.current!.textContent).toBe('16.0ms');
+        expect(refs.latency.current!.textContent).toBe('16.0 ms');
     });
 
     it('breaks the latency readout down into its context and device terms in the tooltip', () => {
@@ -324,18 +330,16 @@ describe('useStatusBarMetrics', () => {
         capturedTick!(performance.now(), 16);
 
         // Sum, not a fixed device allowance: a 0 device term must subtract nothing.
-        expect(refs.latency.current!.textContent).toBe('5.3ms');
+        expect(refs.latency.current!.textContent).toBe('5.3 ms');
         expect(refs.latency.current!.title).toContain('device 0.0 ms');
     });
 
-    // Sibling of the text-node test below: this hook exists to avoid touching
-    // unchanged DOM at animation-frame rate, and the latency tooltip is a string
-    // that only moves when the device buffer does.
-    // ── Native carrier readout ───────────────────────────────────────────
+    // The hook exists to avoid touching unchanged DOM at animation-frame rate;
+    // the latency tooltip is a string that only moves when the device buffer
+    // does.
     // Once the native session becomes the audible carrier, Web Audio's own
     // context/device figures describe a path nobody hears, so the readout
-    // switches to `readNativeOutputLatency`'s reading instead — see
-    // `describeOutputLatency` in `useStatusBarMetrics.ts`.
+    // switches to the native engine's reading instead.
     it('reads the native engine figure instead of Web Audio once the native session carries the monitor', () => {
         vi.mocked(getEngineState).mockReturnValue({
             isReady: true,
@@ -364,7 +368,7 @@ describe('useStatusBarMetrics', () => {
 
         // 5.333ms + 11.0ms = 16.3ms — the native reading, not the 16.0ms the
         // Web Audio fixture above would have produced.
-        expect(refs.latency.current!.textContent).toBe('16.3ms');
+        expect(refs.latency.current!.textContent).toBe('16.3 ms');
         expect(refs.latency.current!.title).toBe(
             'Output latency 16.3 ms = native engine buffer 5.3 ms + device 11.0 ms.' +
                 ' Hardware output path only — excludes plug-in delay compensation.'
@@ -390,7 +394,7 @@ describe('useStatusBarMetrics', () => {
 
         capturedTick!(performance.now(), 16);
 
-        expect(refs.latency.current!.textContent).toBe('16.0ms');
+        expect(refs.latency.current!.textContent).toBe('16.0 ms');
         expect(refs.latency.current!.title).toBe(
             'Output latency 16.0 ms = context 5.3 ms + device 10.7 ms.' +
                 ' Hardware output path only — excludes plug-in delay compensation.'
@@ -414,11 +418,10 @@ describe('useStatusBarMetrics', () => {
         renderHook(() => useStatusBarMetrics(refs));
         capturedTick!(performance.now(), 16);
 
-        expect(refs.sampleRate.current!.textContent).toBe('48kHz');
+        expect(refs.sampleRate.current!.textContent).toBe('48 kHz');
         expect(refs.sampleRate.current!.title).toBe('Web Audio context sample rate');
     });
 
-    // ── Native carrier provenance (#3706) ────────────────────────────────
     // While the native session is the audible carrier, Web Audio's context
     // rate/latency/state describe a path nobody hears. The readouts must name
     // their source, follow the carrier, and say n/a when the carrier has
@@ -444,7 +447,7 @@ describe('useStatusBarMetrics', () => {
         renderHook(() => useStatusBarMetrics(refs));
         capturedTick!(performance.now(), 16);
 
-        expect(refs.sampleRate.current!.textContent).toBe('96kHz');
+        expect(refs.sampleRate.current!.textContent).toBe('96 kHz');
         expect(refs.sampleRate.current!.title).toBe('Native engine output stream rate');
     });
 
@@ -516,7 +519,9 @@ describe('useStatusBarMetrics', () => {
         renderHook(() => useStatusBarMetrics(refs));
         capturedTick!(performance.now(), 16);
 
-        expect(refs.engineState.current!.className).toContain(getDawStatusDotClassName({ tone: 'success' }));
+        expect(refs.engineLamp.current!.className).toBe(getEngineLampClassName('success'));
+        expect(refs.engineWord.current!.textContent).toBe('Audio running');
+        expect(refs.cardEngineWord.current!.textContent).toBe('Audio running');
         expect(refs.engineState.current!.title).toContain('Engine: native running · Web Audio: running');
     });
 
@@ -541,7 +546,8 @@ describe('useStatusBarMetrics', () => {
         renderHook(() => useStatusBarMetrics(refs));
         capturedTick!(performance.now(), 16);
 
-        expect(refs.engineState.current!.className).toContain(getDawStatusDotClassName({ tone: 'warning' }));
+        expect(refs.engineLamp.current!.className).toBe(getEngineLampClassName('warning'));
+        expect(refs.engineWord.current!.textContent).toBe('Audio fault');
         expect(refs.engineState.current!.title).toContain('native output stream fault: deviceChanged');
     });
 
@@ -566,7 +572,8 @@ describe('useStatusBarMetrics', () => {
         renderHook(() => useStatusBarMetrics(refs));
         capturedTick!(performance.now(), 16);
 
-        expect(refs.engineState.current!.className).toContain(getDawStatusDotClassName({ tone: 'danger' }));
+        expect(refs.engineLamp.current!.className).toBe(getEngineLampClassName('danger'));
+        expect(refs.engineWord.current!.textContent).toBe('Audio stopped');
         expect(refs.engineState.current!.title).toContain('Engine: native stopped');
     });
 
@@ -588,7 +595,8 @@ describe('useStatusBarMetrics', () => {
         renderHook(() => useStatusBarMetrics(refs));
         capturedTick!(performance.now(), 16);
 
-        expect(refs.engineState.current!.className).toContain(getDawStatusDotClassName({ tone: 'muted' }));
+        expect(refs.engineLamp.current!.className).toBe(getEngineLampClassName('muted'));
+        expect(refs.engineWord.current!.textContent).toBe('Audio starting');
         expect(refs.engineState.current!.title).toContain('Engine: native (no reading yet)');
     });
 
@@ -658,7 +666,7 @@ describe('useStatusBarMetrics', () => {
         });
         capturedTick!(performance.now(), 16);
 
-        expect(refs.latency.current!.textContent).toBe('26.7ms');
+        expect(refs.latency.current!.textContent).toBe('26.7 ms');
         expect(refs.latency.current!.title).toBe(
             'Output latency 26.7 ms = context 5.3 ms + device 21.3 ms.' +
                 ' Hardware output path only — excludes plug-in delay compensation.'
@@ -689,136 +697,6 @@ describe('useStatusBarMetrics', () => {
 
         expect(refs.sampleRate.current!.firstChild).toBe(sampleRateTextNode);
         expect(refs.latency.current!.firstChild).toBe(latencyTextNode);
-    });
-
-    it('writes the master level as dB (20*log10) and scales the bar width', () => {
-        vi.mocked(getEngineState).mockReturnValue({
-            isReady: true,
-            sampleRate: 44100,
-            state: 'running',
-            masterGain: 1,
-            currentTime: 0,
-            baseLatency: 0.01,
-            outputLatency: 0,
-        });
-        // 0.5 amplitude → 20*log10(0.5) ≈ -6.0 dB.
-        vi.mocked(getMasterPeakLevel).mockReturnValue(0.5);
-
-        const refs = makeRefs();
-        makeElements(refs);
-        renderHook(() => useStatusBarMetrics(refs));
-        capturedTick!(performance.now(), 16);
-
-        expect(refs.masterLevelText.current!.textContent).toContain('-6.0 dB');
-        // 0.5 * 300 = 150, but the bar width is capped at Math.min(100, ...) → 100%.
-        expect(refs.masterLevelBar.current!.style.width).toBe('100%');
-    });
-
-    it('shows "n/a" — never a dB reading — when the master meter is unavailable', () => {
-        vi.mocked(getEngineState).mockReturnValue({
-            isReady: true,
-            sampleRate: 44100,
-            state: 'running',
-            masterGain: 1,
-            currentTime: 0,
-            baseLatency: 0.01,
-            outputLatency: 0.02,
-        });
-        // No meter tap: the engine cannot say what the output level is. Rendering
-        // "-∞ dB" here is a lie — it is the readout for a genuinely silent mix, so
-        // a user with audio playing reads it as "the engine is dead" and debugs the
-        // wrong thing (ADR 0012: no silent downgrade).
-        vi.mocked(getMasterPeakLevel).mockReturnValue(null);
-
-        const refs = makeRefs();
-        makeElements(refs);
-        renderHook(() => useStatusBarMetrics(refs));
-        capturedTick!(performance.now(), 16);
-
-        expect(refs.masterLevelText.current!.textContent).toBe('n/a');
-        expect(refs.masterLevelBar.current!.style.width).toBe('0%');
-    });
-
-    it('shows -inf dB when the master level is zero', () => {
-        vi.mocked(getEngineState).mockReturnValue({
-            isReady: true,
-            sampleRate: 44100,
-            state: 'running',
-            masterGain: 1,
-            currentTime: 0,
-            baseLatency: 0.01,
-            outputLatency: 0,
-        });
-        vi.mocked(getMasterPeakLevel).mockReturnValue(0);
-
-        const refs = makeRefs();
-        makeElements(refs);
-        renderHook(() => useStatusBarMetrics(refs));
-        capturedTick!(performance.now(), 16);
-
-        expect(refs.masterLevelText.current!.textContent).toBe('-∞ dB');
-    });
-
-    it('shows +∞ dB, not "Infinity dB", when the master peak is infinite', () => {
-        vi.mocked(getEngineState).mockReturnValue({
-            isReady: true,
-            sampleRate: 44100,
-            state: 'running',
-            masterGain: 1,
-            currentTime: 0,
-            baseLatency: 0.01,
-            outputLatency: 0,
-        });
-        vi.mocked(getMasterPeakLevel).mockReturnValue(Number.POSITIVE_INFINITY);
-
-        const refs = makeRefs();
-        makeElements(refs);
-        renderHook(() => useStatusBarMetrics(refs));
-        capturedTick!(performance.now(), 16);
-
-        expect(refs.masterLevelText.current!.textContent).toBe('+∞ dB');
-        expect(refs.masterLevelBar.current!.style.width).toBe('100%');
-    });
-
-    it('shows -∞ dB when the master peak is NaN', () => {
-        vi.mocked(getEngineState).mockReturnValue({
-            isReady: true,
-            sampleRate: 44100,
-            state: 'running',
-            masterGain: 1,
-            currentTime: 0,
-            baseLatency: 0.01,
-            outputLatency: 0,
-        });
-        vi.mocked(getMasterPeakLevel).mockReturnValue(Number.NaN);
-
-        const refs = makeRefs();
-        makeElements(refs);
-        renderHook(() => useStatusBarMetrics(refs));
-        capturedTick!(performance.now(), 16);
-
-        expect(refs.masterLevelText.current!.textContent).toBe('-∞ dB');
-    });
-
-    it('keeps a finite master peak above full scale as a one-decimal dB reading', () => {
-        vi.mocked(getEngineState).mockReturnValue({
-            isReady: true,
-            sampleRate: 44100,
-            state: 'running',
-            masterGain: 1,
-            currentTime: 0,
-            baseLatency: 0.01,
-            outputLatency: 0,
-        });
-        // 2.0 amplitude → 20*log10(2) ≈ +6.0 dB.
-        vi.mocked(getMasterPeakLevel).mockReturnValue(2);
-
-        const refs = makeRefs();
-        makeElements(refs);
-        renderHook(() => useStatusBarMetrics(refs));
-        capturedTick!(performance.now(), 16);
-
-        expect(refs.masterLevelText.current!.textContent).toBe('6.0 dB');
     });
 
     it('hides the memory container when performance.memory is unavailable', () => {
@@ -885,10 +763,9 @@ describe('useStatusBarMetrics', () => {
         renderHook(() => useStatusBarMetrics(refs));
         capturedTick!(performance.now(), 16);
 
-        const expectedClass = getDawStatusDotClassName({ tone: 'success' });
-        expect(refs.engineState.current!.className).toContain(expectedClass);
-        // While Web Audio is the audible engine the dot answers for Web Audio,
-        // and the tooltip names it (#3706).
+        expect(refs.engineLamp.current!.className).toBe(getEngineLampClassName('success'));
+        // While Web Audio is the audible engine the lamp answers for Web Audio,
+        // and the tooltip names it.
         expect(refs.engineState.current!.title).toBe(
             'Engine: Web Audio running · audio track strips: 43 · bus strips: 8 · sends: 12 · sidechains: 2 · ready device instances: 24 (fermenter: 14) · pending device instances: 1 · failed device instances: 2 · device audio nodes: 31 · strip meter worklets: 39 · master meter worklets: 1 · adjustment-layer buses: 0 · tracked AudioScheduledSources: 0 · missed render deadlines: 0 (0.0 ms) · engine-detected dropouts: 0 · deadline coverage: 4/4 observed'
         );
@@ -911,21 +788,19 @@ describe('useStatusBarMetrics', () => {
         renderHook(() => useStatusBarMetrics(refs));
         capturedTick!(performance.now(), 16);
 
-        const expectedClass = getDawStatusDotClassName({ tone: 'muted' });
-        expect(refs.engineState.current!.className).toContain(expectedClass);
+        expect(refs.engineLamp.current!.className).toBe(getEngineLampClassName('muted'));
         expect(refs.engineState.current!.title).toBe(
             'Engine: Web Audio suspended · audio track strips: 43 · bus strips: 8 · sends: 12 · sidechains: 2 · ready device instances: 24 (fermenter: 14) · pending device instances: 1 · failed device instances: 2 · device audio nodes: 31 · strip meter worklets: 39 · master meter worklets: 1 · adjustment-layer buses: 0 · tracked AudioScheduledSources: 0 · missed render deadlines: 0 (0.0 ms) · engine-detected dropouts: 0 · deadline coverage: 4/4 observed'
         );
     });
 
     /**
-     * The dropout readouts. Both signals were computed and discarded before
-     * this: `getEngineDiagnostics().playback` sampled `AudioContext.playbackStats`
-     * that nothing read, and `getEngineHealth()` had no production caller at all.
+     * The dropout readouts. `getEngineDiagnostics().playback` samples
+     * `AudioContext.playbackStats`, and `getEngineHealth()` carries the
+     * worklet-side tally; both must reach the tooltip.
      *
-     * What reds these four: deleting `+ dropoutSummary` from the tooltip
-     * concatenation in `useStatusBarMetrics.ts`. Deleting only one of the two
-     * signals from `describeDropouts` reds the pair that names it.
+     * Deleting only one of the two signals leaves the pair that names it
+     * failing.
      */
     it('reports missed render deadlines and their duration in the engine tooltip', () => {
         vi.mocked(getEngineState).mockReturnValue({
@@ -1002,11 +877,10 @@ describe('useStatusBarMetrics', () => {
 
     /**
      * The deadline-evidence coverage segment, appended after the dropout
-     * counters via `describeDeadlineCoverage` in `useStatusBarMetrics.ts`.
+     * counters.
      *
-     * What reds this: making the uncovered list always empty so the title
-     * always claims 4/4 regardless of what `collectAudioDeadlineEvidence()`
-     * actually reports.
+     * A title that always claims 4/4 regardless of what
+     * `collectAudioDeadlineEvidence()` actually reports must fail.
      */
     it('names every uncovered deadline-evidence category when a category has no observer', () => {
         vi.mocked(getEngineState).mockReturnValue({
@@ -1144,18 +1018,14 @@ describe('useStatusBarMetrics', () => {
         renderHook(() => useStatusBarMetrics(refs));
         capturedTick!(performance.now(), 16);
 
-        // CPU text is a percentage string.
         expect(refs.cpuText.current!.textContent).toMatch(/^\d+%$/);
-        // Low CPU → success color class is present.
         expect(refs.cpuBar.current!.classList.contains('bg-[var(--color-state-success)]')).toBe(true);
     });
 
-    // ── Main-thread load estimate (#3705) ────────────────────────────────
     // The readout is a main-thread busyness estimate. Its inputs are
     // cadence-normalized: equivalent idle/work fractions must read the same
-    // at 30, 60, and 120 Hz — the old fixed 50 ms idle budget and fixed
-    // 60 Hz overrun budget classified an almost-idle UI as heavily loaded
-    // purely from display cadence. These specs fail against that formula.
+    // at 30, 60, and 120 Hz — a fixed idle or overrun budget would classify an
+    // almost-idle UI as heavily loaded purely from display cadence.
     function driveFrames(
         frameCount: number,
         intervalMs: number,

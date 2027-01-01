@@ -87,6 +87,28 @@ describe('resourceGuardStorage lifecycle and evidence', () => {
         expect(storage.evidence().removed).toBe(true);
     });
 
+    it('drops undefined-start tracked identities before writing the storage owner', () => {
+        const root = join(makeTempDir('rgs-undefined-start-'), 'storage');
+        const token = randomUUID();
+        const storage = createGuardStorage({
+            root,
+            token,
+            owner: { pid: process.pid, startedAt: 'Mon Jan  1 00:00:00 2026' },
+            ports: deadPorts(),
+        });
+        storage.recordProcesses(
+            undefined,
+            new Map<number, string | undefined>([
+                [200, 'Mon Jan  1 00:00:00 2026'],
+                [201, undefined],
+            ])
+        );
+
+        expect(readStorageOwner(storage.payloadPath(), token)?.tracked).toEqual([
+            { pid: 200, startedAt: 'Mon Jan  1 00:00:00 2026' },
+        ]);
+    });
+
     it('retains storage on release(true) when localReleaseAllowed or sessionState denies release', async () => {
         const root = join(makeTempDir('rgs-deny-'), 'storage');
         const token = randomUUID();

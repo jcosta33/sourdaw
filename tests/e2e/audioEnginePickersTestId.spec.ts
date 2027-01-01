@@ -1,7 +1,7 @@
 import { type Page } from '@playwright/test';
 
 import { expect, test } from './e2eTest';
-import { launch_new_project, setupWorkspace } from './e2eUtils';
+import { choose_view_entry, launch_new_project, setupWorkspace } from './e2eUtils';
 
 // ---------------------------------------------------------------------------
 // AudioEngine device pickers — Preferences → Audio.
@@ -10,8 +10,8 @@ import { launch_new_project, setupWorkspace } from './e2eUtils';
 // PluginScanSettings, and PluginBrowser, but no E2E asserted a state change on
 // any of them. In a plain browser (Playwright Chromium, with no `window.sourdaw`
 // bridge installed) the plugin-scanning surfaces gate on `hasPluginScanning` /
-// `hasNativePlugins` (desktop-only) and render a disabled "Plugin scanning
-// unavailable" empty state.
+// `hasNativePlugins` (desktop-only) and say that scanning requires the desktop
+// app instead.
 // MidiDevicePicker's branch depends on Web MIDI permission, which headless
 // Chromium denies; its render state is indeterminate there (neither the live
 // picker nor the unsupported empty state is reliably reached), so it is not
@@ -59,7 +59,7 @@ test.describe('AudioEngine pickers', () => {
     test.beforeEach(async ({ page }) => {
         await setupWorkspace(page);
         await launch_new_project(page);
-        await page.getByRole('button', { name: 'Open Preferences' }).click();
+        await choose_view_entry(page, 'toggle-preferences');
         const dialog = page.getByRole('dialog').filter({ hasText: /Preferences/i });
         await dialog.waitFor({ state: 'visible', timeout: 5000 });
         await dialog.getByRole('button', { name: 'Audio', exact: true }).click();
@@ -96,11 +96,11 @@ test.describe('AudioEngine pickers', () => {
     });
 
     test('Plugin scanning surfaces the desktop-only unavailable state', async ({ page }) => {
-        // hasPluginScanning is desktop-only, so PluginScanSettings renders its
-        // disabled empty state in-browser. Assert the conditional copy that only
-        // renders when scanning is unavailable — the inverse branch (the live
-        // scan controls) would never show this title.
+        // hasPluginScanning is desktop-only, so PluginScanSettings renders only
+        // the reason in-browser. Assert the conditional copy that only renders
+        // when scanning is unavailable, and that no scan key is offered.
         const dialog = page.getByRole('dialog').filter({ hasText: /Preferences/i });
-        await expect(dialog.getByText('Plugin scanning unavailable')).toBeVisible();
+        await expect(dialog.getByText('Plugin scanning requires the desktop app')).toBeVisible();
+        await expect(dialog.getByRole('button', { name: 'Scan Now' })).toHaveCount(0);
     });
 });

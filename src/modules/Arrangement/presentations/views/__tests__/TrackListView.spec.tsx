@@ -262,7 +262,7 @@ describe('TrackListView', () => {
             expect(screen.queryByTestId('track-t2')).toBeNull();
             expect(screen.getByTestId('track-t1')).toBeInTheDocument();
 
-            const readToggle = () => screen.getByRole('menuitemcheckbox', { name: 'Show hidden tracks (1)' });
+            const readToggle = () => screen.getByRole('menuitemcheckbox', { name: 'Show Hidden Tracks (1)' });
             openTrackOptions('Track options, 1 hidden track');
             expect(readToggle()).toHaveAttribute('aria-checked', 'false');
             fireEvent.click(readToggle());
@@ -290,7 +290,7 @@ describe('TrackListView', () => {
         renderWithTooltip(<TrackListView />);
 
         openTrackOptions();
-        fireEvent.click(screen.getByRole('menuitem', { name: 'Select master track' }));
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Select Master Track' }));
 
         expect(selectTrack).toHaveBeenCalledWith('master');
     });
@@ -300,12 +300,13 @@ describe('TrackListView', () => {
         expect(screen.getByRole('grid')).toHaveAttribute('aria-label', 'Track list');
     });
 
-    it('reserves scrollbar gutter on the track list scroll container', () => {
+    it('gives the rows the whole width of a list that still scrolls, with no bar or gutter of its own', () => {
         renderWithTooltip(<TrackListView />);
         const grid = screen.getByRole('grid', { name: 'Track list' });
         const scroller = grid.parentElement;
         expect(scroller).toHaveAttribute('role', 'presentation');
-        expect(scroller).toHaveClass('overflow-y-auto', 'overflow-x-hidden', '[scrollbar-gutter:stable]');
+        expect(scroller).toHaveClass('overflow-y-auto', 'overflow-x-hidden', '[scrollbar-width:none]!');
+        expect(scroller).not.toHaveClass('[scrollbar-gutter:stable]');
     });
 
     // No row draws a ring while the scroll area or the grid itself holds focus, and the browser would
@@ -407,9 +408,9 @@ describe('TrackListView', () => {
         expect(container.firstChild).toHaveClass('h-full');
     });
 
-    it('should have border styling', () => {
+    it('draws no right border, which would double the first grid line', () => {
         const { container } = renderWithTooltip(<TrackListView />);
-        expect(container.firstChild).toHaveClass('border-r');
+        expect(container.firstChild).not.toHaveClass('border-r');
     });
 
     it('coalesces a burst of scroll events to one store write per frame (finding #49)', () => {
@@ -848,7 +849,10 @@ describe('TrackListView', () => {
         // The Delete key takes the undoable `removeTrack` action, not the bare
         // use case, which captures no inverse (audit M-015). The end-to-end
         // undo is asserted in `trackDeleteUndo.integration.spec.tsx`.
-        expect(executeUserAppAction).toHaveBeenCalledWith({ type: 'removeTrack', payload: { trackId: 't1' } });
+        expect(executeUserAppAction).toHaveBeenCalledWith(
+            { type: 'removeTrack', payload: { trackId: 't1' } },
+            expect.objectContaining({ onCommitted: expect.any(Function) })
+        );
         expect(removeTrack).not.toHaveBeenCalled();
     });
 
@@ -862,7 +866,9 @@ describe('TrackListView', () => {
         await Promise.resolve();
         await Promise.resolve();
         expect(removeTrack).not.toHaveBeenCalled();
-        expect(executeUserAppAction).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'removeTrack' }));
+        expect(vi.mocked(executeUserAppAction).mock.calls.map(([action]) => action)).not.toContainEqual(
+            expect.objectContaining({ type: 'removeTrack' })
+        );
     });
 
     it('stops the Delete keydown from reaching window before the confirmation resolves (#3602)', async () => {
@@ -881,7 +887,10 @@ describe('TrackListView', () => {
         await Promise.resolve();
         await Promise.resolve();
         // The track deletion itself still runs once the user confirms.
-        expect(executeUserAppAction).toHaveBeenCalledWith({ type: 'removeTrack', payload: { trackId: 't1' } });
+        expect(executeUserAppAction).toHaveBeenCalledWith(
+            { type: 'removeTrack', payload: { trackId: 't1' } },
+            expect.objectContaining({ onCommitted: expect.any(Function) })
+        );
     });
 
     it('stops the Backspace keydown from reaching window when deletion is cancelled (#3602)', async () => {
@@ -899,7 +908,9 @@ describe('TrackListView', () => {
         window.removeEventListener('keydown', windowKeyDown);
         await Promise.resolve();
         await Promise.resolve();
-        expect(executeUserAppAction).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'removeTrack' }));
+        expect(vi.mocked(executeUserAppAction).mock.calls.map(([action]) => action)).not.toContainEqual(
+            expect.objectContaining({ type: 'removeTrack' })
+        );
     });
 
     it('ignores Backspace typed into the inline rename input (#3602)', async () => {
@@ -914,7 +925,9 @@ describe('TrackListView', () => {
         // The rename input owns the keystroke: no delete confirmation may
         // open and no removeTrack action may fire from the bubbled keydown.
         expect(confirmUser).not.toHaveBeenCalled();
-        expect(executeUserAppAction).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'removeTrack' }));
+        expect(vi.mocked(executeUserAppAction).mock.calls.map(([action]) => action)).not.toContainEqual(
+            expect.objectContaining({ type: 'removeTrack' })
+        );
         // Not cancelling matters as much as not acting: the native default
         // must survive or character deletion breaks inside the input.
         expect(backspaceEvent.defaultPrevented).toBe(false);
@@ -992,7 +1005,9 @@ describe('TrackListView', () => {
         await Promise.resolve();
         await Promise.resolve();
         expect(confirmUser).not.toHaveBeenCalled();
-        expect(executeUserAppAction).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'removeTrack' }));
+        expect(vi.mocked(executeUserAppAction).mock.calls.map(([action]) => action)).not.toContainEqual(
+            expect.objectContaining({ type: 'removeTrack' })
+        );
     });
 
     it('claims Delete pressed on a header-band key for a hidden selection (#3602)', async () => {
@@ -1040,7 +1055,9 @@ describe('TrackListView', () => {
         await Promise.resolve();
         await Promise.resolve();
         expect(confirmUser).not.toHaveBeenCalled();
-        expect(executeUserAppAction).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'removeTrack' }));
+        expect(vi.mocked(executeUserAppAction).mock.calls.map(([action]) => action)).not.toContainEqual(
+            expect.objectContaining({ type: 'removeTrack' })
+        );
     });
 
     it('claims Delete pressed on a header-band key and confirms for a visible selection (#3602)', async () => {
@@ -1059,7 +1076,9 @@ describe('TrackListView', () => {
         await Promise.resolve();
         await Promise.resolve();
         expect(confirmUser).toHaveBeenCalledTimes(1);
-        expect(executeUserAppAction).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'removeTrack' }));
+        expect(vi.mocked(executeUserAppAction).mock.calls.map(([action]) => action)).not.toContainEqual(
+            expect.objectContaining({ type: 'removeTrack' })
+        );
     });
 
     it.each(
@@ -1083,7 +1102,9 @@ describe('TrackListView', () => {
         await Promise.resolve();
         await Promise.resolve();
         expect(confirmUser).toHaveBeenCalledTimes(1);
-        expect(executeUserAppAction).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'removeTrack' }));
+        expect(vi.mocked(executeUserAppAction).mock.calls.map(([action]) => action)).not.toContainEqual(
+            expect.objectContaining({ type: 'removeTrack' })
+        );
     });
 
     it('reorders a track via drag and drop', async () => {
@@ -1211,7 +1232,7 @@ describe('TrackListView', () => {
         const { setTrackHeight } = await import('#/modules/Preferences/useCases');
         renderWithTooltip(<TrackListView />);
         openTrackOptions();
-        fireEvent.click(screen.getByRole('menuitem', { name: 'Track height: Normal' }));
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Track Height: Normal' }));
         // 'normal' -> next in [compact, normal, large] = 'large'.
         expect(setTrackHeight).toHaveBeenCalledWith('large');
     });
@@ -1220,7 +1241,7 @@ describe('TrackListView', () => {
         const { executeUserAppAction } = await import('#/modules/Command/useCases');
         renderWithTooltip(<TrackListView />);
         openTrackOptions();
-        fireEvent.click(screen.getByRole('menuitem', { name: 'Add folder' }));
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Add Folder' }));
         // The undoable `createFolder` action, not the bare use case (#4617).
         expect(executeUserAppAction).toHaveBeenCalledWith({
             type: 'createFolder',
@@ -1271,7 +1292,7 @@ describe('TrackListView', () => {
         const { injectPromptDraft, submitAdmittedPromptRequest } = await import('#/modules/AiRuntime/useCases');
         renderWithTooltip(<TrackListView />);
         openTrackOptions();
-        fireEvent.click(screen.getByRole('menuitem', { name: 'Auto-organize with AI' }));
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Auto-Organize with AI…' }));
         await waitFor(() => {
             expect(injectPromptDraft).toHaveBeenCalledWith(expect.stringContaining('Auto-organize'));
         });

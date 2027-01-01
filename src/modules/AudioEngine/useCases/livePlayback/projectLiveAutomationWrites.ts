@@ -1,5 +1,5 @@
 /**
- * The live session's automation, in absolute engine-clock seconds (#3068).
+ * The live session's automation, in absolute engine-clock seconds.
  *
  * `projectStripAutomationWrites` is the export's own per-strip projection —
  * the recording-and-converting run of `scheduleTrackAutomation` that carries
@@ -17,7 +17,7 @@
  * A live session is not a file: lane B's windowed writer stamps every write
  * onto the engine's own absolute clock, so this producer adds
  * `regionStartSeconds` back onto every write the extraction hands it before
- * returning it (see {@link offsetWrite}).
+ * returning it.
  *
  * `durationSeconds` handed to the extraction is `regionEndSeconds -
  * regionStartSeconds`. That is the window lane B is about to schedule into,
@@ -40,20 +40,19 @@
  *   - The lane resolves to a device this session carries, under the same
  *     `resolveDeviceAutomationTargetIndex` + law the tick path resolves on.
  *     It is handed to the extraction and comes back as a `device-parameter`
- *     entry the engine stamps (#3568).
+ *     entry the engine stamps.
  *   - The lane names a device with a native body this session does *not* carry
  *     — a web-carried strip, or a device no splice has placed in the native
  *     chain yet. Omitted with no exclusion: Web Audio is still driving it, so
  *     it is carried elsewhere rather than dropped, and saying otherwise would
  *     report a fault that does not exist.
  *   - Anything else — a lane on a device the engine builds no body for, or an
- *     orphan lane left behind by `prepareRemoveDevice.ts`, which deletes the
- *     device and never its lanes.
+ *     orphan lane left behind when a device is removed and its lanes are not.
  *     `projectStripAutomationWrites` silently drops it, so this producer
- *     names each one on its exclusion channel (#3124) — where the native
- *     export, which has none, declines instead (`nativeRefusedDeviceLane.ts`)
- *     — while still emitting the strip's converted fader/pan/send entries:
- *     one lane the writer cannot carry must not silence the rest of the strip.
+ *     names each one on its exclusion channel — where the native export, which
+ *     has none, declines instead — while still emitting the strip's converted
+ *     fader/pan/send entries: one lane the writer cannot carry must not silence
+ *     the rest of the strip.
  *
  * A strip the extraction declines outright — today, only a malformed
  * recorded event stream — is excluded whole, keyed to the strip itself: the
@@ -62,14 +61,14 @@
  * could otherwise play.
  *
  * Two or more lanes on one device parameter that genuinely overlap resolve by
- * the scope law inside `mergeAutomationSegmentStreams` (#4736): a clip-scoped
+ * the scope law inside `mergeAutomationSegmentStreams`: a clip-scoped
  * lane owns every span its clip window covers, a track-level lane owns the
  * rest, and equal scopes break to the lane latest in lane-array order. The
  * extraction's recorder holds the one merged stream, the parameter's entry
  * carries the splice, and nothing is withheld — so the result's `overlaps`
  * field and this producer's per-lane exclusion channel, which exist for a
  * lane the merge could not keep, stay silent. Unlike the malformed-stream
- * case above, an overlap must not silence the rest of the strip either — the
+ * case, an overlap must not silence the rest of the strip either — the
  * fader, pan and every other device parameter still converted.
  */
 
@@ -157,7 +156,7 @@ function assertNever(value: never): never {
     throw new Error(`Unknown automation write shape: ${JSON.stringify(value)}`);
 }
 
-/** Shifts a region-relative write onto the absolute engine clock (see the header). */
+/** Shifts a region-relative write onto the absolute engine clock. */
 function offsetWrite(write: AudioGraphParameterWrite, offsetSeconds: number): AudioGraphParameterWrite {
     switch (write.shape) {
         case 'ramp-to':

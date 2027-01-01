@@ -753,4 +753,137 @@ describe('handleMoveClips ripple over a legacy misplaced clip', () => {
         expect(laneB()?.trackId).toBe('t2');
         expect(laneB()?.points[0]?.beat).toBe(11);
     });
+
+    describe('guarded redo after undo', () => {
+        const rippleMoveAction = {
+            type: 'moveClips' as const,
+            payload: {
+                moves: [{ clipId: 'clip-1', trackId: 'track-1', startBeat: 20 }],
+                ripple: true,
+            },
+        };
+
+        function patchClipInStore(
+            clipId: string,
+            patch: { startBeat?: number; endBeat?: number; locked?: boolean }
+        ): void {
+            const current = trackStore.value;
+            if (!current) {
+                throw new Error('Expected current tracks');
+            }
+            trackStore.set({
+                ...current,
+                tracks: current.tracks.map((track) => ({
+                    ...track,
+                    clips: track.clips.map((clip) => (clip.id === clipId ? { ...clip, ...patch } : clip)),
+                })),
+            });
+        }
+
+        function deleteClipFromStore(clipId: string): void {
+            const current = trackStore.value;
+            if (!current) {
+                throw new Error('Expected current tracks');
+            }
+            trackStore.set({
+                ...current,
+                tracks: current.tracks.map((track) => ({
+                    ...track,
+                    clips: track.clips.filter((clip) => clip.id !== clipId),
+                })),
+            });
+        }
+
+        async function rippleMoveAndUndo(): Promise<void> {
+            expect(await executeAppActionBatch([rippleMoveAction], { source: 'prompt' })).toMatchObject({
+                status: 'committed',
+            });
+            expect(clipById('track-1', 'clip-1')).toMatchObject({ trackId: 'track-1', startBeat: 20, endBeat: 28 });
+            expect(clipById('track-1', 'clip-2')).toMatchObject({ startBeat: 4, endBeat: 8 });
+
+            await undo();
+
+            expect(clipById('track-1', 'clip-1')).toMatchObject({ startBeat: 2, endBeat: 10 });
+            expect(clipById('track-1', 'clip-2')).toMatchObject({ startBeat: 12, endBeat: 16 });
+            expect(undoHistoryStore.value?.future).toHaveLength(1);
+        }
+
+        it.each([
+            { clipId: 'clip-1', patch: { startBeat: 6, endBeat: 14 } },
+            { clipId: 'clip-2', patch: { startBeat: 14, endBeat: 18 } },
+        ])('conflicts the redo and keeps a collaborator move of $clipId', async ({ clipId, patch }) => {
+            await rippleMoveAndUndo();
+            patchClipInStore(clipId, patch);
+            const diverged = structuredClone(trackStore.value);
+            const notificationsBefore = notifications.length;
+
+            await redo();
+
+            expect(trackStore.value).toEqual(diverged);
+            expect(undoHistoryStore.value?.past).toHaveLength(0);
+            expect(undoHistoryStore.value?.future).toHaveLength(1);
+            expect(notifications.slice(notificationsBefore)).toEqual([
+                expect.objectContaining({ level: 'warning', message: expect.stringContaining('Cannot redo') }),
+            ]);
+        });
+
+        it.each(['clip-1', 'clip-2'])('conflicts the redo when a collaborator locks %s', async (clipId) => {
+            await rippleMoveAndUndo();
+            patchClipInStore(clipId, { locked: true });
+            const diverged = structuredClone(trackStore.value);
+            const notificationsBefore = notifications.length;
+
+            await redo();
+
+            expect(trackStore.value).toEqual(diverged);
+            expect(undoHistoryStore.value?.past).toHaveLength(0);
+            expect(undoHistoryStore.value?.future).toHaveLength(1);
+            expect(notifications.slice(notificationsBefore)).toEqual([
+                expect.objectContaining({ level: 'warning', message: expect.stringContaining('Cannot redo') }),
+            ]);
+        });
+
+        it.each(['clip-1', 'clip-2'])('conflicts the redo when a collaborator deletes %s', async (clipId) => {
+            await rippleMoveAndUndo();
+            deleteClipFromStore(clipId);
+            const diverged = structuredClone(trackStore.value);
+            const notificationsBefore = notifications.length;
+
+            await redo();
+
+            expect(trackStore.value).toEqual(diverged);
+            expect(undoHistoryStore.value?.past).toHaveLength(0);
+            expect(undoHistoryStore.value?.future).toHaveLength(1);
+            expect(notifications.slice(notificationsBefore)).toEqual([
+                expect.objectContaining({ level: 'warning', message: expect.stringContaining('Cannot redo') }),
+            ]);
+        });
+
+        it('reproduces the exact forward placements and clip-scoped automation on an uncontested redo', async () => {
+            automationStore.set({
+                lanes: [
+                    createClipAutomationLane('lane-1', 'clip-1', 3, 0.5),
+                    createClipAutomationLane('lane-2', 'clip-2', 13, 0.7),
+                ],
+            });
+            expect(await executeAppActionBatch([rippleMoveAction], { source: 'prompt' })).toMatchObject({
+                status: 'committed',
+            });
+            const forwardTracks = structuredClone(trackStore.value?.tracks);
+            const forwardLanes = structuredClone(automationStore.value?.lanes);
+            expect(clipById('track-1', 'clip-1')).toMatchObject({ startBeat: 20, endBeat: 28 });
+            expect(clipById('track-1', 'clip-2')).toMatchObject({ startBeat: 4, endBeat: 8 });
+
+            await undo();
+            expect(clipById('track-1', 'clip-1')).toMatchObject({ startBeat: 2, endBeat: 10 });
+            expect(clipById('track-1', 'clip-2')).toMatchObject({ startBeat: 12, endBeat: 16 });
+
+            await redo();
+
+            expect(trackStore.value?.tracks).toEqual(forwardTracks);
+            expect(automationStore.value?.lanes).toEqual(forwardLanes);
+            expect(undoHistoryStore.value?.past).toHaveLength(1);
+            expect(undoHistoryStore.value?.future).toHaveLength(0);
+        });
+    });
 });

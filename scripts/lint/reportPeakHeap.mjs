@@ -1,9 +1,8 @@
 // @ts-check
-// Preloaded by `scripts/runLint.ts` through NODE_OPTIONS, so a lint log shows how close each
-// ESLint pass ran to its heap limit. pnpm and ESLint's worker threads load it too and stay silent,
-// so with `SOURDAW_LINT_CONCURRENCY` above `off` the heap figure covers the main thread only.
-// The heap figure is sampled after major collections and can miss a spike. The resident figure
-// is the whole process's peak, so it is the upper bound.
+// Preloaded through NODE_OPTIONS so a lint log reports how close each pass ran to its heap
+// limit. Other processes that load it stay silent, so this figure covers the main thread only.
+// Heap is sampled after major collections and can miss a spike; resident memory is the
+// whole-process upper bound.
 import { constants, PerformanceObserver } from 'node:perf_hooks';
 import { getHeapStatistics } from 'node:v8';
 import { isMainThread } from 'node:worker_threads';

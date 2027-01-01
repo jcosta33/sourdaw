@@ -9,6 +9,7 @@ import {
     flushAutomergeStorageWrites,
     runWithAutomergeStorageTransaction,
 } from '#/infra/store/storage/createAutomergeStorage';
+import { cacheAudioBuffer, clearRuntimeCachedAudioBuffers, getCachedAudioBuffer } from '#/modules/AudioEngine/useCases';
 import { clearHandlerRegistry, macroStore, registerHandlerMap, undoStore } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
@@ -24,6 +25,7 @@ import { actionHistoryStore, agentProjectRepairStateStore } from '#/modules/Crdt
 import {
     captureProjectRevision,
     captureProjectRootIdentity,
+    captureRootDocumentHeads,
     clearActionHistory,
     createCrdtDoc,
     getCrdtDoc,
@@ -47,6 +49,7 @@ import {
 import { TrackDummy } from '../../../__tests__/TrackDummy';
 import { type Track } from '../../../models/Track';
 import { trackStore } from '../../../stores/trackStore';
+import { collectAudioBufferIdFields } from '../../../useCases/collectAudioBufferIdFields';
 import { cancelFreezeTrack } from '../../../useCases/freezeBounce/cancelFreezeTrack';
 import { captureFreezeStateSnapshot } from '../../../useCases/freezeBounce/freezeStateSnapshot';
 import { activeFreezeTasks } from '../../../useCases/freezeBounce/freezeTrack';
@@ -292,6 +295,118 @@ describe('registered Freeze failure settlement', () => {
         expect(captureFreezeStateSnapshot(rawTrack())).toEqual(produced);
         expect(captureFreezeStateSnapshot(projectedTrack())).toEqual(produced);
         expect(render).toHaveBeenCalledTimes(1);
+    });
+
+    it('preserves project and redo authority when routed MIDI Freeze is refused, then freezes after clearing the route', async () => {
+        const retainedBuffer = buffer(0.25);
+        const retainedBufferId = cacheAudioBuffer({ buffer: retainedBuffer, bufferId: 'retained-destination-take' });
+        const source = TrackDummy.create({ id: 'freeze-track', name: 'Routed source', kind: 'midi' });
+        const destination = TrackDummy.create({
+            id: 'midi-destination',
+            kind: 'midi',
+            frozen: true,
+            frozenBufferId: retainedBufferId,
+            freezeState: { status: 'frozen', freezeId: 'destination-freeze', frozenBufferId: retainedBufferId },
+        });
+        trackStore.set({ tracks: [source, destination], selectedTrackId: source.id, ghostClips: [] });
+        flushAutomergeStorageWrites();
+
+        function expectRetainedTake(): void {
+            const rawDestination = getCrdtDoc<{ tracks: { tracks: Track[] } }>('root')?.tracks.tracks.find(
+                (track) => track.id === destination.id
+            );
+            const projectedDestination = trackStore.value?.tracks.find((track) => track.id === destination.id);
+            expect(rawDestination).toEqual(destination);
+            expect(projectedDestination).toEqual(destination);
+            expect(getCachedAudioBuffer({ bufferId: retainedBufferId })).toBe(retainedBuffer);
+        }
+
+        try {
+            await executeAppAction({
+                type: 'setMidiOutput',
+                payload: { trackId: source.id, destinationTrackId: destination.id },
+            });
+            await executeAppAction({ type: 'renameTrack', payload: { trackId: source.id, name: 'Future name' } });
+            await undo();
+            expect(rawTrack().midiOutputTrackId).toBe(destination.id);
+            expect(projectedTrack().midiOutputTrackId).toBe(destination.id);
+            expect(rawTrack().name).toBe(source.name);
+            expect(undoStore.value?.past).toHaveLength(1);
+            expect(undoStore.value?.future).toHaveLength(1);
+
+            const rootBefore = getCrdtDoc('root');
+            const headsBefore = captureRootDocumentHeads();
+            const projectionBefore = trackStore.value;
+            const historyBefore = undoStore.value;
+            const actionHistoryBefore = actionHistoryStore.value;
+            const macroBefore = macroStore.value;
+            const assetReferencesBefore = collectAudioBufferIdFields(rootBefore);
+            expect(assetReferencesBefore).toEqual([retainedBufferId]);
+
+            await freeze();
+
+            expect(notices).toEqual([
+                {
+                    message:
+                        'Track "Routed source" routes its MIDI notes to another track. ' +
+                        'Clear its MIDI routing before freezing or bouncing it.',
+                    level: 'warning',
+                },
+            ]);
+            expect(getCrdtDoc('root')).toEqual(rootBefore);
+            expect(captureRootDocumentHeads()).toEqual(headsBefore);
+            expect(trackStore.value).toEqual(projectionBefore);
+            expect(undoStore.value).toEqual(historyBefore);
+            expect(actionHistoryStore.value).toEqual(actionHistoryBefore);
+            expect(getCrdtDoc('root')?.actionHistory).toEqual(rootBefore?.actionHistory);
+            expect(macroStore.value).toEqual(macroBefore);
+            expect(collectAudioBufferIdFields(getCrdtDoc('root'))).toEqual(assetReferencesBefore);
+            expectRetainedTake();
+            expect(render).not.toHaveBeenCalled();
+            expect(activeFreezeTasks.size).toBe(0);
+
+            await executeAppAction({ type: 'clearMidiOutput', payload: { trackId: source.id } });
+            expect(rawTrack().midiOutputTrackId).toBeNull();
+            expect(projectedTrack().midiOutputTrackId).toBeNull();
+            const beforeFreeze = captureFreezeStateSnapshot(rawTrack());
+            const historyDepthBeforeFreeze = undoStore.value?.past.length;
+            const renderedBuffer = buffer(0.5);
+            render.mockResolvedValue(renderedBuffer);
+
+            await freeze();
+
+            const produced = captureFreezeStateSnapshot(rawTrack());
+            const producedBufferId = produced.frozenBufferId;
+            expect(produced.freezeState.status).toBe('frozen');
+            expect(captureFreezeStateSnapshot(projectedTrack())).toEqual(produced);
+            expect(producedBufferId).toBeDefined();
+            if (!producedBufferId || historyDepthBeforeFreeze === undefined) {
+                throw new Error('Expected the successful Freeze take and existing history');
+            }
+            expect(undoStore.value?.past).toHaveLength(historyDepthBeforeFreeze + 1);
+            expect(getCachedAudioBuffer({ bufferId: producedBufferId })).toBe(renderedBuffer);
+
+            await undo();
+            expect(captureFreezeStateSnapshot(rawTrack())).toEqual(beforeFreeze);
+            expect(captureFreezeStateSnapshot(projectedTrack())).toEqual(beforeFreeze);
+            expect(undoStore.value?.past).toHaveLength(historyDepthBeforeFreeze);
+            expect(undoStore.value?.future).toHaveLength(1);
+            expectRetainedTake();
+
+            await redo();
+            expect(captureFreezeStateSnapshot(rawTrack())).toEqual(produced);
+            expect(captureFreezeStateSnapshot(projectedTrack())).toEqual(produced);
+            expect(undoStore.value?.past).toHaveLength(historyDepthBeforeFreeze + 1);
+            expect(undoStore.value?.future).toHaveLength(0);
+            expect(getCachedAudioBuffer({ bufferId: producedBufferId })).toBe(renderedBuffer);
+            expectRetainedTake();
+            expect(collectAudioBufferIdFields(getCrdtDoc('root'))).toContain(retainedBufferId);
+            expect(render).toHaveBeenCalledTimes(1);
+            expect(activeFreezeTasks.size).toBe(0);
+            expect(notices).toHaveLength(1);
+        } finally {
+            await clearRuntimeCachedAudioBuffers();
+        }
     });
 
     it('recovers from a render failure with a retry whose Undo and Redo retain the original diagnostic', async () => {

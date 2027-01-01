@@ -45,14 +45,14 @@
  *     and do throw — a prior that no longer replays, and a malformed wire
  *     result — because neither describes anything the incoming batch asked
  *     for.
- *   - **Render phase.** `backend.render` catches nothing. Every batch was
- *     accepted whole by then, so a failure there describes the render request
- *     or the runtime, and falling back would hide it behind a second render
- *     that silently succeeded. The one exception is a trimmed render whose
- *     compensation head takes it past the engine's frame ceiling
- *     (`offline-render-head-past-ceiling`): the selection gate cannot see
- *     that head, which includes hosted plugin latency, so the refusal
- *     declines exactly as the gate would have.
+ *   - **Render phase.** `renderInto` catches nothing of its own that would
+ *     let a failed render decline. Every batch was accepted whole by then, so
+ *     a failure there describes the render request or the runtime, and
+ *     falling back would hide it behind a second render that silently
+ *     succeeded. A compensation head that would take a one-shot print past
+ *     the engine's frame ceiling is not a failure: the backend retries the
+ *     same programme through the sectioned render, whose head is consumed in
+ *     bounded pieces, and only a failure of that render throws.
  *
  * A clip whose loop expansion is past the strip's remaining native clip
  * capacity is a third case, and it is neither: `admitNativeClipExpansion`
@@ -79,17 +79,14 @@ import { automationStore } from '#/modules/Automation/stores';
 import { getAutomationLaneCeiling } from '#/modules/Automation/useCases';
 import { defaultTransportState, type TempoMapStoreState, transportStore } from '#/modules/Transport/stores';
 import { automationSlewTickSecondsForGrain } from '#/utils/automationSlew';
-import { MICRO_FADE_SECONDS } from '#/utils/clipFadeScheduleClamp';
 
 import { getAudioDeviceRuntimeSink } from '../../engine/audioDeviceRuntimeSink';
 import {
-    type AudioGraphClipWindow,
     type AudioGraphCommand,
     type AudioGraphParameterTarget,
     type AudioGraphParameterWrite,
 } from '../../models/AudioGraphBackend';
 import { createNativeOfflineGraphBackend } from '../../repositories/nativeGraph/createNativeOfflineGraphBackend';
-import { type PlanarStereo } from '../../repositories/nativeGraph/deinterleaveStereoPcm';
 import { type NativeGraphTransport } from '../../repositories/nativeGraph/nativeGraphTransport';
 import { offlineDeviceParameterLawState } from '../../repositories/offlineScheduler/offlineDeviceParameterLawState';
 import {
@@ -100,23 +97,21 @@ import { audioBufferCache } from '../../stores/audioBufferCache';
 import { getCompensationDelay } from '../latencyCompensation/compensation/getCompensationDelay';
 import { nativeBuiltinAutomation } from '../livePlayback/nativeBuiltinAutomation';
 import { nativeDeviceParameterLaw } from '../livePlayback/nativeDeviceParameterLaw';
-import { secondsToFrames } from '../livePlayback/secondsToFrames';
 
 import { admitNativeClipExpansion, MAX_NATIVE_TRACK_CLIPS } from './admitNativeClipExpansion';
 import { answerNativeRenderFailure } from './answerNativeRenderFailure';
 import { applyNativeOfflineBatches } from './applyNativeOfflineBatches';
+import { applyPrintedMasterGain } from './applyPrintedMasterGain';
 import { automationWriteCommand } from './automationWriteCommand';
-import { buildNativeOfflineGraphCommands } from './buildNativeOfflineGraphCommands';
 import { type captureOfflineRenderInput } from './captureOfflineRenderInput';
 import { checkCancel } from './checkCancel';
+import { createPrintedStereoBuffer } from './createPrintedStereoBuffer';
 import { deviceParameterOverlapReason } from './deviceParameterOverlapReason';
 import { nativeEngineHostedStripIds } from './nativeEngineHostedStripIds';
 import { nativeOfflineDeviceEntries } from './nativeOfflineDeviceEntries';
 import { type NativeOfflineHostedRuntime } from './nativeOfflineHostedDevice';
 import { nativeOfflineInstrumentSink } from './nativeOfflineInstrumentSink';
 import { nativeRefusedDeviceLane } from './nativeRefusedDeviceLane';
-import { printedStereoBuffer } from './printedStereoBuffer';
-import { projectNativeClipFade } from './projectNativeClipFade';
 import { projectNativeOfflineMidiCommands } from './projectNativeOfflineMidiCommands';
 import { projectOfflineAudioClipPlaybacks } from './projectOfflineAudioClipPlaybacks';
 import { projectOfflineVcaAutomationCommands } from './projectOfflineVcaAutomationCommands';
@@ -124,10 +119,28 @@ import { projectStripAutomationWrites } from './projectStripAutomationWrites';
 import { readNativeOfflineHostedRuntime } from './readNativeOfflineHostedRuntime';
 import { readNativeOfflineMidiSource } from './readNativeOfflineMidiSource';
 import { renderTempoTimeline } from './renderTempoTimeline';
+import { resolveNativeOfflineGraphCommands } from './resolveNativeOfflineGraphCommands';
+import { resolveNativeProgrammeHooks, type NativeProgrammeHooksInput } from './resolveNativeProgrammeHooks';
+import { resolveNativeStripLanes, type NativeStripLanePolicy } from './resolveNativeStripLanes';
 import { resolveTrackClipsWithComping } from './resolveTrackClipsWithComping';
+import { scheduleNativeClipCommand } from './scheduleNativeClipCommand';
+
+type NativeOfflineCapturedInput = Pick<
+    ReturnType<typeof captureOfflineRenderInput>,
+    'renderContext' | 'scheduling' | 'nativeDevices' | 'loadedExternalInstanceIds' | 'acquireNativeSampleBank'
+>;
 
 export type NativeOfflineRenderInput = Readonly<{
-    captured?: ReturnType<typeof captureOfflineRenderInput>;
+    captured?: NativeOfflineCapturedInput;
+    /** Prebuilt strip/routing batches (subgraph print); mixdown's own builder runs when absent. */
+    graphCommands?: Readonly<{
+        stripCommands: readonly AudioGraphCommand[];
+        routingCommands: readonly AudioGraphCommand[];
+    }>;
+    /** Optional tally hooks for clip buffers and hosted-instrument MIDI commands (subgraph prints). */
+    programmeHooks?: NativeProgrammeHooksInput;
+    /** Per-track lane filter for target mixer/automation exclusion without losing leader lanes. */
+    stripLanePolicy?: NativeStripLanePolicy;
     transport: NativeGraphTransport;
     sampleRate: number;
     frameCount: number;
@@ -135,9 +148,12 @@ export type NativeOfflineRenderInput = Readonly<{
     /**
      * Render-time seconds after which no event starts: the musical end of the
      * region, before the tail the render runs on. Before each strip's latency
-     * compensation, which the projections add.
+     * compensation, which the projections add. Omitted by subgraph prints so
+     * clips and held notes play on into the tail instead of stopping at region end.
      */
-    regionEndSeconds: number;
+    regionEndSeconds?: number;
+    /** Subgraph freeze/bounce renders pass false so only their own abortSignal stops them. */
+    cancelOnExportFlag?: boolean;
     /**
      * The project master level, already bounded by the caller to the fader
      * law's own range — `0` up to `FADER_MAX_GAIN`, not `0…1`. The master fader
@@ -158,6 +174,18 @@ export type NativeOfflineRenderInput = Readonly<{
     resolveTempoAtBeat: OfflineTempoAtBeatResolver;
     /** Every strip this render builds, in project order. */
     renderableTracks: readonly Track[];
+    /**
+     * Tracks MIDI route resolution reads. Subgraph renders with MIDI-only sources
+     * pass the full set here so their notes still reach the audio strips this
+     * render builds. Absent, the renderable tracks answer.
+     */
+    midiProgrammeTracks?: readonly Track[];
+    /**
+     * Whether a muted routed source withholds its MIDI. Freeze and bounce
+     * subgraphs pass false to match their force-unmuted audio; Mixdown keeps
+     * the default, honoring mute.
+     */
+    honorMuted?: boolean;
     /**
      * Full project track list (including disabled tracks), used to resolve
      * disabled output sinks without falling back to `master`.
@@ -189,6 +217,13 @@ export type NativeOfflineRenderInput = Readonly<{
      * graph, hosted plugin latency included) ahead of `frameCount` and drop it.
      */
     printsCompensationHead?: boolean;
+    /**
+     * The part of the native render the export keeps. When present the backend
+     * fills only this output range of a destination buffer and discards the
+     * timeline history and printed programme head as bounded sections stream
+     * past them; when absent the whole native span is returned as before.
+     */
+    outputWindow?: Readonly<{ startFrame: number; frameCount: number }>;
 }>;
 
 export type NativeOfflineRenderResult =
@@ -208,55 +243,6 @@ function writeCommands(
 type ResolvedClip = ReturnType<typeof resolveTrackClipsWithComping>[number];
 type PlayableClipSource = { sourceId: string; buffer: AudioBuffer };
 
-type ClipPlaybackProjection = ReturnType<typeof projectOfflineAudioClipPlaybacks>[number];
-
-/**
- * A playback the region end cuts goes whole, so its fades keep the uncut clip's
- * shape, and sounds through a window that ends at the cut and closes itself.
- */
-function regionCutWindow(playback: ClipPlaybackProjection, sampleRate: number): { window?: AudioGraphClipWindow } {
-    if (playback.cutAfterSec === undefined) {
-        return {};
-    }
-    const parentFrames = secondsToFrames(playback.playDuration, sampleRate);
-    const toFrame = Math.min(parentFrames, secondsToFrames(playback.cutAfterSec, sampleRate));
-    // The engine refuses an empty window and declines the whole render; a playback this short has no frames to cut.
-    if (toFrame === 0) {
-        return {};
-    }
-    return {
-        window: {
-            fromFrame: 0,
-            toFrame,
-            atFrame: secondsToFrames(playback.startSec, sampleRate),
-            sampleRate,
-            closingFadeFrames: Math.min(toFrame, secondsToFrames(MICRO_FADE_SECONDS, sampleRate)),
-        },
-    };
-}
-
-function scheduleClipCommand(
-    trackId: string,
-    source: PlayableClipSource,
-    playback: ClipPlaybackProjection,
-    sampleRate: number
-): AudioGraphCommand {
-    return {
-        kind: 'schedule-clip',
-        playback: {
-            trackId,
-            source,
-            startTime: playback.startSec,
-            sourceOffsetSeconds: playback.bufferOffsetSec,
-            durationSeconds: playback.playDuration,
-            playbackRate: playback.playbackRate,
-            gain: playback.clipGainValue,
-            fade: projectNativeClipFade(playback),
-            ...regionCutWindow(playback, sampleRate),
-        },
-    };
-}
-
 function resolveOfflineSlewTickSeconds(input: NativeOfflineRenderInput): number {
     return automationSlewTickSecondsForGrain(
         input.captured?.scheduling.scheduleGrainMs ??
@@ -267,6 +253,17 @@ function resolveOfflineSlewTickSeconds(input: NativeOfflineRenderInput): number 
 
 function resolveAllProjectTracks(input: NativeOfflineRenderInput): readonly Track[] {
     return input.projectTracks ?? input.captured?.renderContext.tracks?.tracks ?? input.renderableTracks;
+}
+
+function resolveNativeOutputWindow(input: NativeOfflineRenderInput): {
+    outputFrameCount: number;
+    destination: AudioBuffer;
+    cropStartFrame: number;
+} {
+    const outputFrameCount = input.outputWindow?.frameCount ?? input.frameCount;
+    const destination = createPrintedStereoBuffer({ frameCount: outputFrameCount, sampleRate: input.sampleRate });
+    const cropStartFrame = input.outputWindow?.startFrame ?? 0;
+    return { outputFrameCount, destination, cropStartFrame };
 }
 
 export async function renderOfflineWithNativeEngine(
@@ -286,12 +283,13 @@ export async function renderOfflineWithNativeEngine(
         renderableTracks,
         scheduledTracks,
         contributingTrackIds,
-        soloGatedByTrackId,
         vcaMultiplierByTrackId,
         onWarning,
         onProgress,
         abortSignal,
     } = input;
+    const programmeHooks = resolveNativeProgrammeHooks(input.programmeHooks);
+    const cancelOptions = { cancelOnExportFlag: input.cancelOnExportFlag };
 
     const bufferedWarnings: string[] = [];
     const warn = (message: string): void => {
@@ -333,14 +331,7 @@ export async function renderOfflineWithNativeEngine(
         input.hostedPluginRuntime ?? readNativeOfflineHostedRuntime(input.captured?.loadedExternalInstanceIds);
 
     // ── Strips and routing, on the same precedence the web path decides them ─
-    const { stripCommands, routingCommands } = buildNativeOfflineGraphCommands({
-        renderableTracks,
-        projectTracks: input.projectTracks,
-        captured: input.captured,
-        contributingTrackIds,
-        soloGatedByTrackId,
-        vcaMultiplierByTrackId,
-    });
+    const { stripCommands, routingCommands } = resolveNativeOfflineGraphCommands(input);
 
     // ── Programme: automation writes and clip playbacks per scheduled track ─
     // The decoded audio an audio clip plays, or `null` (warned) when it has none worth scheduling.
@@ -381,16 +372,18 @@ export async function renderOfflineWithNativeEngine(
         if (source === null) {
             return { outcome: 'declined', reason: 'the MIDI projection is not configured for the native render' };
         }
-        return {
-            outcome: 'converted',
-            commands: projectNativeOfflineMidiCommands({
-                track,
-                hostedRuntime,
-                source,
-                regionEndSeconds,
-                compensationDelaySeconds: compensationDelay,
-            }),
-        };
+        const commands = projectNativeOfflineMidiCommands({
+            track,
+            stripTracks: input.midiProgrammeTracks ?? renderableTracks,
+            hostedRuntime,
+            source,
+            honorMuted: input.honorMuted,
+            regionEndSeconds,
+            durationSeconds,
+            compensationDelaySeconds: compensationDelay,
+        });
+        programmeHooks.onMidiNotesScheduled(commands);
+        return { outcome: 'converted', commands };
     }
 
     function buildTrackProgramme(track: Track): ProgrammeConversion {
@@ -402,9 +395,10 @@ export async function renderOfflineWithNativeEngine(
         const vcaMultiplier = activeVca ? 1 : (vcaMultiplierByTrackId.get(track.id) ?? 1);
 
         const deviceEntries = nativeOfflineDeviceEntries(track, hostedRuntime);
+        const stripLanes = resolveNativeStripLanes(input.stripLanePolicy, track.id, automationLanes);
         const refusedLane = nativeRefusedDeviceLane({
             track,
-            lanes: automationLanes,
+            lanes: stripLanes,
             deviceEntries,
             law: deviceParameterLaw,
         });
@@ -425,7 +419,7 @@ export async function renderOfflineWithNativeEngine(
         const automation = projectStripAutomationWrites({
             track,
             admittedSendBusIds: track.sends.filter((send) => busIds.has(send.busId)).map((send) => send.busId),
-            lanes: automationLanes,
+            lanes: stripLanes,
             regionStartSeconds: regionStartSec,
             durationSeconds,
             changes,
@@ -481,8 +475,8 @@ export async function renderOfflineWithNativeEngine(
             if (clip.muted || clip.endBeat <= regionStartBeat) {
                 continue;
             }
-            if (clip.type === 'midi' && voicedByInstrument) {
-                // Voiced through `schedule-midi` above.
+            if (clip.type === 'midi' && (voicedByInstrument || Boolean(track.midiOutputTrackId))) {
+                // Voiced through `schedule-midi` above, or on the routed destination track.
                 continue;
             }
             if (clip.type !== 'audio') {
@@ -517,8 +511,11 @@ export async function renderOfflineWithNativeEngine(
                 continue;
             }
             remainingClipSlots -= playbacks.length;
+            programmeHooks.onBufferScheduled(source.buffer, playbacks);
 
-            commands.push(...playbacks.map((playback) => scheduleClipCommand(track.id, source, playback, sampleRate)));
+            commands.push(
+                ...playbacks.map((playback) => scheduleNativeClipCommand(track.id, source, playback, sampleRate))
+            );
         }
         return { outcome: 'converted', commands };
     }
@@ -563,28 +560,37 @@ export async function renderOfflineWithNativeEngine(
             { commands: routingCommands, attempt: 'route the outputs and sends' },
             { commands: programmeCommands, attempt: 'schedule the programme' },
         ];
-        const batchFailure = await applyNativeOfflineBatches(backend, batches, abortSignal);
+        const batchFailure = await applyNativeOfflineBatches(backend, batches, abortSignal, cancelOptions);
         if (batchFailure) {
             return batchFailure;
         }
-        checkCancel(abortSignal);
+        checkCancel(abortSignal, cancelOptions);
         onProgress?.(0.5);
 
-        let rendered: PlanarStereo;
+        const { outputFrameCount, destination, cropStartFrame } = resolveNativeOutputWindow(input);
         try {
-            rendered = await backend.render(frameCount, {
-                abortSignal,
-                printsCompensationHead: input.printsCompensationHead === true,
-            });
+            await backend.renderInto(
+                {
+                    frameCount: outputFrameCount,
+                    left: destination.getChannelData(0),
+                    right: destination.getChannelData(1),
+                },
+                frameCount,
+                {
+                    abortSignal,
+                    printsCompensationHead: input.printsCompensationHead === true,
+                    cropStartFrame,
+                }
+            );
         } catch (error: unknown) {
-            return answerNativeRenderFailure(error, abortSignal);
+            return answerNativeRenderFailure(error, abortSignal, cancelOptions);
         }
-        checkCancel(abortSignal);
-        const buffer = printedStereoBuffer(rendered, { frameCount, sampleRate, masterGainValue });
+        checkCancel(abortSignal, cancelOptions);
+        applyPrintedMasterGain(destination, masterGainValue);
         for (const message of bufferedWarnings) {
             onWarning?.(message);
         }
-        return { outcome: 'rendered', buffer };
+        return { outcome: 'rendered', buffer: destination };
     } finally {
         backend.dispose();
     }

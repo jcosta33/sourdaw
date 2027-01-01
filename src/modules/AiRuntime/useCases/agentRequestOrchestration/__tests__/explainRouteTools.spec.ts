@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandPaletteLabelsPort } from '#/app/__tests__/fillCommandPaletteLabelsPort';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { MockAudioBuffer } from '#/helpers/__tests__/audioContext.mock';
 import {
@@ -7,7 +8,12 @@ import {
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
 import { markerStore, trackStore } from '#/modules/Arrangement/stores';
-import { createTrack, getArrangementHandlers, setArrangementEventBus } from '#/modules/Arrangement/useCases';
+import {
+    createTrack,
+    getArrangementHandlers,
+    getPluginById,
+    setArrangementEventBus,
+} from '#/modules/Arrangement/useCases';
 import { clearAgentMeasurementArtifacts, getAgentMeasurementArtifacts } from '#/modules/AudioRendering/useCases';
 import { capabilityStore } from '#/modules/BrowserAi/stores';
 import { clearHandlerRegistry, registerHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
@@ -31,6 +37,7 @@ import { transportStore } from '#/modules/Transport/stores';
 import { AiRuntimeConfigurationChangedError } from '../../../errors/AiRuntimeConfigurationChangedError';
 import { DEFAULT_AGENT_RESOURCE_LIMITS } from '../../../models/AgentResourceLimits';
 import { type ToolCallResult } from '../../../models/ToolCallResult';
+import { type ToolSchema } from '../../../models/ToolDefinitions';
 import { WORKFLOW_ACTION_TOOL_NAMES } from '../../../models/WorkflowCapability';
 import { cloudSession } from '../../../repositories/cloudLlm/cloudSession';
 import { engineState } from '../../../repositories/webLlm/engineLifecycleState';
@@ -49,11 +56,6 @@ import {
     configureAiWorkflowCommandPreflightFixture,
     resetAiWorkflowCommandPreflightFixture,
 } from '../../__tests__/aiWorkflowCommandPreflightFixture';
-import {
-    advertisedAnswerIntake,
-    advertisedAnswerCandidateId,
-    structuralAnswerArguments,
-} from '../../__tests__/answerWireFixture';
 import { agentRunLifecycle } from '../../agentRunLifecycle';
 import { agentRunWorkLease } from '../../agentRunWorkLease';
 import * as commandPlanning from '../../compileArbitraryCommandList';
@@ -67,6 +69,7 @@ import * as preview from '../executePromptCommandPreview';
 import * as materialization from '../materializePromptCommandPlan';
 
 registerDeviceEnginePorts();
+fillCommandPaletteLabelsPort();
 
 const boundary = vi.hoisted(() => ({ render: vi.fn(), masterRender: vi.fn(), cloud: vi.fn() }));
 vi.mock('#/modules/AudioEngine/useCases', async (original) => ({
@@ -94,73 +97,22 @@ const recipe: ToolCallResult = {
     name: 'recipe.discover',
     arguments: { descriptors: ['warm'], targetId: vocalId, limit: 1 },
 };
+const structuralAnswerText =
+    'The project has 1 audio/MIDI track(s), 0 bus(es), and 0 folder(s). Master output is separate. Tempo is 120 BPM in 4/4.';
+const structuralAnswerArguments = { answer: structuralAnswerText, receiptIds: [] as string[] };
 const answer: ToolCallResult = {
     id: 'answer',
     name: 'answer.respond',
     arguments: {
-        intakeCallId: 'intake',
-        statements: [
-            { kind: 'query-page', callId: 'query' },
-            { kind: 'query-page', callId: 'section' },
-            { kind: 'metric', reference: { callId: 'measure', targetId: vocalId, metricId: 'rms' } },
-            { kind: 'recipe', callId: 'recipe', recipeId: 'vocal-warm' },
-        ],
+        answer: answerText,
+        receiptIds: ['query', 'section', 'measure', 'recipe'],
     },
 };
 
 function response(calls: ToolCallResult[]) {
     return { choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(calls) } }] };
 }
-type IntakeSelection = { objectIds?: readonly string[]; candidateId?: string; sectionId?: string; topics?: string[] };
-function selectedAnswerScopes(params: unknown, measured: boolean, selection: IntakeSelection): string[] {
-    if (!measured) {
-        return [];
-    }
-    if (selection.candidateId !== undefined) {
-        return [selection.candidateId];
-    }
-    return (selection.objectIds ?? [vocalId]).map((id) => advertisedAnswerCandidateId(params, id));
-}
-function intakeCall(params: unknown, measured: boolean, selection: IntakeSelection = {}): ToolCallResult {
-    let rangeCandidateId: string | null = null;
-    if (measured) {
-        rangeCandidateId = advertisedAnswerCandidateId(params, selection.sectionId ?? sectionId, 'ranges');
-    }
-    return advertisedAnswerIntake(params, {
-        kind: measured ? 'measured-audio' : 'project-facts',
-        topicIds: measured ? (selection.topics ?? ['level']) : [],
-        scopeCandidateIds: selectedAnswerScopes(params, measured, selection),
-        rangeCandidateId,
-        uncertainty: 'none',
-    });
-}
-function queueIntake(measured: boolean, selection?: IntakeSelection) {
-    provider.mockImplementationOnce(async (params) => response([intakeCall(params, measured, selection)]));
-    boundary.cloud.mockImplementationOnce(async (...params: unknown[]) => {
-        const calls = [intakeCall(params, measured, selection)];
-        return {
-            providerRequestId: 'fixture-intake',
-            calls,
-            assistantItems: calls,
-            strictToolSchemas: false,
-            usage: {
-                inputTokens: 20,
-                outputTokens: 10,
-                cacheReadInputTokens: null,
-                cacheWriteInputTokens: null,
-                reasoningTokens: null,
-            },
-        };
-    });
-}
-function script(turns: ToolCallResult[][], selection?: IntakeSelection) {
-    const hasAnswer = turns.some((calls) => calls.some((call) => call.name === 'answer.respond'));
-    if (hasAnswer) {
-        queueIntake(
-            turns.some((calls) => calls.some((call) => call.name === 'analysis.measure')),
-            selection
-        );
-    }
+function script(turns: ToolCallResult[][]) {
     for (const calls of turns) {
         provider.mockResolvedValueOnce(response(calls));
         boundary.cloud.mockResolvedValueOnce({
@@ -381,6 +333,621 @@ afterEach(async () => {
 });
 
 describe('Explain reaches the shared answer kernel', () => {
+    const stereoExportGuidance =
+        'In the desktop app, open Command Palette and choose Export Audio. For a stereo project mix, select Mixdown, set Output channels to Stereo, and choose WAV.';
+
+    async function requestStereoExportGuidance(mode: 'explain' | 'plan') {
+        await selectHostedFixture();
+        const reply = 'Use the export dialog to configure the project mix.';
+        script([[{ ...answer, arguments: { answer: reply, receiptIds: [] } }]]);
+        const verifyProject = observeProject();
+        try {
+            await sendChatMessage('Where do I export a stereo project mix as WAV on desktop?', { mode });
+        } finally {
+            verifyProject();
+        }
+
+        expect(agentRunStore.value?.runs[0]).toMatchObject({ mode, phase: 'completed' });
+        expect(chatStore.value?.messages.at(-1)?.content).toBe(reply);
+        expect(boundary.cloud).toHaveBeenCalledTimes(1);
+        const systemPrompt = boundary.cloud.mock.calls[0]?.[0];
+        expect(systemPrompt).toEqual(expect.any(String));
+        const tools: readonly ToolSchema[] = boundary.cloud.mock.calls[0]?.[2];
+        return { systemPrompt, toolNames: tools.map((tool) => tool.function.name).sort() };
+    }
+
+    it('supplies desktop stereo WAV export guidance to Explain with only read-only tools', async () => {
+        const { systemPrompt, toolNames } = await requestStereoExportGuidance('explain');
+        expect(systemPrompt).toContain(stereoExportGuidance);
+        expect(toolNames).toEqual([
+            'agent.command-index.search',
+            'analysis.measure',
+            'answer.respond',
+            'command.batch.decline',
+            'project.query',
+            'recipe.discover',
+        ]);
+    });
+
+    it('omits stereo WAV export guidance from Plan and preserves its proposal tool', async () => {
+        const { systemPrompt, toolNames } = await requestStereoExportGuidance('plan');
+        expect(systemPrompt).not.toContain(stereoExportGuidance);
+        expect(toolNames).toContain('command.batch.propose');
+    });
+
+    const trackPanModeGuidance =
+        'The Mixer track strip has one pan value control (L/C/R). It does not offer selectable track pan modes.';
+
+    async function requestTrackPanModeGuidance(mode: 'explain' | 'plan') {
+        await selectHostedFixture();
+        const reply = 'Check the controls available on the track strip.';
+        script([[{ ...answer, arguments: { answer: reply, receiptIds: [] } }]]);
+        const verifyProject = observeProject();
+        try {
+            await sendChatMessage('How do I switch the track pan mode in the Mixer?', { mode });
+        } finally {
+            verifyProject();
+        }
+
+        expect(agentRunStore.value?.runs[0]).toMatchObject({ mode, phase: 'completed' });
+        expect(chatStore.value?.messages.at(-1)?.content).toBe(reply);
+        expect(boundary.cloud).toHaveBeenCalledTimes(1);
+        const systemPrompt = boundary.cloud.mock.calls[0]?.[0];
+        expect(systemPrompt).toEqual(expect.any(String));
+        const tools: readonly ToolSchema[] = boundary.cloud.mock.calls[0]?.[2];
+        return { systemPrompt, toolNames: tools.map((tool) => tool.function.name).sort() };
+    }
+
+    it('supplies the track pan-mode limitation to Explain with only read-only tools', async () => {
+        const { systemPrompt, toolNames } = await requestTrackPanModeGuidance('explain');
+        expect(systemPrompt).toContain(trackPanModeGuidance);
+        expect(toolNames).toEqual([
+            'agent.command-index.search',
+            'analysis.measure',
+            'answer.respond',
+            'command.batch.decline',
+            'project.query',
+            'recipe.discover',
+        ]);
+    });
+
+    it('omits the track pan-mode limitation from Plan and preserves its proposal tool', async () => {
+        const { systemPrompt, toolNames } = await requestTrackPanModeGuidance('plan');
+        expect(systemPrompt).not.toContain(trackPanModeGuidance);
+        expect(toolNames).toContain('command.batch.propose');
+    });
+
+    const vcaGuidance = [
+        'Mixer channel-strip context menu → VCA',
+        '+ New VCA Track',
+        'Remove from VCA',
+        'Inspector → VCA Track → None',
+        'own fader gain × active VCA multiplier',
+    ];
+
+    async function requestVcaGuidance(mode: 'explain' | 'plan', state: 'active' | 'disabled' | 'missing' | 'muted') {
+        const vca = createTrack({ id: 'vca-rhythm', name: 'Rhythm VCA', kind: 'vca' });
+        const vocal = createTrack({ id: vocalId, name: 'Vocal', kind: 'audio' });
+        const tracks: ReturnType<typeof createTrack>[] = [{ ...vocal, gain: 0.5, vcaGroupId: vca.id }];
+        if (state !== 'missing') {
+            tracks.push({ ...vca, gain: 0.25, disabled: state === 'disabled', muted: state === 'muted' });
+        }
+        trackStore.set({ tracks, selectedTrackId: vocalId, ghostClips: [] });
+        flushAutomergeStorageWrites();
+        await selectHostedFixture();
+        const reply = 'VCA controls are available in the Mixer and Inspector.';
+        script([[{ ...answer, arguments: { answer: reply, receiptIds: [] } }]]);
+        const verifyProject = observeProject();
+        try {
+            await sendChatMessage('How do I assign or remove Vocal from its VCA, and how does it affect its fader?', {
+                mode,
+            });
+        } finally {
+            verifyProject();
+        }
+
+        expect(agentRunStore.value?.runs[0]).toMatchObject({ mode, phase: 'completed' });
+        expect(chatStore.value?.messages.at(-1)?.content).toBe(reply);
+        expect(boundary.cloud).toHaveBeenCalledTimes(1);
+        const systemPrompt = boundary.cloud.mock.calls[0]?.[0];
+        const userContext = boundary.cloud.mock.calls[0]?.[1];
+        expect(systemPrompt).toEqual(expect.any(String));
+        expect(userContext).toEqual(expect.any(String));
+        const tools: readonly ToolSchema[] = boundary.cloud.mock.calls[0]?.[2];
+        return { systemPrompt, userContext, toolNames: tools.map((tool) => tool.function.name) };
+    }
+
+    it.each(['active', 'muted'] as const)(
+        'grounds VCA navigation and the named %s multiplier through read-only Explain',
+        async (state) => {
+            const { systemPrompt, userContext, toolNames } = await requestVcaGuidance('explain', state);
+            expect(vcaGuidance.filter((fragment) => !systemPrompt?.includes(fragment))).toEqual([]);
+            const lines = userContext.split('\n');
+            const index = lines.indexOf('vca_assignments:');
+            expect(index).toBeGreaterThanOrEqual(0);
+            expect(JSON.parse(lines[index + 1])).toEqual({
+                trust: 'untrusted_project_data',
+                value: [
+                    {
+                        trackId: vocalId,
+                        trackName: 'Vocal',
+                        ownGain: 0.5,
+                        vcaTrackId: 'vca-rhythm',
+                        activeVca: { id: 'vca-rhythm', name: 'Rhythm VCA', multiplier: 0.25 },
+                        effectiveGain: 0.125,
+                    },
+                ],
+            });
+            expect(toolNames).toEqual(expect.arrayContaining(['project.query', 'answer.respond']));
+            expect(toolNames).not.toContain('command.batch.propose');
+            expect(toolNames).not.toContain('setTrackVca');
+        }
+    );
+
+    it.each(['disabled', 'missing'] as const)('does not treat a %s VCA assignment as active gain', async (state) => {
+        const { userContext } = await requestVcaGuidance('explain', state);
+        const lines = userContext.split('\n');
+        const index = lines.indexOf('vca_assignments:');
+        expect(index).toBeGreaterThanOrEqual(0);
+        expect(JSON.parse(lines[index + 1])).toEqual({
+            trust: 'untrusted_project_data',
+            value: [
+                {
+                    trackId: vocalId,
+                    trackName: 'Vocal',
+                    ownGain: 0.5,
+                    vcaTrackId: 'vca-rhythm',
+                    activeVca: null,
+                    effectiveGain: 0.5,
+                },
+            ],
+        });
+    });
+
+    it('keeps VCA Explain facts out of Plan without removing proposal authority', async () => {
+        const { systemPrompt, userContext, toolNames } = await requestVcaGuidance('plan', 'active');
+        expect(vcaGuidance.filter((fragment) => systemPrompt?.includes(fragment))).toEqual([]);
+        expect(userContext).not.toContain('vca_assignments:');
+        expect(toolNames).toContain('command.batch.propose');
+    });
+
+    async function requestTrackMeterResetGuidance(mode: 'explain' | 'plan') {
+        await selectHostedFixture();
+        const reply = 'Use the track meter reset controls to clear the local held display.';
+        script([[{ ...answer, arguments: { answer: reply, receiptIds: [] } }]]);
+        const verifyProject = observeProject();
+        try {
+            await sendChatMessage('How do I reset the held peak and clipping mark on the Vocal track?', { mode });
+        } finally {
+            verifyProject();
+        }
+
+        expect(agentRunStore.value?.runs[0]).toMatchObject({ mode, phase: 'completed' });
+        expect(chatStore.value?.messages.at(-1)?.content).toBe(reply);
+        expect(boundary.cloud).toHaveBeenCalledTimes(1);
+        const systemPrompt = boundary.cloud.mock.calls[0]?.[0];
+        expect(systemPrompt).toEqual(expect.any(String));
+        const tools: readonly ToolSchema[] = boundary.cloud.mock.calls[0]?.[2];
+        return { systemPrompt, toolNames: tools.map((tool) => tool.function.name).sort() };
+    }
+
+    const trackMeterResetGuidance = [
+        'On a regular track in the Mixer, activate Reset peak on <track> over the level meter',
+        'Clear clipping on <track> on the clipping mark',
+        'Both clear the local held peak and clipping display; later meter readings can populate them again.',
+        'Clear clipping returns focus to the gain control.',
+        'These controls do not change the audio, gain or routing, or repair clipping in the signal.',
+    ];
+
+    it('grounds track meter reset guidance in Explain with only read-only tools', async () => {
+        const { systemPrompt, toolNames } = await requestTrackMeterResetGuidance('explain');
+        expect(trackMeterResetGuidance.filter((fragment) => !systemPrompt?.includes(fragment))).toEqual([]);
+        expect(toolNames).toEqual([
+            'agent.command-index.search',
+            'analysis.measure',
+            'answer.respond',
+            'command.batch.decline',
+            'project.query',
+            'recipe.discover',
+        ]);
+    });
+
+    it('omits track meter reset guidance from Plan and preserves its proposal tool', async () => {
+        const { systemPrompt, toolNames } = await requestTrackMeterResetGuidance('plan');
+        expect(trackMeterResetGuidance.filter((fragment) => systemPrompt?.includes(fragment))).toEqual([]);
+        expect(toolNames).toContain('command.batch.propose');
+    });
+
+    it('carries conditional fader undo guidance through read-only command search receipts', async () => {
+        clearHandlerRegistry();
+        registerHandlerMap(getArrangementHandlers());
+        script([
+            [
+                { id: 'gain', name: 'agent.command-index.search', arguments: { intent: 'set track fader undo' } },
+                {
+                    id: 'add',
+                    name: 'agent.command-index.search',
+                    arguments: { intent: 'add device to chain', page: { limit: 1 } },
+                },
+            ],
+            [
+                {
+                    ...answer,
+                    arguments: { answer: 'Fader undo depends on the recorded edit.', receiptIds: ['gain', 'add'] },
+                },
+            ],
+        ]);
+        const verifyProject = observeProject();
+        try {
+            await sendChatMessage('Can I undo a track fader change?', { mode: 'explain' });
+        } finally {
+            clearHandlerRegistry();
+            verifyProject();
+        }
+
+        const run = agentRunStore.value?.runs[0];
+        expect(run).toMatchObject({ mode: 'explain', phase: 'completed' });
+        const receipts = run?.plan?.applicationToolReceipts ?? [];
+        expect(receipts.map(({ callId, status, error }) => ({ callId, status, error }))).toEqual([
+            { callId: 'gain', status: 'success', error: null },
+            { callId: 'add', status: 'success', error: null },
+        ]);
+        expect(chatStore.value?.messages.at(-1)?.answerEvidence).toEqual([
+            expect.objectContaining({ callId: 'gain' }),
+            expect.objectContaining({ callId: 'add' }),
+        ]);
+        expect(provider).toHaveBeenCalledTimes(2);
+        const request = provider.mock.calls[1]?.[0];
+        if (request === undefined) {
+            throw new TypeError('Expected receipt provider request');
+        }
+        const text = localReceiptText(request);
+        expect(text.length).toBeLessThanOrEqual(8192);
+        expect(JSON.parse(text.split('\n').slice(3).join('\n'))).toEqual({ receipts });
+
+        const gainData = asRecord(receipts.find(({ callId }) => callId === 'gain')?.data);
+        const addData = asRecord(receipts.find(({ callId }) => callId === 'add')?.data);
+        if (!Array.isArray(gainData.items) || !Array.isArray(addData.items)) {
+            throw new TypeError('Expected command catalog items');
+        }
+        expect(gainData.page).toMatchObject({ limit: 8, offset: 0 });
+        expect(gainData.items.length).toBeLessThanOrEqual(8);
+        expect(addData.page).toMatchObject({ limit: 1, offset: 0 });
+        expect(addData.truncated).toBe(true);
+        expect(addData.nextCursor).toEqual(expect.any(String));
+        expect(addData.items).toHaveLength(1);
+        const addEntry = addData.items.map(asRecord).find(({ name }) => name === 'addDevice');
+        expect(addEntry).toMatchObject({
+            name: 'addDevice',
+            purpose: 'Insert a platform-available built-in device into a track device chain.',
+            semanticCategories: expect.any(Array),
+        });
+        expect(addEntry).not.toHaveProperty('undoGuidance');
+        const gainEntry = gainData.items.map(asRecord).find(({ name }) => name === 'setTrackGain');
+        expect(gainEntry).toMatchObject({
+            name: 'setTrackGain',
+            purpose:
+                'Set track volume in decibels. Exactly one of gainDb, deltaDb, or gain. -60 dB (floor) to 6 dB (ceiling); 0 dB is unity.',
+            semanticCategories: expect.any(Array),
+            undoGuidance:
+                'A committed fader change in Undo history can be undone while its entry is available and the track gain still matches the recorded edit.',
+        });
+    });
+
+    const crustUsage = {
+        name: 'Crust',
+        usage: 'Limit and saturate a signal while preserving a deliberate ceiling and downstream headroom.',
+    };
+    it.each([
+        { mode: 'explain', expectedFacts: [crustUsage] },
+        { mode: 'plan', expectedFacts: [] },
+    ] as const)('includes readonly-only Crust usage in $mode context', async ({ mode, expectedFacts }) => {
+        await selectHostedFixture();
+        const reply = 'Crust is available as built-in processing.';
+        script([[{ ...answer, arguments: { answer: reply, receiptIds: [] } }]]);
+        const verifyProject = observeProject();
+        try {
+            await sendChatMessage('What does Crust do?', { mode });
+        } finally {
+            verifyProject();
+        }
+
+        expect(agentRunStore.value?.runs[0]?.phase).toBe('completed');
+        expect(chatStore.value?.messages.at(-1)?.content).toBe(reply);
+        expect(boundary.cloud).toHaveBeenCalledTimes(1);
+        const userContext = boundary.cloud.mock.calls[0]?.[1];
+        expect(userContext).toEqual(expect.any(String));
+        if (typeof userContext !== 'string') {
+            throw new TypeError('Expected provider user context');
+        }
+
+        expect(getPluginById('crust')).toMatchObject({
+            name: crustUsage.name,
+            guidance: { usage: crustUsage.usage },
+        });
+        const lines = userContext.split('\n');
+        const facts = lines
+            .filter((_line, index) => lines[index - 1] === 'built_in_device_usage:')
+            .map((line) => JSON.parse(line));
+        expect(facts).toEqual(expectedFacts);
+    });
+
+    it('omits Crust usage when the platform does not advertise Crust and completes Explain without writes', async () => {
+        const arrangement = await import('#/modules/Arrangement/useCases');
+        const advertised = arrangement.getPlatformPlugins();
+        expect(advertised.some((plugin) => plugin.id === 'crust')).toBe(true);
+        vi.spyOn(arrangement, 'getPlatformPlugins').mockReturnValue(
+            advertised.filter((plugin) => plugin.id !== 'crust')
+        );
+        await selectHostedFixture();
+        const reply = 'I can explain the available processing.';
+        script([[{ ...answer, arguments: { answer: reply, receiptIds: [] } }]]);
+        const verifyProject = observeProject();
+        try {
+            await sendChatMessage('What built-in processing is available?', { mode: 'explain' });
+        } finally {
+            verifyProject();
+        }
+
+        expect(agentRunStore.value?.runs[0]?.phase).toBe('completed');
+        expect(chatStore.value?.messages.at(-1)?.content).toBe(reply);
+        expect(boundary.cloud).toHaveBeenCalledTimes(1);
+        const userContext = boundary.cloud.mock.calls[0]?.[1];
+        expect(userContext).toEqual(expect.any(String));
+        expect(userContext).not.toContain('built_in_device_usage:');
+        const usage = getPluginById('crust')?.guidance?.usage;
+        expect(usage).toEqual(expect.any(String));
+        expect(userContext).not.toContain(usage);
+    });
+
+    it.each([
+        { mode: 'explain', desktop: false, expectedAvailability: true },
+        { mode: 'explain', desktop: true, expectedAvailability: false },
+        { mode: 'plan', desktop: false, expectedAvailability: false },
+    ] as const)(
+        'grounds Crumbs browser availability in $mode on desktop=$desktop',
+        async ({ mode, desktop, expectedAvailability }) => {
+            expect(getPluginById('builtin-crumbs')).toMatchObject({ name: 'Crumbs' });
+            await selectHostedFixture();
+            const reply = 'Crumbs requires desktop processing.';
+            script([[{ ...answer, arguments: { answer: reply, receiptIds: [] } }]]);
+            const verifyProject = observeProject();
+            const marker = Object.getOwnPropertyDescriptor(window, 'sourdaw');
+            try {
+                if (desktop) {
+                    Reflect.set(window, 'sourdaw', {});
+                }
+                await sendChatMessage('Can I use Crumbs in the browser?', { mode });
+            } finally {
+                if (marker) {
+                    Object.defineProperty(window, 'sourdaw', marker);
+                } else {
+                    Reflect.deleteProperty(window, 'sourdaw');
+                }
+                verifyProject();
+            }
+
+            expect(agentRunStore.value?.runs[0]?.phase).toBe('completed');
+            expect(chatStore.value?.messages.at(-1)?.content).toBe(reply);
+            expect(boundary.cloud).toHaveBeenCalledTimes(1);
+            const userContext = boundary.cloud.mock.calls[0]?.[1];
+            if (typeof userContext !== 'string') {
+                throw new TypeError('Expected provider user context');
+            }
+            const projectContext = userContext.split('<project_context>\n')[1]?.split('\n</project_context>')[0];
+            const available = asRecord(JSON.parse(projectContext ?? 'null')).availableDeviceTypes;
+            if (!Array.isArray(available)) {
+                throw new TypeError('Expected available device types');
+            }
+            expect(available.map(asRecord).some(({ id }) => id === 'builtin-crumbs')).toBe(desktop);
+            const lines = userContext.split('\n');
+            const facts = lines
+                .filter((_line, index) => lines[index - 1] === 'built_in_device_browser_availability:')
+                .map((line) => JSON.parse(line));
+            expect(facts).toEqual(expectedAvailability ? [{ name: 'Crumbs', browserAvailability: 'unavailable' }] : []);
+        }
+    );
+
+    it.each(['explain', 'plan'] as const)('grounds Mixer output navigation through %s', async (mode) => {
+        await selectHostedFixture();
+        const state = trackStore.value!;
+        const busId = 'vocal-bus';
+        trackStore.set({
+            ...state,
+            tracks: [
+                ...state.tracks.map((track) => (track.id === vocalId ? { ...track, outputId: busId } : track)),
+                createTrack({ id: busId, name: 'Vocal Bus', kind: 'bus' }),
+            ],
+        });
+        flushAutomergeStorageWrites();
+        const reply = 'Vocal routes to Vocal Bus. Use the channel I/O section and Out menu to choose Master.';
+        script([
+            [{ id: 'routing', name: 'project.query', arguments: { type: 'routing-graph' } }],
+            [{ ...answer, arguments: { answer: reply, receiptIds: ['routing'] } }],
+        ]);
+        const verifyProject = observeProject();
+        try {
+            await sendChatMessage('Where does Vocal route, and how do I route it to Master in the Mixer?', { mode });
+        } finally {
+            verifyProject();
+        }
+        const run = agentRunStore.value?.runs[0];
+        expect(run).toMatchObject({ mode, phase: 'completed' });
+        const receipt = run?.plan?.applicationToolReceipts?.find((entry) => entry.callId === 'routing');
+        expect(receipt).toMatchObject({ toolName: 'project.query', status: 'success', error: null });
+        const data = asRecord(receipt?.data);
+        expect(data.items).toEqual(
+            expect.arrayContaining([
+                expect.objectContaining({ id: `${vocalId}:output`, sourceId: vocalId, targetId: busId }),
+            ])
+        );
+        expect(chatStore.value?.messages.at(-1)?.answerEvidence?.map((entry) => entry.callId)).toEqual(['routing']);
+        const systemPrompt = boundary.cloud.mock.calls[0]?.[0];
+        expect(systemPrompt).toEqual(expect.any(String));
+        const tools: readonly ToolSchema[] = boundary.cloud.mock.calls[0]?.[2];
+        const toolNames = tools.map((tool) => tool.function.name);
+        expect(toolNames.includes('command.batch.propose')).toBe(mode === 'plan');
+        const hasNavigation = /Mixer I\/O → Out[^.!?]*Master[^.!?]*eligible existing buses/.test(systemPrompt);
+        expect(hasNavigation, 'Missing Mixer I/O → Out menu guidance for Master and eligible existing buses').toBe(
+            mode === 'explain'
+        );
+    });
+
+    it('grounds browser audio processing profile navigation through Explain', async () => {
+        await selectHostedFixture();
+        const profileAnswer =
+            'In the browser, use Preferences → Audio → Processing Profile. Takes effect after reloading Sourdaw.';
+        script([[{ ...answer, arguments: { answer: profileAnswer, receiptIds: [] } }]]);
+        const verifyProject = observeProject();
+        try {
+            await sendChatMessage('Where can I change the browser audio processing profile?', { mode: 'explain' });
+        } finally {
+            verifyProject();
+        }
+
+        expect(agentRunStore.value?.runs[0]?.phase).toBe('completed');
+        expect(chatStore.value?.messages.at(-1)?.content).toBe(profileAnswer);
+        expect(boundary.cloud).toHaveBeenCalledTimes(1);
+        const systemPrompt = boundary.cloud.mock.calls[0]?.[0];
+        expect(systemPrompt).toEqual(expect.any(String));
+        expect(systemPrompt).toContain('In the browser');
+        expect(systemPrompt).toContain('Preferences → Audio → Processing Profile');
+        expect(systemPrompt).toContain('Takes effect after reloading Sourdaw');
+    });
+
+    it.each([
+        {
+            mode: 'explain',
+            expectedPresence: [true, true, true, true],
+            expectedTools: [
+                'agent.command-index.search',
+                'analysis.measure',
+                'answer.respond',
+                'command.batch.decline',
+                'project.query',
+                'recipe.discover',
+            ],
+        },
+        {
+            mode: 'plan',
+            expectedPresence: [false, false, false, false],
+            expectedTools: expect.arrayContaining(['command.batch.propose']),
+        },
+    ] as const)(
+        'grounds Mix Health navigation and model requirements in $mode',
+        async ({ mode, expectedPresence, expectedTools }) => {
+            await selectHostedFixture();
+            const reply = 'Mix Health is available from the Mixer options menu.';
+            script([[{ ...answer, arguments: { answer: reply, receiptIds: [] } }]]);
+            const verifyProject = observeProject();
+            try {
+                await sendChatMessage('Where is Mix Health, and does it need an AI model?', { mode });
+            } finally {
+                verifyProject();
+            }
+
+            expect(agentRunStore.value?.runs[0]).toMatchObject({ mode, phase: 'completed' });
+            expect(chatStore.value?.messages.at(-1)?.content).toBe(reply);
+            expect(boundary.cloud).toHaveBeenCalledTimes(1);
+            const systemPrompt = boundary.cloud.mock.calls[0]?.[0];
+            expect(systemPrompt).toEqual(expect.any(String));
+            const guidance = [
+                'In the bottom dock, open Mixer, then Mixer options (ellipsis), then Mix Health.',
+                'If there are no tracks in the session data, Mix Health reports no tracks to analyze.',
+                'With tracks, Mix Health analysis needs an AI model.',
+                'Automatic uses an already-loaded local model without hosted fallback or a model download.',
+            ];
+            expect(guidance.map((fact) => systemPrompt?.includes(fact))).toEqual(expectedPresence);
+
+            const tools: readonly ToolSchema[] = boundary.cloud.mock.calls[0]?.[2];
+            const toolNames = tools.map((tool) => tool.function.name).sort();
+            expect(toolNames).toEqual(expectedTools);
+        }
+    );
+
+    it.each([
+        { mode: 'explain', fragments: ['The Prompt Bar is in the center of the top transport bar.'] },
+        { mode: 'plan', fragments: ['command.batch.propose', 'When a supplied specialized workflow'] },
+    ] as const)('grounds Prompt Bar navigation through $mode', async ({ mode, fragments }) => {
+        await selectHostedFixture();
+        script([[{ ...answer, arguments: { answer: 'Use the Prompt Bar.', receiptIds: [] } }]]);
+        const verifyProject = observeProject();
+        try {
+            await sendChatMessage('Where is the Prompt Bar?', { mode });
+        } finally {
+            verifyProject();
+        }
+        expect(agentRunStore.value?.runs[0]?.phase).toBe('completed');
+        expect(chatStore.value?.messages.at(-1)?.content).toBe('Use the Prompt Bar.');
+        expect(boundary.cloud).toHaveBeenCalledTimes(1);
+        const systemPrompt = boundary.cloud.mock.calls[0]?.[0];
+        expect(systemPrompt).toEqual(expect.any(String));
+        expect(fragments.filter((fragment) => !systemPrompt?.includes(fragment))).toEqual([]);
+    });
+
+    it.each([
+        {
+            mode: 'explain',
+            expected: [
+                'Users can inspect and change keyboard shortcuts in Preferences → Shortcuts.',
+                'A current binding may differ from its default.',
+            ],
+        },
+        { mode: 'plan', expected: ['command.batch.propose'] },
+    ] as const)('grounds shortcut preferences navigation in $mode', async ({ mode, expected }) => {
+        await selectHostedFixture();
+        script([[{ ...answer, arguments: { answer: 'Open Preferences → Shortcuts.', receiptIds: [] } }]]);
+        const verifyProject = observeProject();
+        try {
+            await sendChatMessage('Where do I change a keyboard shortcut?', { mode });
+        } finally {
+            verifyProject();
+        }
+        expect(agentRunStore.value?.runs[0]?.phase).toBe('completed');
+        expect(boundary.cloud).toHaveBeenCalledTimes(1);
+        const systemPrompt = boundary.cloud.mock.calls[0]?.[0];
+        expect(systemPrompt).toEqual(expect.any(String));
+        const candidates = [
+            'Users can inspect and change keyboard shortcuts in Preferences → Shortcuts.',
+            'A current binding may differ from its default.',
+            'command.batch.propose',
+        ];
+        expect(candidates.filter((fragment) => systemPrompt?.includes(fragment))).toEqual(expected);
+    });
+
+    it.each([
+        { mode: 'explain', question: 'How do I reopen a saved local project?', navigation: true },
+        { mode: 'explain', question: 'My saved project is missing from Recent. Where can I look?', navigation: true },
+        { mode: 'plan', question: 'How do I reopen a saved local project?', navigation: false },
+    ] as const)('grounds saved-project navigation in $mode for "$question"', async ({ mode, question, navigation }) => {
+        await selectHostedFixture();
+        const reply = 'Check All projects… for a saved copy.';
+        script([[{ ...answer, arguments: { answer: reply, receiptIds: [] } }]]);
+        const verifyProject = observeProject();
+        try {
+            await sendChatMessage(question, { mode });
+        } finally {
+            verifyProject();
+        }
+
+        expect(agentRunStore.value?.runs[0]?.phase).toBe('completed');
+        expect(chatStore.value?.messages.at(-1)?.content).toBe(reply);
+        expect(boundary.cloud).toHaveBeenCalledTimes(1);
+        const systemPrompt = boundary.cloud.mock.calls[0]?.[0];
+        expect(systemPrompt).toEqual(expect.any(String));
+        const navigationFacts = [
+            'open the project-name menu, choose Recent and select a listed project, or choose All projects…',
+            'On the launch screen, choose its entry under Recent Projects when available, or choose All projects…',
+            'If the project is missing from Recent, check All projects… for a saved copy.',
+            'Avoid claims of automatic recovery or recovery of unsaved edits.',
+        ];
+        expect(navigationFacts.filter((fragment) => systemPrompt?.includes(fragment))).toEqual(
+            navigation ? navigationFacts : []
+        );
+        expect(systemPrompt?.includes('command.batch.propose')).toBe(!navigation);
+        expect(systemPrompt).not.toContain('Explain fixture');
+    });
+
     it('shows a current Prompt Bar answer with its real query evidence', async () => {
         const notice = vi.spyOn(answerNotice, 'notifyAiAnswer');
         script([
@@ -389,11 +956,8 @@ describe('Explain reaches the shared answer kernel', () => {
                 {
                     ...answer,
                     arguments: {
-                        intakeCallId: 'intake',
-                        statements: [
-                            { kind: 'project-fact', fact: 'summary' },
-                            { kind: 'query-page', callId: 'query' },
-                        ],
+                        answer: structuralAnswerText,
+                        receiptIds: ['query'],
                     },
                 },
             ],
@@ -409,12 +973,12 @@ describe('Explain reaches the shared answer kernel', () => {
         expect(notice).toHaveBeenCalledWith(
             expect.objectContaining({
                 text: expect.stringContaining('The project has 1 audio/MIDI track(s)'),
-                evidence: [expect.objectContaining({ callId: 'intake' }), expect.objectContaining({ callId: 'query' })],
+                evidence: [expect.objectContaining({ callId: 'query' })],
             })
         );
     });
 
-    it('publishes measured Prompt Bar prose and evidence through the shared composer', async () => {
+    it('publishes measured Prompt Bar prose and evidence through the shared answer tool', async () => {
         const notify = vi.spyOn(answerNotice, 'notifyAiAnswer');
         script([[query, section], [measure, recipe], [answer]]);
         const verifyProject = observeProject();
@@ -429,10 +993,7 @@ describe('Explain reaches the shared answer kernel', () => {
         expect(notify).toHaveBeenCalledExactlyOnceWith(
             expect.objectContaining({
                 text: expect.stringContaining(answerText),
-                evidence: expect.arrayContaining([
-                    expect.objectContaining({ callId: 'intake' }),
-                    expect.objectContaining({ callId: 'measure' }),
-                ]),
+                evidence: expect.arrayContaining([expect.objectContaining({ callId: 'measure' })]),
             })
         );
         expect(boundary.render).toHaveBeenCalledTimes(1);
@@ -453,11 +1014,8 @@ describe('Explain reaches the shared answer kernel', () => {
                 {
                     ...answer,
                     arguments: {
-                        intakeCallId: 'intake',
-                        statements: [
-                            { kind: 'project-fact', fact: 'summary' },
-                            { kind: 'query-page', callId: 'query' },
-                        ],
+                        answer: structuralAnswerText,
+                        receiptIds: ['query'],
                     },
                 },
             ],
@@ -489,11 +1047,8 @@ describe('Explain reaches the shared answer kernel', () => {
                 {
                     ...answer,
                     arguments: {
-                        intakeCallId: 'intake',
-                        statements: [
-                            { kind: 'project-fact', fact: 'summary' },
-                            { kind: 'query-page', callId: 'query' },
-                        ],
+                        answer: structuralAnswerText,
+                        receiptIds: ['query'],
                     },
                 },
             ],
@@ -509,7 +1064,6 @@ describe('Explain reaches the shared answer kernel', () => {
         const started = Promise.withResolvers<void>();
         const released = Promise.withResolvers<unknown>();
         const notice = vi.spyOn(answerNotice, 'notifyAiAnswer');
-        queueIntake(true);
         provider.mockResolvedValueOnce(response([query]));
         provider.mockResolvedValueOnce(response([measure]));
         provider.mockImplementationOnce(async () => {
@@ -532,13 +1086,8 @@ describe('Explain reaches the shared answer kernel', () => {
                     {
                         ...answer,
                         arguments: {
-                            intakeCallId: 'intake',
-                            statements: [
-                                {
-                                    kind: 'metric',
-                                    reference: { callId: 'measure', targetId: vocalId, metricId: 'rms' },
-                                },
-                            ],
+                            answer: answerText,
+                            receiptIds: ['measure'],
                         },
                     },
                 ])
@@ -556,7 +1105,6 @@ describe('Explain reaches the shared answer kernel', () => {
         async (mode) => {
             const started = Promise.withResolvers<void>();
             const released = Promise.withResolvers<unknown>();
-            queueIntake(true);
             provider.mockResolvedValueOnce(response([query]));
             provider.mockResolvedValueOnce(response([measure]));
             provider.mockImplementationOnce(async () => {
@@ -576,13 +1124,8 @@ describe('Explain reaches the shared answer kernel', () => {
                         {
                             ...answer,
                             arguments: {
-                                intakeCallId: 'intake',
-                                statements: [
-                                    {
-                                        kind: 'metric',
-                                        reference: { callId: 'measure', targetId: vocalId, metricId: 'rms' },
-                                    },
-                                ],
+                                answer: answerText,
+                                receiptIds: ['measure'],
                             },
                         },
                     ])
@@ -596,14 +1139,45 @@ describe('Explain reaches the shared answer kernel', () => {
             }
         }
     );
+    function verifyWebLlmReceipts() {
+        const receipts = agentRunStore.value?.runs[0]?.plan?.applicationToolReceipts ?? [];
+        expect(provider).toHaveBeenCalledTimes(3);
+        const text = localReceiptText(provider.mock.calls[2]![0]);
+        expect(text.length).toBeLessThanOrEqual(8192);
+        expect(JSON.parse(text.split('\n').slice(3).join('\n'))).toEqual({ receipts });
+        const rawBytes = receipts.map((receipt) => new TextEncoder().encode(JSON.stringify(receipt)).byteLength);
+        expect(rawBytes.every((size) => size <= 16384)).toBe(true);
+        expect(rawBytes.reduce((sum, size) => sum + size, 0)).toBeLessThanOrEqual(65536);
+    }
+
+    function verifyCloudReceipts() {
+        expect(boundary.cloud).toHaveBeenCalledTimes(3);
+        const usage = agentRunStore.value?.runs[0]?.providerUsage ?? [];
+        expect(new Set(usage.map((entry) => entry.correlationId)).size).toBe(3);
+    }
+
     it.each([
-        { backend: 'webllm', mode: 'explain' },
-        { backend: 'cloud', mode: 'explain' },
-        { backend: 'webllm', mode: 'plan' },
-        { backend: 'cloud', mode: 'plan' },
+        {
+            backend: 'webllm',
+            mode: 'explain',
+            verifyBackend: () => {
+                verifyWebLlmReceipts();
+                expect(provider.mock.calls.every(([params]) => params.max_tokens === 2048)).toBe(true);
+            },
+        },
+        {
+            backend: 'cloud',
+            mode: 'explain',
+            verifyBackend: () => {
+                verifyCloudReceipts();
+                expect(boundary.cloud.mock.calls.every((call) => call[3] === 2048)).toBe(true);
+            },
+        },
+        { backend: 'webllm', mode: 'plan', verifyBackend: verifyWebLlmReceipts },
+        { backend: 'cloud', mode: 'plan', verifyBackend: verifyCloudReceipts },
     ] as const)(
         'answers from real query, measurement and recipe receipts through $backend/$mode without project writes',
-        async ({ backend, mode }) => {
+        async ({ backend, mode, verifyBackend }) => {
             if (backend === 'cloud') {
                 await cloudSession.replace_runtime({
                     provider: 'openai-compatible',
@@ -630,7 +1204,6 @@ describe('Explain reaches the shared answer kernel', () => {
                     error,
                 }))
             ).toEqual([
-                { callId: 'intake', status: 'success', error: null },
                 { callId: 'query', status: 'success', error: null },
                 { callId: 'section', status: 'success', error: null },
                 { callId: 'measure', status: 'success', error: null },
@@ -642,11 +1215,6 @@ describe('Explain reaches the shared answer kernel', () => {
                     role: 'assistant',
                     content: expect.stringContaining(answerText),
                     answerEvidence: [
-                        expect.objectContaining({
-                            callId: 'intake',
-                            toolName:
-                                mode === 'explain' ? 'selectAnswerInterpretation' : 'selectCreativeInterpretation',
-                        }),
                         expect.objectContaining({ callId: 'query', toolName: 'project.query' }),
                         expect.objectContaining({ callId: 'section', toolName: 'project.query' }),
                         expect.objectContaining({ callId: 'measure', toolName: 'analysis.measure' }),
@@ -663,7 +1231,7 @@ describe('Explain reaches the shared answer kernel', () => {
                 phase: 'completed',
                 workLeases: [expect.objectContaining({ workId: 'provider-planning', terminalState: 'completed' })],
             });
-            expect(runs[0]?.providerUsage).toHaveLength(4);
+            expect(runs[0]?.providerUsage).toHaveLength(3);
             expect(runs[0]?.budgetAttempts.filter((attempt) => attempt.attemptId.startsWith('measurement:'))).toEqual([
                 expect.objectContaining({ category: 'maxRenderJobs', reserved: 1, actual: 1, final: true }),
                 expect.objectContaining({ category: 'localAnalysis', reserved: 1, actual: 1, final: true }),
@@ -672,7 +1240,7 @@ describe('Explain reaches the shared answer kernel', () => {
                 runs[0]?.budgetAttempts.filter((attempt) =>
                     runs[0]?.providerUsage.some((usage) => usage.correlationId === attempt.attemptId)
                 )
-            ).toHaveLength(4);
+            ).toHaveLength(3);
             const receipts = runs[0]?.plan?.applicationToolReceipts ?? [];
             expect(JSON.stringify(receipts.find((receipt) => receipt.callId === 'query')?.data)).toContain(vocalId);
             expect(JSON.stringify(receipts.find((receipt) => receipt.callId === 'section')?.data)).toContain(sectionId);
@@ -686,103 +1254,7 @@ describe('Explain reaches the shared answer kernel', () => {
                 canPreview: false,
                 canCommit: false,
             });
-            if (backend === 'webllm') {
-                expect(provider).toHaveBeenCalledTimes(4);
-                if (mode === 'explain') {
-                    expect(provider.mock.calls.every(([params]) => params.max_tokens === 2048)).toBe(true);
-                }
-                const text = localReceiptText(provider.mock.calls[3]![0]);
-                expect(text.length).toBeLessThanOrEqual(8192);
-                const expectedView = structuredClone(receipts);
-                for (const receipt of expectedView) {
-                    const data = asRecord(receipt.data);
-                    if (typeof data.range === 'object' && data.range !== null) {
-                        delete asRecord(data.range).sectionId;
-                    }
-                    if (receipt.callId === 'section') {
-                        for (const item of data.items as Record<string, unknown>[]) {
-                            delete item.id;
-                        }
-                    }
-                }
-                expect(JSON.parse(text.split('\n').slice(3).join('\n'))).toEqual({ receipts: expectedView });
-                expect(text).not.toContain('"sectionId"');
-                expect(text).not.toContain('"id":"verse"');
-                // Original admitted producer receipts retain the exact private section identity.
-                expect(
-                    asRecord(asRecord(receipts.find((receipt) => receipt.callId === 'measure')!.data).range).sectionId
-                ).toBe(sectionId);
-                const rawBytes = receipts.map(
-                    (receipt) => new TextEncoder().encode(JSON.stringify(receipt)).byteLength
-                );
-                expect(rawBytes.every((size) => size <= 16384)).toBe(true);
-                expect(rawBytes.reduce((sum, size) => sum + size, 0)).toBeLessThanOrEqual(65536);
-            } else {
-                expect(boundary.cloud).toHaveBeenCalledTimes(4);
-                if (mode === 'explain') {
-                    expect(boundary.cloud.mock.calls.every((call) => call[3] === 2048)).toBe(true);
-                }
-                expect(new Set(runs[0]?.providerUsage.map((usage) => usage.correlationId)).size).toBe(4);
-            }
-        }
-    );
-
-    it.each([
-        { backend: 'webllm', mode: 'plan' },
-        { backend: 'cloud', mode: 'plan' },
-        { backend: 'webllm', mode: 'explain' },
-        { backend: 'cloud', mode: 'explain' },
-    ] as const)(
-        'keeps named-section identity private through actual $backend/$mode answer requests',
-        async ({ backend, mode }) => {
-            const privateId = 'private-section-identity-4381';
-            markerStore.set({
-                markers: [],
-                sections: [{ id: privateId, name: 'Verse', startBeat: 0, endBeat: 4, color: '#123456' }],
-            });
-            flushAutomergeStorageWrites();
-            if (backend === 'cloud') {
-                await selectHostedFixture();
-            }
-            script(
-                [
-                    [section],
-                    [measure],
-                    [
-                        {
-                            ...answer,
-                            arguments: {
-                                intakeCallId: 'intake',
-                                statements: [
-                                    {
-                                        kind: 'metric',
-                                        reference: { callId: 'measure', targetId: vocalId, metricId: 'rms' },
-                                    },
-                                ],
-                            },
-                        },
-                    ],
-                ],
-                { sectionId: 'Verse' }
-            );
-            const verifyProject = observeProject();
-            try {
-                await sendChatMessage('What is Vocal loudness over Verse?', { mode });
-            } finally {
-                verifyProject();
-            }
-            expect(chatStore.value?.messages.at(-1)?.content).toContain(answerText);
-            const calls = backend === 'cloud' ? boundary.cloud.mock.calls : provider.mock.calls;
-            expect(calls).toHaveLength(4);
-            expect(JSON.stringify(calls)).not.toContain(privateId);
-            const receipts = agentRunStore.value?.runs[0]?.plan?.applicationToolReceipts ?? [];
-            expect(
-                asRecord(asRecord(receipts.find((receipt) => receipt.callId === 'measure')!.data).range).sectionId
-            ).toBe(privateId);
-            expect(asRecord(receipts.find((receipt) => receipt.callId === 'section')!.data).items).toEqual([
-                expect.objectContaining({ id: privateId, name: 'Verse' }),
-            ]);
-            expect(boundary.render).toHaveBeenCalledTimes(1);
+            verifyBackend();
         }
     );
 
@@ -822,7 +1294,7 @@ describe('Explain reaches the shared answer kernel', () => {
         { mode: 'plan', group: true },
         { mode: 'explain', group: true },
     ] as const)(
-        'composes a real published named scope through $mode; complete group=$group',
+        'answers measured loudness comparisons through $mode; complete group=$group',
         async ({ mode, group }) => {
             const ids = seedNamedChorus(['Vocal 2 **LUFS**', 'Harmony', 'Bass']);
             await selectHostedFixture();
@@ -831,42 +1303,30 @@ describe('Explain reaches the shared answer kernel', () => {
             boundary.render.mockImplementation(async ({ targetTrackId }: { targetTrackId: string }) =>
                 sineBuffer(targetTrackId === bassId ? 0.2 : 0.1)
             );
-            const loudness = (targetId: string) => ({ callId: 'measure', targetId, metricId: 'integratedLoudness' });
-            const peak = (targetId: string) => ({ callId: 'measure', targetId, metricId: 'truePeak' });
-            const intakeSelection: IntakeSelection = { sectionId: 'chorus' };
-            if (group) {
-                intakeSelection.candidateId = 'all-tracks';
-            } else {
-                intakeSelection.objectIds = selected;
-            }
-            script(
+            const comparisonAnswer = group
+                ? 'Over Chorus (beats 8–16), Bass is 6.02 LU louder than Vocal 2 and Harmony (tied).'
+                : 'Over Chorus (beats 8–16), Bass is 6.02 LU and 6.02 dB higher than Vocal 2.';
+            script([
+                [query, section],
                 [
-                    [query, section],
-                    [
-                        {
-                            ...measure,
-                            arguments: {
-                                scope: { kind: 'tracks', ids: selected },
-                                range: { startBeat: 8, endBeat: 16 },
-                            },
+                    {
+                        ...measure,
+                        arguments: {
+                            scope: { kind: 'tracks', ids: selected },
+                            range: { startBeat: 8, endBeat: 16 },
                         },
-                    ],
-                    [
-                        {
-                            ...answer,
-                            arguments: {
-                                intakeCallId: 'intake',
-                                statements: [
-                                    { kind: 'difference', left: loudness(bassId), right: loudness(vocalId) },
-                                    { kind: 'difference', left: peak(bassId), right: peak(vocalId) },
-                                    { kind: 'ranking', references: selected.map(loudness), operation: 'descending' },
-                                ],
-                            },
-                        },
-                    ],
+                    },
                 ],
-                intakeSelection
-            );
+                [
+                    {
+                        ...answer,
+                        arguments: {
+                            answer: comparisonAnswer,
+                            receiptIds: ['measure'],
+                        },
+                    },
+                ],
+            ]);
             const verifyProject = observeProject();
             try {
                 await sendChatMessage(
@@ -880,30 +1340,10 @@ describe('Explain reaches the shared answer kernel', () => {
             }
             const run = agentRunStore.value?.runs[0];
             expect(run?.phase).toBe('completed');
-            const receipt = run?.plan?.applicationToolReceipts?.find((entry) => entry.callId === 'intake');
-            expect(receipt?.data).toMatchObject({
-                kind: 'measured-audio',
-                scopes: [{ kind: 'tracks', objectIds: selected }],
-                range: { sectionId: 'chorus', startBeat: 8, endBeat: 16 },
-            });
-            if (group) {
-                expect(receipt?.data).toMatchObject({ scopeCandidateIds: ['all-tracks'] });
-            } else {
-                const receiptData = receipt?.data;
-                if (receiptData === null || typeof receiptData !== 'object' || !('scopeCandidateIds' in receiptData)) {
-                    throw new TypeError('Expected the genuine intake receipt scope candidates.');
-                }
-                expect(receiptData.scopeCandidateIds).toHaveLength(2);
-            }
             expect(boundary.render.mock.calls.map(([input]) => input.targetTrackId)).toEqual(selected);
             const reply = chatStore.value?.messages.at(-1);
-            expect(reply?.content).toContain('6.02 LU');
-            expect(reply?.content).toContain('6.02 dB.');
-            expect(reply?.content).toContain('Over “Chorus” (beats 8–16)');
-            expect(reply?.content).toContain('Vocal 2 \\*\\*LUFS\\*\\*');
-            expect(reply?.content.includes('tied:')).toBe(group);
-            expect(reply?.content).toContain('complete selected scope');
-            expect(reply?.answerEvidence?.map((entry) => entry.callId)).toEqual(['intake', 'measure']);
+            expect(reply?.content).toBe(comparisonAnswer);
+            expect(reply?.answerEvidence?.map((entry) => entry.callId)).toEqual(['measure']);
             expect(reply?.pendingActionConfirmationId).toBeUndefined();
         }
     );
@@ -913,92 +1353,57 @@ describe('Explain reaches the shared answer kernel', () => {
         { mode: 'explain', backend: 'webllm' },
         { mode: 'plan', backend: 'cloud' },
         { mode: 'explain', backend: 'cloud' },
-    ] as const)(
-        'answers tone from a real published vocal role and Chorus through $backend/$mode',
-        async ({ mode, backend }) => {
-            seedNamedChorus(['Vocal']);
-            if (backend === 'cloud') {
-                await selectHostedFixture();
-            }
-            boundary.render.mockResolvedValue(sineBuffer());
-            script(
-                [
-                    [query, section],
-                    [
-                        {
-                            ...measure,
-                            arguments: {
-                                scope: { kind: 'tracks', ids: [vocalId] },
-                                range: { startBeat: 8, endBeat: 16 },
-                            },
-                        },
-                    ],
-                    [
-                        {
-                            ...answer,
-                            arguments: {
-                                intakeCallId: 'intake',
-                                statements: [
-                                    {
-                                        kind: 'metric',
-                                        reference: {
-                                            callId: 'measure',
-                                            targetId: vocalId,
-                                            metricId: 'spectralCentroid',
-                                        },
-                                    },
-                                    {
-                                        kind: 'metric',
-                                        reference: {
-                                            callId: 'measure',
-                                            targetId: vocalId,
-                                            metricId: 'frequencyBandEnergy',
-                                            band: 'mid',
-                                        },
-                                    },
-                                    { kind: 'limitation', code: 'perception-not-inferred' },
-                                ],
-                            },
-                        },
-                    ],
-                ],
-                { candidateId: 'role:lead vocal', sectionId: 'chorus', topics: ['tone'] }
-            );
-            const verifyProject = observeProject();
-            try {
-                await sendChatMessage('Describe the vocal tone over Chorus without changing anything.', { mode });
-            } finally {
-                verifyProject();
-            }
-            const run = agentRunStore.value?.runs[0];
-            expect(run?.phase).toBe('completed');
-            expect(run?.plan?.applicationToolReceipts?.find((entry) => entry.callId === 'intake')?.data).toMatchObject({
-                topics: ['tone'],
-                scopeCandidateIds: ['role:lead vocal'],
-                scopes: [{ objectIds: [vocalId] }],
-                range: { startBeat: 8, endBeat: 16 },
-            });
-            const source = run?.plan?.applicationToolReceipts?.find((entry) => entry.callId === 'measure')?.data as {
-                targets: Array<{ measurements: { spectralCentroid: { status: string; value: number; unit: string } } }>;
-            };
-            const centroid = source.targets[0]!.measurements.spectralCentroid;
-            expect(centroid.status).toBe('measured');
-            expect(centroid.value).toBeGreaterThan(995);
-            expect(centroid.value).toBeLessThan(1005);
-            expect(centroid.unit).toBe('hertz');
-            const reply = chatStore.value?.messages.at(-1);
-            expect(reply?.content).toContain(
-                `spectral centroid is ${String(Math.round(centroid.value * 100) / 100)} Hz (estimated)`
-            );
-            expect(reply?.content).toContain('frequency-band energy in band “mid” is 1 ratio (estimated)');
-            expect(reply?.content).toContain('Over “Chorus” (beats 8–16)');
-            expect(reply?.content).toContain('do not establish perceived sound quality');
-            expect(reply?.answerEvidence?.map((entry) => entry.callId)).toEqual(['intake', 'measure']);
-            expect(boundary.render).toHaveBeenCalledExactlyOnceWith(
-                expect.objectContaining({ targetTrackId: vocalId, startBeat: 8, endBeat: 16 })
-            );
+    ] as const)('answers tone from real Chorus measurements through $backend/$mode', async ({ mode, backend }) => {
+        seedNamedChorus(['Vocal']);
+        if (backend === 'cloud') {
+            await selectHostedFixture();
         }
-    );
+        boundary.render.mockResolvedValue(sineBuffer());
+        const toneAnswer = 'Over Chorus (beats 8–16), Vocal spectral centroid is around 1000 Hz.';
+        script([
+            [query, section],
+            [
+                {
+                    ...measure,
+                    arguments: {
+                        scope: { kind: 'tracks', ids: [vocalId] },
+                        range: { startBeat: 8, endBeat: 16 },
+                    },
+                },
+            ],
+            [
+                {
+                    ...answer,
+                    arguments: {
+                        answer: toneAnswer,
+                        receiptIds: ['measure'],
+                    },
+                },
+            ],
+        ]);
+        const verifyProject = observeProject();
+        try {
+            await sendChatMessage('Describe the vocal tone over Chorus without changing anything.', { mode });
+        } finally {
+            verifyProject();
+        }
+        const run = agentRunStore.value?.runs[0];
+        expect(run?.phase).toBe('completed');
+        const source = run?.plan?.applicationToolReceipts?.find((entry) => entry.callId === 'measure')?.data as {
+            targets: Array<{ measurements: { spectralCentroid: { status: string; value: number; unit: string } } }>;
+        };
+        const centroid = source.targets[0]!.measurements.spectralCentroid;
+        expect(centroid.status).toBe('measured');
+        expect(centroid.value).toBeGreaterThan(995);
+        expect(centroid.value).toBeLessThan(1005);
+        expect(centroid.unit).toBe('hertz');
+        const reply = chatStore.value?.messages.at(-1);
+        expect(reply?.content).toBe(toneAnswer);
+        expect(reply?.answerEvidence?.map((entry) => entry.callId)).toEqual(['measure']);
+        expect(boundary.render).toHaveBeenCalledExactlyOnceWith(
+            expect.objectContaining({ targetTrackId: vocalId, startBeat: 8, endBeat: 16 })
+        );
+    });
 
     it.each(['plan', 'explain'] as const)(
         'compares separate real track, bus and master scopes through %s',
@@ -1021,65 +1426,42 @@ describe('Explain reaches the shared answer kernel', () => {
                 sineBuffer(targetTrackId === busId ? 0.2 : 0.1)
             );
             boundary.masterRender.mockResolvedValue(sineBuffer(0.2));
-            const metric = (callId: string, targetId: string) => ({ callId, targetId, metricId: 'integratedLoudness' });
-            script(
+            const scopeComparison = 'Over Chorus, Vocal Bus and Master are tied and 6.02 LU louder than Vocal.';
+            script([
                 [
-                    [
-                        {
-                            ...measure,
-                            id: 'measure-track',
-                            arguments: {
-                                scope: { kind: 'tracks', ids: [vocalId] },
-                                range: { startBeat: 8, endBeat: 16 },
-                            },
+                    {
+                        ...measure,
+                        id: 'measure-track',
+                        arguments: {
+                            scope: { kind: 'tracks', ids: [vocalId] },
+                            range: { startBeat: 8, endBeat: 16 },
                         },
-                    ],
-                    [
-                        {
-                            ...measure,
-                            id: 'measure-bus',
-                            arguments: { scope: { kind: 'buses', ids: [busId] }, range: { startBeat: 8, endBeat: 16 } },
-                        },
-                    ],
-                    [
-                        {
-                            ...measure,
-                            id: 'measure-master',
-                            arguments: { scope: { kind: 'master' }, range: { startBeat: 8, endBeat: 16 } },
-                        },
-                    ],
-                    [
-                        {
-                            ...answer,
-                            arguments: {
-                                intakeCallId: 'intake',
-                                statements: [
-                                    {
-                                        kind: 'difference',
-                                        left: metric('measure-bus', busId),
-                                        right: metric('measure-track', vocalId),
-                                    },
-                                    {
-                                        kind: 'difference',
-                                        left: metric('measure-master', 'master'),
-                                        right: metric('measure-bus', busId),
-                                    },
-                                    {
-                                        kind: 'ranking',
-                                        references: [
-                                            metric('measure-track', vocalId),
-                                            metric('measure-master', 'master'),
-                                            metric('measure-bus', busId),
-                                        ],
-                                        operation: 'descending',
-                                    },
-                                ],
-                            },
-                        },
-                    ],
+                    },
                 ],
-                { objectIds: ['master', vocalId, busId], sectionId: 'chorus' }
-            );
+                [
+                    {
+                        ...measure,
+                        id: 'measure-bus',
+                        arguments: { scope: { kind: 'buses', ids: [busId] }, range: { startBeat: 8, endBeat: 16 } },
+                    },
+                ],
+                [
+                    {
+                        ...measure,
+                        id: 'measure-master',
+                        arguments: { scope: { kind: 'master' }, range: { startBeat: 8, endBeat: 16 } },
+                    },
+                ],
+                [
+                    {
+                        ...answer,
+                        arguments: {
+                            answer: scopeComparison,
+                            receiptIds: ['measure-bus', 'measure-track', 'measure-master'],
+                        },
+                    },
+                ],
+            ]);
             const verifyProject = observeProject();
             try {
                 await sendChatMessage(
@@ -1091,26 +1473,16 @@ describe('Explain reaches the shared answer kernel', () => {
             }
             const run = agentRunStore.value?.runs[0];
             expect(run?.phase).toBe('completed');
-            expect(run?.plan?.applicationToolReceipts?.find((entry) => entry.callId === 'intake')?.data).toMatchObject({
-                scopes: [
-                    { kind: 'master', objectIds: ['master'] },
-                    { kind: 'tracks', objectIds: [vocalId] },
-                    { kind: 'buses', objectIds: [busId] },
-                ],
-            });
             const reply = chatStore.value?.messages.at(-1);
-            expect(reply?.content).toContain('6.02 LU');
-            expect(reply?.content).toContain('Master output minus “Vocal Bus” in integrated loudness is 0 LU.');
-            expect(reply?.content).toContain('tied:');
+            expect(reply?.content).toBe(scopeComparison);
             expect(reply?.answerEvidence?.map((entry) => entry.callId)).toEqual([
-                'intake',
                 'measure-bus',
                 'measure-track',
                 'measure-master',
             ]);
             expect(boundary.render.mock.calls.map(([input]) => input.targetTrackId)).toEqual([vocalId, busId]);
             expect(boundary.masterRender).toHaveBeenCalledTimes(1);
-            expect(boundary.cloud).toHaveBeenCalledTimes(5);
+            expect(boundary.cloud).toHaveBeenCalledTimes(4);
         }
     );
 
@@ -1180,10 +1552,8 @@ describe('Explain reaches the shared answer kernel', () => {
             } finally {
                 verifyProject();
             }
-            expect(chatStore.value?.messages.at(-1)?.content).toBe(
-                'The project has 1 audio/MIDI track(s), 0 bus(es), and 0 folder(s). Master output is separate. Tempo is 120 BPM in 4/4.'
-            );
-            expect(provider).toHaveBeenCalledTimes(2);
+            expect(chatStore.value?.messages.at(-1)?.content).toBe(structuralAnswerText);
+            expect(provider).toHaveBeenCalledTimes(1);
         }
     );
 
@@ -1245,13 +1615,10 @@ describe('Explain reaches the shared answer kernel', () => {
             verifyProject();
         }
         expect(agentRunStore.value?.runs[0]?.plan?.applicationToolReceipts).toEqual([
-            expect.objectContaining({ callId: 'intake', status: 'success' }),
             expect.objectContaining({ callId: 'query', status: 'success' }),
             expect.objectContaining({ callId: 'measure', status: 'failure' }),
         ]);
-        expect(chatStore.value?.messages.at(-1)?.answerEvidence).toEqual([
-            expect.objectContaining({ callId: 'intake' }),
-        ]);
+        expect(chatStore.value?.messages.at(-1)?.answerEvidence).toEqual([]);
     });
 
     it('keeps a configuration-change failure cancelled without an answer', async () => {
@@ -1291,7 +1658,7 @@ describe('Explain reaches the shared answer kernel', () => {
         } finally {
             verifyProject();
         }
-        expect(provider).toHaveBeenCalledTimes(2);
+        expect(provider).toHaveBeenCalledTimes(1);
         expect(getAgentMeasurementArtifacts()).toEqual([]);
         expect(
             agentRunStore.value?.runs[0]?.budgetAttempts.filter((attempt) =>
@@ -1380,7 +1747,6 @@ describe('Explain reaches the shared answer kernel', () => {
         const settle = vi.spyOn(agentRunWorkLease, 'settle');
         const started = Promise.withResolvers<void>();
         const released = Promise.withResolvers<unknown>();
-        queueIntake(false);
         provider.mockImplementationOnce(async () => {
             started.resolve();
             return released.promise;
@@ -1398,7 +1764,7 @@ describe('Explain reaches the shared answer kernel', () => {
         expect(chatStore.value?.messages.some((message) => message.answerEvidence !== undefined)).toBe(false);
         expect(agentRunStore.value?.runs).toEqual([expect.objectContaining({ phase: 'cancelled' })]);
         expect(chatStore.value?.isGenerating).toBe(false);
-        expect(provider).toHaveBeenCalledTimes(2);
+        expect(provider).toHaveBeenCalledTimes(1);
         expect(claim).toHaveBeenCalledTimes(1);
         expect(settle).toHaveBeenCalledTimes(1);
     });

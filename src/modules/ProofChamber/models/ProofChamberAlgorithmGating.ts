@@ -27,8 +27,7 @@ export const ALGORITHM_LABELS: Record<ProofChamberAlgorithm, string> = {
  * Two algorithms share one engine — FDN 8 and FDN 16 are both `FdnReverb` with
  * a different matrix order — so the panel cannot use the algorithm id as the
  * gap table's key. It goes through the wire value, which is what the Rust
- * dispatch switches on, and `descriptorEngineParamWeld.spec.ts` welds that map
- * to the dispatch it scans out of `lib.rs`.
+ * dispatch switches on.
  */
 export function chamberEngineIdForAlgorithm(algorithm: ProofChamberAlgorithm): string {
     const wireValue = ALGORITHM_MAP[algorithm];
@@ -56,39 +55,13 @@ const LIVE: ChamberControlGate = { isInert: false, kind: null, explanation: null
 /**
  * ## Why a disabled control says nothing about what happens later
  *
- * An earlier version of this file ended every explanation with *"Automation
- * already drawn for it is kept and plays again on an algorithm that reads it"*,
- * rendered into the `title` of up to fifteen controls per algorithm. It was
- * false when it was written. `ProofChamberInstance::set_param` constructed a
- * **new** engine when `algorithm` arrived and replayed nothing into it, so
- * switching algorithm reset every parameter on the device — measured plate →
- * reverse → plate as bit-identical to an engine nobody had ever written to.
- *
- * That was this change's original sin: taking a silent engine defect and
- * converting it into an explicit written promise. A panel-side replay was then
- * written to make the promise true, and removed once measurement showed it
- * cannot work at that layer — see `selectAlgorithm` for why the two required
- * fixes are contradictory.
- *
- * **The rule this file now follows: say what the control's state is and why it
- * is in that state, and nothing about what happens later.** Replacing a false
- * promise with a weaker promise the engine also breaks would repeat the same
- * mistake in miniature.
- *
- * The `ProofChamberInstance` parameter cache has since landed, and
- * `crates/proof-chamber/tests/algorithm_switch_parameter_retention.rs` proves
- * by render delta that values survive a switch on every exposed engine. **The
- * sentence is still not coming back.** It was dropped rather than softened
- * exactly so that the next version of it has to be earned by something true,
- * and "everything survives" is still not true: the plate latches `shimmer` off
- * inside its `freeze` arm and a cache of values cannot re-fire a latch, which
- * that test file pins as a measured exception. A promise with an asterisk in
- * fifteen tooltips is the same mistake as the original, one size smaller.
- *
- * What could be said without an asterisk — *a value you set on one algorithm
- * is there when you come back to it* — is a copy change on its own evidence,
- * not a rider on an engine fix, and it waits until the plate's latch is
- * settled one way or the other.
+ * A disabled control's explanation states its current state and why, and says
+ * nothing about what happens later. Replacing a false promise with a weaker
+ * promise the engine also breaks would repeat the mistake. The parameter cache
+ * that now retains values across an algorithm switch still leaves "everything
+ * survives" untrue: the plate latches `shimmer` off inside its `freeze` arm and
+ * a cache of values cannot re-fire a latch. A promise with an asterisk on every
+ * tooltip is no promise.
  *
  * What is true today and needs no promise in the UI: gating refuses manual
  * entry and nothing else. The descriptor's `automatable` flag, the automation
@@ -111,16 +84,16 @@ const LIVE: ChamberControlGate = { isInert: false, kind: null, explanation: null
  *    merely inaudible.
  * 3. **Leave the control interactive, because the automation is real.** This is
  *    a genuine position — FabFilter Pro-R ships mode-inert controls fully live
- *    and explains them only in the manual — and it is what this panel did until
- *    now. Rejected because it is indistinguishable from the bug: a user turning
- *    a knob and hearing nothing has no way to tell "inert on this algorithm"
- *    from "broken". The disabled state plus its explanation carries that
- *    information; a live knob carries none.
+ *    and explains them only in the manual. Rejected because it is
+ *    indistinguishable from the bug: a user turning a knob and hearing nothing
+ *    has no way to tell "inert on this algorithm" from "broken". The disabled
+ *    state plus its explanation carries that information; a live knob carries
+ *    none.
  *
  * The chosen shape is the one Nielsen's review of inactive controls recommends
  * (show disabled, keep the layout stable, and say why) and the one Eventide's
  * SP2016 ships for the same situation. It is a product call rather than a
- * technical one, and it is the part of this change most worth a second opinion.
+ * technical one.
  */
 
 export type ChamberControlGateInput = {
@@ -154,13 +127,12 @@ export type ChamberControlGateInput = {
  * - in the table, by `kind` on the row (`NATIVE_DSP_ENGINE_GAPS`);
  * - in the panel, by the sentence — `unbuilt` says "yet";
  * - over time, by what happens: an `unbuilt` row is deleted the day the DSP
- *   lands, and `descriptorEngineParamWeld.spec.ts` reds until it is, which
- *   re-enables the control here with no edit. A `structural` row cannot be
- *   retired that way, because no arm will ever appear for it.
+ *   lands, which re-enables the control here with no edit. A `structural` row
+ *   cannot be retired that way, because no arm will ever appear for it.
  *
  * The one shape this must never take is a `structural` row invented to silence
  * a control nobody wants to build. Every one of them carries cited research in
- * `NATIVE_DSP_ENGINE_GAPS`; a row without a reason reds in the weld spec.
+ * `NATIVE_DSP_ENGINE_GAPS`; a row without a reason is rejected.
  */
 function explain({
     gap,
@@ -182,9 +154,9 @@ function explain({
  *
  * The population is derived, never enumerated here: the parameter is translated
  * to the id the engine matches on through the same `PARAM_MAP` the panel writes
- * with, and looked up in `NATIVE_DSP_ENGINE_GAPS`. A gap closed in Rust deletes
- * its row — the weld spec reds until it does — and the control becomes live
- * again with no edit to this file or to the panel.
+ * with, and looked up in `NATIVE_DSP_ENGINE_GAPS`. A gap closed in the engine
+ * deletes its row, and the control becomes live again with no edit here or to
+ * the panel.
  */
 export function chamberControlGate({ algorithm, paramKey, controlLabel }: ChamberControlGateInput): ChamberControlGate {
     const paramId = PARAM_MAP[paramKey];
@@ -216,12 +188,11 @@ export function chamberControlGate({ algorithm, paramKey, controlLabel }: Chambe
  *
  * The stage is *relative*: a decay multiplier asks for a fraction of what the
  * loop already loses on each pass, so a loop that loses almost nothing has
- * almost nothing to give. `crates/proof-chamber/src/decay_eq.rs` refuses to
- * boost past `LIMIT_MARGIN_DB` below unity, and below `MIN_DESIGNABLE_GAIN_DB`
- * of shaping it makes each section an exact pass-through. The refusal is
- * correct — the alternative is a reverb whose tail grows — but it is total and
- * silent, and a user dragging six nodes and hearing nothing cannot tell it from
- * a broken control.
+ * almost nothing to give. The DSP refuses to boost past `LIMIT_MARGIN_DB`
+ * below unity, and below `MIN_DESIGNABLE_GAIN_DB` of shaping it makes each
+ * section an exact pass-through. The refusal is correct — the alternative is a
+ * reverb whose tail grows — but it is total and silent, and a user dragging six
+ * nodes and hearing nothing cannot tell it from a broken control.
  *
  * **Only the plate has a row, and it was measured rather than derived.** The
  * arithmetic for a *flat* loop puts the floor at a `decay` of about 0.995, and
@@ -237,17 +208,15 @@ export function chamberControlGate({ algorithm, paramKey, controlLabel }: Chambe
  * - spring — `feedback` is clamped at 0.95, which is 0.446 dB of loss, an order
  *   of magnitude above the floor. No row.
  *
- * `crates/proof-chamber/tests/decay_eq_parameter_surface.rs`'s
- * `the_top_of_the_decay_range_stops_shaping_rather_than_shaping_weakly` is the
- * measurement — it renders the plate at 0.999 and requires bit-identity with
- * never writing the bands, and requires 0.99 to still differ.
- * `proofChamberDecayEqHeadroom.spec.ts` welds this declaration to it, so a
- * ceiling that stops matching the engine reds rather than drifting.
+ * The engine measurement renders the plate at 0.999 and requires bit-identity
+ * with never writing the bands, and requires 0.99 to still differ. A parity
+ * check welds this declaration to that measurement, so a ceiling that stops
+ * matching the engine fails rather than drifting.
  *
  * Reading `DecayRateEq::design_gains_db` back from the worklet would be better
  * than any of this. It needs a worklet-to-panel channel that does not exist;
  * this is the interim, declared where a browser can read it and checked against
- * the engine by a spec — the same shape as `DUTCH_OVEN_ENGINE_BY_WIRE_VALUE`.
+ * the engine by a parity check.
  */
 export const DECAY_EQ_HEADROOM_CEILING: Partial<Record<ProofChamberAlgorithm, number>> = {
     plate: 0.999,
@@ -286,7 +255,8 @@ export function chamberDecayEqGate({ algorithm, freeze, decay }: ChamberDecayEqG
         return structural;
     }
 
-    if (freeze) {
+    const freezeGate = chamberControlGate({ algorithm, paramKey: 'freeze', controlLabel: 'Freeze' });
+    if (freeze && !freezeGate.isInert) {
         return {
             isInert: true,
             kind: 'structural',

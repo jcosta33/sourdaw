@@ -7,13 +7,11 @@
  * deadline (~2.67 ms per 128-sample quantum at 48 kHz). The Worker gets a
  * full OS timeslice and can absorb occasional spikes without causing glitches.
  *
- * **Live playback only.** Offline rendering used to come through here too and
- * that is what starved exports into 97-99 % silence: an `OfflineAudioContext`
- * has no deadline for the ring to protect (Web Audio §2.6), so its back-pressure
- * and macrotask pacing were pure cost. Renders now run the engine inside
- * `worklets/grandBouleOfflineProcessor`, over the shared
- * `worklets/grandBouleEngineCore` this file also uses. Nothing below is reached
- * by an export; do not reason about one from it.
+ * **Live playback only.** Offline renders run the engine inside the worklet
+ * instead: an `OfflineAudioContext` has no deadline for the ring to protect
+ * (Web Audio §2.6), so the ring's back-pressure and macrotask pacing starved
+ * exports into 97–99 % silence. Nothing below is reached by an export; do not
+ * reason about one from it.
  *
  * Note timing
  * -----------
@@ -132,9 +130,7 @@ let syncInts: Int32Array | null = null;
  *
  * An estimate, and only ever a short-lived one: the consumer's first published
  * clock snapshot replaces it within a few milliseconds of the node existing, long before
- * the transport can schedule anything into it. It used to be exact for the one
- * case that no longer arrives here — an offline render, whose clock sits at 0
- * through its whole scheduling phase.
+ * the transport can schedule anything into it.
  */
 let anchorContextFrame = 0;
 const consumerClock: GrandBouleConsumerClock = { contextFrame: 0, readHead: 0 };
@@ -155,9 +151,7 @@ const frameQueue = createGrandBouleFrameQueue();
 
 /**
  * Cached views over the engine's rendered block, shared with the offline host.
- * This loop used to mint a fresh pair of `Float32Array`s per block; it is not the
- * audio thread, so that was survivable rather than correct, and the cache also
- * carries the `memory.grow()` revalidation the raw views never had (audit RT-7).
+ * The cache carries the `memory.grow()` revalidation that raw views would lack.
  */
 const blockViews = createGrandBouleBlockViews();
 

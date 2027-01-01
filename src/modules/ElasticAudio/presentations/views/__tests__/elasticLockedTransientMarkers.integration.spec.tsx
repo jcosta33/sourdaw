@@ -40,7 +40,6 @@ import {
     toggleWarpMarkerLock,
 } from '#/modules/Arrangement/useCases';
 import { audioBufferCache } from '#/modules/AudioEngine/stores';
-import { getFinalFeatureHandlers } from '#/modules/AudioEngine/useCases';
 import { clearHandlerRegistry, registerHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
@@ -89,6 +88,7 @@ import { initElasticEditorSelectionFollow } from '../../../useCases/elasticAudio
 import { openElasticEditor } from '../../../useCases/elasticAudio/openElasticEditor';
 import { setElasticRootIdentityProvider } from '../../../useCases/elasticAudio/setElasticRootIdentityProvider';
 import { setElasticSensitivity } from '../../../useCases/elasticAudio/setElasticSensitivity';
+import { getElasticAudioHandlers } from '../../../useCases/getElasticAudioHandlers';
 import { ElasticEditorPanel } from '../ElasticEditorPanel';
 
 beforeEach(() => {
@@ -251,7 +251,7 @@ function expectCanonicalWarpAbsence(): void {
     expect(warpStateStore.value?.states[CLIP_ID]).toBeUndefined();
 }
 
-/** The editor's waveform paint frames are requested from `ElasticEditorPanel.tsx`; no other frame is. */
+/** The editor's waveform paint frames are the only frames requested from the editor component. */
 function requestedByEditorPaint(): boolean {
     const limit = Error.stackTraceLimit;
     Error.stackTraceLimit = Infinity;
@@ -413,7 +413,7 @@ describe('locked transient markers through the real Elastic editor', () => {
         clipSelectionStore.set(defaultClipSelectionState);
         clearHandlerRegistry();
         clearUndoHistory();
-        registerHandlerMap({ ...getArrangementHandlers(), ...getFinalFeatureHandlers() });
+        registerHandlerMap({ ...getArrangementHandlers(), ...getElasticAudioHandlers() });
         projectStore.set({ ...defaultProjectStoreState, initialized: true, loading: false });
         worker.mockImplementation(async ({ channels, sampleRate, sensitivity }) => {
             const copied = structuredClone(channels, {
@@ -639,9 +639,6 @@ describe('locked transient markers through the real Elastic editor', () => {
                 } else if (replacement === 'editor reopen') {
                     elasticAudioStore.set(defaultElasticAudioState);
                     openElasticEditor(CLIP_ID);
-                    // The reopen reads the committed markers as detected; clear it so only a late
-                    // completion could set it again.
-                    elasticAudioStore.update((state) => (state ? { ...state, detected: false } : state));
                 } else {
                     const original = getCrdtDoc('root');
                     if (!original) {
@@ -656,7 +653,7 @@ describe('locked transient markers through the real Elastic editor', () => {
                 tasks[0]!.deliver();
             });
             await waitFor(() => expect(screen.getByRole('status')).not.toHaveTextContent('Detecting'));
-            expect(elasticAudioStore.value?.detected).toBe(false);
+            expect(elasticAudioStore.value?.redetectingClipId).toBeNull();
             expect(screen.getByRole('status')).not.toHaveTextContent('Detection complete');
             expect(JSON.stringify(getCrdtDoc('root'))).toBe(replaced);
         }
@@ -696,7 +693,7 @@ describe('locked transient markers through the real Elastic editor', () => {
         start(caller);
         await tasks.whenHeld(1);
         await waitFor(() => expect(tasks).toHaveLength(1));
-        expect(elasticAudioStore.value?.detected).toBe(false);
+        expect(elasticAudioStore.value?.redetectingClipId).toBe(caller === 'sensitivity' ? CLIP_ID : null);
         expect(notices).toEqual([]);
         hold = false;
         const result = Promise.withResolvers<TransientOnsetWorkerResult>();
@@ -720,11 +717,11 @@ describe('locked transient markers through the real Elastic editor', () => {
             expect(JSON.stringify(undoHistoryStore.value)).toBe(history);
             expect(notices).toEqual([{ message: 'Detected 1 transients (1 preserved)', level: 'success' }]);
             if (successor === 'none') {
-                expect(elasticAudioStore.value?.detected).toBe(true);
+                expect(elasticAudioStore.value?.redetectingClipId).toBeNull();
                 expect(screen.getByRole('status')).not.toHaveTextContent('Detecting');
             } else {
                 expect(screen.getByRole('status')).toHaveTextContent('Detecting');
-                expect(elasticAudioStore.value?.detected).toBe(false);
+                expect(elasticAudioStore.value?.redetectingClipId).toBe(successor === 'sensitivity' ? CLIP_ID : null);
             }
         } finally {
             await act(async () => {
@@ -734,7 +731,7 @@ describe('locked transient markers through the real Elastic editor', () => {
         if (successor !== 'none') {
             await successorReplied;
             await waitFor(() => expect(screen.getByRole('status')).not.toHaveTextContent('Detecting'));
-            expect(elasticAudioStore.value?.detected).toBe(true);
+            expect(elasticAudioStore.value?.redetectingClipId).toBeNull();
             expect(rawWarpState()).toEqual(getWarpState(CLIP_ID));
             expect(rawWarpState().markers).toContainEqual(
                 expect.objectContaining({ originalBeat: (512 / SAMPLE_RATE) * 2 })
@@ -788,7 +785,7 @@ describe('locked transient markers through the real Elastic editor', () => {
         const directReplied = MaterializationWorker.nextReplyDispatched();
         try {
             expect(screen.getByRole('status')).toHaveTextContent('Detecting');
-            expect(elasticAudioStore.value?.detected).toBe(false);
+            expect(elasticAudioStore.value?.redetectingClipId).toBeNull();
             expectCanonicalWarpAbsence();
             expect(undoHistoryStore.value?.past).toHaveLength(0);
             expect(notices).toEqual([{ message: 'Detected 0 transients (0 preserved)', level: 'success' }]);
@@ -799,7 +796,6 @@ describe('locked transient markers through the real Elastic editor', () => {
         }
         await directReplied;
         await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Detection complete'));
-        expect(elasticAudioStore.value?.detected).toBe(true);
         expect(undoHistoryStore.value?.past).toHaveLength(1);
         expect(notices).toEqual([
             { message: 'Detected 0 transients (0 preserved)', level: 'success' },
@@ -838,7 +834,7 @@ describe('locked transient markers through the real Elastic editor', () => {
         await act(async () => {
             tasks[0]!.deliver();
         });
-        expect(elasticAudioStore.value?.detected).toBe(false);
+        expect(elasticAudioStore.value?.redetectingClipId).toBeNull();
         expect(JSON.stringify(getCrdtDoc('root'))).toBe(committed);
         expect(undoHistoryStore.value?.past).toHaveLength(1);
     });
@@ -1100,7 +1096,7 @@ describe('locked transient markers through the real Elastic editor', () => {
                 await executeAppAction({ type: 'detectTransients', payload: { clipId: CLIP_ID, sensitivity: 0.5 } });
             } else {
                 await setElasticSensitivity(0.5);
-                expect(elasticAudioStore.value?.detected).toBe(true);
+                expect(elasticAudioStore.value?.redetectingClipId).toBeNull();
             }
             const current = getCrdtDoc('root');
             if (!current) {
@@ -1132,7 +1128,7 @@ describe('locked transient markers through the real Elastic editor', () => {
                 await executeAppAction({ type: 'detectTransients', payload: { clipId: CLIP_ID, sensitivity: 0.5 } });
             } else {
                 await setElasticSensitivity(0.5);
-                expect(elasticAudioStore.value?.detected).toBe(true);
+                expect(elasticAudioStore.value?.redetectingClipId).toBeNull();
             }
             expect(getWarpState(CLIP_ID)).toEqual(defaults);
             expectCanonicalWarpAbsence();
@@ -1230,7 +1226,7 @@ describe('locked transient markers through the real Elastic editor', () => {
             flushAutomergeStorageWrites();
             clearUndoHistory();
             await setElasticSensitivity(0.5);
-            expect(elasticAudioStore.value?.detected).toBe(true);
+            expect(elasticAudioStore.value?.redetectingClipId).toBeNull();
             const before = toJS(getCrdtDoc('root')!);
             const actualHandler = getArrangementHandlers().detectTransients;
             if (actualHandler.previewExecution !== 'unsupported-external') {
@@ -1248,18 +1244,29 @@ describe('locked transient markers through the real Elastic editor', () => {
             clearHandlerRegistry();
             registerHandlerMap({
                 ...getArrangementHandlers(),
-                ...getFinalFeatureHandlers(),
+                ...getElasticAudioHandlers(),
                 detectTransients: { ...actualHandler, execute: refuse },
             });
             await expect(setElasticSensitivity(0.9)).resolves.toBeUndefined();
-            expect(elasticAudioStore.value?.detected).toBe(false);
+            expect(elasticAudioStore.value?.redetectingClipId).toBeNull();
             expect(toJS(getCrdtDoc('root')!)).toEqual(before);
             expectCanonicalWarpAbsence();
             expect(undoHistoryStore.value?.past).toHaveLength(0);
+            const eventBus = createEventBus<{
+                'ui.notify': NotifyPayload;
+                'ui.confirm': ConfirmPayload;
+                'ui.prompt': PromptPayload;
+            }>();
+            const notices: NotifyPayload[] = [];
+            eventBus.on('ui.notify', (notice) => {
+                notices.push(notice);
+            });
+            injectDependencies(notifyUser, { eventBus });
             clearHandlerRegistry();
-            registerHandlerMap({ ...getArrangementHandlers(), ...getFinalFeatureHandlers() });
+            registerHandlerMap({ ...getArrangementHandlers(), ...getElasticAudioHandlers() });
             await setElasticSensitivity(0.4);
-            expect(elasticAudioStore.value?.detected).toBe(true);
+            expect(elasticAudioStore.value?.redetectingClipId).toBeNull();
+            expect(notices.filter((notice) => notice.level === 'error' || notice.level === 'warning')).toEqual([]);
             expectCanonicalWarpAbsence();
             expect(undoHistoryStore.value?.past).toHaveLength(0);
         }
@@ -1357,7 +1364,7 @@ describe('locked transient markers through the real Elastic editor', () => {
                 });
                 flushAutomergeStorageWrites();
                 expect(getCrdtDoc('root')).toEqual(before);
-                expect(elasticAudioStore.value?.detected).toBe(false);
+                expect(elasticAudioStore.value?.redetectingClipId).toBeNull();
                 expect(samples).toEqual(original);
                 const fresh = setElasticSensitivity(0.4);
                 await act(async () => {
@@ -1424,13 +1431,13 @@ describe('locked transient markers through the real Elastic editor', () => {
             flushAutomergeStorageWrites();
             expect(toJS(getCrdtDoc('root')!)).toEqual(before);
             expect(undoHistoryStore.value).toEqual(history);
-            expect(elasticAudioStore.value?.detected).toBe(false);
+            expect(elasticAudioStore.value?.redetectingClipId).toBeNull();
             expect(rawWarpState().markers).toEqual([lockedMarker, selectedUserMarker]);
             expect(rawWarpState('other-clip')).toEqual(otherWarpState);
             expect(samples).toEqual(originalSamples);
             const fresh = setElasticSensitivity(0.4);
             await fresh;
-            expect(elasticAudioStore.value?.detected).toBe(true);
+            expect(elasticAudioStore.value?.redetectingClipId).toBeNull();
             expect(rawWarpState().markers.length).toBeGreaterThan(2);
             expect(rawWarpState().markers).toEqual(getWarpState(CLIP_ID).markers);
             expect(rawWarpState().markers).toContainEqual(lockedMarker);
@@ -1474,7 +1481,7 @@ describe('locked transient markers through the real Elastic editor', () => {
         const samples = new Float32Array(SAMPLE_RATE);
         supplyBuffer(samples);
         render(<ElasticEditorPanel />);
-        expect(elasticAudioStore.value?.detected).toBe(false);
+        expect(elasticAudioStore.value?.redetectingClipId).toBeNull();
 
         const replied = MaterializationWorker.nextReplyDispatched();
         fireEvent.keyDown(screen.getByRole('slider', { name: 'Transient detection sensitivity' }), {
@@ -1482,9 +1489,9 @@ describe('locked transient markers through the real Elastic editor', () => {
         });
 
         expect(preferencesStore.value?.elasticTransientSensitivity).toBe(0.51);
-        expect(elasticAudioStore.value?.detected).toBe(false);
+        expect(elasticAudioStore.value?.redetectingClipId).toBe(CLIP_ID);
         await replied;
-        await waitFor(() => expect(elasticAudioStore.value?.detected).toBe(true));
+        await waitFor(() => expect(elasticAudioStore.value?.redetectingClipId).toBeNull());
         flushAutomergeStorageWrites();
         expect(rawWarpState().markers).toEqual([lockedMarker]);
         expect(getWarpState(CLIP_ID).markers).toEqual([lockedMarker]);
@@ -1504,7 +1511,7 @@ describe('locked transient markers through the real Elastic editor', () => {
         const before = toJS(root);
         const history = undoHistoryStore.value?.past.length ?? 0;
         await setElasticSensitivity(0.5);
-        expect(elasticAudioStore.value?.detected).toBe(true);
+        expect(elasticAudioStore.value?.redetectingClipId).toBeNull();
         const current = getCrdtDoc('root');
         if (!current) {
             throw new Error('Expected completed native root');
@@ -1540,7 +1547,7 @@ describe('locked transient markers through the real Elastic editor', () => {
         const lowReplied = MaterializationWorker.nextReplyDispatched();
         fireEvent.keyDown(slider, { key: 'Home' });
         await lowReplied;
-        await waitFor(() => expect(elasticAudioStore.value?.detected).toBe(true));
+        await waitFor(() => expect(elasticAudioStore.value?.redetectingClipId).toBeNull());
         const lowCount = getWarpState(CLIP_ID).markers.length;
         expect(lowCount).toBeGreaterThan(1);
         expect(screen.getByTestId('elastic-detail-strip')).toHaveTextContent(
@@ -1706,7 +1713,6 @@ describe('locked transient markers through the real Elastic editor', () => {
         expect(JSON.stringify(getCrdtDoc('root'))).toBe(original);
         expect(getWarpState(CLIP_ID)).toEqual(originalProjection);
         expect(undoHistoryStore.value?.past).toHaveLength(0);
-        // Simulate a concurrent edit while Detect holds its frame.
         addWarpMarker(CLIP_ID, 1.5, 1.5, { origin: 'user' });
         toggleHeldMarker(CLIP_ID, lockedMarker.id);
         // A direct write on purpose: an action would queue behind the Detect that is holding its frame.
@@ -1797,7 +1803,7 @@ describe('locked transient markers through the real Elastic editor', () => {
             expect(additions).toHaveLength(1);
             expect(additions[0]?.actor).toBe(actor);
             const dependencies = additions[0]?.deps ?? [];
-            expect([...dependencies].sort()).toEqual([...previousHeads, ...ownHeads].sort());
+            expect([...dependencies].sort()).toEqual([...previousHeads].sort());
             const after = structuredClone(rawWarpState());
             expect(after.markers).toHaveLength(4);
             const created = after.markers.filter((marker) => !retainedIds.includes(marker.id));
@@ -2382,14 +2388,14 @@ describe('locked transient markers through the real Elastic editor', () => {
         );
         await started;
         expect(settled).toBe(false);
-        expect(elasticAudioStore.value?.detected).toBe(false);
+        expect(elasticAudioStore.value?.redetectingClipId).toBe(CLIP_ID);
         await executeAppAction({
             type: 'renameTrack',
             payload: { trackId: 'audio-track', name: 'During sensitivity' },
         });
         finish?.({ status: 'complete', hits: [{ sampleOffset: 1024, confidence: 1 }] });
         await execution;
-        expect(elasticAudioStore.value?.detected).toBe(true);
+        expect(elasticAudioStore.value?.redetectingClipId).toBeNull();
         expect(rawWarpState().markers).toEqual(getWarpState(CLIP_ID).markers);
         expect(getWarpState(CLIP_ID).markers).toContainEqual(lockedMarker);
         await undo();

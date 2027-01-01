@@ -16,6 +16,7 @@ import { defaultPreferences } from '#/modules/Preferences/useCases';
 import { playheadPositionRef } from '#/modules/Transport/stores';
 
 import { ROW_HEIGHT } from '../../helpers/pianoRollConstants';
+import { createPianoRollPointedSignal } from '../../helpers/pianoRollPointedSignal';
 import { usePianoRollInteractions } from '../usePianoRollInteractions';
 
 beforeEach(() => {
@@ -124,9 +125,9 @@ type HarnessArgs = Omit<HookArgs, 'canvasRef' | 'notes' | 'openedClipNotes' | 's
 
 // ── Geometry (chromatic scale, unfolded) ─────────────────────────────────
 // getVisiblePitches yields pitches 127 → 0 top-to-bottom, ROW_HEIGHT = 16,
-// RULER_HEIGHT = 22. Fixture beatWidth = 40, gridSnap = 1.
+// RULER_HEIGHT = 18. Fixture beatWidth = 40, gridSnap = 1.
 const ROW = 16;
-const RULER = 22;
+const RULER = 18;
 const BEAT_W = 40;
 
 const yForPitch = (pitch: number): number => RULER + (127 - pitch) * ROW + 8;
@@ -192,6 +193,7 @@ const redoSync = async (): Promise<void> => {
 const renderRoll = (overrides: Partial<HarnessArgs> = {}): { canvas: HTMLElement } => {
     const args: HarnessArgs = {
         scrollRef: { current: null },
+        pointed: createPianoRollPointedSignal(),
         clipId: 'clip-1',
         trackId: 'track-1',
         beatWidth: BEAT_W,

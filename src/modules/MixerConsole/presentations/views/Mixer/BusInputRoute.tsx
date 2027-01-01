@@ -19,7 +19,8 @@ import {
     readClapAuxReturn,
     readClapAuxReturnWitness,
 } from '#/modules/Routing/stores';
-import { defaultTransportState, transportStore } from '#/modules/Transport/stores';
+import { defaultTransportState, recordingStartStore, transportStore } from '#/modules/Transport/stores';
+import { READABLE_WHEN_UNAVAILABLE_CLASS_NAME } from '#/utils/Styles/readableText';
 
 import { type Track } from '../../../models/TrackViewTypes';
 import { commitClapAuxReturnChoice, stoppedClapAuxReturnReason } from '../../../useCases/commitClapAuxReturnChoice';
@@ -30,15 +31,32 @@ type Choice = Awaited<ReturnType<typeof listClapAuxReturnChoices>>[number];
 
 function outputMenuItems(choices: Choice[] | null, select: (choice: Choice) => void) {
     if (choices === null) {
-        return <DropdownMenuItem disabled>Reading loaded outputs…</DropdownMenuItem>;
+        return (
+            <DropdownMenuItem disabled className={READABLE_WHEN_UNAVAILABLE_CLASS_NAME}>
+                Reading loaded outputs…
+            </DropdownMenuItem>
+        );
     }
     if (choices.length === 0) {
-        return <DropdownMenuItem disabled>No loaded CLAP auxiliary outputs</DropdownMenuItem>;
+        return (
+            <DropdownMenuItem disabled className={READABLE_WHEN_UNAVAILABLE_CLASS_NAME}>
+                No loaded CLAP auxiliary outputs
+            </DropdownMenuItem>
+        );
     }
     return choices.map((choice) => (
         <DropdownMenuItem key={choice.key} disabled={choice.reason !== null} onSelect={() => select(choice)}>
-            {choice.label}
-            {choice.reason && ` · ${choice.reason}`}
+            {/* One flex item, so that the space before the dot is kept. It stays outside the reason's span, whose
+                ends an accessible name trims. */}
+            <span>
+                {choice.label}
+                {choice.reason && (
+                    <>
+                        {' '}
+                        <span className={READABLE_WHEN_UNAVAILABLE_CLASS_NAME}>· {choice.reason}</span>
+                    </>
+                )}
+            </span>
         </DropdownMenuItem>
     ));
 }
@@ -57,10 +75,57 @@ function readSelectedReturnStatus(
     return witness ? null : 'Select an output on the currently loaded CLAP instrument.';
 }
 
+type NativeReturn = ReturnType<typeof readNativeClapAuxReturnStatus>;
+type OutputWitness = ReturnType<typeof readClapAuxReturnWitness>;
+type LiveError = { native: NativeReturn; reason: string };
+
+function selectedLiveReturn({
+    route,
+    native,
+    witness,
+    playing,
+    recording,
+}: {
+    route: ClapAuxReturn | null;
+    native: NativeReturn;
+    witness: OutputWitness;
+    playing: boolean;
+    recording: boolean;
+}) {
+    if (
+        !playing ||
+        recording ||
+        !route ||
+        !native?.active ||
+        !native.admission ||
+        !witness ||
+        native.witness !== witness
+    ) {
+        return undefined;
+    }
+    return clapAuxReturnKey(native.route) === clapAuxReturnKey(route) ? { route, native } : undefined;
+}
+
+function readBusInputStatus(
+    displayed: ClapAuxReturn | null,
+    witness: OutputWitness,
+    native: NativeReturn,
+    errors: { live: LiveError | null; stopped: string | null }
+): string | null {
+    if (native?.disconnectState) {
+        return native.reason;
+    }
+    if (errors.live && errors.live.native === native) {
+        return errors.live.reason;
+    }
+    return errors.stopped ?? readSelectedReturnStatus(displayed, witness, native);
+}
+
 function BusInputMenu({
     busName,
     inputLabel,
     hasReturn,
+    canDisconnectWhilePlaying,
     stopped,
     choices,
     statusId,
@@ -70,6 +135,7 @@ function BusInputMenu({
     busName: string;
     inputLabel: string;
     hasReturn: boolean;
+    canDisconnectWhilePlaying: boolean;
     stopped: boolean;
     choices: Choice[] | null;
     statusId?: string;
@@ -94,16 +160,41 @@ function BusInputMenu({
             <DropdownMenuContent aria-label={inputAriaLabel} align="end">
                 {stopped ? (
                     <>
-                        <DropdownMenuItem onSelect={() => onSelect(null)} disabled={!hasReturn}>
+                        <DropdownMenuItem
+                            onSelect={() => onSelect(null)}
+                            disabled={!hasReturn}
+                            // Unavailable here, "Default" is the input the bus is on.
+                            className={hasReturn ? undefined : READABLE_WHEN_UNAVAILABLE_CLASS_NAME}
+                        >
                             {hasReturn ? 'Disconnect CLAP return' : 'Default'}
                         </DropdownMenuItem>
                         {outputMenuItems(choices, onSelect)}
                     </>
                 ) : (
-                    <DropdownMenuItem disabled>{stoppedClapAuxReturnReason}</DropdownMenuItem>
+                    <>
+                        {canDisconnectWhilePlaying && (
+                            <DropdownMenuItem onSelect={() => onSelect(null)}>Disconnect CLAP return</DropdownMenuItem>
+                        )}
+                        <DropdownMenuItem disabled className={READABLE_WHEN_UNAVAILABLE_CLASS_NAME}>
+                            {canDisconnectWhilePlaying
+                                ? 'Stop playback to select a different Bus input.'
+                                : stoppedClapAuxReturnReason}
+                        </DropdownMenuItem>
+                    </>
                 )}
             </DropdownMenuContent>
         </DropdownMenu>
+    );
+}
+
+function BusInputStatus({ id, status }: { id: string; status: string | null }) {
+    if (!status) {
+        return null;
+    }
+    return (
+        <p id={id} role="status" className="px-0.5 text-[9px] text-muted-foreground">
+            {status}
+        </p>
     );
 }
 
@@ -120,17 +211,37 @@ export function BusInputRoute({
     const native = readNativeClapAuxReturnStatus(busId, useStore(nativeClapAuxReturnStatusStore));
     const witnesses = useStore(clapAuxReturnWitnessStore);
     const transport = useStore(transportStore, defaultTransportState);
+    const recordingTransition = useStore(recordingStartStore, false);
+    const recording = transport.isRecording || recordingTransition;
     const statusId = useId();
     const [choices, setChoices] = useState<Choice[] | null>(null);
     const [selectionError, setSelectionError] = useState<string | null>(null);
+    const [liveError, setLiveError] = useState<LiveError | null>(null);
     const selected = readClapAuxReturn(busId, routesByBusId);
-    const witness = selected ? readClapAuxReturnWitness(selected, witnesses) : undefined;
-    const stopped = !transport.isPlaying && !transport.isRecording;
-    const status = selectionError ?? readSelectedReturnStatus(selected, witness, native);
+    const displayed = native?.disconnectState === 'saving' ? native.route : selected;
+    const witness = displayed ? readClapAuxReturnWitness(displayed, witnesses) : undefined;
+    const stopped = !transport.isPlaying && !recording;
+    const liveSelection = selectedLiveReturn({
+        route: selected,
+        native,
+        witness,
+        playing: transport.isPlaying && !transport.punchInEnabled,
+        recording,
+    });
+    const status = readBusInputStatus(displayed, witness, native, { live: liveError, stopped: selectionError });
 
     function select(choice: Choice | null): void {
-        void commitClapAuxReturnChoice(choice, busId).then(setSelectionError, (error: unknown) => {
-            setSelectionError(error instanceof Error ? error.message : 'The Bus input could not be changed.');
+        setSelectionError(null);
+        setLiveError(null);
+        const report = (reason: string | null): void => {
+            if (choice === null && liveSelection) {
+                setLiveError(reason ? { native: liveSelection.native, reason } : null);
+            } else {
+                setSelectionError(reason);
+            }
+        };
+        void commitClapAuxReturnChoice(choice, busId, liveSelection).then(report, (error: unknown) => {
+            report(error instanceof Error ? error.message : 'The Bus input could not be changed.');
         });
     }
 
@@ -145,7 +256,7 @@ export function BusInputRoute({
         });
     }
 
-    const inputLabel = selected ? (witness?.name ?? 'CLAP return') : 'Default';
+    const inputLabel = displayed ? (witness?.name ?? 'CLAP return') : 'Default';
     return (
         <>
             <MixerMicroReadout
@@ -155,6 +266,7 @@ export function BusInputRoute({
                         busName={busName}
                         inputLabel={inputLabel}
                         hasReturn={selected !== null}
+                        canDisconnectWhilePlaying={liveSelection !== undefined}
                         stopped={stopped}
                         choices={choices}
                         statusId={status ? statusId : undefined}
@@ -163,11 +275,7 @@ export function BusInputRoute({
                     />
                 }
             />
-            {status ? (
-                <p id={statusId} role="status" className="px-0.5 text-[9px] text-muted-foreground">
-                    {status}
-                </p>
-            ) : null}
+            <BusInputStatus id={statusId} status={status} />
         </>
     );
 }

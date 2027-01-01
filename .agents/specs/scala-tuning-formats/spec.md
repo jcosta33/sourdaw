@@ -2,7 +2,7 @@
 type: spec
 id: SPEC-scala-tuning-formats
 title: Scala tuning formats (.scl / .kbm / .ascl)
-status: draft
+status: in-progress
 owner: The Sourdaw team
 sources:
   - intake/implementation-gaps.md

@@ -1,16 +1,16 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-// End-to-end proof, at the AudioWorkletProcessor level, that Toaster rebuilds its
-// cached output views when a WASM memory.grow() detaches the backing buffer
-// *inside* inst.process() (audit RT-7). Toaster's revalidation compares the
-// cached view's buffer against a live re-read of this._memory.buffer taken AFTER
+// End-to-end proof, at the AudioWorkletProcessor level, that the processor
+// rebuilds its cached output views when a WASM memory.grow() detaches the
+// backing buffer *inside* inst.process(). Its revalidation compares the cached
+// view's buffer against a live re-read of this._memory.buffer taken AFTER
 // process(); comparing it against the pre-call buffer would match the equally
 // stale cache after a mid-process grow and skip the rebuild, leaving every output
 // mapping detached memory (reads back NaN).
 //
-// The worklet globals and daw_dsp.js module are shimmed the same way the sibling
-// processor specs do, except the fake memory holds a *mutable* buffer so growth
-// can be simulated mid-call.
+// The worklet globals and the generated wasm-bindgen module are shimmed here,
+// except the fake memory holds a *mutable* buffer so growth can be simulated
+// mid-call.
 
 const registry = new Map<string, new (...args: unknown[]) => ToasterProcessorLike>();
 

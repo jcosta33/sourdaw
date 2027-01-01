@@ -420,13 +420,13 @@ describe('the timeline header items against the real shortcut listener and actio
                 act(() => optionsKey().focus());
                 await openLaneMenu();
                 await act(async () => {
-                    fireEvent.click(screen.getByRole('menuitem', { name: 'Clear all chords' }), { detail: 0 });
+                    fireEvent.click(screen.getByRole('menuitem', { name: 'Clear All Chords' }), { detail: 0 });
                 });
             },
             byPointer: async () => {
                 await openLaneMenu();
                 await act(async () => {
-                    fireEvent.click(screen.getByRole('menuitem', { name: 'Clear all chords' }), { detail: 1 });
+                    fireEvent.click(screen.getByRole('menuitem', { name: 'Clear All Chords' }), { detail: 1 });
                 });
             },
         },
@@ -438,13 +438,13 @@ describe('the timeline header items against the real shortcut listener and actio
             byKey: async () => {
                 act(() => optionsKey().focus());
                 await pressKey('Enter');
-                act(() => screen.getByRole('menuitem', { name: 'Clear all chords' }).focus());
+                act(() => screen.getByRole('menuitem', { name: 'Clear All Chords' }).focus());
                 await pressKey('Enter');
             },
             byPointer: async () => {
                 fireEvent.pointerDown(optionsKey(), { pointerId: 1, button: 0 });
                 await act(async () => {
-                    fireEvent.click(screen.getByRole('menuitem', { name: 'Clear all chords' }), { detail: 1 });
+                    fireEvent.click(screen.getByRole('menuitem', { name: 'Clear All Chords' }), { detail: 1 });
                 });
             },
         },
@@ -519,7 +519,7 @@ describe('the timeline header items against the real shortcut listener and actio
             fireEvent.pointerDown(optionsKey(), { pointerId: 1, button: 0 });
         }
         await act(async () => {
-            fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'Harmonic following' }), { detail });
+            fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'Harmonic Following' }), { detail });
         });
 
         await expect.poll(lane).toBeNull();
@@ -534,7 +534,7 @@ describe('the timeline header items against the real shortcut listener and actio
         await pressKey('Enter');
 
         await act(async () => {
-            fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'Harmonic following' }), { detail: 0 });
+            fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'Harmonic Following' }), { detail: 0 });
         });
 
         await expect.poll(() => chordTrackStore.value?.enabled).toBe(false);
@@ -769,7 +769,7 @@ describe('the timeline header items against the real shortcut listener and actio
     const openPickerFromAddTrack = async (): Promise<void> => {
         fireEvent.pointerDown(screen.getByRole('button', { name: 'Add track' }), { pointerId: 1, button: 0 });
         await act(async () => {
-            fireEvent.click(screen.getByRole('menuitem', { name: 'Add chord' }));
+            fireEvent.click(screen.getByRole('menuitem', { name: 'Add Chord…' }));
         });
         await expect.poll(() => document.activeElement?.closest('[data-chord-picker]')).toBeTruthy();
     };
@@ -801,54 +801,93 @@ describe('the timeline header items against the real shortcut listener and actio
     ];
     const otherChord = named(/^D chord at beat 12/);
     const layerRow = () => screen.getByRole('row', { name: 'Lift adjustment layer' });
-    const page = () => document.body;
-    /** What is pressed, and where the press leaves the focus: a layer row takes it, a header item does not. */
-    const outsidePresses = [
-        { targetName: 'a marker flag', target: flag, focusedAfter: page },
-        { targetName: 'a section', target: intro, focusedAfter: page },
-        { targetName: 'a region', target: region, focusedAfter: page },
-        { targetName: 'another chord', target: otherChord, focusedAfter: page },
-        { targetName: 'a layer row', target: layerRow, focusedAfter: layerRow },
+    const surfacePressSides = [
+        ['left', 0],
+        ['right', 2],
+    ] as const;
+    const headerOutsidePresses = [
+        { targetName: 'a marker flag', target: flag },
+        { targetName: 'a section', target: intro },
+        { targetName: 'a region', target: region },
+        { targetName: 'another chord', target: otherChord },
     ];
+
+    const closeSurfaceByOutsidePress = async ({
+        surface,
+        open,
+        target,
+        focusedAfter,
+        button,
+    }: {
+        surface: () => HTMLElement | null;
+        open: () => Promise<void>;
+        target: () => HTMLElement;
+        focusedAfter: () => HTMLElement;
+        button: number;
+    }): Promise<typeof AS_SEEDED> => {
+        const stored = chordTrackStore.value!;
+        chordTrackStore.set({
+            ...stored,
+            events: [...stored.events, { id: 'c2', beat: 12, duration: 4, root: 2, quality: 'major' }],
+        });
+        flushAutomergeStorageWrites();
+        const contents = { ...AS_SEEDED, chords: 2 };
+        // The column draws the chords inside its measured width, which this DOM leaves at 0.
+        vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1000);
+        render(<ColumnHost withTrackList />, { wrapper: TooltipProvider });
+        await open();
+        expect(surface()).toBeInTheDocument();
+
+        await pressKey('Delete');
+
+        expect(clipIds()).toEqual(['clip-1']);
+        expect(headerContents()).toEqual(contents);
+
+        await act(async () => {
+            pressWithMouse(target(), { button, clientX: 90 });
+        });
+
+        expect(surface()).toBeNull();
+        expect(focusedAfter()).toHaveFocus();
+        await pressKey('Delete');
+        return contents;
+    };
 
     it.each(
         surfaces.flatMap((shown) =>
-            outsidePresses.flatMap((outside) =>
-                [
-                    ['left', 0],
-                    ['right', 2],
-                ].map(([side, button]) => ({ ...shown, ...outside, side, button: button as number }))
+            headerOutsidePresses.flatMap((outside) =>
+                surfacePressSides.map(([side, button]) => ({ ...shown, ...outside, side, button }))
             )
         )
     )(
         'closes $surfaceName on a $side press on $targetName and only then lets Delete reach the clips',
-        async ({ surface, open, target, focusedAfter, button }) => {
-            const stored = chordTrackStore.value!;
-            chordTrackStore.set({
-                ...stored,
-                events: [...stored.events, { id: 'c2', beat: 12, duration: 4, root: 2, quality: 'major' }],
-            });
-            flushAutomergeStorageWrites();
-            const contents = { ...AS_SEEDED, chords: 2 };
-            // The column draws the chords inside its measured width, which this DOM leaves at 0.
-            vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1000);
-            render(<ColumnHost withTrackList />, { wrapper: TooltipProvider });
-            await open();
-            expect(surface()).toBeInTheDocument();
-
-            await pressKey('Delete');
-
-            expect(clipIds()).toEqual(['clip-1']);
-            expect(headerContents()).toEqual(contents);
-
-            await act(async () => {
-                pressWithMouse(target(), { button, clientX: 90 });
+        async ({ surface, open, target, button }) => {
+            const contents = await closeSurfaceByOutsidePress({
+                surface,
+                open,
+                target,
+                focusedAfter: () => document.body,
+                button,
             });
 
-            expect(surface()).toBeNull();
-            expect(focusedAfter()).toHaveFocus();
-            await pressKey('Delete');
             await expect.poll(clipIds).toEqual([]);
+            expect(headerContents()).toEqual(contents);
+        }
+    );
+
+    it.each(surfaces.flatMap((shown) => surfacePressSides.map(([side, button]) => ({ ...shown, side, button }))))(
+        'closes $surfaceName on a $side press on a layer row and keeps Delete claimed on the row',
+        async ({ surface, open, button }) => {
+            const contents = await closeSurfaceByOutsidePress({
+                surface,
+                open,
+                target: layerRow,
+                focusedAfter: layerRow,
+                button,
+            });
+
+            expect(layerRow()).toHaveFocus();
+            expect(clipIds()).toEqual(['clip-1']);
             expect(headerContents()).toEqual(contents);
         }
     );
@@ -1061,9 +1100,23 @@ describe('the timeline header items against the real shortcut listener and actio
     };
 
     it.each([
-        { key: 'Delete', gone: 'the first region', held: firstRegion, next: secondRegion, left: ['r2'] },
-        { key: 'Backspace', gone: 'the last region', held: secondRegion, next: firstRegion, left: ['r1'] },
-    ])('moves on to the region beside $gone when $key removes it', async ({ key, held, next, left }) => {
+        {
+            key: 'Delete',
+            gone: 'the first region',
+            held: firstRegion,
+            next: secondRegion,
+            left: ['r2'],
+            announcement: 'Adjustment region, beats 8.00 to 12.00 removed',
+        },
+        {
+            key: 'Backspace',
+            gone: 'the last region',
+            held: secondRegion,
+            next: firstRegion,
+            left: ['r1'],
+            announcement: 'Adjustment region, beats 20.00 to 24.00 removed',
+        },
+    ])('moves on to the region beside $gone when $key removes it', async ({ key, held, next, left, announcement }) => {
         seedTwoLayers();
         renderColumn();
         focusOn(held);
@@ -1072,6 +1125,7 @@ describe('the timeline header items against the real shortcut listener and actio
 
         await expect.poll(regionIds).toEqual(left);
         await expect.poll(() => document.activeElement).toBe(next());
+        await expect.poll(() => saidTimes(announcement)).toBe(1);
     });
 
     it('goes to the layer’s row when a key removes its only region', async () => {
@@ -1084,6 +1138,7 @@ describe('the timeline header items against the real shortcut listener and actio
 
         await expect.poll(() => adjustmentLayerStore.value?.layers[1]?.regions).toEqual([]);
         await expect.poll(() => document.activeElement).toBe(dip());
+        await expect.poll(() => saidTimes('Adjustment region, beats 8.00 to 12.00 removed')).toBe(1);
     });
 
     it.each([
@@ -1098,6 +1153,7 @@ describe('the timeline header items against the real shortcut listener and actio
 
         await expect.poll(() => adjustmentLayerStore.value?.layers[0]?.regions.length).toBe(beats.length);
         await expect.poll(() => document.activeElement).toBe(focused());
+        await expect.poll(() => saidTimes('Adjustment region, beats 8.00 to 12.00 removed')).toBe(1);
     });
 
     it.each([
@@ -1131,6 +1187,7 @@ describe('the timeline header items against the real shortcut listener and actio
 
         await expect.poll(layerIds).toEqual(['layer-2']);
         await expect.poll(() => document.activeElement).toBe(dip());
+        await expect.poll(() => saidTimes('Lift adjustment layer removed')).toBe(1);
     });
 
     it('goes to the row above when a key removes the layer at the bottom', async () => {
@@ -1142,6 +1199,7 @@ describe('the timeline header items against the real shortcut listener and actio
 
         await expect.poll(layerIds).toEqual(['layer-1']);
         await expect.poll(() => document.activeElement).toBe(lift());
+        await expect.poll(() => saidTimes('Dip adjustment layer removed')).toBe(1);
     });
 
     it.each([
@@ -1166,6 +1224,7 @@ describe('the timeline header items against the real shortcut listener and actio
 
         await expect.poll(layerIds).toEqual([]);
         await expect.poll(() => document.activeElement).toBe(ruler());
+        await expect.poll(() => saidTimes('Lift adjustment layer removed')).toBe(1);
     });
 
     it.each([
@@ -1188,6 +1247,51 @@ describe('the timeline header items against the real shortcut listener and actio
 
         await expect.poll(() => adjustmentLayerStore.value?.layers[0]?.regions.length).toBe(1);
         await expect.poll(() => document.activeElement).toBe(firstRegion());
+    });
+
+    it('lets Delete take the region beside the focused one undo removes, not the selected clip', async () => {
+        seedLayers(layerOf('layer-1', 'Lift', [regionAt('r1', 8)]));
+        renderColumn();
+        await act(async () => {
+            await executeAppAction({
+                type: 'addAdjustmentRegion',
+                payload: { layerId: 'layer-1', startBeat: 20, endBeat: 24, blend: 1 },
+            });
+        });
+        focusOn(secondRegion);
+
+        await act(async () => {
+            await undo();
+        });
+
+        await expect.poll(() => document.activeElement).toBe(firstRegion());
+        await pressKey('Delete');
+        await expect.poll(() => adjustmentLayerStore.value?.layers[0]?.regions).toEqual([]);
+        await expect.poll(() => document.activeElement).toBe(lift());
+        expect(clipIds()).toEqual(['clip-1']);
+    });
+
+    it('goes to the layer’s row when undo takes its focused only region away, and Delete there takes no clip', async () => {
+        seedLayers(layerOf('layer-1', 'Lift', []));
+        renderColumn();
+        await act(async () => {
+            await executeAppAction({
+                type: 'addAdjustmentRegion',
+                payload: { layerId: 'layer-1', startBeat: 8, endBeat: 12, blend: 1 },
+            });
+        });
+        const onlyRegion = () => within(lift()).getByRole('button', { name: /^Adjustment region/ });
+        focusOn(onlyRegion);
+
+        await act(async () => {
+            await undo();
+        });
+
+        await expect.poll(() => adjustmentLayerStore.value?.layers[0]?.regions).toEqual([]);
+        await expect.poll(() => document.activeElement).toBe(lift());
+        await pressKey('Delete');
+        expect(clipIds()).toEqual(['clip-1']);
+        expect(adjustmentLayerStore.value?.layers.map((layer) => layer.id)).toEqual(['layer-1']);
     });
 
     it.each([
@@ -1234,6 +1338,7 @@ describe('the timeline header items against the real shortcut listener and actio
             way: 'the ✕ key',
             remove: () => activate(layerKey(lift, 'Remove layer'), 1),
             gone: () => expect.poll(layerIds).toEqual(['layer-2']),
+            announcement: 'Lift adjustment layer removed',
         },
         {
             way: '“Remove Layer” from the row’s menu',
@@ -1242,6 +1347,7 @@ describe('the timeline header items against the real shortcut listener and actio
                 await activate(() => layerMenuItem('Remove Layer'), 1);
             },
             gone: () => expect.poll(layerIds).toEqual(['layer-2']),
+            announcement: 'Lift adjustment layer removed',
         },
         {
             way: '“Remove Region” from a menu a key opened',
@@ -1250,8 +1356,9 @@ describe('the timeline header items against the real shortcut listener and actio
                 await activate(() => layerMenuItem('Remove Region'), 1);
             },
             gone: () => expect.poll(regionIds).toEqual(['r2']),
+            announcement: 'Adjustment region, beats 8.00 to 12.00 removed',
         },
-    ])('takes the focus nowhere new when the pointer removes by $way', async ({ remove, gone }) => {
+    ])('takes the focus nowhere new when the pointer removes by $way', async ({ remove, gone, announcement }) => {
         seedTwoLayers();
         renderColumn();
         focusOn(lift);
@@ -1261,6 +1368,7 @@ describe('the timeline header items against the real shortcut listener and actio
         await gone();
         await act(async () => {});
         expect(document.body).toHaveFocus();
+        await expect.poll(() => saidTimes(announcement)).toBe(1);
     });
 
     it('lets go of the layer too when the pointer removes a region from a menu a key opened', async () => {
@@ -1313,6 +1421,7 @@ describe('the timeline header items against the real shortcut listener and actio
             await openMenuByKey(firstRegion);
             await activate(() => layerMenuItem('Remove Region'), 1);
             await expect.poll(() => failures.length).toBe(1);
+            expect(saidTimes('removed')).toBe(0);
         } finally {
             process.off('unhandledRejection', record);
         }
@@ -1344,10 +1453,10 @@ describe('the timeline header items against the real shortcut listener and actio
     });
 
     it.each([
-        { from: 'row', opener: lift, item: 'Edit Parameters…', dialog: 'Adjustment Layer: Lift' },
-        { from: 'row', opener: lift, item: 'Affected Tracks…', dialog: 'Affected tracks for Lift' },
-        { from: 'region', opener: firstRegion, item: 'Edit Layer Parameters…', dialog: 'Adjustment Layer: Lift' },
-        { from: 'region', opener: firstRegion, item: 'Affected Tracks…', dialog: 'Affected tracks for Lift' },
+        { from: 'row', opener: lift, item: 'Edit Parameters…', dialog: 'Lift' },
+        { from: 'row', opener: lift, item: 'Affected Tracks…', dialog: 'Affected Tracks for Lift' },
+        { from: 'region', opener: firstRegion, item: 'Edit Layer Parameters…', dialog: 'Lift' },
+        { from: 'region', opener: firstRegion, item: 'Affected Tracks…', dialog: 'Affected Tracks for Lift' },
     ])('returns to the $from from the dialog that “$item” opened by key', async ({ opener, item, dialog }) => {
         renderColumn();
         await openMenuByKey(opener);
@@ -1420,13 +1529,77 @@ describe('the timeline header items against the real shortcut listener and actio
         });
     };
 
-    it('goes to the options key when something else removes the focused chord', async () => {
+    const addChordAt = async (beat: number): Promise<void> => {
+        await act(async () => {
+            await executeAppAction({
+                type: 'addChordEvent',
+                payload: { beat, root: 0, quality: 'major', duration: 4 },
+            });
+        });
+    };
+
+    it('goes to the chord beside when something else removes the focused chord, and Delete takes that chord', async () => {
+        chordTrackStore.set({
+            enabled: true,
+            events: [4, 12].map((beat) => ({
+                id: `c${String(beat)}`,
+                beat,
+                duration: 4,
+                root: 0,
+                quality: 'major' as const,
+            })),
+        });
+        flushAutomergeStorageWrites();
+        renderChordRow(true);
+        focusOn(chordAt(12));
+
+        await removeChordsFromOutside([{ id: 'c4', beat: 4 }]);
+
+        await expect.poll(() => document.activeElement).toBe(chordAt(4)());
+        await pressKey('Delete');
+        await expect.poll(() => chordTrackStore.value?.events).toEqual([]);
+        expect(clipIds()).toEqual(['clip-1']);
+    });
+
+    it('goes to the ruler when something else removes the focused last chord while the row stays', async () => {
         renderChordRow(true);
         focusOn(chord);
 
         await removeChordsFromOutside([]);
 
-        await expect.poll(() => document.activeElement).toBe(optionsKey());
+        await expect.poll(lane).toBeInTheDocument();
+        await expect.poll(() => document.activeElement).toBe(ruler());
+    });
+
+    it('goes to the chord beside when undo takes the focused chord away, and Delete takes that chord', async () => {
+        renderChordRow(true);
+        await addChordAt(20);
+        focusOn(chordAt(20));
+
+        await act(async () => {
+            await undo();
+        });
+
+        await expect.poll(() => screen.queryByRole('button', { name: 'C chord at beat 20' })).toBeNull();
+        await expect.poll(() => document.activeElement).toBe(chord());
+        await pressKey('Delete');
+        await expect.poll(() => chordTrackStore.value?.events).toEqual([]);
+        expect(clipIds()).toEqual(['clip-1']);
+    });
+
+    it('goes to the ruler when undo takes the focused last chord away', async () => {
+        chordTrackStore.set({ enabled: false, events: [] });
+        flushAutomergeStorageWrites();
+        renderChordRow(false);
+        await addChordAt(20);
+        focusOn(chordAt(20));
+
+        await act(async () => {
+            await undo();
+        });
+
+        await expect.poll(lane).toBeNull();
+        await expect.poll(() => document.activeElement).toBe(ruler());
     });
 
     it('stays off the options key when a chord the focus has left is removed', async () => {
@@ -1447,7 +1620,7 @@ describe('the timeline header items against the real shortcut listener and actio
             hold: async () => {
                 focusOn(optionsKey);
                 await pressKey('Enter');
-                await activate(() => screen.getByRole('menuitem', { name: 'Add chord' }));
+                await activate(() => screen.getByRole('menuitem', { name: 'Add Chord…' }));
                 await expect
                     .poll(() => document.activeElement?.closest('[role="menu"]')?.getAttribute('aria-label'))
                     .toBe('Choose a chord');
@@ -1519,7 +1692,7 @@ describe('the timeline header items against the real shortcut listener and actio
         renderChordRow(false);
         focusOn(optionsKey);
         await pressKey('Enter');
-        await activate(() => screen.getByRole('menuitem', { name: 'Add chord' }));
+        await activate(() => screen.getByRole('menuitem', { name: 'Add Chord…' }));
         await expect
             .poll(() => document.activeElement?.closest('[role="menu"]')?.getAttribute('aria-label'))
             .toBe('Choose a chord');

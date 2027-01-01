@@ -58,7 +58,14 @@ function upstreamFetch(
         if (url.endsWith('/SHASUMS256.txt')) {
             return (
                 checksumResponse?.() ??
-                new Response(contract.targets.map((target) => `${target.sha256} *${target.archive}`).join('\n'))
+                new Response(
+                    contract.targets
+                        .flatMap((target) => [
+                            `${target.sha256} *${target.archive}`,
+                            `${target.ffmpegArchiveSha256} *${target.ffmpegArchive}`,
+                        ])
+                        .join('\n')
+                )
             );
         }
         if (url.includes('raw.githubusercontent.com/electron/electron')) {
@@ -142,6 +149,9 @@ function fixture(targets?: ElectronRuntimeContract['targets']): { root: string; 
                 arch: 'arm64',
                 archive: 'electron-v1.2.3-darwin-arm64.zip',
                 sha256: digest('archive'),
+                ffmpegArchive: 'ffmpeg-v1.2.3-darwin-arm64.zip',
+                ffmpegArchiveSha256: digest('ffmpeg-archive'),
+                ffmpegSha256: digest('ffmpeg-member'),
                 noticesSha256: digest('notices'),
             },
         ],
@@ -158,7 +168,14 @@ function fixture(targets?: ElectronRuntimeContract['targets']): { root: string; 
     write(
         root,
         'node_modules/electron/checksums.json',
-        JSON.stringify(Object.fromEntries(contract.targets.map((target) => [target.archive, target.sha256])))
+        JSON.stringify(
+            Object.fromEntries(
+                contract.targets.flatMap((target) => [
+                    [target.archive, target.sha256],
+                    [target.ffmpegArchive, target.ffmpegArchiveSha256],
+                ])
+            )
+        )
     );
     write(root, 'public/legal/ELECTRON-SOURCES.json', JSON.stringify(contract));
     write(root, 'public/legal/THIRD-PARTY-NOTICES.md', noticeText(contract));
@@ -269,6 +286,19 @@ describe('Electron runtime provenance', () => {
         );
     });
 
+    it('rejects a missing local Electron FFmpeg release checksum', () => {
+        const { root, contract } = fixture();
+        write(
+            root,
+            'node_modules/electron/checksums.json',
+            JSON.stringify({ 'electron-v1.2.3-darwin-arm64.zip': digest('archive') })
+        );
+
+        expect(validateElectronRuntimeProvenance(root, contract)).toEqual([
+            'ffmpeg-v1.2.3-darwin-arm64.zip: Electron release checksum drifted',
+        ]);
+    });
+
     it('rejects missing user-visible runtime identities', () => {
         const { root, contract } = fixture();
         write(root, 'public/legal/THIRD-PARTY-NOTICES.md', 'Electron');
@@ -370,10 +400,16 @@ describe('Electron runtime provenance', () => {
                 arch,
                 archive: `electron-v1.2.3-${platform}-${arch}.zip`,
                 sha256: digest(`${platform}-${arch}`),
+                ffmpegArchive: `ffmpeg-v1.2.3-${platform}-${arch}.zip`,
+                ffmpegArchiveSha256: digest(`ffmpeg-${platform}-${arch}`),
+                ffmpegSha256: digest(`ffmpeg-member-${platform}-${arch}`),
                 noticesSha256: digest('notices'),
             }))
         );
-        const rows = contract.targets.map((target) => `${target.sha256} *${target.archive}`);
+        const rows = contract.targets.flatMap((target) => [
+            `${target.sha256} *${target.archive}`,
+            `${target.ffmpegArchiveSha256} *${target.ffmpegArchive}`,
+        ]);
         rows.push(`${digest('unrelated')} *electron-v1.2.3-symbols.zip`);
         await expect(
             validateElectronSourcesOnline(
@@ -398,18 +434,37 @@ describe('Electron runtime provenance', () => {
         } else if (kind === 'incomplete') {
             row = `${target.sha256.slice(1)} *${target.archive}`;
         }
+        const shasums = `${row === '' ? '' : `${row}\n`}${target.ffmpegArchiveSha256} *${target.ffmpegArchive}`;
         await expect(
             validateElectronSourcesOnline(
                 root,
                 contract,
-                upstreamFetch(contract, () => new Response(row))
+                upstreamFetch(contract, () => new Response(shasums))
             )
         ).resolves.toEqual([`${target.archive}: Electron release checksum record missing`]);
     });
 
+    it('rejects a missing Electron FFmpeg archive checksum record online', async () => {
+        const { root, contract } = fixture();
+        const target = contract.targets[0];
+        if (target === undefined) {
+            throw new Error('fixture target missing');
+        }
+        await expect(
+            validateElectronSourcesOnline(
+                root,
+                contract,
+                upstreamFetch(contract, () => new Response(`${target.sha256} *${target.archive}`))
+            )
+        ).resolves.toEqual([`${target.ffmpegArchive}: Electron release checksum record missing`]);
+    });
+
     it('rejects a disagreeing archive checksum', async () => {
         const { root, contract } = fixture();
-        const rows = contract.targets.map((target) => `${digest('different archive')} *${target.archive}`);
+        const rows = contract.targets.flatMap((target) => [
+            `${digest('different archive')} *${target.archive}`,
+            `${target.ffmpegArchiveSha256} *${target.ffmpegArchive}`,
+        ]);
         await expect(
             validateElectronSourcesOnline(
                 root,
@@ -419,11 +474,27 @@ describe('Electron runtime provenance', () => {
         ).resolves.toEqual(['electron-v1.2.3-darwin-arm64.zip: Electron release checksum drifted']);
     });
 
+    it('rejects a disagreeing Electron FFmpeg archive checksum online', async () => {
+        const { root, contract } = fixture();
+        const rows = contract.targets.flatMap((target) => [
+            `${target.sha256} *${target.archive}`,
+            `${digest('different ffmpeg archive')} *${target.ffmpegArchive}`,
+        ]);
+        await expect(
+            validateElectronSourcesOnline(
+                root,
+                contract,
+                upstreamFetch(contract, () => new Response(rows.join('\n')))
+            )
+        ).resolves.toEqual(['ffmpeg-v1.2.3-darwin-arm64.zip: Electron release checksum drifted']);
+    });
+
     it.each(['identical', 'different'])('rejects duplicate target records with %s digests', async (kind) => {
         const { root, contract } = fixture();
         const rows = contract.targets.flatMap((target) => [
             `${target.sha256} *${target.archive}`,
             `${kind === 'identical' ? target.sha256 : digest('different archive')} *${target.archive}`,
+            `${target.ffmpegArchiveSha256} *${target.ffmpegArchive}`,
         ]);
         await expect(
             validateElectronSourcesOnline(

@@ -1,12 +1,12 @@
 /**
- * AC-002/AC-003 firmware (#3376, spec #3367; #4584): the three-role permission matrix, updated for
- * the single-approval cutover. The reviewer publication is now the delivery authorization and the
- * author App merges its own pull request, so the orchestrator's second (acceptance) approval is gone
- * from the review-state read entirely: an orchestrator approval no longer moves any gate. What
- * remains pinned here is role non-interchangeability — only the reviewer bot's current-head APPROVED
- * ever reads as the independent approval, and neither an author-App nor an orchestrator-User review
- * substitutes for it. The delivery-authorization binding and stale-head refusals are pinned in
- * deliverPullRequest.spec.ts, which owns the `deliver` enforcement surface.
+ * The three-role permission matrix, updated for the single-approval cutover. The reviewer
+ * publication is now the delivery authorization and the author App merges its own pull request,
+ * so the orchestrator's second (acceptance) approval is gone from the review-state read entirely:
+ * an orchestrator approval no longer moves any gate. What remains pinned here is role
+ * non-interchangeability — only the reviewer bot's current-head APPROVED ever reads as the
+ * independent approval, and neither an author-App nor an orchestrator-User review substitutes for
+ * it. The delivery-authorization binding and stale-head refusals are pinned by the delivery
+ * checks.
  */
 
 import { describe, expect, it } from 'vitest';

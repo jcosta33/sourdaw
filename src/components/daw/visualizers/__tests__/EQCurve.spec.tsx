@@ -92,6 +92,62 @@ describe('EQCurve', () => {
     });
 
     it.each([
+        { width: 295, midGain: 0 },
+        { width: 295, midGain: -12 },
+        { width: 220, midGain: 0 },
+        { width: 220, midGain: -12 },
+        { width: 220, midGain: 0, lowFreq: 30 },
+    ])('keeps the curve whole at $width px and $midGain dB', ({ width, midGain, lowFreq = 120 }) => {
+        applyTokens(LIGHT_THEME_TOKENS);
+
+        const ctx = document.createElement('canvas').getContext('2d')!;
+        const fillRect = vi.spyOn(ctx, 'fillRect');
+        const labelColors: Array<string | CanvasGradient | CanvasPattern> = [];
+        const fillText = vi.spyOn(ctx, 'fillText').mockImplementation((text) => {
+            if (text === '0 dB') {
+                labelColors.push(ctx.fillStyle);
+            }
+        });
+        const curveStrokeOrders: number[] = [];
+        const stroke = vi.spyOn(ctx, 'stroke').mockImplementation(() => {
+            if (ctx.strokeStyle === LIGHT_THEME_TOKENS['--color-accent-cyan'] && ctx.lineWidth === 1.5) {
+                curveStrokeOrders.push(stroke.mock.invocationCallOrder.at(-1)!);
+            }
+        });
+        spyOnGetContext(ctx);
+
+        render(
+            <EQCurve
+                {...baseEqProps}
+                lowFreq={lowFreq}
+                midGain={midGain}
+                width={width}
+                height={100}
+                onParamChange={vi.fn()}
+            />
+        );
+
+        const labelIndex = fillText.mock.calls.findIndex(([text]) => text === '0 dB');
+        expect(labelIndex).toBeGreaterThanOrEqual(0);
+        const label = fillText.mock.calls[labelIndex]!;
+        const labelOrder = fillText.mock.invocationCallOrder[labelIndex]!;
+        const zeroY = 50;
+        const labelBaseline = label[2];
+        expect(labelColors).toEqual([LIGHT_THEME_TOKENS['--color-text-secondary']]);
+        expect(labelBaseline).toBeLessThan(zeroY);
+        expect(curveStrokeOrders).toHaveLength(1);
+        expect(labelOrder).toBeLessThan(curveStrokeOrders[0]!);
+        expect(fillRect).not.toHaveBeenCalled();
+
+        // Letters are 8px tall, and the reference spans x 6 to 32 above its baseline.
+        const lettersOnLabel = fillText.mock.calls.filter(
+            ([text, x, y]) => ['L', 'M', 'H'].includes(text) && x < 36 && y > labelBaseline - 8 && y - 8 < labelBaseline
+        );
+        expect(lettersOnLabel).toEqual([]);
+        expect(fillText.mock.calls.map(([text]) => text)).toEqual(expect.arrayContaining(['+12', '-12']));
+    });
+
+    it.each([
         { band: 'mid', startX: 113, endX: 100, endY: 20, frequency: 632, gain: 12 },
         { band: 'high', startX: 173, endX: 180, endY: 60, frequency: 10024, gain: -12 },
     ])('routes the $band band drag and stops after release', ({ band, startX, endX, endY, frequency, gain }) => {
@@ -156,7 +212,7 @@ describe('EQCurve', () => {
         expect(renderedTexts).toContain('+12');
         expect(renderedTexts).toContain('0 dB');
         expect(renderedTexts).toContain('-12');
-        expect(renderedTexts).toContain('drag bands');
+        expect(renderedTexts).toContain('Drag bands');
 
         expect(textStyles.find((entry) => entry.text === 'L')?.fillStyle).toBe('#b5560f');
         expect(textStyles.find((entry) => entry.text === 'M')?.fillStyle).toBe('#0f343a');
@@ -187,7 +243,7 @@ describe('EQCurve', () => {
 
             render(<EQCurve {...baseEqProps} width={320} height={140} onParamChange={vi.fn()} />);
             expect(addColorStopCalls[0]).toEqual([0, '#dfd9d0']);
-            expect(textStyles.find((entry) => entry.text === 'drag bands')?.fillStyle).toBe('#4c4540');
+            expect(textStyles.find((entry) => entry.text === 'Drag bands')?.fillStyle).toBe('#4c4540');
 
             addColorStopCalls.length = 0;
             textStyles.length = 0;
@@ -198,7 +254,7 @@ describe('EQCurve', () => {
             await waitFor(() => {
                 expect(addColorStopCalls[0]).toEqual([0, '#0e0c0b']);
                 expect(addColorStopCalls[1]).toEqual([1, '#070503']);
-                expect(textStyles.find((entry) => entry.text === 'drag bands')?.fillStyle).toBe('#a3a3a3');
+                expect(textStyles.find((entry) => entry.text === 'Drag bands')?.fillStyle).toBe('#a3a3a3');
                 expect(textStyles.find((entry) => entry.text === 'L')?.fillStyle).toBe('#f1a54b');
             });
         } finally {
@@ -230,13 +286,13 @@ describe('EQCurve', () => {
 
         fireEvent.pointerMove(canvas, { clientX: 100, clientY: 20, pointerId: 1 });
         expect(
-            textStyles.some((entry) => entry.text === 'MID · 632 Hz · +12.0 dB' && entry.fillStyle === '#1e1916')
+            textStyles.some((entry) => entry.text === 'Mid · 632 Hz · +12.0 dB' && entry.fillStyle === '#4c4540')
         ).toBe(true);
 
         textStyles.length = 0;
         fireEvent.pointerUp(canvas, { pointerId: 1 });
         expect(onActiveBandChange).toHaveBeenLastCalledWith(null);
-        expect(textStyles.some((entry) => entry.text === 'drag bands' && entry.fillStyle === '#4c4540')).toBe(true);
+        expect(textStyles.some((entry) => entry.text === 'Drag bands' && entry.fillStyle === '#4c4540')).toBe(true);
     });
 
     it('flips band labels below the dot when high boost puts the dot near the top edge', () => {
@@ -320,7 +376,158 @@ describe('EQCurve', () => {
             texts.length = 0;
             fireEvent[eventType](canvas, { pointerId: 1 });
             expect(onActiveBandChange).toHaveBeenLastCalledWith(null);
-            expect(texts).toContain('drag bands');
+            expect(texts).toContain('Drag bands');
         }
     );
+
+    it('runs one gesture lifecycle around a band drag', () => {
+        const onParamChange = vi.fn();
+        const onGestureStart = vi.fn(() => 7);
+        const isGestureCurrent = vi.fn((token: number) => token === 7);
+        const onGestureCommit = vi.fn();
+        const onGestureCancel = vi.fn();
+        render(
+            <EQCurve
+                {...baseEqProps}
+                onParamChange={onParamChange}
+                onGestureStart={onGestureStart}
+                isGestureCurrent={isGestureCurrent}
+                onGestureCommit={onGestureCommit}
+                onGestureCancel={onGestureCancel}
+            />
+        );
+        const canvas = screen.getByRole('img', { name: 'EQ frequency response — drag band dots to adjust' });
+        if (!(canvas instanceof HTMLCanvasElement)) {
+            throw new TypeError('Expected EQCurve canvas');
+        }
+        installPointerCaptureMock(canvas);
+
+        fireEvent.pointerDown(canvas, { clientX: 113, clientY: 40, pointerId: 1 });
+        expect(onGestureStart).toHaveBeenCalledTimes(1);
+        expect(isGestureCurrent).toHaveBeenCalledWith(7);
+
+        fireEvent.pointerMove(canvas, { clientX: 100, clientY: 20, pointerId: 1 });
+        expect(onParamChange.mock.calls).toEqual([
+            ['eq-mid-freq', 632],
+            ['eq-mid-gain', 12],
+        ]);
+
+        fireEvent.pointerUp(canvas, { pointerId: 1 });
+        expect(onGestureCommit).toHaveBeenCalledTimes(1);
+        expect(onGestureCancel).not.toHaveBeenCalled();
+
+        fireEvent.pointerMove(canvas, { clientX: 50, clientY: 40, pointerId: 1 });
+        expect(onParamChange).toHaveBeenCalledTimes(2);
+    });
+
+    it('keeps the active band drag owned by the pointer that started it', () => {
+        const onParamChange = vi.fn();
+        const onGestureStart = vi.fn(() => 7);
+        const onGestureCommit = vi.fn();
+        const onGestureCancel = vi.fn();
+        render(
+            <EQCurve
+                {...baseEqProps}
+                onParamChange={onParamChange}
+                onGestureStart={onGestureStart}
+                onGestureCommit={onGestureCommit}
+                onGestureCancel={onGestureCancel}
+            />
+        );
+        const canvas = screen.getByRole('img', { name: 'EQ frequency response — drag band dots to adjust' });
+        if (!(canvas instanceof HTMLCanvasElement)) {
+            throw new TypeError('Expected EQCurve canvas');
+        }
+        installPointerCaptureMock(canvas);
+
+        fireEvent.pointerDown(canvas, { clientX: 113, clientY: 40, pointerId: 1 });
+        fireEvent.pointerDown(canvas, { clientX: 100, clientY: 20, pointerId: 2 });
+        expect(onGestureStart).toHaveBeenCalledTimes(1);
+
+        fireEvent.pointerMove(canvas, { clientX: 60, clientY: 30, pointerId: 2 });
+        fireEvent.pointerUp(canvas, { pointerId: 2 });
+        fireEvent.pointerCancel(canvas, { pointerId: 2 });
+        fireEvent.lostPointerCapture(canvas, { pointerId: 2 });
+        expect(onParamChange).not.toHaveBeenCalled();
+        expect(onGestureCommit).not.toHaveBeenCalled();
+        expect(onGestureCancel).not.toHaveBeenCalled();
+
+        fireEvent.pointerMove(canvas, { clientX: 100, clientY: 20, pointerId: 1 });
+        expect(onParamChange.mock.calls).toEqual([
+            ['eq-mid-freq', 632],
+            ['eq-mid-gain', 12],
+        ]);
+        fireEvent.pointerUp(canvas, { pointerId: 1 });
+        expect(onGestureCommit).toHaveBeenCalledTimes(1);
+        expect(onGestureCancel).not.toHaveBeenCalled();
+    });
+
+    it.each(['pointerCancel', 'lostPointerCapture'] as const)(
+        'cancels the gesture when %s ends the drag',
+        (eventType) => {
+            const onParamChange = vi.fn();
+            const onGestureCommit = vi.fn();
+            const onGestureCancel = vi.fn();
+            render(
+                <EQCurve
+                    {...baseEqProps}
+                    onParamChange={onParamChange}
+                    onGestureStart={() => 7}
+                    onGestureCommit={onGestureCommit}
+                    onGestureCancel={onGestureCancel}
+                />
+            );
+            const canvas = screen.getByRole('img', { name: 'EQ frequency response — drag band dots to adjust' });
+            if (!(canvas instanceof HTMLCanvasElement)) {
+                throw new TypeError('Expected EQCurve canvas');
+            }
+            installPointerCaptureMock(canvas);
+
+            fireEvent.pointerDown(canvas, { clientX: 113, clientY: 40, pointerId: 1 });
+            fireEvent.pointerMove(canvas, { clientX: 100, clientY: 20, pointerId: 1 });
+            fireEvent[eventType](canvas, { pointerId: 1 });
+
+            expect(onGestureCancel).toHaveBeenCalledTimes(1);
+            expect(onGestureCommit).not.toHaveBeenCalled();
+        }
+    );
+
+    it('refuses a drag the gesture cannot own and cancels one whose authority lapses', () => {
+        const onParamChange = vi.fn();
+        const onGestureCancel = vi.fn();
+        const { rerender } = render(
+            <EQCurve
+                {...baseEqProps}
+                onParamChange={onParamChange}
+                onGestureStart={() => -1}
+                onGestureCancel={onGestureCancel}
+            />
+        );
+        const canvas = screen.getByRole('img', { name: 'EQ frequency response — drag band dots to adjust' });
+        if (!(canvas instanceof HTMLCanvasElement)) {
+            throw new TypeError('Expected EQCurve canvas');
+        }
+        installPointerCaptureMock(canvas);
+
+        fireEvent.pointerDown(canvas, { clientX: 113, clientY: 40, pointerId: 1 });
+        fireEvent.pointerMove(canvas, { clientX: 100, clientY: 20, pointerId: 1 });
+        expect(onParamChange).not.toHaveBeenCalled();
+        expect(onGestureCancel).not.toHaveBeenCalled();
+
+        let current = true;
+        rerender(
+            <EQCurve
+                {...baseEqProps}
+                onParamChange={onParamChange}
+                onGestureStart={() => 7}
+                isGestureCurrent={() => current}
+                onGestureCancel={onGestureCancel}
+            />
+        );
+        fireEvent.pointerDown(canvas, { clientX: 113, clientY: 40, pointerId: 1 });
+        current = false;
+        fireEvent.pointerMove(canvas, { clientX: 100, clientY: 20, pointerId: 1 });
+        expect(onParamChange).not.toHaveBeenCalled();
+        expect(onGestureCancel).toHaveBeenCalledTimes(1);
+    });
 });

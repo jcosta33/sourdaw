@@ -1,4 +1,4 @@
-# ADR 0029: Initial LLM MIDI note-transform command surface
+# Architecture ADR 0029: Initial LLM MIDI note-transform command surface
 
 **Status:** Accepted
 

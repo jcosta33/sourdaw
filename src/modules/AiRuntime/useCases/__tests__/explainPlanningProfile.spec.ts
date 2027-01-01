@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandPaletteLabelsPort } from '#/app/__tests__/fillCommandPaletteLabelsPort';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 
 import { type PlannedIntentResult } from '../../models/IntentResult';
@@ -7,6 +8,7 @@ import { guardReadonlyPlanningResult, READONLY_ANSWER_TOOL_NAMES } from '../../m
 import { type ToolCallResult } from '../../models/ToolCallResult';
 import { WORKFLOW_ACTION_TOOL_NAMES } from '../../models/WorkflowCapability';
 import { buildPlanningSystemPrompt } from '../../transformers/buildPlanningSystemPrompt';
+import { buildReadonlyAnswerSystemPrompt } from '../../transformers/buildReadonlyAnswerSystemPrompt';
 import { tryPresetMatch } from '../../transformers/promptParser/parsing';
 import { matchesJsonSchema } from '../../validators/matchesJsonSchema';
 import { agentRunLifecycle } from '../agentRunLifecycle';
@@ -19,9 +21,8 @@ import { getPlanningProviderSchemaContract } from '../planningProviderSchema';
 import { planPromptActions } from '../planPromptActions';
 import * as preparation from '../stemImport/prepareStemImport';
 
-import { answerIntakeFromTools, structuralAnswerArguments } from './answerWireFixture';
-
 registerDeviceEnginePorts();
+fillCommandPaletteLabelsPort();
 
 vi.mock('../llmOrchestration/inference', async (original) => ({
     ...(await original<typeof import('../llmOrchestration/inference')>()),
@@ -90,23 +91,10 @@ function parse(prompt = 'Explain the project') {
         profile: 'readonly-answer',
     });
 }
+const DIRECT_ANSWER_ARGUMENTS = { answer: 'The project has 0 tracks at 120 BPM.' };
+
 function script(toolCalls: ToolCallResult[]) {
-    const hasAnswer = toolCalls.some((call) => call.name === 'answer.respond');
-    if (hasAnswer && toolCalls.length === 1) {
-        vi.mocked(generateToolPlanningOutcome)
-            .mockImplementationOnce(async (_system, _message, tools) => ({
-                status: 'complete',
-                toolCalls: [answerIntakeFromTools(tools)],
-                proposal: null,
-            }))
-            .mockResolvedValue({
-                status: 'complete',
-                toolCalls: toolCalls.map((call) => ({ ...call, arguments: structuralAnswerArguments })),
-                proposal: null,
-            });
-    } else {
-        vi.mocked(generateToolPlanningOutcome).mockResolvedValue({ status: 'complete', toolCalls, proposal: null });
-    }
+    vi.mocked(generateToolPlanningOutcome).mockResolvedValue({ status: 'complete', toolCalls, proposal: null });
 }
 
 describe('application-selected Explain profile', () => {
@@ -157,7 +145,7 @@ describe('application-selected Explain profile', () => {
                 {
                     id: 'answer',
                     name: 'answer.respond',
-                    arguments: structuralAnswerArguments,
+                    arguments: DIRECT_ANSWER_ARGUMENTS,
                 },
             ]);
             expect((await parse(prompt)).planningOutcome.kind).toBe('answer');
@@ -176,7 +164,7 @@ describe('application-selected Explain profile', () => {
             {
                 id: 'answer',
                 name: 'answer.respond',
-                arguments: structuralAnswerArguments,
+                arguments: DIRECT_ANSWER_ARGUMENTS,
             },
         ]);
         const result = await parsePromptToActions({
@@ -199,7 +187,7 @@ describe('application-selected Explain profile', () => {
             },
         });
         expect(result).toMatchObject({ actions: [], planningOutcome: { kind: 'answer' } });
-        expect(generateToolPlanningOutcome).toHaveBeenCalledTimes(2);
+        expect(generateToolPlanningOutcome).toHaveBeenCalledTimes(1);
     });
 
     it('allows a legitimate clarification without asking for an actionable perceptual plan', async () => {
@@ -240,7 +228,17 @@ describe('application-selected Explain profile', () => {
     });
 
     it('uses a readonly instruction while the default keeps the existing mixing method', () => {
-        expect(buildPlanningSystemPrompt('readonly-answer')).toContain('application-selected read-only intent');
+        const readonlyPrompt = buildReadonlyAnswerSystemPrompt({
+            commandPalette: { title: 'Palette', exportAudio: 'Export' },
+            audioExport: {
+                mixdown: 'Mix',
+                outputChannels: 'Channels',
+                stereo: 'Two',
+                wav: 'Wave',
+            },
+            clipGain: { section: 'Gain', control: 'Clip Gain' },
+        });
+        expect(readonlyPrompt).toContain('application-selected read-only intent');
         expect(buildPlanningSystemPrompt()).toContain('End with command.batch.propose only');
     });
 

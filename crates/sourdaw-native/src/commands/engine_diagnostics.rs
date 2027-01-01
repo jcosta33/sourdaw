@@ -85,13 +85,11 @@ impl From<EngineEvent> for EngineEventPayload {
 /// which. The counters are cumulative since engine start; `events` is drained,
 /// so an event is reported exactly once.
 ///
-/// The frontend mirror of this type is hand-maintained (`crates/sourdaw-native/AGENTS.md`):
-/// a field added or renamed here needs the same edit in
-/// `src/modules/AudioEngine/models/EngineRtDiagnostics.ts`.
+/// The frontend mirror of this type is hand-maintained: a field added or renamed
+/// here needs the same edit in the renderer's mirror.
 ///
-/// `Eq` dropped from the derive when `sample_rate` was added: `f32` has no
-/// total order, so it cannot implement `Eq`. `PartialEq` still covers every
-/// field-level `assert_eq!` this module makes.
+/// `f32` has no total order, so this type cannot derive `Eq`; `PartialEq` still
+/// covers every field-level `assert_eq!` this module makes.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EngineRtDiagnostics {
@@ -111,20 +109,20 @@ pub struct EngineRtDiagnostics {
     /// had stalled, from `ActiveMidiRtDiagnosticsSnapshot::capture_input_underruns`.
     pub capture_input_underruns: u64,
     /// Frames of latency the capture path is currently adding, or zero while
-    /// capture is not serving — see `daw_engine::EngineHandle::input_latency_frames`
+    /// capture is not serving — see `EngineHandle::input_latency_frames`
     /// for what zero does and does not mean.
     pub input_latency_frames: u64,
     /// The rate the output stream actually opened at — see
-    /// `daw_engine::EngineHandle::sample_rate`. Zero for the not-running
+    /// `EngineHandle::sample_rate`. Zero for the not-running
     /// shape, the same as every other reading here.
     pub sample_rate: f32,
     /// Frames the output device's most recent callback asked for — see
-    /// `daw_engine::EngineHandle::output_buffer_frames`. Zero before the
+    /// `EngineHandle::output_buffer_frames`. Zero before the
     /// stream has rendered a callback, the same reading rule
     /// `input_latency_frames` documents.
     pub output_buffer_frames: u64,
     /// The backend's whole output-path figure, as of the most recent pair of
-    /// agreeing callbacks — see `daw_engine::EngineHandle::output_path_frames`.
+    /// agreeing callbacks — see `EngineHandle::output_path_frames`.
     /// Zero means no figure, not no delay.
     pub output_path_frames: u64,
     /// The kind of the last non-xrun error the output stream reported, or
@@ -263,8 +261,8 @@ mod tests {
         }
     }
 
-    /// The frontend mirror type is hand-maintained (crates/sourdaw-native/AGENTS.md), so the
-    /// wire shape is a contract: pin every key and every enum spelling.
+    /// The frontend mirror type is hand-maintained, so the wire shape is a
+    /// contract: pin every key and every enum spelling.
     #[test]
     fn diagnostics_serialize_with_camel_case_keys_and_a_tagged_event_union() {
         let payload = EngineRtDiagnostics {

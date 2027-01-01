@@ -11,8 +11,7 @@ import {
 
 /**
  * WaveNet weight-count derivation and shape admission, rule for rule with the
- * admission plan native admission and the WASM parser share
- * (`crates/daw-dsp/src/grinder/nam/admission_plan.rs`): a shape either
+ * admission plan native admission and the WASM parser share: a shape either
  * constructs and renders in both runtimes or is refused here by name.
  */
 

@@ -24,6 +24,7 @@ import {
 import { nativeLiveAutomationWriter } from '../nativeLiveAutomationWriterState';
 import { nativeLiveGraphSession } from '../nativeLiveGraphSessionState';
 import { nativeLiveMidiWriter } from '../nativeLiveMidiWriterState';
+import { publishNativeFermenterTelemetry } from '../publishNativeFermenterTelemetry';
 import { pumpNativeLiveAutomationWriter } from '../pumpNativeLiveAutomationWriter';
 import { pumpNativeLiveMidiWriter } from '../pumpNativeLiveMidiWriter';
 import { readNativeEnginePlayheadSeconds } from '../readNativeEnginePlayheadSeconds';
@@ -42,9 +43,6 @@ vi.mock('#/utils/DOM/AnimationScheduler', () => ({
 vi.mock('../pumpNativeLiveAutomationWriter', () => ({
     pumpNativeLiveAutomationWriter: vi.fn(),
 }));
-vi.mock('../pumpNativeLiveMidiWriter', () => ({
-    pumpNativeLiveMidiWriter: vi.fn(),
-}));
 vi.mock('../rearmNativeLiveAutomationWriterInPlace', () => ({
     rearmNativeLiveAutomationWriterInPlace: vi.fn(),
 }));
@@ -53,6 +51,9 @@ vi.mock('../pumpNativeLiveMidiWriter', () => ({
 }));
 vi.mock('../rearmNativeLiveMidiWriterInPlace', () => ({
     rearmNativeLiveMidiWriterInPlace: vi.fn<typeof rearmNativeLiveMidiWriterInPlace>(),
+}));
+vi.mock('../publishNativeFermenterTelemetry', () => ({
+    publishNativeFermenterTelemetry: vi.fn(),
 }));
 
 const rollingAt = (positionSeconds: number) => ({
@@ -116,12 +117,18 @@ function admitReturnForPoll(layoutWitness = '57') {
     const sibling = { ...returnRoute, busId: 'return-b', portId: 81 };
     restoreClapAuxReturnFromProject([returnRoute, sibling]);
     const witness = { instanceId: 'loaded', layoutWitness, name: 'Return' };
-    const admission = { engineIncarnation: RETURN_INCARNATION, batchesApplied: 8 };
+    const admission = { engineIncarnation: RETURN_INCARNATION, batchesApplied: 8, connectedBatch: 6 };
     rememberClapAuxReturnWitness(returnRoute, witness);
     rememberClapAuxReturnWitness(sibling, witness);
     nativeClapAuxReturnStatusStore.set({
         return: { route: returnRoute, active: true, reason: null, witness, admission },
-        'return-b': { route: sibling, active: true, reason: null, witness, admission },
+        'return-b': {
+            route: sibling,
+            active: true,
+            reason: null,
+            witness,
+            admission: { ...admission, connectedBatch: 7 },
+        },
     });
 }
 
@@ -148,7 +155,6 @@ describe('the native engine playhead feed', () => {
         vi.mocked(animationScheduler.unregister).mockClear();
         vi.mocked(getEngineTransportPosition).mockReset();
         vi.mocked(pumpNativeLiveAutomationWriter).mockClear();
-        vi.mocked(pumpNativeLiveMidiWriter).mockClear();
         nativeLiveGraphSession.preparedLoopHold = false;
         vi.mocked(rearmNativeLiveAutomationWriterInPlace).mockReset();
         vi.mocked(rearmNativeLiveMidiWriterInPlace).mockReset();
@@ -159,6 +165,7 @@ describe('the native engine playhead feed', () => {
         nativeLiveGraphSession.loopRegion = null;
         nativeLiveGraphSession.loopEnabled = false;
         updateNativeTunerTelemetry.mockReset();
+        vi.mocked(publishNativeFermenterTelemetry).mockClear();
         setAudioDeviceRuntimeSink({ ...createNoopAudioDeviceRuntimeSink(), updateNativeTunerTelemetry });
         sessionCarries({ audible: true, carried: [], chains: {} });
     });
@@ -352,6 +359,41 @@ describe('the native engine playhead feed', () => {
         expect(vi.mocked(pumpNativeLiveAutomationWriter).mock.calls[0]?.[0].writerEpoch).toBe(
             nativeLiveAutomationWriter.epoch
         );
+    });
+
+    it('bumps rearmEpoch on taken writer rearms while the running feed epoch stays unchanged', async () => {
+        vi.mocked(getEngineTransportPosition).mockResolvedValue(rollingAt(3.25));
+        vi.mocked(rearmNativeLiveAutomationWriterInPlace).mockImplementation(() => {
+            nativeLiveAutomationWriter.pendingRearm = null;
+        });
+        vi.mocked(rearmNativeLiveMidiWriterInPlace).mockImplementation(() => {
+            nativeLiveMidiWriter.pendingRearm = false;
+            nativeLiveMidiWriter.loopBatchInFlight = false;
+            return Promise.resolve();
+        });
+        nativeLiveMidiWriter.loopBatchInFlight = false;
+        startNativeEnginePlayheadFeed();
+        const feedEpoch = nativeEnginePlayheadFeed.epoch;
+        const rearmBefore = nativeEnginePlayheadFeed.rearmEpoch;
+
+        // A plain poll without pending rearm does not advance the discontinuity counter.
+        pollNativeEnginePlayheadOnce();
+        await vi.waitFor(() => expect(pumpNativeLiveAutomationWriter).toHaveBeenCalled());
+        await vi.waitFor(() => expect(nativeEnginePlayheadFeed.inFlightEpoch).toBeNull());
+        expect(nativeEnginePlayheadFeed.rearmEpoch).toBe(rearmBefore);
+
+        nativeLiveAutomationWriter.pendingRearm = { provenAfterBatch: 42 };
+        pollNativeEnginePlayheadOnce();
+        await vi.waitFor(() => expect(nativeEnginePlayheadFeed.rearmEpoch).toBe(rearmBefore + 1));
+        await vi.waitFor(() => expect(nativeEnginePlayheadFeed.inFlightEpoch).toBeNull());
+
+        nativeLiveMidiWriter.pendingRearm = true;
+        pollNativeEnginePlayheadOnce();
+        await vi.waitFor(() => expect(nativeEnginePlayheadFeed.rearmEpoch).toBe(rearmBefore + 2));
+        await vi.waitFor(() => expect(nativeEnginePlayheadFeed.inFlightEpoch).toBeNull());
+
+        expect(nativeEnginePlayheadFeed.running).toBe(true);
+        expect(nativeEnginePlayheadFeed.epoch).toBe(feedEpoch);
     });
 
     it('re-arms the MIDI pass from where the engine stands', async () => {
@@ -634,5 +676,25 @@ describe('the native engine playhead feed', () => {
 
         expect(updateNativeTunerTelemetry).toHaveBeenCalledWith('d-tuner', expect.objectContaining({ active: true }));
         expect(vi.mocked(pumpNativeLiveAutomationWriter)).not.toHaveBeenCalled();
+    });
+
+    it('forwards the parked engine reading to the Fermenter telemetry publisher before the playing return', async () => {
+        const reading: EngineTransportPosition = {
+            ...rollingAt(3.25),
+            playing: false,
+            fermenterTelemetry: {
+                'd-fermenter': {
+                    activeVoices: 0,
+                    peakL: 0,
+                    peakR: 0,
+                    scope: Array.from({ length: 128 }, () => 0),
+                },
+            },
+        };
+        vi.mocked(getEngineTransportPosition).mockResolvedValue(reading);
+        startNativeEnginePlayheadFeed();
+
+        pollNativeEnginePlayheadOnce();
+        await vi.waitFor(() => expect(publishNativeFermenterTelemetry).toHaveBeenCalledWith(reading));
     });
 });

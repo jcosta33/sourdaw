@@ -6,14 +6,14 @@ export type ElasticAudioState = {
     openClipId: string | null;
     tool: ElasticEditorTool;
     selectedMarkerIds: string[];
-    detected: boolean;
+    redetectingClipId: string | null;
 };
 
 export const defaultElasticAudioState: ElasticAudioState = {
     openClipId: null,
     tool: 'select',
     selectedMarkerIds: [],
-    detected: false,
+    redetectingClipId: null,
 };
 
 export const elasticAudioStore = createStore<ElasticAudioState>({

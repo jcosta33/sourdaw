@@ -1,18 +1,19 @@
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-vi.mock('#/modules/Command/useCases', () => ({
+vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Command/useCases')>()),
     executeUserAppAction: vi.fn(),
-    undo: vi.fn(),
-    redo: vi.fn(),
+    executeUserUndo: vi.fn(),
+    executeUserRedo: vi.fn(),
 }));
 
-import { undo, redo } from '#/modules/Command/useCases';
+import { executeUserRedo, executeUserUndo } from '#/modules/Command/useCases';
 
 import { UndoRedoButtons } from '../UndoRedoButtons';
 
-const mockedUndo = vi.mocked(undo);
-const mockedRedo = vi.mocked(redo);
+const mockedExecuteUserUndo = vi.mocked(executeUserUndo);
+const mockedExecuteUserRedo = vi.mocked(executeUserRedo);
 
 beforeEach(() => {
     vi.clearAllMocks();
@@ -27,6 +28,18 @@ describe('UndoRedoButtons — group structure', () => {
     it('renders exactly 2 buttons', () => {
         render(<UndoRedoButtons canUndo canRedo />);
         expect(screen.getAllByRole('button')).toHaveLength(2);
+    });
+
+    it('draws two normal keys with 16px icons and no well around them', () => {
+        const { container } = render(<UndoRedoButtons canUndo canRedo />);
+
+        expect(container.querySelector('.daw-control-strip, .daw-readout-well')).toBeNull();
+        for (const key of screen.getAllByRole('button')) {
+            expect(key).toHaveAttribute('data-variant', 'default');
+            expect(key).toHaveAttribute('data-size', 'icon-wide');
+            expect(key.querySelector('svg')).toHaveClass('size-4');
+        }
+        expect(screen.getByRole('group').className).not.toMatch(/daw-control-strip|daw-readout-well/u);
     });
 });
 
@@ -53,22 +66,22 @@ describe('UndoRedoButtons — disabled states', () => {
 });
 
 describe('UndoRedoButtons — click wiring', () => {
-    it('calls undo() when Undo button clicked', () => {
+    it('calls executeUserUndo() when Undo button clicked', () => {
         render(<UndoRedoButtons canUndo canRedo />);
         fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
-        expect(mockedUndo).toHaveBeenCalledTimes(1);
+        expect(mockedExecuteUserUndo).toHaveBeenCalledTimes(1);
     });
 
-    it('calls redo() when Redo button clicked', () => {
+    it('calls executeUserRedo() when Redo button clicked', () => {
         render(<UndoRedoButtons canUndo canRedo />);
         fireEvent.click(screen.getByRole('button', { name: 'Redo' }));
-        expect(mockedRedo).toHaveBeenCalledTimes(1);
+        expect(mockedExecuteUserRedo).toHaveBeenCalledTimes(1);
     });
 
-    it('does not call undo when Undo is disabled and clicked', () => {
+    it('does not call executeUserUndo when Undo is disabled and clicked', () => {
         render(<UndoRedoButtons canUndo={false} canRedo />);
         // fireEvent.click on a disabled button is a no-op in testing-library
         fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
-        expect(mockedUndo).not.toHaveBeenCalled();
+        expect(mockedExecuteUserUndo).not.toHaveBeenCalled();
     });
 });

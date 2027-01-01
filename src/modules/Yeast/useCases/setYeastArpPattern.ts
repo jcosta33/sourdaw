@@ -11,10 +11,10 @@ import { readYeastDeviceRack } from './readYeastDeviceRack';
  * Commit an arpeggiator's custom step pattern on `deviceId`'s rack (`null`: the active rack).
  *
  * The pattern is stored as the `pattern_`-prefixed subset of the processor's
- * numeric params (see `models/ArpPattern`), so it rides the same single write
- * path as every other Yeast param: `commitYeastProjection` persists and
- * replicates it through the store's Automerge document, and the runtime
- * projection carries it to the Worker's `Arpeggiator.setPattern`.
+ * numeric params, so it rides the same single write path as every other Yeast
+ * param: `commitYeastProjection` persists and replicates it through the store's
+ * Automerge document, and the runtime projection carries it to the Worker's
+ * `Arpeggiator.setPattern`.
  *
  * There is no transient variant. A step edit is a discrete gesture (a click on
  * a cell), not a drag, so nothing here needs the preview-only projection path

@@ -65,10 +65,13 @@ import {
     setNativeClapAuxReturnStatus,
 } from '../../stores/nativeClapAuxReturnStatusStore';
 
+import { captureGlutenFeedAuthority } from './captureGlutenFeedAuthority';
 import { nativeLiveAutomationWriter } from './nativeLiveAutomationWriterState';
 import { nativeLiveGraphSession } from './nativeLiveGraphSessionState';
 import { nativeLiveMidiWriter } from './nativeLiveMidiWriterState';
 import { nativeRecordingCaptureClockState } from './nativeRecordingCaptureClock';
+import { observeGlutenModulationRecovery } from './observeGlutenModulationRecovery';
+import { publishNativeFermenterTelemetry } from './publishNativeFermenterTelemetry';
 import { publishNativeTunerTelemetry } from './publishNativeTunerTelemetry';
 import { pumpNativeLiveAutomationWriter } from './pumpNativeLiveAutomationWriter';
 import { pumpNativeLiveMidiWriter } from './pumpNativeLiveMidiWriter';
@@ -86,12 +89,20 @@ export const nativeEnginePlayheadFeed: {
      * whether the run that issued it is still the live one.
      */
     epoch: number;
+    /**
+     * Monotonic discontinuity counter bumped on in-place transport/writer rearms,
+     * locates and rolled-session replacements that do NOT stop the playhead feed
+     * (`epoch` only changes on feed start/stop). Display PCM consumers read it
+     * to drop samples from before a seek or session swap.
+     */
+    rearmEpoch: number;
     /** The epoch whose request is unanswered, or `null` when none is. */
     inFlightEpoch: number | null;
     reading: EngineTransportPosition | null;
 } = {
     running: false,
     epoch: 0,
+    rearmEpoch: 0,
     inFlightEpoch: null,
     reading: null,
 };
@@ -114,6 +125,7 @@ function takePendingRearm(writerEpoch: number, positionSeconds: number): number 
         return writerEpoch;
     }
     rearmNativeLiveAutomationWriterInPlace({ provenAfterBatch: pending.provenAfterBatch, positionSeconds });
+    nativeEnginePlayheadFeed.rearmEpoch += 1;
     return nativeLiveAutomationWriter.epoch;
 }
 
@@ -135,6 +147,7 @@ function takePendingMidiRearm(writerEpoch: number, positionSeconds: number, loop
         return writerEpoch;
     }
     void rearmNativeLiveMidiWriterInPlace({ positionSeconds, loopWraps });
+    nativeEnginePlayheadFeed.rearmEpoch += 1;
     return nativeLiveMidiWriter.epoch;
 }
 
@@ -195,6 +208,7 @@ export function pollNativeEnginePlayheadOnce(): void {
     nativeEnginePlayheadFeed.inFlightEpoch = epoch;
     const auxiliary = nativeClapAuxReturnStatusStore.value;
     const sentSeconds = performance.now() / 1000;
+    const glutenAuthority = captureGlutenFeedAuthority();
     void getEngineTransportPosition()
         .then((reading) => {
             // A reading that lands after its own run ended belongs to a session
@@ -205,6 +219,8 @@ export function pollNativeEnginePlayheadOnce(): void {
             }
             publishClapAuxReturnInvalidation(reading, auxiliary);
             nativeEnginePlayheadFeed.reading = reading;
+            publishNativeFermenterTelemetry(reading);
+            observeGlutenModulationRecovery(reading, epoch, sentSeconds, glutenAuthority);
             nativeRecordingCaptureClockState.observe(reading, sentSeconds, performance.now() / 1000);
             // Before the stopped-transport return below, deliberately. A tuner
             // on a native strip goes on analysing whatever reaches its input

@@ -33,8 +33,8 @@ const METHOD_STEPS: readonly MethodStep[] = [
         clause: "(5) measure that expansion with analysis.measure subject 'preview' and recipeCallId set to the expansion's callId; ",
     },
     {
-        name: 'propose adopting only the preview call id',
-        clause: "(6) propose with command.batch.propose, adopting only the preview's callId in compiledCallIds, because the preview already carries the recipe's commands. A change across several targets expands one recipe per target in one turn and previews them together with recipeCallIds listing every expansion's callId. For a semantic-list preview, pass proposal instead of recipeCallId. ",
+        name: 'propose adopting the preview call id',
+        clause: "(6) inspect the preview figures and either refine or propose with command.batch.propose, adopting the preview's callId in compiledCallIds. A change across several targets expands one recipe per target in one turn and previews them together with recipeCallIds listing every expansion's callId. For a semantic-list preview, pass proposal instead of recipeCallId. ",
     },
     {
         name: 'reads needing no earlier receipt share a turn',
@@ -43,11 +43,7 @@ const METHOD_STEPS: readonly MethodStep[] = [
     { name: 'propose ends the run', clause: 'command.batch.propose ends the run, so measure before it. ' },
     {
         name: 'without a preview, adopt the compilation',
-        clause: "With no preview, adopt recipe.expand's or transform.compile's callId instead. ",
-    },
-    {
-        name: 'when the context cannot resolve the target, query alone and skip both measurements',
-        clause: "If the project context cannot resolve the target, call project.query alone first; the preview would then need a turn the run does not have, so skip (2) and (5) and propose adopting recipe.expand's callId.",
+        clause: "With no preview, adopt recipe.expand's or transform.compile's callId instead.",
     },
 ];
 
@@ -71,10 +67,9 @@ describe('buildPlanningSystemPrompt mixing method', () => {
         expect(prompt).toContain(method);
     });
 
-    it('puts the creative interpretation in the first turn, alone, before any other tool', () => {
-        expect(prompt).toContain(
-            'call selectCreativeInterpretation alone in the first turn, before any other tool, choosing only'
-        );
+    it('does not require a retired selectCreativeInterpretation intake turn', () => {
+        expect(prompt).not.toContain('selectCreativeInterpretation');
+        expect(prompt).not.toContain('selectAnswerInterpretation');
     });
 
     it('does not tell the planner to report deltas, which an answer beside a propose would refuse', () => {
@@ -97,7 +92,7 @@ describe('buildPlanningSystemPrompt mixing method', () => {
 
     it('states that an offered brief takes a whole-mix character instead of the method', () => {
         expect(prompt).toContain(
-            'When modeId brief is offered, a character wanted for the whole mix or project uses the brief, not this order.'
+            'When brief.compile is offered, a character wanted for the whole mix or project uses brief.compile and proposes its callId alone.'
         );
     });
 

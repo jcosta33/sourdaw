@@ -15,6 +15,7 @@ const isSetTrackColorSessionEntry = createGuardedTrackPropertySessionEntryValida
 });
 
 export const handleSetTrackColor = createHandler<'setTrackColor'>({
+    canReportConflict: true,
     canReapplyAfterDivergence: (action) => action.payload.expectedColor !== undefined,
     validate: (action, context) => {
         const currentColor = getPlannedTrackState(context, action.payload.trackId)?.color;

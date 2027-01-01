@@ -2,7 +2,7 @@
 type: adr
 id: 0035
 title: Admit direct Magenta DDSP checkpoint downloads
-status: accepted
+status: superseded by 0077
 date: 2026-08-21
 owner: The Sourdaw team
 supersedes: 0030 (DDSP checkpoints only)

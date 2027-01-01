@@ -6,6 +6,7 @@ import { getLatencyReport } from '../../../useCases/latencyCompensation/compensa
 import { handleGetLatencyReport } from '../handleGetLatencyReport';
 
 vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: vi.fn() }));
+vi.mock('#/modules/Arrangement/stores', () => ({ trackStore: { value: { tracks: [{ id: 't1', name: 'Bass' }] } } }));
 vi.mock('#/modules/Project/useCases', () => ({
     exportDawProject: vi.fn(async () => ({ bytes: new Uint8Array([0]), fileName: 'demo.dawproject' })),
 }));
@@ -27,7 +28,7 @@ describe('finalFeatureMiscHandlers', () => {
         await handleGetLatencyReport.execute({ type: 'getLatencyReport', payload: undefined });
 
         expect(notifyUser).toHaveBeenCalledWith(
-            'Latency Report: Max: 15.5ms, Output: 21.7ms (context 10.0ms + device 11.7ms) — t1: 15.5ms'
+            'Latency Report: Max: 15.5ms, Output: 21.7ms (context 10.0ms + device 11.7ms) — “Bass”: 15.5ms'
         );
     });
 

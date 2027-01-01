@@ -3,7 +3,7 @@ import { realpathSync } from 'node:fs';
 import { env } from 'node:process';
 import { fileURLToPath } from 'node:url';
 
-import { type Page } from '@playwright/test';
+import { type Locator, type Page } from '@playwright/test';
 
 import { isBuiltE2eShardRun } from '../../scripts/e2eServerIdentity';
 
@@ -94,6 +94,15 @@ async function chooseLibraryFolder(page: Page, includeOther = false, wav = FIXTU
     );
 }
 
+const SOURCE_BPM_FIGURE = /^Source BPM .*, type to change$/;
+
+async function enterSourceBpm(panel: Locator, value: string): Promise<void> {
+    await panel.getByRole('button', { name: SOURCE_BPM_FIGURE }).click();
+    const input = panel.getByRole('spinbutton', { name: 'Source BPM' });
+    await input.fill(value);
+    await input.press('Enter');
+}
+
 test('keeps each Source BPM draft across Browser tabs until the Browser closes', async ({ page }) => {
     await setupWorkspace(page);
     await launch_new_project(page);
@@ -108,26 +117,26 @@ test('keeps each Source BPM draft across Browser tabs until the Browser closes',
     const other = panel.getByRole('option', { name: 'Sample Other loop', exact: true });
     await expect(row).toBeVisible();
     await expect(other).toBeVisible();
-    const sync = panel.getByRole('checkbox', { name: 'Sync to project tempo' });
-    const bpm = panel.getByRole('spinbutton', { name: 'Source BPM' });
-    await sync.check();
+    const sync = panel.getByRole('button', { name: 'Sync to project tempo' });
+    const bpm = panel.getByRole('button', { name: SOURCE_BPM_FIGURE });
+    await sync.click();
     await row.focus();
-    await bpm.fill('120');
+    await enterSourceBpm(panel, '120');
     await other.focus();
-    await expect(bpm).toHaveValue('');
-    await bpm.fill('90');
+    await expect(bpm).toHaveAccessibleName('Source BPM unknown, type to change');
+    await enterSourceBpm(panel, '90');
     for (const [away, back] of [
         ['Instruments', 'Library'],
         ['Imported', 'Folders'],
     ]) {
         await panel.getByRole('tab', { name: away, exact: true }).click();
         await panel.getByRole('tab', { name: back, exact: true }).click();
-        await expect(sync).not.toBeChecked();
-        await sync.check();
+        await expect(sync).toHaveAttribute('aria-pressed', 'false');
+        await sync.click();
         await row.focus();
-        await expect(bpm).toHaveValue('120');
+        await expect(bpm).toHaveAccessibleName('Source BPM 120, type to change');
         await other.focus();
-        await expect(bpm).toHaveValue('90');
+        await expect(bpm).toHaveAccessibleName('Source BPM 90, type to change');
     }
     await page.evaluate(
         async ({ name, wav }) => {
@@ -144,18 +153,23 @@ test('keeps each Source BPM draft across Browser tabs until the Browser closes',
         },
         { name: FIXTURE_NAME, wav: FIXTURE_WAV.toString('base64') }
     );
-    await panel.getByRole('button', { name: 'Rescan Sync placement samples' }).click();
+    await panel.getByRole('button', { name: 'Back to Folders from Sync placement samples', exact: true }).click();
+    const rootRow = panel.getByRole('button', { name: /^Library folder Sync placement samples,/ });
+    await rootRow.hover();
+    await panel.getByRole('button', { name: 'Options for Sync placement samples', exact: true }).click();
+    await panel.getByRole('menuitem', { name: 'Rescan', exact: true }).click();
+    await rootRow.click();
     await row.focus();
-    await expect(bpm).toHaveValue('');
+    await expect(bpm).toHaveAccessibleName('Source BPM unknown, type to change');
     await other.focus();
-    await expect(bpm).toHaveValue('90');
+    await expect(bpm).toHaveAccessibleName('Source BPM 90, type to change');
     await page.getByRole('button', { name: /Toggle browser/i }).click();
     await page.getByRole('button', { name: /Toggle browser/i }).click();
     await panel.getByRole('tab', { name: 'Library', exact: true }).click();
-    await expect(sync).not.toBeChecked();
-    await sync.check();
+    await expect(sync).toHaveAttribute('aria-pressed', 'false');
+    await sync.click();
     await other.focus();
-    await expect(bpm).toHaveValue('');
+    await expect(bpm).toHaveAccessibleName('Source BPM unknown, type to change');
 });
 
 async function readPlacement(page: Page) {
@@ -190,9 +204,9 @@ async function readPlacement(page: Page) {
 }
 
 async function setProjectTempo(page: Page): Promise<void> {
-    const tempoToggle = page.getByRole('button', { name: 'Toggle tempo map' });
+    const tempoToggle = page.getByTestId('transport-tempo');
     await tempoToggle.click();
-    const tempo = page.getByRole('dialog', { name: 'Tempo map editor' });
+    const tempo = page.getByRole('region', { name: 'Tempo map editor' });
     await tempo.getByRole('spinbutton', { name: 'New tempo change beat' }).fill('0');
     await tempo.getByRole('spinbutton', { name: 'New tempo change BPM' }).fill(String(PROJECT_BPM));
     await tempo.getByRole('button', { name: 'Add tempo change', exact: true }).click();
@@ -210,8 +224,8 @@ async function dragSyncedLoop(page: Page, wav = FIXTURE_WAV): Promise<void> {
     await panel.getByRole('button', { name: 'Connect Folder', exact: true }).first().click();
     const row = panel.getByRole('option', { name: `Sample ${FIXTURE_NAME}`, exact: true });
     await expect(row).toBeVisible();
-    await panel.getByRole('checkbox', { name: 'Sync to project tempo' }).check();
-    await panel.getByRole('spinbutton', { name: 'Source BPM' }).fill(String(SOURCE_BPM));
+    await panel.getByRole('button', { name: 'Sync to project tempo' }).click();
+    await enterSourceBpm(panel, String(SOURCE_BPM));
 
     const timeline = page.getByLabel('Timeline editor surface');
     await expect(timeline).toBeVisible();
@@ -402,7 +416,7 @@ test('replays a synced Library loop after reopening with its clip removed', asyn
         throw new Error('Placed clip has no owning track');
     }
     expect(placed.buffer).toMatchObject({ length: 384_000, rate: SAMPLE_RATE });
-    expect(placed.buffer?.maxError).toBeLessThanOrEqual(1 / 32767);
+    expect(placed.buffer?.maxError).toBe(0);
     const track = page
         .getByRole('grid', { name: 'Track list', exact: true })
         .locator('[role="row"][draggable="true"]')
@@ -455,7 +469,7 @@ test('replays a synced Library loop after reopening with its clip removed', asyn
     expect(restored.projected).toEqual(placed.projected);
     expect(restored.ownerId).toBe(placed.ownerId);
     expect(restored.buffer).toMatchObject({ length: 384_000, rate: SAMPLE_RATE });
-    expect(restored.buffer?.maxError).toBeLessThanOrEqual(1 / 32767);
+    expect(restored.buffer?.maxError).toBe(0);
     await captureRestoredAudio(page);
     await page.getByTestId('transport-play').click();
     await expect.poll(async () => (await readColdState(page)).position, { timeout: 25_000 }).toBeGreaterThanOrEqual(21);
@@ -512,7 +526,7 @@ test('replays a synced Library loop after reopening with its clip removed', asyn
     const final = await readColdState(page, clip.audioBufferId, wav);
     expect(final.projected).toEqual(placed.projected);
     expect(final.ownerId).toBe(placed.ownerId);
-    expect(final.buffer?.maxError).toBeLessThanOrEqual(1 / 32767);
+    expect(final.buffer?.maxError).toBe(0);
 });
 
 async function readPeerState(page: Page, assetHash: string, bufferId?: string, digest = false) {
@@ -759,8 +773,7 @@ test.describe('connected peer Sync placement', () => {
             expect(clip.audioBufferId).toBeTruthy();
             expect(placed.wavDigest).toBe(assetDigest);
             expect(placed.pcm).toMatchObject({ frames: 384_000, sampleRate: SAMPLE_RATE, channels: 1 });
-            // Browser decoders may normalize positive PCM by 32767 instead of 32768.
-            expect(placed.pcm?.maxError).toBeLessThanOrEqual(1 / 32767);
+            expect(placed.pcm?.maxError).toBe(0);
             await expect
                 .poll(
                     async () => {
@@ -786,7 +799,7 @@ test.describe('connected peer Sync placement', () => {
             const played = await readPeerState(peer, assetHash, clip.audioBufferId, true);
             expect(played.wavDigest).toBe(assetDigest);
             expect(played.pcm).toMatchObject({ frames: 384_000, sampleRate: SAMPLE_RATE, channels: 1 });
-            expect(played.pcm?.maxError).toBeLessThanOrEqual(1 / 32767);
+            expect(played.pcm?.maxError).toBe(0);
             expect(played.pcm?.digest).toBe(placed.pcm?.digest);
             expect(played.rawClips).toEqual(placed.rawClips);
             expect(played.projectedClips).toEqual(placed.projectedClips);

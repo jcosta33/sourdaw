@@ -26,14 +26,14 @@
 /** Generous upper bound on channels; the bitcrusher runs stereo. */
 const MAX_CHANNELS = 32;
 
-/** Mirrors the `crush-rate` descriptor bounds in BuiltinEffectDescriptors. */
+/** Mirrors the `crush-rate` descriptor bounds. */
 const MIN_RATE = 1;
 const MAX_RATE = 40;
 
 /**
  * The processor-side shape of an AudioParam declaration. Declared locally
  * because TypeScript's DOM lib models only the consumer side of the worklet
- * boundary (see `src/types/audio-worklet.d.ts`), same as grinderProcessor does.
+ * boundary.
  */
 type RateParamDescriptor = {
     readonly name: string;

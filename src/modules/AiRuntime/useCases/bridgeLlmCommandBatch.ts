@@ -1,4 +1,15 @@
 import { acceptsSidechainInput } from '#/modules/AudioEngine/useCases';
+import {
+    createYeastProcessorApplicationId,
+    isProviderWithheldAppActionType,
+    isYeastProcessorActionType,
+} from '#/modules/Command/useCases';
+import {
+    isYeastCommandScalarValue,
+    parseYeastCommandArpPattern,
+    readYeastCommandGrounding,
+    readYeastDeviceControls,
+} from '#/modules/Project/useCases';
 import { createPunchRegionPatch } from '#/modules/Transport/useCases';
 import { isRecord } from '#/utils/structuralEquality';
 
@@ -183,6 +194,17 @@ function resolveCallBindings(input: {
     };
 }
 
+function hasUnresolvedYeastTarget(call: ToolCallResult): boolean {
+    if (!isYeastProcessorActionType(call.name)) {
+        return false;
+    }
+    const { deviceId, processorId } = call.arguments;
+    return (
+        (typeof deviceId === 'string' && deviceId.startsWith('$')) ||
+        (typeof processorId === 'string' && processorId.startsWith('$'))
+    );
+}
+
 function groundAndValidateCalls(input: {
     effectiveCalls: readonly ToolCallResult[];
     context: ProjectContext;
@@ -207,6 +229,10 @@ function groundAndValidateCalls(input: {
     for (const [callIndex, call] of input.effectiveCalls.entries()) {
         if (!isRecord(call.arguments)) {
             validationRejections.push(rejection(callIndex, call.name, 'Expected command arguments object'));
+            continue;
+        }
+        if (hasUnresolvedYeastTarget(call)) {
+            validationRejections.push(rejection(callIndex, call.name, 'Yeast device must name an existing rack'));
             continue;
         }
         const resolved = resolveCallBindings({
@@ -280,6 +306,42 @@ function checkBridgedGraphAndProtections(input: {
     });
 }
 
+function readGroundedYeastRacks(groundedCalls: readonly ToolCallResult[]) {
+    const yeastDeviceIds = new Set<string>();
+    for (const call of groundedCalls) {
+        if (isYeastProcessorActionType(call.name) && typeof call.arguments.deviceId === 'string') {
+            yeastDeviceIds.add(call.arguments.deviceId);
+        }
+    }
+    const racks = [];
+    for (const deviceId of yeastDeviceIds) {
+        const rack = readYeastDeviceControls(deviceId);
+        if (!rack) {
+            continue;
+        }
+        const needsGrounding = groundedCalls.some(
+            (call) =>
+                (call.name === 'removeYeastProcessor' ||
+                    call.name === 'setYeastArpPattern' ||
+                    call.name === 'setYeastProcessorParam') &&
+                call.arguments.deviceId === deviceId
+        );
+        let grounding;
+        if (needsGrounding) {
+            grounding = readYeastCommandGrounding(deviceId) ?? undefined;
+        }
+        racks.push({
+            deviceId: rack.deviceId,
+            trackId: rack.trackId,
+            trackFrozen: rack.trackFrozen,
+            processorTypes: rack.processorTypes,
+            processors: rack.processors,
+            grounding,
+        });
+    }
+    return racks;
+}
+
 function finalizeBridgedBatch(input: {
     batchInput: BridgeLlmCommandBatchInput;
     effectiveCalls: readonly ToolCallResult[];
@@ -299,6 +361,7 @@ function finalizeBridgedBatch(input: {
         ...input.workflowSidechainAdmissions,
         ...getCompilerSidechainRouteDeviceAdmissions(groundedCalls, input.compilerTargetOverridesByCallIndex),
     ];
+    const yeastRacks = readGroundedYeastRacks(groundedCalls);
     const bridged = bridgeLlmToolCalls({
         acceptsSidechainInput,
         calls: groundedCalls,
@@ -308,6 +371,10 @@ function finalizeBridgedBatch(input: {
         sectionSignatures: batchInput.sectionSignatures ?? [],
         sidechainRouteDeviceAdmissions,
         timelineEditPorts,
+        yeastRacks,
+        parseYeastArpPattern: parseYeastCommandArpPattern,
+        isYeastScalarValue: isYeastCommandScalarValue,
+        mintYeastProcessorId: createYeastProcessorApplicationId,
     });
     if (bridged.rejections.length > 0) {
         return { actions: [], rejections: bridged.rejections };
@@ -365,6 +432,10 @@ function toExpandedWorkflowResult(
     workflowResult: Extract<ReturnType<typeof bridgeSpecializedWorkflowPlan>, { status: 'expanded' }>,
     input: BridgeLlmCommandBatchInput
 ): BridgeLlmCommandBatchResult {
+    const withheld = workflowResult.actions.find((action) => isProviderWithheldAppActionType(action.type));
+    if (withheld) {
+        return { actions: [], rejections: [rejection(0, withheld.type, 'Action is withheld from provider proposals')] };
+    }
     const expandedRejection = validateBridgedAuthorityAndProtections({
         actions: workflowResult.actions,
         context: input.context,
@@ -424,38 +495,46 @@ function validateEffectiveBatchAuthorities(input: {
     };
 }
 
+function bridgeOversizedBatch(input: BridgeLlmCommandBatchInput): LlmActionBridgeResult {
+    return bridgeLlmToolCalls({
+        acceptsSidechainInput,
+        calls: input.calls,
+        context: input.context,
+        markerSignatures: input.markerSignatures ?? [],
+        projectPunchRegion: createPunchRegionPatch,
+        sectionSignatures: input.sectionSignatures ?? [],
+        timelineEditPorts,
+    });
+}
+
+function readWithheldRejection(calls: readonly ToolCallResult[]): LlmActionRejection | null {
+    for (const [index, call] of calls.entries()) {
+        if (isProviderWithheldAppActionType(call.name)) {
+            return rejection(index, call.name, 'Action is withheld from provider proposals');
+        }
+    }
+    return null;
+}
+
 /**
- * Deterministic execution-side command-batch bridge (ADR 0076 Option 1).
- * Validates batch/creation budgets, transform proofs, compiler evidence, `$binding` creation
- * references, target ID existence & capabilities, parameter/automation/clip/MIDI bounds, and
- * structured `protectionFacts` without scraping English prompt text.
+ * Deterministic execution-side command-batch bridge. Validates batch/creation budgets,
+ * transform proofs, compiler evidence, `$binding` creation references, target ID existence
+ * and capabilities, parameter/automation/clip/MIDI bounds, and structured `protectionFacts`
+ * without scraping English prompt text.
  */
 export function bridgeLlmCommandBatch(input: BridgeLlmCommandBatchInput): BridgeLlmCommandBatchResult {
-    const {
-        calls,
-        context,
-        markerSignatures = [],
-        sectionSignatures = [],
-        compilerEvidence,
-        workflowCapabilityId,
-        creativeAuthority,
-        midiNoteEditClipId,
-    } = input;
+    const { calls, context, compilerEvidence, workflowCapabilityId, creativeAuthority, midiNoteEditClipId } = input;
 
+    const withheld = readWithheldRejection(calls);
+    if (withheld) {
+        return { actions: [], rejections: [withheld] };
+    }
     const proofCheck = bridgeLlmCommandBatchValidation.validateBatchProofs(input);
     if (proofCheck.status === 'rejected') {
         return { actions: [], rejections: [proofCheck.rejection] };
     }
     if (calls.length > MAX_LLM_ACTIONS_PER_BATCH) {
-        return bridgeLlmToolCalls({
-            acceptsSidechainInput,
-            calls,
-            context,
-            markerSignatures,
-            projectPunchRegion: createPunchRegionPatch,
-            sectionSignatures,
-            timelineEditPorts,
-        });
+        return bridgeOversizedBatch(input);
     }
 
     const workflowResult = bridgeSpecializedWorkflowPlan({
@@ -472,6 +551,10 @@ export function bridgeLlmCommandBatch(input: BridgeLlmCommandBatchInput): Bridge
     }
 
     const effectiveCalls = workflowResult.effectiveCalls;
+    const effectiveWithheld = readWithheldRejection(effectiveCalls);
+    if (effectiveWithheld) {
+        return { actions: [], rejections: [effectiveWithheld] };
+    }
     const authorityCheck = validateEffectiveBatchAuthorities({ effectiveCalls, context, creativeAuthority });
     if (authorityCheck.status === 'rejected') {
         return { actions: [], rejections: authorityCheck.rejections };

@@ -1,11 +1,15 @@
 import { type ReactElement } from 'react';
 
-import { DawCompactInput } from '#/components/daw/DawCompactInput';
-import { DawEyebrowLabel } from '#/components/daw/DawEyebrowLabel';
-import { DawKeySlot } from '#/components/daw/DawKeySlot';
-import { Button } from '#/components/ui/button';
+import { DawInfoTip } from '#/components/daw/DawInfoTip';
 
 import { type ExportNormalization, MAX_EXPORT_TARGET_LUFS, MIN_EXPORT_TARGET_LUFS } from '../../models/ExportSettings';
+
+import { ExportDecimalField } from './ExportDecimalField';
+import { ExportFieldUnit, ExportSegments, ExportSettingRow } from './ExportDialogSettingRow';
+import { padDecimal, withMinusSign } from './exportDialogText';
+import { type ExportDialogDraftModel } from './useExportDialogDraft';
+
+const LOUDNESS_HELP_ID = 'export-loudness-help';
 
 type LoudnessFieldProps = {
     id: string;
@@ -28,134 +32,86 @@ const LoudnessField = ({
     disabled,
     onValueChange,
 }: LoudnessFieldProps): ReactElement => (
-    <div className="min-w-0">
-        <label htmlFor={id} className="mb-1 block text-dense text-muted-foreground">
-            {label}
-        </label>
-        <div className="flex items-center gap-2">
-            <DawCompactInput
+    <ExportSettingRow column="right" name={<label htmlFor={id}>{label}</label>}>
+        <ExportFieldUnit unit={unit} unitId={`${id}-unit`}>
+            <ExportDecimalField
                 id={id}
-                className="flex-1"
-                type="number"
                 min={min}
                 max={max}
-                step={0.1}
                 value={value}
                 disabled={disabled}
-                aria-describedby={`${id}-unit export-loudness-help`}
-                onChange={(event) => {
-                    if (event.target.value === '') {
-                        return;
-                    }
-                    onValueChange(Number(event.target.value));
-                }}
+                describedBy={`${id}-unit ${LOUDNESS_HELP_ID}`}
+                onValueChange={onValueChange}
             />
-            <span id={`${id}-unit`} className="shrink-0 text-dense text-muted-foreground">
-                {unit}
-            </span>
-        </div>
-    </div>
+        </ExportFieldUnit>
+    </ExportSettingRow>
 );
 
-type ExportLoudnessFieldsProps = {
-    normalization: ExportNormalization;
-    targetLufs: number;
-    ceilingDbTp: number;
+type LoudnessProps = {
+    draft: ExportDialogDraftModel;
     exporting: boolean;
-    onTargetLufsChange: (value: number) => void;
-    onCeilingDbTpChange: (value: number) => void;
 };
 
-const ExportLoudnessFields = ({
-    normalization,
-    targetLufs,
-    ceilingDbTp,
-    exporting,
-    onTargetLufsChange,
-    onCeilingDbTpChange,
-}: ExportLoudnessFieldsProps): ReactElement => (
-    <>
-        <div className="mt-3 grid gap-x-4 gap-y-3 sm:grid-cols-2">
-            {normalization === 'r128' ? (
-                <LoudnessField
-                    id="export-target-loudness"
-                    label="Target loudness"
-                    unit="LUFS"
-                    min={MIN_EXPORT_TARGET_LUFS}
-                    max={MAX_EXPORT_TARGET_LUFS}
-                    value={targetLufs}
-                    disabled={exporting}
-                    onValueChange={onTargetLufsChange}
-                />
-            ) : null}
-            <LoudnessField
-                id="export-true-peak-ceiling"
-                label="True peak ceiling"
-                unit="dBTP"
-                min={-20}
-                max={0}
-                value={ceilingDbTp}
-                disabled={exporting}
-                onValueChange={onCeilingDbTpChange}
-            />
-        </div>
-        <p id="export-loudness-help" className="mt-2 text-dense text-text-tertiary">
-            {normalization === 'r128'
-                ? `Measures programme loudness and inter-sample peaks, then applies one gain to reach ${targetLufs} LUFS without exceeding ${ceilingDbTp} dBTP.`
-                : 'No loudness gain is applied in As mixed. The true peak ceiling applies only when loudness normalization is selected.'}
-        </p>
-    </>
-);
-
-type ExportFidelityLoudnessProps = {
-    normalization: ExportNormalization;
-    targetLufs: number;
-    ceilingDbTp: number;
-    exporting: boolean;
-    onNormalizationChange: (value: ExportNormalization) => void;
-    onTargetLufsChange: (value: number) => void;
-    onCeilingDbTpChange: (value: number) => void;
+/** What reaching the chosen loudness target does to the file. */
+const describeLoudnessTarget = (draft: ExportDialogDraftModel): string => {
+    const target = `${withMinusSign(draft.targetLufs)} LUFS`;
+    const ceiling = `${withMinusSign(padDecimal(draft.ceilingDbTp))} dBTP`;
+    return `Measures programme loudness and inter-sample peaks, then applies one gain to reach ${target} without exceeding ${ceiling}.`;
 };
 
-export const ExportFidelityLoudness = ({
-    normalization,
-    targetLufs,
-    ceilingDbTp,
-    exporting,
-    onNormalizationChange,
-    onTargetLufsChange,
-    onCeilingDbTpChange,
-}: ExportFidelityLoudnessProps): ReactElement => (
-    <div className="col-span-2">
-        <DawEyebrowLabel size="sm" className="mb-2 block text-foreground">
+export const ExportLoudnessChoice = ({ draft, exporting }: LoudnessProps): ReactElement => {
+    const help = draft.normalization === 'r128' ? describeLoudnessTarget(draft) : null;
+    const name = (
+        <span className="flex items-center gap-1">
             Loudness
-        </DawEyebrowLabel>
-        <DawKeySlot>
-            {(
-                [
+            {help ? <DawInfoTip about="Loudness">{help}</DawInfoTip> : null}
+        </span>
+    );
+    return (
+        <ExportSettingRow column="right" name={name}>
+            <ExportSegments<ExportNormalization>
+                name="Loudness"
+                value={draft.normalization}
+                segments={[
                     { value: 'off', label: 'As mixed' },
-                    { value: 'r128', label: `${targetLufs} LUFS` },
-                ] as const
-            ).map((option) => (
-                <Button
-                    key={option.value}
-                    variant="segment"
-                    size="sm"
-                    aria-pressed={normalization === option.value}
-                    onClick={() => onNormalizationChange(option.value)}
-                    disabled={exporting}
-                >
-                    {option.label}
-                </Button>
-            ))}
-        </DawKeySlot>
-        <ExportLoudnessFields
-            normalization={normalization}
-            targetLufs={targetLufs}
-            ceilingDbTp={ceilingDbTp}
-            exporting={exporting}
-            onTargetLufsChange={onTargetLufsChange}
-            onCeilingDbTpChange={onCeilingDbTpChange}
-        />
-    </div>
+                    { value: 'r128', label: `${withMinusSign(draft.targetLufs)} LUFS` },
+                ]}
+                disabled={exporting}
+                fill
+                describedBy={help ? LOUDNESS_HELP_ID : undefined}
+                onChoose={draft.updateNormalization}
+            />
+            {help ? (
+                <span id={LOUDNESS_HELP_ID} className="sr-only">
+                    {help}
+                </span>
+            ) : null}
+        </ExportSettingRow>
+    );
+};
+
+export const ExportTargetLoudnessField = ({ draft, exporting }: LoudnessProps): ReactElement => (
+    <LoudnessField
+        id="export-target-loudness"
+        label="Target loudness"
+        unit="LUFS"
+        min={MIN_EXPORT_TARGET_LUFS}
+        max={MAX_EXPORT_TARGET_LUFS}
+        value={draft.targetLufs}
+        disabled={exporting}
+        onValueChange={draft.updateTargetLufs}
+    />
+);
+
+export const ExportCeilingField = ({ draft, exporting }: LoudnessProps): ReactElement => (
+    <LoudnessField
+        id="export-true-peak-ceiling"
+        label="True peak ceiling"
+        unit="dBTP"
+        min={-20}
+        max={0}
+        value={draft.ceilingDbTp}
+        disabled={exporting}
+        onValueChange={draft.updateCeilingDbTp}
+    />
 );

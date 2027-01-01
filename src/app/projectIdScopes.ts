@@ -84,6 +84,12 @@ export const INDEPENDENT_ID_SCOPES: readonly IdScopeDeclaration[] = [
         nestedScopes: [],
         reason: 'The chord slot keeps its first-written state as its merge base, event ids included (#606).',
     },
+    {
+        path: ['yeast', 'racks', EACH, 'processors'],
+        scopeIdsUniqueAcrossScopes: false,
+        nestedScopes: [],
+        reason: 'Each Yeast device rack owns its processor IDs; commands address the rack and processor together.',
+    },
     TAKE_SOURCE_SCOPE,
     TOASTER_KIT_SCOPE,
     ACTIVE_ALTERNATIVE_CLIPS_SCOPE,

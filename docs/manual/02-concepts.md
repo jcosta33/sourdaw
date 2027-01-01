@@ -20,27 +20,31 @@ Everything else lives in the dock along the bottom, one tab at a time:
 - **Session** — clips that launch on demand rather than at a fixed time. Use it to try arrangements
   before committing them to the timeline. It can also sit beside the arrangement instead of in the
   dock.
-- **Routing**, **Analysis**, **Setlist**, **Loop Station**, and **Modulation** — covered in their own
-  chapters.
+- **Routing**, **Analysis**, **Setlist**, **Loop Station**, and **Modulation** — present in the
+  dock but not yet covered by this manual.
 - **Elastic** — appears only while an audio clip is selected.
 
 Switching tabs never changes what is playing or what is recorded. They are views onto one project.
 
 ## Tracks
 
-A track is a lane that carries one kind of material and one signal path. Five kinds exist:
+A track is a lane that carries one kind of material and one signal path. Six kinds exist:
 
 | Kind       | Carries                    | Use it for                                                   |
 | ---------- | -------------------------- | ------------------------------------------------------------ |
 | **Audio**  | Recorded or imported sound | Vocals, guitars, samples, stems                              |
 | **MIDI**   | Notes and controller data  | Anything played by an instrument device                      |
 | **Bus**    | No material of its own     | Grouping several tracks under one fader and one device chain |
-| **Folder** | No material of its own     | Tidying the track list without changing the signal path      |
+| **Folder** | No material of its own     | Tidying the track list (see below)                           |
 | **Master** | The final mix              | The last stage before export                                 |
+| **VCA**    | No material of its own     | Scaling the level of the tracks assigned to it               |
 
 The distinction that matters: a **bus** changes the audio path — everything fed into it is summed
-and processed together. A **folder** changes only the view. Collapsing a folder hides tracks; it does
-not combine them.
+and processed together. A **folder** normally changes only the view: collapsing it hides tracks; it
+does not combine them. Folders can hold devices, and a folder holding a pad-output device such as
+Toaster is the exception: it gets a live strip because that device drives the folder's child tracks,
+which are the pads' tracks, so the folder is part of the audio path. A **VCA** has no audio path of
+its own; its fader scales the level of the tracks assigned to it.
 
 ## Clips
 
@@ -62,9 +66,10 @@ chorus — and give you something to jump between and reorder.
 
 ## Devices and the device chain
 
-A device processes sound or notes. Every track has a **device chain**: an ordered list, running top
-to bottom, where each device receives what the one above it produced. Order is not cosmetic — a
-compressor before a reverb behaves very differently from the same compressor after it.
+A device processes sound or notes. Every track except a **VCA** has a **device chain**: an ordered
+list, running top to bottom, where each device receives what the one above it produced. Order is
+not cosmetic — a compressor before a reverb behaves very differently from the same compressor after
+it.
 
 Three kinds:
 
@@ -72,16 +77,21 @@ Three kinds:
 - **Audio effects** change sound that already exists.
 - **MIDI effects** change notes before they reach the instrument.
 
-Devices come from two places: the built-in devices documented in this manual, and — in the desktop
-app only — the CLAP plugins you already own. In a browser the plugin browser is present but
-disabled.
+Devices come from two places: the built-in devices, and — in the desktop app only — the CLAP and
+VST® 3 plugins you already own. In a browser the plugin browser is present but disabled.
+
+VST is a registered trademark of Steinberg Media Technologies GmbH.
 
 ## Parameters and automation
 
 Every knob, slider, and switch on a device is a **parameter** with a range, a unit, and a default.
 Most parameters can be **automated** — given a value that changes over time, drawn as a line in an
-automation lane. A few discrete switches cannot: algorithm and filter-shape selectors, and metering
-mode. Those are absent from the parameter list when you go to assign a lane, which is how you tell.
+automation lane. Availability is decided per parameter, and the automation lane picker is the
+authority: only parameters it offers enabled can be added as lanes, while parameters known to be
+unavailable may appear there disabled with the reason. The exclusions are not only discrete switches
+such as algorithm and filter-shape selectors; some continuous controls cannot be
+automated either. Proof's **Lookahead** is a continuous control (0.5 to 10 ms) that appears there
+disabled: changing it changes the processing latency, and Sourdaw cannot align that automation yet.
 
 Automation belongs to the track, not the device, so it survives while you audition alternatives. A
 parameter under automation follows the line rather than the knob; the knob shows you where the line
@@ -94,17 +104,17 @@ resize, split, or delete notes and clips, and each gesture goes on the stack as 
 many notes it touched.
 
 > [!WARNING]
-> **Not yet active.** Undo's coverage of the mixer is now split down the middle, and its coverage of
+> **Limited coverage.** Undo's coverage of the mixer is now split down the middle, and its coverage of
 > devices is uneven. The channel strip's level controls record: riding a fader or a pan control goes
 > on the stack as one step per gesture rather than one per twitch, and removing a channel puts the
 > track back with its clips and its devices. Its buttons do not, on purpose — muting, soloing and
 > solo-safing a channel are things you do _while_ listening, dozens of times a pass, and the history
 > is shared with everyone in the session, so those toggles are left out of it rather than spending
 > your collaborators' history on them. They still apply, save, and sync like anything else; they are
-> simply not something ⌘Z walks back. The device chain below the strip is not covered at all: adding
-> or removing a device by hand applies immediately and is not recorded, so undo will skip straight
-> past it to the last recorded step. Seeing a strip move in the history panel is not a sign that
-> everything on the same strip is covered.
+> simply not something ⌘Z walks back. Adding a built-in device, removing a device, or reordering
+> devices is recorded; each change goes on the stack as one step. Loading a hosted plugin is not
+> recorded. Device parameter coverage is still uneven, as the table below shows. Seeing a strip move
+> in the history panel is not a sign that everything on the same strip is covered.
 >
 > Two things about the strip are worth knowing before you rely on them. Because a fader move is now
 > recorded as one step taken at the end of the gesture, someone else in the session no longer watches
@@ -123,16 +133,16 @@ many notes it touched.
 > | -------------- | ---------------------------------------------------------------------------------------------------------------------------- |
 > | **Bacteria**   | None of its panel controls.                                                                                                  |
 > | **Crumbs**     | Parameter gestures after release. Sample and operating-mode changes save and sync but are not undoable.                      |
-> | **Crust**      | None of its panel controls.                                                                                                  |
+> | **Crust**      | Numeric edits after settling and grouped factory preset loads. Other panel choices are not recorded.                         |
 > | **CvGate**     | None of its panel controls.                                                                                                  |
 > | **Fermenter**  | None of its panel controls.                                                                                                  |
-> | **Gluten**     | Individual control gestures after release. Preset loads and Quick moves are not recorded.                                    |
-> | **Grinder**    | None: knobs, presets, imported models, and snapshot recalls are not recorded.                                                |
+> | **Gluten**     | Individual control gestures after release, and preset loads. Quick moves are not recorded.                                   |
+> | **Grinder**    | Gain knob gestures after release, loading Rectifier Heavy, committed microphone drags, and pedal chain-order moves.          |
 > | **Knead**      | Committing a pitch edit records the clip edit; its device controls are not recorded.                                         |
 > | **Levain**     | None. Instrument and articulation selections save and sync but are not undoable.                                             |
 > | **Proof**      | None of its panel controls.                                                                                                  |
-> | **Dutch Oven** | Individual controls and algorithms; loading a Space creates grouped parameter entries that undo together.                    |
-> | **Toaster**    | Pattern groove-template selection and committed groove amount. Kit changes save and sync but are not undoable.               |
+> | **Dutch Oven** | Individual controls and algorithms; loading a preset creates grouped parameter entries that undo together.                   |
+> | **Toaster**    | Kit loads, Master gain, groove template and amount, and To timeline. Other kit changes save and sync but are not undoable.   |
 > | **Tuner**      | A completed Concert A reference gesture.                                                                                     |
 > | **Yeast**      | Selecting, creating, renaming, or deleting a groove template, plus Groove Amount; other processor controls are not recorded. |
 >
@@ -166,12 +176,12 @@ assistant's automatic mix fix are unrecorded however you reach them.
 
 Recorded when you do it by hand today: editing clips and notes, arming a track, tempo and time
 signature, the channel strip's level and pan, deleting a track from wherever you delete it — the
-timeline, the track list, or the mixer — adjustment layers, the chord track, and track alternatives.
-Not recorded: adding or removing a device, macros, device parameters on the devices that do not
-record their own controls, and mute and solo — from the strip because they are performance rather
-than editing, and from the track header because that surface has not been converted at all. The
-assistant and the command list still record a mute they issue: what you are doing decides it, not
-only where.
+timeline, the track list, or the mixer — adjustment layers, the chord track, track alternatives, and
+adding a built-in device, removing a device, or reordering devices. Not recorded: loading a hosted
+plugin, macros, device parameters on the devices that do not record their own controls, and mute and
+solo — from the strip because they are performance rather than editing, and from the track header
+because that surface has not been converted at all. The assistant and the command list still record a
+mute they issue: what you are doing decides it, not only where.
 
 **Every list on this page is what we know of, not the whole map** — including the claim that the
 command list and the assistant record. The split is decided one operation at a time, the same

@@ -61,7 +61,13 @@ import {
     run,
 } from '../deliverPullRequest';
 import { refreshCommitGraph } from '../deliveryGit.ts';
-import { composeDeliveryReceipt, parseDeliveryReceipt, type ManualTestReport } from '../deliveryReceipt.ts';
+import {
+    MANUAL_TEST_REPORT_PROMPT,
+    composeDeliveryReceipt,
+    parseDeliveryReceipt,
+    type ManualTestReport,
+} from '../deliveryReceipt.ts';
+import { classifiedDeliveryPort, retryDeliveryClassification } from '../deliveryRemoteInspection.ts';
 import {
     AUTHOR_BOT_NODE_ID,
     AUTHOR_MINT_PERMISSIONS,
@@ -75,7 +81,7 @@ import {
     type MintPermissions,
 } from '../githubAppIdentity.ts';
 import { reviewBundlePath } from '../reviewBundleLocator.ts';
-import { summarizeGateWorkflow } from '../trustedGithubWriteBootstrap.ts';
+import { summarizeGateWorkflow } from '../trusted-github/gate-workflow.ts';
 
 import type { CrossingSinceMeasuredMain, LintLedgerCrossing } from '../lintLedgerCrossing.ts';
 
@@ -132,7 +138,7 @@ async function gateWorkflowSummary(
     calledSources: Record<string, string> = {}
 ): Promise<string> {
     return JSON.stringify(
-        await summarizeGateWorkflow(workflowSource, (usesPath) => {
+        await summarizeGateWorkflow(workflowSource, parse, (usesPath) => {
             const source = calledSources[usesPath];
             if (source === undefined) {
                 throw new Error(`no called-workflow fixture for ${usesPath}`);
@@ -353,12 +359,31 @@ type MergeSettings = {
     delete_branch_on_merge: boolean;
 };
 
+function liveTargetResponse(head = 'a'.repeat(40), main = MEASURED_MAIN) {
+    return JSON.stringify({
+        data: {
+            repository: {
+                pullRequest: {
+                    state: 'OPEN',
+                    isDraft: false,
+                    headRefOid: head,
+                    baseRefName: 'main',
+                    baseRef: { name: 'main', target: { oid: main } },
+                },
+            },
+        },
+    });
+}
+
 function mergePolicyPort(settings: string | Error, markRemoteMutationAttempt: () => void = () => undefined) {
     const captures: Array<{ command: string; args: string[] }> = [];
     const port = shellPort(
         'jcosta33/sourdaw',
         {
             capture: (command, args) => {
+                if (args.some((arg) => arg.includes('baseRef{name target{oid}}'))) {
+                    return liveTargetResponse();
+                }
                 captures.push({ command, args });
                 if (args.join(' ') === 'api repos/jcosta33/sourdaw') {
                     if (settings instanceof Error) {
@@ -505,9 +530,12 @@ function stackedDeliveryPort(finalSettings: MergeSettings, primaryRoot: string) 
     const shell: ShellRunner = {
         capture: (command, args) => {
             captures.push({ command, args });
+            if (args.some((arg) => arg.includes('baseRef{name target{oid}}'))) {
+                return liveTargetResponse();
+            }
             const joined = args.join(' ');
             if (command === 'git' && joined === 'rev-parse HEAD') {
-                return 'head';
+                return 'a'.repeat(40);
             }
             if (command === 'git' && joined === 'status --porcelain=v1') {
                 return '';
@@ -515,16 +543,23 @@ function stackedDeliveryPort(finalSettings: MergeSettings, primaryRoot: string) 
             if (command === 'git' && joined === 'rev-parse refs/remotes/origin/main') {
                 return 'base';
             }
+            if (command === 'git' && args[0] === 'merge-base' && args[1] !== '--is-ancestor') {
+                return args[1] ?? 'base';
+            }
             const lintLedgerRead = lintLedgerGitRead(command, args);
             if (lintLedgerRead !== undefined) {
                 return lintLedgerRead;
             }
             if (joined.includes('pr view')) {
-                return JSON.stringify(
-                    shellPullRequest(
-                        args.includes('43') ? child : pullRequest(primaryMerged ? { state: 'MERGED' } : {})
-                    )
-                );
+                if (args.includes('43')) {
+                    return JSON.stringify(shellPullRequest(child));
+                }
+                if (primaryMerged) {
+                    return JSON.stringify(
+                        shellPullRequest(pullRequest({ headRefOid: 'a'.repeat(40), state: 'MERGED' }))
+                    );
+                }
+                return JSON.stringify(shellPullRequest(pullRequest({ headRefOid: 'a'.repeat(40) })));
             }
             if (joined.includes('mergedBy{__typename')) {
                 return shellMergedByGraphql({ __typename: 'Bot', id: AUTHOR_BOT_NODE_ID });
@@ -568,7 +603,7 @@ function stackedDeliveryPort(finalSettings: MergeSettings, primaryRoot: string) 
                             pullRequest: {
                                 id: 'pull-request-id',
                                 databaseId: 1,
-                                headRefOid: 'head',
+                                headRefOid: 'a'.repeat(40),
                                 reviews: {
                                     nodes: [
                                         {
@@ -581,9 +616,9 @@ function stackedDeliveryPort(finalSettings: MergeSettings, primaryRoot: string) 
                                                 login: 'renamed-reviewer[bot]',
                                                 __typename: 'Bot',
                                             },
-                                            commit: { oid: 'head' },
+                                            commit: { oid: 'a'.repeat(40) },
                                         },
-                                        acceptanceReview(),
+                                        { ...acceptanceReview(), commit: { oid: 'a'.repeat(40) } },
                                     ],
                                     pageInfo: { hasPreviousPage: false, startCursor: null },
                                 },
@@ -611,7 +646,7 @@ function stackedDeliveryPort(finalSettings: MergeSettings, primaryRoot: string) 
             if (joined.includes('.delete_branch_on_merge')) {
                 return 'false';
             }
-            const gateProvenance = shellGateProvenanceResponse(args);
+            const gateProvenance = shellGateProvenanceResponse(args, 'a'.repeat(40));
             if (gateProvenance !== undefined) {
                 return gateProvenance;
             }
@@ -935,7 +970,7 @@ function supersededRunCheckRuns(): HeadCheckRun[] {
         checkRun({ name: 'Validation / Lint', conclusion: 'CANCELLED', startedAt: PUSH_RUN_START }),
         checkRun({ name: 'Gate', conclusion: 'CANCELLED', startedAt: PUSH_RUN_START }),
         checkRun({
-            name: 'Validation / Native audio backend (macOS)',
+            name: 'Validation / Rust workspace and collaboration server',
             conclusion: 'SKIPPED',
             startedAt: PUSH_RUN_START,
         }),
@@ -1044,6 +1079,8 @@ function stacked(overrides: Partial<StackedPullRequest> = {}): StackedPullReques
 
 type FakeInput = {
     primary?: Array<PullRequestSnapshot | Error>;
+    /** Served once `primary` is exhausted, until the fake merges. */
+    steadyPrimary?: PullRequestSnapshot;
     review?: ReviewState;
     reviewStates?: ReviewState[];
     dependents?: StackedPullRequest[];
@@ -1118,7 +1155,9 @@ function manualReportFixture(head: string): ManualTestReport {
         tested: [
             { action: 'Replay a saved clip', observed: 'The clip played once at the loop seam', outcome: 'passed' },
         ],
-        untested: [{ behavior: 'Record physical input', reason: 'This machine has no input device' }],
+        untested: [
+            { behavior: 'Record physical input', reason: 'Did not test because this machine has no input device' },
+        ],
     };
 }
 
@@ -1268,8 +1307,15 @@ function fakePort(input: FakeInput = {}) {
         addDeliveryReceipt: (number: number, body: string) => DeliveryReceiptComment;
     } = {
         fetch: () => calls.push('fetch'),
-        lintLedgerCrossing: (headRefOid) => {
-            lintLedgerReads.push(headRefOid);
+        waitForMergeability: () => {
+            calls.push('wait-for-mergeability');
+        },
+        liveDeliveryTarget: () => ({
+            main: MEASURED_MAIN,
+            head: lastPrimary?.headRefOid ?? 'head',
+        }),
+        lintLedgerCrossing: (pair) => {
+            lintLedgerReads.push(pair.head);
             return lintLedgerCrossings.shift() ?? { main: MEASURED_MAIN, mergeBase: 'merge-base', paths: [] };
         },
         lintLedgerCrossingSince: (measuredMain, main, headRefOid) => {
@@ -1302,7 +1348,7 @@ function fakePort(input: FakeInput = {}) {
             ),
         pullRequest: (number) => {
             if (number === 42) {
-                const next = primary.shift() ?? mergedPrimary;
+                const next = primary.shift() ?? mergedPrimary ?? input.steadyPrimary;
                 if (next === undefined) {
                     throw new Error('missing primary fixture');
                 }
@@ -1423,7 +1469,8 @@ function fakePort(input: FakeInput = {}) {
             }
             return message;
         },
-        merge: (number, head, hasDependents, expectedTitle, expectedMessage) => {
+        merge: (number, pair, hasDependents, expectedTitle, expectedMessage) => {
+            const head = pair.head;
             calls.push(`merge:${number}:${head}`);
             calls.push(`merge-has-dependents:${hasDependents}`);
             calls.push(`merge-title:${expectedTitle ?? 'none'}`);
@@ -1525,7 +1572,10 @@ function fakePort(input: FakeInput = {}) {
         const open = primary.find(
             (entry) => !(entry instanceof Error) && entry.state === 'OPEN' && entry.mergeable !== 'UNKNOWN'
         );
-        return open === undefined || open instanceof Error ? 'head' : open.headRefOid;
+        if (open === undefined || open instanceof Error) {
+            return input.steadyPrimary?.headRefOid ?? 'head';
+        }
+        return open.headRefOid;
     });
     return {
         port,
@@ -1546,9 +1596,9 @@ function deliverPullRequest(
         complete: (issueNumber: number) => expect.fail(`unexpected issue completion: ${issueNumber}`),
     },
     markRemoteMutationKnownAbsent?: () => void
-): void {
+): string {
     const report = manualReportFixture(fixtureHeadForPort.get(port)?.() ?? 'head');
-    deliverPullRequestWithTracker(number, port, tracker, markRemoteMutationKnownAbsent, report);
+    return deliverPullRequestWithTracker(number, port, tracker, markRemoteMutationKnownAbsent, report);
 }
 
 function deliverPullRequestWithRequiredCi(
@@ -1628,6 +1678,9 @@ function deliveryLockExists(root: string, number: number): boolean {
 function shellMergeRejection(status: '409' | '422'): DeliveryMergeRejectedError {
     const shell: ShellRunner = {
         capture: (_command, args) => {
+            if (args.some((arg) => arg.includes('baseRef{name target{oid}}'))) {
+                return liveTargetResponse();
+            }
             if (args.join(' ') === 'api repos/jcosta33/sourdaw') {
                 return mergeSettings({
                     allow_merge_commit: false,
@@ -1645,7 +1698,11 @@ function shellMergeRejection(status: '409' | '422'): DeliveryMergeRejectedError 
     };
 
     try {
-        shellPort('jcosta33/sourdaw', shell, { mergeCapture: shell.capture }).merge(42, 'head', false);
+        shellPort('jcosta33/sourdaw', shell, { mergeCapture: shell.capture }).merge(
+            42,
+            { head: 'a'.repeat(40), main: MEASURED_MAIN },
+            false
+        );
     } catch (error) {
         if (error instanceof DeliveryMergeRejectedError) {
             return error;
@@ -1744,6 +1801,236 @@ describe('pull-request delivery', () => {
         expect(calls).toContain('complete:2372');
         expect(calls.indexOf('complete:2372')).toBeGreaterThan(calls.indexOf('merge:42:head'));
         expect(calls.indexOf('complete:2372')).toBeGreaterThan(calls.indexOf('retarget:43:main'));
+    });
+
+    it('fetches the first observed main when it advanced after the startup fetch', () => {
+        const { port, calls, tracker } = fakePort();
+        const newer = 'c'.repeat(40);
+        let fetchedMain = MEASURED_MAIN;
+        port.fetch = () => {
+            calls.push('fetch');
+            if (calls.filter((call) => call === 'fetch').length > 1) {
+                fetchedMain = newer;
+            }
+        };
+        port.liveDeliveryTarget = () => ({ head: 'head', main: newer });
+        port.lintLedgerCrossing = (pair) => {
+            if (pair.main !== fetchedMain) {
+                throw new Error('main commit is not available locally');
+            }
+            return { main: pair.main, mergeBase: pair.main, paths: [] };
+        };
+
+        deliverPullRequest(42, port, tracker);
+
+        expect(fetchedMain).toBe(newer);
+        expect(calls).toContain('merge:42:head');
+    });
+
+    it('proves the advanced main before writing a receipt', () => {
+        const { port, calls, tracker } = fakePort();
+        const newer = 'c'.repeat(40);
+        let observations = 0;
+        const proved: string[] = [];
+        port.liveDeliveryTarget = () => ({ head: 'head', main: observations++ === 0 ? MEASURED_MAIN : newer });
+        port.lintLedgerCrossing = (pair) => {
+            proved.push(pair.main);
+            calls.push(`prove:${pair.main}`);
+            return { main: pair.main, mergeBase: pair.main, paths: [] };
+        };
+
+        deliverPullRequest(42, port, tracker);
+
+        expect(proved).toEqual([MEASURED_MAIN, newer, newer]);
+        expect(calls.indexOf(`prove:${newer}`)).toBeLessThan(calls.indexOf('add-receipt:42'));
+        expect(calls).toContain('merge:42:head');
+    });
+
+    it('rechecks ledger admission when the pair is unchanged', () => {
+        const { port, calls, tracker } = fakePort();
+        let reads = 0;
+        port.lintLedgerCrossing = (pair) => ({
+            main: ++reads === 1 ? pair.main : 'c'.repeat(40),
+            mergeBase: pair.main,
+            paths: [],
+        });
+
+        expect(() => deliverPullRequest(42, port, tracker)).toThrow('lint ledger proof has a different main');
+        expect(reads).toBe(2);
+        expect(calls.some((call) => call.startsWith('merge:'))).toBe(false);
+    });
+
+    it('refuses an unbound ledger proof on the advanced main before writing a receipt', () => {
+        const { port, calls, tracker } = fakePort();
+        const newer = 'c'.repeat(40);
+        let observations = 0;
+        port.liveDeliveryTarget = () => ({ head: 'head', main: observations++ === 0 ? MEASURED_MAIN : newer });
+        port.lintLedgerCrossing = (pair) => ({
+            main: pair.main === newer ? MEASURED_MAIN : pair.main,
+            mergeBase: pair.main,
+            paths: [],
+        });
+
+        expect(() => deliverPullRequest(42, port, tracker)).toThrow('lint ledger proof has a different main');
+        expect(calls.some((call) => call.startsWith('add-receipt:') || call.startsWith('merge:'))).toBe(false);
+    });
+
+    it.each(['main', 'head'] as const)('refuses a changed %s immediately before the merge request', (changed) => {
+        const requests: string[][] = [];
+        const shell: ShellRunner = {
+            capture: (_command, args) => {
+                requests.push(args);
+                if (args.includes('repos/jcosta33/sourdaw')) {
+                    return mergeSettings({
+                        allow_merge_commit: false,
+                        allow_rebase_merge: false,
+                        allow_squash_merge: true,
+                        delete_branch_on_merge: false,
+                    });
+                }
+                return liveTargetResponse(
+                    changed === 'head' ? 'c'.repeat(40) : 'a'.repeat(40),
+                    changed === 'main' ? 'c'.repeat(40) : MEASURED_MAIN
+                );
+            },
+            run: () => expect.fail('unexpected write'),
+        };
+        const port = shellPort('jcosta33/sourdaw', shell, {
+            mergeCapture: () => expect.fail('must not send PUT'),
+            markRemoteMutationAttempt: () => expect.fail('must not mark a mutation'),
+        });
+
+        expect(() => port.merge(42, { head: 'a'.repeat(40), main: MEASURED_MAIN }, false)).toThrow(
+            expect.objectContaining({
+                message: 'live delivery pair changed before merge',
+                certainty: changed === 'main' ? 'main-moved' : 'ambiguous',
+            })
+        );
+        expect(requests.some((args) => args.includes('PUT'))).toBe(false);
+    });
+
+    it('retains the journaled owner and prepared receipt when the head changes after a lost receipt response', async () => {
+        const root = mkdtempSync(join(tmpdir(), 'sourdaw-delivery-drift-lock-'));
+        initializeDeliveryLockRepository(root);
+        const restorePs = writeTrustedPsFixture(root);
+        const head = 'a'.repeat(40);
+        const { port, calls, tracker, persistedReceiptAuthority, receipts } = fakePort({ dependentSets: [[], []] });
+        let merged = false;
+        port.pullRequest = () => {
+            if (merged) {
+                return pullRequest({ headRefOid: head, state: 'MERGED', mergedByActorNodeId: AUTHOR_BOT_NODE_ID });
+            }
+            return pullRequest({ headRefOid: head });
+        };
+        port.liveDeliveryTarget = () => ({ head, main: MEASURED_MAIN });
+        fixtureHeadForPort.set(port, () => head);
+        const shell: ShellRunner = {
+            capture: (_command, args) => {
+                if (args.includes('repos/jcosta33/sourdaw')) {
+                    return mergeSettings({
+                        allow_merge_commit: false,
+                        allow_rebase_merge: false,
+                        allow_squash_merge: true,
+                        delete_branch_on_merge: false,
+                    });
+                }
+                return liveTargetResponse('d'.repeat(40), MEASURED_MAIN);
+            },
+            run: () => expect.fail('unexpected write'),
+        };
+        port.merge = shellPort('jcosta33/sourdaw', shell, {
+            mergeCapture: () => expect.fail('must not send PUT'),
+        }).merge;
+
+        try {
+            await expect(
+                withPullRequestDeliveryLock(
+                    root,
+                    42,
+                    async ({ markRemoteMutationAttempt, markRemoteMutationKnownAbsent }) => {
+                        const addReceipt = port.addDeliveryReceipt;
+                        port.addDeliveryReceipt = (number, body) => {
+                            markRemoteMutationAttempt();
+                            addReceipt(number, body);
+                            throw new Error('delivery receipt response was lost');
+                        };
+                        deliverPullRequest(42, port, tracker, markRemoteMutationKnownAbsent);
+                    }
+                )
+            ).rejects.toThrow('live delivery pair changed before merge');
+            const owner = readDeliveryLockOid(root, 42);
+            expect(readDeliveryLockOwner(root, 42)).toMatchObject({
+                number: 42,
+                mutation: { phase: 'remote-mutation-attempted', epoch: 1 },
+            });
+            expect(persistedReceiptAuthority()?.phase).toBe('prepared');
+            expect(receipts).toHaveLength(1);
+            expect(calls).not.toContain(`merge:42:${head}`);
+            await expect(withPullRequestDeliveryLock(root, 42, async () => undefined)).rejects.toThrow(
+                /already being delivered/
+            );
+            expect(readDeliveryLockOid(root, 42)).toBe(owner);
+            const receipt = receipts[0]!;
+            let reads = 0;
+            await expect(
+                runDeliverCli(['--recover-lock', '42', '--owner', owner], {
+                    recovery: {
+                        trustedLauncher: { primaryRoot: root, gitPath: 'git', ghPath: 'gh' },
+                        authenticateAuthor: async () => ({
+                            minted: { actorNodeId: AUTHOR_BOT_NODE_ID },
+                            session: { configDir: root, env: {}, dispose: () => undefined },
+                        }),
+                        repositoryName: () => 'jcosta33/sourdaw',
+                        readJournaledRemoteState: () => {
+                            reads += 1;
+                            return {
+                                state: 'open',
+                                head,
+                                merged: false,
+                                receipts: [{ id: 123, authorNodeId: receipt.authorNodeId!, body: receipt.body }],
+                            };
+                        },
+                        ownerFenceIsLive: () => false,
+                        currentOwnerFence: () => ({ kind: 'pid', pid: process.pid, startedAt: 'recovering-process' }),
+                    },
+                })
+            ).resolves.toBe(0);
+            expect(reads).toBe(2);
+            expect(deliveryLockExists(root, 42)).toBe(false);
+            port.merge = () => {
+                merged = true;
+            };
+            await withPullRequestDeliveryLock(
+                root,
+                42,
+                async ({ markRemoteMutationAttempt, markRemoteMutationKnownAbsent }) => {
+                    markRemoteMutationAttempt();
+                    deliverPullRequest(42, port, tracker, markRemoteMutationKnownAbsent);
+                }
+            );
+            expect(receipts).toHaveLength(1);
+            expect(receipts[0]?.id).toBe(receipt.id);
+            expect(persistedReceiptAuthority()).toMatchObject({ phase: 'terminal', receiptId: receipt.id });
+        } finally {
+            restorePs();
+            removeTemporaryGitRepository(root);
+        }
+    }, 30_000);
+
+    it('refuses a mismatched ledger proof for a newly observed main', () => {
+        const { port, calls, tracker } = fakePort();
+        const newer = 'c'.repeat(40);
+        let observations = 0;
+        const proved: string[] = [];
+        port.liveDeliveryTarget = () => ({ head: 'head', main: observations++ < 2 ? MEASURED_MAIN : newer });
+        port.lintLedgerCrossing = (pair) => {
+            proved.push(pair.main);
+            return { main: pair.main === newer ? MEASURED_MAIN : pair.main, mergeBase: pair.main, paths: [] };
+        };
+
+        expect(() => deliverPullRequest(42, port, tracker)).toThrow('lint ledger proof has a different main');
+        expect(proved).toEqual([MEASURED_MAIN, newer]);
+        expect(calls.some((call) => call.startsWith('merge:'))).toBe(false);
     });
 
     it('judges lint-ledger crossings on the initial and final heads and merges a clean pull request', () => {
@@ -2162,6 +2449,8 @@ describe('pull-request delivery', () => {
                 },
             });
 
+            let observations = 0;
+            port.liveDeliveryTarget = () => ({ head: HEAD, main: observations++ < 2 ? MEASURED_MAIN : NEWER_MAIN });
             const required = requiredDispatch(() => deliverPullRequest(42, port, tracker));
             expect(required.pair).toEqual({ head: HEAD, main: NEWER_MAIN });
             expect(calls).toContain(`crossing-since:${MEASURED_MAIN}:${NEWER_MAIN}:${HEAD}`);
@@ -3247,12 +3536,10 @@ describe('pull-request delivery', () => {
             }
         };
         let staleMergedRecovery = false;
-        let receiptReadCount = 0;
         let staleMergedRecoveryReadCount = 0;
         const originalDeliveryReceipts = port.deliveryReceipts;
         port.deliveryReceipts = (number) => {
             calls.push(`receipts:${number}`);
-            receiptReadCount += 1;
             if (staleMergedRecovery) {
                 staleMergedRecoveryReadCount += 1;
             }
@@ -4092,33 +4379,35 @@ describe('pull-request delivery', () => {
         expect(calls).toContain('PR #42 was already merged; repaired 1 remaining dependent(s)');
     });
 
-    it('persists prepared post-merge validation before a second fetch throws after merge, then recovers on retry', () => {
+    it('restores the authority when the fetch for a moved main fails, then reuses the receipt on retry', () => {
         const closes = relationshipBody('Closes #2372');
         const child = stacked();
         const { port, calls, tracker, persistedReceiptAuthority } = fakePort({
-            primary: [
-                pullRequest({ body: closes }),
-                pullRequest({ state: 'MERGED', body: closes }),
-                pullRequest({ state: 'MERGED', body: closes, mergedByActorNodeId: AUTHOR_BOT_NODE_ID }),
-            ],
-            dependentSets: [[child], [child], []],
+            primary: [],
+            steadyPrimary: pullRequest({ body: closes }),
+            dependentSets: [[child]],
         });
+        const movedMain = 'c'.repeat(40);
+        port.liveDeliveryTarget = () => ({
+            head: 'head',
+            main: persistedReceiptAuthority() === undefined ? MEASURED_MAIN : movedMain,
+        });
+        port.lintLedgerCrossing = (pair) => ({ main: pair.main, mergeBase: pair.main, paths: [] });
         const originalFetch = port.fetch;
-        let fetchCount = 0;
-        port.fetch = () => {
-            fetchCount += 1;
-            originalFetch();
-            if (fetchCount === 2) {
-                throw new Error('fetch interrupted after merge');
+        let interrupted = false;
+        port.fetch = (number) => {
+            originalFetch(number);
+            if (!interrupted && persistedReceiptAuthority()?.phase === 'prepared') {
+                interrupted = true;
+                throw new Error('final fetch interrupted');
             }
         };
 
-        expect(() => deliverPullRequest(42, port, tracker)).toThrow(/fetch interrupted after merge/i);
+        expect(() => deliverPullRequest(42, port, tracker)).toThrow(/final fetch interrupted/i);
         expect(persistedReceiptAuthority()).toEqual({
             phase: 'prepared',
             receiptId: 'IC_delivery_42_1',
             receiptBody: visibleDeliveryReceiptBody(42, 'head', closes, 2372, 'successful'),
-            postMergeValidation: persistedPostMergeValidation('head', closes, 2372),
         });
         expect(calls).toContain('receipt-authority:write:prepared:IC_delivery_42_1');
         expect(calls).not.toContain('merge:42:head');
@@ -4128,7 +4417,7 @@ describe('pull-request delivery', () => {
         deliverPullRequest(42, port, tracker);
 
         expect(calls.filter((call) => call === 'add-receipt:42')).toHaveLength(1);
-        expect(calls).toContain('receipt-authority:read:prepared:IC_delivery_42_1');
+        expect(calls).toContain('merge:42:head');
         expect(calls).toContain('retarget:43:main');
         expect(calls).toContain('complete:2372');
         expect(calls).toContain('receipt-authority:write:terminal:IC_delivery_42_1');
@@ -4185,13 +4474,13 @@ describe('pull-request delivery', () => {
         });
         const originalMerge = port.merge;
         let failMergeOnce = true;
-        port.merge = (number, head, hasDependents) => {
+        port.merge = (number, pair, hasDependents) => {
             if (failMergeOnce) {
                 failMergeOnce = false;
-                calls.push(`merge:${number}:${head}`);
+                calls.push(`merge:${number}:${pair.head}`);
                 throw new DeliveryMergeRejectedError('PR #42 was not merged: merge unavailable');
             }
-            originalMerge(number, head, hasDependents);
+            originalMerge(number, pair, hasDependents);
         };
         let knownAbsent = 0;
 
@@ -4240,13 +4529,13 @@ describe('pull-request delivery', () => {
         });
         const originalMerge = port.merge;
         let rejectOnce = true;
-        port.merge = (number, head, hasDependents) => {
+        port.merge = (number, pair, hasDependents) => {
             if (rejectOnce) {
                 rejectOnce = false;
-                calls.push(`merge:${number}:${head}`);
+                calls.push(`merge:${number}:${pair.head}`);
                 throw new DeliveryMergeRejectedError('PR #42 was not merged: gh: HTTP 409: head SHA changed');
             }
-            originalMerge(number, head, hasDependents);
+            originalMerge(number, pair, hasDependents);
         };
 
         expect(() => deliverPullRequest(42, port, tracker)).toThrow(/HTTP 409: head SHA changed/i);
@@ -4287,13 +4576,13 @@ describe('pull-request delivery', () => {
         });
         const originalMerge = port.merge;
         let rejectOnce = true;
-        port.merge = (number, head, hasDependents) => {
+        port.merge = (number, pair, hasDependents) => {
             if (rejectOnce) {
                 rejectOnce = false;
-                calls.push(`merge:${number}:${head}`);
+                calls.push(`merge:${number}:${pair.head}`);
                 throw new DeliveryMergeRejectedError('PR #42 was not merged: gh: HTTP 409: head SHA changed');
             }
-            originalMerge(number, head, hasDependents);
+            originalMerge(number, pair, hasDependents);
         };
 
         expect(() => deliverPullRequest(42, port, tracker)).toThrow(/HTTP 409: head SHA changed/i);
@@ -4334,13 +4623,13 @@ describe('pull-request delivery', () => {
         });
         const originalMerge = port.merge;
         let rejectOnce = true;
-        port.merge = (number, head, hasDependents) => {
+        port.merge = (number, pair, hasDependents) => {
             if (rejectOnce) {
                 rejectOnce = false;
-                calls.push(`merge:${number}:${head}`);
+                calls.push(`merge:${number}:${pair.head}`);
                 throw new DeliveryMergeRejectedError('PR #42 was not merged: gh: HTTP 409: closed without merge');
             }
-            originalMerge(number, head, hasDependents);
+            originalMerge(number, pair, hasDependents);
         };
 
         expect(() => deliverPullRequest(42, port, tracker)).toThrow(/HTTP 409: closed without merge/i);
@@ -4380,13 +4669,13 @@ describe('pull-request delivery', () => {
         });
         const originalMerge = port.merge;
         let rejectOnce = true;
-        port.merge = (number, head, hasDependents) => {
+        port.merge = (number, pair, hasDependents) => {
             if (rejectOnce) {
                 rejectOnce = false;
-                calls.push(`merge:${number}:${head}`);
+                calls.push(`merge:${number}:${pair.head}`);
                 throw new DeliveryMergeRejectedError('PR #42 was not merged: gh: HTTP 409: closed without merge');
             }
-            originalMerge(number, head, hasDependents);
+            originalMerge(number, pair, hasDependents);
         };
 
         expect(() => deliverPullRequest(42, port, tracker)).toThrow(/HTTP 409: closed without merge/i);
@@ -4468,13 +4757,13 @@ describe('pull-request delivery', () => {
         });
         const originalMerge = port.merge;
         let rejectOnce = true;
-        port.merge = (number, head, hasDependents) => {
+        port.merge = (number, pair, hasDependents) => {
             if (rejectOnce) {
                 rejectOnce = false;
-                calls.push(`merge:${number}:${head}`);
+                calls.push(`merge:${number}:${pair.head}`);
                 throw new DeliveryMergeRejectedError('PR #42 was not merged: gh: HTTP 409: merge result ambiguous');
             }
-            originalMerge(number, head, hasDependents);
+            originalMerge(number, pair, hasDependents);
         };
 
         expect(() => deliverPullRequest(42, port, tracker)).toThrow(/HTTP 409: merge result ambiguous/i);
@@ -4670,7 +4959,7 @@ describe('pull-request delivery', () => {
             retryBody: relationshipBody('Closes #2372'),
             retryMergeStateStatus: 'CLEAN',
             expectedIssue: 2372,
-            expectedReceiptCount: 2,
+            expectedCiState: 'successful',
         },
         {
             label: 'body drift',
@@ -4678,7 +4967,7 @@ describe('pull-request delivery', () => {
             retryBody: relationshipBody('Closes #2373'),
             retryMergeStateStatus: 'CLEAN',
             expectedIssue: 2373,
-            expectedReceiptCount: 2,
+            expectedCiState: 'successful',
         },
         {
             label: 'CI drift',
@@ -4686,7 +4975,7 @@ describe('pull-request delivery', () => {
             retryBody: relationshipBody('Closes #2372'),
             retryMergeStateStatus: 'UNSTABLE',
             expectedIssue: 2372,
-            expectedReceiptCount: 1,
+            expectedCiState: 'unstable',
         },
     ] satisfies Array<{
         label: string;
@@ -4694,10 +4983,10 @@ describe('pull-request delivery', () => {
         retryBody: string;
         retryMergeStateStatus: 'CLEAN' | 'UNSTABLE';
         expectedIssue: number;
-        expectedReceiptCount: number;
+        expectedCiState: 'successful' | 'unstable';
     }>)(
         'restores the pre-final-fetch prepared authority when the final fetch throws before any snapshot, so a later $label retry can deliver',
-        ({ retryHead, retryBody, retryMergeStateStatus, expectedIssue, expectedReceiptCount }) => {
+        ({ retryHead, retryBody, retryMergeStateStatus, expectedIssue, expectedCiState }) => {
             const closes = relationshipBody('Closes #2372');
             const retryHeadCheckRuns =
                 retryMergeStateStatus === 'UNSTABLE'
@@ -4728,16 +5017,14 @@ describe('pull-request delivery', () => {
 
             deliverPullRequest(42, port, tracker);
 
-            expect(calls.filter((call) => call === 'add-receipt:42')).toHaveLength(expectedReceiptCount);
+            expect(calls.filter((call) => call === 'add-receipt:42')).toHaveLength(2);
             expect(calls).toContain(`merge:42:${retryHead}`);
             expect(calls).toContain(`complete:${expectedIssue}`);
-            expect(receipts.map(({ id }) => id)).toEqual(
-                ['IC_delivery_42_1', 'IC_delivery_42_2'].slice(0, expectedReceiptCount)
-            );
+            expect(receipts.map(({ id }) => id)).toEqual(['IC_delivery_42_1', 'IC_delivery_42_2']);
             expect(persistedReceiptAuthority()).toEqual({
                 phase: 'terminal',
-                receiptId: `IC_delivery_42_${expectedReceiptCount}`,
-                receiptBody: visibleDeliveryReceiptBody(42, retryHead, retryBody, expectedIssue, 'successful'),
+                receiptId: 'IC_delivery_42_2',
+                receiptBody: visibleDeliveryReceiptBody(42, retryHead, retryBody, expectedIssue, expectedCiState),
                 postMergeValidation: persistedPostMergeValidation(retryHead, retryBody, expectedIssue),
             });
         }
@@ -4776,6 +5063,35 @@ describe('pull-request delivery', () => {
         });
     });
 
+    it('retargets the dependent and completes the issue on a merged retry after a run stops while armed', () => {
+        const closes = relationshipBody('Closes #2372');
+        const child = stacked();
+        const { port, calls, tracker, persistedReceiptAuthority } = fakePort({
+            primary: [
+                pullRequest({ body: closes }),
+                new Error('PR #42 final snapshot read failed'),
+                pullRequest({ state: 'MERGED', body: closes, mergedByActorNodeId: AUTHOR_BOT_NODE_ID }),
+                pullRequest({ state: 'MERGED', body: closes, mergedByActorNodeId: AUTHOR_BOT_NODE_ID }),
+            ],
+            dependentSets: [[child], [child], []],
+        });
+
+        expect(() => deliverPullRequest(42, port, tracker)).toThrow(/final snapshot read failed/);
+        expect(persistedReceiptAuthority()).toMatchObject({
+            phase: 'prepared',
+            postMergeValidation: persistedPostMergeValidation('head', closes, 2372),
+        });
+        expect(calls).not.toContain('retarget:43:main');
+
+        deliverPullRequest(42, port, tracker);
+
+        expect(calls.filter((call) => call === 'add-receipt:42')).toHaveLength(1);
+        expect(calls).not.toContain('merge:42:head');
+        expect(calls).toContain('retarget:43:main');
+        expect(calls).toContain('complete:2372');
+        expect(persistedReceiptAuthority()?.phase).toBe('terminal');
+    });
+
     it('retains the armed receipt authority after an OPEN UNKNOWN merge-rejection refresh resolves to an unrecognized state, then recovers on merged retry', () => {
         const closes = relationshipBody('Closes #2372');
         const { port, calls, tracker, persistedReceiptAuthority } = fakePort({
@@ -4793,8 +5109,8 @@ describe('pull-request delivery', () => {
             dependentSets: [[], []],
         });
         let rejectOnce = true;
-        port.merge = (number, head) => {
-            calls.push(`merge:${number}:${head}`);
+        port.merge = (number, pair) => {
+            calls.push(`merge:${number}:${pair.head}`);
             if (rejectOnce) {
                 rejectOnce = false;
                 throw new DeliveryMergeRejectedError('PR #42 was not merged: gh: HTTP 409: merge result ambiguous');
@@ -4839,8 +5155,8 @@ describe('pull-request delivery', () => {
             dependentSets: [[], []],
         });
         let rejectOnce = true;
-        port.merge = (number, head) => {
-            calls.push(`merge:${number}:${head}`);
+        port.merge = (number, pair) => {
+            calls.push(`merge:${number}:${pair.head}`);
             if (rejectOnce) {
                 rejectOnce = false;
                 throw new DeliveryMergeRejectedError('PR #42 was not merged: gh: HTTP 409: merge result ambiguous');
@@ -4884,8 +5200,8 @@ describe('pull-request delivery', () => {
             dependentSets: [[], []],
         });
         let rejectOnce = true;
-        port.merge = (number, head) => {
-            calls.push(`merge:${number}:${head}`);
+        port.merge = (number, pair) => {
+            calls.push(`merge:${number}:${pair.head}`);
             if (rejectOnce) {
                 rejectOnce = false;
                 throw new DeliveryMergeRejectedError('PR #42 was not merged: gh: HTTP 409: merge result ambiguous');
@@ -4930,13 +5246,13 @@ describe('pull-request delivery', () => {
         });
         const originalMerge = port.merge;
         let rejectOnce = true;
-        port.merge = (number, head, hasDependents) => {
+        port.merge = (number, pair, hasDependents) => {
             if (rejectOnce) {
                 rejectOnce = false;
-                calls.push(`merge:${number}:${head}`);
+                calls.push(`merge:${number}:${pair.head}`);
                 throw new DeliveryMergeRejectedError('PR #42 was not merged: gh: HTTP 409: merge result ambiguous');
             }
-            originalMerge(number, head, hasDependents);
+            originalMerge(number, pair, hasDependents);
         };
 
         expect(() => deliverPullRequest(42, port, tracker)).toThrow(/HTTP 409: merge result ambiguous/i);
@@ -4981,8 +5297,8 @@ describe('pull-request delivery', () => {
         const originalPullRequest = port.pullRequest;
         let failMergeOnce = true;
         let staleOpenRead = true;
-        port.merge = (number, head, hasDependents) => {
-            originalMerge(number, head, hasDependents);
+        port.merge = (number, pair, hasDependents) => {
+            originalMerge(number, pair, hasDependents);
             if (failMergeOnce) {
                 failMergeOnce = false;
                 throw new Error('merge response lost');
@@ -5031,13 +5347,13 @@ describe('pull-request delivery', () => {
         });
         const originalMerge = port.merge;
         let rejectOnce = true;
-        port.merge = (number, head, hasDependents) => {
+        port.merge = (number, pair, hasDependents) => {
             if (rejectOnce) {
                 rejectOnce = false;
-                calls.push(`merge:${number}:${head}`);
+                calls.push(`merge:${number}:${pair.head}`);
                 throw new DeliveryMergeRejectedError('PR #42 was not merged: gh: HTTP 409: merge result ambiguous');
             }
-            originalMerge(number, head, hasDependents);
+            originalMerge(number, pair, hasDependents);
         };
 
         expect(() => deliverPullRequest(42, port, tracker)).toThrow(/HTTP 409: merge result ambiguous/i);
@@ -5079,13 +5395,13 @@ describe('pull-request delivery', () => {
         });
         const originalMerge = port.merge;
         let rejectOnce = true;
-        port.merge = (number, head, hasDependents) => {
+        port.merge = (number, pair, hasDependents) => {
             if (rejectOnce) {
                 rejectOnce = false;
-                calls.push(`merge:${number}:${head}`);
+                calls.push(`merge:${number}:${pair.head}`);
                 throw new DeliveryMergeRejectedError('PR #42 was not merged: gh: HTTP 409: merge result ambiguous');
             }
-            originalMerge(number, head, hasDependents);
+            originalMerge(number, pair, hasDependents);
         };
 
         expect(() => deliverPullRequest(42, port, tracker)).toThrow(/HTTP 409: merge result ambiguous/i);
@@ -5160,13 +5476,13 @@ describe('pull-request delivery', () => {
         });
         const originalMerge = port.merge;
         let rejectOnce = true;
-        port.merge = (number, head, hasDependents) => {
+        port.merge = (number, pair, hasDependents) => {
             if (rejectOnce) {
                 rejectOnce = false;
-                calls.push(`merge:${number}:${head}`);
+                calls.push(`merge:${number}:${pair.head}`);
                 throw new DeliveryMergeRejectedError('PR #42 was not merged: gh: HTTP 409: merge result ambiguous');
             }
-            originalMerge(number, head, hasDependents);
+            originalMerge(number, pair, hasDependents);
         };
 
         expect(() => deliverPullRequest(42, port, tracker)).toThrow(/HTTP 409: merge result ambiguous/i);
@@ -5208,13 +5524,13 @@ describe('pull-request delivery', () => {
         });
         const originalMerge = port.merge;
         let rejectOnce = true;
-        port.merge = (number, head, hasDependents) => {
+        port.merge = (number, pair, hasDependents) => {
             if (rejectOnce) {
                 rejectOnce = false;
-                calls.push(`merge:${number}:${head}`);
+                calls.push(`merge:${number}:${pair.head}`);
                 throw new DeliveryMergeRejectedError('PR #42 was not merged: gh: HTTP 409: merge result ambiguous');
             }
-            originalMerge(number, head, hasDependents);
+            originalMerge(number, pair, hasDependents);
         };
 
         expect(() => deliverPullRequest(42, port, tracker)).toThrow(/HTTP 409: merge result ambiguous/i);
@@ -5256,13 +5572,13 @@ describe('pull-request delivery', () => {
         });
         const originalMerge = port.merge;
         let rejectOnce = true;
-        port.merge = (number, head, hasDependents) => {
+        port.merge = (number, pair, hasDependents) => {
             if (rejectOnce) {
                 rejectOnce = false;
-                calls.push(`merge:${number}:${head}`);
+                calls.push(`merge:${number}:${pair.head}`);
                 throw new DeliveryMergeRejectedError('PR #42 was not merged: gh: HTTP 409: merge result ambiguous');
             }
-            originalMerge(number, head, hasDependents);
+            originalMerge(number, pair, hasDependents);
         };
 
         expect(() => deliverPullRequest(42, port, tracker)).toThrow(/HTTP 409: merge result ambiguous/i);
@@ -5350,13 +5666,13 @@ describe('pull-request delivery', () => {
         });
         const originalMerge = port.merge;
         let rejectOnce = true;
-        port.merge = (number, head, hasDependents) => {
+        port.merge = (number, pair, hasDependents) => {
             if (rejectOnce) {
                 rejectOnce = false;
-                calls.push(`merge:${number}:${head}`);
+                calls.push(`merge:${number}:${pair.head}`);
                 throw new DeliveryMergeRejectedError('PR #42 was not merged: gh: HTTP 409: merge result ambiguous');
             }
-            originalMerge(number, head, hasDependents);
+            originalMerge(number, pair, hasDependents);
         };
 
         expect(() => deliverPullRequest(42, port, tracker)).toThrow(/HTTP 409: merge result ambiguous/i);
@@ -5407,13 +5723,13 @@ describe('pull-request delivery', () => {
         });
         const originalMerge = port.merge;
         let rejectOnce = true;
-        port.merge = (number, head, hasDependents) => {
+        port.merge = (number, pair, hasDependents) => {
             if (rejectOnce) {
                 rejectOnce = false;
-                calls.push(`merge:${number}:${head}`);
+                calls.push(`merge:${number}:${pair.head}`);
                 throw new DeliveryMergeRejectedError('PR #42 was not merged: gh: HTTP 409: merge result ambiguous');
             }
-            originalMerge(number, head, hasDependents);
+            originalMerge(number, pair, hasDependents);
         };
 
         expect(() => deliverPullRequest(42, port, tracker)).toThrow(/HTTP 409: merge result ambiguous/i);
@@ -5464,13 +5780,13 @@ describe('pull-request delivery', () => {
         });
         const originalMerge = port.merge;
         let rejectOnce = true;
-        port.merge = (number, head, hasDependents) => {
+        port.merge = (number, pair, hasDependents) => {
             if (rejectOnce) {
                 rejectOnce = false;
-                calls.push(`merge:${number}:${head}`);
+                calls.push(`merge:${number}:${pair.head}`);
                 throw new DeliveryMergeRejectedError('PR #42 was not merged: gh: HTTP 409: merge result ambiguous');
             }
-            originalMerge(number, head, hasDependents);
+            originalMerge(number, pair, hasDependents);
         };
 
         expect(() => deliverPullRequest(42, port, tracker)).toThrow(/HTTP 409: merge result ambiguous/i);
@@ -5511,8 +5827,8 @@ describe('pull-request delivery', () => {
         });
         const originalMerge = port.merge;
         let failMergeOnce = true;
-        port.merge = (number, head, hasDependents) => {
-            originalMerge(number, head, hasDependents);
+        port.merge = (number, pair, hasDependents) => {
+            originalMerge(number, pair, hasDependents);
             if (failMergeOnce) {
                 failMergeOnce = false;
                 throw new Error('merge response lost');
@@ -6718,7 +7034,7 @@ describe('pull-request delivery', () => {
         expect(calls.filter((call) => call === 'complete:2372')).toHaveLength(1);
     });
 
-    it('reuses a stable current v3 receipt when proof shows the historical authority is complete and current', () => {
+    it('reuses a stable current report-bearing receipt when proof shows the historical authority is complete and current', () => {
         const closes = relationshipBody('Closes #2372');
         const currentReceipt = {
             id: 'IC_current_visible_v2',
@@ -6838,6 +7154,26 @@ describe('pull-request delivery', () => {
         expect(receipts.map((entry) => entry.id)).toEqual(['IC_delivery_42_1']);
         expect(calls).not.toContain('merge:42:head');
         expect(calls.filter((call) => call.startsWith('complete:'))).toHaveLength(0);
+    });
+
+    it('names why a delivery receipt was not durably verified and keeps the underlying error', () => {
+        const { port, tracker } = fakePort({
+            dependentSets: [[], []],
+            deliveryReceiptProof: { totalCount: 2, latestCommentId: 'IC_hidden_newer' },
+        });
+        let refusal: unknown;
+
+        try {
+            deliverPullRequest(42, port, tracker);
+        } catch (error) {
+            refusal = error;
+        }
+
+        expect(refusal).toMatchObject({
+            message:
+                'PR #42 delivery receipt was not durably verified: PR #42 delivery receipt authority cannot be proven',
+            cause: expect.objectContaining({ message: 'PR #42 delivery receipt authority cannot be proven' }),
+        });
     });
 
     it('fails closed when a proof-failed bodyful prepared authority later sees the PR already merged', () => {
@@ -7032,7 +7368,7 @@ describe('pull-request delivery', () => {
         ]);
     });
 
-    it('reuses the latest same-key report-bearing receipt when the advisory state changed', () => {
+    it('posts a fresh current receipt when the newest same-key receipt no longer matches the expected state', () => {
         const closes = relationshipBody('Closes #2372');
         const receipt = (
             id: string,
@@ -7058,9 +7394,13 @@ describe('pull-request delivery', () => {
 
         deliverPullRequest(42, port, tracker);
 
-        expect(calls.filter((call) => call === 'add-receipt:42')).toHaveLength(0);
-        expect(receipts.map(({ id }) => id)).toEqual(['IC_delivery_42_v3_success', 'IC_delivery_42_v3_failed']);
-        expect(calls).toContain('receipt-authority:write:terminal:IC_delivery_42_v3_failed');
+        expect(calls.filter((call) => call === 'add-receipt:42')).toHaveLength(1);
+        expect(receipts.map(({ id }) => id)).toEqual([
+            'IC_delivery_42_v3_success',
+            'IC_delivery_42_v3_failed',
+            'IC_delivery_42_3',
+        ]);
+        expect(receipts[2]?.body).toBe(visibleDeliveryReceiptBody(42, 'head', closes, 2372, 'successful'));
         expect(calls).toContain('merge:42:head');
         expect(calls).toContain('complete:2372');
     });
@@ -7104,7 +7444,7 @@ describe('pull-request delivery', () => {
         expect(calls.filter((call) => call === 'add-receipt:42')).toHaveLength(1);
     });
 
-    it('keeps the staged report after a failed advisory observation becomes successful', () => {
+    it('appends a successful advisory retry after a failed observation for the same immutable delivery key', () => {
         const closes = relationshipBody('Closes #2372');
         const receipt = (id: string, observedCiState: 'successful' | 'failed'): DeliveryReceiptComment => ({
             id,
@@ -7124,8 +7464,7 @@ describe('pull-request delivery', () => {
 
         expect(calls).toContain('merge:42:head');
         expect(calls).toContain('complete:2372');
-        expect(calls.filter((call) => call === 'add-receipt:42')).toHaveLength(0);
-        expect(calls).toContain('receipt-authority:write:terminal:IC_failed');
+        expect(calls.filter((call) => call === 'add-receipt:42')).toHaveLength(1);
     });
 
     it('reuses a frozen successful advisory receipt across a later failed observation without posting a replacement', () => {
@@ -7298,7 +7637,7 @@ describe('pull-request delivery', () => {
         expect(calls).toContain('PR #42 was already merged; repaired 0 remaining dependent(s)');
     });
 
-    it('posts and persists a current-body v3 receipt instead of reusing a stale body-digest receipt on the same head and issue', () => {
+    it('posts and persists a current-body report-bearing receipt instead of reusing a stale body-digest receipt on the same head and issue', () => {
         const staleBody = relationshipBody('Closes #2372\nOld note.');
         const currentBody = relationshipBody('Closes #2372\nCurrent note.');
         const staleDigestReceipt = {
@@ -7421,6 +7760,7 @@ describe('pull-request delivery', () => {
         deliverPullRequest(42, port);
 
         expect(calls).toContain('merge:42:head');
+        expect(calls.filter((call) => call === 'wait-for-mergeability')).toHaveLength(1);
     });
 
     it('rejects release/x to main retargeting while refreshing UNKNOWN structural mergeability', () => {
@@ -7442,6 +7782,7 @@ describe('pull-request delivery', () => {
 
         expect(() => deliverPullRequest(42, port)).toThrow(/remained UNKNOWN after 1 refresh/);
         expect(calls).not.toContain('merge:42:head');
+        expect(calls.filter((call) => call === 'wait-for-mergeability')).toHaveLength(1);
     });
 
     it('rejects a persistent UNKNOWN structural mergeability at the second validation point', () => {
@@ -7801,7 +8142,9 @@ describe('pull-request delivery', () => {
         {
             ciState: 'skipped',
             mergeStateStatus: 'CLEAN',
-            headCheckRuns: [checkRun({ name: 'Validation / Native audio backend (macOS)', conclusion: 'SKIPPED' })],
+            headCheckRuns: [
+                checkRun({ name: 'Validation / Rust workspace and collaboration server', conclusion: 'SKIPPED' }),
+            ],
         },
         {
             ciState: 'cancelled',
@@ -8206,7 +8549,9 @@ describe('pull-request delivery', () => {
         {
             ciState: 'skipped',
             mergeStateStatus: 'CLEAN',
-            headCheckRuns: [checkRun({ name: 'Validation / Native audio backend (macOS)', conclusion: 'SKIPPED' })],
+            headCheckRuns: [
+                checkRun({ name: 'Validation / Rust workspace and collaboration server', conclusion: 'SKIPPED' }),
+            ],
         },
         {
             ciState: 'cancelled',
@@ -8363,9 +8708,15 @@ describe('pull-request delivery', () => {
         });
     });
 
-    it.each(['UNSTABLE', 'DIRTY'] as const)(
-        'keeps the staged manual report when the final same-head snapshot drifts to %s',
-        (finalMergeStateStatus) => {
+    it.each([
+        { finalMergeStateStatus: 'UNSTABLE', observedCiState: 'unstable' },
+        { finalMergeStateStatus: 'DIRTY', observedCiState: 'failed' },
+    ] satisfies Array<{
+        finalMergeStateStatus: 'UNSTABLE' | 'DIRTY';
+        observedCiState: 'unstable' | 'failed';
+    }>)(
+        'replaces the staged advisory receipt when the final same-head snapshot drifts to $finalMergeStateStatus',
+        ({ finalMergeStateStatus, observedCiState }) => {
             const closes = relationshipBody('Closes #2372');
             const finalHeadCheckRuns =
                 finalMergeStateStatus === 'UNSTABLE'
@@ -8382,21 +8733,22 @@ describe('pull-request delivery', () => {
 
             deliverPullRequest(42, port, tracker);
 
-            expect(calls.filter((call) => call === 'add-receipt:42')).toHaveLength(1);
+            expect(calls.filter((call) => call === 'add-receipt:42')).toHaveLength(2);
             expect(calls.lastIndexOf('add-receipt:42')).toBeLessThan(calls.indexOf('merge:42:head'));
             expect(receipts.map((receipt) => receipt.body)).toEqual([
                 visibleDeliveryReceiptBody(42, 'head', closes, 2372, 'successful'),
+                visibleDeliveryReceiptBody(42, 'head', closes, 2372, observedCiState),
             ]);
             expect(persistedReceiptAuthority()).toEqual({
                 phase: 'terminal',
-                receiptId: 'IC_delivery_42_1',
-                receiptBody: visibleDeliveryReceiptBody(42, 'head', closes, 2372, 'successful'),
+                receiptId: 'IC_delivery_42_2',
+                receiptBody: visibleDeliveryReceiptBody(42, 'head', closes, 2372, observedCiState),
                 postMergeValidation: persistedPostMergeValidation('head', closes, 2372),
             });
         }
     );
 
-    it('recovers the original report receipt after advisory CI drift and a lost merge response', () => {
+    it('recovers the replacement advisory receipt after a final CI-drift restaging merge response is lost, without posting a third receipt', () => {
         const closes = relationshipBody('Closes #2372');
         const { port, calls, receipts, persistedReceiptAuthority, tracker } = fakePort({
             primary: [
@@ -8408,8 +8760,8 @@ describe('pull-request delivery', () => {
         });
         const originalMerge = port.merge;
         let failMergeOnce = true;
-        port.merge = (number, head, hasDependents) => {
-            originalMerge(number, head, hasDependents);
+        port.merge = (number, pair, hasDependents) => {
+            originalMerge(number, pair, hasDependents);
             if (failMergeOnce) {
                 failMergeOnce = false;
                 throw new Error('merge response lost');
@@ -8419,26 +8771,27 @@ describe('pull-request delivery', () => {
         expect(() => deliverPullRequest(42, port, tracker)).toThrow(/merge response lost/i);
         expect(receipts.map((receipt) => receipt.body)).toEqual([
             visibleDeliveryReceiptBody(42, 'head', closes, 2372, 'successful'),
+            visibleDeliveryReceiptBody(42, 'head', closes, 2372, 'unstable'),
         ]);
         expect(persistedReceiptAuthority()).toEqual({
             phase: 'prepared',
-            receiptId: 'IC_delivery_42_1',
-            receiptBody: visibleDeliveryReceiptBody(42, 'head', closes, 2372, 'successful'),
+            receiptId: 'IC_delivery_42_2',
+            receiptBody: visibleDeliveryReceiptBody(42, 'head', closes, 2372, 'unstable'),
             postMergeValidation: persistedPostMergeValidation('head', closes, 2372),
         });
         expect(calls).not.toContain('complete:2372');
 
         deliverPullRequest(42, port, tracker);
 
-        expect(calls.filter((call) => call === 'add-receipt:42')).toHaveLength(1);
-        expect(calls).toContain('receipt-authority:read:prepared:IC_delivery_42_1');
-        expect(calls).toContain('receipt-authority:write:merge-authorized:IC_delivery_42_1');
-        expect(calls).toContain('receipt-authority:write:terminal:IC_delivery_42_1');
+        expect(calls.filter((call) => call === 'add-receipt:42')).toHaveLength(2);
+        expect(calls).toContain('receipt-authority:read:prepared:IC_delivery_42_2');
+        expect(calls).toContain('receipt-authority:write:merge-authorized:IC_delivery_42_2');
+        expect(calls).toContain('receipt-authority:write:terminal:IC_delivery_42_2');
         expect(calls).toContain('complete:2372');
         expect(persistedReceiptAuthority()).toEqual({
             phase: 'terminal',
-            receiptId: 'IC_delivery_42_1',
-            receiptBody: visibleDeliveryReceiptBody(42, 'head', closes, 2372, 'successful'),
+            receiptId: 'IC_delivery_42_2',
+            receiptBody: visibleDeliveryReceiptBody(42, 'head', closes, 2372, 'unstable'),
             postMergeValidation: persistedPostMergeValidation('head', closes, 2372),
         });
     });
@@ -8853,12 +9206,16 @@ describe('pull-request delivery', () => {
      */
     it('refuses an UNSTABLE head whose cancellation is skipped beside under another gating name', () => {
         expect(gatingCheckNames.has('Validation / Lint')).toBe(true);
-        expect(gatingCheckNames.has('Validation / Production build')).toBe(true);
+        expect(gatingCheckNames.has('Validation / Affected unit tests')).toBe(true);
         const { port, calls } = fakePort({
             primary: [pullRequest({ mergeStateStatus: 'UNSTABLE' })],
             headCheckRuns: [
                 checkRun({ name: 'Validation / Lint', conclusion: 'CANCELLED', startedAt: PUSH_RUN_START }),
-                checkRun({ name: 'Validation / Production build', conclusion: 'SKIPPED', startedAt: REVIEW_RUN_START }),
+                checkRun({
+                    name: 'Validation / Affected unit tests',
+                    conclusion: 'SKIPPED',
+                    startedAt: REVIEW_RUN_START,
+                }),
                 checkRun(),
             ],
         });
@@ -9029,7 +9386,7 @@ describe('pull-request delivery', () => {
             primary: [pullRequest({ mergeStateStatus: 'UNSTABLE' })],
             headCheckRuns: [
                 checkRun({ name: 'Lint', conclusion: 'CANCELLED' }),
-                checkRun({ name: 'Native audio backend (macOS)', conclusion: 'SKIPPED' }),
+                checkRun({ name: 'Rust workspace and collaboration server', conclusion: 'SKIPPED' }),
                 checkRun(),
             ],
             gateRequiredCheckNames: derived,
@@ -9745,8 +10102,12 @@ describe('Gate provenance', () => {
                             ...cancelledAttemptWith('cancelled'),
                             jobs: [
                                 ...cancelledAttemptWith('cancelled').jobs,
-                                { id: 1098, name: 'Validation / Build', conclusion: 'success' },
-                                { id: 1099, name: 'Validation / Native audio backend (macOS)', conclusion: 'skipped' },
+                                { id: 1098, name: 'Validation / Types and contracts', conclusion: 'success' },
+                                {
+                                    id: 1099,
+                                    name: 'Validation / Rust workspace and collaboration server',
+                                    conclusion: 'skipped',
+                                },
                             ],
                         },
                     ]),
@@ -10703,7 +11064,7 @@ describe('gating check names', () => {
     it('derives the gating set from the workflow summary the launcher passed', async () => {
         const names = readGateRequiredCheckNames({
             SOURDAW_TRUSTED_GATE_WORKFLOW: JSON.stringify(
-                await summarizeGateWorkflow(workflow(decide, boundaries, dependencyReview, nightly, gate))
+                await summarizeGateWorkflow(workflow(decide, boundaries, dependencyReview, nightly, gate), parse)
             ),
         });
 
@@ -10845,7 +11206,7 @@ describe('manual delivery evidence', () => {
         }
     );
 
-    it('writes the tested and unavailable behavior before merging, reuses it on retry, and refuses changed evidence', () => {
+    it('writes the report before merging, reuses it on retry, and refuses changed evidence', () => {
         const snapshot = pullRequest({ headRefOid: head });
         const { port, calls, receipts, tracker } = fakePort({ primary: Array.from({ length: 5 }, () => snapshot) });
         const merge = port.merge;
@@ -10859,8 +11220,13 @@ describe('manual delivery evidence', () => {
         expect(receipts).toHaveLength(1);
         const originalBody = receipts[0]?.body ?? '';
         expect(originalBody).toContain('### Manual test report');
-        expect(originalBody).toContain('Tested Replay a saved clip — Observed The clip played once at the loop seam');
-        expect(originalBody).toContain('Untested Record physical input — This machine has no input device');
+        expect(originalBody).toContain('- Replay a saved clip — The clip played once at the loop seam');
+        expect(originalBody).toContain(
+            '- Record physical input — Did not test because this machine has no input device'
+        );
+        expect(originalBody).not.toContain('- Tested Replay a saved clip');
+        expect(originalBody).not.toContain('- Untested Record physical input');
+        expect(parseDeliveryReceipt(originalBody)?.schemaVersion).toBe(4);
         expect(parseDeliveryReceipt(originalBody)?.manualTestReport).toEqual(report);
 
         const changed = {
@@ -10969,6 +11335,8 @@ describe('delivery CLI', () => {
                 '  pnpm deliver <pr-number> --manual-test-report <json>',
                 '  pnpm deliver <pr-number> (already-merged recovery)',
                 '  pnpm deliver --recover-lock <pr-number> --owner <owner-oid>',
+                '',
+                MANUAL_TEST_REPORT_PROMPT,
             ].join('\n')
         );
     });
@@ -11038,6 +11406,7 @@ describe('delivery author authentication', () => {
             };
         };
         const buildPort = (): DeliveryPort => ({
+            liveDeliveryTarget: () => expect.fail('delivery domain should not run'),
             gateProvenance: () => {
                 throw new Error('classification never reads Gate provenance');
             },
@@ -11050,6 +11419,9 @@ describe('delivery author authentication', () => {
             requiredStatusCheckContexts: () => ['Gate'],
             fetch: () => {
                 events.push('fetch');
+            },
+            waitForMergeability: () => {
+                throw new Error('classification never waits on mergeability');
             },
             lintLedgerCrossing: () => {
                 throw new Error('classification never reads lint ledgers');
@@ -11167,10 +11539,11 @@ describe('delivery author authentication', () => {
             },
             deliver: (number, deliveredPort) => {
                 events.push(`deliver:${number}`);
-                delivered = builtPorts.find((entry) => entry.port === deliveredPort)?.authentication;
+                delivered = builtPorts.find((entry) => entry.port.merge === deliveredPort.merge)?.authentication;
                 if (input.deliverError !== undefined) {
                     throw input.deliverError;
                 }
+                return input.headSha;
             },
         };
         if (ledgerRefPort !== undefined) {
@@ -11208,6 +11581,8 @@ describe('delivery author authentication', () => {
             const report = manualReportFixture(headSha);
             const snapshot = pullRequest({ baseRefOid: baseSha, headRefOid: headSha });
             const { port, calls, receipts } = fakePort({ primary: [snapshot, snapshot] });
+            port.liveDeliveryTarget = () => ({ main: baseSha, head: headSha });
+            port.lintLedgerCrossing = () => ({ main: baseSha, mergeBase: baseSha, paths: [] });
             const { dependencies } = classificationDependencies({
                 root,
                 baseSha,
@@ -11402,6 +11777,7 @@ describe('delivery author authentication', () => {
             'deliver:42',
             'ledger-ref-port',
             'head-refs:contents+pull_requests',
+            'mutate-attempt',
             `delete-ref:contents+pull_requests:${'d'.repeat(40)}`,
             'dispose',
             'dispose',
@@ -11448,14 +11824,65 @@ describe('delivery author authentication', () => {
             'mint:ledger-dispatch',
             'ledger-ref-port',
             'head-refs:actions+contents',
+            'mutate-attempt',
             `delete-ref:actions+contents:${'d'.repeat(40)}`,
+            'mutate-attempt',
             `create-ref:actions+contents:${main}`,
+            'mutate-attempt',
             'dispatch:actions+contents',
             'dispose',
             'dispose',
             'dispose',
         ]);
     }, 30_000);
+
+    const loseAnswer = (): never => {
+        throw new Error('the answer was lost');
+    };
+    const measurementWrites: Array<[string, Partial<LedgerMeasurementRefPort>, boolean, RegExp]> = [
+        ['every write is answered', {}, false, /is dispatched; rerun deliver/],
+        ['the branch deletion answer is lost', { deleteRef: loseAnswer }, true, /the answer was lost/],
+        ['the branch creation answer is lost', { createRef: loseAnswer }, true, /the answer was lost/],
+        ['the dispatch answer is lost', { dispatch: loseAnswer }, true, /the answer was lost/],
+    ];
+
+    it.each(measurementWrites)(
+        'holds the delivery lock only while a measurement write is in doubt: %s',
+        async (_answer, lost, keepsLock, refusal) => {
+            const root = mkdtempSync(join(tmpdir(), 'sourdaw-deliver-measurement-lock-'));
+            const events: string[] = [];
+            const head = 'b'.repeat(40);
+            const main = 'c'.repeat(40);
+            const required = new LedgerMeasurementDispatchRequired(
+                PR_NUMBER,
+                { main, mergeBase: 'merge-base', paths: ['src/a.ts'] },
+                { head, main }
+            );
+            const range = commitRange(root, 'scripts/deliverPullRequest.ts');
+            const restorePs = writeTrustedPsFixture(root);
+            try {
+                const { dependencies } = classificationDependencies({
+                    root,
+                    ...range,
+                    events,
+                    authorMints: [],
+                    deliverError: required,
+                    ledgerRefPort: (authentication) => ({
+                        ...recordingLedgerRefPort(events, authentication),
+                        ...lost,
+                    }),
+                });
+                dependencies.serializeDelivery = withPullRequestDeliveryLock;
+
+                await expect(coordinateDelivery(PR_NUMBER, dependencies)).rejects.toThrow(refusal);
+                expect(deliveryLockExists(root, PR_NUMBER)).toBe(keepsLock);
+            } finally {
+                restorePs();
+                removeTemporaryGitRepository(root);
+            }
+        },
+        30_000
+    );
 
     it('mints the deliver workflow set through the real author role when the coordinator classifies a workflow diff', async () => {
         const root = mkdtempSync(join(tmpdir(), 'sourdaw-deliver-classification-'));
@@ -11550,9 +11977,18 @@ describe('delivery author authentication', () => {
             'dispose',
         ]);
     }, 30_000);
-    it.each(['success', 'already merged', 'delivery failure', 'cleanup failure'])(
+    it.each([
+        ['success', undefined, true, undefined],
+        ['already merged', undefined, true, undefined],
+        ['delivery failure', undefined, false, undefined],
+        ['cleanup coded failure before enrollment', 'EACCES', false, true],
+        ['cleanup generic failure before enrollment', undefined, false, true],
+        ['cleanup non-Error failure before enrollment', null, false, true],
+        ['cleanup unreadable code before enrollment', 'THROWING_ACCESSOR', false, true],
+        ['cleanup reported queued before unknown failure', 'PRIVATE_CODE', true, true],
+    ] as const)(
         'post-delivery cleanup: %s preserves the delivery boundary',
-        async (scenario) => {
+        async (scenario, cleanupCode, reportedQueued, cleanupFails) => {
             const root = mkdtempSync(join(tmpdir(), 'sourdaw-deliver-cleanup-'));
             const events: string[] = [];
             try {
@@ -11595,9 +12031,10 @@ describe('delivery author authentication', () => {
                     });
                     dependencies.deliveryPort = () => merged.port;
                     dependencies.deliver = (number, port) => {
-                        deliverPullRequest(number, port, merged.tracker);
+                        const deliveredHead = deliverPullRequest(number, port, merged.tracker);
                         expect(merged.calls).toContain('PR #42 was already merged; repaired 0 remaining dependent(s)');
                         events.push('recovered merged delivery');
+                        return deliveredHead;
                     };
                 } else {
                     dependencies.deliver = () => {
@@ -11605,6 +12042,7 @@ describe('delivery author authentication', () => {
                         if (scenario === 'delivery failure') {
                             throw new Error('delivery refused');
                         }
+                        return headSha;
                     };
                 }
                 dependencies.cleanupAfterDelivery = async (primary, head) => {
@@ -11612,22 +12050,48 @@ describe('delivery author authentication', () => {
                     expect(primary).toBe(root);
                     expect(head).toBe(headSha);
                     expect(events.at(-1)).toBe('released');
-                    events.push('cleanup queued');
-                    if (scenario === 'cleanup failure') {
-                        throw new Error('cleanup pending');
+                    events.push('cleanup attempted');
+                    if (reportedQueued) {
+                        events.push('cleanup queued');
+                    }
+                    if (cleanupFails === true) {
+                        if (cleanupCode === undefined) {
+                            throw new Error('private diagnostic\nsecond line');
+                        }
+                        if (cleanupCode === null) {
+                            const rejectCleanup = vi.fn<() => Promise<void>>();
+                            rejectCleanup.mockRejectedValue('private diagnostic\nsecond line');
+                            await rejectCleanup();
+                            return;
+                        }
+                        if (cleanupCode === 'THROWING_ACCESSOR') {
+                            const error = new Error('private diagnostic\nsecond line');
+                            Object.defineProperty(error, 'code', {
+                                get: () => {
+                                    throw new Error('private accessor failure');
+                                },
+                            });
+                            throw error;
+                        }
+                        throw Object.assign(new Error('private diagnostic\nsecond line'), { code: cleanupCode });
                     }
                 };
                 dependencies.reportCleanupFailure = (message) => events.push(message);
+                const warning =
+                    'Delivery completed; lane cleanup attempt failed; cleanup queue enrollment is unverified. Inspect pnpm lane:cleanup --status and worker-error.log.';
                 if (scenario === 'delivery failure') {
                     await expect(coordinateDelivery(PR_NUMBER, dependencies)).rejects.toThrow('delivery refused');
-                    expect(events).not.toContain('cleanup queued');
+                    expect(events).not.toContain('cleanup attempted');
                 } else {
                     await expect(coordinateDelivery(PR_NUMBER, dependencies)).resolves.toBeUndefined();
-                    expect(events).toContain('cleanup queued');
-                    if (scenario === 'cleanup failure') {
-                        expect(events.at(-1)).toContain('Delivery completed; lane cleanup is pending');
+                    expect(events.includes('cleanup queued')).toBe(reportedQueued);
+                    if (cleanupFails === true) {
+                        expect(events.at(-1)).toBe(warning);
                     }
                 }
+                expect(events.join('\n')).not.toContain('private diagnostic');
+                expect(events.join('\n')).not.toContain('private accessor failure');
+                expect(events.join('\n')).not.toContain('PRIVATE_CODE');
             } finally {
                 rmSync(root, { recursive: true, force: true });
             }
@@ -11654,6 +12118,7 @@ describe('delivery author authentication', () => {
                 if (options.deliveryFails) {
                     throw new Error('delivery refused');
                 }
+                return headSha;
             };
             dependencies.cleanupAfterDelivery = async () => {
                 events.push('cleanup');
@@ -11775,7 +12240,7 @@ describe('delivery shell boundary', () => {
         vi.unstubAllEnvs();
     });
 
-    it('judges lint-ledger crossings against the fetched origin/main through git object reads only', () => {
+    it('judges lint-ledger crossings against the supplied main and head objects', () => {
         const captures: Array<{ command: string; args: string[] }> = [];
         const port = shellPort('jcosta33/sourdaw', {
             capture: (command, args) => {
@@ -11791,16 +12256,16 @@ describe('delivery shell boundary', () => {
             },
         });
 
-        expect(port.lintLedgerCrossing('head-oid')).toEqual({
-            main: 'refs/remotes/origin/main',
+        expect(port.lintLedgerCrossing({ head: 'head-oid', main: 'main-oid' })).toEqual({
+            main: 'main-oid',
             mergeBase: 'merge-base',
             paths: [],
         });
         expect(captures.every(({ command }) => command === 'git')).toBe(true);
         expect(captures.slice(0, 3).map(({ args }) => args)).toEqual([
-            ['rev-parse', '--verify', '--end-of-options', 'refs/remotes/origin/main^{commit}'],
+            ['rev-parse', '--verify', '--end-of-options', 'main-oid^{commit}'],
             ['rev-parse', '--verify', '--end-of-options', 'head-oid^{commit}'],
-            ['merge-base', 'refs/remotes/origin/main', 'head-oid'],
+            ['merge-base', 'main-oid', 'head-oid'],
         ]);
     });
 
@@ -11825,7 +12290,7 @@ describe('delivery shell boundary', () => {
             run: () => undefined,
         });
 
-        expect(port.lintLedgerCrossing('head-oid').paths).toEqual([' x.ts']);
+        expect(port.lintLedgerCrossing({ head: 'head-oid', main: 'main-oid' }).paths).toEqual([' x.ts']);
     });
 
     describe('ledger measurement branch shell port', () => {
@@ -13371,11 +13836,12 @@ describe('delivery shell boundary', () => {
     }, 30_000);
 
     it('fails before merge when a shellPort authority ref changes immediately after the prepared-authority CAS succeeds', () => {
+        const head = 'a'.repeat(40);
         const closes = relationshipBody('Closes #2372');
         const primaryRoot = mkdtempSync(join(tmpdir(), 'sourdaw-delivery-shell-port-'));
         const wrapperRoot = mkdtempSync(join(tmpdir(), 'sourdaw-git-wrapper-'));
         execFileSync('git', ['init', '--quiet'], { cwd: primaryRoot });
-        writeLegacyReviewBundleManifest(primaryRoot, 42, 'head');
+        writeLegacyReviewBundleManifest(primaryRoot, 42, head);
         const hostileAuthority = {
             phase: 'terminal',
             receiptId: 'IC_hostile',
@@ -13423,8 +13889,11 @@ describe('delivery shell boundary', () => {
                     capture: (command, args) => {
                         const joined = args.join(' ');
                         captures.push(joined);
+                        if (args.some((arg) => arg.includes('baseRef{name target{oid}}'))) {
+                            return liveTargetResponse();
+                        }
                         if (joined.includes('pr view 42')) {
-                            return JSON.stringify(shellPullRequest(pullRequest({ body: closes })));
+                            return JSON.stringify(shellPullRequest(pullRequest({ body: closes, headRefOid: head })));
                         }
                         if (joined.includes('$reviewsBefore:String,$threadsAfter:String')) {
                             return reviewStateResponse(
@@ -13440,14 +13909,15 @@ describe('delivery shell boundary', () => {
                                                 login: 'renamed-reviewer[bot]',
                                                 __typename: 'Bot',
                                             },
-                                            commit: { oid: 'head' },
+                                            commit: { oid: head },
                                         },
-                                        acceptanceReview(),
+                                        { ...acceptanceReview(), commit: { oid: head } },
                                     ],
                                     hasPreviousPage: false,
                                     startCursor: null,
                                 },
-                                { nodes: [], hasNextPage: false, endCursor: null }
+                                { nodes: [], hasNextPage: false, endCursor: null },
+                                { headRefOid: head }
                             );
                         }
                         if (joined.includes('pulls?state=open')) {
@@ -13511,9 +13981,12 @@ describe('delivery shell boundary', () => {
                             captures.push('merge-attempted');
                             return JSON.stringify({ merged: true, message: 'merged' });
                         }
-                        const gateProvenance = shellGateProvenanceResponse(args);
+                        const gateProvenance = shellGateProvenanceResponse(args, head);
                         if (gateProvenance !== undefined) {
                             return gateProvenance;
+                        }
+                        if (command === 'git' && args[0] === 'merge-base' && args[1] !== '--is-ancestor') {
+                            return args[1] ?? 'base';
                         }
                         const lintLedgerRead = lintLedgerGitRead(command, args);
                         if (lintLedgerRead !== undefined) {
@@ -13525,6 +13998,7 @@ describe('delivery shell boundary', () => {
                 },
                 { primaryRoot, reviewPolicy: () => ({ general: false, base: 'base' }) }
             );
+            fixtureHeadForPort.set(port, () => head);
 
             expect(() => deliverPullRequest(42, port)).toThrow(/delivery receipt authority could not be verified/i);
             expect(existsSync(join(wrapperRoot, 'post-cas-swapped'))).toBe(true);
@@ -14148,7 +14622,8 @@ describe('delivery shell boundary', () => {
                         '  gate:',
                         '    name: Gate',
                         '    needs: dependency-review',
-                    ].join('\n')
+                    ].join('\n'),
+                    parse
                 )
             )
         );
@@ -14381,6 +14856,9 @@ describe('delivery shell boundary', () => {
         const shell: ShellRunner = {
             capture: (command, args) => {
                 captures.push({ command, args });
+                if (args.some((arg) => arg.includes('baseRef{name target{oid}}'))) {
+                    return liveTargetResponse();
+                }
                 const joined = args.join(' ');
                 if (joined.includes('query=')) {
                     return JSON.stringify({
@@ -14457,7 +14935,13 @@ describe('delivery shell boundary', () => {
         });
         expect(port.dependents('feat/gate')).toEqual([stacked()]);
         expect(port.repositoryDeletesMergedBranches()).toBe(false);
-        port.merge(42, 'head', false, 'feat(delivery): committed subject', 'validated body\n\nsecond paragraph');
+        port.merge(
+            42,
+            { head: 'a'.repeat(40), main: MEASURED_MAIN },
+            false,
+            'feat(delivery): committed subject',
+            'validated body\n\nsecond paragraph'
+        );
         port.retarget(43, 'main');
 
         expect(
@@ -14473,7 +14957,7 @@ describe('delivery shell boundary', () => {
                 'PUT',
                 'repos/jcosta33/sourdaw/pulls/42/merge',
                 '-f',
-                'sha=head',
+                `sha=${'a'.repeat(40)}`,
                 '-f',
                 'merge_method=squash',
                 '-f',
@@ -14623,7 +15107,7 @@ describe('delivery shell boundary', () => {
     ])('%s', (_case, settings, expectedMethod) => {
         const { captures, port } = mergePolicyPort(mergeSettings(settings));
 
-        port.merge(42, 'head', false);
+        port.merge(42, { head: 'a'.repeat(40), main: MEASURED_MAIN }, false);
 
         expect(captures).toContainEqual({
             command: 'gh',
@@ -14637,7 +15121,7 @@ describe('delivery shell boundary', () => {
                 'PUT',
                 'repos/jcosta33/sourdaw/pulls/42/merge',
                 '-f',
-                'sha=head',
+                `sha=${'a'.repeat(40)}`,
                 '-f',
                 `merge_method=${expectedMethod}`,
             ],
@@ -14653,6 +15137,9 @@ describe('delivery shell boundary', () => {
     ])('classifies a shell merge HTTP %s refusal as a definitive rejection', (_code, message) => {
         const shell: ShellRunner = {
             capture: (_command, args) => {
+                if (args.some((arg) => arg.includes('baseRef{name target{oid}}'))) {
+                    return liveTargetResponse();
+                }
                 if (args.join(' ') === 'api repos/jcosta33/sourdaw') {
                     return mergeSettings({
                         allow_merge_commit: false,
@@ -14671,7 +15158,7 @@ describe('delivery shell boundary', () => {
         const port = shellPort('jcosta33/sourdaw', shell, { mergeCapture: shell.capture });
 
         try {
-            port.merge(42, 'head', false);
+            port.merge(42, { head: 'a'.repeat(40), main: MEASURED_MAIN }, false);
             expect.unreachable();
         } catch (error) {
             expect(error).toBeInstanceOf(DeliveryMergeRejectedError);
@@ -14679,9 +15166,50 @@ describe('delivery shell boundary', () => {
         }
     });
 
+    it.each([
+        ['main-moved', 'gh: Base branch was modified. Review and try the merge again. (HTTP 405)', 1],
+        ['ambiguous', 'gh: HTTP 405: Base branch policy rejected the merge', 0],
+        ['ambiguous', 'gh: HTTP 409: Base branch was modified', 0],
+    ] as const)('reads a %s certainty from %j and settles %i write(s)', (certainty, message, settledWrites) => {
+        let settled = 0;
+        const port = shellPort(
+            'jcosta33/sourdaw',
+            {
+                capture: (_command, args) => {
+                    if (args.some((arg) => arg.includes('baseRef{name target{oid}}'))) {
+                        return liveTargetResponse();
+                    }
+                    return mergeSettings({
+                        allow_merge_commit: false,
+                        allow_rebase_merge: false,
+                        allow_squash_merge: true,
+                        delete_branch_on_merge: false,
+                    });
+                },
+                run: () => expect.fail('unexpected write'),
+            },
+            {
+                mergeCapture: () => {
+                    throw new Error(message);
+                },
+                markRemoteMutationSettled: () => {
+                    settled += 1;
+                },
+            }
+        );
+
+        expect(() => port.merge(42, { head: 'a'.repeat(40), main: MEASURED_MAIN }, false)).toThrow(
+            expect.objectContaining({ certainty })
+        );
+        expect(settled).toBe(settledWrites);
+    });
+
     it('keeps shell merge transport ambiguity as a non-definitive error', () => {
         const shell: ShellRunner = {
             capture: (_command, args) => {
+                if (args.some((arg) => arg.includes('baseRef{name target{oid}}'))) {
+                    return liveTargetResponse();
+                }
                 if (args.join(' ') === 'api repos/jcosta33/sourdaw') {
                     return mergeSettings({
                         allow_merge_commit: false,
@@ -14700,7 +15228,7 @@ describe('delivery shell boundary', () => {
         const port = shellPort('jcosta33/sourdaw', shell, { mergeCapture: shell.capture });
 
         try {
-            port.merge(42, 'head', false);
+            port.merge(42, { head: 'a'.repeat(40), main: MEASURED_MAIN }, false);
             expect.unreachable();
         } catch (error) {
             expect(error).not.toBeInstanceOf(DeliveryMergeRejectedError);
@@ -14718,16 +15246,19 @@ describe('delivery shell boundary', () => {
             })
         );
 
-        expect(() => port.merge(42, 'head', false)).toThrow(/squash merge is not enabled/);
+        expect(() => port.merge(42, { head: 'a'.repeat(40), main: MEASURED_MAIN }, false)).toThrow(
+            /squash merge is not enabled/
+        );
         expect(captures).not.toContainEqual(
             expect.objectContaining({ args: expect.arrayContaining(['repos/jcosta33/sourdaw/pulls/42/merge']) })
         );
     });
 
     it('rejects stacked delivery when merged-branch deletion is enabled before the final merge', () => {
+        const head = 'a'.repeat(40);
         const primaryRoot = mkdtempSync(join(tmpdir(), 'sourdaw-delivery-shell-port-'));
         execFileSync('git', ['init', '--quiet'], { cwd: primaryRoot });
-        writeLegacyReviewBundleManifest(primaryRoot, 42, 'head');
+        writeLegacyReviewBundleManifest(primaryRoot, 42, head);
         try {
             const { captures, mergeCaptures, port } = stackedDeliveryPort(
                 {
@@ -14738,6 +15269,7 @@ describe('delivery shell boundary', () => {
                 },
                 primaryRoot
             );
+            fixtureHeadForPort.set(port, () => head);
 
             expect(() => deliverPullRequest(42, port)).toThrow(/automatic merged-branch deletion/);
             expect(captures).toContainEqual({ command: 'gh', args: ['api', 'repos/jcosta33/sourdaw'] });
@@ -14756,7 +15288,9 @@ describe('delivery shell boundary', () => {
             attempted = true;
         });
 
-        expect(() => port.merge(42, 'head', false)).toThrow(/cannot prove repository merge settings/);
+        expect(() => port.merge(42, { head: 'a'.repeat(40), main: MEASURED_MAIN }, false)).toThrow(
+            /cannot prove repository merge settings/
+        );
         expect(attempted).toBe(false);
         expect(captures).not.toContainEqual(
             expect.objectContaining({ args: expect.arrayContaining(['repos/jcosta33/sourdaw/pulls/42/merge']) })
@@ -14766,7 +15300,7 @@ describe('delivery shell boundary', () => {
     it('rejects a failed repository merge-settings query', () => {
         const { captures, port } = mergePolicyPort(new Error('GitHub unavailable'));
 
-        expect(() => port.merge(42, 'head', false)).toThrow(
+        expect(() => port.merge(42, { head: 'a'.repeat(40), main: MEASURED_MAIN }, false)).toThrow(
             /cannot determine repository merge settings: GitHub unavailable/
         );
         expect(captures).not.toContainEqual(
@@ -14782,7 +15316,7 @@ describe('delivery shell boundary', () => {
         { authenticated: false, metadata: 'unreadable' },
         { authenticated: true, metadata: 'unreadable' },
     ])(
-        'fetches and prunes source heads without reading or changing $metadata metadata (authenticated: $authenticated)',
+        'fetches only main and the pull-request head without reading or changing $metadata metadata (authenticated: $authenticated)',
         ({ authenticated, metadata }) => {
             const root = mkdtempSync(join(tmpdir(), 'sourdaw-source-only-fetch-'));
             const local = join(root, 'local');
@@ -14802,6 +15336,10 @@ describe('delivery shell boundary', () => {
                 git(local, ['commit', '--quiet', '-m', 'fixture']);
                 const head = git(local, ['rev-parse', 'HEAD']);
                 git(local, ['push', '--quiet', 'origin', `${head}:refs/heads/main`, `${head}:refs/heads/feature`]);
+                git(local, ['push', '--quiet', 'origin', `${head}:refs/pull/42/head`]);
+                // Pushing records tracking refs, which would hide whether the fetch wrote them.
+                git(local, ['update-ref', '-d', 'refs/remotes/origin/main']);
+                git(local, ['update-ref', '-d', 'refs/remotes/origin/feature']);
                 git(local, ['update-ref', 'refs/remotes/origin/stale', head]);
                 // The tagged commit is reachable from a fetched branch, so git's default auto-follow would fetch the tag.
                 git(local, ['tag', '-a', '-m', 'evidence', 'evidence-tag', head]);
@@ -14843,17 +15381,17 @@ describe('delivery shell boundary', () => {
                     authenticated ? { gitToken: 'ghs_minted', helperDir: root } : {}
                 );
 
-                port.fetch();
+                port.fetch(42);
 
                 const fetches = invocations.filter(({ args }) => args.includes('fetch'));
                 expect(fetches).toHaveLength(1);
                 const args = fetches[0]?.args ?? [];
                 const fetchArgs = [
                     'fetch',
-                    '--prune',
                     '--no-tags',
                     authenticated ? GITHUB_HTTPS_REMOTE : 'origin',
-                    '+refs/heads/*:refs/remotes/origin/*',
+                    '+refs/heads/main:refs/remotes/origin/main',
+                    'refs/pull/42/head',
                 ];
                 if (authenticated) {
                     expect(args[0]).toMatch(/^--git-dir=\//);
@@ -14868,8 +15406,8 @@ describe('delivery shell boundary', () => {
                     expect(args).toEqual(fetchArgs);
                 }
                 expect(git(local, ['rev-parse', 'refs/remotes/origin/main'])).toBe(head);
-                expect(git(local, ['rev-parse', 'refs/remotes/origin/feature'])).toBe(head);
-                expect(git(local, ['for-each-ref', '--format=%(refname)', 'refs/remotes/origin/stale'])).toBe('');
+                expect(git(local, ['for-each-ref', '--format=%(refname)', 'refs/remotes/origin/feature'])).toBe('');
+                expect(git(local, ['rev-parse', 'refs/remotes/origin/stale'])).toBe(head);
                 expect(git(local, ['for-each-ref', 'refs/tags'])).toBe('');
                 expect(snapshot(local)).toBe(localBefore);
                 expect(snapshot(remote)).toBe(remoteBefore);
@@ -14890,14 +15428,14 @@ describe('delivery shell boundary', () => {
             throw failure;
         });
         const port = shellPort('jcosta33/sourdaw', { capture: captures, run: runs });
-        expect(() => port.fetch()).toThrow(failure);
+        expect(() => port.fetch(42)).toThrow(failure);
         expect(captures).not.toHaveBeenCalled();
         expect(runs).toHaveBeenCalledExactlyOnceWith('git', [
             'fetch',
-            '--prune',
             '--no-tags',
             'origin',
-            '+refs/heads/*:refs/remotes/origin/*',
+            '+refs/heads/main:refs/remotes/origin/main',
+            'refs/pull/42/head',
         ]);
     });
 
@@ -15639,5 +16177,831 @@ describe('trusted child run', () => {
         expect(() => run(process.execPath, ['-e', "console.error('trusted-child-boom'); process.exit(1)"])).toThrow(
             /trusted-child-boom/
         );
+    }, 30_000);
+});
+
+describe('historical delivery receipts', () => {
+    it('still parses a canonical v3 receipt that carries a manual test report', () => {
+        const head = 'a'.repeat(40);
+        const report = {
+            head,
+            tested: [{ action: 'Replay a saved clip', observed: 'The clip played once', outcome: 'passed' as const }],
+            untested: [{ behavior: 'Record physical input', reason: 'This machine has no input device' }],
+        };
+        const body = composeDeliveryReceipt({
+            pullRequest: 42,
+            head,
+            bodySha256: '0'.repeat(64),
+            closingIssue: 2372,
+            ciAdmissionMode: 'advisory',
+            observedCiState: 'successful',
+            schemaVersion: 3,
+            manualTestReport: report,
+        });
+
+        expect(body).toContain('- Tested Replay a saved clip — Observed The clip played once');
+        expect(body).toContain('- Untested Record physical input — This machine has no input device');
+        expect(parseDeliveryReceipt(body)).toMatchObject({
+            schemaVersion: 3,
+            head,
+            closingIssue: 2372,
+            ciAdmissionMode: 'advisory',
+            observedCiState: 'successful',
+            manualTestReport: report,
+        });
+    });
+});
+
+describe('delivery while main moves', () => {
+    const limitRefusal =
+        'PR #42 main moved 7 times during this delivery; run pnpm deliver 42 again when main is quieter';
+    const approved: ReviewState = {
+        latestReviewerReviewDatabaseId: null,
+        latestReviewerStateOnHead: 'APPROVED',
+        unresolvedThreads: 0,
+    };
+
+    /** A live main the case advances; the ledger proof is clean unless the case replaces it. */
+    function movingMain(port: DeliveryPort) {
+        let moves = 0;
+        let main = MEASURED_MAIN;
+        port.liveDeliveryTarget = () => ({ head: 'head', main });
+        port.lintLedgerCrossing = (pair) => ({ main: pair.main, mergeBase: 'merge-base', paths: [] });
+        return {
+            current: () => main,
+            move: () => {
+                moves += 1;
+                main = String(moves).padStart(40, '0');
+            },
+        };
+    }
+
+    /** Refuses the first `refusals` merge requests because main moved under them. */
+    function refuseMerges(port: DeliveryPort, refusals: number, move: () => void) {
+        const requestedMains: string[] = [];
+        const merge = port.merge;
+        port.merge = (number, pair, hasDependents, expectedTitle, expectedMessage) => {
+            requestedMains.push(pair.main);
+            if (requestedMains.length <= refusals) {
+                move();
+                throw new DeliveryMergeRejectedError('live delivery pair changed before merge', 'main-moved');
+            }
+            merge(number, pair, hasDependents, expectedTitle, expectedMessage);
+        };
+        return requestedMains;
+    }
+
+    function callsStarting(calls: string[], prefix: string): string[] {
+        return calls.filter((call) => call.startsWith(prefix));
+    }
+
+    function steadyDelivery(input: FakeInput = {}) {
+        return fakePort({ primary: [], steadyPrimary: pullRequest(), dependentSets: [[]], ...input });
+    }
+
+    it('proves again when main moves once before the receipt', () => {
+        const { port, calls, tracker } = steadyDelivery();
+        const main = movingMain(port);
+        let proofs = 0;
+        port.lintLedgerCrossing = (pair) => {
+            proofs += 1;
+            if (proofs === 1) {
+                main.move();
+            }
+            return { main: pair.main, mergeBase: 'merge-base', paths: [] };
+        };
+
+        deliverPullRequest(42, port, tracker);
+
+        expect(calls).toContain(`PR #42 main moved to ${main.current().slice(0, 10)}; proving again (1 of 6)`);
+        expect(callsStarting(calls, 'fetch')).toHaveLength(3);
+        expect(callsStarting(calls, 'add-receipt:')).toHaveLength(1);
+        expect(callsStarting(calls, 'merge:')).toEqual(['merge:42:head']);
+    });
+
+    it.each([1, 3])('re-validates and reuses the receipt when main moves under %i merge request(s)', (refusals) => {
+        const { port, calls, tracker, receipts } = steadyDelivery();
+        const main = movingMain(port);
+        const requestedMains = refuseMerges(port, refusals, main.move);
+
+        deliverPullRequest(42, port, tracker);
+
+        expect(requestedMains).toHaveLength(refusals + 1);
+        expect(requestedMains.at(-1)).toBe(main.current());
+        expect(callsStarting(calls, 'review:')).toHaveLength(refusals + 2);
+        expect(callsStarting(calls, 'delivery-authorization:')).toHaveLength(refusals + 2);
+        expect(receipts).toHaveLength(1);
+        expect(callsStarting(calls, 'merge:')).toEqual(['merge:42:head']);
+    });
+
+    const interruptions: Array<[string, (port: DeliveryPort, move: () => void) => void]> = [
+        [
+            'a refused merge',
+            (port, move) => {
+                refuseMerges(port, 1, move);
+            },
+        ],
+        [
+            'three refused merges',
+            (port, move) => {
+                refuseMerges(port, 3, move);
+            },
+        ],
+        ['a move during the final proof', (port, move) => moveDuringFirstFinalProof(port, move)],
+    ];
+
+    it.each(interruptions)(
+        'merges on a receipt recording the new CI state when it changes with %s',
+        (_interruption, interrupt) => {
+            const { port, calls, tracker, receipts, persistedReceiptAuthority } = fakePort({
+                primary: [pullRequest(), pullRequest()],
+                steadyPrimary: pullRequest({ mergeStateStatus: 'UNSTABLE' }),
+                dependentSets: [[]],
+            });
+            const main = movingMain(port);
+            const readCheckRuns = port.headCheckRuns;
+            let stateChanged = false;
+            port.headCheckRuns = (number, head) => {
+                const runs = readCheckRuns(number, head);
+                return stateChanged ? supersededRunCheckRuns() : runs;
+            };
+            interrupt(port, () => {
+                stateChanged = true;
+                main.move();
+            });
+
+            deliverPullRequest(42, port, tracker);
+
+            expect(receipts.map((receipt) => receipt.body)).toEqual([
+                visibleDeliveryReceiptBody(42, 'head', body, undefined, 'successful'),
+                visibleDeliveryReceiptBody(42, 'head', body, undefined, 'unstable'),
+            ]);
+            expect(callsStarting(calls, 'merge:')).toEqual(['merge:42:head']);
+            expect(calls.lastIndexOf('add-receipt:42')).toBeLessThan(calls.indexOf('merge:42:head'));
+            expect(persistedReceiptAuthority()).toMatchObject({
+                phase: 'terminal',
+                receiptId: 'IC_delivery_42_2',
+                receiptBody: receipts[1]?.body,
+            });
+        }
+    );
+
+    /** Swaps the head's check runs, so the observed CI state differs while `changed` answers true. */
+    function changeObservedCiState(port: DeliveryPort, changed: () => boolean): void {
+        const readCheckRuns = port.headCheckRuns;
+        port.headCheckRuns = (number, head) => {
+            const runs = readCheckRuns(number, head);
+            return changed() ? supersededRunCheckRuns() : runs;
+        };
+    }
+
+    const returnedStateBodies = (['successful', 'unstable', 'successful'] as const).map((state) =>
+        visibleDeliveryReceiptBody(42, 'head', body, undefined, state)
+    );
+
+    it('merges on the state just read when the CI state changes and then changes back', () => {
+        const { port, calls, tracker, receipts, persistedReceiptAuthority } = steadyDelivery();
+        const main = movingMain(port);
+        let stateChanged = false;
+        changeObservedCiState(port, () => stateChanged);
+        refuseMerges(port, 2, () => {
+            stateChanged = !stateChanged;
+            main.move();
+        });
+
+        deliverPullRequest(42, port, tracker);
+
+        expect(receipts.map((receipt) => receipt.body)).toEqual(returnedStateBodies);
+        expect(callsStarting(calls, 'merge:')).toEqual(['merge:42:head']);
+        expect(calls.lastIndexOf('add-receipt:42')).toBeLessThan(calls.indexOf('merge:42:head'));
+        expect(persistedReceiptAuthority()).toMatchObject({
+            phase: 'terminal',
+            receiptId: 'IC_delivery_42_3',
+            receiptBody: receipts[2]?.body,
+        });
+    });
+
+    it('merges on a rerun whose CI state changed back after a refused run posted a second receipt', () => {
+        const { port, calls, tracker, receipts, persistedReceiptAuthority } = steadyDelivery();
+        let stateChanged = false;
+        changeObservedCiState(port, () => stateChanged);
+        changeDuringFirstFinalProof(port, () => {
+            stateChanged = true;
+        });
+        const merge = port.merge;
+        port.merge = () => {
+            throw new DeliveryMergeRejectedError('PR #42 was not merged: merge unavailable');
+        };
+
+        expect(() => deliverPullRequest(42, port, tracker)).toThrow(/merge unavailable/);
+        expect(persistedReceiptAuthority()).toEqual({
+            phase: 'prepared',
+            receiptId: 'IC_delivery_42_2',
+            receiptBody: receipts[1]?.body,
+        });
+
+        stateChanged = false;
+        port.merge = merge;
+        deliverPullRequest(42, port, tracker);
+
+        expect(receipts.map((receipt) => receipt.body)).toEqual(returnedStateBodies);
+        expect(callsStarting(calls, 'merge:')).toEqual(['merge:42:head']);
+        expect(persistedReceiptAuthority()).toMatchObject({
+            phase: 'terminal',
+            receiptId: 'IC_delivery_42_3',
+            receiptBody: receipts[2]?.body,
+        });
+    });
+
+    it('completes on the second receipt when merged after its merge request was refused', () => {
+        const { port, calls, tracker, receipts, persistedReceiptAuthority } = fakePort({
+            primary: [pullRequest(), pullRequest()],
+            steadyPrimary: pullRequest({ state: 'MERGED' }),
+            dependentSets: [[]],
+        });
+        const main = movingMain(port);
+        let stateChanged = false;
+        changeObservedCiState(port, () => stateChanged);
+        moveDuringFirstFinalProof(port, () => {
+            stateChanged = true;
+        });
+        const requestedMains = refuseMerges(port, 1, main.move);
+
+        deliverPullRequest(42, port, tracker);
+
+        expect(requestedMains).toHaveLength(1);
+        expect(receipts).toHaveLength(2);
+        expect(calls).toContain('PR #42 became merged during delivery; repaired 0 dependent(s)');
+        expect(callsStarting(calls, 'merge:')).toHaveLength(0);
+        expect(persistedReceiptAuthority()).toMatchObject({
+            phase: 'terminal',
+            receiptId: 'IC_delivery_42_2',
+            receiptBody: receipts[1]?.body,
+        });
+    });
+
+    it('asks for lock recovery instead of restarting while one of two writes is unanswered', async () => {
+        const { port } = steadyDelivery();
+        let attempts = 0;
+        const boundary = {
+            ownerOid: 'owner-oid',
+            markRemoteMutationAttempt: () => undefined,
+            registerSuccessfulCompletion: () => undefined,
+        };
+
+        const delivery = retryDeliveryClassification(
+            async (writes) => {
+                attempts += 1;
+                writes.markRemoteMutationAttempt();
+                writes.markRemoteMutationAttempt();
+                writes.markRemoteMutationSettled();
+                const classified = { kind: 'recovery', workflow: false } as const;
+                return classifiedDeliveryPort(42, '/unused', classified, port).liveDeliveryTarget(42);
+            },
+            boundary,
+            42
+        );
+
+        await expect(delivery).rejects.toThrow(
+            'PR #42 delivery target changed authority; inspect pnpm deliver --recover-lock 42 --owner owner-oid'
+        );
+        expect(attempts).toBe(1);
+    });
+
+    it('refuses before any receipt once main has moved past the limit', () => {
+        const { port, calls, tracker } = steadyDelivery();
+        const main = movingMain(port);
+        let proofs = 0;
+        port.lintLedgerCrossing = (pair) => {
+            proofs += 1;
+            main.move();
+            return { main: pair.main, mergeBase: 'merge-base', paths: [] };
+        };
+
+        expect(() => deliverPullRequest(42, port, tracker)).toThrow(limitRefusal);
+        expect(proofs).toBe(7);
+        expect(callsStarting(calls, 'add-receipt:')).toHaveLength(0);
+        expect(callsStarting(calls, 'merge:')).toHaveLength(0);
+    });
+
+    it('restores the authority and stops once merge requests pass the limit', () => {
+        const { port, calls, tracker, receipts, persistedReceiptAuthority } = steadyDelivery();
+        const main = movingMain(port);
+        const requestedMains = refuseMerges(port, Number.POSITIVE_INFINITY, main.move);
+
+        expect(() => deliverPullRequest(42, port, tracker)).toThrow(limitRefusal);
+        expect(requestedMains).toHaveLength(7);
+        expect(receipts).toHaveLength(1);
+        expect(callsStarting(calls, 'merge:')).toHaveLength(0);
+        expect(persistedReceiptAuthority()).toEqual({
+            phase: 'prepared',
+            receiptId: 'IC_delivery_42_1',
+            receiptBody: receipts[0]?.body,
+        });
+    });
+
+    /** Moves main during the first final proof, which is the second proof of the delivery. */
+    function moveDuringFirstFinalProof(port: DeliveryPort, move: () => void): void {
+        let proofs = 0;
+        port.lintLedgerCrossing = (pair) => {
+            proofs += 1;
+            if (proofs === 2) {
+                move();
+            }
+            return { main: pair.main, mergeBase: 'merge-base', paths: [] };
+        };
+    }
+
+    const changesBetweenRounds: Array<[string, FakeInput, RegExp]> = [
+        [
+            'the approval is withdrawn',
+            { reviewStates: [approved, approved, { ...approved, latestReviewerStateOnHead: 'CHANGES_REQUESTED' }] },
+            /is not approved/,
+        ],
+        [
+            'a review thread opens',
+            { reviewStates: [approved, approved, { ...approved, unresolvedThreads: 1 }] },
+            /1 unresolved review thread/,
+        ],
+        [
+            'the title is edited',
+            { steadyPrimary: pullRequest({ title: 'feat(delivery): another gate' }) },
+            /title changed during delivery/,
+        ],
+        [
+            'the body is edited',
+            { steadyPrimary: pullRequest({ body: body.replace('Change.', 'Changed.') }) },
+            /body changed during delivery/,
+        ],
+        [
+            'the head is pushed',
+            { steadyPrimary: pullRequest({ headRefOid: 'next-head' }) },
+            /headRefOid changed during delivery/,
+        ],
+    ];
+
+    function changedDelivery(input: FakeInput) {
+        return fakePort({
+            primary: [pullRequest(), pullRequest()],
+            steadyPrimary: pullRequest(),
+            dependentSets: [[]],
+            ...input,
+        });
+    }
+
+    it.each(changesBetweenRounds)(
+        'refuses without merging when %s after a refused merge',
+        (_change, input, refusal) => {
+            const { port, calls, tracker } = changedDelivery(input);
+            const main = movingMain(port);
+            const requestedMains = refuseMerges(port, 1, main.move);
+
+            expect(() => deliverPullRequest(42, port, tracker)).toThrow(refusal);
+            expect(requestedMains).toHaveLength(1);
+            expect(callsStarting(calls, 'add-receipt:')).toHaveLength(1);
+            expect(callsStarting(calls, 'merge:')).toHaveLength(0);
+        }
+    );
+
+    it.each(changesBetweenRounds)(
+        'refuses without merging when %s after main moved during the final proof',
+        (_change, input, refusal) => {
+            const { port, calls, tracker, receipts, persistedReceiptAuthority } = changedDelivery(input);
+            const main = movingMain(port);
+            moveDuringFirstFinalProof(port, main.move);
+
+            expect(() => deliverPullRequest(42, port, tracker)).toThrow(refusal);
+            expect(callsStarting(calls, 'add-receipt:')).toHaveLength(1);
+            expect(callsStarting(calls, 'merge:')).toHaveLength(0);
+            expect(persistedReceiptAuthority()).toEqual({
+                phase: 'prepared',
+                receiptId: 'IC_delivery_42_1',
+                receiptBody: receipts[0]?.body,
+            });
+        }
+    );
+
+    /** Runs `change` during the first final proof, without moving main. */
+    function changeDuringFirstFinalProof(port: DeliveryPort, change: () => void): void {
+        port.liveDeliveryTarget = () => ({ head: 'head', main: MEASURED_MAIN });
+        moveDuringFirstFinalProof(port, change);
+    }
+
+    it('refuses a known dependent whose head changes during the final proof', () => {
+        const { port, calls, tracker } = steadyDelivery({ dependentSets: [[stacked()]] });
+        const readDependents = port.dependents;
+        let changed = false;
+        port.dependents = (baseBranch) =>
+            changed ? [stacked({ headRefOid: 'next-child-head' })] : readDependents(baseBranch);
+        changeDuringFirstFinalProof(port, () => {
+            changed = true;
+        });
+
+        expect(() => deliverPullRequest(42, port, tracker)).toThrow(/stacked PR #43 changed during delivery/);
+        expect(callsStarting(calls, 'merge:')).toHaveLength(0);
+    });
+
+    it('refuses a dependent that appears during the final proof', () => {
+        const { port, calls, tracker } = steadyDelivery();
+        const readDependents = port.dependents;
+        let appeared = false;
+        port.dependents = (baseBranch) => (appeared ? [stacked()] : readDependents(baseBranch));
+        changeDuringFirstFinalProof(port, () => {
+            appeared = true;
+        });
+
+        expect(() => deliverPullRequest(42, port, tracker)).toThrow(/stacked pull-request set changed during delivery/);
+        expect(callsStarting(calls, 'merge:')).toHaveLength(0);
+    });
+
+    const receiptChanges: Array<[string, (receipts: DeliveryReceiptComment[]) => void, RegExp]> = [
+        [
+            'edited',
+            (receipts) => {
+                receipts[0] = { ...receipts[0]!, updatedAt: '2030-01-01T00:00:00Z' };
+            },
+            /invalid delivery receipt/,
+        ],
+        [
+            'deleted',
+            (receipts) => {
+                receipts.splice(0);
+            },
+            /delivery receipt was not durably verified/,
+        ],
+    ];
+
+    it.each(receiptChanges)(
+        'refuses without merging when the receipt is %s during the final proof',
+        (_change, changeReceipts, refusal) => {
+            const { port, calls, tracker, receipts } = steadyDelivery();
+            changeDuringFirstFinalProof(port, () => {
+                changeReceipts(receipts);
+            });
+
+            expect(() => deliverPullRequest(42, port, tracker)).toThrow(refusal);
+            expect(callsStarting(calls, 'add-receipt:')).toHaveLength(1);
+            expect(callsStarting(calls, 'merge:')).toHaveLength(0);
+        }
+    );
+
+    it('completes through the merged-during-delivery path when merged after main moved during the final proof', () => {
+        const { port, calls, tracker, persistedReceiptAuthority } = fakePort({
+            primary: [pullRequest(), pullRequest()],
+            steadyPrimary: pullRequest({ state: 'MERGED' }),
+            dependentSets: [[]],
+        });
+        const main = movingMain(port);
+        moveDuringFirstFinalProof(port, main.move);
+
+        deliverPullRequest(42, port, tracker);
+
+        expect(calls).toContain('PR #42 became merged during delivery; repaired 0 dependent(s)');
+        expect(callsStarting(calls, 'merge:')).toHaveLength(0);
+        expect(persistedReceiptAuthority()?.phase).toBe('terminal');
+    });
+
+    it('reads every gate again and merges once after main moved during the final proof', () => {
+        const { port, calls, tracker, receipts } = steadyDelivery();
+        const main = movingMain(port);
+        moveDuringFirstFinalProof(port, main.move);
+        const requestedMains = refuseMerges(port, 0, main.move);
+
+        deliverPullRequest(42, port, tracker);
+
+        expect(requestedMains).toEqual([main.current()]);
+        expect(callsStarting(calls, 'review:')).toHaveLength(3);
+        expect(callsStarting(calls, 'delivery-authorization:')).toHaveLength(3);
+        expect(receipts).toHaveLength(1);
+        expect(callsStarting(calls, 'merge:')).toEqual(['merge:42:head']);
+    });
+
+    it('restores the authority and stops when the limit is reached inside the final proof', () => {
+        const { port, calls, tracker, receipts, persistedReceiptAuthority } = steadyDelivery();
+        const main = movingMain(port);
+        let proofs = 0;
+        port.lintLedgerCrossing = (pair) => {
+            proofs += 1;
+            if (proofs > 1) {
+                main.move();
+            }
+            return { main: pair.main, mergeBase: 'merge-base', paths: [] };
+        };
+
+        expect(() => deliverPullRequest(42, port, tracker)).toThrow(limitRefusal);
+        expect(proofs).toBe(8);
+        expect(callsStarting(calls, 'review:')).toHaveLength(8);
+        expect(receipts).toHaveLength(1);
+        expect(callsStarting(calls, 'merge:')).toHaveLength(0);
+        expect(persistedReceiptAuthority()).toEqual({
+            phase: 'prepared',
+            receiptId: 'IC_delivery_42_1',
+            receiptBody: receipts[0]?.body,
+        });
+    });
+
+    it('refuses a stacked pull request first seen just before the merge request after main moved', () => {
+        const { port, calls, tracker, receipts, persistedReceiptAuthority } = steadyDelivery({
+            deletesMergedBranches: true,
+        });
+        const main = movingMain(port);
+        moveDuringFirstFinalProof(port, main.move);
+        const readDependents = port.dependents;
+        let dependentReads = 0;
+        port.dependents = (baseBranch) => {
+            dependentReads += 1;
+            // Reads one and two precede the receipt; the third is the one just before the merge request.
+            return dependentReads === 3 ? [stacked()] : readDependents(baseBranch);
+        };
+
+        expect(() => deliverPullRequest(42, port, tracker)).toThrow(
+            /automatic merged-branch deletion must be disabled/
+        );
+        expect(dependentReads).toBe(3);
+        expect(callsStarting(calls, 'merge:')).toHaveLength(0);
+        expect(persistedReceiptAuthority()).toEqual({
+            phase: 'prepared',
+            receiptId: 'IC_delivery_42_1',
+            receiptBody: receipts[0]?.body,
+            postMergeValidation: expect.objectContaining({ headRefOid: 'head' }),
+        });
+    });
+
+    it('completes through the merged-during-delivery path when the pull request is merged between rounds', () => {
+        const { port, calls, tracker, persistedReceiptAuthority } = fakePort({
+            primary: [pullRequest(), pullRequest()],
+            steadyPrimary: pullRequest({ state: 'MERGED' }),
+            dependentSets: [[]],
+        });
+        const main = movingMain(port);
+        const requestedMains = refuseMerges(port, 1, main.move);
+
+        deliverPullRequest(42, port, tracker);
+
+        expect(requestedMains).toHaveLength(1);
+        expect(calls).toContain('PR #42 became merged during delivery; repaired 0 dependent(s)');
+        expect(persistedReceiptAuthority()?.phase).toBe('terminal');
+    });
+
+    it('refuses a merge by another actor between rounds', () => {
+        const { port, tracker } = fakePort({
+            primary: [pullRequest(), pullRequest()],
+            steadyPrimary: pullRequest({ state: 'MERGED', mergedByActorNodeId: REVIEWER_BOT_NODE_ID }),
+            dependentSets: [[]],
+        });
+        const main = movingMain(port);
+        refuseMerges(port, 1, main.move);
+
+        expect(() => deliverPullRequest(42, port, tracker)).toThrow(/fresh merge was not performed by the author App/);
+    });
+
+    it('dispatches a measurement when the new main crosses a lint ledger', () => {
+        const head = 'a'.repeat(40);
+        const { port, calls, tracker, receipts } = fakePort({
+            primary: [],
+            steadyPrimary: pullRequest({ headRefOid: head }),
+            dependentSets: [[]],
+        });
+        const main = movingMain(port);
+        port.liveDeliveryTarget = () => ({ head, main: main.current() });
+        port.lintLedgerCrossing = (pair) => ({
+            main: pair.main,
+            mergeBase: 'merge-base',
+            paths: pair.main === MEASURED_MAIN ? [] : ['src/a.ts'],
+        });
+        const requestedMains = refuseMerges(port, 1, main.move);
+
+        expect(() => deliverPullRequest(42, port, tracker)).toThrow(LedgerMeasurementDispatchRequired);
+        expect(requestedMains).toEqual([MEASURED_MAIN]);
+        expect(receipts).toHaveLength(1);
+        expect(callsStarting(calls, 'merge:')).toHaveLength(0);
+    });
+
+    type MergeAnswer = 'merged' | 'base-modified' | 'policy';
+
+    const mergeRefusals: Record<Exclude<MergeAnswer, 'merged'>, string> = {
+        'base-modified': 'gh: Base branch was modified. Review and try the merge again. (HTTP 405)',
+        policy: 'gh: HTTP 405: Base branch policy rejected the merge',
+    };
+    const lockedHead = 'a'.repeat(40);
+
+    /** Sends the fake's receipt and merge writes through the production shell port and a real lock. */
+    function writeThroughShell(
+        port: DeliveryPort,
+        boundary: {
+            markRemoteMutationAttempt: () => void;
+            markRemoteMutationSettled?: () => void;
+        },
+        writes: { answers: MergeAnswer[]; loseReceiptResponse?: boolean }
+    ): void {
+        const addReceipt = port.addDeliveryReceipt;
+        const merge = port.merge;
+        const shell = shellPort(
+            'jcosta33/sourdaw',
+            {
+                capture: (_command, args) => {
+                    if (args.some((arg) => arg.includes('baseRef{name target{oid}}'))) {
+                        return liveTargetResponse(lockedHead, MEASURED_MAIN);
+                    }
+                    if (args.includes('POST')) {
+                        const bodyArgument = args.find((arg) => arg.startsWith('body=')) ?? '';
+                        const receipt = addReceipt(42, bodyArgument.slice('body='.length));
+                        if (writes.loseReceiptResponse === true) {
+                            throw new Error('delivery receipt response was lost');
+                        }
+                        return JSON.stringify({
+                            node_id: receipt.id,
+                            body: receipt.body,
+                            user: {
+                                node_id: receipt.authorNodeId,
+                                login: receipt.authorLogin,
+                                type: receipt.authorType,
+                            },
+                            created_at: receipt.createdAt,
+                            updated_at: receipt.updatedAt,
+                        });
+                    }
+                    return mergeSettings({
+                        allow_merge_commit: false,
+                        allow_rebase_merge: false,
+                        allow_squash_merge: true,
+                        delete_branch_on_merge: false,
+                    });
+                },
+                run: () => expect.fail('unexpected write'),
+            },
+            {
+                mergeCapture: () => {
+                    const answer = writes.answers.shift() ?? 'merged';
+                    if (answer !== 'merged') {
+                        throw new Error(mergeRefusals[answer]);
+                    }
+                    merge(42, { head: lockedHead, main: MEASURED_MAIN }, false);
+                    return JSON.stringify({ merged: true, message: 'merged' });
+                },
+                markRemoteMutationAttempt: boundary.markRemoteMutationAttempt,
+                markRemoteMutationSettled: boundary.markRemoteMutationSettled,
+            }
+        );
+        port.addDeliveryReceipt = shell.addDeliveryReceipt;
+        port.merge = shell.merge;
+    }
+
+    async function withLockRepository(run: (root: string) => Promise<void>): Promise<void> {
+        const root = mkdtempSync(join(tmpdir(), 'sourdaw-delivery-moving-main-lock-'));
+        initializeDeliveryLockRepository(root);
+        const restorePs = writeTrustedPsFixture(root);
+        try {
+            await run(root);
+        } finally {
+            restorePs();
+            removeTemporaryGitRepository(root);
+        }
+    }
+
+    function lockedDelivery(input: FakeInput = {}) {
+        const delivery = fakePort({
+            primary: [],
+            steadyPrimary: pullRequest({ headRefOid: lockedHead }),
+            dependentSets: [[]],
+            ...input,
+        });
+        delivery.port.liveDeliveryTarget = () => ({ head: lockedHead, main: MEASURED_MAIN });
+        return delivery;
+    }
+
+    it('releases the lock after an acknowledged receipt and a refusal, and reuses that receipt', async () => {
+        await withLockRepository(async (root) => {
+            const { port, tracker, receipts, calls } = lockedDelivery({
+                reviewStates: [approved, { ...approved, unresolvedThreads: 1 }],
+            });
+            const { addDeliveryReceipt, merge } = port;
+            const deliver = () =>
+                withPullRequestDeliveryLock(root, 42, async (boundary) => {
+                    // Each invocation writes through its own lock boundary.
+                    Object.assign(port, { addDeliveryReceipt, merge });
+                    writeThroughShell(port, boundary, { answers: [] });
+                    deliverPullRequest(42, port, tracker);
+                });
+
+            await expect(deliver()).rejects.toThrow(/unresolved review thread/);
+            expect(deliveryLockExists(root, 42)).toBe(false);
+
+            await deliver();
+
+            expect(receipts).toHaveLength(1);
+            expect(callsStarting(calls, 'merge:')).toHaveLength(1);
+            expect(deliveryLockExists(root, 42)).toBe(false);
+        });
+    }, 30_000);
+
+    it('keeps the lock when the receipt response is lost, even though the receipt is found', async () => {
+        await withLockRepository(async (root) => {
+            const { port, tracker, receipts } = lockedDelivery({
+                reviewStates: [approved, { ...approved, unresolvedThreads: 1 }],
+            });
+
+            await expect(
+                withPullRequestDeliveryLock(root, 42, async (boundary) => {
+                    writeThroughShell(port, boundary, { answers: [], loseReceiptResponse: true });
+                    deliverPullRequest(42, port, tracker);
+                })
+            ).rejects.toThrow(/unresolved review thread/);
+
+            expect(receipts).toHaveLength(1);
+            expect(deliveryLockExists(root, 42)).toBe(true);
+        });
+    }, 30_000);
+
+    it('keeps the lock when a lost receipt is followed by a base-modified refusal and then another refusal', async () => {
+        await withLockRepository(async (root) => {
+            const { port, tracker, receipts, calls } = lockedDelivery({
+                reviewStates: [approved, approved, { ...approved, unresolvedThreads: 1 }],
+            });
+            const answers: MergeAnswer[] = ['base-modified'];
+
+            await expect(
+                withPullRequestDeliveryLock(root, 42, async (boundary) => {
+                    writeThroughShell(port, boundary, { answers, loseReceiptResponse: true });
+                    deliverPullRequest(42, port, tracker);
+                })
+            ).rejects.toThrow(/unresolved review thread/);
+
+            expect(answers).toEqual([]);
+            expect(receipts).toHaveLength(1);
+            expect(callsStarting(calls, 'merge:')).toHaveLength(0);
+            expect(deliveryLockExists(root, 42)).toBe(true);
+        });
+    }, 30_000);
+
+    it('retries a base-modified refusal from GitHub and merges', async () => {
+        await withLockRepository(async (root) => {
+            const { port, tracker, receipts, calls } = lockedDelivery();
+
+            await withPullRequestDeliveryLock(root, 42, async (boundary) => {
+                writeThroughShell(port, boundary, { answers: ['base-modified'] });
+                deliverPullRequest(42, port, tracker);
+            });
+
+            expect(receipts).toHaveLength(1);
+            expect(callsStarting(calls, 'merge:')).toHaveLength(1);
+        });
+    }, 30_000);
+
+    it('releases the lock when every merge request is refused as base-modified', async () => {
+        await withLockRepository(async (root) => {
+            const { port, tracker } = lockedDelivery();
+            const answers = Array.from({ length: 7 }, (): MergeAnswer => 'base-modified');
+
+            await expect(
+                withPullRequestDeliveryLock(root, 42, async (boundary) => {
+                    writeThroughShell(port, boundary, { answers });
+                    deliverPullRequest(42, port, tracker);
+                })
+            ).rejects.toThrow(limitRefusal);
+
+            expect(answers).toEqual([]);
+            expect(deliveryLockExists(root, 42)).toBe(false);
+        });
+    }, 30_000);
+
+    it('stops on another HTTP 405 and keeps the lock', async () => {
+        await withLockRepository(async (root) => {
+            const { port, tracker, calls } = lockedDelivery();
+            const answers: MergeAnswer[] = ['policy', 'merged'];
+
+            await expect(
+                withPullRequestDeliveryLock(root, 42, async (boundary) => {
+                    writeThroughShell(port, boundary, { answers });
+                    deliverPullRequest(42, port, tracker);
+                })
+            ).rejects.toThrow(/Base branch policy rejected/);
+
+            expect(answers).toEqual(['merged']);
+            expect(callsStarting(calls, 'merge:')).toHaveLength(0);
+            expect(deliveryLockExists(root, 42)).toBe(true);
+        });
+    }, 30_000);
+
+    it('keeps the lock when delivery fails after a successful merge', async () => {
+        await withLockRepository(async (root) => {
+            const closes = relationshipBody('Closes #2372');
+            const { port } = lockedDelivery({
+                steadyPrimary: pullRequest({ headRefOid: lockedHead, body: closes }),
+            });
+
+            await expect(
+                withPullRequestDeliveryLock(root, 42, async (boundary) => {
+                    writeThroughShell(port, boundary, { answers: [] });
+                    deliverPullRequest(42, port, {
+                        complete: () => {
+                            throw new Error('tracker write failed');
+                        },
+                    });
+                })
+            ).rejects.toThrow(/tracker write failed/);
+
+            expect(deliveryLockExists(root, 42)).toBe(true);
+        });
     }, 30_000);
 });

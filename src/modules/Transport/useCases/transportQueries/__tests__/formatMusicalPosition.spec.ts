@@ -14,6 +14,33 @@ describe('musical position queries', () => {
         ).toBe('0.3.3');
     });
 
+    it('reads a span crossing different beat units in quarter notes', () => {
+        const changed = { ...fourFour, changes: [{ id: 'ts-1', beat: 6, numerator: 7, denominator: 8 }] };
+
+        expect(formatMusicalLength({ ...changed, startBeat: 4, lengthBeats: 4 })).toBe('4 quarter notes');
+        expect(formatMusicalLength({ ...changed, startBeat: 5.5, lengthBeats: 1 })).toBe('1 quarter note');
+        expect(formatMusicalLength({ ...changed, startBeat: 4, lengthBeats: 2 })).toBe('0.2.0');
+        expect(formatMusicalLength({ ...changed, startBeat: 6, lengthBeats: 2 })).toBe('0.4.0');
+    });
+
+    it('keeps beat units when the numerator alone changes', () => {
+        const changed = { ...fourFour, changes: [{ id: 'ts-1', beat: 6, numerator: 3, denominator: 4 }] };
+
+        expect(formatMusicalLength({ ...changed, startBeat: 4, lengthBeats: 4 })).toBe('0.4.0');
+    });
+
+    it('reads a fractional span in quarter notes even when the original unit returns', () => {
+        const changed = {
+            ...fourFour,
+            changes: [
+                { id: 'ts-1', beat: 6, numerator: 7, denominator: 8 },
+                { id: 'ts-2', beat: 7, numerator: 4, denominator: 4 },
+            ],
+        };
+
+        expect(formatMusicalLength({ ...changed, startBeat: 4, lengthBeats: 4.5 })).toBe('4.5 quarter notes');
+    });
+
     it('follow the default meter', () => {
         const threeFour = { ...fourFour, defaultNumerator: 3 };
 

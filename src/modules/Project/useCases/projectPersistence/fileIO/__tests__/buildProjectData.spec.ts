@@ -3,6 +3,7 @@ import { beforeEach, describe, it, expect, vi } from 'vitest';
 const syncCurrentArrangementToStoreMock = vi.hoisted(() => vi.fn());
 const flushAutomergeStorageWritesMock = vi.hoisted(() => vi.fn());
 const captureProjectRevisionMock = vi.hoisted(() => vi.fn<() => string>());
+const getCrdtDocMock = vi.hoisted(() => vi.fn<(id: string) => { loopStation?: unknown } | undefined>());
 vi.mock('../../../arrangement/syncCurrentArrangementToStore', () => ({
     syncCurrentArrangementToStore: syncCurrentArrangementToStoreMock,
 }));
@@ -15,6 +16,8 @@ const clapAuxReturnStoreMock = vi.hoisted((): { value: { route: ProjectClapAuxRe
     value: { route: null },
 }));
 vi.mock('#/modules/Routing/stores', () => ({
+    isSavedClapDetectorRoute: () => false,
+    sidechainStore: { value: { routes: [] } },
     readPersistedClapAuxReturn: () => clapAuxReturnStoreMock.value.route ?? undefined,
 }));
 vi.mock('#/modules/Routing/useCases', () => ({ getAllSidechainRoutes: getAllSidechainRoutesMock }));
@@ -29,12 +32,27 @@ vi.mock('#/modules/CrdtDocument/stores', () => ({
 }));
 vi.mock('#/modules/CrdtDocument/useCases', () => ({
     captureProjectRevision: captureProjectRevisionMock,
+    DOC_PREFIX_ROOT: 'root',
+    getCrdtDoc: getCrdtDocMock,
 }));
 
 const trackStoreMock = vi.hoisted((): { value: { tracks: unknown[] } } => ({ value: { tracks: [] } }));
+const mixerSnapshotStoreMock = vi.hoisted(() => ({
+    value: {
+        snapshots: [
+            {
+                id: 'mix-verse',
+                name: 'Verse',
+                createdAt: 3,
+                channels: [{ trackId: 'master', gain: 0.65, pan: -15, muted: true, soloed: false }],
+            },
+        ],
+    },
+}));
 vi.mock('#/modules/Arrangement/stores', () => ({
     trackStore: trackStoreMock,
     markerStore: { value: { markers: [] } },
+    mixerSnapshotStore: mixerSnapshotStoreMock,
     takeLaneStore: { value: undefined },
     adjustmentLayerStore: { value: { layers: [] } },
     vcaGroupStore: { value: { groups: [] } },
@@ -160,6 +178,7 @@ describe('buildProjectData', () => {
         flushAutomergeStorageWritesMock.mockClear();
         captureProjectRevisionMock.mockReset();
         captureProjectRevisionMock.mockReturnValue('snapshot-revision');
+        getCrdtDocMock.mockReset();
         exportCachedAudioBuffersMock.mockReset();
         exportCachedAudioBuffersMock.mockResolvedValue({});
         Object.assign(productionBriefFixture, { id: 'production-brief', supersedesBriefId: null });
@@ -172,6 +191,44 @@ describe('buildProjectData', () => {
             tuning: { name: '12-TET', frequencies: [] },
             productionBrief: productionBriefFixture,
         };
+    });
+
+    it('reads committed slots from the active root and carries their PCM into the save census', async () => {
+        arrangementStoreMock.value = sanitize_arrangement_store_state({
+            arrangements: [],
+            activeArrangementId: null,
+        });
+        const loopStation = {
+            slots: [
+                {
+                    id: 'recorded-slot',
+                    trackId: 'recorded-track',
+                    row: 1,
+                    column: 1,
+                    lengthBeats: 3,
+                    audioBufferId: 'loop-layer',
+                    layers: [
+                        {
+                            id: 'loop-layer',
+                            layerIndex: 0,
+                            recordedAt: '2026-12-10T12:00:00.000Z',
+                            muted: false,
+                            volume: 1,
+                        },
+                    ],
+                    volume: 0.75,
+                    quantize: false,
+                    fadeBeats: 0.25,
+                },
+            ],
+        };
+        getCrdtDocMock.mockReturnValue({ loopStation });
+        const built = await buildProjectData({ includeAudioBuffers: false });
+
+        expect(built?.data.loopStation).toEqual(loopStation);
+        expect(getCrdtDocMock).toHaveBeenCalledExactlyOnceWith('root');
+        expect(built?.requiredAudioBufferIds).toContain('loop-layer');
+        expect(exportCachedAudioBuffersMock).not.toHaveBeenCalled();
     });
 
     it('saves an inactive arrangement after its malformed imported expression is excluded', async () => {
@@ -203,6 +260,7 @@ describe('buildProjectData', () => {
             activeArrangementId: 'elsewhere',
         });
         const built = await buildProjectData({ includeAudioBuffers: false });
+        expect(built?.data).not.toHaveProperty('loopStation');
         expect(built?.data.arrangements?.[0]?.midi?.notesByClipId.clip?.[0]).not.toHaveProperty('expression');
     });
 
@@ -639,6 +697,18 @@ describe('buildProjectData', () => {
         }
         expect(inactiveArrangement.tracks.tracks[0]?.freezeState.frozenBufferId).toBe('inactive-arrangement-freeze');
         expect(inactiveArrangement.tracks.tracks[0]?.clips[0]?.bufferId).toBe('inactive-arrangement-buffer');
+    });
+
+    it('serializes the mixer snapshot collection with its channel settings', async () => {
+        arrangementStoreMock.value = sanitize_arrangement_store_state({
+            arrangements: [],
+            activeArrangementId: null,
+        });
+
+        const built = await buildProjectData({ includeAudioBuffers: false });
+
+        expect(built?.data.mixerSnapshots).toEqual(mixerSnapshotStoreMock.value);
+        expect(built?.data.mixerSnapshots).not.toBe(mixerSnapshotStoreMock.value);
     });
 
     it('serializes the current chord-track read contract into project truth', async () => {

@@ -47,20 +47,33 @@ export async function armCrumbsRecording(
     const padCount = Math.min(padStore.value?.[instanceId]?.pads.length ?? 0, 16);
     if (
         !owner?.active ||
+        !owner.latest ||
         padCount === 0 ||
         owner.request ||
-        (owner.latest && !isCrumbsRecordingTerminal(owner.latest.phase))
+        !isCrumbsRecordingTerminal(owner.latest.phase)
     ) {
         return false;
     }
+    const expectedIncarnation = owner.latest.instance_incarnation;
     const safeThreshold = clamp(threshold, 0, 1);
     const safeTargetPad = clamp(Math.round(targetPad), 0, padCount - 1);
     const safeMaxDuration = Number.isFinite(maxDurationSecs) && maxDurationSecs > 0 ? Math.min(maxDurationSecs, 60) : 1;
     const acceptance = owner.setup.then(() => {
-        if (!owner.active) {
+        if (
+            !owner.active ||
+            crumbsRecordingOwners.get(instanceId) !== owner ||
+            owner.request !== request ||
+            owner.latest?.instance_incarnation !== expectedIncarnation
+        ) {
             return null;
         }
-        return armRecording(instanceId, safeThreshold, safeTargetPad, safeMaxDuration);
+        return armRecording({
+            instanceId,
+            threshold: safeThreshold,
+            targetPad: safeTargetPad,
+            maxDurationSecs: safeMaxDuration,
+            expectedIncarnation,
+        });
     });
     const request = createCrumbsRecordingRequest(acceptance);
     owner.request = request;

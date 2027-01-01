@@ -12,12 +12,10 @@ import {
 } from '../../tests/e2e/firstPaintDiagnostics';
 
 /**
- * Behavioral coverage for the launch-screen first-paint diagnosis
- * (tests/e2e/firstPaintDiagnostics.ts). Vitest excludes `tests/e2e/**`, so
- * this spec lives beside the other e2e-harness coverage in
- * `scripts/__tests__/`. The module turns the one artifact every CI run keeps —
- * the console stream — into the boot-phase diagnosis a timed-out first-paint
- * wait must carry (#4781: a red smoke leg whose page state was unrecoverable).
+ * Behavioral coverage for the launch-screen first-paint diagnosis. Vitest
+ * excludes the E2E directory, so this spec lives beside the other E2E-harness
+ * coverage. The module turns the one artifact every CI run keeps — the console
+ * stream — into the boot-phase diagnosis a timed-out first-paint wait must carry.
  */
 
 const clock = { now: 0 };

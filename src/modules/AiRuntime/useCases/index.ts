@@ -1,5 +1,5 @@
-// AiRuntime/useCases — public contract surface for cross-module use-case access.
-// Re-exports only from files within this folder. See docs/architecture/03-typescript-module.md §3.3.
+// Public contract surface for AiRuntime use cases.
+// Re-exports only from within this module.
 
 export { getAiOrganizationHandlers } from './getAiOrganizationHandlers';
 export { explainMixHealthReport } from './explainMixHealthReport';
@@ -12,6 +12,7 @@ export { setVoiceListeningStatus } from './setVoiceListeningStatus';
 export { setVoiceTranscribingStatus } from './setVoiceTranscribingStatus';
 export { toggleAiHistoryPanel } from './toggleAiHistoryPanel';
 export { recordAiActionGroup } from './recordAiActionGroup';
+export { initDiscardedUndoTracking } from './initDiscardedUndoTracking';
 
 export { DEFAULT_WEBLLM_MODEL, WEBLLM_MODELS } from './aiRuntimeQueries/modelInfo';
 export { chooseLocalModel } from './aiRuntimeQueries/chooseLocalModel';
@@ -109,3 +110,7 @@ export { buildAgentDomainPreviews } from './agentDomainPreview/buildAgentDomainP
 export { startMeasuredPreviewAudition } from './startMeasuredPreviewAudition';
 export { stopMeasuredPreviewAudition } from './stopMeasuredPreviewAudition';
 export { getMeasuredPreviewAuditionView } from './getMeasuredPreviewAuditionView';
+
+export { getPendingMidiClipPreviewSource } from './getPendingMidiClipPreviewSource';
+export { getPendingAudioClipPreviewSource } from './getPendingAudioClipPreviewSource';
+export { getPendingGainAutomationPreviewSource } from './getPendingGainAutomationPreviewSource';

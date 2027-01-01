@@ -1,21 +1,27 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { mockExecuteUserAppAction, mockUndo, mockRedo, mockCopy, mockCut, mockSelectAll, mockDeselectAll } = vi.hoisted(
-    () => ({
-        mockExecuteUserAppAction: vi.fn().mockResolvedValue(undefined),
-        mockUndo: vi.fn().mockResolvedValue({ headConsumed: false }),
-        mockRedo: vi.fn().mockResolvedValue({ headConsumed: false }),
-        mockCopy: vi.fn(),
-        mockCut: vi.fn(),
-        mockSelectAll: vi.fn(),
-        mockDeselectAll: vi.fn(),
-    })
-);
+const {
+    mockExecuteUserAppAction,
+    mockExecuteUserUndo,
+    mockExecuteUserRedo,
+    mockCopy,
+    mockCut,
+    mockSelectAll,
+    mockDeselectAll,
+} = vi.hoisted(() => ({
+    mockExecuteUserAppAction: vi.fn().mockResolvedValue(undefined),
+    mockExecuteUserUndo: vi.fn().mockResolvedValue(undefined),
+    mockExecuteUserRedo: vi.fn().mockResolvedValue(undefined),
+    mockCopy: vi.fn(),
+    mockCut: vi.fn(),
+    mockSelectAll: vi.fn(),
+    mockDeselectAll: vi.fn(),
+}));
 
 vi.mock('#/modules/Command/useCases', () => ({
     executeUserAppAction: mockExecuteUserAppAction,
-    undo: mockUndo,
-    redo: mockRedo,
+    executeUserUndo: mockExecuteUserUndo,
+    executeUserRedo: mockExecuteUserRedo,
 }));
 vi.mock('#/modules/Arrangement/useCases', () => ({
     copySelectedClip: mockCopy,
@@ -42,20 +48,20 @@ describe('editCommands', () => {
         vi.clearAllMocks();
     });
 
-    it('undo calls the undo function', () => {
+    it('undo calls executeUserUndo', () => {
         runAction('undo');
-        expect(mockUndo).toHaveBeenCalledTimes(1);
+        expect(mockExecuteUserUndo).toHaveBeenCalledTimes(1);
     });
 
-    it('redo calls the redo function', () => {
+    it('redo calls executeUserRedo', () => {
         runAction('redo');
-        expect(mockRedo).toHaveBeenCalledTimes(1);
+        expect(mockExecuteUserRedo).toHaveBeenCalledTimes(1);
     });
 
     it.each(['undo', 'redo'])('passes the successful-outcome observer to %s', (id) => {
         const onCommitted = vi.fn();
         runAction(id, onCommitted);
-        expect(id === 'undo' ? mockUndo : mockRedo).toHaveBeenCalledWith({ onCommitted });
+        expect(id === 'undo' ? mockExecuteUserUndo : mockExecuteUserRedo).toHaveBeenCalledWith({ onCommitted });
         expect(onCommitted).not.toHaveBeenCalled();
     });
 

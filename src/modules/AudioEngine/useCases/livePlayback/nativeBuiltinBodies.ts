@@ -1,19 +1,18 @@
 /**
- * The built-in device types `daw-engine` builds a body for, and the vocabulary
- * each body answers to (#3893).
+ * The built-in device types the native engine builds a body for, and the
+ * vocabulary each body answers to.
  *
- * The engine's own registry is `BuiltinEffectType` in
- * `crates/daw-engine/src/scheduler.rs`, and the mapper resolves a device type
- * through it rather than through a list of its own, so the vocabulary the
- * engine can build and the vocabulary the mapper admits are one fact. This is
- * the renderer's mirror of that fact, and it has to stay one too: a type listed
- * here that `BuiltinEffectType::from_name` does not know makes the carrier law
- * promise a strip the mapper then refuses by name (`no_native_body`), taking
- * the whole batch with it; a type the engine builds and this file omits leaves
- * that strip on Web Audio for a body the engine was ready to run. Matched
- * lowercase because the mapper case-folds — a project's device type is authored
- * on the web side, where the same body is spelled as a display name as often as
- * a key.
+ * The engine's own registry is `BuiltinEffectType`, and the mapper resolves a
+ * device type through it rather than through a list of its own, so the
+ * vocabulary the engine can build and the vocabulary the mapper admits are one
+ * fact. This is the renderer's mirror of that fact, and it has to stay one too:
+ * a type listed here that the engine's own registry does not know makes the
+ * carrier law promise a strip the mapper then refuses by name
+ * (`no_native_body`), taking the whole batch with it; a type the engine builds
+ * and the table omits leaves that strip on Web Audio for a body the engine was
+ * ready to run. Matched lowercase because the mapper case-folds — a project's
+ * device type is authored on the web side, where the same body is spelled as a
+ * display name as often as a key.
  *
  * The vocabulary matters as much as the admission. A built-in's parameters
  * reach the engine as the *instrument's* names, while project truth stores the
@@ -28,12 +27,12 @@
  * descriptor never declares — Knead's own descriptor declares no parameters,
  * so that law alone admits every id a lane can spell — and the engine refuses
  * the whole `write-device-parameter` batch on one name it cannot resolve
- * (`DeviceParam::from_name`, `crates/daw-engine/src/timeline.rs`). A caller
- * deciding whether to admit a lane needs both: the declared law, and this
- * file's own answer for what the body actually addresses.
+ * (`DeviceParam::from_name`). A caller deciding whether to admit a lane needs
+ * both: the declared law, and the table's own answer for what the body actually
+ * addresses.
  */
 
-import { projectBacteriaParameters } from '#/utils/bacteriaParameterReplay';
+import { BACTERIA_LINEAR_CROSSOVER_REVISION_KEY, projectBacteriaParameters } from '#/utils/bacteriaParameterReplay';
 import {
     GRINDER_NEURAL_CUSTOM_PARAM_PREFIX,
     GRINDER_NEURAL_IMPORTED_MODE_THRESHOLD,
@@ -53,9 +52,9 @@ import { captureNativeGrinderNeuralPatch } from './captureNativeGrinderNeuralPat
 import { nativeBodyVocabularyRegistry } from './nativeBodyVocabularyRegistry';
 
 /**
- * The wire shape `BuiltinParamName::parse` admits
- * (`crates/daw-engine/src/timeline.rs`): 1 to `BUILTIN_PARAM_NAME_CAPACITY`
- * ASCII letters, digits and underscores. The carrier does not keep a
+ * The wire shape `BuiltinParamName::parse` admits: 1 to
+ * `BUILTIN_PARAM_NAME_CAPACITY` ASCII letters, digits and underscores. The
+ * carrier does not keep a
  * vocabulary table for any one instrument, so this is the whole of what it
  * refuses by — snake_case and camelCase both parse, because Fermenter spells
  * one and Grinder spells the other. The capacity is 40, not a round number:
@@ -74,7 +73,7 @@ export type NativeBuiltinBody = Readonly<{
     parameterName: (paramId: string) => string;
     /** The engine's flat record for this body's patch, from project truth's `parameterValues`. */
     projectPatch: (parameterValues: Readonly<Record<string, unknown>>) => Readonly<Record<string, number>>;
-    /** Whether this body resolves a project-side parameter id at all — the renderer's mirror of `builtin_parameter` in `crates/daw-engine/src/graph.rs`. */
+    /** Whether this body resolves a project-side parameter id at all — the renderer's mirror of the engine's own `builtin_parameter`. */
     addressesParameter: (paramId: string) => boolean;
     /**
      * Whether a clip note's own release belongs to this body.
@@ -82,16 +81,15 @@ export type NativeBuiltinBody = Readonly<{
      * A keyboard instrument holds the key a clip note names until the note
      * ends, so its release is part of the part. A pad-addressed drum machine
      * holds no key to lift: a pad is struck and decays on its own envelope, and
-     * a release arriving mid-decay chokes it. The web carrier already draws
-     * that line — `scheduleTrackClips.ts` withholds the release for the Toaster
-     * (`if (!isToaster)`) and the live worklet posts `noteOn` alone — so a
-     * native carrier that sent one would sound the same arrangement two ways.
+     * a release arriving mid-decay chokes it. The web carrier already draws that
+     * line — the clip scheduler withholds the release for the Toaster and the
+     * live worklet posts `noteOn` alone — so a native carrier that sent one
+     * would sound the same arrangement two ways.
      *
      * This is about a *clip's* release only. The engine's own stop still
-     * releases every pad it holds (`ActiveEffect::release_sounding_notes`,
-     * `crates/daw-engine/src/scheduler.rs`), and the body cannot tell that
-     * release from a stored one, so the exception belongs to the producer and
-     * not to `ToasterBody::deliver`.
+     * releases every pad it holds (`ActiveEffect::release_sounding_notes`), and
+     * the body cannot tell that release from a stored one, so the exception
+     * belongs to the producer and not to `ToasterBody::deliver`.
      *
      * Read only for a body that is a note sink, so a body that sounds no notes
      * answers `true`: there is no clip release to withhold from it, and `false`
@@ -103,11 +101,10 @@ export type NativeBuiltinBody = Readonly<{
      * strip it carries.
      *
      * True only for a body the mapper declares a latency for at registration
-     * (`PluginCore::declared_latency_frames`, `crates/daw-engine/src/scheduler.rs`).
-     * The engine then holds every route meeting that strip back by the figure
-     * itself, so the renderer's own sum must not count the device a second
-     * time — the same exclusion `getDeviceLatencyMs` makes for
-     * `external-plugin`, and for the same reason.
+     * (`PluginCore::declared_latency_frames`). The engine then holds every route
+     * meeting that strip back by the figure itself, so the renderer's own sum
+     * must not count the device a second time — the same exclusion
+     * `getDeviceLatencyMs` makes for `external-plugin`, and for the same reason.
      */
     latencyCompensatedByEngine: boolean;
 }>;
@@ -226,10 +223,9 @@ function deviceModuleVocabulary(deviceType: string): DeviceModuleVocabulary {
  * Project truth's `parameterValues` for a device is an open record — a preset
  * name, a morph state, anything a panel has ever persisted there — so an entry
  * the body does not address is dropped rather than forwarded. Forwarding one
- * would cost the whole batch: `builtin_named_parameter`
- * (`crates/sourdaw-native/src/commands/graph.rs`) refuses a key shaped unlike
- * any built-in's vocabulary — a space, a hyphen, one past the wire's buffer —
- * and one refused key fails the entire chain mapping.
+ * would cost the whole batch: the native mapper refuses a key shaped unlike any
+ * built-in's vocabulary — a space, a hyphen, one past the wire's buffer — and
+ * one refused key fails the entire chain mapping.
  */
 function tablePatch(
     engineName: (input: { paramId: string }) => string | null
@@ -261,22 +257,21 @@ function levainEngineParameterName({ paramId }: { paramId: string }): string | n
  * The Bacteria parameter names whose engine arms allocate, and which the
  * native audio-thread door therefore drops.
  *
- * `BACTERIA_CONTROL_THREAD_ONLY` in `crates/daw-engine/src/scheduler.rs` is
- * the same set, and that constant carries the reason: `phaserStages`
- * reallocates both all-pass chains past the six the constructor builds. A
- * persisted record still carries it — the mapper applies a device's whole
- * record on the control thread, where that arm is allowed to run — so it stays
- * in [projectPatch]. `convolutionIr` is not here: the convolver builds every
- * body when it is constructed and a write only chooses one, so a body picked
- * mid-session is carried natively like any other control.
+ * The native engine carries the same control-thread-only set, and its constant
+ * records the reason: `phaserStages` reallocates both all-pass chains
+ * past the six the constructor builds. A persisted record still carries it —
+ * the mapper applies a device's whole record on the control thread, where that
+ * arm is allowed to run — so it stays in [projectPatch]. `convolutionIr` is not
+ * here: the convolver builds every body when it is constructed and a write only
+ * chooses one, so a body picked mid-session is carried natively like any other
+ * control.
  *
  * A live single-key write is not refused the same way for every producer.
- * [addressesParameter] is what `readLiveAutomationWrites` gates an automation
- * write on, so an automation write of one of these names never reaches the
- * native door at all. A panel write does not consult [addressesParameter]:
- * `updateDeviceParam.ts` sends it natively through `nativeBuiltinWriteTarget`
- * regardless, so it does reach the door, and `BacteriaBody::set_param`
- * (`crates/daw-engine/src/scheduler.rs`) is what drops it there. Either way
+ * [addressesParameter] is what the automation writer gates a write on, so an
+ * automation write of one of these names never reaches the native door at all.
+ * A panel write does not consult [addressesParameter]: it sends the write
+ * natively through `nativeBuiltinWriteTarget` regardless, so it does reach the
+ * door, and `BacteriaBody::set_param` is what drops it there. Either way
  * the parameter keeps the value the persisted record's patch gave it.
  */
 const BACTERIA_CONTROL_THREAD_ONLY: ReadonlySet<string> = new Set(['phaserStages']);
@@ -285,20 +280,17 @@ const BACTERIA_CONTROL_THREAD_ONLY: ReadonlySet<string> = new Set(['phaserStages
  * `paramId` with an optional `band{digit}` prefix stripped: the bare name the
  * engine resolves once it has picked a band.
  *
- * The same reading `BacteriaEngine::apply_param`
- * (`crates/daw-dsp/src/bacteria/engine.rs`) and `bare_bacteria_param_name`
- * (`crates/daw-engine/src/scheduler.rs`) perform: four bytes of `band`, one
- * decimal digit, then one character the engine skips without reading —
- * historically `_`, but `apply_param` never checks that it is, on any digit
+ * The same reading the engine's own parameter application performs: four bytes
+ * of `band`, one decimal digit, then one character the engine skips without
+ * reading — historically `_`, but it never checks that it is, on any digit
  * rather than only the six bands that exist, because the engine strips first
- * and bounds-checks the band afterwards. The sixth character is matched by
- * `.` rather than pinned to `_` for exactly that reason: a stricter pattern
- * here would read `band00phaserStages` and `band0XphaserStages` as unmatched
- * bare names while the engine reads both as band 0's `phaserStages`, which is
- * the gap this function exists to close rather than reopen. So
- * `band3_phaserStages`, `band00phaserStages` and `phaserStages` all reach the
- * same answer here, while `bandCount` is not a prefixed name at all and reads
- * as itself.
+ * and bounds-checks the band afterwards. The sixth character is matched by `.`
+ * rather than pinned to `_` for exactly that reason: a stricter pattern here
+ * would read `band00phaserStages` and `band0XphaserStages` as unmatched bare
+ * names while the engine reads both as band 0's `phaserStages`, which is the
+ * gap this function exists to close rather than reopen. So `band3_phaserStages`,
+ * `band00phaserStages` and `phaserStages` all reach the same answer here, while
+ * `bandCount` is not a prefixed name at all and reads as itself.
  */
 function bareBacteriaParamName(paramId: string): string {
     const prefixed = /^band\d.(?<bare>.*)$/s.exec(paramId);
@@ -311,20 +303,18 @@ function isBacteriaControlThreadOnly(paramId: string): boolean {
 }
 
 /**
- * `ScoringEngine::set_param` in `crates/scoring/src/lib.rs`: the closed set of
- * names the Tuner's body resolves, less the ones it refuses.
+ * The closed set of names the Tuner's body resolves, less the ones it refuses.
  *
  * `reference` and `a4_hz` are two spellings the engine answers on one arm, and
  * both are here because a record saved under either has to reach the body. A
  * name outside the set has no arm at all, so the engine would drop it: the set
  * is what keeps a command from being spent on a write nothing applies.
  *
- * `poly` and `instrument` do have arms and are still absent: `ScoringBody`
- * refuses both at its live and its record door (`SCORING_NATIVE_REFUSED`,
- * `crates/daw-engine/src/scheduler.rs`), because `instrument` allocates the
- * poly tracker's per-string state as it lands and `poly` arms detectors that
- * resize their own scratch inside `process` — so sending either would spend a
- * command on a write the body drops.
+ * `poly` and `instrument` do have arms and are still absent: the scoring body
+ * refuses both at its live and its record door, because `instrument` allocates
+ * the poly tracker's per-string state as it lands and `poly` arms detectors
+ * that resize their own scratch inside `process` — so sending either would
+ * spend a command on a write the body drops.
  */
 const SCORING_ENGINE_PARAM_NAMES: ReadonlySet<string> = new Set([
     'a4_hz',
@@ -457,9 +447,8 @@ const NATIVE_BUILTIN_BODIES = new Map<string, NativeBuiltinBody>([
             soundsNotes: true,
             /**
              * The fallback is unreachable for anything a lane or a panel can
-             * spell: `descriptorEngineParamWeld.spec.ts` pins every
-             * `GRAND_BOULE_DESCRIPTOR` parameter id to an entry in this table,
-             * and `readLiveAutomationWrites` gates on `addressesParameter`
+             * spell: the declared parameters are pinned to entries in this
+             * table, and the automation writer gates on `addressesParameter`
              * before it asks for a name.
              */
             parameterName: (paramId) => mapGrandBouleParamToDspParam({ paramId }) ?? paramId,
@@ -476,10 +465,9 @@ const NATIVE_BUILTIN_BODIES = new Map<string, NativeBuiltinBody>([
             soundsNotes: false,
             /**
              * The fallback is unreachable for anything a lane or a panel can
-             * spell: `descriptorEngineParamWeld.spec.ts` pins every
-             * `GLUTEN_DESCRIPTOR` parameter id to an entry in this table, and
-             * `readLiveAutomationWrites` gates on `addressesParameter` before
-             * it asks for a name.
+             * spell: the declared parameters are pinned to entries in this
+             * table, and the automation writer gates on `addressesParameter`
+             * before it asks for a name.
              */
             parameterName: (paramId) => mapGlutenParamToDspParam({ paramId }) ?? paramId,
             projectPatch: tablePatch(mapGlutenParamToDspParam),
@@ -495,10 +483,9 @@ const NATIVE_BUILTIN_BODIES = new Map<string, NativeBuiltinBody>([
             soundsNotes: false,
             /**
              * The fallback is unreachable for anything a lane or a panel can
-             * spell: `descriptorEngineParamWeld.spec.ts` pins every
-             * `CRUST_DESCRIPTOR` parameter id to an entry in this table, and
-             * `readLiveAutomationWrites` gates on `addressesParameter` before
-             * it asks for a name.
+             * spell: the declared parameters are pinned to entries in this
+             * table, and the automation writer gates on `addressesParameter`
+             * before it asks for a name.
              */
             parameterName: (paramId) => mapCrustParamToDspParam({ paramId }) ?? paramId,
             projectPatch: tablePatch(mapCrustParamToDspParam),
@@ -539,7 +526,7 @@ const NATIVE_BUILTIN_BODIES = new Map<string, NativeBuiltinBody>([
         {
             soundsNotes: false,
             /**
-             * No table, for the same reason as Grinder's entry above:
+             * No table, for the same reason as Grinder's entry:
              * Bacteria's engine spells its own parameters in camelCase and
              * project truth authors the same ids, so the id a panel or a lane
              * writes already is the name `BacteriaEngine::set_param` takes.
@@ -554,33 +541,32 @@ const NATIVE_BUILTIN_BODIES = new Map<string, NativeBuiltinBody>([
              *
              * `addressesParameter` refuses the name whose engine arm
              * allocates, but that only keeps an automation write off the
-             * native door — `readLiveAutomationWrites` gates on this answer
-             * before it builds a write. A panel write skips this gate
-             * entirely (`updateDeviceParam.ts` sends every live write
-             * natively through `nativeBuiltinWriteTarget`), reaches the
-             * native door regardless, and is dropped there by
-             * `BacteriaBody::set_param`. Either way the persisted record
-             * still carries the name, because the mapper applies it
-             * control-side where that arm is legal, and the parameter keeps
-             * the value that record gave it.
+             * native door — the automation writer gates on this answer before
+             * it builds a write. A panel write skips this gate entirely (it
+             * sends every live write natively through
+             * `nativeBuiltinWriteTarget`), reaches the native door regardless,
+             * and is dropped there by `BacteriaBody::set_param`. Either way the
+             * persisted record still carries the name, because the mapper
+             * applies it control-side where that arm is legal, and the
+             * parameter keeps the value that record gave it.
              *
              * This engine reports a real group delay, and it is the one body
              * here whose delay the native engine compensates itself: the
              * mapper declares the figure at registration and the audio thread
              * re-reads it after every write, so a strip the engine carries is
              * aligned from its first block and stays aligned across a mid-roll
-             * parameter change (`BacteriaBody`,
-             * `crates/daw-engine/src/scheduler.rs`). Hence
-             * `latencyCompensatedByEngine`: on an engine-carried strip this
-             * device is excluded from the renderer's own sum, or the delay
-             * would be counted twice. A web-carried strip is unaffected — its
-             * `BacteriaNode` reports the same figure into
+             * parameter change. Hence `latencyCompensatedByEngine`: on an
+             * engine-carried strip this device is excluded from the renderer's
+             * own sum, or the delay would be counted twice. A web-carried strip
+             * is unaffected — its `BacteriaNode` reports the same figure into
              * `externalLatencyRegistry`, and that is what aligns it.
              */
             parameterName: (paramId) => paramId,
             projectPatch: (values) => projectBacteriaParameters(shapedNumericParametersOnly(values)),
             addressesParameter: (paramId) =>
-                BUILTIN_PARAM_NAME_SHAPE.test(paramId) && !isBacteriaControlThreadOnly(paramId),
+                BUILTIN_PARAM_NAME_SHAPE.test(paramId) &&
+                paramId !== BACTERIA_LINEAR_CROSSOVER_REVISION_KEY &&
+                !isBacteriaControlThreadOnly(paramId),
             // Sounds no notes, so no clip release is ever addressed to it.
             takesClipNoteReleases: true,
             latencyCompensatedByEngine: true,
@@ -610,15 +596,14 @@ const NATIVE_BUILTIN_BODIES = new Map<string, NativeBuiltinBody>([
         {
             soundsNotes: true,
             /**
-             * The automation surface is only the four descriptor ids Toaster
-             * declares (`masterGain`, `reverbMix`, `delayMix`, `swing`) —
-             * `TOASTER_DESCRIPTOR.parameters` — so those are the only keys
-             * `device.parameterValues` ever actually holds. `swing` resolves
-             * here like the other three even though no Rust arm answers it
-             * (`descriptorEngineParamWeld.spec.ts` exempts it: swing shifts
-             * the schedule, not the audio, and is applied host-side); refusing
-             * it here would gate a live automation write off the native door
-             * for a name the panel and every other producer still address.
+             * The automation surface is only the four parameters Toaster
+             * declares (`masterGain`, `reverbMix`, `delayMix`, `swing`) — so
+             * those are the only keys `device.parameterValues` ever actually
+             * holds. `swing` resolves here like the other three even though no
+             * Rust arm answers it (swing shifts the schedule, not the audio,
+             * and is applied host-side); refusing it here would gate a live
+             * automation write off the native door for a name the panel and
+             * every other producer still address.
              *
              * The kit itself — engine type, tuning, decay, tone, drive,
              * filtering, sends, and the send-effect internals — is not a
@@ -632,10 +617,9 @@ const NATIVE_BUILTIN_BODIES = new Map<string, NativeBuiltinBody>([
             projectPatch: tablePatch(mapToasterKitParamToDspParam),
             addressesParameter: (paramId) => mapToasterKitParamToDspParam({ paramId }) !== null,
             // The one body that declines a clip's release. A pad is struck and
-            // decays on its own envelope; `DrumVoice::release`
-            // (`crates/daw-dsp/src/toaster/voice.rs`) turns a note-off into a
-            // choke fade, which is why the web carrier withholds it too
-            // (`scheduleTrackClips.ts`). Stop still releases every held pad.
+            // decays on its own envelope; the engine's release turns a note-off
+            // into a choke fade, which is why the web carrier withholds it too.
+            // Stop still releases every held pad.
             takesClipNoteReleases: false,
             // The engine reports no latency for this body and the worklet
             // declares none either, so there is nothing here for the renderer
@@ -653,8 +637,7 @@ const NATIVE_BUILTIN_BODIES = new Map<string, NativeBuiltinBody>([
              * from a *sample bank* the renderer staged under the device's own
              * `sampleBankKey`, and answers `Err` for the device by name when no
              * committed bank stands there — refusing the batch whole on any
-             * strip that contributes audio (`crates/sourdaw-native/src/commands/
-             * graph.rs`). The key reaches the wire through
+             * strip that contributes audio. The key reaches the wire through
              * `projectDeviceForNativeBody`; this row is only the vocabulary the
              * built instance then answers to.
              *
@@ -688,7 +671,7 @@ const NATIVE_BUILTIN_BODIES = new Map<string, NativeBuiltinBody>([
             soundsNotes: false,
             /**
              * No table, for the same reason as Grinder's, Bacteria's and
-             * Proof's entries above: the reverb spells its own parameters in
+             * Proof's entries: the reverb spells its own parameters in
              * snake_case and project truth authors the same ids, so the id a
              * panel or a lane writes already is the name
              * `ProofChamberInstance::set_param` takes. The vocabulary is a
@@ -708,19 +691,17 @@ const NATIVE_BUILTIN_BODIES = new Map<string, NativeBuiltinBody>([
              * application.
              *
              * `fdn_damping_version` is the one name the record carries that no
-             * panel shows. `addDevice`
-             * (`#/modules/Arrangement/useCases/device/addDevice.ts`) merges the
-             * descriptor's `internalParameterValues` into `parameterValues` at
-             * creation, so every saved reverb persists it, and it is exactly
-             * the name that must travel: it picks which damping curve the two
-             * FDN tanks open on, and withholding it would render every saved
-             * FDN patch on the legacy curve.
+             * panel shows. Device creation merges the descriptor's
+             * `internalParameterValues` into `parameterValues`, so every saved
+             * reverb persists it, and it is exactly the name that must travel:
+             * it picks which damping curve the two FDN tanks open on, and
+             * withholding it would render every saved FDN patch on the legacy
+             * curve.
              *
              * Every engine an `algorithm` write selects is algorithmic and
              * reports no group delay, yet the mapper still declares a figure
              * for this body at registration and the audio thread re-reads it
-             * after every write (`PluginCore::declared_latency_frames`,
-             * `crates/daw-engine/src/scheduler.rs`). That declaration is what
+             * after every write. That declaration is what
              * `latencyCompensatedByEngine` mirrors: on an engine-carried strip
              * this device is excluded from the renderer's own sum, because the
              * engine is the one holding the figure — today zero, and whatever
@@ -748,7 +729,7 @@ const NATIVE_BUILTIN_BODIES = new Map<string, NativeBuiltinBody>([
              * `isTunerTelemetryNativelyOwned` is what decides which carrier's
              * reading it shows.
              *
-             * No table, for the same reason as Knead's entry above: the ids
+             * No table, for the same reason as Knead's entry: the ids
              * project truth authors already are the engine's own snake_case
              * names. Admission is the closed set the body's `set_param`
              * answers rather than the wire's shape, because every one of those

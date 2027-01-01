@@ -1,14 +1,20 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
+import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
 import { trackStore, type Track } from '#/modules/Arrangement/stores';
 import {
     getAllTracks,
     getDeviceParameterRange,
     getPluginById,
-    setDeviceParameter,
+    createMappedDeviceParameterGesture,
+    getArrangementHandlers,
     setTrackGain as setTrackGainArrangement,
     setTrackPan as setTrackPanArrangement,
 } from '#/modules/Arrangement/useCases';
+import { captureDeviceParameterRuntimeWriteAuthority } from '#/modules/AudioEngine/useCases';
+import { captureTouchAutomationRecordingAuthority } from '#/modules/Automation/useCases';
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
@@ -23,13 +29,23 @@ import {
     undoRecordingSettlementPort,
     undoReplayPreparationPort,
 } from '#/modules/Command/useCases';
-import { captureProjectMutationAuthorization, captureProjectRevision } from '#/modules/CrdtDocument/useCases';
+import {
+    captureProjectMutationAuthorization,
+    captureProjectRevision,
+    createCrdtDoc,
+    registerCrdtStorageRuntime,
+    removeCrdtDoc,
+    resetCrdtProjectAuthority,
+    settlePendingProjectWritesAndCaptureRevision,
+} from '#/modules/CrdtDocument/useCases';
 import { findFermenterDevice } from '#/modules/Fermenter/useCases';
+import { runProjectLoadTransaction, setProjectIdentityTransitionDependencies } from '#/modules/Project/useCases';
 import { setNotificationEventBus } from '#/utils/Notification/notificationEventBus';
 
 import { handleCompleteMidiLearn } from '../../../handlers/midiLearn/handleRestoreMidiLearnMappings';
 import { midiLearnStore, type LearningTarget } from '../../../stores/midiLearnStore';
 import { getControlSurfaceHandlers } from '../../getControlSurfaceHandlers';
+import { createMappedDeviceParameterCoordinator } from '../createMappedDeviceParameterCoordinator';
 import { handleMidiMessage } from '../handleMidiMessage';
 import { setMidiLearnDependencies } from '../midiLearnDependencies';
 
@@ -108,13 +124,40 @@ function learnTarget(target: LearningTarget, channel: number, cc: number, mappin
     return description;
 }
 
+registerDeviceEnginePorts();
+
+const beginMappedDeviceParameterGesture = createMappedDeviceParameterGesture({
+    captureRuntimeAuthority: captureDeviceParameterRuntimeWriteAuthority,
+    captureRecordingAuthority: captureTouchAutomationRecordingAuthority,
+});
+
 describe('MIDI Learn physical parameter ranges (C11 integration)', () => {
     afterEach(() => {
         clearUndoHistory();
         clearHandlerRegistry();
+        configureAutomergeStoragePort(null);
+        removeCrdtDoc('root');
     });
 
-    beforeEach(() => {
+    beforeEach(async () => {
+        fillCommandRegisteredPorts();
+        configureAutomergeStoragePort(null);
+        resetCrdtProjectAuthority('MIDI physical ranges');
+        removeCrdtDoc('root');
+        createCrdtDoc('root');
+        registerCrdtStorageRuntime();
+        clearHandlerRegistry();
+        registerHandlerMap(getArrangementHandlers());
+        clearUndoHistory();
+        setActionHistoryMetadataPort({
+            record: () => [],
+            markReverted: () => ({ status: 'unavailable' }),
+            clear: () => undefined,
+        });
+        setProjectIdentityTransitionDependencies({ leaveCollaborationSession: () => Promise.resolve() });
+        const transition = runProjectLoadTransaction();
+        expect(await transition.prepare()).toBe(true);
+        expect(transition.activate()).toBe(true);
         vi.clearAllMocks();
         mocks.isPlaying = false;
         mocks.playheadPosition = 0;
@@ -168,11 +211,12 @@ describe('MIDI Learn physical parameter ranges (C11 integration)', () => {
             learningTarget: null,
         });
 
-        // Wire the same real collaborators `bootstrap.ts` registers for range resolution and writes.
+        settlePendingProjectWritesAndCaptureRevision();
+        const sample = createMappedDeviceParameterCoordinator(beginMappedDeviceParameterGesture);
         setMidiLearnDependencies({
             setTrackGainArrangement,
             setTrackPanArrangement,
-            setDeviceParameter,
+            setDeviceParameter: sample,
             setFermenterMappedParam: mocks.setFermenterMappedParam,
             findFermenterDevice,
             recordAutomationValue: mocks.recordAutomationValue,
@@ -200,7 +244,7 @@ describe('MIDI Learn physical parameter ranges (C11 integration)', () => {
         });
     });
 
-    it('learns and sweeps a log frequency deviceParam across [20, 20000] Hz in both 7-bit and 14-bit modes', () => {
+    it('learns and sweeps a log frequency deviceParam across [20, 20000] Hz in both 7-bit and 14-bit modes', async () => {
         learnTarget(
             {
                 targetType: 'deviceParam',
@@ -220,7 +264,12 @@ describe('MIDI Learn physical parameter ranges (C11 integration)', () => {
         });
 
         handleMidiMessage(0, 74, 0);
-        expect(mocks.updateDeviceParam).toHaveBeenLastCalledWith('track-fx', 'dev-bacteria', 'filterCutoff', 20);
+        expect(mocks.updateDeviceParam.mock.calls.at(-1)?.slice(0, 4)).toEqual([
+            'track-fx',
+            'dev-bacteria',
+            'filterCutoff',
+            20,
+        ]);
 
         // 7-bit CC 64 lands on geometric log curve (~650.09 Hz), not clamped to [0, 1] or linear 10 kHz.
         handleMidiMessage(0, 74, 64);
@@ -232,12 +281,19 @@ describe('MIDI Learn physical parameter ranges (C11 integration)', () => {
         expect(mocks.updateDeviceParam.mock.calls.at(-1)?.[3]).toBeCloseTo(Math.sqrt(20 * 20_000), 5);
 
         handleMidiMessage(0, 74, 127);
-        expect(mocks.updateDeviceParam).toHaveBeenLastCalledWith('track-fx', 'dev-bacteria', 'filterCutoff', 20_000);
-        const persisted = trackStore.value?.tracks[0]?.devices[0]?.parameterValues.filterCutoff;
-        expect(persisted).toBe(20_000);
+        expect(mocks.updateDeviceParam.mock.calls.at(-1)?.slice(0, 4)).toEqual([
+            'track-fx',
+            'dev-bacteria',
+            'filterCutoff',
+            20_000,
+        ]);
+        expect(trackStore.value?.tracks[0]?.devices[0]?.parameterValues.filterCutoff).toBeUndefined();
+        await vi.waitFor(() => {
+            expect(trackStore.value?.tracks[0]?.devices[0]?.parameterValues.filterCutoff).toBe(20_000);
+        });
     });
 
-    it('learns and sweeps negative-to-zero dB, negative-to-positive, ratio, and [0, 1] boolean deviceParams accurately', () => {
+    it('learns and sweeps negative-to-zero dB, negative-to-positive, ratio, and [0, 1] boolean deviceParams accurately', async () => {
         learnTarget(
             { targetType: 'deviceParam', trackId: 'track-fx', deviceId: 'dev-gluten', paramId: 'threshold' },
             0,
@@ -265,31 +321,73 @@ describe('MIDI Learn physical parameter ranges (C11 integration)', () => {
 
         // Threshold [-60, 0] dB
         handleMidiMessage(0, 10, 0);
-        expect(mocks.updateDeviceParam).toHaveBeenLastCalledWith('track-fx', 'dev-gluten', 'threshold', -60);
+        expect(mocks.updateDeviceParam.mock.calls.at(-1)?.slice(0, 4)).toEqual([
+            'track-fx',
+            'dev-gluten',
+            'threshold',
+            -60,
+        ]);
         handleMidiMessage(0, 10, 64, 0.5);
-        expect(mocks.updateDeviceParam).toHaveBeenLastCalledWith('track-fx', 'dev-gluten', 'threshold', -30);
+        expect(mocks.updateDeviceParam.mock.calls.at(-1)?.slice(0, 4)).toEqual([
+            'track-fx',
+            'dev-gluten',
+            'threshold',
+            -30,
+        ]);
         handleMidiMessage(0, 10, 127);
-        expect(mocks.updateDeviceParam).toHaveBeenLastCalledWith('track-fx', 'dev-gluten', 'threshold', 0);
+        expect(mocks.updateDeviceParam.mock.calls.at(-1)?.slice(0, 4)).toEqual([
+            'track-fx',
+            'dev-gluten',
+            'threshold',
+            0,
+        ]);
+
+        await vi.waitFor(() => expect(trackStore.value?.tracks[0]?.devices[1]?.parameterValues.threshold).toBe(0));
 
         // Makeup [-12, 24] dB
         handleMidiMessage(0, 11, 0);
-        expect(mocks.updateDeviceParam).toHaveBeenLastCalledWith('track-fx', 'dev-gluten', 'makeup', -12);
+        expect(mocks.updateDeviceParam.mock.calls.at(-1)?.slice(0, 4)).toEqual([
+            'track-fx',
+            'dev-gluten',
+            'makeup',
+            -12,
+        ]);
         handleMidiMessage(0, 11, 64, 0.5);
-        expect(mocks.updateDeviceParam).toHaveBeenLastCalledWith('track-fx', 'dev-gluten', 'makeup', 6);
+        expect(mocks.updateDeviceParam.mock.calls.at(-1)?.slice(0, 4)).toEqual(['track-fx', 'dev-gluten', 'makeup', 6]);
         handleMidiMessage(0, 11, 127);
-        expect(mocks.updateDeviceParam).toHaveBeenLastCalledWith('track-fx', 'dev-gluten', 'makeup', 24);
+        expect(mocks.updateDeviceParam.mock.calls.at(-1)?.slice(0, 4)).toEqual([
+            'track-fx',
+            'dev-gluten',
+            'makeup',
+            24,
+        ]);
+
+        await vi.waitFor(() => expect(trackStore.value?.tracks[0]?.devices[1]?.parameterValues.makeup).toBe(24));
 
         // Ratio [1, 20]
         handleMidiMessage(0, 12, 0);
-        expect(mocks.updateDeviceParam).toHaveBeenLastCalledWith('track-fx', 'dev-gluten', 'ratio', 1);
+        expect(mocks.updateDeviceParam.mock.calls.at(-1)?.slice(0, 4)).toEqual(['track-fx', 'dev-gluten', 'ratio', 1]);
         handleMidiMessage(0, 12, 127);
-        expect(mocks.updateDeviceParam).toHaveBeenLastCalledWith('track-fx', 'dev-gluten', 'ratio', 20);
+        expect(mocks.updateDeviceParam.mock.calls.at(-1)?.slice(0, 4)).toEqual(['track-fx', 'dev-gluten', 'ratio', 20]);
+
+        await vi.waitFor(() => expect(trackStore.value?.tracks[0]?.devices[1]?.parameterValues.ratio).toBe(20));
 
         // Stepped boolean [0, 1]
         handleMidiMessage(0, 13, 0);
-        expect(mocks.updateDeviceParam).toHaveBeenLastCalledWith('track-fx', 'dev-gluten', 'deltaListen', 0);
+        expect(mocks.updateDeviceParam.mock.calls.at(-1)?.slice(0, 4)).toEqual([
+            'track-fx',
+            'dev-gluten',
+            'deltaListen',
+            0,
+        ]);
         handleMidiMessage(0, 13, 127);
-        expect(mocks.updateDeviceParam).toHaveBeenLastCalledWith('track-fx', 'dev-gluten', 'deltaListen', 1);
+        expect(mocks.updateDeviceParam.mock.calls.at(-1)?.slice(0, 4)).toEqual([
+            'track-fx',
+            'dev-gluten',
+            'deltaListen',
+            1,
+        ]);
+        await vi.waitFor(() => expect(trackStore.value?.tracks[0]?.devices[1]?.parameterValues.deltaListen).toBe(1));
     });
 
     it('learns and sweeps fermenterGlobalParam in physical units for both setFermenterMappedParam and armed recordAutomationValue', () => {
@@ -460,7 +558,7 @@ describe('MIDI Learn physical parameter ranges (C11 integration)', () => {
         });
     });
 
-    it('preserves user-customized subranges on existing mappings untouched', () => {
+    it('preserves user-customized subranges on existing mappings untouched', async () => {
         midiLearnStore.set({
             mappingsSchemaVersion: 1,
             mappings: [
@@ -482,10 +580,28 @@ describe('MIDI Learn physical parameter ranges (C11 integration)', () => {
         });
 
         handleMidiMessage(0, 74, 0);
-        expect(mocks.updateDeviceParam).toHaveBeenLastCalledWith('track-fx', 'dev-bacteria', 'filterCutoff', 200);
+        expect(mocks.updateDeviceParam.mock.calls.at(-1)?.slice(0, 4)).toEqual([
+            'track-fx',
+            'dev-bacteria',
+            'filterCutoff',
+            200,
+        ]);
         handleMidiMessage(0, 74, 64, 0.5);
-        expect(mocks.updateDeviceParam).toHaveBeenLastCalledWith('track-fx', 'dev-bacteria', 'filterCutoff', 2100);
+        expect(mocks.updateDeviceParam.mock.calls.at(-1)?.slice(0, 4)).toEqual([
+            'track-fx',
+            'dev-bacteria',
+            'filterCutoff',
+            2100,
+        ]);
         handleMidiMessage(0, 74, 127);
-        expect(mocks.updateDeviceParam).toHaveBeenLastCalledWith('track-fx', 'dev-bacteria', 'filterCutoff', 4000);
+        expect(mocks.updateDeviceParam.mock.calls.at(-1)?.slice(0, 4)).toEqual([
+            'track-fx',
+            'dev-bacteria',
+            'filterCutoff',
+            4000,
+        ]);
+        await vi.waitFor(() =>
+            expect(trackStore.value?.tracks[0]?.devices[0]?.parameterValues.filterCutoff).toBe(4000)
+        );
     });
 });

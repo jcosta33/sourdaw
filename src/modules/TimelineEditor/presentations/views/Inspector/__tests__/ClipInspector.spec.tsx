@@ -172,16 +172,22 @@ vi.mock('../../../components/Inspector/InspectorDetailHeader', () => ({
         title,
         onBack,
         backLabel,
+        parentName,
+        kind,
     }: {
         title: React.ReactNode;
         onBack: () => void;
         backLabel: string;
+        parentName?: string;
+        kind?: string;
     }) => (
         <div>
             <button type="button" onClick={onBack}>
                 {backLabel}
             </button>
             <div>{title}</div>
+            {/* Attributes, so the track name and kind add no second text match to the view. */}
+            <span data-testid="header-line" data-parent={parentName} data-kind={kind} />
         </div>
     ),
 }));
@@ -204,7 +210,6 @@ vi.mock('#/utils/UI/colorPresets', () => ({
 
 const arrangementMocks = vi.hoisted(() => ({
     getClipEndLimit: vi.fn<(clipId: string) => number | null>(),
-    renameClip: vi.fn(),
 }));
 
 vi.mock('#/modules/Arrangement/useCases', async (importOriginal) => {
@@ -216,8 +221,6 @@ vi.mock('#/modules/Arrangement/useCases', async (importOriginal) => {
         trimClipEnd: vi.fn(),
         setClipFade: vi.fn(),
         setClipGain: vi.fn(),
-        setClipColor: vi.fn(),
-        renameClip: arrangementMocks.renameClip,
         setClipFollowAction: vi.fn(),
     };
 });
@@ -267,6 +270,7 @@ describe('ClipInspector', () => {
         },
         trackId: 'track-1',
         trackName: 'Lead Synth',
+        trackColor: 'oklch(0.56 0.17 350)',
         onBack: vi.fn(),
     };
 
@@ -292,17 +296,39 @@ describe('ClipInspector', () => {
         fireEvent.change(input, { target: { value: 'Renamed Audio' } });
 
         fireEvent.keyDown(input, { key: 'Enter', isComposing: true });
-        expect(arrangementMocks.renameClip).not.toHaveBeenCalled();
+        expect(commandMocks.executeUserAppAction).not.toHaveBeenCalled();
         expect(input).toBeInTheDocument();
 
         fireEvent.keyDown(input, { key: 'Enter' });
-        expect(arrangementMocks.renameClip).toHaveBeenCalledExactlyOnceWith('clip-1', 'Renamed Audio');
+        expect(commandMocks.executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
+            type: 'renameClip',
+            payload: { clipId: 'clip-1', name: 'Renamed Audio' },
+        });
     });
 
     it('should call onBack when back button is clicked', () => {
         render(<ClipInspector {...defaultProps} />);
         fireEvent.click(screen.getByText('Back to track'));
         expect(defaultProps.onBack).toHaveBeenCalled();
+    });
+
+    it.each([
+        ['audio', 'Audio clip'],
+        ['midi', 'MIDI clip'],
+    ] as const)('heads a %s clip with its track and the kind "%s"', (type, kind) => {
+        render(<ClipInspector {...defaultProps} clip={{ ...defaultProps.clip, type }} />);
+        const header = screen.getByTestId('header-line');
+        expect(header).toHaveAttribute('data-parent', 'Lead Synth');
+        expect(header).toHaveAttribute('data-kind', kind);
+    });
+
+    it('opens the rename field from the title by keyboard, not by a single pointer click', () => {
+        render(<ClipInspector {...defaultProps} />);
+        const title = screen.getByRole('button', { name: 'Test Audio' });
+        fireEvent.click(title, { detail: 1 });
+        expect(screen.queryByLabelText('Rename clip Test Audio')).not.toBeInTheDocument();
+        fireEvent.click(title, { detail: 0 });
+        expect(screen.getByLabelText('Rename clip Test Audio')).toHaveValue('Test Audio');
     });
 
     it('should render Position section', () => {
@@ -321,6 +347,18 @@ describe('ClipInspector', () => {
         expect(screen.getByText('9.4.3')).toBeInTheDocument();
         expect(screen.getByText('0.3.3')).toBeInTheDocument();
         expect(screen.queryByText(/\d\.\d{4,}/)).not.toBeInTheDocument();
+    });
+
+    it('shows a clip crossing different beat units in quarter notes', () => {
+        timeSignatureMapStore.set({ changes: [{ id: 'ts-1', beat: 6, numerator: 7, denominator: 8 }] });
+        render(<ClipInspector {...defaultProps} clip={{ ...defaultProps.clip, startBeat: 4, endBeat: 8 }} />);
+
+        expect(screen.getByText('2.1.1')).toBeInTheDocument();
+        expect(screen.getByText('2.5.1')).toBeInTheDocument();
+        expect(screen.getByText('4 quarter notes')).toBeInTheDocument();
+        act(() => {
+            timeSignatureMapStore.set({ changes: [] });
+        });
     });
 
     it('re-reads the position and length when the project meter changes while open', () => {
@@ -534,6 +572,19 @@ describe('ClipInspector', () => {
         });
     });
 
+    it('reads a true minus sign in the exact entry as the minus', () => {
+        render(<ClipInspector {...defaultProps} />);
+        const input = screen.getByLabelText('Clip gain value');
+
+        fireEvent.change(input, { target: { value: '−3' } });
+        fireEvent.keyDown(input, { key: 'Enter' });
+
+        expect(commandMocks.executeUserAppAction).toHaveBeenCalledWith({
+            type: 'setClipGain',
+            payload: { clipId: 'clip-1', gain: dbToGain(-3), expectedGain: 1 },
+        });
+    });
+
     it('accepts -inf as silence in the exact entry', () => {
         render(<ClipInspector {...defaultProps} />);
         const input = screen.getByLabelText('Clip gain value');
@@ -624,7 +675,7 @@ describe('ClipInspector', () => {
     it('stops the Trim End slider where the clip source runs out', () => {
         arrangementMocks.getClipEndLimit.mockReturnValue(10.5);
         render(<ClipInspector {...defaultProps} />);
-        const slider = screen.getByLabelText('Trim clip end') as HTMLInputElement;
+        const slider = screen.getByLabelText<HTMLInputElement>('Trim clip end');
 
         expect(arrangementMocks.getClipEndLimit).toHaveBeenCalledWith('clip-1');
         expect(slider.max).toBe('10.5');
@@ -633,7 +684,7 @@ describe('ClipInspector', () => {
 
     it('keeps the Trim End slider range 256 beats past the start when the end is unlimited', () => {
         render(<ClipInspector {...defaultProps} />);
-        const slider = screen.getByLabelText('Trim clip end') as HTMLInputElement;
+        const slider = screen.getByLabelText<HTMLInputElement>('Trim clip end');
 
         expect(slider.max).toBe('256');
     });
@@ -641,7 +692,7 @@ describe('ClipInspector', () => {
     it('keeps the Trim End range ordered when the source ends within a beat of the clip start', () => {
         arrangementMocks.getClipEndLimit.mockReturnValue(0.5);
         render(<ClipInspector {...defaultProps} clip={{ ...defaultProps.clip, endBeat: 0.5 }} />);
-        const slider = screen.getByLabelText('Trim clip end') as HTMLInputElement;
+        const slider = screen.getByLabelText<HTMLInputElement>('Trim clip end');
 
         expect(slider.min).toBe('0.5');
         expect(slider.max).toBe('0.5');
@@ -649,7 +700,7 @@ describe('ClipInspector', () => {
 
     it('dispatches no trimClipStart action when the commit lands on the current start bound', () => {
         render(<ClipInspector {...defaultProps} clip={{ ...defaultProps.clip, startBeat: 2 }} />);
-        const slider = screen.getByLabelText('Trim clip start') as HTMLInputElement;
+        const slider = screen.getByLabelText<HTMLInputElement>('Trim clip start');
 
         fireEvent.change(slider, { target: { value: '4' } });
         fireEvent.blur(slider, { target: { value: '2' } });
@@ -661,7 +712,7 @@ describe('ClipInspector', () => {
 
     it('dispatches no trimClipEnd action when the commit lands on the current end bound', () => {
         render(<ClipInspector {...defaultProps} />);
-        const slider = screen.getByLabelText('Trim clip end') as HTMLInputElement;
+        const slider = screen.getByLabelText<HTMLInputElement>('Trim clip end');
 
         fireEvent.change(slider, { target: { value: '6' } });
         fireEvent.blur(slider, { target: { value: '8' } });
@@ -697,8 +748,8 @@ describe('ClipInspector', () => {
         expect(screen.getByText('Muted')).toBeInTheDocument();
         expect(screen.getByText('Locked')).toBeInTheDocument();
 
-        const muteCheckbox = screen.getByLabelText('Mute clip') as HTMLInputElement;
-        const lockCheckbox = screen.getByLabelText('Lock clip') as HTMLInputElement;
+        const muteCheckbox = screen.getByLabelText<HTMLInputElement>('Mute clip');
+        const lockCheckbox = screen.getByLabelText<HTMLInputElement>('Lock clip');
 
         expect(muteCheckbox).toBeInTheDocument();
         expect(muteCheckbox.checked).toBe(false);
@@ -730,8 +781,8 @@ describe('ClipInspector', () => {
             />
         );
 
-        const muteCheckbox = screen.getByLabelText('Mute clip') as HTMLInputElement;
-        const lockCheckbox = screen.getByLabelText('Lock clip') as HTMLInputElement;
+        const muteCheckbox = screen.getByLabelText<HTMLInputElement>('Mute clip');
+        const lockCheckbox = screen.getByLabelText<HTMLInputElement>('Lock clip');
 
         expect(muteCheckbox.checked).toBe(true);
         expect(lockCheckbox.checked).toBe(true);

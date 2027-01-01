@@ -14,7 +14,7 @@ import { DeviceParameterValueControl } from './deviceParameter/DeviceParameterVa
 import {
     type DeviceAutomationState,
     commitDeviceParameterValue,
-    formatDisplayValue,
+    formatDeviceParameterDisplay,
     isDiscreteParameter,
     resolveDeviceParameterLane,
 } from './deviceParameter/deviceParameterValueModel';
@@ -48,7 +48,7 @@ export const DeviceParameterControl = ({ param, device, trackId }: DeviceParamet
         isGestureCurrent,
         change: handleKnobChange,
     } = useDeviceParameterGesture({ param, device, trackId });
-    const displayValue = formatDisplayValue(value, param);
+    const display = formatDeviceParameterDisplay(value, param);
 
     const commitParameterValue = (selectedValue: number): void => {
         commitDeviceParameterValue({ device, param, trackId, ...laneInfo, selectedValue });
@@ -62,13 +62,13 @@ export const DeviceParameterControl = ({ param, device, trackId }: DeviceParamet
                 param={param}
                 device={device}
                 trackId={trackId}
-                displayValue={displayValue}
+                display={display}
                 isDiscrete={isDiscrete}
                 isStacked={isStacked}
                 targetId={laneInfo.targetId}
                 activeLane={laneInfo.activeLane}
             />
-            <div className={cn('flex items-center justify-center', isStacked ? 'w-full min-w-0 px-1' : 'shrink-0')}>
+            <div className={cn('flex items-center justify-center', isStacked ? 'w-full min-w-0' : 'shrink-0')}>
                 <DeviceParameterValueControl
                     param={param}
                     device={device}

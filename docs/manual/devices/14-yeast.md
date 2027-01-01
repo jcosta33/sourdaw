@@ -36,8 +36,9 @@ on another track starts with its own empty rack and can keep a different chain.
 ## Phrase view (on Notes)
 
 Open **Notes** to see the preview. Heading **Phrase view**. Subtitle **Read-only preview of upcoming
-rack output.** Pitch is up the picture, time runs left to right, duration is width, velocity is
-brightness, and probability is opacity. Events fade as they meet the playhead.
+rack output.** Pitch is up, time runs left to right, and duration is width. Velocity drives
+brightness and active-event opacity. Unrealized events fade as they approach the playhead.
+Probability is shown by opacity in the **Arp** step grid, not in this preview.
 
 | Tile            | Shows                                                                                                |
 | --------------- | ---------------------------------------------------------------------------------------------------- |
@@ -91,8 +92,9 @@ The header also shows `N/M enabled`, an **Error** status if the runtime reports 
 > [#2411](https://github.com/jcosta33/sourdaw/issues/2411)
 
 The **Arp** step pattern sits beside these controls on **Phrase** and binds the first Arpeggiator.
-When no Arpeggiator is in the rack, it reads **Add an Arpeggiator to program a step pattern.** Click
-a step to toggle it. Drag in the cell for velocity. Cycle octave, step type (**Note**, **Rest**,
+When no Arpeggiator is in the rack, **Phrase** offers **Add Arpeggiator**. Add one to show its
+controls and step pattern. Click a step to toggle it. Drag in the cell for velocity. Cycle octave,
+step type (**Note**, **Rest**,
 **Tie**, **Chord**, **Random**), and note selector (**Next**, **Previous**, **Lowest**, **Highest**,
 **Random**).
 
@@ -284,15 +286,8 @@ assignments save with the project.
 
 ## Automation and control
 
-**Arp Mode**, **Rate**, **Gate**, and **Swing** appear as automation lanes.
-
-> [!WARNING]
-> **Not yet active.** Those four lanes remember drawn values and do not move the Arpeggiator on
-> **Phrase** or an expanded rack row.
-> [#2408](https://github.com/jcosta33/sourdaw/issues/2408)
-
-Processor knobs on expanded rack rows save with the project. They are not extra lanes in that
-list.
+Yeast's rack processor parameters are edited in the panel, not through device automation lanes.
+They save with the project.
 
 ## See also
 

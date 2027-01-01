@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
+import { fillCommittedLoopSlotsPort } from '#/app/__tests__/fillCommittedLoopSlotsPort';
 import { registerProjectLifecycle } from '#/app/registerProjectLifecycle';
 import { Container } from '#/infra/di/Container';
 import { type TrackStoreState } from '#/modules/Arrangement/stores';
@@ -12,6 +13,8 @@ import { defaultTransportState } from '#/modules/Transport/useCases';
 
 import { resetModuleStoresToDefault } from '../helpers/resetModuleStoresToDefault';
 import { verifyAudioBufferReferences } from '../helpers/verifyAudioBufferReferences';
+
+fillCommittedLoopSlotsPort();
 
 const mocks = vi.hoisted(() => ({
     resetArrangementStoresForProject: vi.fn(),
@@ -54,6 +57,7 @@ vi.mock('#/modules/Routing/useCases', async (importOriginal) => {
 });
 
 vi.mock('#/modules/AudioEngine/stores', () => ({
+    readNativeClapAuxReturnRecordingRefusal: vi.fn(() => null),
     engineRtDiagnosticsStore: { value: null, subscribe: () => () => {} },
     audioBufferCache: { has: vi.fn(() => false) },
     nativeEngineRearmStore: { subscribe: vi.fn(() => vi.fn()) },

@@ -57,6 +57,7 @@ export const handleQuantizeNoteLengths = createHandler<'quantizeNoteLengths'>({
     },
     validate: (action, context) => findQuantizeNoteLengthsRefusal(action, context) === null,
     validationRefusalReason: findQuantizeNoteLengthsRefusal,
+    compensationRefusalReason: findQuantizeNoteLengthsRefusal,
     describe: (action, context) => prepareQuantizeNoteLengths(action, context).description,
     isNoop: (action, context) => prepareQuantizeNoteLengths(action, context).isNoop,
     validateSessionEntry: (entry) => {

@@ -72,7 +72,7 @@ describe('getPlannedTrackState', () => {
         expect(plan([remove, restore, remove], 'gone')).toBeNull();
     });
 
-    it('keeps a duplicate at the default height a new track has, whatever its source held or an edit after the duplicate gives the source', () => {
+    it('keeps a duplicate at the height its source held before a later edit to the source', () => {
         trackStore.set({
             ...defaultTrackState,
             tracks: [{ ...createTrack({ id: 'source', name: 'Source', kind: 'audio', gain: 0.5 }), height: 120 }],
@@ -86,7 +86,7 @@ describe('getPlannedTrackState', () => {
             'copy'
         );
 
-        expect(planned?.height).toBe(40);
+        expect(planned?.height).toBe(120);
     });
 
     it('gives a duplicated hosted plugin a planned instance id of its own and any other device none', () => {
@@ -159,6 +159,49 @@ describe('getPlannedTrackState', () => {
         expect(planned?.midiFx[0]?.parameterValues).not.toBe(midiFx[0]?.parameterValues);
     });
 
+    it('plans a duplicate with the source MIDI output route', () => {
+        trackStore.set({
+            ...defaultTrackState,
+            tracks: [
+                {
+                    ...createTrack({ id: 'source', name: 'Source', kind: 'midi', gain: 0.5 }),
+                    midiOutputTrackId: 'destination',
+                },
+            ],
+        });
+
+        const planned = plan(
+            [{ type: 'duplicateTrack', payload: { trackId: 'source', targetTrackId: 'copy' } }],
+            'copy'
+        );
+
+        expect(planned?.midiOutputTrackId).toBe('destination');
+    });
+
+    it('projects prior MIDI output edits, and clears the route when a prior removal removes its destination', () => {
+        trackStore.set({
+            ...defaultTrackState,
+            tracks: [
+                createTrack({ id: 'source', name: 'Source', kind: 'midi' }),
+                createTrack({ id: 'destination', name: 'Destination', kind: 'midi' }),
+            ],
+        });
+        const setDestination = {
+            type: 'setMidiOutput' as const,
+            payload: { trackId: 'source', destinationTrackId: 'destination' },
+        };
+
+        expect(plan([setDestination], 'source')?.midiOutputTrackId).toBe('destination');
+        expect(
+            plan([setDestination, { type: 'clearMidiOutput', payload: { trackId: 'source' } }], 'source')
+                ?.midiOutputTrackId
+        ).toBeNull();
+        expect(
+            plan([setDestination, { type: 'removeTrack', payload: { trackId: 'destination' } }], 'source')
+                ?.midiOutputTrackId
+        ).toBeNull();
+    });
+
     it('plans no copy of a source that does not exist', () => {
         expect(
             plan([{ type: 'duplicateTrack', payload: { trackId: 'nope', targetTrackId: 'copy' } }], 'copy')
@@ -210,11 +253,11 @@ describe('getPlannedTrackState', () => {
                 ],
                 'copy'
             )?.height
-        ).toBe(40);
+        ).toBe(150);
         expect(plan([{ type: 'duplicateTrack', payload: { trackId: 'source' } }], 'copy')).toBeNull();
     });
 
-    it('plans a duplicate of a hidden, tall source as the shown, default-height copy the duplicate executes', () => {
+    it('plans a duplicate of a hidden, tall source as the shown copy at the source height the duplicate executes', () => {
         trackStore.set({
             ...defaultTrackState,
             tracks: [
@@ -241,7 +284,7 @@ describe('getPlannedTrackState', () => {
             kind: 'audio',
             hidden: false,
             collapsed: false,
-            height: 40,
+            height: 200,
             muted: false,
             gain: 0.5,
             pan: -0.25,
@@ -349,6 +392,44 @@ describe('getPlannedTrackState', () => {
         expect(planned?.name).toBe('Renamed');
     });
 
+    it('projects a preceding restoreFreezeState onto a live track, including the frozen take', () => {
+        trackStore.set({ ...defaultTrackState, tracks: [createTrack({ id: 'live', kind: 'audio', name: 'Live' })] });
+        const replacement: Extract<AppAction, { type: 'restoreFreezeState' }>['payload']['replacement'] = {
+            frozen: true,
+            frozenBufferId: 'freeze-buffer-1',
+            freezeState: {
+                status: 'frozen',
+                freezeId: 'freeze-1',
+                frozenBufferId: 'freeze-buffer-1',
+                renderSettings: {
+                    sampleRate: 48000,
+                    bitDepth: 32,
+                    channelCount: 2,
+                    tailLengthSeconds: 1.5,
+                },
+            },
+        };
+        const planned = plan(
+            [
+                {
+                    type: 'restoreFreezeState',
+                    payload: {
+                        trackId: 'live',
+                        expected: { frozen: false, freezeState: { status: 'unfrozen' } },
+                        replacement,
+                    },
+                },
+            ],
+            'live'
+        );
+
+        expect(planned).toMatchObject({
+            frozen: true,
+            frozenBufferId: 'freeze-buffer-1',
+            freezeState: replacement.freezeState,
+        });
+    });
+
     it('applies a preceding restoreTrack routing patch onto a surviving track unless batchRestoreTracks includes it', () => {
         const survivor = { ...createTrack({ id: 'survivor', kind: 'audio', name: 'Survivor' }), outputId: 'master' };
         const gone = createTrack({ id: 'gone', kind: 'audio', name: 'Gone' });
@@ -364,8 +445,12 @@ describe('getPlannedTrackState', () => {
             routingPatches: [
                 {
                     trackId: 'survivor',
-                    expected: { outputId: 'master', sends: [] },
-                    replacement: { outputId: 'gone', sends: [{ busId: 'bus-1', level: 0.5, preFader: true }] },
+                    expected: { midiOutputTrackId: null, outputId: 'master', sends: [] },
+                    replacement: {
+                        midiOutputTrackId: null,
+                        outputId: 'gone',
+                        sends: [{ busId: 'bus-1', level: 0.5, preFader: true }],
+                    },
                 },
             ],
             automationLaneSnapshots: [],

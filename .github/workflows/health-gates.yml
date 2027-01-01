@@ -4,8 +4,8 @@ name: Health gates
 # approval, schedule and dispatch must never create another Gate on this head.
 # Every selected check finishes before this required aggregate can succeed.
 # The workflow runs for every open, push, reopen, and draft-state change.
-# No end-to-end test runs here: nightly.yml owns the browser suites and the
-# Browser AI hardware proof. Selected checks run only when the pull request is
+# No end-to-end test runs here; the browser suites and the Browser AI hardware
+# proof run nightly. Selected checks run only when the pull request is
 # not a draft. A draft still ends in a failing Gate, never a skipped one: a
 # skipped required check passes.
 on:
@@ -36,8 +36,30 @@ jobs:
     steps:
       # Fetch only the checkout commit and its direct parents with full blobs;
       # the next step deepens ancestry to BASE_SHA only when needed.
+      # A checkout fetch can stall before any transfer speed is observed (for
+      # example while connecting), so the low-speed limit never aborts it.
+      # The 5-minute step cap then kills the whole action before its built-in
+      # retry sees a failed child; this attempt is soft-failed and the retry
+      # below gives it a fresh connection. The failed attempt stays the step
+      # outcome; continue-on-error only lets the job continue to the retry.
       - name: Checkout
+        id: scope-checkout
         timeout-minutes: 5
+        continue-on-error: true
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: '1000'
+          GIT_HTTP_LOW_SPEED_TIME: '60'
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      # The retry re-enters the pinned action as a fresh step, which removes
+      # stale git lock files from a canceled run and, if it cannot prepare the
+      # workspace, deletes its contents and reinitializes it. A failed retry is
+      # blocking; the 36-minute job budget covers 5 + 4 minutes for both attempts.
+      - name: Retry stalled scope checkout
+        if: steps.scope-checkout.outcome == 'failure'
+        timeout-minutes: 4
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         env:
           GIT_HTTP_LOW_SPEED_LIMIT: '1000'
@@ -150,7 +172,7 @@ jobs:
         continue-on-error: true
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 26.13.1
+          node-version: 26.15.1
           cache: pnpm
       - name: Install dependencies
         timeout-minutes: 5

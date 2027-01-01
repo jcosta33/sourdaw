@@ -18,29 +18,26 @@ import { constantTempoProjector } from './constantTempoProjector';
 import type { OfflineAutomationSegment } from '../../deviceStrategy/AudioDeviceStrategy';
 
 /**
- * OE-3 / SPEC-parameter-automation-coverage: an automated Fermenter
- * `oscWaveform` lane must reach the offline render, not only the monitor.
+ * An automated Fermenter `oscWaveform` lane must reach the offline render, not
+ * only the monitor.
  *
  * Live, the lane rides through `applyAutomation` → `quantiseDeviceParameterValue`
- * → `applyFermenterRuntimeParam` → `set_param('osc_waveform')`, and
- * `applyAutomationSteppedQuantisation.spec.ts` pins that it delivers a moving
- * integer stream. Offline, `scheduleTrackAutomation` asks the device strategy for
- * a binding; `NativeDspDeviceStrategy` answers only for names the node's own
- * `acceptsScheduledParam` admits, and `FERMENTER_AUTOMATION_PARAM_IDS` did not
- * carry `oscWaveform` — so the lane was dropped with a bare `continue` and the
- * bounce rendered whichever waveform the patch happened to start on.
+ * → `applyFermenterRuntimeParam` → `set_param('osc_waveform')`, delivering a
+ * moving integer stream. Offline, `scheduleTrackAutomation` asks the device
+ * strategy for a binding; `NativeDspDeviceStrategy` answers only for names the
+ * node's own `acceptsScheduledParam` admits, so a name missing from
+ * `FERMENTER_AUTOMATION_PARAM_IDS` drops the lane and the bounce renders
+ * whichever waveform the patch happened to start on.
  *
  * **What this asserts is the segment stream handed to the node, not audio.** It
  * proves the automation reached the device's scheduled-parameter port with a
- * moving value; it does not prove the rendered signal changed. The signal-level
- * null is SPEC AC-4 evidence 2 and is not obtainable in Vitest (no wasm device
- * fixture, no moving-lane fixture class).
+ * moving value; it does not prove the rendered signal changed.
  *
  * The ride is 0 → 3 and neither endpoint is the default. `oscWaveform` defaults
- * to **1** (`FermenterDescriptor.ts`), and `crates/daw-dsp/src/fermenter/layer.rs`
- * stores it as `(value as u8).min(3)` feeding `Voice::set_waveform` — 0 and 3 are
- * two different wavetables, so a guard parked at either the default or a single
- * index would be green over a parameter the engine never moved.
+ * to **1**, and the engine stores it as `(value as u8).min(3)` feeding
+ * `Voice::set_waveform` — 0 and 3 are two different wavetables, so a guard
+ * parked at either the default or a single index would be green over a
+ * parameter the engine never moved.
  */
 
 const SLEW_TICK_SECONDS = automationSlewTickSecondsForGrain(10);
@@ -155,7 +152,7 @@ describe('Fermenter oscWaveform automation in an offline render', () => {
         // the slew's own feedback dead-zones at 2 and never reaches 3.
         expect(stream.at(0)).toBe(0);
         expect(stream.at(-1)).toBe(3);
-        // Every emitted endpoint is an index the engine has. `layer.rs` stores
+        // Every emitted endpoint is an index the engine has. The engine stores
         // `(value as u8).min(3)`, so a fractional endpoint is a silent truncation
         // to a different waveform than the lane and the monitor both read.
         expect(stream.filter((value) => !Number.isInteger(value))).toEqual([]);

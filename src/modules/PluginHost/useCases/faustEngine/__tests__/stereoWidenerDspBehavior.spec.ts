@@ -12,15 +12,15 @@ import { describe, expect, it, beforeAll } from 'vitest';
 import { loadFaustCompilerForSpec } from '../../../testing/loadFaustCompilerForSpec';
 
 /**
- * Behavior proof for stereo-widener.dsp (#3728):
- * The previous dynamic ducker computed an envelope from a lowpass filter and
- * multiplied the unfiltered side by (1.0 - duck). That ducked full-band side
+ * Behavior proof for the stereo widener:
+ * A dynamic ducker that computed an envelope from a lowpass filter and
+ * multiplied the unfiltered side by (1.0 - duck) would duck full-band side
  * dynamically based on amplitude (failing at quiet levels, inverting/amplifying
  * at hot levels).
  *
- * The fix implements a true crossover highpass filter on the side signal:
- * frequencies below mono_bass are filtered out regardless of amplitude,
- * high frequencies pass intact, and mono_bass = 0 maintains exact identity.
+ * A true crossover highpass filter on the side signal filters frequencies
+ * below mono_bass out regardless of amplitude, passes high frequencies intact,
+ * and mono_bass = 0 maintains exact identity.
  */
 
 const DSP_FILE = 'src/modules/PluginHost/useCases/faustEngine/dsp/stereo-widener.dsp';
@@ -189,12 +189,11 @@ describe('stereo-widener.dsp behavior (offline render)', () => {
         expect(ratioNominal).toBeDefined();
         expect(ratioHot).toBeDefined();
 
-        // 1. Decisively attenuates 50 Hz side bass (< 0.25, ~0.10 for 1st order)
+        // 50 Hz side bass: ~0.10 for a first-order response.
         expect(ratioQuiet).toBeLessThan(0.25);
         expect(ratioNominal).toBeLessThan(0.25);
         expect(ratioHot).toBeLessThan(0.25);
 
-        // 2. Attenuation ratio is consistent across all amplitudes (< 1% variation across quiet, nominal, and hot)
         const minRatio = Math.min(...attenuationRatios);
         const maxRatio = Math.max(...attenuationRatios);
         expect((maxRatio - minRatio) / minRatio).toBeLessThan(0.01);
@@ -224,7 +223,6 @@ describe('stereo-widener.dsp behavior (offline render)', () => {
         const inSideRms = rms(inputSide, fromSample, toSample);
         const ratio = outSideRms / inSideRms;
 
-        // High frequencies pass through with full stereo width (> 0.95)
         expect(ratio).toBeGreaterThan(0.95);
     });
 
@@ -352,7 +350,6 @@ describe('stereo-widener.dsp behavior (offline render)', () => {
         ]);
         expect(maxStep(toggled.left, toggleFrame - 1, total)).toBeLessThan(2 * steadyStep);
         expect(maxStep(toggled.right, toggleFrame - 1, total)).toBeLessThan(2 * steadyStep);
-        // The crossfade ends on the new filter's steady output.
         const end = total - BLOCK_SIZE;
         expect(Math.abs((toggled.left[end] ?? 0) - (steady[to].left[end] ?? 0))).toBeLessThan(1e-3);
     });

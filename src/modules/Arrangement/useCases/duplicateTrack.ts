@@ -4,10 +4,12 @@ import { duplicateMidiClipData } from '#/modules/MIDI/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { applyDuplicatedTrackFields } from '../models/DuplicatedTrackFields';
+import { projectEntityIdsCollide, projectUsesEntityId } from '../models/ProjectEntityIds';
 import { type Clip, type Track } from '../models/Track';
 import { getAlternativeClips } from '../models/TrackAlternativeClips';
+import { trackEntityIds } from '../models/TrackUsesEntityId';
 import { getTrackById } from '../repositories/track/getTrackById';
-import { getTrackState } from '../repositories/track/getTrackState';
+import { getTrackState, type TrackState } from '../repositories/track/getTrackState';
 import { setTrackState } from '../repositories/track/setTrackState';
 import { updateTrack } from '../repositories/track/updateTrack';
 
@@ -23,7 +25,46 @@ type DuplicateTrackOptions = {
     targetTrackId?: string;
 };
 
-export function duplicateTrack(trackId: string, options: DuplicateTrackOptions = {}): Track | null {
+type DuplicateTrackCopies = {
+    readonly alternatives: Track['alternatives'];
+    readonly devices: Track['devices'];
+    readonly midiFx: Track['midiFx'];
+};
+
+function copiedTrackParts(source: Track, alternatives: Track['alternatives']): DuplicateTrackCopies {
+    return {
+        alternatives,
+        devices: source.devices.map((data) => ({
+            ...data,
+            id: `dev-dup-${crypto.randomUUID()}`,
+        })),
+        midiFx: source.midiFx.map((fx) => ({
+            ...fx,
+            id: `midifx-dup-${crypto.randomUUID()}`,
+        })),
+    };
+}
+
+function duplicateTrackCopyIdsCollide(
+    arrangementSnapshot: TrackState,
+    newTrack: Track,
+    copies: DuplicateTrackCopies
+): boolean {
+    const mintedIds = [
+        ...copies.alternatives.flatMap((alternative) => [alternative.id, ...alternative.clips.map((clip) => clip.id)]),
+        ...copies.devices.map((device) => device.id),
+        ...copies.midiFx.map((fx) => fx.id),
+        ...trackEntityIds(newTrack),
+    ];
+    return projectEntityIdsCollide(arrangementSnapshot, mintedIds);
+}
+
+type DuplicateTrackSource = {
+    readonly source: Track;
+    readonly arrangementSnapshot: TrackState;
+};
+
+function prepareDuplicateTrackSource(trackId: string, targetTrackId?: string): DuplicateTrackSource | null {
     const source = getTrackById(trackId);
     if (!source || source.kind === 'master') {
         return null;
@@ -37,14 +78,21 @@ export function duplicateTrack(trackId: string, options: DuplicateTrackOptions =
     if (!arrangementSnapshot) {
         return null;
     }
-    const previousArrangement = arrangementSnapshot;
-
-    if (options.targetTrackId && arrangementSnapshot.tracks.some((track) => track.id === options.targetTrackId)) {
+    if (targetTrackId !== undefined && projectUsesEntityId(arrangementSnapshot, targetTrackId)) {
         return null;
     }
+    return { source, arrangementSnapshot };
+}
+
+export function duplicateTrack(trackId: string, options: DuplicateTrackOptions = {}): Track | null {
+    const prepared = prepareDuplicateTrackSource(trackId, options.targetTrackId);
+    if (prepared === null) {
+        return null;
+    }
+    const { source, arrangementSnapshot } = prepared;
 
     const newTrackId = options.targetTrackId ?? `track-dup-${crypto.randomUUID()}`;
-    const snapshotTrackRefs = new Set(previousArrangement.tracks);
+    const snapshotTrackRefs = new Set(arrangementSnapshot.tracks);
     const midiClipCopies: ClipCopy[] = [];
     const automationClipCopies: AutomationClipCopy[] = [];
 
@@ -92,7 +140,7 @@ export function duplicateTrack(trackId: string, options: DuplicateTrackOptions =
         setTrackState({
             ...current,
             tracks,
-            selectedTrackId: restoreSelection ? previousArrangement.selectedTrackId : current.selectedTrackId,
+            selectedTrackId: restoreSelection ? arrangementSnapshot.selectedTrackId : current.selectedTrackId,
         });
     }
     try {
@@ -112,13 +160,15 @@ export function duplicateTrack(trackId: string, options: DuplicateTrackOptions =
         }
 
         // 4. Update track with copied devices, MIDI FX, sends, and alternatives
-        const copiedDevices = source.devices.map((data) => ({
-            ...data,
-            id: `dev-dup-${crypto.randomUUID()}`,
-        }));
+        const copies = copiedTrackParts(source, newAlternatives);
+        if (duplicateTrackCopyIdsCollide(arrangementSnapshot, newTrack, copies)) {
+            rollbacks.pop();
+            rollbackArrangement();
+            return null;
+        }
         updateTrack(newTrack.id, (time) =>
             applyDuplicatedTrackFields(time, source, {
-                devices: copiedDevices.map((data) => ({
+                devices: copies.devices.map((data) => ({
                     ...data,
                     // A duplicated native plugin must not share the source's live host
                     // instance: it gets its own id, minted inside this write so undo and
@@ -126,17 +176,14 @@ export function duplicateTrack(trackId: string, options: DuplicateTrackOptions =
                     // instance activated after commit hydrate to the same sound (PH-3).
                     externalInstanceId: copyExternalInstanceId(data),
                 })),
-                midiFx: source.midiFx.map((fx) => ({
-                    ...fx,
-                    id: `midifx-dup-${crypto.randomUUID()}`,
-                })),
-                alternatives: newAlternatives,
+                midiFx: copies.midiFx,
+                alternatives: copies.alternatives,
                 activeAlternativeId: newActiveAlternativeId,
             })
         );
 
         // Device state a module keeps under the device id does not travel with the device row.
-        copyDeviceStates(source.devices, copiedDevices, (rollback) => rollbacks.push(rollback));
+        copyDeviceStates(source.devices, copies.devices, (rollback) => rollbacks.push(rollback));
         if (midiClipCopies.length > 0) {
             rollbacks.push(duplicateMidiClipData({ copies: midiClipCopies }));
         }

@@ -1,4 +1,4 @@
-# ADR 0026: LLM automation command surface
+# Architecture ADR 0026: LLM automation command surface
 
 **Status:** Accepted
 

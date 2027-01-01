@@ -15,7 +15,7 @@ import { valuesEqual } from '#/utils/structuralEquality';
 
 import { readClipSatelliteEntry } from '../../stores/clipSatelliteState';
 import { timelineEditingStore } from '../../stores/timelineEditingStore';
-import { sanitizeTrackSnapshot } from '../../stores/trackStore';
+import { sanitizeTrackSnapshot } from '../../stores/trackSnapshotDecode';
 import { readClipScopedAutomationLanes } from '../../useCases/clip/readClipScopedAutomationLanes';
 import { removeClip } from '../../useCases/clip/removeClip';
 import { projectClipReplayPrefix } from '../../useCases/clipEditing/projectClipReplayPrefix';
@@ -208,7 +208,7 @@ function admittedRedoTarget(action: RemoveClipAction, context: HandlerValidation
     // Earlier group members may have shifted this target before its own removal.
     // Compare the paired capture to that completed prefix, then pin it for execute.
     const priorActions = context.actions.slice(0, context.actionIndex);
-    const projected = projectClipReplayPrefix(priorActions);
+    const projected = projectClipReplayPrefix(priorActions, undefined, context);
     const target = projected?.clips.find((owner) => owner.clip.id === action.payload.clipId);
     const expectedMidi = capturedMidi(paired.payload);
     const projectedMidi = projectedMidiTarget(action.payload.clipId, priorActions);
@@ -288,7 +288,7 @@ function batchMembersAreIndependent(action: RemoveClipAction, context: HandlerVa
         return false;
     }
     const owningTrackId =
-        projectClipReplayPrefix(context.actions.slice(0, context.actionIndex))?.clips.find(
+        projectClipReplayPrefix(context.actions.slice(0, context.actionIndex), undefined, context)?.clips.find(
             (owner) => owner.clip.id === action.payload.clipId
         )?.owningTrackId ?? findOwningTrackId(action.payload.clipId);
     if (!owningTrackId) {
@@ -440,7 +440,7 @@ export const handleRemoveClip: ActionHandler<RemoveClipAction> = createHandler<'
     // batch once a target is gone. Single-action dispatch never calls validate;
     // execute returns no-write before mutation when no track owns its target.
     validate: (action, context) =>
-        (projectClipReplayPrefix(context.actions.slice(0, context.actionIndex))?.clips.some(
+        (projectClipReplayPrefix(context.actions.slice(0, context.actionIndex), undefined, context)?.clips.some(
             (owner) => owner.clip.id === action.payload.clipId
         ) ??
             false) &&

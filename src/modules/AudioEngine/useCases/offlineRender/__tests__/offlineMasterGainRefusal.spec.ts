@@ -43,6 +43,8 @@ function unreachableTransport(): NativeGraphTransport {
         commitLevainBank: refuse('commit_levain_bank'),
         releaseLevainBank: refuse('release_levain_bank'),
         renderGraphOffline: refuse('render_graph_offline'),
+        beginGraphOffline: refuse('begin_graph_offline'),
+        nextGraphOfflineSection: refuse('next_graph_offline_section'),
         applyGraphCommands: refuse('apply_graph_commands'),
         mapGraphBatch: refuse('map_graph_batch'),
     };

@@ -1,6 +1,6 @@
-import { type BarBeatSixteenthLength, formatBarBeatSixteenthLength } from '../../models/MusicalPositionFormat';
+import { type MusicalLength, formatMeasuredMusicalLength } from '../../models/MusicalPositionFormat';
 
-/** A measured length as `bars.beats.sixteenths`. */
-export function formatMusicalLengthParts(parts: BarBeatSixteenthLength): string {
-    return formatBarBeatSixteenthLength(parts);
+/** Format a measured musical length. */
+export function formatMusicalLengthParts(parts: MusicalLength): string {
+    return formatMeasuredMusicalLength(parts);
 }

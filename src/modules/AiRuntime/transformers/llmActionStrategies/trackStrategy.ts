@@ -427,7 +427,7 @@ export const trackStrategyRegistry = createLlmActionStrategyRegistry<
 >(trackStrategyDefinitions, trackActionNames);
 
 function isTrackCallName(value: string): value is TrackCallName {
-    return trackActionNames.some((actionName) => actionName === value);
+    return (trackActionNames as readonly string[]).includes(value);
 }
 
 export function bridgeTrackToolCall(input: TrackStrategyInput): RuntimeAction | LlmActionRejection | null {

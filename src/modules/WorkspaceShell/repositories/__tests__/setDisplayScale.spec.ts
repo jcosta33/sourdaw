@@ -23,6 +23,7 @@ describe('setDisplayScale', () => {
         document.documentElement.style.removeProperty('zoom');
         document.documentElement.style.removeProperty('overflow');
         document.documentElement.style.removeProperty('width');
+        document.documentElement.style.removeProperty('--display-scale');
         document.body.removeAttribute('style');
         document.body.replaceChildren();
         vi.clearAllMocks();
@@ -37,6 +38,7 @@ describe('setDisplayScale', () => {
             setDisplayScale(scale);
 
             expect(desktopSetZoomFactor).toHaveBeenCalledWith(scale);
+            expect(document.documentElement.style.getPropertyValue('--display-scale')).toBe(String(scale));
             expect(document.documentElement.style.zoom).toBe('');
             expect(document.documentElement.style.fontSize).toBe('');
             expect(document.documentElement.style.height).toBe('100%');

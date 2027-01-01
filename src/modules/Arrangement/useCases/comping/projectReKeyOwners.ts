@@ -6,28 +6,47 @@ import { replaceBaseGapAudioSources } from '../../stores/takeLaneWriteJournal';
 
 import { reconcileTransitionBaseGaps } from './reconcileTakeReKeySources';
 import { reconcileTransitionRegions } from './reconcileTransitionRegions';
+import { resolveModifiedTakeSelected } from './resolveModifiedTakeSelected';
+import { resolveRestoredTakeSelected } from './resolveRestoredTakeSelected';
 
 function projectReKeyTakes(liveTakes: readonly Take[], from: readonly Take[], to: readonly Take[]): Take[] {
     const fromById = new Map(from.map((take) => [take.id, take]));
-    const toIds = new Set(to.map((take) => take.id));
+    const fromIds = new Set(fromById.keys());
+    const toById = new Map(to.map((take) => [take.id, take]));
     const liveById = new Map(liveTakes.map((take) => [take.id, take]));
-    let hasSelectedTake = liveTakes.some((take) => take.selected && (toIds.has(take.id) || !fromById.has(take.id)));
+    let hasSelectedTake = liveTakes.some((take) => take.selected && (toById.has(take.id) || !fromIds.has(take.id)));
     const takes: Take[] = [];
     for (const target of to) {
         const source = fromById.get(target.id);
         const live = liveById.get(target.id);
         const modified = !source || !valuesEqual({ ...source, selected: false }, { ...target, selected: false });
         if (modified && live) {
-            takes.push({ ...target, selected: live.selected });
+            const selected = resolveModifiedTakeSelected({
+                target,
+                reconciled: takes,
+                live: liveTakes,
+                toById,
+                fromIds,
+                liveSelected: live.selected,
+            });
+            hasSelectedTake = hasSelectedTake || selected;
+            takes.push({ ...target, selected });
         } else if (modified) {
-            const selected = target.selected && !hasSelectedTake;
+            const selected = resolveRestoredTakeSelected({
+                target,
+                reconciled: takes,
+                live: liveTakes,
+                toById,
+                fromIds,
+                hasSelectedTake,
+            });
             hasSelectedTake = hasSelectedTake || selected;
             takes.push({ ...target, selected });
         } else if (live) {
             takes.push(live);
         }
     }
-    takes.push(...liveTakes.filter((take) => !fromById.has(take.id) && !toIds.has(take.id)));
+    takes.push(...liveTakes.filter((take) => !fromIds.has(take.id) && !toById.has(take.id)));
     return takes;
 }
 

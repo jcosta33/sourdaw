@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
@@ -26,6 +26,17 @@ vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: mocks.notify }))
 const INSTANCE = 'inst-text';
 // base64 'c2F2ZWQ=' decodes to the bytes of "saved".
 const SAVED_CHUNK = 'c2F2ZWQ=';
+
+/** Every production source file of the native plugins module family. */
+function readPluginsModuleFamily(): string {
+    const commands = resolve(process.cwd(), 'crates/sourdaw-native/src/commands');
+    const pluginsDirectory = resolve(commands, 'plugins');
+    const entries = readdirSync(pluginsDirectory);
+    const sourceNames = entries.filter((name) => name.endsWith('.rs') && name !== 'tests.rs');
+    const sortedNames = sourceNames.sort();
+    const modules = sortedNames.map((name) => readFileSync(resolve(pluginsDirectory, name), 'utf8'));
+    return [readFileSync(resolve(commands, 'plugins.rs'), 'utf8'), ...modules].join('\n');
+}
 
 /** What Electron rejects a command with when the main process threw `text`. */
 function refusedByHost(command: string, text: string): Error {
@@ -55,7 +66,7 @@ function activate(stateChunk?: string, identity: { portableId?: string; pluginNa
     return activateExternalPlugin({ pluginId: 'path-hash-old', ...identity, instanceId: INSTANCE, stateChunk });
 }
 
-/** The native host's refusal for a plugin it holds no record of, as `plugins.rs` words it. */
+/** The native host's refusal for a plugin it holds no record of, as the plugins module family words it. */
 function unrecorded(pluginId: string): string {
     return `Plugin ${pluginId} is not in the plugin registry and no scanned location is recorded for it. Scan the folder it is installed in to add it.`;
 }
@@ -139,7 +150,7 @@ describe('the text a failed activation shows on its slot', () => {
     });
 
     it('recognises the wording the native host actually gives for an unrecorded plugin', () => {
-        const source = readFileSync(resolve(process.cwd(), 'crates/sourdaw-native/src/commands/plugins.rs'), 'utf8');
+        const source = readPluginsModuleFamily();
         const wording = source.split('\n').find((line) => line.includes('is not in the plugin registry'));
 
         expect(isUnrecordedPluginFailure(wording ?? '')).toBe(true);

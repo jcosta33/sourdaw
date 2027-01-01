@@ -2,6 +2,16 @@ import { type Page } from '@playwright/test';
 
 import { expect, test } from './e2eTest';
 import { launch_new_project, setupWorkspace } from './e2eUtils';
+import {
+    choosePianoRollChordType,
+    choosePianoRollScaleType,
+    choosePianoRollSnap,
+    expectPianoRollOption,
+    expectPianoRollScaleKey,
+    pianoRollTool,
+    togglePianoRollOption,
+    togglePianoRollScaleKey,
+} from './helpers/pianoRollToolbar';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 
@@ -41,72 +51,58 @@ test.describe('Piano roll toolbar toggles', () => {
     });
 
     test('Fold, Constrain, and Paint round-trip through pressed', async ({ page }) => {
-        const fold = page.getByRole('button', { name: 'Toggle fold to scale', exact: true });
-        const constrain = page.getByRole('button', { name: 'Constrain notes to scale', exact: true });
-        const paint = page.getByRole('button', { name: 'Toggle paint mode', exact: true });
+        const paint = pianoRollTool(page, 'Paint');
 
-        await expect(fold).not.toHaveAttribute('aria-pressed', 'true');
-        await expect(constrain).not.toHaveAttribute('aria-pressed', 'true');
-        await expect(paint).not.toHaveAttribute('aria-pressed', 'true');
+        await expectPianoRollScaleKey(page, 'Fold', false);
+        await expectPianoRollScaleKey(page, 'Constrain', false);
+        await expect(paint).not.toHaveAttribute('aria-checked', 'true');
 
-        await fold.click();
-        await constrain.click();
+        await togglePianoRollScaleKey(page, 'Fold');
+        await togglePianoRollScaleKey(page, 'Constrain');
         await paint.click();
-        await expect(fold).toHaveAttribute('aria-pressed', 'true');
-        await expect(constrain).toHaveAttribute('aria-pressed', 'true');
-        await expect(paint).toHaveAttribute('aria-pressed', 'true');
+        await expectPianoRollScaleKey(page, 'Fold', true);
+        await expectPianoRollScaleKey(page, 'Constrain', true);
+        await expect(paint).toHaveAttribute('aria-checked', 'true');
 
-        await fold.click();
-        await constrain.click();
-        await paint.click();
-        await expect(fold).not.toHaveAttribute('aria-pressed', 'true');
-        await expect(constrain).not.toHaveAttribute('aria-pressed', 'true');
-        await expect(paint).not.toHaveAttribute('aria-pressed', 'true');
+        await togglePianoRollScaleKey(page, 'Fold');
+        await togglePianoRollScaleKey(page, 'Constrain');
+        await pianoRollTool(page, 'Select').click();
+        await expectPianoRollScaleKey(page, 'Fold', false);
+        await expectPianoRollScaleKey(page, 'Constrain', false);
+        await expect(paint).not.toHaveAttribute('aria-checked', 'true');
     });
 
     test('Chord stamp reveals Chord type and hides it when Chord turns off', async ({ page }) => {
-        const chord = page.getByRole('button', { name: 'Toggle chord stamp mode', exact: true });
-        const chordType = page.getByRole('combobox', { name: 'Chord type', exact: true });
+        const chord = pianoRollTool(page, 'Chord');
 
-        await expect(chord).not.toHaveAttribute('aria-pressed', 'true');
-        await expect(chordType).toHaveCount(0);
-
-        await chord.click();
-        await expect(chord).toHaveAttribute('aria-pressed', 'true');
-        await expect(chordType).toBeVisible();
-        await expect(chordType).toHaveValue('major');
-
-        await chordType.selectOption('minor');
-        await expect(chordType).toHaveValue('minor');
+        await expect(chord).not.toHaveAttribute('aria-checked', 'true');
+        await expect(chord).toHaveAccessibleName('Chord');
 
         await chord.click();
-        await expect(chord).not.toHaveAttribute('aria-pressed', 'true');
-        await expect(chordType).toHaveCount(0);
+        await expect(chord).toHaveAttribute('aria-checked', 'true');
+        await expect(chord).toHaveAccessibleName('Chord, major');
+
+        await choosePianoRollChordType(page, 'minor');
+
+        await pianoRollTool(page, 'Select').click();
+        await expect(chord).not.toHaveAttribute('aria-checked', 'true');
+        await expect(chord).toHaveAccessibleName('Chord');
     });
 
     test('Ghost starts on and Snap 1/32 becomes the exclusive snap', async ({ page }) => {
-        const ghost = page.getByRole('button', { name: 'Toggle ghost notes', exact: true });
-        // Note-value labels (#4801): the default gridSnap 0.25 beats is the
-        // 1/16 pill; the clicked gridSnap 0.125 beats is the 1/32 pill.
-        const snap16 = page.getByRole('button', { name: '1/16', exact: true });
-        const snap32 = page.getByRole('button', { name: '1/32', exact: true });
+        const ghost = /^Ghost notes/;
+        await expectPianoRollOption(page, ghost, true);
+        await togglePianoRollOption(page, ghost);
+        await expectPianoRollOption(page, ghost, false);
 
-        await expect(ghost).toHaveAttribute('aria-pressed', 'true');
-        await ghost.click();
-        await expect(ghost).not.toHaveAttribute('aria-pressed', 'true');
-
-        await expect(snap16).toHaveAttribute('aria-pressed', 'true');
-        await expect(snap32).not.toHaveAttribute('aria-pressed', 'true');
-
-        await snap32.click();
-        await expect(snap32).toHaveAttribute('aria-pressed', 'true');
-        await expect(snap16).not.toHaveAttribute('aria-pressed', 'true');
+        // Note-value labels (#4801): the default gridSnap 0.25 beats is 1/16; 0.125 beats is 1/32.
+        await expect(page.getByTestId('toolbar-snap')).toHaveAccessibleName('Snap 1/16');
+        await choosePianoRollSnap(page, '1/32');
     });
 
     test('scale type changes from chromatic to major', async ({ page }) => {
-        const type = page.getByRole('combobox', { name: 'Scale type', exact: true });
-        await expect(type).toHaveValue('chromatic');
-        await type.selectOption('major');
-        await expect(type).toHaveValue('major');
+        await expect(page.getByTestId('toolbar-scale')).toHaveText('Chromatic');
+        await choosePianoRollScaleType(page, 'Major');
+        await expect(page.getByTestId('toolbar-scale')).toHaveText('C Major');
     });
 });

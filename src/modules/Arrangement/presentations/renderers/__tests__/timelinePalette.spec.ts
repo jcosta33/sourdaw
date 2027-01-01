@@ -8,6 +8,7 @@ import {
     limitChroma,
     mixOklab,
     parseCssColor,
+    scaleLightness,
     scaleChroma,
     type Rgba,
 } from '#/utils/UI/signalInk';
@@ -19,7 +20,7 @@ import {
     removeTimelineTestTokens,
 } from '../../../__tests__/timelineThemeTokens';
 import { SECTION_COLORS, TRACK_COLOR_PALETTE } from '../../../models/ColorPalette';
-import { clipFade, clipInkVariant, CONTENT_SHARE_BEHIND_TAKE_NAME } from '../clipAppearance';
+import { clipFade, clipInkVariant, CONTENT_SHARE_BEHIND_TAKE_NAME, OVERLAP_BODY_ALPHA } from '../clipAppearance';
 import { getPlayheadShape } from '../playheadShape';
 import { readTimelinePalette, type TakeInk, type TimelineInk, type TimelinePalette } from '../timelinePalette';
 import { COMP_REGION_ALPHA, TAKE_NAME_INK } from '../timelineRows';
@@ -401,9 +402,18 @@ const over = (ink: Rgba, alpha: number, ground: Rgba): Rgba => [
     1,
 ];
 
+/** The 8-bit fill the renderers emit; the palette's stored rgba remains raw. */
+function emittedFill(fill: Rgba): Rgba {
+    const [red, green, blue, alpha] = clampRgba(fill);
+    return [Math.round(red * 255) / 255, Math.round(green * 255) / 255, Math.round(blue * 255) / 255, alpha];
+}
+
 const CLIP_LOOKS = [false, true].flatMap((muted) =>
     [false, true].flatMap((selected) => [false, true].map((ghost) => ({ muted, selected, ghost })))
 );
+/** A clip of each look the renderer can draw; muted clips do not also draw a ghost. */
+const STACK_LOOKS = CLIP_LOOKS.filter(({ muted, ghost }) => !(muted && ghost));
+const WHITE: Rgba = [1, 1, 1, 1];
 
 type ClipGround = {
     body: Rgba;
@@ -412,6 +422,8 @@ type ClipGround = {
     underNotes: Rgba;
     underTakeName: Rgba;
     underTakeNotes: Rgba;
+    /** The body, and that body with its waveform and notes at their drawn strength. */
+    outline: Rgba[];
 };
 
 /** Every body a clip of `color` can show, over the lane, with the content thinned behind a name on it. */
@@ -430,9 +442,412 @@ function clipGrounds(palette: TimelinePalette, color: string, looks = CLIP_LOOKS
                 underNotes: over(ink.content.rgba, fade.underName, body),
                 underTakeName: over(ink.content.rgba, fade.content * CONTENT_SHARE_BEHIND_TAKE_NAME, body),
                 underTakeNotes: over(ink.content.rgba, CONTENT_SHARE_BEHIND_TAKE_NAME, body),
+                outline: [body, over(ink.content.rgba, fade.content, body), over(ink.content.rgba, 1, body)],
             };
         });
     });
+}
+
+type StackGrounds = { bodies: Rgba[]; all: Rgba[] };
+
+/** Every body and content ground of a stack, composed as it is drawn, without the palette's name pruning. */
+function stackGrounds(palette: TimelinePalette, stack: readonly string[], thinned: boolean): StackGrounds {
+    let bodies = [palette.lane.rgba];
+    let all = [palette.lane.rgba];
+    const share = thinned ? CONTENT_SHARE_BEHIND_TAKE_NAME : 1;
+    for (const [index, color] of stack.entries()) {
+        const nextBodies: Rgba[] = [];
+        const nextAll: Rgba[] = [];
+        for (const { muted, selected, ghost } of STACK_LOOKS) {
+            const ink = palette.clipInk(color, clipInkVariant({ muted, selected }));
+            const fade = clipFade({ muted, ghost });
+            const bodyAlpha = fade.body * (index > 0 ? OVERLAP_BODY_ALPHA : 1);
+            const contentAlphas = Array.from(new Set([fade.content, 1]), (alpha) => alpha * share);
+            for (const paint of [ink.bodyTop, ink.bodyBottom]) {
+                for (const ground of bodies) {
+                    nextBodies.push(over(paint.rgba, bodyAlpha, ground));
+                }
+                for (const ground of all) {
+                    const body = over(paint.rgba, bodyAlpha, ground);
+                    nextAll.push(body, ...contentAlphas.map((alpha) => over(ink.content.rgba, alpha, body)));
+                }
+            }
+        }
+        bodies = nextBodies;
+        all = nextAll;
+    }
+    return { bodies, all };
+}
+
+function shownTrackColour(theme: 'dark' | 'light', color: string): Rgba {
+    if (theme === 'dark') {
+        return clampRgba(parseCssColor(color) ?? [0.4, 0.4, 0.4, 1]);
+    }
+    return clampRgba(limitChroma(parseCssColor(liftSignalColor(color)) ?? [0.4, 0.4, 0.4, 1], 0.14));
+}
+
+/**
+ * The fill the existing name-only rule gives a take over `grounds`: the shown colour while its
+ * emitted 8-bit fill's name reads, otherwise the colour moved only as far as the name needs. The
+ * fill gate is pinned against this independent calculation, not against the palette's own fill
+ * search.
+ */
+function nameOnlyFillFromGrounds(
+    palette: TimelinePalette,
+    theme: 'dark' | 'light',
+    trackColor: string,
+    grounds: readonly Rgba[]
+): Rgba {
+    const shown = shownTrackColour(theme, trackColor);
+    const name = palette[TAKE_NAME_INK].rgba;
+    const reads = (fill: Rgba): boolean =>
+        grounds.every((ground) => {
+            const behind = over(emittedFill(fill), 0.65, ground);
+            const tinted = over(palette.comp.rgba, COMP_REGION_ALPHA, behind);
+            return contrast(name, behind) >= 4.5 && contrast(name, tinted) >= 4.5;
+        });
+    if (reads(shown)) {
+        return shown;
+    }
+    const moved = (kept: number): Rgba => {
+        if (luminance(name) > luminance(palette.lane.rgba)) {
+            return clampRgba(scaleLightness(shown, kept));
+        }
+        return clampRgba(mixOklab(shown, kept, WHITE));
+    };
+    let good = 0;
+    let bad = 1;
+    for (let step = 0; step < 16; step++) {
+        const middle = (good + bad) / 2;
+        if (reads(moved(middle))) {
+            good = middle;
+        } else {
+            bad = middle;
+        }
+    }
+    return moved(good);
+}
+
+/** The name-only fill over every name ground and lane the stacks make. */
+function nameOnlyFill(
+    palette: TimelinePalette,
+    theme: 'dark' | 'light',
+    trackColor: string,
+    stacks: readonly (readonly string[])[]
+): Rgba {
+    const lanes = [palette.lane.rgba, palette.folderRow.rgba, palette.folderLane.rgba];
+    return nameOnlyFillFromGrounds(palette, theme, trackColor, [
+        ...stacks.flatMap((stack) => stackGrounds(palette, stack, true).all),
+        ...lanes,
+    ]);
+}
+
+type GroundBox = { lo: Rgba; hi: Rgba };
+type StackPaint = { body: Rgba; bodyAlpha: number; content: Rgba; contentAlphas: readonly number[] };
+
+/** One level of a stack's paints, matching the looks and fades the renderer can draw. */
+function stackPaints(palette: TimelinePalette, color: string, index: number, thinned: boolean): StackPaint[] {
+    const share = thinned ? CONTENT_SHARE_BEHIND_TAKE_NAME : 1;
+    return STACK_LOOKS.flatMap(({ muted, selected, ghost }) => {
+        const ink = palette.clipInk(color, clipInkVariant({ muted, selected }));
+        const fade = clipFade({ muted, ghost });
+        const bodyAlpha = fade.body * (index > 0 ? OVERLAP_BODY_ALPHA : 1);
+        const contentAlphas = Array.from(new Set([fade.content, 1]), (alpha) => alpha * share);
+        return [ink.bodyTop, ink.bodyBottom].map((paint) => ({
+            body: paint.rgba,
+            bodyAlpha,
+            content: ink.content.rgba,
+            contentAlphas,
+        }));
+    });
+}
+
+/** The channel-wise box covering `grounds`. */
+function groundBox(grounds: readonly Rgba[]): GroundBox {
+    let lo: Rgba = [Infinity, Infinity, Infinity, 1];
+    let hi: Rgba = [-Infinity, -Infinity, -Infinity, 1];
+    for (const [red, green, blue] of grounds) {
+        lo = [Math.min(lo[0], red), Math.min(lo[1], green), Math.min(lo[2], blue), 1];
+        hi = [Math.max(hi[0], red), Math.max(hi[1], green), Math.max(hi[2], blue), 1];
+    }
+    return { lo, hi };
+}
+
+function mergeGroundBoxes(one: GroundBox, other: GroundBox): GroundBox {
+    return {
+        lo: [Math.min(one.lo[0], other.lo[0]), Math.min(one.lo[1], other.lo[1]), Math.min(one.lo[2], other.lo[2]), 1],
+        hi: [Math.max(one.hi[0], other.hi[0]), Math.max(one.hi[1], other.hi[1]), Math.max(one.hi[2], other.hi[2]), 1],
+    };
+}
+
+function overBox(ink: Rgba, alpha: number, box: GroundBox): GroundBox {
+    return { lo: over(ink, alpha, box.lo), hi: over(ink, alpha, box.hi) };
+}
+
+/** The eight corners of `box`, where its channel-wise extremes meet. */
+function boxCorners({ lo, hi }: GroundBox): Rgba[] {
+    return [lo[0], hi[0]].flatMap((red) =>
+        [lo[1], hi[1]].flatMap((green) => [lo[2], hi[2]].map((blue): Rgba => [red, green, blue, 1]))
+    );
+}
+
+/** The box covering every ground a level's paints make over `box`. */
+function paintBox(box: GroundBox, paints: readonly StackPaint[], bodiesOnly: boolean): GroundBox {
+    let result = groundBox([]);
+    for (const paint of paints) {
+        const body = overBox(paint.body, paint.bodyAlpha, box);
+        result = mergeGroundBoxes(result, body);
+        if (!bodiesOnly) {
+            for (const alpha of paint.contentAlphas) {
+                result = mergeGroundBoxes(result, overBox(paint.content, alpha, body));
+            }
+        }
+    }
+    return result;
+}
+
+/** Every body and content ground of a deep stack, as boxes covering them. */
+function stackBoxes(palette: TimelinePalette, stack: readonly string[]): { bodies: GroundBox; all: GroundBox } {
+    let bodies = groundBox([palette.lane.rgba]);
+    let all = bodies;
+    for (const [index, color] of stack.entries()) {
+        const paints = stackPaints(palette, color, index, false);
+        bodies = paintBox(bodies, paints, true);
+        all = paintBox(all, paints, false);
+    }
+    return { bodies, all };
+}
+
+/** The Pareto-hard grounds for a light name, or the darkest for a dark one. */
+function hardestGrounds(grounds: readonly Rgba[], lightName: boolean): Rgba[] {
+    const towards = lightName ? 1 : -1;
+    const covers = (one: Rgba, other: Rgba): boolean =>
+        towards * (one[0] - other[0]) >= 0 && towards * (one[1] - other[1]) >= 0 && towards * (one[2] - other[2]) >= 0;
+
+    let hardest: Rgba[] = [];
+    for (const ground of grounds) {
+        if (!hardest.some((kept) => covers(kept, ground))) {
+            hardest = hardest.filter((kept) => !covers(ground, kept));
+            hardest.push(ground);
+        }
+    }
+    return hardest;
+}
+
+function composeGroundPoints(grounds: readonly Rgba[], paints: readonly StackPaint[], bodiesOnly: boolean): Rgba[] {
+    return grounds.flatMap((ground) =>
+        paints.flatMap((paint) => {
+            const body = over(paint.body, paint.bodyAlpha, ground);
+            if (bodiesOnly) {
+                return [body];
+            }
+            return [body, ...paint.contentAlphas.map((alpha) => over(paint.content, alpha, body))];
+        })
+    );
+}
+
+/** Every name ground of a stack the palette's pruning could keep, without its cap. */
+function stackNameFrontier(palette: TimelinePalette, stack: readonly string[]): Rgba[] {
+    const lightName = luminance(palette[TAKE_NAME_INK].rgba) > luminance(palette.lane.rgba);
+    let grounds = [palette.lane.rgba];
+    for (const [index, color] of stack.entries()) {
+        grounds = hardestGrounds(
+            composeGroundPoints(grounds, stackPaints(palette, color, index, true), false),
+            lightName
+        );
+    }
+    return grounds;
+}
+
+/**
+ * The name box the cap keeps: exact thinned frontiers until one exceeds 1024, then one box carried
+ * through the remaining clips by its corners.
+ */
+function nameBoxAtCap(palette: TimelinePalette, stack: readonly string[]): GroundBox {
+    const lightName = luminance(palette[TAKE_NAME_INK].rgba) > luminance(palette.lane.rgba);
+    let grounds = [palette.lane.rgba];
+    for (const [index, color] of stack.entries()) {
+        grounds = hardestGrounds(
+            composeGroundPoints(grounds, stackPaints(palette, color, index, true), false),
+            lightName
+        );
+        if (grounds.length > 1024) {
+            let box = groundBox(grounds);
+            for (const [offset, rest] of stack.slice(index + 1).entries()) {
+                const paints = stackPaints(palette, rest, index + 1 + offset, true);
+                box = groundBox(boxCorners(box).flatMap((corner) => composeGroundPoints([corner], paints, false)));
+            }
+            return box;
+        }
+    }
+    return groundBox(grounds);
+}
+
+/** Whether `line` sits outside `box`'s light range and reads at its nearest end. */
+function readsBox(box: GroundBox, line: Rgba): boolean {
+    const value = luminance(line);
+    if (value > luminance(box.hi)) {
+        return contrast(line, box.hi) >= 3;
+    }
+    if (value < luminance(box.lo)) {
+        return contrast(line, box.lo) >= 3;
+    }
+    return false;
+}
+
+/** The boxes a deep take's outline reads over: chosen categories separate, other merged. */
+function stackOutlineBoxes(
+    palette: TimelinePalette,
+    take: TakeInk,
+    boxes: { bodies: GroundBox; all: GroundBox },
+    laneBox: GroundBox,
+    chosen: boolean
+): GroundBox[] {
+    if (!chosen) {
+        return [mergeGroundBoxes(groundBox([palette.lane.rgba]), overBox(palette.lane.rgba, 0.6, boxes.all))];
+    }
+    return [
+        boxes.bodies,
+        overBox(take.fill.rgba, take.fillAlpha, boxes.all),
+        laneBox,
+        overBox(take.fill.rgba, take.fillAlpha, laneBox),
+    ];
+}
+
+/** Names and both outlines of a deep stack read over the grounds it can make. */
+function expectDeepTakeReadable(
+    palette: TimelinePalette,
+    trackColor: string,
+    stack: readonly string[]
+): {
+    outlinesRead: boolean;
+    outlinesReadUnderComp: boolean;
+    minNameContrast: number;
+    minNameContrastUnderComp: number;
+    outlineChecks: number;
+    nameChecks: number;
+} {
+    const boxes = stackBoxes(palette, stack);
+    const lanes = [palette.lane.rgba, palette.folderRow.rgba, palette.folderLane.rgba];
+    const laneBox = groundBox(lanes);
+    const names = [...stackNameFrontier(palette, stack), ...lanes];
+    const comp = (color: Rgba): Rgba => over(palette.comp.rgba, COMP_REGION_ALPHA, color);
+    const name = palette[TAKE_NAME_INK].rgba;
+    let outlinesRead = true;
+    let outlinesReadUnderComp = true;
+    let minNameContrast = Number.POSITIVE_INFINITY;
+    let minNameContrastUnderComp = Number.POSITIVE_INFINITY;
+    let outlineChecks = 0;
+    let nameChecks = 0;
+
+    for (const chosen of [false, true]) {
+        const take = palette.takeInk(trackColor, [stack], chosen);
+        const lineBoxes = stackOutlineBoxes(palette, take, boxes, laneBox, chosen);
+        const label = chosen ? 'chosen' : 'other';
+
+        const plainOutlineReads = lineBoxes.every((box) => readsBox(box, take.line.rgba));
+        const compOutlineReads = lineBoxes.every((box) => {
+            const tinted = overBox(palette.comp.rgba, COMP_REGION_ALPHA, box);
+            return readsBox(tinted, comp(take.line.rgba));
+        });
+        expect(plainOutlineReads, `${label} outline`).toBe(true);
+        expect(compOutlineReads, `${label} outline under comp`).toBe(true);
+        outlinesRead = outlinesRead && plainOutlineReads;
+        outlinesReadUnderComp = outlinesReadUnderComp && compOutlineReads;
+        outlineChecks += 2;
+
+        for (const ground of names) {
+            const behind = over(emittedFill(take.fill.rgba), take.fillAlpha, ground);
+            const plainContrast = contrast(name, behind);
+            const compContrast = contrast(name, comp(behind));
+            expect(plainContrast, `${label} name`).toBeGreaterThanOrEqual(4.5);
+            expect(compContrast, `${label} name under comp`).toBeGreaterThanOrEqual(4.5);
+            minNameContrast = Math.min(minNameContrast, plainContrast);
+            minNameContrastUnderComp = Math.min(minNameContrastUnderComp, compContrast);
+            nameChecks += 2;
+        }
+    }
+    return {
+        outlinesRead,
+        outlinesReadUnderComp,
+        minNameContrast,
+        minNameContrastUnderComp,
+        outlineChecks,
+        nameChecks,
+    };
+}
+
+/**
+ * Both names and both outlines of a deep stack read over the grounds they are drawn on. The
+ * chosen name is read over the thinned name grounds; the other name over the lane veil and the
+ * full clip grounds. Returns the chosen ink, the exact name-only fill and the exact frontier size.
+ */
+function expectDeepTakeNamesAndOutlines(
+    palette: TimelinePalette,
+    theme: 'dark' | 'light',
+    trackColor: string,
+    stack: readonly string[]
+): { take: TakeInk; nameOnly: Rgba; frontier: number } {
+    const boxes = stackBoxes(palette, stack);
+    const lanes = [palette.lane.rgba, palette.folderRow.rgba, palette.folderLane.rgba];
+    const laneBox = groundBox(lanes);
+    const frontier = stackNameFrontier(palette, stack);
+    const names = [...frontier, ...lanes];
+    const comp = (color: Rgba): Rgba => over(palette.comp.rgba, COMP_REGION_ALPHA, color);
+    const name = palette[TAKE_NAME_INK].rgba;
+    const other = palette.takeInk(trackColor, [stack], false);
+    const chosen = palette.takeInk(trackColor, [stack], true);
+
+    for (const { isChosen, take } of [
+        { isChosen: false, take: other },
+        { isChosen: true, take: chosen },
+    ]) {
+        const lineBoxes = stackOutlineBoxes(palette, take, boxes, laneBox, isChosen);
+        const label = isChosen ? 'chosen' : 'other';
+
+        const plainOutlineReads = lineBoxes.every((box) => readsBox(box, take.line.rgba));
+        const compOutlineReads = lineBoxes.every((box) => {
+            const tinted = overBox(palette.comp.rgba, COMP_REGION_ALPHA, box);
+            return readsBox(tinted, comp(take.line.rgba));
+        });
+        expect(plainOutlineReads, `${label} outline`).toBe(true);
+        expect(compOutlineReads, `${label} outline under comp`).toBe(true);
+
+        const nameGrounds = isChosen ? names : [boxes.all.lo, boxes.all.hi, ...lanes];
+        for (const ground of nameGrounds) {
+            const behind = over(emittedFill(take.fill.rgba), take.fillAlpha, ground);
+            expect(contrast(name, behind), `${label} name`).toBeGreaterThanOrEqual(4.5);
+            expect(contrast(name, comp(behind)), `${label} name under comp`).toBeGreaterThanOrEqual(4.5);
+        }
+    }
+
+    const nameOnly = nameOnlyFillFromGrounds(palette, theme, trackColor, names);
+    return { take: chosen, nameOnly, frontier: frontier.length };
+}
+
+/** A chosen take over every exact per-stack name frontier and lane, plain and under comp. */
+function multiStackNameContrasts(
+    palette: TimelinePalette,
+    trackColor: string,
+    stacks: readonly (readonly string[])[]
+): {
+    frontiers: number[];
+    minNameContrast: number;
+    minNameContrastUnderComp: number;
+} {
+    const lanes = [palette.lane.rgba, palette.folderRow.rgba, palette.folderLane.rgba];
+    const frontiers = stacks.map((stack) => stackNameFrontier(palette, stack));
+    const grounds = [...frontiers.flat(), ...lanes];
+    const take = palette.takeInk(trackColor, stacks, true);
+    const name = palette[TAKE_NAME_INK].rgba;
+    const comp = (color: Rgba): Rgba => over(palette.comp.rgba, COMP_REGION_ALPHA, color);
+    const behind = grounds.map((ground) => over(emittedFill(take.fill.rgba), take.fillAlpha, ground));
+
+    return {
+        frontiers: frontiers.map((frontier) => frontier.length),
+        minNameContrast: Math.min(...behind.map((ground) => contrast(name, ground))),
+        minNameContrastUnderComp: Math.min(...behind.map((ground) => contrast(name, comp(ground)))),
+    };
 }
 
 describe('take names in the light theme', () => {
@@ -448,8 +863,8 @@ describe('take names in the light theme', () => {
             underTakeNotes,
         ]);
         const behind = [true, false].flatMap((chosen) => {
-            const take = palette.takeInk(color, chosen);
-            return grounds.map((ground) => over(take.fill.rgba, take.fillAlpha, ground));
+            const take = palette.takeInk(color, [[color]], chosen);
+            return grounds.map((ground) => over(emittedFill(take.fill.rgba), take.fillAlpha, ground));
         });
 
         const plain = Math.min(...behind.map((ground) => contrast(name, ground)));
@@ -495,12 +910,24 @@ describe('the selected clip ring in the dark theme', () => {
 });
 
 /**
- * What a take's outline must read on: the chosen one's on the bodies it can lie on and on its fill
- * over them, another's on its own veil over them. Both on the lane.
+ * What a take's outline must read on: the chosen one's on the bodies it can lie on, its fill over
+ * every body and content ground and the lanes it can lie on; another's on its own veil over them and
+ * the lane.
  */
-function outlineGrounds(palette: TimelinePalette, take: TakeInk, bodies: readonly Rgba[], chosen: boolean): Rgba[] {
-    const filled = bodies.map((body) => over(take.fill.rgba, take.fillAlpha, body));
-    return chosen ? [...bodies, ...filled, palette.lane.rgba] : [...filled, palette.lane.rgba];
+function outlineGrounds(
+    palette: TimelinePalette,
+    take: TakeInk,
+    grounds: readonly ClipGround[],
+    chosen: boolean
+): Rgba[] {
+    const bodies = grounds.map(({ body }) => body);
+    const all = grounds.flatMap(({ outline }) => outline);
+    const lanes = [palette.lane.rgba, palette.folderRow.rgba, palette.folderLane.rgba];
+    const filled = all.map((ground) => over(take.fill.rgba, take.fillAlpha, ground));
+    if (chosen) {
+        return [...bodies, ...filled, ...lanes, ...lanes.map((lane) => over(take.fill.rgba, take.fillAlpha, lane))];
+    }
+    return [palette.lane.rgba, ...filled];
 }
 
 describe('takes in the dark theme', () => {
@@ -509,13 +936,18 @@ describe('takes in the dark theme', () => {
     it.each(OFFERED_COLOURS)('draws the chosen take of a %s track in its own colour and veils the others', (color) => {
         const palette = readTimelinePalette();
 
-        const chosen = palette.takeInk(color, true);
-        const other = palette.takeInk(color, false);
+        const chosen = palette.takeInk(color, [[color]], true);
+        const other = palette.takeInk(color, [[color]], false);
 
         expect(channels(chosen.fill.rgba)).toEqual(channels(clampRgba(parseCssColor(color)!)));
         expect(channels(other.fill.rgba)).toEqual(channels(palette.lane.rgba));
-        // Neither outline is near white, and the other takes' is grey where the chosen one's is coloured.
-        expect(luminance(chosen.line.rgba)).toBeLessThan(luminance(palette.textSecondary.rgba));
+        // The other take's outline is grey. The chosen one can be lighter than textSecondary and
+        // must still read on every ground it lies on.
+        const comp = (colour: Rgba) => over(palette.comp.rgba, COMP_REGION_ALPHA, colour);
+        for (const ground of outlineGrounds(palette, chosen, clipGrounds(palette, color), true)) {
+            expect(contrast(chosen.line.rgba, ground)).toBeGreaterThanOrEqual(3);
+            expect(contrast(comp(chosen.line.rgba), comp(ground))).toBeGreaterThanOrEqual(3);
+        }
         expect(luminance(other.line.rgba)).toBeLessThan(luminance(palette.textSecondary.rgba));
         expect(channels(other.line.rgba)).not.toEqual(channels(chosen.line.rgba));
     });
@@ -525,7 +957,7 @@ describe('takes in the dark theme', () => {
         const ratios = TRACK_COLOR_PALETTE.map((color) => {
             const body = palette.clipInk(color, 'rest').bodyBottom.rgba;
             const [chosen, other] = [true, false].map((selected) => {
-                const take = palette.takeInk(color, selected);
+                const take = palette.takeInk(color, [[color]], selected);
                 return over(take.fill.rgba, take.fillAlpha, body);
             });
             return separation(chosen!, other!);
@@ -553,21 +985,20 @@ describe.each(['dark', 'light'] as const)('take marks in the %s theme', (theme) 
         };
 
         for (const trackColor of OFFERED_COLOURS) {
-            for (const selected of [true, false]) {
-                const take = palette.takeInk(trackColor, selected);
-                for (const { color, grounds } of clips) {
-                    if (color === trackColor) {
-                        continue;
-                    }
+            for (const { color, grounds } of clips) {
+                if (color === trackColor) {
+                    continue;
+                }
+                for (const selected of [true, false]) {
+                    const take = palette.takeInk(trackColor, [[color]], selected);
                     const pair = `${selected ? 'chosen' : 'other'} ${trackColor} take on a ${color} clip`;
-                    const bodies = grounds.map(({ body }) => body);
-                    for (const ground of outlineGrounds(palette, take, bodies, selected)) {
+                    for (const ground of outlineGrounds(palette, take, grounds, selected)) {
                         keepWorst(worstLine, contrast(take.line.rgba, ground), pair);
                         keepWorst(worstLine, contrast(comp(take.line.rgba), comp(ground)), pair);
                     }
                     for (const { body, underTakeName, underTakeNotes } of grounds) {
                         for (const ground of [body, underTakeName, underTakeNotes]) {
-                            const behind = over(take.fill.rgba, take.fillAlpha, ground);
+                            const behind = over(emittedFill(take.fill.rgba), take.fillAlpha, ground);
                             for (const drawn of [behind, comp(behind)]) {
                                 keepWorst(worstName, contrast(palette[TAKE_NAME_INK].rgba, drawn), pair);
                             }
@@ -585,14 +1016,9 @@ describe.each(['dark', 'light'] as const)('take marks in the %s theme', (theme) 
         const palette = readTimelinePalette();
 
         for (const selected of [true, false]) {
-            const take = palette.takeInk(color, selected);
+            const take = palette.takeInk(color, [[color]], selected);
             const grounds = clipGrounds(palette, color);
-            const under = outlineGrounds(
-                palette,
-                take,
-                grounds.map(({ body }) => body),
-                selected
-            );
+            const under = outlineGrounds(palette, take, grounds, selected);
             const comp = (colour: Rgba) => over(palette.comp.rgba, COMP_REGION_ALPHA, colour);
             const lines = under.flatMap((ground) => [
                 contrast(take.line.rgba, ground),
@@ -602,7 +1028,7 @@ describe.each(['dark', 'light'] as const)('take marks in the %s theme', (theme) 
             expect(Math.min(...lines)).toBeLessThan(3.6);
             for (const { underTakeName, underTakeNotes } of grounds) {
                 for (const ground of [underTakeName, underTakeNotes]) {
-                    const behind = comp(over(take.fill.rgba, take.fillAlpha, ground));
+                    const behind = comp(over(emittedFill(take.fill.rgba), take.fillAlpha, ground));
                     expect(contrast(palette[TAKE_NAME_INK].rgba, behind)).toBeGreaterThanOrEqual(4.5);
                 }
             }
@@ -766,11 +1192,11 @@ describe.each(['dark', 'light'] as const)('takes of any held colour in the %s th
 
     it.each(HELD_COLOURS)('reads the name of a chosen %s take at 4.5:1', (color) => {
         const palette = readTimelinePalette();
-        const take = palette.takeInk(color, true);
+        const take = palette.takeInk(color, [[color]], true);
 
         for (const { body, underTakeName, underTakeNotes } of clipGrounds(palette, color)) {
             for (const ground of [body, underTakeName, underTakeNotes]) {
-                const behind = over(take.fill.rgba, take.fillAlpha, ground);
+                const behind = over(emittedFill(take.fill.rgba), take.fillAlpha, ground);
                 for (const drawn of [behind, comp(palette, behind)]) {
                     expect(contrast(palette[TAKE_NAME_INK].rgba, drawn)).toBeGreaterThanOrEqual(4.5);
                 }
@@ -780,16 +1206,11 @@ describe.each(['dark', 'light'] as const)('takes of any held colour in the %s th
 
     it.each(HELD_COLOURS)('keeps both outlines of a %s take at 3:1 outside and on their own fill', (color) => {
         const palette = readTimelinePalette();
-        const lanes = [palette.lane.rgba, palette.folderRow.rgba, palette.folderLane.rgba];
-        const bodies = clipGrounds(palette, color).map(({ body }) => body);
+        const grounds = clipGrounds(palette, color);
 
         for (const chosen of [true, false]) {
-            const take = palette.takeInk(color, chosen);
-            const grounds = [...outlineGrounds(palette, take, bodies, chosen)];
-            if (chosen) {
-                grounds.push(...lanes);
-            }
-            const ratios = grounds.flatMap((ground) => [
+            const take = palette.takeInk(color, [[color]], chosen);
+            const ratios = outlineGrounds(palette, take, grounds, chosen).flatMap((ground) => [
                 contrast(take.line.rgba, ground),
                 contrast(comp(palette, take.line.rgba), comp(palette, ground)),
             ]);
@@ -797,17 +1218,283 @@ describe.each(['dark', 'light'] as const)('takes of any held colour in the %s th
         }
     });
 
-    it.runIf(theme === 'dark')('darkens the fill of a bright stored colour only as far as the name needs', () => {
+    it('keeps the outlines and names of every take over every held clip colour', () => {
         const palette = readTimelinePalette();
-        const take = palette.takeInk('#ffffff', true);
+        const lanes = [palette.lane.rgba, palette.folderRow.rgba, palette.folderLane.rgba];
+        const clips = HELD_COLOURS.map((color) => ({ color, grounds: clipGrounds(palette, color) }));
+        const worstLine = { ratio: Number.POSITIVE_INFINITY, pair: '' };
+        const worstName = { ratio: Number.POSITIVE_INFINITY, pair: '' };
+        const keepWorst = (worst: typeof worstLine, ratio: number, pair: string) => {
+            if (ratio < worst.ratio) {
+                worst.ratio = ratio;
+                worst.pair = pair;
+            }
+        };
 
-        const ratios = clipGrounds(palette, '#ffffff').map(({ underTakeNotes }) => {
-            const behind = over(take.fill.rgba, take.fillAlpha, underTakeNotes);
+        for (const { color, grounds } of clips) {
+            const bodies = grounds.map(({ body }) => body);
+            const all = grounds.flatMap(({ outline }) => outline);
+            for (const trackColor of TRACK_COLOR_PALETTE) {
+                for (const chosen of [true, false]) {
+                    const take = palette.takeInk(trackColor, [[color]], chosen);
+                    const pair = `${chosen ? 'chosen' : 'other'} ${trackColor} take on a ${color} clip`;
+                    const filled = all.map((ground) => over(take.fill.rgba, take.fillAlpha, ground));
+                    const laneFilled = lanes.map((lane) => over(take.fill.rgba, take.fillAlpha, lane));
+                    let lineGrounds: Rgba[];
+                    if (chosen) {
+                        lineGrounds = [...bodies, ...filled, ...lanes, ...laneFilled];
+                    } else {
+                        lineGrounds = [palette.lane.rgba, ...filled];
+                    }
+                    for (const ground of lineGrounds) {
+                        keepWorst(worstLine, contrast(take.line.rgba, ground), pair);
+                        keepWorst(worstLine, contrast(comp(palette, take.line.rgba), comp(palette, ground)), pair);
+                    }
+                    for (const { body, underTakeName, underTakeNotes } of grounds) {
+                        for (const ground of [body, underTakeName, underTakeNotes]) {
+                            const behind = over(emittedFill(take.fill.rgba), take.fillAlpha, ground);
+                            for (const drawn of [behind, comp(palette, behind)]) {
+                                keepWorst(worstName, contrast(palette[TAKE_NAME_INK].rgba, drawn), pair);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        expect(worstLine.ratio, worstLine.pair).toBeGreaterThanOrEqual(3);
+        expect(worstName.ratio, worstName.pair).toBeGreaterThanOrEqual(4.5);
+    });
+
+    it.runIf(theme === 'dark')('darkens a bright held fill only as far as its name and outlines need', () => {
+        const palette = readTimelinePalette();
+        const take = palette.takeInk('#ffffff', [['#ffffff']], true);
+        const nameOnly = nameOnlyFill(palette, theme, '#ffffff', [['#ffffff']]);
+        const grounds = clipGrounds(palette, '#ffffff');
+        const lanes = [palette.lane.rgba, palette.folderRow.rgba, palette.folderLane.rgba];
+        const filled = grounds.flatMap(({ outline }) =>
+            outline.map((ground) => over(take.fill.rgba, take.fillAlpha, ground))
+        );
+        const lineGrounds = [
+            ...grounds.map(({ body }) => body),
+            ...filled,
+            ...lanes,
+            ...lanes.map((lane) => over(take.fill.rgba, take.fillAlpha, lane)),
+        ];
+
+        const nameRatios = grounds.map(({ underTakeNotes }) => {
+            const behind = over(emittedFill(take.fill.rgba), take.fillAlpha, underTakeNotes);
             return contrast(palette[TAKE_NAME_INK].rgba, comp(palette, behind));
         });
+        const lineRatios = lineGrounds.flatMap((ground) => [
+            contrast(take.line.rgba, ground),
+            contrast(comp(palette, take.line.rgba), comp(palette, ground)),
+        ]);
 
-        expect(luminance(take.fill.rgba)).toBeLessThan(1);
-        expect(Math.min(...ratios)).toBeLessThan(4.6);
+        expect(channels(take.fill.rgba)).toEqual([81, 81, 81]);
+        expect(channels(nameOnly)).toEqual([88, 88, 88]);
+        expect(Math.min(...nameRatios)).toBeGreaterThanOrEqual(4.5);
+        expect(Math.min(...nameRatios)).toBeLessThan(4.9);
+        expect(Math.min(...lineRatios)).toBeGreaterThanOrEqual(3);
+        expect(Math.min(...lineRatios)).toBeLessThan(3.2);
+    });
+});
+
+describe.each(['dark', 'light'] as const)('the cause-based take fill gate in the %s theme', (theme) => {
+    beforeEach(() => applyTheme(theme));
+
+    const comp = (palette: TimelinePalette, colour: Rgba) => over(palette.comp.rgba, COMP_REGION_ALPHA, colour);
+
+    const arbitraryClips = [
+        ...new Set([
+            ...IMPORT_COLOURS,
+            '#ffffff',
+            '#ffff00',
+            '#000000',
+            '#00ff00',
+            '#336699',
+            'oklch(0.6 0.15 200)',
+            'oklch(0.9 0.1 80)',
+            'not-a-colour',
+        ]),
+    ];
+
+    /** The fill gate's actual and expected channels for a chosen take, with its label. */
+    const nameOnlyFillFor = (palette: TimelinePalette, trackColor: string, stack: readonly string[]) => {
+        const take = palette.takeInk(trackColor, [stack], true);
+        const expected = nameOnlyFill(palette, theme, trackColor, [stack]);
+        return {
+            actual: channels(take.fill.rgba),
+            expected: channels(expected),
+            label: `${trackColor} take over ${stack.join(' -> ')}`,
+        };
+    };
+
+    it('keeps every offered track and clip pair to the shown fill or the name-only fill', () => {
+        const palette = readTimelinePalette();
+
+        for (const trackColor of OFFERED_COLOURS) {
+            for (const clipColor of OFFERED_COLOURS) {
+                const { actual, expected, label } = nameOnlyFillFor(palette, trackColor, [clipColor]);
+                expect(actual, label).toEqual(expected);
+            }
+        }
+    });
+
+    it('keeps an offered track over any clip to the shown fill or the name-only fill', () => {
+        const palette = readTimelinePalette();
+
+        for (const trackColor of OFFERED_COLOURS) {
+            for (const clipColor of arbitraryClips) {
+                const { actual, expected, label } = nameOnlyFillFor(palette, trackColor, [clipColor]);
+                expect(actual, label).toEqual(expected);
+            }
+        }
+    });
+
+    it('keeps an arbitrary track over any offered single clip to the shown fill or the name-only fill', () => {
+        const palette = readTimelinePalette();
+
+        for (const trackColor of arbitraryClips) {
+            for (const clipColor of OFFERED_COLOURS) {
+                const { actual, expected, label } = nameOnlyFillFor(palette, trackColor, [clipColor]);
+                expect(actual, label).toEqual(expected);
+            }
+        }
+    });
+
+    it('keeps every canonical track over the custom white, yellow and black clips off the outline fill', () => {
+        const palette = readTimelinePalette();
+
+        for (const trackColor of TRACK_COLOR_PALETTE) {
+            for (const clipColor of ['#ffffff', '#ffff00', '#000000']) {
+                const { actual, expected, label } = nameOnlyFillFor(palette, trackColor, [clipColor]);
+                expect(actual, label).toEqual(expected);
+            }
+        }
+    });
+
+    it('moves a mixed arbitrary stack only past its name-only fill, as far as its outlines need', () => {
+        const palette = readTimelinePalette();
+        const trackColor = '#ef4444';
+        const stack = ['oklch(0.40 0.08 250)', '#ffffff'] as const;
+        const take = palette.takeInk(trackColor, [stack], true);
+        const nameOnly = nameOnlyFill(palette, theme, trackColor, [stack]);
+        const lanes = [palette.lane.rgba, palette.folderRow.rgba, palette.folderLane.rgba];
+
+        // The palette reads a take over every clip look, waveform and notes, so check all their grounds.
+        const full = stackGrounds(palette, stack, false);
+        const names = stackGrounds(palette, stack, true).all;
+        const lineGrounds = [
+            ...full.bodies,
+            ...full.all.map((ground) => over(take.fill.rgba, take.fillAlpha, ground)),
+            ...lanes,
+            ...lanes.map((lane) => over(take.fill.rgba, take.fillAlpha, lane)),
+        ];
+        const lineRatios = lineGrounds.flatMap((ground) => [
+            contrast(take.line.rgba, ground),
+            contrast(comp(palette, take.line.rgba), comp(palette, ground)),
+        ]);
+        const nameRatios = [...names, ...lanes].flatMap((ground) => {
+            const behind = over(emittedFill(take.fill.rgba), take.fillAlpha, ground);
+            return [
+                contrast(palette[TAKE_NAME_INK].rgba, behind),
+                contrast(palette[TAKE_NAME_INK].rgba, comp(palette, behind)),
+            ];
+        });
+
+        expect(channels(take.fill.rgba)).toEqual(theme === 'dark' ? [208, 31, 41] : channels(nameOnly));
+        expect(channels(nameOnly)).toEqual(theme === 'dark' ? [221, 49, 53] : channels(take.fill.rgba));
+        expect(Math.min(...nameRatios)).toBeGreaterThanOrEqual(4.5);
+        expect(Math.min(...lineRatios)).toBeGreaterThanOrEqual(3);
+    });
+});
+
+describe('the chosen take outline after a clamped fade in the dark theme', () => {
+    beforeEach(() => applyTheme('dark'));
+
+    it('reads the emitted chosen line at 3:1 over every chosen outline ground', () => {
+        const palette = readTimelinePalette();
+        const clipColor = 'oklch(0.40 0.08 250)';
+        const take = palette.takeInk('#00ff00', [[clipColor]], true);
+        const grounds = outlineGrounds(palette, take, clipGrounds(palette, clipColor), true);
+        const comp = (color: Rgba): Rgba => over(palette.comp.rgba, COMP_REGION_ALPHA, color);
+        const line = emittedFill(take.line.rgba);
+        const ratios = grounds.flatMap((ground) => [contrast(line, ground), contrast(comp(line), comp(ground))]);
+
+        expect(line.every((channel) => channel >= 0 && channel <= 1)).toBe(true);
+        expect(Math.min(...ratios)).toBeGreaterThanOrEqual(3);
+    });
+});
+
+describe('the chosen take outline after a fallback fade in the dark theme', () => {
+    beforeEach(() => applyTheme('dark'));
+
+    it('returns a line that reads over the comp-tinted chosen outline box at 3.05', () => {
+        const palette = readTimelinePalette();
+        const stack = ['#000000', 'oklch(0.80 0.15 20)', '#ff0000', '#ffff00'];
+        const take = palette.takeInk('#ef4444', [stack], true);
+        const boxes = stackBoxes(palette, stack);
+        const lanes = [palette.lane.rgba, palette.folderRow.rgba, palette.folderLane.rgba];
+        const laneBox = groundBox(lanes);
+        const lineBoxes = stackOutlineBoxes(palette, take, boxes, laneBox, true);
+        const comp = over(palette.comp.rgba, COMP_REGION_ALPHA, take.line.rgba);
+
+        for (const box of lineBoxes) {
+            const tinted = overBox(palette.comp.rgba, COMP_REGION_ALPHA, box);
+            expect(luminance(comp)).toBeGreaterThan(luminance(tinted.hi));
+            expect(contrast(comp, tinted.hi)).toBeGreaterThanOrEqual(3.05);
+        }
+    });
+});
+
+describe('an arbitrary saved track over a 4-deep saved stack in the dark theme', () => {
+    beforeEach(() => applyTheme('dark'));
+
+    it('keeps the take at its name-only fill', () => {
+        const palette = readTimelinePalette();
+        const trackColor = '#ef4444';
+        const stack = ['oklch(0.9 0.15 90)', 'oklch(0.9 0.15 165)', 'oklch(0.9 0.15 320)', 'oklch(0.9 0.15 200)'];
+
+        const { take, nameOnly } = expectDeepTakeNamesAndOutlines(palette, 'dark', trackColor, stack);
+
+        expect(channels(nameOnly)).toEqual([206, 27, 40]);
+        expect(channels(take.fill.rgba)).toEqual(channels(nameOnly));
+    });
+});
+
+describe.each(['dark', 'light'] as const)('deep overlapping take stacks in the %s theme', (theme) => {
+    beforeEach(() => applyTheme(theme));
+
+    it.each([4, 8])('reads the chosen name and both outlines on a %d-deep offered stack', (depth) => {
+        const palette = readTimelinePalette();
+
+        const checked = expectDeepTakeReadable(palette, TRACK_COLOR_PALETTE[0], TRACK_COLOR_PALETTE.slice(0, depth));
+        expect(checked.outlinesRead).toBe(true);
+        expect(checked.outlinesReadUnderComp).toBe(true);
+        expect(checked.minNameContrast).toBeGreaterThanOrEqual(4.5);
+        expect(checked.minNameContrastUnderComp).toBeGreaterThanOrEqual(4.5);
+        expect(checked.outlineChecks).toBeGreaterThan(0);
+        expect(checked.nameChecks).toBeGreaterThan(0);
+    });
+
+    it('keeps every offered track at the name-only fill over 4-deep and 8-deep offered stacks', () => {
+        const palette = readTimelinePalette();
+        const lanes = [palette.lane.rgba, palette.folderRow.rgba, palette.folderLane.rgba];
+        const stacks = [4, 8].map((depth) => {
+            const colors = TRACK_COLOR_PALETTE.slice(0, depth);
+            return { depth, colors, nameGrounds: [...stackNameFrontier(palette, colors), ...lanes] };
+        });
+
+        for (const offeredTrack of OFFERED_COLOURS) {
+            for (const { depth, colors, nameGrounds } of stacks) {
+                const take = palette.takeInk(offeredTrack, [colors], true);
+                const expected = nameOnlyFillFromGrounds(palette, theme, offeredTrack, nameGrounds);
+                expect(channels(take.fill.rgba), `${offeredTrack} over a ${depth}-deep stack`).toEqual(
+                    channels(expected)
+                );
+            }
+        }
     });
 });
 
@@ -850,16 +1537,153 @@ describe('the light theme', () => {
         const color = 'oklch(0.38 0.09 0)';
         const shown = clampRgba(limitChroma(parseCssColor(liftSignalColor(color))!, 0.14));
 
-        const take = palette.takeInk(color, true);
+        const take = palette.takeInk(color, [[color]], true);
 
         const ratios = clipGrounds(palette, color).map(({ underTakeNotes }) => {
-            const behind = over(take.fill.rgba, take.fillAlpha, underTakeNotes);
+            const behind = over(emittedFill(take.fill.rgba), take.fillAlpha, underTakeNotes);
             return contrast(palette[TAKE_NAME_INK].rgba, over(palette.comp.rgba, COMP_REGION_ALPHA, behind));
         });
         expect(luminance(take.fill.rgba)).toBeGreaterThan(luminance(shown));
         expect(Math.min(...ratios)).toBeGreaterThanOrEqual(4.5);
         expect(Math.min(...ratios)).toBeLessThan(4.6);
         expect(luminance(take.line.rgba)).toBeLessThan(luminance(shown));
+    });
+});
+
+describe('deep offered stacks beyond the name-ground cap in the light theme', () => {
+    beforeEach(() => applyTheme('light'));
+
+    it('keeps both names and outlines readable and records the covering box fill', () => {
+        const palette = readTimelinePalette();
+        const trackColor = 'oklch(0.40 0.08 70)';
+        const stack = [
+            'oklch(0.42 0.06 200)',
+            'oklch(0.40 0.07 0)',
+            'oklch(0.40 0.06 270)',
+            'oklch(0.38 0.08 330)',
+            'oklch(0.38 0.08 200)',
+            'oklch(0.38 0.08 330)',
+            'oklch(0.38 0.08 330)',
+            'oklch(0.40 0.08 250)',
+            'oklch(0.38 0.09 0)',
+            'oklch(0.39 0.08 45)',
+        ];
+
+        const { take, nameOnly, frontier } = expectDeepTakeNamesAndOutlines(palette, 'light', trackColor, stack);
+
+        // The exact frontier is above the 1024 name-ground cap, so the palette uses its covering box.
+        // An offered-only stack cannot take outline-driven fill movement, so the difference is the name box.
+        expect(frontier).toBe(1161);
+        expect(frontier).toBeGreaterThan(1024);
+        expect(channels(take.fill.rgba)).toEqual([191, 143, 85]);
+        expect(channels(nameOnly)).toEqual([190, 142, 83]);
+        expect(channels(take.fill.rgba)).not.toEqual(channels(nameOnly));
+    });
+});
+
+describe('deep custom stacks beyond the name-ground cap in the dark theme', () => {
+    beforeEach(() => applyTheme('dark'));
+
+    it('reads the chosen name at the covering box light end and records the box fill', () => {
+        const palette = readTimelinePalette();
+        const trackColor = '#ffffff';
+        const stack = [
+            'oklch(0.9 0.15 90)',
+            'oklch(0.9 0.15 95)',
+            'oklch(0.9 0.15 165)',
+            'oklch(0.9 0.15 320)',
+            'oklch(0.9 0.15 160)',
+            'oklch(0.9 0.15 160)',
+            'oklch(0.9 0.15 175)',
+            'oklch(0.9 0.15 355)',
+            'oklch(0.9 0.15 195)',
+            'oklch(0.9 0.15 205)',
+            'oklch(0.9 0.15 100)',
+            'oklch(0.9 0.15 295)',
+        ];
+        const lanes = [palette.lane.rgba, palette.folderRow.rgba, palette.folderLane.rgba];
+        const frontier = stackNameFrontier(palette, stack);
+        const nameBox = mergeGroundBoxes(nameBoxAtCap(palette, stack), groundBox(lanes));
+        const take = palette.takeInk(trackColor, [stack], true);
+        const exactNameOnly = nameOnlyFillFromGrounds(palette, 'dark', trackColor, [...frontier, ...lanes]);
+        const name = palette[TAKE_NAME_INK].rgba;
+        const behind = over(emittedFill(take.fill.rgba), take.fillAlpha, nameBox.hi);
+        const tinted = over(palette.comp.rgba, COMP_REGION_ALPHA, behind);
+
+        // The exact frontier reaches 1669 on the twelfth clip, so the palette uses the covering box.
+        expect(frontier.length).toBe(1669);
+        expect(frontier.length).toBeGreaterThan(1024);
+        expect(channels(nameBox.hi)).toEqual([146, 152, 157]);
+        expect(channels(take.fill.rgba)).toEqual([73, 73, 73]);
+        expect(channels(exactNameOnly)).toEqual([73, 73, 73]);
+        expect(channels(take.fill.rgba)).toEqual(channels(exactNameOnly));
+        expect(contrast(name, behind)).toBeGreaterThanOrEqual(4.5);
+        expect(contrast(name, tinted)).toBeGreaterThanOrEqual(4.5);
+    });
+});
+
+describe('take names over multiple deep stacks beyond the accumulated cap in the light theme', () => {
+    beforeEach(() => applyTheme('light'));
+
+    it('reads the chosen name over every ground of two 8-deep hex stacks', () => {
+        const palette = readTimelinePalette();
+        const stacks = [
+            ['#2d16b1', '#e068d2', '#46cede', '#3d6222', '#0b6eaf', '#cfe45e', '#6d0a76', '#224135'],
+            ['#3d4391', '#f67f15', '#f7e85b', '#e3ddf8', '#2bb8fa', '#41156d', '#71f691', '#d6f384'],
+        ];
+
+        const checked = multiStackNameContrasts(palette, '#ef4444', stacks);
+
+        // The per-stack frontiers total 1537, above the 1024 accumulated budget.
+        expect(checked.frontiers).toEqual([877, 660]);
+        expect(checked.frontiers.reduce((total, count) => total + count, 0)).toBe(1537);
+        expect(checked.minNameContrast).toBeGreaterThanOrEqual(4.5);
+        expect(checked.minNameContrastUnderComp).toBeGreaterThanOrEqual(4.5);
+    });
+
+    it('reads the chosen name over every ground when the fourth stack crosses the cap', () => {
+        const palette = readTimelinePalette();
+        const stacks = [
+            [
+                'oklch(0.60 0.25 300)',
+                'oklch(0.65 0.20 10)',
+                'oklch(0.88 0.10 230)',
+                'oklch(0.85 0.12 50)',
+                'oklch(0.90 0.15 320)',
+                'oklch(0.90 0.15 165)',
+                'oklch(0.85 0.12 50)',
+                'oklch(0.95 0.05 180)',
+            ],
+            [
+                'oklch(0.88 0.10 230)',
+                'oklch(0.90 0.15 90)',
+                'oklch(0.50 0.20 100)',
+                'oklch(0.75 0.18 260)',
+                'oklch(0.85 0.12 50)',
+                'oklch(0.55 0.22 200)',
+                'oklch(0.75 0.18 260)',
+                'oklch(0.90 0.15 165)',
+            ],
+            [
+                'oklch(0.39 0.07 110)',
+                'oklch(0.42 0.07 250)',
+                'oklch(0.38 0.08 30)',
+                'oklch(0.38 0.09 20)',
+                'oklch(0.40 0.06 340)',
+                'oklch(0.38 0.09 0)',
+                'oklch(0.40 0.07 0)',
+                'oklch(0.40 0.08 70)',
+            ],
+            Array.from({ length: 8 }, () => '#ffffff'),
+        ];
+
+        const checked = multiStackNameContrasts(palette, '#336699', stacks);
+
+        // The per-stack frontiers total 1025; the fourth stack's first clip crosses the budget.
+        expect(checked.frontiers).toEqual([428, 503, 93, 1]);
+        expect(checked.frontiers.reduce((total, count) => total + count, 0)).toBe(1025);
+        expect(checked.minNameContrast).toBeGreaterThanOrEqual(4.5);
+        expect(checked.minNameContrastUnderComp).toBeGreaterThanOrEqual(4.5);
     });
 });
 
@@ -879,11 +1703,11 @@ const LIGHT_TOKENS = {
     playhead: '#5a2c12',
     playheadGlow: 'rgba(226, 164, 90, 0.45)',
     textPrimary: '#292521',
-    textSecondary: '#4c4540',
-    textTertiary: '#5f5750',
-    selection: '#305f88',
-    ghost: '#53406b',
-    linked: '#0f343a',
+    textSecondary: '#423c37',
+    textTertiary: '#4d4640',
+    selection: '#1f4c86',
+    ghost: '#4d3c65',
+    linked: '#084f52',
     comp: '#1b6339',
 };
 const LIGHT_TOKEN_NAMES = Object.keys(LIGHT_TOKENS) as (keyof typeof LIGHT_TOKENS)[];

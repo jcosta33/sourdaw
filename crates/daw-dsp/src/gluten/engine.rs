@@ -400,16 +400,38 @@ impl GlutenEngine {
 
     pub fn process_block(&mut self, left: &mut [f32], right: &mut [f32]) {
         if self.bypassed {
+            let len = left.len().min(right.len());
+            let mut input_peak = 0.0_f32;
+
             if self.gain_match_bypass && self.output_loudness > 1e-10 && self.input_loudness > 1e-10
             {
                 // Gain-matched bypass: compensate output level to match input loudness
                 let compensation = (self.input_loudness / self.output_loudness).sqrt();
                 let comp_clamped = compensation.clamp(0.1, 10.0);
-                for i in 0..left.len().min(right.len()) {
+                for i in 0..len {
+                    input_peak = input_peak.max(left[i].abs()).max(right[i].abs());
                     left[i] *= comp_clamped;
                     right[i] *= comp_clamped;
                 }
+            } else {
+                for i in 0..len {
+                    input_peak = input_peak.max(left[i].abs()).max(right[i].abs());
+                }
             }
+
+            // Bypassed audio still drives the readouts: they describe the signal
+            // that leaves, and a bypassed device reduces nothing.
+            let mut output_peak = 0.0_f32;
+            for i in 0..len {
+                let out_l = left[i];
+                let out_r = right[i];
+                output_peak = output_peak.max(out_l.abs()).max(out_r.abs());
+                self.rms_accum += (out_l * out_l + out_r * out_r) * 0.5;
+                self.lr_product_accum += out_l * out_r;
+                self.l_sq_accum += out_l * out_l;
+                self.r_sq_accum += out_r * out_r;
+            }
+            self.publish_block_meters(0.0, input_peak, output_peak, len);
             return;
         }
 
@@ -582,10 +604,17 @@ impl GlutenEngine {
             self.r_sq_accum += right[i] * right[i];
         }
 
-        // Update meters
+        self.publish_block_meters(gr_sum / len as f32, input_peak, output_peak, len);
+    }
+
+    /// Publish one block's meter readings. `gr_db` is the block's mean gain
+    /// reduction; the crest and phase accumulators hold the samples the block
+    /// emitted. Both the processing path and the bypass path call this, so the
+    /// readouts describe whatever the device actually emits.
+    fn publish_block_meters(&mut self, gr_db: f32, input_peak: f32, output_peak: f32, len: usize) {
         if len > 0 {
             let n = len as f32;
-            self.meter_gr_db = gr_sum / n;
+            self.meter_gr_db = gr_db;
             // Push to GR history ring buffer
             self.gr_history[self.gr_history_pos as usize] = self.meter_gr_db;
             self.gr_history_pos = self.gr_history_pos.wrapping_add(1);

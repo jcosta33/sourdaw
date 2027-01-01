@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -11,22 +11,21 @@ import { demo5_NebulaDrift } from '../createNebulaDriftDemo';
  * (addDeviceToStrip / ensureTrackStrip / waitForDevices) and worklet `?worker&url`
  * modules that need a live AudioContext, so it cannot be invoked end-to-end under
  * jsdom. The regression below therefore guards the one piece of baked data the fix
- * corrects — the Grain Haze freeze state — by reading the demo source module.
+ * corrects — the Grain Haze freeze state — by reading the demo's production source
+ * closure: every non-test module in this demo directory.
  *
- * The bug: the demo set
- *   tGrainHaze.freezeState = { status: 'frozen', frozenBufferId: 'demo-grain-haze-frozen' }
- * but never wrote that buffer id to audioBufferCache. The freeze-aware export and
- * scheduling paths (renderOffline.ts, offlineRender/scheduleTrackClips.ts,
- * scheduling/scheduleMidiNotes.ts) key off `freezeState.status === 'frozen' &&
- * freezeState.frozenBufferId`: they skip the track's clip scheduling and read the
- * absent buffer, so every export of this demo emitted a "missing audio buffer"
- * warning and dropped Grain Haze to silence. Shipping the track unfrozen makes the
- * export schedule its live clips instead.
+ * A frozen freezeState without a cached buffer id — for example,
+ * `tGrainHaze.freezeState = { status: 'frozen', frozenBufferId: 'demo-grain-haze-frozen' }`
+ * — makes the freeze-aware export and scheduling paths skip the track's clip
+ * scheduling and read the absent buffer, so every export of this demo emits a
+ * "missing audio buffer" warning and drops Grain Haze to silence. Shipping the
+ * track unfrozen makes the export schedule its live clips instead.
  */
-const demoSource = readFileSync(
-    join(dirname(fileURLToPath(import.meta.url)), '..', 'createNebulaDriftDemo.ts'),
-    'utf8'
-);
+const demoDirectory = join(dirname(fileURLToPath(import.meta.url)), '..');
+const demoFiles = readdirSync(demoDirectory)
+    .filter((file) => file.endsWith('.ts') && !file.endsWith('.spec.ts') && !file.endsWith('.test.ts'))
+    .sort();
+const demoSource = demoFiles.map((file) => readFileSync(join(demoDirectory, file), 'utf8')).join('\n');
 
 describe('createNebulaDriftDemo', () => {
     it('exports demo5_NebulaDrift', () => {
@@ -38,14 +37,10 @@ describe('createNebulaDriftDemo', () => {
     });
 
     it('does not bake a frozen freezeState (no producer writes a frozen buffer for the demo)', () => {
-        // No track in the demo may declare a frozen freezeState, because the demo
-        // never renders/caches a frozen buffer for one to point at.
         expect(demoSource).not.toMatch(/freezeState\s*=\s*\{[^}]*status:\s*['"]frozen['"]/);
     });
 
     it('does not truncate demo device/track ids to 8 hex chars (collision risk at scale)', () => {
-        // crypto.randomUUID().slice(0, 8) yields an 8-hex-char id that collides at
-        // scale; demo ids must use the full UUID.
         expect(demoSource).not.toContain('randomUUID().slice(0, 8)');
     });
 
@@ -61,35 +56,22 @@ describe('createNebulaDriftDemo', () => {
     it('builds the demo transport on the preference-seeded state, not the unseeded model default', () => {
         // The demo's full-state transport replace runs after the store reset has
         // seeded the Recording preferences; rebuilding from the model default
-        // would silently drop that seed (#4673). Transport's new-project seed
-        // builds on the preferences.
+        // would silently drop that seed. Transport's new-project seed builds on
+        // the preferences.
         expect(demoSource).toContain('seedTransportForNewProject({ tempo: bpm');
     });
 
     /**
      * Intro audibility.
      *
-     * Reported by the owner: "the automation is setting pretty much all tracks
-     * to be mute until like the 11th bar, so the track is completely mute for a
-     * long time."
+     * The staggered gain staircase is the composition and is deliberately
+     * untouched. What these guard is that it starts from an audible floor. Both
+     * read the numeric literal rather than the surrounding text, so they fail on
+     * a value change and not on a reformat.
      *
-     * Measured cause: 18 of 23 gain lanes open at exactly 0 and hold flat zero
-     * through a staggered entry staircase (Grain 22, Halo 26, Veil 34, Sweep 40,
-     * Rising 48, Toaster bus 62, pads 70). Levain High does not reach `hero`
-     * until beat 44 — bar 11 at this project's 76 bpm, exactly where the owner
-     * said it opens up. So the only thing sounding before that was the Levain
-     * bed at 0.1, about −20 dB.
-     *
-     * The staircase is the composition and is deliberately untouched. What these
-     * guard is that it starts from an audible floor. Both read the numeric
-     * literal rather than the surrounding text, so they fail on a value change
-     * and not on a reformat.
-     *
-     * Limitation, stated rather than implied: this file asserts against source
-     * because `demo5_NebulaDrift()` wires real AudioEngine use-cases and worklet
-     * modules that need a live AudioContext, so it cannot run under jsdom (see
-     * the header). A signal-level assertion belongs to the render-parity
-     * instrumentation phase, not here.
+     * This file asserts against source because `demo5_NebulaDrift()` wires real
+     * AudioEngine use-cases and worklet modules that need a live AudioContext, so
+     * it cannot run under jsdom; a signal-level assertion belongs elsewhere.
      */
     const AUDIBLE_GAIN_FLOOR = 0.15;
 
@@ -102,9 +84,6 @@ describe('createNebulaDriftDemo', () => {
     });
 
     it('has Dark Mist already sounding at beat 0, since it carries the intro alone', () => {
-        // Dark Mist is the first texture to enter; every other texture lane is
-        // still holding flat zero. If it starts at silence the opening bars have
-        // only the Levain bed in them.
         const laneStart = demoSource.indexOf("'Mist level'");
         expect(laneStart).toBeGreaterThan(0);
 

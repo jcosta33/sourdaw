@@ -1,5 +1,5 @@
 import { test, expect } from './e2eTest';
-import { launch_new_project, setupWorkspace } from './e2eUtils';
+import { launch_new_project, open_tempo_popover, setupWorkspace } from './e2eUtils';
 
 test.describe('Transport — test-id targeted', () => {
     test.beforeEach(async ({ page }) => {
@@ -49,6 +49,7 @@ test.describe('Transport — test-id targeted', () => {
     });
 
     test('BPM spinbutton increments via keyboard', async ({ page }) => {
+        await open_tempo_popover(page);
         const bpm = page.getByTestId('transport-tempo-bpm').getByRole('spinbutton');
         await expect(bpm).toHaveAttribute('aria-valuenow', '120');
 

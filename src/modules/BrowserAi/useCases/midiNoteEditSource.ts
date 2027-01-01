@@ -18,8 +18,8 @@ let registeredSource: MidiNoteEditSource | null = null;
 
 /**
  * BrowserAi is an engine-tier module and may not import MIDI, which owns the
- * notes, so the composition root (`#/app/registerSupportingServicePorts`)
- * fills this once at boot, before `initBrowserAi` subscribes.
+ * notes, so the composition root fills this once at boot, before
+ * `initBrowserAi` subscribes.
  */
 export const midiNoteEditSource = {
     /**

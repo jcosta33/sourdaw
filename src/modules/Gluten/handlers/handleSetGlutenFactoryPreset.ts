@@ -4,7 +4,11 @@ import { type HandlerExecutionResult } from '#/utils/handlerContract';
 import { valuesEqual } from '#/utils/structuralEquality';
 
 import { type GlutenFactoryPresetAction } from '../events/glutenAppActions';
-import { DEFAULT_PATCH } from '../models/GlutenPatch';
+import {
+    applyGlutenPresetMetadataToDeviceState,
+    DEFAULT_PATCH,
+    glutenPresetMetadataFromState,
+} from '../models/GlutenPatch';
 import { GLUTEN_PRESET_PARAMETER_ORDER } from '../models/GlutenPresetParameterOrder';
 import { getGlutenFactoryPreset } from '../useCases/getGlutenFactoryPreset';
 import { encodeGlutenPresetParameters } from '../useCases/glutenParamBridge/encodeGlutenPresetParameters';
@@ -20,6 +24,8 @@ import {
 
 type Payload = GlutenFactoryPresetAction['payload'];
 type Admission = NonNullable<ReturnType<typeof captureDevicePatchCommitValidation>>;
+type GuardedOwner = NonNullable<ReturnType<typeof readGuardedOwner>>;
+type PatchState = Parameters<typeof applyDevicePatchState>[0]['next'];
 const admissions = new WeakMap<GlutenFactoryPresetAction, Admission>();
 
 function readGuardedOwner({ deviceId, trackId, deviceIds }: Payload) {
@@ -29,10 +35,16 @@ function readGuardedOwner({ deviceId, trackId, deviceIds }: Payload) {
 
 function matchesSource(payload: Payload): boolean {
     const owner = readGuardedOwner(payload);
-    return owner !== null && valuesEqual(owner.state.parameterValues, payload.before);
+    if (owner === null) {
+        return false;
+    }
+    return ownerMatchesPayloadSource(owner, payload);
 }
 
 function committedPatchName(payload: Payload): string {
+    if (payload.afterMetadata !== undefined) {
+        return payload.afterMetadata.presetName ?? DEFAULT_PATCH.name;
+    }
     const selected = getGlutenFactoryPreset(payload.presetId);
     if (selected && valuesEqual(encodeGlutenPresetParameters(selected.patch), payload.after)) {
         return selected.name;
@@ -47,6 +59,52 @@ function committedPatchName(payload: Payload): string {
     );
 }
 
+function ownerMatchesPayloadSource(owner: GuardedOwner, payload: Payload): boolean {
+    if (!valuesEqual(owner.state.parameterValues, payload.before)) {
+        return false;
+    }
+    if (payload.beforeMetadata !== undefined) {
+        return valuesEqual(glutenPresetMetadataFromState(owner.state.deviceState ?? undefined), payload.beforeMetadata);
+    }
+    return true;
+}
+
+function resolveNextDeviceState(
+    deviceState: PatchState['deviceState'],
+    afterMetadata: Payload['afterMetadata']
+): { status: 'unsupported-version' } | { status: 'ok'; deviceState: PatchState['deviceState'] } {
+    if (afterMetadata === undefined) {
+        return { status: 'ok', deviceState };
+    }
+    return applyGlutenPresetMetadataToDeviceState(deviceState, afterMetadata);
+}
+
+function committedMetadataMatches(
+    deviceState: PatchState['deviceState'],
+    afterMetadata: Payload['afterMetadata']
+): boolean {
+    if (afterMetadata === undefined) {
+        return true;
+    }
+    return valuesEqual(glutenPresetMetadataFromState(deviceState ?? undefined), afterMetadata);
+}
+
+function deliverCommittedRuntime(action: GlutenFactoryPresetAction, admission: Admission): void {
+    const { payload } = action;
+    const committed = readGuardedOwner(payload);
+    if (!committed) {
+        return;
+    }
+    if (
+        !valuesEqual(committed.state.parameterValues, payload.after) ||
+        !admission.matchesCommittedParameters(payload.after) ||
+        !committedMetadataMatches(committed.state.deviceState, payload.afterMetadata)
+    ) {
+        return;
+    }
+    syncGlutenPresetRuntime(payload.trackId, payload.deviceId, payload.after, committedPatchName(payload));
+}
+
 function executePreset(action: GlutenFactoryPresetAction): HandlerExecutionResult {
     const admission = admissions.get(action);
     admissions.delete(action);
@@ -56,15 +114,19 @@ function executePreset(action: GlutenFactoryPresetAction): HandlerExecutionResul
         !admission ||
         !owner ||
         !validGlutenFactoryPresetCapture(payload) ||
-        !valuesEqual(owner.state.parameterValues, payload.before)
+        !ownerMatchesPayloadSource(owner, payload)
     ) {
+        return { status: 'conflict' };
+    }
+    const nextChunk = resolveNextDeviceState(owner.state.deviceState, payload.afterMetadata);
+    if (nextChunk.status === 'unsupported-version') {
         return { status: 'conflict' };
     }
     const proof = admission.start();
     if (!proof) {
         return { status: 'conflict' };
     }
-    const next = { deviceState: owner.state.deviceState, parameterValues: payload.after };
+    const next = { deviceState: nextChunk.deviceState, parameterValues: payload.after };
     let validationTransferred = false;
     try {
         if (
@@ -73,16 +135,7 @@ function executePreset(action: GlutenFactoryPresetAction): HandlerExecutionResul
         ) {
             return { status: 'conflict' };
         }
-        const sync = (): void => {
-            const committed = readGuardedOwner(payload);
-            if (
-                committed &&
-                valuesEqual(committed.state.parameterValues, payload.after) &&
-                admission.matchesCommittedParameters(payload.after)
-            ) {
-                syncGlutenPresetRuntime(payload.trackId, payload.deviceId, payload.after, committedPatchName(payload));
-            }
-        };
+        const sync = (): void => deliverCommittedRuntime(action, admission);
         validationTransferred = true;
         return { status: 'written', commitValidation: proof.validation, afterCommit: sync, afterAmbiguousCommit: sync };
     } finally {
@@ -119,6 +172,7 @@ export const handleSetGlutenFactoryPreset = createHandler<'setGlutenFactoryPrese
     isNoop: ({ payload }) =>
         validGlutenFactoryPresetCapture(payload) &&
         valuesEqual(payload.before, payload.after) &&
+        (payload.beforeMetadata === undefined || valuesEqual(payload.beforeMetadata, payload.afterMetadata)) &&
         matchesSource(payload),
     validateSessionActionArguments: validGlutenFactoryPresetCapture,
     validateSessionEntry: isGlutenFactoryPresetSessionEntry,

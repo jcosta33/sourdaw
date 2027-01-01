@@ -6,6 +6,7 @@ import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegistere
 import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
 import { fillTransportRegisteredPorts } from '#/app/__tests__/fillTransportRegisteredPorts';
 import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandlerMaps';
+import { initInputMonitoringProjectAccess } from '#/app/initInputMonitoringProjectAccess';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { registerKernelPorts } from '#/app/registerKernelPorts';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
@@ -59,6 +60,36 @@ import { resetCrdtProjectAuthority } from '../../resetCrdtProjectAuthority';
 import { whenBranchStateSettled } from '../../whenBranchStateSettled';
 import { forkProjectBranch } from '../forkProjectBranch';
 import { switchBranch } from '../switchBranch';
+
+/**
+ * The global `AudioContext` stub omits `createStereoPanner`. The real TrackNode
+ * built by branch-switch reconciliation reads whatever `AudioContext` is global
+ * when the AudioEngine module first resolves, so augment the stub here in
+ * `vi.hoisted` before that import.
+ */
+vi.hoisted(() => {
+    const OriginalAudioContext = globalThis.AudioContext;
+    const createAudioParam = (value: number) => ({
+        value,
+        setValueAtTime: () => undefined,
+        linearRampToValueAtTime: () => undefined,
+        setTargetAtTime: () => undefined,
+        cancelScheduledValues: () => undefined,
+    });
+    function AudioContextWithStereoPanner(this: unknown, options?: AudioContextOptions) {
+        const base = new (
+            OriginalAudioContext as unknown as new (opts?: AudioContextOptions) => Record<string, unknown>
+        )(options);
+        return Object.assign(base, {
+            createStereoPanner: () => ({
+                pan: createAudioParam(0),
+                connect: (dest: unknown) => dest,
+                disconnect: () => undefined,
+            }),
+        });
+    }
+    globalThis.AudioContext = AudioContextWithStereoPanner as unknown as typeof AudioContext;
+});
 
 beforeEach(() => {
     fillTransportRegisteredPorts();
@@ -367,6 +398,7 @@ describe('recording terminals through actual project branch transitions', () => 
         resetCrdtProjectAuthority('recording branch ownership');
         registerCrdtStorageRuntime();
         registerProjectSlotProjections();
+        initInputMonitoringProjectAccess();
         initBranchState();
         await whenBranchStateSettled();
         clearHandlerRegistry();

@@ -1,5 +1,6 @@
 import { inject } from '#/infra/di/inject';
 import { logger } from '#/infra/logger/appLogger';
+import { readNativeClapAuxReturnRecordingRefusal } from '#/modules/AudioEngine/stores';
 import { AudioEngineToken, nativeLiveGraphSessionOffered, resumeEngine } from '#/modules/AudioEngine/useCases';
 import { captureProjectRootIdentity } from '#/modules/CrdtDocument/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
@@ -17,6 +18,7 @@ import { prepareInitialBrowserPlayback } from '../playheadScheduler/prepareIniti
 import { schedulerSession } from '../playheadScheduler/schedulerSession';
 import { startPlayheadScheduler } from '../playheadScheduler/startPlayheadScheduler';
 
+import { captureTransportMapsWitness } from './captureTransportMapsWitness';
 import { recordingLifecycle } from './recordingLifecycle';
 import { resolveRollStartBeat } from './resolveRollStartBeat';
 import { startNativeSessionAtBeat } from './startNativeSessionAtBeat';
@@ -34,10 +36,13 @@ import type { TransportState } from '../../models/TransportState';
  */
 export const startPlayback = inject({ audioEngine: AudioEngineToken })(
     ({ audioEngine }) =>
-        async function startPlayback(onRoll?: (contextSeconds: number, beat: number) => void): Promise<void> {
+        async function startPlayback(
+            onRoll?: (contextSeconds: number, beat: number) => void,
+            options?: Readonly<{ countIn: true }>
+        ): Promise<void> {
             audioEngine.beginAudioPreviewIntent().release();
             try {
-                await startPlaybackRequest(onRoll);
+                await startPlaybackRequest(onRoll, options);
             } catch (error) {
                 // Gesture callers do not await this admission. Early setup failures
                 // happened before the roll was published; report them here so the
@@ -108,18 +113,30 @@ async function startBrowserPlayback(options: {
     }
 }
 
-async function startPlaybackRequest(onRoll?: (contextSeconds: number, beat: number) => void): Promise<void> {
+function readPlaybackStartState(): TransportState | null {
     const state = getTransportState();
-    if (!state) {
-        return;
+    // A duplicate Play would re-snap the running scheduler's audio clock.
+    if (!state || state.isPlaying) {
+        return null;
     }
+    if (!state.punchInEnabled || state.punchOutBeat <= state.punchInBeat) {
+        return state;
+    }
+    // Punch can open a take from Play without an ordinary Record gesture.
+    const reason = readNativeClapAuxReturnRecordingRefusal();
+    if (reason) {
+        notifyUser(reason, 'warning');
+        return null;
+    }
+    return state;
+}
 
-    // Guard against re-entry while already playing. A second spacebar (or any
-    // duplicate trigger) would otherwise re-run `startPlayheadScheduler`, which
-    // re-snaps `lastTickTime` to the current audio-clock time. The next worker
-    // tick then sees `deltaSec ≈ 0`, advances the playhead by ~0 beats, and the
-    // transport loses one grain of forward motion. No-op if already running.
-    if (state.isPlaying) {
+async function startPlaybackRequest(
+    onRoll?: (contextSeconds: number, beat: number) => void,
+    options?: Readonly<{ countIn: true }>
+): Promise<void> {
+    const state = readPlaybackStartState();
+    if (!state) {
         return;
     }
 
@@ -168,15 +185,28 @@ async function startPlaybackRequest(onRoll?: (contextSeconds: number, beat: numb
     // letting the late roll wait for or project forward from that anchor.
     const release: HoldRelease = { contextSeconds: null };
     const hold = createNativeSessionHold({ generation, requestRoot, startPosition, release, onRoll });
+    type HeldTransport = Extract<Parameters<typeof startNativeSessionAtBeat>[2], { kind: 'held' }>;
+    const sessionTransport: {
+        kind: 'held';
+        webAudioRollingSince: () => number | null;
+        beforeRoll: () => Promise<boolean>;
+        countIn?: HeldTransport['countIn'];
+    } = {
+        kind: 'held',
+        webAudioRollingSince: () => release.contextSeconds,
+        beforeRoll: hold.beforeRoll,
+    };
+    if (options?.countIn) {
+        sessionTransport.countIn = {
+            stillOwnsRequest: hold.stillOwnsRequest,
+            mapsCurrent: captureTransportMapsWitness(),
+        };
+    }
     try {
         const session = startNativeSessionAtBeat(
             startPosition,
             state.tempo,
-            {
-                kind: 'held',
-                webAudioRollingSince: () => release.contextSeconds,
-                beforeRoll: hold.beforeRoll,
-            },
+            sessionTransport,
             strips.hostedEffectActivations
         );
         await hold.settle(session);

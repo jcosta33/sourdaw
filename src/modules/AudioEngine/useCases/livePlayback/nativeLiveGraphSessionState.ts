@@ -148,6 +148,7 @@ export type NativeLiveGraphSession = {
      * engine's attach state does.
      */
     lastSilentPluginNotice: string | null;
+    lastPartialHostedBusNotice: string | null;
     /**
      * The deferred-chain-change notice this session last showed, under the same
      * rule as the two above.
@@ -260,6 +261,7 @@ export const nativeLiveGraphSession: NativeLiveGraphSession = {
     loopFence: null,
     lastDeclineNotice: null,
     lastSilentPluginNotice: null,
+    lastPartialHostedBusNotice: null,
     lastDeferredChainNotice: null,
     livenessWatch: null,
     nativeChainByStripId: new Map(),

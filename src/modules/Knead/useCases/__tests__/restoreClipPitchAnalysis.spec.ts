@@ -45,11 +45,12 @@ function seededClipState(): KneadClipState {
 
 const updateState = vi.fn<ReturnType<typeof kneadClipOperations.read>['updateState']>(() => true);
 const updateAudio = vi.fn<ReturnType<typeof kneadClipOperations.read>['updateAudio']>(() => true);
+const findWriteRefusal = vi.fn<ReturnType<typeof kneadClipOperations.read>['findWriteRefusal']>(() => null);
 const captureRootIdentity = (): string => 'test-root';
 
 describe('restoreClipPitchAnalysis', () => {
     beforeEach(() => {
-        kneadClipOperations.configure({ updateAudio, updateState, captureRootIdentity });
+        kneadClipOperations.configure({ updateAudio, updateState, findWriteRefusal, captureRootIdentity });
         updateState.mockClear();
         kneadStore.set({ ...defaultKneadState, clips: { 'clip-1': seededClipState() } });
     });

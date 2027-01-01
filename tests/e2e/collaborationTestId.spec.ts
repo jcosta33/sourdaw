@@ -37,10 +37,8 @@ test.describe('Collaboration panel — test-id targeted', () => {
         await expect(panel).not.toBeVisible();
     });
 
-    test('collaboration toggle shows peer count (0 when not connected)', async ({ page }) => {
+    test('collaboration toggle says who is here when not connected', async ({ page }) => {
         const collab = page.getByTestId('toggle-collaboration');
-        const text = (await collab.innerText()).trim();
-        // When no session is active, it shows 0.
-        expect(text).toContain('0');
+        await expect(collab).toHaveText('Just you here');
     });
 });

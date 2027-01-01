@@ -42,7 +42,7 @@ export const DawAnalysisCard = ({
         {...props}
     >
         <div className="h-7.5 shrink-0 px-1">
-            <h3 className="text-caption leading-tight font-medium text-text-tertiary">{title}</h3>
+            <h3 className="text-caption leading-tight text-text-tertiary">{title}</h3>
             {detail ? (
                 <div
                     className="mt-0.5 truncate text-caption leading-tight text-text-tertiary"

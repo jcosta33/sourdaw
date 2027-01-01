@@ -42,7 +42,7 @@ import { setExternalClientActiveProject } from '../setExternalClientActiveProjec
 const {
     getAgentCapabilityCatalogMock,
     readNativeTransportSupportMock,
-    parseVersionedCommandBatchEnvelopeMock,
+    parseProviderVersionedCommandBatchEnvelopeMock,
     previewVersionedCommandBatchEnvelopeMock,
     executeVersionedCommandBatchEnvelopeMock,
     queryAgentDiscoveryMock,
@@ -50,7 +50,7 @@ const {
 } = vi.hoisted(() => ({
     getAgentCapabilityCatalogMock: vi.fn(),
     readNativeTransportSupportMock: vi.fn(),
-    parseVersionedCommandBatchEnvelopeMock: vi.fn(),
+    parseProviderVersionedCommandBatchEnvelopeMock: vi.fn(),
     previewVersionedCommandBatchEnvelopeMock: vi.fn(),
     executeVersionedCommandBatchEnvelopeMock: vi.fn(),
     queryAgentDiscoveryMock: vi.fn(),
@@ -67,7 +67,7 @@ vi.mock('#/modules/AiRuntime/useCases', () => ({
 
 vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/Command/useCases')>()),
-    parseVersionedCommandBatchEnvelope: parseVersionedCommandBatchEnvelopeMock,
+    parseProviderVersionedCommandBatchEnvelope: parseProviderVersionedCommandBatchEnvelopeMock,
     previewVersionedCommandBatchEnvelope: previewVersionedCommandBatchEnvelopeMock,
     executeVersionedCommandBatchEnvelope: executeVersionedCommandBatchEnvelopeMock,
 }));
@@ -183,7 +183,7 @@ describe('external agent adapter conformance', () => {
         querySemanticProjectMock.mockReturnValue({ items: [] });
         queryAgentDiscoveryMock.mockReturnValue({ status: 'receipt' });
         getAgentCapabilityCatalogMock.mockReturnValue({ version: 'catalog-v1', entries: [] });
-        parseVersionedCommandBatchEnvelopeMock.mockReturnValue({ status: 'valid', envelope: { commands: [] } });
+        parseProviderVersionedCommandBatchEnvelopeMock.mockReturnValue({ status: 'valid', envelope: { commands: [] } });
         previewVersionedCommandBatchEnvelopeMock.mockReturnValue({ status: 'no-op', actions: [] });
     });
 
@@ -330,6 +330,83 @@ describe('external agent adapter conformance', () => {
         });
         expect(previewVersionedCommandBatchEnvelopeMock).not.toHaveBeenCalled();
         expect(executeVersionedCommandBatchEnvelopeMock).not.toHaveBeenCalled();
+    });
+
+    it('previews addressed Yeast commands and refuses missing device addresses', async () => {
+        const command =
+            await vi.importActual<typeof import('#/modules/Command/useCases')>('#/modules/Command/useCases');
+        parseProviderVersionedCommandBatchEnvelopeMock.mockImplementation(
+            command.parseProviderVersionedCommandBatchEnvelope
+        );
+        setExternalClientActiveProject(PROJECT_ID);
+        grantFor(['command.preview']);
+        const makeBatch = (
+            action: Parameters<typeof command.createVersionedCommandEnvelope>[0]['action'],
+            objectReferences: Parameters<typeof command.createVersionedCommandEnvelope>[0]['objectReferences'],
+            parameterUnits: Parameters<typeof command.createVersionedCommandEnvelope>[0]['parameterUnits']
+        ) => {
+            const entry = command.createVersionedCommandEnvelope({
+                action,
+                objectReferences,
+                parameterUnits,
+                availableDeviceVersions: {},
+                expectedEffect: 'Preview',
+                normalizedProjectRevision: 'revision-1',
+                reason: 'Test',
+                time: [],
+            });
+            return command.compileVersionedCommandBatchEnvelope({
+                runId: 'test-run',
+                batchId: 'test-batch',
+                projectId: PROJECT_ID,
+                baseRevision: 'revision-1',
+                intent: 'Preview',
+                commands: [JSON.stringify(entry)],
+            }).serialized;
+        };
+        const addressed = makeBatch(
+            {
+                type: 'setYeastProcessorBypass',
+                payload: { deviceId: 'device-1', processorId: 'processor-1', bypassed: true, expectedBypassed: false },
+            },
+            [
+                { argument: 'deviceId', id: 'device-1', scope: 'stable' },
+                { argument: 'processorId', id: 'processor-1', scope: 'stable' },
+            ],
+            []
+        );
+        expect(command.parseVersionedCommandBatchEnvelope(addressed).status).toBe('valid');
+        expect(runCliClientRequest(externalRequest({ operation: 'command.preview', payload: addressed })).status).toBe(
+            'completed'
+        );
+        expect(previewVersionedCommandBatchEnvelopeMock).toHaveBeenCalledOnce();
+        previewVersionedCommandBatchEnvelopeMock.mockClear();
+        const unaddressed = makeBatch(
+            {
+                type: 'setYeastProcessorBypass',
+                payload: { processorId: 'processor-1', bypassed: true, expectedBypassed: false },
+            },
+            [{ argument: 'processorId', id: 'processor-1', scope: 'stable' }],
+            []
+        );
+        expect(command.parseVersionedCommandBatchEnvelope(unaddressed).status).toBe('valid');
+        expect(runCliClientRequest(externalRequest({ operation: 'command.preview', payload: unaddressed }))).toEqual({
+            status: 'refused',
+            reason: 'payload-invalid',
+        });
+        expect(previewVersionedCommandBatchEnvelopeMock).not.toHaveBeenCalled();
+        const allowed = makeBatch(
+            { type: 'setTrackGain', payload: { trackId: 'track-1', gain: 0.8, expectedGain: 1 } },
+            [{ argument: 'trackId', id: 'track-1', scope: 'stable' }],
+            [
+                { argument: 'gain', unit: 'linear-gain' },
+                { argument: 'expectedGain', unit: 'linear-gain' },
+            ]
+        );
+        expect(runCliClientRequest(externalRequest({ operation: 'command.preview', payload: allowed })).status).toBe(
+            'completed'
+        );
+        expect(previewVersionedCommandBatchEnvelopeMock).toHaveBeenCalledOnce();
     });
 
     it('releases a previewed workspace and reports only what may leave the process', () => {

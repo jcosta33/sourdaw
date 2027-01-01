@@ -8,15 +8,15 @@ export type ProjectLevainDeviceStateToNativePatchInput = {
 
 /**
  * A Levain device's articulation choice as the numeric record its native body
- * applies to the chain (#3124).
+ * applies to the chain.
  *
  * Articulation identity does not live in `parameterValues` at all. It is a
  * string, and `persistDevicePatch` drops strings, so the choice rides
- * `Device.deviceState` instead (`LevainDeviceState.ts` carries the reason: a
- * reopened orchestral project played violin-1 on every track before it did).
- * `deviceState` never crosses the wire to the native engine, so this is the
- * seam that folds the one numeric fact out of it back into the record the body
- * receives — the same job `projectToasterKitToNativePatch` does for a kit.
+ * `Device.deviceState` instead (a reopened orchestral project played violin-1 on
+ * every track before it did). `deviceState` never crosses the wire to the native
+ * engine, so this is the seam that folds the one numeric fact out of it back
+ * into the record the body receives — the same job
+ * `projectToasterKitToNativePatch` does for a kit.
  *
  * The instrument id in the same chunk is deliberately absent from the result:
  * it selects which *sample bank* the body is built from, which is a bank key

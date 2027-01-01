@@ -14,6 +14,9 @@ export function configureCollaborationAssetOwner(nextProvider: CollaborationAsse
 }
 
 export const collaborationAssetOwnership = {
+    isCurrentOwnerId(ownerId: string): boolean {
+        return provider?.captureOwnerId() === ownerId;
+    },
     /** Capture the active project's opaque durable-asset owner identity. */
     getOwnerId(): string {
         if (provider === null) {

@@ -392,6 +392,51 @@ describe('forward MIDI completion extends the playable phrase (#3763)', () => {
         expect(projectedEvents(sourceAfterWrite)).toEqual([{ startBeat: 4, duration: 4, pitch: 60 }]);
     });
 
+    it('rejects a completion when the source is slipped during inference', async () => {
+        await createSourceClip({ id: 'src', startBeat: 4, endBeat: 8, midiOffsetBeats: 2 });
+        await executeAppAction({
+            type: 'addNotes',
+            payload: { clipId: 'src', notes: [{ pitch: 60, startBeat: 2, duration: 4, velocity: 100 }] },
+        });
+        const sourceBefore = structuredClone(clipByName('Lead'));
+        const notesBefore = structuredClone(notesFor('src'));
+        let startInference: () => void = () => undefined;
+        const inferenceStarted = new Promise<void>((resolve) => {
+            startInference = resolve;
+        });
+        let finishInference: (
+            notes: { pitch: number; startBeat: number; duration: number; velocity: number }[]
+        ) => void = () => undefined;
+        const generatedNotes = new Promise<{ pitch: number; startBeat: number; duration: number; velocity: number }[]>(
+            (resolve) => {
+                finishInference = resolve;
+            }
+        );
+        mocks.llmGenerateNotes.mockImplementation(() => {
+            startInference();
+            return generatedNotes;
+        });
+
+        const completion = executeAppAction({
+            type: 'completeMidi',
+            payload: { clipId: 'src', direction: 'forward', bars: 1 },
+        });
+        await inferenceStarted;
+        await executeAppAction({ type: 'slipClipContent', payload: { clipId: 'src', clipType: 'midi', offset: 3 } });
+
+        const slippedSource = clipByName('Lead');
+        expect(slippedSource).toEqual({ ...sourceBefore, midiOffsetBeats: 3 });
+        expect(notesFor('src')).toEqual(notesBefore);
+        const historyAfterSlip = structuredClone(undoHistoryStore.value?.past);
+
+        finishInference([{ pitch: 62, startBeat: 6, duration: 2, velocity: 90 }]);
+        await expect(completion).rejects.toMatchObject({ name: 'AppActionConflictError' });
+        expect(clipByName('Lead')).toEqual(slippedSource);
+        expect(notesFor('src')).toEqual(notesBefore);
+        expect(clipByName('Lead (continuation)')).toBeUndefined();
+        expect(undoHistoryStore.value?.past).toEqual(historyAfterSlip);
+    });
+
     it('covers the actual written notes when the phrase resumes inside the silent tail', async () => {
         // The source's last note ends at beat 3; beats 3..4 are trailing silence.
         await createSourceClip({ id: 'src', startBeat: 0, endBeat: 4 });

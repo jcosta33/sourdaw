@@ -1,5 +1,5 @@
 import { expect, test } from './e2eTest';
-import { launch_from_template, launch_new_project, setupWorkspace } from './e2eUtils';
+import { choose_view_entry, launch_from_template, launch_new_project, setupWorkspace } from './e2eUtils';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 
@@ -48,7 +48,7 @@ test.describe('Track operations', () => {
         const rows_before = await track_list.getByRole('row').count();
 
         await page.getByRole('button', { name: 'Track options', exact: true }).click();
-        await page.getByRole('menuitem', { name: 'Add folder' }).click();
+        await page.getByRole('menuitem', { name: 'Add Folder' }).click();
         await expect(track_list.getByRole('button', { name: 'Collapse folder Folder 1' })).toBeVisible();
 
         await expect(track_list.getByRole('row')).toHaveCount(rows_before + 1);
@@ -99,7 +99,7 @@ test.describe('Virtual keyboard deep', () => {
     test.beforeEach(async ({ page }) => {
         await setupWorkspace(page);
         await launch_new_project(page);
-        await page.getByRole('button', { name: 'Toggle virtual keyboard' }).click();
+        await choose_view_entry(page, 'toggle-virtual-keyboard');
     });
 
     test('Keyboard exposes named keys and a velocity slider with a value', async ({ page }) => {

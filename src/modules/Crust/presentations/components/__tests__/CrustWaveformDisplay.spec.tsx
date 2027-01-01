@@ -109,7 +109,7 @@ describe('CrustWaveformDisplay', () => {
         container: HTMLElement;
     } {
         const ctx = recordingContext();
-        // @ts-expect-error — jsdom stub covers only the '2d' path; the overloaded return type is intentionally incomplete (mirrors setupTests.ts)
+        // @ts-expect-error — jsdom stub covers only the '2d' path; the overloaded return type is intentionally incomplete
         HTMLCanvasElement.prototype.getContext = function getContext(this: HTMLCanvasElement, contextId: string) {
             if (contextId === '2d') {
                 (ctx as { canvas: HTMLCanvasElement }).canvas = this;
@@ -225,7 +225,6 @@ describe('CrustWaveformDisplay', () => {
                 scrollSpeed: 'fast',
             });
             const fillStyles = ctx.calls.filter((c) => c.method === 'fillStyle').map((c) => c.args[0]);
-            // delta branch sets fillStyle to rgba(196,64,48,0.65) for the GR fill
             expect(fillStyles).toContain('rgba(196,64,48,0.65)');
         });
 
@@ -258,7 +257,6 @@ describe('CrustWaveformDisplay', () => {
             });
             const fillStyles = ctx.calls.filter((c) => c.method === 'fillStyle').map((c) => c.args[0]);
             expect(fillStyles).toContain('#0E0E10');
-            // input waveform layer paints with the cyan-blue fill
             expect(fillStyles).toContain('rgba(74,158,204,0.55)');
             expect(ctx.calls.some((c) => c.method === 'fill')).toBe(true);
         });

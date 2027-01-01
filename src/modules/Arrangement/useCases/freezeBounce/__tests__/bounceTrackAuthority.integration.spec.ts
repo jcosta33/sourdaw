@@ -3200,4 +3200,130 @@ describe('bounceTrack async authority and source guards', () => {
             beforeResolved.map((clip) => ({ ...clip, muted: true }))
         );
     });
+
+    it('clones track-level gain automation onto the new track on new-track bounce with includeAutomation=false and passes CRDT commitValidation (#9015)', async () => {
+        const rawAutomationLanes = () =>
+            structuredClone(
+                getCrdtDoc<{ automation?: { lanes: Array<{ id: string; trackId: string; parameterId: string }> } }>(
+                    'root'
+                )?.automation?.lanes ?? []
+            );
+        const gainLane = createAutomationLane('track-1', 'gain', 'Gain');
+        gainLane.points = [{ beat: 0, value: 0.4, curve: 'linear', tension: 0 }];
+        automationStore.set({ lanes: [gainLane] });
+        flushAutomergeStorageWrites();
+
+        let capturedValidation: HandlerCommitValidation | undefined;
+        vi.mocked(renderTrackOffline).mockResolvedValueOnce(pcmBuffer());
+
+        const didWrite = await bounceTrack('track-1', {
+            ...BOUNCE_NEW_TRACK,
+            includeAutomation: false,
+            onCommitValidation: (validation) => {
+                capturedValidation = validation;
+            },
+        });
+        flushAutomergeStorageWrites();
+
+        expect(didWrite).toBe(true);
+        const tracks = rawTracks();
+        expect(tracks).toHaveLength(3);
+        const newTrack = tracks[2]!;
+        expect(newTrack.gain).toBe(0.5);
+        expect(newTrack.pan).toBe(-20);
+
+        const storeLanes = automationStore.value?.lanes ?? [];
+        const clonedStoreLanes = storeLanes.filter((lane) => lane.trackId === newTrack.id);
+        expect(clonedStoreLanes).toHaveLength(1);
+        expect(clonedStoreLanes[0]?.parameterId).toBe('gain');
+        expect(clonedStoreLanes[0]?.id).not.toBe(gainLane.id);
+        expect(clonedStoreLanes[0]?.points).toEqual(gainLane.points);
+
+        const crdtLanes = rawAutomationLanes();
+        expect(crdtLanes.filter((lane) => lane.trackId === 'track-1')).toHaveLength(1);
+        expect(crdtLanes.filter((lane) => lane.trackId === newTrack.id)).toHaveLength(1);
+
+        expect(capturedValidation).toBeDefined();
+        const rootDoc = getCrdtDoc('root');
+        expect(rootDoc).toBeDefined();
+        expect(capturedValidation!.validateDocument(rootDoc!)).toBeNull();
+
+        await undo();
+        flushAutomergeStorageWrites();
+        expect(automationStore.value?.lanes.filter((lane) => lane.trackId === newTrack.id)).toEqual([]);
+        expect(rawAutomationLanes().filter((lane) => lane.trackId === newTrack.id)).toEqual([]);
+        expect(rawAutomationLanes().filter((lane) => lane.trackId === 'track-1')).toHaveLength(1);
+
+        await redo();
+        flushAutomergeStorageWrites();
+        expect(automationStore.value?.lanes.filter((lane) => lane.trackId === newTrack.id)).toHaveLength(1);
+        expect(rawAutomationLanes().filter((lane) => lane.trackId === newTrack.id)).toHaveLength(1);
+    });
+
+    it('keeps fader/pan/sends live and clones track-level gain automation on new-track bounce with an unbaked pre-fader send (#9015)', async () => {
+        const rawAutomationLanes = () =>
+            structuredClone(
+                getCrdtDoc<{ automation?: { lanes: Array<{ id: string; trackId: string; parameterId: string }> } }>(
+                    'root'
+                )?.automation?.lanes ?? []
+            );
+        const sends = [{ busId: 'return-bus', level: 0.75, preFader: true }];
+        const currentState = trackStore.value!;
+        trackStore.set({
+            ...currentState,
+            tracks: currentState.tracks.map((track) => (track.id === 'track-1' ? { ...track, sends } : track)),
+        });
+        const gainLane = createAutomationLane('track-1', 'gain', 'Gain');
+        gainLane.points = [{ beat: 0, value: 0.4, curve: 'linear', tension: 0 }];
+        automationStore.set({ lanes: [gainLane] });
+        flushAutomergeStorageWrites();
+
+        let capturedValidation: HandlerCommitValidation | undefined;
+        vi.mocked(renderTrackOffline).mockResolvedValueOnce(pcmBuffer());
+
+        const didWrite = await bounceTrack('track-1', {
+            ...BOUNCE_NEW_TRACK,
+            includeSends: false,
+            includeAutomation: true,
+            onCommitValidation: (validation) => {
+                capturedValidation = validation;
+            },
+        });
+        flushAutomergeStorageWrites();
+
+        expect(didWrite).toBe(true);
+        const tracks = rawTracks();
+        expect(tracks).toHaveLength(3);
+        const newTrack = tracks[2]!;
+        expect(newTrack.gain).toBe(0.5);
+        expect(newTrack.pan).toBe(-20);
+        expect(newTrack.sends).toEqual(sends);
+
+        const storeLanes = automationStore.value?.lanes ?? [];
+        const clonedStoreLanes = storeLanes.filter((lane) => lane.trackId === newTrack.id);
+        expect(clonedStoreLanes).toHaveLength(1);
+        expect(clonedStoreLanes[0]?.parameterId).toBe('gain');
+        expect(clonedStoreLanes[0]?.id).not.toBe(gainLane.id);
+        expect(clonedStoreLanes[0]?.points).toEqual(gainLane.points);
+
+        const crdtLanes = rawAutomationLanes();
+        expect(crdtLanes.filter((lane) => lane.trackId === 'track-1')).toHaveLength(1);
+        expect(crdtLanes.filter((lane) => lane.trackId === newTrack.id)).toHaveLength(1);
+
+        expect(capturedValidation).toBeDefined();
+        const rootDoc = getCrdtDoc('root');
+        expect(rootDoc).toBeDefined();
+        expect(capturedValidation!.validateDocument(rootDoc!)).toBeNull();
+
+        await undo();
+        flushAutomergeStorageWrites();
+        expect(automationStore.value?.lanes.filter((lane) => lane.trackId === newTrack.id)).toEqual([]);
+        expect(rawAutomationLanes().filter((lane) => lane.trackId === newTrack.id)).toEqual([]);
+        expect(rawAutomationLanes().filter((lane) => lane.trackId === 'track-1')).toHaveLength(1);
+
+        await redo();
+        flushAutomergeStorageWrites();
+        expect(automationStore.value?.lanes.filter((lane) => lane.trackId === newTrack.id)).toHaveLength(1);
+        expect(rawAutomationLanes().filter((lane) => lane.trackId === newTrack.id)).toHaveLength(1);
+    });
 });

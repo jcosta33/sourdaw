@@ -76,13 +76,15 @@ function expectCurrentBeat(beat: number): void {
 
 describe('section navigation current clock', () => {
     it.each([
-        { direction: 'next' as const, target: 32 },
-        { direction: 'previous' as const, target: 16 },
+        { direction: 'next' as const, anchorBeat: 15.99, expectedBeat: 16.01, target: 32 },
+        { direction: 'previous' as const, anchorBeat: 17.99, expectedBeat: 18.01, target: 16 },
     ])(
-        'moves $direction after the source clock crosses the section boundary ahead of the published cursor',
-        async ({ direction, target }) => {
-            expectCurrentBeat(16.01);
-            expect(playheadPositionRef.current).toBe(15.99);
+        'moves $direction after the source clock crosses the boundary ahead of the published cursor',
+        async ({ direction, anchorBeat, expectedBeat, target }) => {
+            playheadClockRef.beat = anchorBeat;
+            playheadPositionRef.current = anchorBeat;
+            expectCurrentBeat(expectedBeat);
+            expect(playheadPositionRef.current).toBe(anchorBeat);
             expect(transportStore.value?.playheadPosition).toBe(8);
 
             await handleNavigateSection.execute({ type: 'navigateSection', payload: { direction } });
@@ -92,6 +94,38 @@ describe('section navigation current clock', () => {
             expect(clock.readAudioTime).toHaveBeenCalledTimes(1);
         }
     );
+
+    it('steps past a just-crossed section when moving previous from the live source clock', async () => {
+        transportStore.set({ ...defaultTransportState, isPlaying: true, tempo: 120, playheadPosition: 50 });
+        expectCurrentBeat(16.01);
+        expect(playheadPositionRef.current).toBe(15.99);
+        expect(transportStore.value?.playheadPosition).toBe(50);
+
+        await handleNavigateSection.execute({ type: 'navigateSection', payload: { direction: 'previous' } });
+
+        expect(seekPlayhead).toHaveBeenCalledExactlyOnceWith(4);
+        expect(clock.readNativeCursor).toHaveBeenCalledTimes(1);
+        expect(clock.readAudioTime).toHaveBeenCalledTimes(1);
+    });
+
+    it('uses the tempo-map integral for the previous-section grace boundary from the live source clock', async () => {
+        tempoMapStore.set({
+            changes: [
+                { id: 'ramp-start', beat: 16, tempo: 60, curve: 'linear' },
+                { id: 'ramp-end', beat: 18, tempo: 180, curve: 'instant' },
+            ],
+        });
+        playheadClockRef.beat = 17.71;
+        playheadPositionRef.current = 17.71;
+        expect(captureGestureBeat()).toBeGreaterThan(16 + Math.E - 1);
+        clock.readAudioTime.mockClear();
+        clock.readNativeCursor.mockClear();
+
+        await handleNavigateSection.execute({ type: 'navigateSection', payload: { direction: 'previous' } });
+
+        expect(seekPlayhead).toHaveBeenCalledExactlyOnceWith(16);
+        expect(clock.readAudioTime).toHaveBeenCalledTimes(1);
+    });
 
     it('uses the tempo-map integral when the clock crosses a tempo boundary', async () => {
         tempoMapStore.set({

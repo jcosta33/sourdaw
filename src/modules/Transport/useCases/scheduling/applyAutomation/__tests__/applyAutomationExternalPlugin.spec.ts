@@ -13,15 +13,14 @@ import { applyAutomation } from '../applyAutomation';
 registerDeviceEnginePorts();
 
 /**
- * AC-003: an automation lane on an external plugin device rides the live apply
- * path — target resolution, acceptance, clamping and slew are all the real
+ * An automation lane on an external plugin device rides the live apply path —
+ * target resolution, acceptance, clamping and slew are all the real
  * implementations, and the assertion is made where Transport hands the write to
  * the audio engine.
  *
  * That hand-off is the module boundary: `updateDeviceParam` carries the
  * parameter id as the string a target id spells, and `TrackNode` turns that
- * string into the native `u32` the bridge writes (covered in
- * `TrackNode.spec.ts`, which drives the same `'7'`).
+ * string into the native `u32` the bridge writes.
  */
 
 vi.mock('#/modules/Arrangement/stores', async (importOriginal) => {
@@ -149,7 +148,7 @@ describe('applyAutomation on an external plugin device', () => {
 
     it('lands the lane value on the plugin parameter the target names', () => {
         seedPluginLane(`${DEVICE_ID}:${DRIVE_PARAMETER_ID}`);
-        // Two ticks: the scope-entry tick (#4741) writes the curve's opening
+        // Two ticks: the scope-entry tick writes the curve's opening
         // value at once, and the per-parameter slew dispatches the moving tick
         // once its smoothed value has moved past SLEW_EPSILON.
         vi.mocked(getAutomationValueAtBeat).mockReturnValueOnce(0).mockReturnValue(18);
@@ -231,7 +230,7 @@ describe('applyAutomation on an external plugin device', () => {
 
         vi.mocked(updateDeviceParam).mockClear();
         // Keep this fixture's owner while changing its gate; immutable edits
-        // retain the same ownership too, as the connected history spec proves.
+        // retain the same ownership too.
         const track = (trackStore as unknown as MutableStore<{ tracks: { automationMode: string }[] }>).value
             .tracks[0]!;
         track.automationMode = 'off';

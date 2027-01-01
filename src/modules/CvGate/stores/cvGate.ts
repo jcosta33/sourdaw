@@ -1,9 +1,3 @@
-/**
- * CV/Gate output store — modular synth control via DC-coupled audio interfaces.
- *
- * Extracted from cvGateUseCases.ts
- */
-
 import { createStore } from '#/infra/store/createStore';
 import { createAutomergeStorage } from '#/infra/store/storage/createAutomergeStorage';
 
@@ -165,15 +159,15 @@ export function sanitize_cv_gate_state(value: unknown): CvGateState {
 
 export const cvGateStore = createStore<CvGateState>({
     storage: createAutomergeStorage(DOC_PREFIX_ROOT, 'cvGate', {
-        // Audit CC-2 — projection default for a document without this slot, so
-        // hydrate never writes the previous project's cache back into truth.
+        // Projection default for a document without this slot, so hydrate never
+        // writes the previous project's cache back into truth.
         hydrateMissing: () => defaultCvGateState,
     }),
     initialData: defaultCvGateState,
     sanitize: sanitize_cv_gate_state,
 });
 
-// §122.1 — UUID instead of module-level counter that reset on HMR.
+// UUID instead of a module-level counter that resets on HMR.
 export function getNextOutputId(): string {
     return `cv-${crypto.randomUUID()}`;
 }

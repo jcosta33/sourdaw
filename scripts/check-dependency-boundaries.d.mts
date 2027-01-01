@@ -62,12 +62,38 @@ export function gateVerdict(
     cruise: Cruise | Row[],
     repositoryRoot?: string
 ): { current: Row[]; novel: Row[]; stale: Row[] };
+export function validateWarningCensus(mainCruise: Cruise | null, repositoryRoot?: string): boolean;
 export function moduleTiersVerdict(input: { rows: ModuleTierRow[]; manifest: Manifest }): {
     ok: boolean;
     novel: ModuleTierRow[];
     stale: ModuleTierRow[];
 };
 export function refusesBaselineWrite(name: string): boolean;
+export function boundariesEnvironment(
+    source?: NodeJS.ProcessEnv,
+    execArgv?: readonly string[]
+): { env: NodeJS.ProcessEnv; raised: boolean };
+export function retainWarningViolations(cruise: Cruise | null | undefined): {
+    summary: { violations: Row[] };
+};
+type HeapCeilingSpawnResult = {
+    error?: Error;
+    status: number | null;
+    signal: NodeJS.Signals | null;
+};
+export function ensureHeapCeiling(options?: {
+    env?: NodeJS.ProcessEnv;
+    execArgv?: readonly string[];
+    scriptPath?: string;
+    argv?: readonly string[];
+    spawn?: (
+        command: string,
+        args: readonly string[],
+        options: { stdio: 'inherit'; env: NodeJS.ProcessEnv }
+    ) => HeapCeilingSpawnResult;
+    exit?: (code: number) => void;
+    kill?: (pid: number, signal: NodeJS.Signals) => boolean | void;
+}): void;
 type CruiseSpawnResult = {
     error?: Error;
     status: number | null;
@@ -86,4 +112,12 @@ type CruiseSpawn = (
         shell: false;
     }
 ) => CruiseSpawnResult;
-export function runCruise(gate: { config?: string }, options?: { spawn?: CruiseSpawn }): Cruise;
+type BoundaryGate = {
+    baseline: string | null;
+    config?: string;
+    roots?: string[];
+    static?: boolean;
+    causal?: boolean;
+};
+export const gates: Record<string, BoundaryGate> & { tests: BoundaryGate };
+export function runCruise(gate: { config?: string; roots?: string[] }, options?: { spawn?: CruiseSpawn }): Cruise;

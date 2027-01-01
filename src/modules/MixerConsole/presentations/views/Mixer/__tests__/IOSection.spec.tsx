@@ -12,7 +12,7 @@ import {
     resetClapAuxReturnWitnesses,
     restoreClapAuxReturnFromProject,
 } from '#/modules/Routing/useCases';
-import { defaultTransportState, transportStore } from '#/modules/Transport/stores';
+import { defaultTransportState, recordingStartStore, transportStore } from '#/modules/Transport/stores';
 
 import { IOSection } from '../IOSection';
 
@@ -256,7 +256,10 @@ describe('IOSection', () => {
 
         const { unmount } = render(<IOSection track={makeBus({ id: 'other-bus', name: 'Other' })} />);
         fireEvent.keyDown(screen.getByRole('button', { name: 'Other input routing' }), { key: 'Enter' });
-        expect(await screen.findByRole('menuitem', { name: 'Default' })).toHaveAttribute('aria-disabled', 'true');
+        const current = await screen.findByRole('menuitem', { name: 'Default' });
+        expect(current).toHaveAttribute('aria-disabled', 'true');
+        // The input the bus is on is a value, so it stays readable.
+        expect(current).toHaveClass('text-text-secondary!');
         expect(screen.queryByRole('menuitem', { name: 'Disconnect CLAP return' })).toBeNull();
         expect(executeUserAppAction).not.toHaveBeenCalled();
         unmount();
@@ -272,6 +275,44 @@ describe('IOSection', () => {
         });
     });
 
+    it('offers the admitted disconnect in ordinary playback and hides it for recording and punch', async () => {
+        const { bus } = seedAuxReturnTracks();
+        const route = {
+            busId: bus.id,
+            sourceTrackId: 'keys',
+            deviceId: 'instrument',
+            pluginId: 'clap-harness',
+            direction: 'output',
+            portId: 12,
+        } as const;
+        const witness = { instanceId: 'loaded', layoutWitness: '57', name: 'Return A' };
+        restoreClapAuxReturnFromProject(route);
+        rememberClapAuxReturnWitness(route, witness);
+        nativeClapAuxReturnStatusStore.set({
+            [bus.id]: {
+                route,
+                witness,
+                active: true,
+                reason: null,
+                admission: {
+                    engineIncarnation: '12345678-1234-4234-8234-123456789abc:1',
+                    batchesApplied: 7,
+                    connectedBatch: 6,
+                },
+            },
+        });
+        transportStore.set({ ...defaultTransportState, isPlaying: true });
+        render(<IOSection track={bus} />);
+        fireEvent.keyDown(screen.getByRole('button', { name: 'Bus input routing' }), { key: 'Enter' });
+        expect(await screen.findByRole('menuitem', { name: 'Disconnect CLAP return' })).toBeVisible();
+        expect(listClapAuxOutputs).not.toHaveBeenCalled();
+        act(() => recordingStartStore.set(true));
+        expect(screen.queryByRole('menuitem', { name: 'Disconnect CLAP return' })).toBeNull();
+        act(() => recordingStartStore.set(false));
+        act(() => transportStore.set({ ...defaultTransportState, isPlaying: true, punchInEnabled: true }));
+        expect(screen.queryByRole('menuitem', { name: 'Disconnect CLAP return' })).toBeNull();
+    });
+
     it('shows the stopped-only reason without querying instruments when opening the menu during playback', () => {
         const { bus } = seedAuxReturnTracks();
         transportStore.set({ ...defaultTransportState, isPlaying: true });
@@ -279,12 +320,21 @@ describe('IOSection', () => {
         render(<IOSection track={bus} />);
         fireEvent.keyDown(screen.getByRole('button', { name: 'Bus input routing' }), { key: 'Enter' });
 
-        expect(screen.getByRole('menuitem', { name: 'Stop playback to change the Bus input.' })).toHaveAttribute(
-            'aria-disabled',
-            'true'
-        );
+        const stoppedOnly = screen.getByRole('menuitem', { name: 'Stop playback to change the Bus input.' });
+        expect(stoppedOnly).toHaveAttribute('aria-disabled', 'true');
+        expect(stoppedOnly).toHaveClass('text-text-secondary!');
         expect(listClapAuxOutputs).not.toHaveBeenCalled();
         expect(executeUserAppAction).not.toHaveBeenCalled();
+    });
+
+    it('keeps the progress entry readable while the loaded outputs are read', () => {
+        const { bus } = seedAuxReturnTracks();
+        vi.mocked(listClapAuxOutputs).mockReturnValueOnce(new Promise<never>(() => undefined));
+
+        render(<IOSection track={bus} />);
+        fireEvent.keyDown(screen.getByRole('button', { name: 'Bus input routing' }), { key: 'Enter' });
+
+        expect(screen.getByRole('menuitem', { name: 'Reading loaded outputs…' })).toHaveClass('text-text-secondary!');
     });
 
     it.each([
@@ -322,9 +372,13 @@ describe('IOSection', () => {
     });
 
     it.each([
-        { reason: null, label: 'No loaded CLAP auxiliary outputs' },
-        { reason: 'The loaded plug-in changed.', label: 'Keys / Harness · The loaded plug-in changed.' },
-    ])('offers a disabled menu entry reading $label', async ({ reason, label }) => {
+        { reason: null, label: 'No loaded CLAP auxiliary outputs', readable: 'No loaded CLAP auxiliary outputs' },
+        {
+            reason: 'The loaded plug-in changed.',
+            label: 'Keys / Harness · The loaded plug-in changed.',
+            readable: '· The loaded plug-in changed.',
+        },
+    ])('offers a disabled menu entry reading $label', async ({ reason, label, readable }) => {
         const { bus } = seedAuxReturnTracks();
         vi.mocked(listClapAuxOutputs).mockResolvedValue({ outputs: [], reason });
 
@@ -332,6 +386,7 @@ describe('IOSection', () => {
         fireEvent.keyDown(screen.getByRole('button', { name: 'Bus input routing' }), { key: 'Enter' });
 
         expect(await screen.findByRole('menuitem', { name: label })).toHaveAttribute('aria-disabled', 'true');
+        expect(screen.getByText(readable)).toHaveClass('text-text-secondary!');
         expect(listClapAuxOutputs).toHaveBeenCalledExactlyOnceWith('loaded');
         expect(executeUserAppAction).not.toHaveBeenCalled();
     });
@@ -377,41 +432,41 @@ describe('IOSection', () => {
         expect(screen.getByRole('button', { name: 'Reverb Bus' })).toBeInTheDocument();
     });
 
-    it('opens a listbox of output targets on click, excluding the track itself, and marks the active one', () => {
+    it('opens a menu of output targets outside the section, excluding the track itself, and marks the active one', () => {
         mocks.tracks = [makeBus({ id: 'bus-1', name: 'Reverb' }), makeBus({ id: 'bus-2', name: 'Delay' })];
         const track: Track = { ...baseTrack, id: 'bus-1', kind: 'bus', outputId: 'bus-2' };
 
-        render(<IOSection track={track} />);
+        const { container } = render(<IOSection track={track} />);
 
         const trigger = screen.getByRole('button', { name: 'Delay' });
         expect(trigger).toHaveAttribute('aria-expanded', 'false');
 
-        fireEvent.click(trigger);
+        fireEvent.keyDown(trigger, { key: 'Enter' });
 
         expect(trigger).toHaveAttribute('aria-expanded', 'true');
-        const listbox = screen.getByRole('listbox', { name: 'Output routing' });
-        expect(listbox).toBeInTheDocument();
+        expect(container).not.toContainElement(screen.getByRole('menu', { name: 'Output routing' }));
+        // No browser menu opens over the list: the event's default is prevented.
+        expect(fireEvent.contextMenu(screen.getByRole('menu', { name: 'Output routing' }))).toBe(false);
 
         // Master and Delay (bus-2) are valid targets; Reverb (the track itself, bus-1) is excluded.
-        expect(screen.getByRole('option', { name: 'Master' })).toBeInTheDocument();
-        const activeOption = screen.getByRole('option', { name: 'Delay' });
-        expect(activeOption).toHaveAttribute('aria-selected', 'true');
-        expect(screen.queryByRole('option', { name: 'Reverb' })).not.toBeInTheDocument();
+        expect(screen.getByRole('menuitemradio', { name: 'Master' })).toHaveAttribute('aria-checked', 'false');
+        expect(screen.getByRole('menuitemradio', { name: 'Delay' })).toHaveAttribute('aria-checked', 'true');
+        expect(screen.queryByRole('menuitemradio', { name: 'Reverb' })).not.toBeInTheDocument();
     });
 
-    it('dispatches one undoable setTrackOutput action for the chosen target, then closes the listbox', () => {
+    it('dispatches one undoable setTrackOutput action for the chosen target, then closes the menu', () => {
         mocks.tracks = [makeBus({ id: 'bus-1', name: 'Reverb' })];
         const track: Track = { ...baseTrack, id: 'track-9', outputId: 'master' };
 
         render(<IOSection track={track} />);
-        fireEvent.click(screen.getByRole('button', { name: 'Master' }));
-        fireEvent.click(screen.getByRole('option', { name: 'Reverb' }));
+        fireEvent.keyDown(screen.getByRole('button', { name: 'Master' }), { key: 'Enter' });
+        fireEvent.click(screen.getByRole('menuitemradio', { name: 'Reverb' }));
 
         expect(executeAppAction).toHaveBeenCalledExactlyOnceWith({
             type: 'setTrackOutput',
             payload: { trackId: 'track-9', outputId: 'bus-1', expectedOutputId: 'master' },
         });
-        expect(screen.queryByRole('listbox', { name: 'Output routing' })).not.toBeInTheDocument();
+        expect(screen.queryByRole('menu', { name: 'Output routing' })).not.toBeInTheDocument();
     });
 
     it('shows a human-readable hardware output label and preserves the raw output ID when routing', () => {
@@ -419,14 +474,14 @@ describe('IOSection', () => {
         const track: Track = { ...baseTrack, id: 'track-9', outputId: 'hw_out' };
 
         render(<IOSection track={track} />);
-        fireEvent.click(screen.getByRole('button', { name: 'Hardware output' }));
-        fireEvent.click(screen.getByRole('option', { name: 'Master' }));
+        fireEvent.keyDown(screen.getByRole('button', { name: 'Hardware output' }), { key: 'Enter' });
+        fireEvent.click(screen.getByRole('menuitemradio', { name: 'Master' }));
 
         expect(executeAppAction).toHaveBeenCalledExactlyOnceWith({
             type: 'setTrackOutput',
             payload: { trackId: 'track-9', outputId: 'master', expectedOutputId: 'hw_out' },
         });
-        expect(screen.queryByRole('listbox', { name: 'Output routing' })).not.toBeInTheDocument();
+        expect(screen.queryByRole('menu', { name: 'Output routing' })).not.toBeInTheDocument();
     });
 
     it('does not offer a bus that already feeds this track, by output or by send', () => {
@@ -439,8 +494,8 @@ describe('IOSection', () => {
         const track: Track = { ...baseTrack, id: 'bus-1', kind: 'bus', name: 'Drum Bus', outputId: 'master' };
 
         render(<IOSection track={track} />);
-        fireEvent.click(screen.getByRole('button', { name: 'Master' }));
+        fireEvent.keyDown(screen.getByRole('button', { name: 'Master' }), { key: 'Enter' });
 
-        expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual(['Master', 'Reverb']);
+        expect(screen.getAllByRole('menuitemradio').map((option) => option.textContent)).toEqual(['Master', 'Reverb']);
     });
 });

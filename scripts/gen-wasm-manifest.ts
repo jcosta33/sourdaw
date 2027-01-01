@@ -1,22 +1,8 @@
 #!/usr/bin/env node
 /**
- * Writes public/wasm/manifest.json — the fingerprint that pairs every committed
- * wasm artifact with its crate source and the pinned generation toolchain.
- *
- * Runs as the final step of `pnpm wasm:all`, immediately after the four
- * `wasm-pack` builds, so the manifest is stamped by the same toolchain that
- * produced the artifacts. `pnpm wasm:verify` later fails if the committed
- * artifacts, the crate sources, or the pins ever diverge from this record.
- *
- * The installed `wasm-pack` is asserted against the pin here: the manifest can
- * only be honestly stamped by the pinned CLI, which bundles the pinned
- * `wasm-opt` and drives the pinned `wasm-bindgen` schema version (WB-8).
- *
- * `crateSourceHash` is only re-derived for packages this run has evidence were
- * rebuilt — their artifacts moved, or the caller named them (`--all`,
- * `--package <id>`). A package left alone keeps the hash its committed artifacts
- * were actually built from, so a partial rebuild can no longer launder another
- * package's pending source change into a green `pnpm wasm:verify` (#2053).
+ * Records each generated wasm artifact's byte digest, schema id and pinned
+ * toolchain. The manifest is a pure function of the current artifacts and
+ * toolchain pins, not of crate sources; a rebuild compares it for freshness.
  */
 
 import { execFileSync } from 'node:child_process';
@@ -26,13 +12,17 @@ import { wasmArtifacts } from './wasm-artifacts.ts';
 
 function installedWasmPackVersion(): string {
     const raw = execFileSync('wasm-pack', ['--version'], { encoding: 'utf8' }).trim();
-    // `wasm-pack 0.14.0` → `0.14.0`
+    // `wasm-pack 0.15.1` → `0.15.1`
     const match = /wasm-pack\s+(\S+)/.exec(raw);
     const version = match?.[1];
     if (version === undefined) {
         throw new Error(`Could not parse wasm-pack version from: ${raw}`);
     }
     return version;
+}
+
+if (process.argv.length > 2) {
+    throw new Error(`gen-wasm-manifest.ts takes no arguments; use \`pnpm wasm:manifest\` after rebuilding packages.`);
 }
 
 const pinned = wasmArtifacts.pinnedToolchain;
@@ -45,21 +35,6 @@ if (installed !== pinned.wasmPack) {
     );
 }
 
-const rebuilt = wasmArtifacts.parseRebuiltPackageIds(process.argv.slice(2));
-const previous = wasmArtifacts.readPreviousManifest();
-const { manifest, refreshed, preserved } = wasmArtifacts.buildManifest({ previous, rebuilt });
+const manifest = wasmArtifacts.buildManifest();
 writeFileSync(wasmArtifacts.manifestPath, `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
 console.log(`✓ Wrote ${wasmArtifacts.manifestPath} (${Object.keys(manifest.packages).length} packages)`);
-console.log(`  crate-source provenance refreshed: ${refreshed.length > 0 ? refreshed.join(', ') : 'none'}`);
-if (preserved.length > 0) {
-    const rebuildHints = preserved
-        .map((id) => {
-            const spec = wasmArtifacts.packages.find((candidate) => candidate.id === id);
-            return spec === undefined ? id : `pnpm ${spec.buildScript}`;
-        })
-        .join(', ');
-    console.log(
-        `  crate-source provenance preserved (not rebuilt by this run): ${preserved.join(', ')} — ` +
-            `if \`pnpm wasm:verify\` reports one of them stale, rebuild it (${rebuildHints}) and re-run \`pnpm wasm:manifest\``
-    );
-}

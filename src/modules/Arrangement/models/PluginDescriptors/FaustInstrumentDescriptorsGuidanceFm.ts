@@ -4,8 +4,7 @@ import { parameterGuidance } from './DescriptorGuidance';
 import { NO_SOURCE_SPECIFIC_MODULATION, instrumentGuidance } from './GuidanceProfiles';
 
 /**
- * Guidance for the four-operator Faust FM instrument, taken from
- * `PluginHost/useCases/faustEngine/dsp/fm-synth.dsp`.
+ * Guidance for the four-operator Faust FM instrument.
  *
  * Every operator is a sine at `freq × ratio` with its own linear ADSR on the
  * shared `gate`. A modulator's output is scaled by its own frequency, so its
@@ -13,8 +12,7 @@ import { NO_SOURCE_SPECIFIC_MODULATION, instrumentGuidance } from './GuidancePro
  * 4→3→2→1; 1 feeds 4 and 3 into 2→1; 2 feeds 4→3 and 2 into 1; 3 runs 4→3
  * and 2→1 and outputs (op1 + op3) × 0.5. op1 is a carrier in every
  * algorithm; op3 is a carrier only in algorithm 3. The poly voice allocator
- * overwrites `freq`, `gate` and `gain` per voice exactly as described in
- * `FaustInstrumentDescriptorsGuidance.ts`.
+ * overwrites `freq`, `gate` and `gain` per voice.
  */
 
 const noExternalModulation = NO_SOURCE_SPECIFIC_MODULATION;

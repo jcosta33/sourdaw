@@ -218,16 +218,6 @@ export default tseslint.config(
         },
     },
     {
-        files: ['server/**/*.ts'],
-        languageOptions: {
-            globals: globals.node,
-            parserOptions: {
-                project: ['./server/tsconfig.json', './server/__tests__/tsconfig.json'],
-                tsconfigRootDir: import.meta.dirname,
-            },
-        },
-    },
-    {
         rules: {
             '@eslint-react/no-leaked-conditional-rendering': 'error',
         },

@@ -1,29 +1,123 @@
 import { isMidiTransformDevice } from '#/modules/AudioEngine/useCases';
+import { resolveMidiOutputDestinationTrack } from '#/utils/midiOutputRouting';
 
 import { prepareYeastTrackNotes, type PreparedYeastTrackNotes } from './prepareYeastTrackNotes';
 import { resolveMidiWindowClips } from './resolveMidiWindowClips';
 
-import type { Track, trackStore } from '#/modules/Arrangement/stores';
+import type { Device, Track, trackStore } from '#/modules/Arrangement/stores';
 import type { midiStore } from '#/modules/MIDI/stores';
 import type { TransportState } from '../../models/TransportState';
 import type { tempoMapStore } from '../../stores/tempoMapStore';
+import type { BrowserPlayStartup } from './liveMidiProcessor';
 import type { SchedulerCancellation } from './schedulerCancellation';
 
 function collectEnabledBusIds(tracks: readonly Track[]): ReadonlySet<string> {
     return new Set(tracks.filter((track) => track.kind === 'bus' && !track.disabled).map((track) => track.id));
 }
 
-function shouldPrepareYeastTrack(track: Track, busIds: ReadonlySet<string>): boolean {
+function findTransformDevice(devices: readonly Device[]): Device | undefined {
+    return devices.find((device) => isMidiTransformDevice(device.type));
+}
+
+function isTrackFrozen(track: Track): boolean {
+    return track.freezeState.status === 'frozen' && Boolean(track.freezeState.frozenBufferId);
+}
+
+function hasAudiblePreFaderSend(track: Track, busIds: ReadonlySet<string>): boolean {
+    return track.sends.some((send) => send.preFader && busIds.has(send.busId));
+}
+
+function resolveRoutedInitialYeastDevice(
+    track: Track,
+    destination: Track,
+    busIds: ReadonlySet<string>
+): Device | undefined {
+    if (track.muted || isTrackFrozen(destination)) {
+        return undefined;
+    }
+    if (destination.muted && !hasAudiblePreFaderSend(destination, busIds)) {
+        return undefined;
+    }
+    return findTransformDevice(track.devices) ?? findTransformDevice(destination.devices);
+}
+
+function resolveLocalInitialYeastDevice(track: Track, busIds: ReadonlySet<string>): Device | undefined {
+    if (isTrackFrozen(track) || (track.muted && !hasAudiblePreFaderSend(track, busIds))) {
+        return undefined;
+    }
+    return findTransformDevice(track.devices);
+}
+
+/** The MIDI FX that will transform this track's window, or none when the window stays silent. */
+function resolveInitialYeastDevice(
+    track: Track,
+    tracks: readonly Track[],
+    busIds: ReadonlySet<string>
+): Device | undefined {
     if (track.kind !== 'midi' || track.disabled) {
-        return false;
+        return undefined;
     }
-    if (track.muted && !track.sends.some((send) => send.preFader && busIds.has(send.busId))) {
-        return false;
+    const destination = resolveMidiOutputDestinationTrack(tracks, track);
+    if (!destination) {
+        return undefined;
     }
-    if (track.freezeState.status === 'frozen' && track.freezeState.frozenBufferId) {
-        return false;
+    if (destination.id !== track.id) {
+        return resolveRoutedInitialYeastDevice(track, destination, busIds);
     }
-    return track.devices.some((device) => isMidiTransformDevice(device.type));
+    return resolveLocalInitialYeastDevice(track, busIds);
+}
+
+type InitialTrackYeastPreparation = {
+    track: Track;
+    tracks: readonly Track[];
+    busIds: ReadonlySet<string>;
+    midiState: NonNullable<typeof midiStore.value>;
+    fromBeat: number;
+    toBeat: number;
+    tempoState: typeof tempoMapStore.value;
+    transport: TransportState;
+    cancellation: SchedulerCancellation;
+    isCurrent: () => boolean;
+    browserPlayStartup: BrowserPlayStartup | undefined;
+};
+
+async function prepareInitialTrackYeast({
+    track,
+    tracks,
+    busIds,
+    midiState,
+    fromBeat,
+    toBeat,
+    tempoState,
+    transport,
+    cancellation,
+    isCurrent,
+    browserPlayStartup,
+}: InitialTrackYeastPreparation): Promise<PreparedYeastTrackNotes | null | undefined> {
+    const yeastDevice = resolveInitialYeastDevice(track, tracks, busIds);
+    if (!yeastDevice) {
+        return undefined;
+    }
+    const clips = resolveMidiWindowClips(track, fromBeat, toBeat);
+    if (clips.length === 0) {
+        return undefined;
+    }
+    const prepared = await prepareYeastTrackNotes(
+        track,
+        clips,
+        midiState,
+        fromBeat,
+        toBeat,
+        tempoState?.changes ?? [],
+        transport,
+        { ...cancellation, isCurrent },
+        browserPlayStartup,
+        yeastDevice
+    );
+    if (!prepared || !isCurrent()) {
+        return null;
+    }
+    return prepared;
 }
 
 /** Prepare only the external MIDI work. No controller, note or source is emitted here. */
@@ -37,6 +131,7 @@ export async function prepareInitialMidiWindow(
         midiState: typeof midiStore.value;
         tempoState: typeof tempoMapStore.value;
         isCurrent: () => boolean;
+        browserPlayStartup?: BrowserPlayStartup;
     }
 ) {
     const { trackState, midiState, tempoState, isCurrent } = programme;
@@ -48,27 +143,25 @@ export async function prepareInitialMidiWindow(
             if (!isCurrent()) {
                 return null;
             }
-            if (!shouldPrepareYeastTrack(track, busIds)) {
-                continue;
-            }
-            const clips = resolveMidiWindowClips(track, fromBeat, toBeat);
-            if (clips.length === 0) {
-                continue;
-            }
-            const prepared = await prepareYeastTrackNotes(
+            const prepared = await prepareInitialTrackYeast({
                 track,
-                clips,
+                tracks,
+                busIds,
                 midiState,
                 fromBeat,
                 toBeat,
-                tempoState?.changes ?? [],
+                tempoState,
                 transport,
-                { ...cancellation, isCurrent }
-            );
-            if (!prepared || !isCurrent()) {
+                cancellation,
+                isCurrent,
+                browserPlayStartup: programme.browserPlayStartup,
+            });
+            if (prepared === null) {
                 return null;
             }
-            yeastByTrack.set(track.id, prepared);
+            if (prepared) {
+                yeastByTrack.set(track.id, prepared);
+            }
         }
     }
     return isCurrent() ? { fromBeat, toBeat, yeastByTrack, isCurrent } : null;

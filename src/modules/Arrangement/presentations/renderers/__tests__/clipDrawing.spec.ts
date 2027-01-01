@@ -1396,6 +1396,19 @@ describe('drawClip outlines and names', () => {
         const ink = readTimelinePalette().clipName.css;
         expect(texts).toEqual([{ text: 'Generating...', color: ink, alpha: 1 }]);
     });
+
+    it('writes the generating name in italic and the next clip name upright', () => {
+        const { ctx } = recording_ctx();
+        const fonts: string[] = [];
+        vi.spyOn(ctx, 'fillText').mockImplementation(() => {
+            fonts.push(ctx.font);
+        });
+
+        drawClip(ctx, clip_of({ generating: true }), create_test_model(), 0, 40);
+        drawClip(ctx, clip_of({}), create_test_model(), 0, 40);
+
+        expect(fonts).toEqual([expect.stringMatching(/^italic 500 11px /), expect.stringMatching(/^500 11px /)]);
+    });
 });
 
 describe('drawClip in a row of overlapping clips', () => {

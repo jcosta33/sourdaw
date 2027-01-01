@@ -238,6 +238,144 @@ describe('audioBufferCache waveform peaks', () => {
         expect(cached[0]).toBeCloseTo(0.8, 6);
     });
 
+    it('excludes the sample before an unaligned coarse window from its peak', () => {
+        audioBufferCache.set(
+            'buf',
+            createAudioBuffer({
+                length: 1024,
+                channels: 2,
+                fill: (index, channel) => {
+                    if (channel === 1) {
+                        return 0.9375;
+                    }
+                    return index === 127 ? -0.875 : 0.25;
+                },
+            })
+        );
+        const peaks = audioBufferCache.getWaveformPeaks('buf', 1, { startSample: 128, endSample: 640 });
+        expect(Array.from(peaks)).toEqual([0.25]);
+    });
+
+    it('includes the final sample inside an unaligned coarse window in its absolute peak', () => {
+        audioBufferCache.set(
+            'buf',
+            createAudioBuffer({
+                length: 1024,
+                channels: 2,
+                fill: (index, channel) => {
+                    if (channel === 1) {
+                        return 0.9375;
+                    }
+                    return index === 639 ? -0.75 : 0.25;
+                },
+            })
+        );
+        const peaks = audioBufferCache.getWaveformPeaks('buf', 1, { startSample: 128, endSample: 640 });
+        expect(Array.from(peaks)).toEqual([0.75]);
+    });
+
+    it('includes the final partial block of a full-range coarse peak', () => {
+        audioBufferCache.set(
+            'buf',
+            createAudioBuffer({
+                length: 1025,
+                channels: 2,
+                fill: (index, channel) => {
+                    if (channel === 1) {
+                        return 0.9375;
+                    }
+                    return index === 1024 ? -0.625 : 0.25;
+                },
+            })
+        );
+        const peaks = audioBufferCache.getWaveformPeaks('buf', 1);
+        expect(Array.from(peaks)).toEqual([0.625]);
+    });
+
+    it('reads a coarse bin spanning no full mipmap block directly within its half-open window', () => {
+        audioBufferCache.set(
+            'buf',
+            createAudioBuffer({
+                length: 1024,
+                channels: 2,
+                fill: (index, channel) => {
+                    if (channel === 1) {
+                        return 0.96875;
+                    }
+                    if (index === 127) {
+                        return -0.875;
+                    }
+                    if (index === 383) {
+                        return -0.75;
+                    }
+                    if (index === 384) {
+                        return 0.9375;
+                    }
+                    return 0.25;
+                },
+            })
+        );
+        const peaks = audioBufferCache.getWaveformPeaks('buf', 1, { startSample: 128, endSample: 384 });
+        expect(Array.from(peaks)).toEqual([0.75]);
+    });
+
+    it('keeps adjacent bins and the final sample exact for an unaligned multi-bin coarse window', () => {
+        audioBufferCache.set(
+            'buf',
+            createAudioBuffer({
+                length: 1026,
+                channels: 2,
+                fill: (index, channel) => {
+                    if (channel === 1) {
+                        return 0.96875;
+                    }
+                    if (index === 127) {
+                        return -0.9375;
+                    }
+                    if (index === 426) {
+                        return -0.5;
+                    }
+                    if (index === 427) {
+                        return 0.625;
+                    }
+                    if (index === 726) {
+                        return 0.75;
+                    }
+                    if (index === 1025) {
+                        return -0.875;
+                    }
+                    return 0.125;
+                },
+            })
+        );
+        const peaks = audioBufferCache.getWaveformPeaks('buf', 3, { startSample: 128, endSample: 1026 });
+        expect(Array.from(peaks)).toEqual([0.5, 0.625, 0.875]);
+    });
+
+    it('includes the final sample when floating-point bin stepping rounds just short of endSample', () => {
+        audioBufferCache.set(
+            'buf',
+            createAudioBuffer({
+                length: 2945,
+                channels: 2,
+                fill: (index, channel) => {
+                    if (channel === 1) {
+                        return 0.96875;
+                    }
+                    if (index === 127) {
+                        return -0.9375;
+                    }
+                    if (index === 2944) {
+                        return -0.875;
+                    }
+                    return 0.125;
+                },
+            })
+        );
+        const peaks = audioBufferCache.getWaveformPeaks('buf', 11, { startSample: 128, endSample: 2945 });
+        expect(Array.from(peaks)).toEqual([...Array<number>(10).fill(0.125), 0.875]);
+    });
+
     it('clamps the window to [0, totalSamples] and yields empty peaks when it collapses', () => {
         audioBufferCache.set('buf', createAudioBuffer({ length: 8, fill: () => 0.5 }));
         // endSample before startSample → window collapses to length 0 → empty peaks.

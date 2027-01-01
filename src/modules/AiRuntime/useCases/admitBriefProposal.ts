@@ -1,7 +1,6 @@
 import { type AppAction } from '#/utils/handlerContract';
 
 import { COMMAND_BATCH_PROPOSAL_TOOL_NAME } from '../models/AgentToolCatalogNames';
-import { type CreativeRequestMode } from '../models/CreativeInterpretation';
 import { type RetainedCompilation } from '../models/RetainedCompilation';
 import { type ToolCallResult } from '../transformers/toolCallParser';
 
@@ -17,13 +16,12 @@ function isEmptyCommandList(value: unknown): boolean {
 }
 
 /**
- * The brief a request may write, read from what the run admitted and proposed. A brief request and a
- * brief compilation must come together and alone: the brief interpretation, one proposal adopting
- * exactly one brief compilation, no command, list, refinement or other terminal beside it. Anything
- * else is a correctable refusal, so the provider can propose the brief alone or plan the edit.
+ * The brief a request may write, read from what the run compiled and proposed. A brief compilation
+ * must be proposed alone: one proposal adopting exactly one brief compilation, with an empty
+ * commands list and no list, refinement or other terminal beside it. Anything else is a correctable
+ * refusal, so the provider can propose the brief alone or plan the edit.
  */
 export function admitBriefProposal(input: {
-    authorityMode: Exclude<CreativeRequestMode, 'unresolved'> | undefined;
     terminalCalls: readonly ToolCallResult[];
     selectedCompilations: readonly RetainedCompilation[];
     refines: boolean;
@@ -31,7 +29,6 @@ export function admitBriefProposal(input: {
     const [proposal, ...others] = input.terminalCalls;
     const [compiled, ...otherCompilations] = input.selectedCompilations;
     if (
-        input.authorityMode !== 'brief' ||
         input.refines ||
         proposal?.name !== COMMAND_BATCH_PROPOSAL_TOOL_NAME ||
         others.length > 0 ||

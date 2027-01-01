@@ -39,6 +39,10 @@ type NativeSessionTransport =
            * stay parked quietly.
            */
           beforeRoll?: () => Promise<boolean>;
+          countIn?: Readonly<{
+              stillOwnsRequest: () => boolean;
+              mapsCurrent: () => boolean;
+          }>;
       }>
     | Readonly<{ kind: 'rolling'; anchoredAtContextSeconds: number }>;
 
@@ -192,6 +196,136 @@ async function runBeforeRollHook(
     return true;
 }
 
+type CountInGuard = Readonly<{
+    stillOwnsRequest: () => boolean;
+    mapsCurrent: () => boolean;
+}>;
+
+type ResolvedMapsOutcome =
+    | Readonly<{ kind: 'ok'; loopEnabled: boolean; admittedBatch: number }>
+    | Readonly<{ kind: 'cancelled' }>
+    | Readonly<{ kind: 'declined'; reason: string }>;
+
+type GuardedRollOutcome =
+    | Readonly<{ kind: 'rolled'; rollPositionSeconds: number; provenAfterBatch: number | null }>
+    | Readonly<{ kind: 'cancelled' }>
+    | Readonly<{ kind: 'declined'; reason: string }>;
+
+function isCountInCurrent(
+    backend: ReturnType<typeof createNativeLiveGraphBackend>,
+    countIn: CountInGuard | undefined
+): boolean {
+    if (!countIn) {
+        return true;
+    }
+    return nativeLiveGraphSession.backend === backend && countIn.stillOwnsRequest() && countIn.mapsCurrent();
+}
+
+async function resolveRollTransportMaps(
+    input: Parameters<typeof rollNativeSessionTransport>[0],
+    capture: ReturnType<typeof nativeRecordingCaptureClockState.beginStart>,
+    isCurrent: () => boolean
+): Promise<ResolvedMapsOutcome> {
+    if (!isCurrent()) {
+        capture.mapsFailed('rejected');
+        return { kind: 'cancelled' };
+    }
+    type MapsResult = Awaited<ReturnType<typeof setEngineTransportMaps>>;
+    let maps:
+        | Extract<MapsResult, { outcome: 'declined' }>
+        | Readonly<{
+              outcome: 'applied';
+              applied: Pick<
+                  Extract<MapsResult, { outcome: 'applied' }>['applied'],
+                  'loopEnabled' | 'admittedBatch' | 'authoredLoopFramesMatch'
+              >;
+          }>;
+    try {
+        if (input.installedCountInMaps) {
+            maps = { outcome: 'applied', applied: input.installedCountInMaps };
+        } else {
+            maps = await setEngineTransportMaps(input.transportMaps);
+        }
+    } catch (error) {
+        capture.mapsFailed('unknown');
+        throw error;
+    }
+    if (maps.outcome === 'declined') {
+        capture.mapsFailed('rejected');
+        // The engine keeps whatever pair the *previous* session installed:
+        // nothing between sessions clears its maps or its loop region, and the
+        // install that would have replaced them is the one that just failed.
+        // Rolling now would run this take under the last take's tempo map and
+        // wrap at a loop seam this arrangement no longer has. So the engine
+        // stays parked, and a parked transport renders no frame at all
+        // (`advance_playhead` returns on `!is_playing`), which is what makes
+        // the stale pair unreachable rather than merely unlikely.
+        logger.warn(`[AudioEngine] native transport left parked: maps declined: ${maps.reason}`);
+        nativeLiveGraphSession.loopRegion = null;
+        nativeLiveGraphSession.loopEnabled = false;
+        nativeLiveGraphSession.loopProjection = 'unqualified';
+        return { kind: 'declined', reason: maps.reason };
+    }
+    // The requested region beside the engine's own answer about it: a region
+    // too short for the engine's floor is held and not wrapped, and only the
+    // engine can say which this one is.
+    if (!isCurrent()) {
+        capture.mapsFailed('rejected');
+        return { kind: 'cancelled' };
+    }
+    nativeLiveGraphSession.loopRegion = input.transportMaps.loopRegion;
+    nativeLiveGraphSession.loopEnabled = maps.applied.loopEnabled;
+    nativeLiveGraphSession.loopProjection = maps.applied.authoredLoopFramesMatch === true ? 'exact' : 'unqualified';
+    nativeLiveGraphSession.loopFence = maps.applied.admittedBatch;
+    capture.mapsApplied(maps.applied.loopEnabled, maps.applied.admittedBatch);
+    return { kind: 'ok', loopEnabled: maps.applied.loopEnabled, admittedBatch: maps.applied.admittedBatch };
+}
+
+async function executeCountInGuardedRoll(
+    input: Parameters<typeof rollNativeSessionTransport>[0],
+    capture: ReturnType<typeof nativeRecordingCaptureClockState.beginStart>,
+    loopEnabled: boolean,
+    isCurrent: () => boolean
+): Promise<GuardedRollOutcome> {
+    // Every join includes the backend's PCM/bank awaits in its live clock.
+    // NAM additionally validates authority and closes the actual rebound
+    // strips in the same synchronous turn as IPC.
+    const modelRollAdmission = input.modelRollAdmission;
+    const countInStatus = { withdrawn: false };
+    let rollPositionSeconds = input.positionSeconds;
+    const rolled = await rollNativeTransport(input.backend, input.positionSeconds, () => {
+        if (!isCurrent()) {
+            countInStatus.withdrawn = true;
+            throw new Error('Count-in projection was superseded');
+        }
+        modelRollAdmission?.validate();
+        rollPositionSeconds = readRollPosition(input, loopEnabled);
+        modelRollAdmission?.claim();
+        return finalRollTransport(
+            rollPositionSeconds,
+            input.positionSeconds,
+            input.sampleRate,
+            input.opensInputMonitor
+        );
+    });
+    nativeLiveGraphSession.rolling = rolled.rolling;
+    if (countInStatus.withdrawn) {
+        capture.mapsFailed('rejected');
+        disarmNativeLiveMidiWriter();
+        return { kind: 'cancelled' };
+    }
+    capture.rollSettled(rolled.rolling, rolled.provenAfterBatch);
+    if (!rolled.rolling) {
+        // The notes went out ahead of a roll that never happened. A parked
+        // engine delivers none of them, and the next play arms afresh; leaving
+        // the pass standing would let the playhead feed pump a window for a
+        // transport that is not moving.
+        disarmNativeLiveMidiWriter();
+        return { kind: 'declined', reason: rolled.reason ?? 'native transport did not start rolling' };
+    }
+    return { kind: 'rolled', rollPositionSeconds, provenAfterBatch: rolled.provenAfterBatch };
+}
+
 /**
  * Install this session's maps and loop region, then set the engine rolling.
  *
@@ -217,45 +351,28 @@ export async function rollNativeSessionTransport(input: {
     sampleRate: number;
     programmeEndSeconds: number;
     modelRollAdmission?: Readonly<{ validate: () => void; claim: () => void }>;
+    installedCountInMaps?: Readonly<{
+        loopEnabled: boolean;
+        admittedBatch: number;
+        authoredLoopFramesMatch?: boolean;
+    }>;
     opensInputMonitor?: boolean;
 }): Promise<NativeTransportRollOutcome> {
-    // After the topology, never with it: the maps have their own owner and
-    // their own command (the transport ownership law in `graph.rs`). Before
-    // the roll, because the loop region travels with them and the engine
+    // Count-in can install maps in its parked topology fence. Other starts
+    // install them here. Both paths need the effective loop result before
+    // the roll, because the loop region travels with the maps and the engine
     // must not render a frame the region does not govern. Before the feed
     // too, because a position read against no maps reports the engine's
     // default tempo rather than the arrangement's.
     const capture = nativeRecordingCaptureClockState.beginStart(input.recordingGeometry, input.recordingOwner);
-    let maps: Awaited<ReturnType<typeof setEngineTransportMaps>>;
-    try {
-        maps = await setEngineTransportMaps(input.transportMaps);
-    } catch (error) {
-        capture.mapsFailed('unknown');
-        throw error;
+    const countIn = input.transport.kind === 'held' ? input.transport.countIn : undefined;
+    function currentCountIn(): boolean {
+        return isCountInCurrent(input.backend, countIn);
     }
-    if (maps.outcome === 'declined') {
-        capture.mapsFailed('rejected');
-        // The engine keeps whatever pair the *previous* session installed:
-        // nothing between sessions clears its maps or its loop region, and the
-        // install that would have replaced them is the one that just failed.
-        // Rolling now would run this take under the last take's tempo map and
-        // wrap at a loop seam this arrangement no longer has. So the engine
-        // stays parked, and a parked transport renders no frame at all
-        // (`advance_playhead` returns on `!is_playing`), which is what makes
-        // the stale pair unreachable rather than merely unlikely.
-        logger.warn(`[AudioEngine] native transport left parked: maps declined: ${maps.reason}`);
-        nativeLiveGraphSession.loopRegion = null;
-        nativeLiveGraphSession.loopEnabled = false;
-        nativeLiveGraphSession.loopProjection = 'unqualified';
-        return { kind: 'declined', reason: maps.reason };
+    const mapsOutcome = await resolveRollTransportMaps(input, capture, currentCountIn);
+    if (mapsOutcome.kind !== 'ok') {
+        return mapsOutcome;
     }
-    // The requested region beside the engine's own answer about it: a region
-    // too short for the engine's floor is held and not wrapped, and only the
-    // engine can say which this one is.
-    nativeLiveGraphSession.loopRegion = input.transportMaps.loopRegion;
-    nativeLiveGraphSession.loopEnabled = maps.applied.loopEnabled;
-    nativeLiveGraphSession.loopProjection = maps.applied.authoredLoopFramesMatch === true ? 'exact' : 'unqualified';
-    capture.mapsApplied(maps.applied.loopEnabled, maps.applied.admittedBatch);
     // Before the roll, and awaited — the opposite order to the automation
     // writer's, for a reason that belongs to the note store rather than to
     // preference. `apply_due_midi_notes` delivers nothing while the transport
@@ -286,38 +403,19 @@ export async function rollNativeSessionTransport(input: {
         sampleRate: input.sampleRate,
         positionSeconds: input.positionSeconds,
     });
+    if (!currentCountIn()) {
+        disarmNativeLiveMidiWriter();
+        capture.mapsFailed('rejected');
+        return { kind: 'cancelled' };
+    }
     if (!(await runBeforeRollHook(input.transport, capture))) {
         return { kind: 'cancelled' };
     }
-    const loopEnabled = maps.applied.loopEnabled;
-
-    // Every join includes the backend's PCM/bank awaits in its live clock.
-    // NAM additionally validates authority and closes the actual rebound
-    // strips in the same synchronous turn as IPC.
-    const modelRollAdmission = input.modelRollAdmission;
-    let rollPositionSeconds = input.positionSeconds;
-    const rolled = await rollNativeTransport(input.backend, input.positionSeconds, () => {
-        modelRollAdmission?.validate();
-        rollPositionSeconds = readRollPosition(input, loopEnabled);
-        modelRollAdmission?.claim();
-        return finalRollTransport(
-            rollPositionSeconds,
-            input.positionSeconds,
-            input.sampleRate,
-            input.opensInputMonitor
-        );
-    });
-    nativeLiveGraphSession.rolling = rolled.rolling;
-    nativeLiveGraphSession.loopFence = rolled.provenAfterBatch ?? maps.applied.admittedBatch;
-    capture.rollSettled(rolled.rolling, rolled.provenAfterBatch);
-    if (!rolled.rolling) {
-        // The notes went out ahead of a roll that never happened. A parked
-        // engine delivers none of them, and the next play arms afresh; leaving
-        // the pass standing would let the playhead feed pump a window for a
-        // transport that is not moving.
-        disarmNativeLiveMidiWriter();
-        return { kind: 'declined', reason: rolled.reason ?? 'native transport did not start rolling' };
+    const rollOutcome = await executeCountInGuardedRoll(input, capture, mapsOutcome.loopEnabled, currentCountIn);
+    if (rollOutcome.kind !== 'rolled') {
+        return rollOutcome;
     }
+    nativeLiveGraphSession.loopFence = rollOutcome.provenAfterBatch ?? mapsOutcome.admittedBatch;
     // After the roll, never before it: the region the pass is written into is
     // the one the engine just confirmed it will wrap, and a parked engine plays
     // no automation because it plays nothing.
@@ -329,8 +427,8 @@ export async function rollNativeSessionTransport(input: {
         // Where the engine actually rolled, not where the start was asked for:
         // a pass entered at the asked-for position would write its first spans
         // behind the playhead a projected roll just located to.
-        positionSeconds: rollPositionSeconds,
-        provenAfterBatch: rolled.provenAfterBatch,
+        positionSeconds: rollOutcome.rollPositionSeconds,
+        provenAfterBatch: rollOutcome.provenAfterBatch,
     });
     return { kind: 'rolled' };
 }

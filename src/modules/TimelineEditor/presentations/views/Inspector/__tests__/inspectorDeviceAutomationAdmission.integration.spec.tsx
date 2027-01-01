@@ -1,5 +1,5 @@
 import * as Automerge from '@automerge/automerge';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
@@ -37,6 +37,8 @@ import {
     setProjectIdentityTransitionDependencies,
 } from '#/modules/Project/useCases';
 
+import { AutomationBottomPanel } from '../../AutomationBottomPanel';
+import { TrackAutomationSection as AutomationTrackSection } from '../../AutomationView/TrackAutomationSection';
 import { TrackAutomationSection } from '../TrackAutomationSection';
 
 beforeEach(() => {
@@ -223,6 +225,72 @@ describe('Inspector device automation target admission', () => {
         expect.soft(after.heads).toEqual(before.heads);
         expect.soft(screen.queryByText('Distortion: Drive')).not.toBeInTheDocument();
         expect.soft(screen.queryByRole('alert')).toHaveTextContent('Could not add Distortion: Drive');
+    });
+
+    it('refuses Proof Lookahead automation while admitting Output Gain and discloses retained points', async () => {
+        const reason =
+            'Changing Proof Lookahead changes its processing latency, and Sourdaw cannot align this automation yet.';
+        const retainedLane: AutomationLane = {
+            id: 'legacy-proof-lim_lookahead',
+            trackId: TRACK_ID,
+            parameterId: 'proof-1:lim_lookahead',
+            parameterName: 'Lookahead',
+            points: [{ id: 'point-1', beat: 1, value: 2, curve: 'step', tension: 0 }],
+            objects: [],
+            visible: true,
+            enabled: true,
+            collapsed: false,
+            minValue: 0.5,
+            maxValue: 10,
+        };
+        setTrackStoreState({
+            ...defaultTrackState,
+            selectedTrackId: TRACK_ID,
+            tracks: [
+                {
+                    ...createTrack({ id: TRACK_ID, name: 'Bus', kind: 'audio' }),
+                    devices: [
+                        {
+                            id: 'proof-1',
+                            name: 'Proof',
+                            type: 'proof',
+                            bypassed: false,
+                            parameterValues: { lim_lookahead: 2, output_gain: 0 },
+                        },
+                    ],
+                },
+            ],
+        });
+        await expect(
+            commandUseCases.executeAppAction({
+                type: 'addAutomationLane',
+                payload: {
+                    trackId: TRACK_ID,
+                    parameterId: 'proof-1:lim_lookahead',
+                    parameterName: 'Lookahead',
+                    laneId: 'refused',
+                },
+            })
+        ).rejects.toThrow(reason);
+        expect(automationStore.value?.lanes.some(({ id }) => id === 'refused')).toBe(false);
+        automationStore.set({ lanes: [retainedLane] });
+        render(<Inspector />);
+        fireEvent.click(screen.getByRole('button', { name: 'Add automation lane' }));
+        const refused = screen.getByRole('menuitem', { name: new RegExp(`Lookahead.*Unavailable: ${reason}`) });
+        expect(refused).toBeDisabled();
+        expect(within(refused).getByText(`Unavailable: ${reason}`)).toHaveClass('text-text-secondary!');
+        expect(document.getElementById('automation-unavailable-legacy-proof-lim_lookahead')).toHaveTextContent(reason);
+        await commandUseCases.executeAppAction({
+            type: 'addAutomationLane',
+            payload: {
+                trackId: TRACK_ID,
+                parameterId: 'proof-1:output_gain',
+                parameterName: 'Output Gain',
+                laneId: 'allowed',
+            },
+        });
+        expect(automationStore.value?.lanes).toContainEqual(retainedLane);
+        expect(automationStore.value?.lanes.map(({ parameterId }) => parameterId)).toContain('proof-1:output_gain');
     });
 
     it('refuses Crust Lookahead automation while admitting Gain and discloses retained points', async () => {
@@ -418,6 +486,22 @@ describe('Inspector device automation target admission', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Add automation lane' }));
         expect(screen.getByRole('menuitem', { name: new RegExp(`Bands.*Unavailable: ${reason}`) })).toBeDisabled();
         expect(screen.getByRole('menuitem', { name: new RegExp(`XOver Mode.*Unavailable: ${reason}`) })).toBeDisabled();
+        const routingReason =
+            'Changing Bacteria routing can change its processing latency, and Sourdaw cannot align this automation yet.';
+        expect(
+            screen.getByRole('menuitem', { name: new RegExp(`Routing.*Unavailable: ${routingReason}`) })
+        ).toBeDisabled();
+        await expect(
+            commandUseCases.executeAppAction({
+                type: 'addAutomationLane',
+                payload: {
+                    trackId: TRACK_ID,
+                    parameterId: 'bacteria-1:globalRouting',
+                    parameterName: 'Routing',
+                    laneId: 'refused-routing',
+                },
+            })
+        ).rejects.toThrow(routingReason);
         for (const parameterId of ['bandCount', 'crossoverMode']) {
             await expect(
                 commandUseCases.executeAppAction({
@@ -448,9 +532,69 @@ describe('Inspector device automation target admission', () => {
         );
     });
 
+    it.each(['panel', 'track section'] as const)(
+        'explains unavailable Grinder controls in the automation %s',
+        (surface) => {
+            const devices = [
+                { id: 'grinder-1', name: 'First Grinder', type: 'grinder', bypassed: false, parameterValues: {} },
+                { id: 'grinder-2', name: 'Second Grinder', type: 'grinder', bypassed: false, parameterValues: {} },
+            ];
+            setTrackStoreState({
+                ...defaultTrackState,
+                selectedTrackId: TRACK_ID,
+                tracks: [{ ...createTrack({ id: TRACK_ID, name: 'Guitar', kind: 'audio' }), devices }],
+            });
+            automationStore.set({ lanes: [] });
+
+            if (surface === 'panel') {
+                render(<AutomationBottomPanel />);
+            } else {
+                render(
+                    <AutomationTrackSection
+                        trackId={TRACK_ID}
+                        trackName="Guitar"
+                        trackColor="#ff0000"
+                        automationMode="read"
+                        devices={devices}
+                        pixelsPerBeat={12}
+                        scrollX={0}
+                        containerWidth={800}
+                    />
+                );
+            }
+            if (surface === 'panel') {
+                const emptyState = screen
+                    .getByText('No automation lanes yet')
+                    .closest<HTMLElement>('.daw-empty-state-surface');
+                if (!emptyState) {
+                    throw new Error('Missing automation empty state');
+                }
+                fireEvent.click(within(emptyState).getByRole('button', { name: 'Add Lane' }));
+            } else {
+                fireEvent.click(screen.getByRole('button', { name: 'Add Lane' }));
+            }
+
+            const channelReason =
+                'Changing Grinder Channel can change preamp oversampling depth and processing latency. Sourdaw cannot align this automation yet.';
+            const engineReason =
+                'Changing Grinder Engine Mode can bypass circuit stages and change processing latency. Sourdaw cannot align this automation yet.';
+            for (const name of ['First Grinder', 'Second Grinder']) {
+                expect(
+                    screen.getByRole('button', { name: `${name} → Channel Unavailable: ${channelReason}` })
+                ).toBeDisabled();
+                expect(
+                    screen.getByRole('button', { name: `${name} → Engine Mode Unavailable: ${engineReason}` })
+                ).toBeDisabled();
+                expect(screen.getByRole('button', { name: `${name} → Gain` })).toBeEnabled();
+            }
+        }
+    );
+
     it('discloses unsupported Grinder lanes, retains clip points, and leaves manual writes and safe lanes available', async () => {
         const reason =
-            'Changing Grinder oversampling changes its processing latency, and Sourdaw cannot align this automation yet.';
+            'Changing Grinder Channel can change preamp oversampling depth and processing latency. Sourdaw cannot align this automation yet.';
+        const engineReason =
+            'Changing Grinder Engine Mode can bypass circuit stages and change processing latency. Sourdaw cannot align this automation yet.';
         const targetId = 'grinder-1:channel';
         const retainedLane: AutomationLane = {
             id: 'legacy-grinder-channel',
@@ -503,7 +647,7 @@ describe('Inspector device automation target admission', () => {
 
         expect(screen.getByRole('menuitem', { name: new RegExp(`Channel.*Unavailable: ${reason}`) })).toBeDisabled();
         expect(
-            screen.getByRole('menuitem', { name: new RegExp(`Engine Mode.*Unavailable: ${reason}`) })
+            screen.getByRole('menuitem', { name: new RegExp(`Engine Mode.*Unavailable: ${engineReason}`) })
         ).toBeDisabled();
         expect(screen.getByText(new RegExp(`Clip automation · Channel is unavailable: ${reason}`))).toBeVisible();
         expect(
@@ -511,7 +655,9 @@ describe('Inspector device automation target admission', () => {
                 selector: 'span[aria-describedby="automation-unavailable-legacy-grinder-engine-mode"]',
             })
         ).toBeVisible();
-        expect(document.getElementById('automation-unavailable-legacy-grinder-engine-mode')).toHaveTextContent(reason);
+        expect(document.getElementById('automation-unavailable-legacy-grinder-engine-mode')).toHaveTextContent(
+            engineReason
+        );
 
         await expect(
             commandUseCases.executeAppAction({

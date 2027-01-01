@@ -22,7 +22,7 @@ let noticeDeferred = false;
  * registered, resolution does not throw — `resolveInjectedDependency` falls
  * through to the raw dependency, which is the abstract class — so the factory
  * builds a closure holding a class with no `emit` and caches it for the life of
- * the page. Every one of the ~140 `notifyUser` call sites would then throw
+ * the page. Every `notifyUser` call site would then throw
  * `TypeError: eventBus.emit is not a function` forever.
  *
  * A store's constructor seed is a live pre-bootstrap caller: on a sealed origin
@@ -56,8 +56,8 @@ export function reportStorageFullOnce(): void {
 /**
  * Open the gate, and deliver a notice that a pre-bootstrap refusal had to hold.
  *
- * Called by `bootstrap.ts` immediately after `setNotificationEventBus`. Before
- * this runs, no code path here touches the DI container.
+ * Called by the composition root immediately after `setNotificationEventBus`.
+ * Before this runs, no code path here touches the DI container.
  */
 export function flushDeferredStorageNotice(): void {
     compositionRootReady = true;

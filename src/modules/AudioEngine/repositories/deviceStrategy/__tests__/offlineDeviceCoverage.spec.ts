@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { asBaseAudioContext, createMockAudioContext, MockAudioBuffer } from '#/helpers/__tests__/audioContext.mock';
 import { getPlatformPlugins } from '#/modules/Arrangement/useCases';
@@ -9,7 +9,7 @@ import {
     isFaustModule,
     registerBuiltinFaustDSP,
 } from '#/modules/PluginHost/useCases';
-import { getSynthParamsFromDevices } from '#/modules/Synth/useCases';
+import { getSynthParamsFromDevices, registerProSynthInstruments } from '#/modules/Synth/useCases';
 
 import { findWasmDescriptor } from '../../../engine/wasmDeviceRegistry';
 import { type Device } from '../../../models/TrackViewTypes';
@@ -23,21 +23,13 @@ import { isUnsupportedDeviceTypeError } from '../unsupportedDeviceTypeError';
 
 // `createReverb` builds its impulse with the `new AudioBuffer(...)` constructor
 // form, which jsdom omits entirely. Supplying the missing browser global is
-// what lets the reverb factories actually run here — the same stub three other
-// device specs already install. It adds a capability the environment lacks; it
-// does not stand in for any device code.
+// what lets the reverb factories actually run here. It adds a capability the
+// environment lacks; it does not stand in for any device code.
 vi.stubGlobal('AudioBuffer', MockAudioBuffer);
 
 /**
  * Every device the catalog offers must have *some* offline render path, and
  * this guard proves it as far as Node can.
- *
- * It replaces a hardcoded list of eleven native device types that was checked
- * against the registries' own matchers. That guard asked "does a factory claim
- * this type" and never "does the result work", so it stayed green while
- * `builtin-crumbs` and `crust` had no offline implementation at all. Crumbs has
- * one now (`CrumbsInstance` → `crumbs-processor` → `CrumbsNode`), so it has
- * moved out of the exemption table and into the native DSP cohort.
  *
  * The left side is always `getPlatformPlugins()` — what the Content Browser and
  * the mixer's device menu offer the user. It is authored for a user-visible
@@ -50,18 +42,14 @@ vi.stubGlobal('AudioBuffer', MockAudioBuffer);
  *
  * The right side differs by which arm of the registry claims the id, in the
  * registry's own dispatch order, because the three arms are not equally
- * testable off a real audio device. Stating that per cohort matters: an earlier
- * revision of this file asserted "built for real" across the board while its
- * single case could only ever observe *type dispatch*.
+ * testable off a real audio device.
  *
  * - **WebAudio builtins** are **built for real** and must hand back a node.
- *   This runs against `createMockAudioContext()`, not the seven-method
- *   `OfflineAudioContext` stub in `setupTests.ts` — that stub has no
- *   `createBiquadFilter`, `createDelay`, `createDynamicsCompressor`,
- *   `createOscillator` or `createWaveShaper`, so **forty of the forty-one**
- *   chain-rendered ids died in a `TypeError` before reaching any device code.
- *   The old assertion only asked whether the failure was
- *   `UnsupportedDeviceTypeError`, so all forty passed while building nothing.
+ *   This runs against `createMockAudioContext()`, not a minimal
+ *   `OfflineAudioContext` stub — that stub has no `createBiquadFilter`,
+ *   `createDelay`, `createDynamicsCompressor`, `createOscillator` or
+ *   `createWaveShaper`, so chain-rendered ids would die in a `TypeError` before
+ *   reaching any device code.
  * - **Native DSP devices** cannot be built here: `create` fetches a wasm binary.
  *   They are checked **structurally, against a second independently authored
  *   table** — the id must resolve to a factory in `NATIVE_DSP_DEVICE_FACTORIES`
@@ -70,15 +58,15 @@ vi.stubGlobal('AudioBuffer', MockAudioBuffer);
  *   offline row with no live counterpart, or a live device with no offline row,
  *   fails here. It does **not** prove the wasm module loads or renders audio.
  * - **Faust devices** cannot be compiled here (no Faust compiler under Node).
- *   The id must be registered in the Faust engine by `registerBuiltinFaustDSP`
- *   — the same registration `compileFaustDSP`
+ *   The id must be registered in the Faust engine by the app's built-in and
+ *   pro synth registrations — the same state `compileFaustDSP`
  *   requires and the same state the registry matcher reads. A catalog Faust id
  *   nobody registered fails. It does **not** prove the DSP compiles.
  * - **Anything claimed by no arm** is a registry miss, which is the refusal
  *   case, so it must appear in `UNRENDERABLE_CATALOG_DEVICE_TYPES`.
  *
  * Exemptions assert in both directions — an id listed as unrenderable that
- * *gains* an implementation fails this file until the entry is deleted, so the
+ * *gains* an implementation fails the guard until the entry is deleted, so the
  * list cannot rot into a permanent excuse.
  */
 
@@ -125,14 +113,12 @@ function makeCatalogDevice(deviceType: string): Device {
 /**
  * Which registry arm claims this id, in `createDeviceRegistry`'s registration
  * order — the order `DeviceFactoryRegistry.createDevice` walks. Mirroring the
- * order matters, and the `builtin-` arm is where it bites: it is a prefix
- * match registered first, so it used to swallow *every* `builtin-*` id.
- * `builtin-crumbs` is a native DSP device with that prefix, so the production
- * registration now excludes native ids from the WebAudio arm — reproducing the
- * fall-through live playback has always had, where `TrackNode.addDevice` tries
- * the built-in factory and moves on to the wasm registry when it returns
- * nothing. This mirrors that exclusion; it is not an exemption for Crumbs, and
- * the native cohort's own checks still apply to it.
+ * order matters: the `builtin-` arm is a prefix match registered first, so it
+ * would swallow every `builtin-*` id. Production excludes native ids from the
+ * WebAudio arm, reproducing the fall-through live playback has, where
+ * `TrackNode.addDevice` tries the built-in factory and moves on to the wasm
+ * registry when it returns nothing. This mirrors that exclusion; it is not an
+ * exemption for any device, and the native cohort's own checks still apply.
  */
 type RegistryArm = 'webAudio' | 'faust' | 'nativeDsp' | 'unclaimed';
 
@@ -164,15 +150,12 @@ async function coverageFailureFor(deviceType: string): Promise<unknown> {
     }
 }
 
-describe('offline device coverage', () => {
-    beforeAll(() => {
-        // `initializeAudioEngine` registers this at startup, and the Faust
-        // matcher reads that runtime state. Priming it the way the app does
-        // keeps the Faust half of the catalog a real check instead of an
-        // exemption for a registry that simply had not been populated yet.
-        registerBuiltinFaustDSP();
-    });
+// The app registers both sets at startup. Register before Vitest collects
+// `it.each` cohorts so Faust cases are not silently omitted.
+registerBuiltinFaustDSP();
+registerProSynthInstruments();
 
+describe('offline device coverage', () => {
     it('has catalog entries to check, so an empty left side cannot pass vacuously', () => {
         expect(CHAIN_RENDERED_IDS.length).toBeGreaterThan(30);
     });
@@ -213,9 +196,8 @@ describe('offline device coverage', () => {
 
     // A native device's `create` fetches wasm, so it cannot be built here. What
     // can be proved is that the offline table and the *live* registry claim the
-    // same devices — the divergence that hid GrandBoule from every device chain
-    // while live playback was fine, and the shape of hole this PR exists to
-    // stop being silent.
+    // same devices — a divergence would leave a native device silent in every
+    // device chain while live playback was fine.
     it.each(NATIVE_DSP_IDS)('routes %s to a native factory that the live registry also claims', (deviceType) => {
         const offlineFactory = NATIVE_DSP_DEVICE_FACTORIES.find((factory) => factory.matches(deviceType));
 
@@ -242,6 +224,12 @@ describe('offline device coverage', () => {
     });
 
     const FAUST_IDS = CHAIN_RENDERED_IDS.filter((id) => registryArmFor(id) === 'faust');
+
+    it('includes the pro synths in the collected Faust cohort', () => {
+        expect(FAUST_IDS).toEqual(
+            expect.arrayContaining(['faust-morphing-synth', 'faust-additive-synth', 'faust-physical-model-string'])
+        );
+    });
 
     // Faust cannot compile under Node. What is checked is that the catalog id
     // is registered in the Faust engine — the registration `compileFaustDSP`

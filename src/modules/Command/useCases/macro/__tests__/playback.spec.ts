@@ -16,6 +16,7 @@ import { clearHandlerRegistry, registerHandlerMap } from '../../../stores/handle
 import { macroStore } from '../../../stores/macroStore';
 import { formatMacroStepRefusal } from '../formatMacroStepRefusal';
 import { playMacro } from '../playback';
+import * as rollbackMacroModule from '../rollbackMacroAppliedSteps';
 
 registerKernelPorts();
 
@@ -132,6 +133,24 @@ describe('playMacro', () => {
         macroStore.set({ macros: [saved], recording: false, currentRecording: [] });
 
         await expect(playMacro(saved.id)).rejects.toThrow('Automation lane insertions are local edits.');
+        expect(executeAppActionMock).not.toHaveBeenCalled();
+    });
+
+    it.each<Macro['actions'][number]>([
+        { type: 'editMixerSnapshot', payload: { kind: 'save' } },
+        {
+            type: 'applyMixerSnapshot',
+            payload: {
+                kind: 'replay',
+                expected: [{ trackId: 'track-1', gain: 1, pan: 0, muted: false, soloed: false }],
+                replacement: [{ trackId: 'track-1', gain: 0.5, pan: 0, muted: true, soloed: true }],
+            },
+        },
+    ])('refuses a saved macro containing $type before dispatching any step', async (action) => {
+        const saved: Macro = { ...macro, actions: [...macro.actions, action] };
+        macroStore.set({ macros: [saved], recording: false, currentRecording: [] });
+
+        await expect(playMacro(saved.id)).rejects.toThrow('Mixer snapshots belong to the current project.');
         expect(executeAppActionMock).not.toHaveBeenCalled();
     });
 
@@ -1728,6 +1747,42 @@ describe('playMacro', () => {
             await expect(playMacro('play-1')).rejects.toThrow(
                 'Action conflicts with current project state: playMacro: Step 2 of 2 (Toggle loop) failed: Recording is in progress'
             );
+        });
+
+        it('propagates reported when a step conflict is reported and rollback succeeds', async () => {
+            executeAppActionMock
+                .mockResolvedValueOnce(undefined)
+                .mockRejectedValueOnce(new AppActionConflictError('toggleLoop', 'Already shown.', { reported: true }));
+
+            await expect(playMacro('play-1')).rejects.toMatchObject({
+                name: 'AppActionConflictError',
+                reported: true,
+            });
+        });
+
+        it('clears reported when a step conflict is reported and rollback fails', async () => {
+            vi.spyOn(rollbackMacroModule, 'rollbackMacroAppliedSteps').mockResolvedValueOnce(
+                'Step 1: no inverse command to replay'
+            );
+            executeAppActionMock
+                .mockResolvedValueOnce(undefined)
+                .mockRejectedValueOnce(new AppActionConflictError('toggleLoop', 'Already shown.', { reported: true }));
+
+            await expect(playMacro('play-1')).rejects.toMatchObject({
+                name: 'AppActionConflictError',
+                reported: false,
+            });
+        });
+
+        it('leaves reported false when a step conflict is not reported', async () => {
+            executeAppActionMock
+                .mockResolvedValueOnce(undefined)
+                .mockRejectedValueOnce(new AppActionConflictError('toggleLoop', 'Transient detection was cancelled'));
+
+            await expect(playMacro('play-1')).rejects.toMatchObject({
+                name: 'AppActionConflictError',
+                reported: false,
+            });
         });
 
         it('formats machine-code reasons, admission refusals, and rollback failures truthfully', () => {

@@ -291,4 +291,36 @@ describe('resource guard --show-output', () => {
         ).toBe(false);
         errorSpy.mockRestore();
     });
+
+    it('emits sanitized monitor attribution once outside the bounded child tail', () => {
+        const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        try {
+            const result = {
+                code: null,
+                signal: 'SIGTERM' as const,
+                reason: 'monitor' as const,
+                output: 'last child bytes',
+                omittedBytes: 100000,
+                peakRssBytes: 0,
+                maxRssBytes: 512 * 1024 ** 2,
+                durationMs: 100,
+                monitorStop: { source: 'interval-exception' as const, sharedHostFailureStreak: 3 as const },
+            };
+            expect(emitGuardedResult('node', result)).toBe(1);
+            const messages = errorSpy.mock.calls.map(([line]) => String(line));
+            const terminal = messages.find((line) => line.startsWith('guard termination diagnostic:'));
+            expect(terminal).toContain('"monitorStop":{"source":"interval-exception","sharedHostFailureStreak":3}');
+            expect(messages.filter((line) => line.includes('"monitorStop"'))).toHaveLength(1);
+            expect(messages.indexOf(terminal ?? '')).toBeLessThan(
+                messages.indexOf('[100000 earlier output bytes suppressed]')
+            );
+            expect(messages.at(-1)).toBe(result.output);
+
+            errorSpy.mockClear();
+            expect(emitGuardedResult('node', { ...result, reason: 'timeout' as const })).toBe(1);
+            expect(errorSpy.mock.calls.some(([line]) => String(line).includes('"monitorStop"'))).toBe(false);
+        } finally {
+            errorSpy.mockRestore();
+        }
+    });
 });

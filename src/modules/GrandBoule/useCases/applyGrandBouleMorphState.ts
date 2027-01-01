@@ -5,9 +5,7 @@ import { projectGrandBouleMorphState } from '../models/ProjectGrandBouleMorphSta
 import { type GrandBouleEngineHandle } from '../repositories/grandBouleEngineHandle';
 
 function dispatchInterpolatedParams(engine: GrandBouleEngineHandle, morph: GrandBouleMorphState): void {
-    for (const parameter of projectGrandBouleMorphState(morph)) {
-        engine.setParam(parameter);
-    }
+    engine.setMorphParameters(projectGrandBouleMorphState(morph));
 }
 
 export function applyGrandBouleMorphState(engine: GrandBouleEngineHandle, morph: GrandBouleMorphState): boolean {

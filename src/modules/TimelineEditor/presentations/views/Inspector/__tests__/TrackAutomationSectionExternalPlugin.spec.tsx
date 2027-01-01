@@ -15,12 +15,12 @@ import type { Track } from '../../../../models/TrackViewTypes';
  * The external-plugin half of the inspector's automation menu, wired to the real
  * `externalPluginParameterStore` rather than a blanket `useStore` stub.
  *
- * The sibling `TrackAutomationSection.spec.tsx` mocks `useStore` to answer
- * `{ lanes: [] }` for every store it is handed, which makes the plugin-parameter
- * subscription unobservable there — the menu would render identically with the
- * subscription deleted. This file keeps the stores real so the wiring is what is
- * under test: the subscription that redraws on a late snapshot, the refresh the
- * menu fires on open, and the instance id threaded into descriptor resolution.
+ * A suite that mocks `useStore` to answer `{ lanes: [] }` for every store it is
+ * handed makes the plugin-parameter subscription unobservable — the menu would
+ * render identically with the subscription deleted. This file keeps the stores
+ * real so the wiring is what is under test: the subscription that redraws on a
+ * late snapshot, the refresh the menu fires on open, and the instance id
+ * threaded into descriptor resolution.
  */
 
 const mocks = vi.hoisted(() => ({ refreshExternalPluginParameters: vi.fn(() => Promise.resolve()) }));

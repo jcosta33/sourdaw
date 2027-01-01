@@ -31,18 +31,20 @@ function localTrackingRefs(forEachRef: string): Map<string, string> {
 }
 
 /**
- * A fetch that lost the compare-and-swap on a tracking ref to a concurrent fetch exits non-zero
- * although the ref holds the commit it wanted. The fetch's goal is that the tracking refs mirror
- * the remote heads exactly, so that state is checked instead of the exit status.
+ * A failed all-refs fetch is accepted when origin/main and every branch present in both snapshots
+ * match the remote SHA. Refs missing locally (concurrent branch push) or extra locally (concurrent
+ * branch deletion leaving a prune leftover between two reads) are benign because removeLane checks
+ * the live PR head against remoteHead separately and strandLane pins the local worktree head.
  */
-export function trackingRefsMirrorRemoteHeads(lsRemote: string, forEachRef: string): boolean {
+function failedFetchTrackingRefsUsable(lsRemote: string, forEachRef: string): boolean {
     const remote = remoteHeadsByTrackingRef(lsRemote);
     const local = localTrackingRefs(forEachRef);
-    if (remote.size !== local.size) {
+    const mainRef = `${TRACKING_PREFIX}main`;
+    if (remote.get(mainRef) === undefined || local.get(mainRef) !== remote.get(mainRef)) {
         return false;
     }
-    for (const [refName, objectName] of remote) {
-        if (local.get(refName) !== objectName) {
+    for (const [refName, localSha] of local) {
+        if (remote.has(refName) && remote.get(refName) !== localSha) {
             return false;
         }
     }
@@ -59,7 +61,7 @@ export function fetchOrAcceptCompletedFetch(shell: FetchShell): void {
             '--format=%(objectname) %(refname)',
             'refs/remotes/origin/',
         ]);
-        if (!trackingRefsMirrorRemoteHeads(lsRemote, forEachRef)) {
+        if (!failedFetchTrackingRefsUsable(lsRemote, forEachRef)) {
             throw error;
         }
     }

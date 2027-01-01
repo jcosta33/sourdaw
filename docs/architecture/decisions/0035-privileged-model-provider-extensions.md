@@ -1,11 +1,13 @@
-# ADR 0035: Privileged model-provider extensions
+# Architecture ADR 0035: Privileged model-provider extensions
 
-- Status: Accepted
+- Status: Accepted; narrowed by [ADR 0028](../../../.agents/decisions/0028-native-provider-credential-sessions.md)
 - Date: 2026-08-15
+
+> Status note (2026-12-28): ADR 0028 (2026-08-29) narrows this record's hosted-provider credential and transport clauses. Hosted providers are desktop-only behind opaque native sessions, except that unauthenticated loopback OpenAI-compatible endpoints may remain renderer-local; the renderer sends a credential only in the one session-opening call, and browser builds expose no hosted-provider credential surface. The gateway's origin admission, DNS pinning, proxy and redirect rejection, bounds, and cancellation requirements below remain in force. [ADR 0029](../../../.agents/decisions/0029-electron-desktop-shell.md) (2026-08-19) removed the Tauri v2 shell; the desktop shell is Electron, and the adapter's gateway is the shell-agnostic native gateway reached through Electron IPC. The Tauri wording below records the shell at the time of this decision.
 
 ## Context
 
-ADR 0013 admitted user-configured OpenAI-compatible HTTPS endpoints through renderer `fetch`. That is sufficient for browser CORS but not for a provider-extension boundary: renderer requests inherit ambient browser networking, cannot pin connection-time DNS admission, and do not prove that credentials and request bodies remain on one approved origin.
+Architecture ADR 0013 admitted user-configured OpenAI-compatible HTTPS endpoints through renderer `fetch`. That is sufficient for browser CORS but not for a provider-extension boundary: renderer requests inherit ambient browser networking, cannot pin connection-time DNS admission, and do not prove that credentials and request bodies remain on one approved origin.
 
 Provider-specific request and response formats must still terminate inside AiRuntime repositories. Models may select tools and arguments, but may not supply transport destinations or executable adapter code.
 
@@ -24,7 +26,7 @@ The adapter uses the Tauri provider gateway. The gateway:
 
 Before the first request for one compiled runtime, AiRuntime performs the adapter's fixed capability probe and normalizes it against the configured model. An absent model or malformed probe fails closed.
 
-Explicit loopback HTTP remains the development-only browser adapter admitted by ADR 0013. It is not a provider extension and cannot be selected by model output. Future adapter installation must add a reviewed registry entry on both sides of the Tauri boundary; arbitrary downloaded JavaScript is not an installation mechanism.
+Explicit loopback HTTP remains the development-only browser adapter admitted by Architecture ADR 0013. It is not a provider extension and cannot be selected by model output. Future adapter installation must add a reviewed registry entry on both sides of the Tauri boundary; arbitrary downloaded JavaScript is not an installation mechanism.
 
 ## Consequences
 

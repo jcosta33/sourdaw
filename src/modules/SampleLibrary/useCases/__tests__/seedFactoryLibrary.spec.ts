@@ -1,17 +1,17 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-// MUST mirror MAX_AUDIO_BUFFER_ENTRIES in
-// src/modules/AudioEngine/stores/audioBufferCache.ts. The seed path inserts
-// one buffer per factory sample, and the factory pack generates more samples
-// than this cap — so seeding necessarily drives the LRU eviction. A plain
-// vi.fn() mock for `set` would hide that: it would record every call but never
-// evict, so a data-retention regression in the cache (or a sample-count blowup)
-// would pass silently. We instead inject a faithful LRU cache below.
+// MUST mirror MAX_AUDIO_BUFFER_ENTRIES in the AudioEngine's buffer cache. The
+// seed path inserts one buffer per factory sample, and the factory pack
+// generates more samples than this cap — so seeding necessarily drives the LRU
+// eviction. A plain vi.fn() mock for `set` would hide that: it would record
+// every call but never evict, so a data-retention regression in the cache (or a
+// sample-count blowup) would pass silently. We instead inject a faithful LRU
+// cache below.
 const MAX_AUDIO_BUFFER_ENTRIES = 64;
 
-/** Minimal re-implementation of the audioBufferCache LRU eviction policy:
+/** Minimal re-implementation of the audio buffer cache's LRU eviction policy:
  * insertion-order Map as the LRU proxy, promote-on-reinsert, evict the oldest
- * key once the cap is exceeded. Mirrors audioCacheSet() so the seed path is
+ * key once the cap is exceeded. Mirrors the real set policy so the seed path is
  * exercised against real eviction semantics rather than an unbounded spy. */
 function createLruCacheFixture() {
     const cache = new Map<string, AudioBuffer>();
@@ -90,9 +90,9 @@ vi.mock('../../repositories/libraryPersistence/persistSamples', () => ({
 }));
 
 // The seed routes buffer registration through the AudioEngine-owned
-// cacheAudioBuffer use case (not the raw audioBufferCache). The mock delegates
-// to the faithful LRU fixture above so eviction semantics stay under test, while
-// the spy proves the seed calls the use-case contract — a { buffer, bufferId }
+// cacheAudioBuffer use case, not the raw cache. The mock delegates to the
+// faithful LRU fixture above so eviction semantics stay under test, while the
+// spy proves the seed calls the use-case contract — a { buffer, bufferId }
 // object — rather than the raw positional cache.
 vi.mock('#/modules/AudioEngine/useCases', () => ({
     cacheAudioBuffer: vi.fn(({ buffer, bufferId }: { buffer: AudioBuffer; bufferId?: string }): string => {

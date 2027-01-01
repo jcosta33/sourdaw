@@ -13,12 +13,12 @@
 //! `ConvolutionEngine::load_ir`, and nothing in the app calls `load_ir` yet —
 //! the IR browser decodes a file but never posts it to the worklet. So the
 //! conversion below is correct and in place, but inert on the convolution and
-//! hybrid algorithms until an IR-load path is wired. It was equally inert
-//! before this contract was unified; the FDN is where the fix has teeth.
+//! hybrid algorithms until an IR-load path is wired; the FDN is where the fix
+//! has teeth.
 
-/// Descriptor default for `decay` — the neutral centre of the curve.
+/// Default normalised decay: the neutral centre of the curve.
 pub const DECAY_DEFAULT: f32 = 0.5;
-/// Top of the declared `decay` range (`NativeDspDescriptors.ts`, `dutch-oven`).
+/// Top of the normalised decay range this curve is defined for.
 pub const DECAY_MAX: f32 = 0.999;
 
 /// Shortest RT60 the FDN's absorptive filters realise, in seconds.
@@ -41,16 +41,16 @@ pub fn map_decay(decay: f32, min: f32, max: f32) -> f32 {
 
 /// FDN reverberation time in seconds for a normalised `decay`.
 ///
-/// Reading the raw coefficient as an RT60 instead — which the FDN used to do —
-/// pinned the tail to 0.1..1.0 s and made the top of the knob unreachable.
+/// The raw coefficient is not seconds: reading it directly would pin the tail
+/// to 0.1..1.0 s and make the top of the knob unreachable.
 pub fn decay_to_rt60_seconds(decay: f32) -> f32 {
     map_decay(decay, MIN_RT60_SECONDS, MAX_RT60_SECONDS)
 }
 
 /// Convolution IR stretch factor for a normalised `decay`.
 ///
-/// Unity — the IR at its natural length — sits on the descriptor default of
-/// 0.5, where the previous linear law (`0.25 + decay * 3.75`) put 2.1x.
+/// Unity — the IR at its natural length — sits on `DECAY_DEFAULT` (0.5); a
+/// linear law would put 2.1x there.
 pub fn decay_to_ir_stretch(decay: f32) -> f32 {
     map_decay(decay, MIN_IR_STRETCH, MAX_IR_STRETCH)
 }

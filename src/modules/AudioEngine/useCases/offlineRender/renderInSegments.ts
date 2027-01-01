@@ -97,9 +97,8 @@ function closeAbandonedContext(offlineCtx: MaybeClosableOfflineContext): void {
  * instead of running to completion in the background the way a bare
  * `renderWithTimeout` guard does.
  *
- * Reaching a checkpoint is also the only honest progress signal the API offers,
- * so the same boundaries drive `onRenderProgress` in place of a timer
- * simulation.
+ * Checkpoints drive `onRenderProgress` in place of a timer simulation. The
+ * native context clock also reveals progress between checkpoints.
  *
  * **A segmented render has no total time cap, deliberately.** The no-progress
  * watchdog is its only automatic abort, so a render that keeps advancing one
@@ -181,16 +180,21 @@ function renderPreparedContext({
         return Promise.race([rendering, ...failures]);
     }
 
-    // Consecutive polls that saw no progress, not a wall-clock delta between
-    // them. Only a main-thread microtask records progress, so elapsed time here
-    // measures event-loop liveness rather than the render: a tab Chrome froze —
-    // and an offline render never makes a tab audible, so it *is* freezable — or
-    // one long main-thread task hands the next poll a huge delta with nothing
-    // actually wrong. On resume the poll and the suspend resolution are both
-    // queued with no guaranteed order, so a healthy render could lose that race
-    // and be aborted for "no progress". A starved loop delivers *fewer* ticks,
-    // so counting them can only ever delay the abort, never invent one.
+    // Count delivered polls rather than elapsed wall time. The context clock
+    // advances per processed quantum, including between checkpoint callbacks.
     let pollsWithoutProgress = 0;
+    let highestRenderTime = 0;
+
+    function recordRenderProgress(): boolean {
+        const renderTime = offlineCtx.currentTime;
+        if (offlineCtx.state === 'closed' || !Number.isFinite(renderTime) || renderTime <= highestRenderTime) {
+            return false;
+        }
+
+        highestRenderTime = renderTime;
+        return true;
+    }
+
     let stopped = false;
     let contextAbandoned = false;
     let abort: ((error: Error) => void) | null = null;
@@ -217,10 +221,9 @@ function renderPreparedContext({
      * render produces no checkpoint, so a check that only runs when one arrives
      * never runs in the one case it exists for.
      *
-     * **What this can and cannot stop.** It fires precisely when no checkpoint
-     * was reached, which means the context is *running* rather than suspended,
-     * and nothing here suspends it — so unlike the cancel branch below it does
-     * not go through "reject, and never resume". Its only teardown is
+     * **What this can and cannot stop.** A render can stall between checkpoints
+     * without being suspended, so this cannot rely on refusing to resume.
+     * Its only teardown is
      * `abandonContext()`, and `OfflineAudioContext` has no `close()` in
      * Chromium, so that early-returns too. On a wedge this therefore frees the
      * caller and leaves `startRendering()` running to completion in the
@@ -230,6 +233,10 @@ function renderPreparedContext({
      */
     const watchdog = setInterval(() => {
         if (stopped) {
+            return;
+        }
+        if (recordRenderProgress()) {
+            pollsWithoutProgress = 0;
             return;
         }
         pollsWithoutProgress += 1;
@@ -289,9 +296,8 @@ function renderPreparedContext({
                     return null;
                 }
 
-                // Reaching a checkpoint *is* the progress signal. A render that
-                // keeps arriving here is working, however long it has been
-                // running in total, and is never aborted for elapsed time.
+                // Do not count this checkpoint's clock movement again at the next poll.
+                recordRenderProgress();
                 pollsWithoutProgress = 0;
                 onRenderProgress?.(checkpointSeconds / durationSeconds);
                 return offlineCtx.resume();
@@ -310,9 +316,8 @@ function renderPreparedContext({
     // the background and its CPU is reclaimed only when it finishes. The cancel
     // branch in the suspend handler above is the one real stop: it declines to
     // resume, and leaving the context suspended is the only thing that halts the
-    // work. The watchdog is not — it fires when no checkpoint was reached, so
-    // there is nothing suspended to leave and it frees the caller rather than the
-    // CPU, exactly like the timer this replaced. The unsegmented fallback still
+    // work. The watchdog can fire between checkpoints, so it may free only the
+    // caller rather than the CPU, exactly like the timer this replaced. The unsegmented fallback still
     // uses `renderWithTimeout`, because with no checkpoints it has no progress
     // signal and freeing the caller is the most it can do.
     const rendering = offlineCtx

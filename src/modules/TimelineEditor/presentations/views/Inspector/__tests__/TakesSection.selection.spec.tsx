@@ -10,6 +10,9 @@ const { mockUseStore } = vi.hoisted(() => ({
     mockUseStore: vi.fn((): TakeLanesStateFixture => ({ lanes: [] })),
 }));
 vi.mock('#/infra/store/useStore', () => ({ useStore: mockUseStore }));
+vi.mock('#/modules/TimelineEditor/presentations/hooks/useMeterInput', () => ({
+    useMeterInput: () => ({ changes: [], defaultNumerator: 4, defaultDenominator: 4 }),
+}));
 
 const lanesWithSelected = (selectedTakeId: string): TakeLanesStateFixture => ({
     lanes: [

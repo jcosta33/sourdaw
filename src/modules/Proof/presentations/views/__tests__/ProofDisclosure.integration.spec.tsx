@@ -64,7 +64,6 @@ import { unregisterProofDevice } from '../../../useCases/proofParamBridge/unregi
 import { PROOF_PRESETS } from '../../../useCases/proofPresets';
 import { resetProofForProject } from '../../../useCases/resetProofForProject';
 import { selectProofPatch } from '../../../useCases/selectProofPatch';
-import { setProofPanelUiLevel } from '../../../useCases/setProofPanelUiLevel';
 import { ProofPanel } from '../ProofPanel';
 
 const audioEngine = vi.hoisted(() => ({ updateDeviceParam: vi.fn(), updateDevicePatch: vi.fn() }));
@@ -253,6 +252,116 @@ describe('Proof cumulative disclosure in project truth', () => {
         clearUndoHistory();
         sessionStorage.removeItem(SESSION_KEY);
         configureAutomergeStoragePort(null);
+    });
+
+    it('replays a limiter lookahead keyboard edit through project history', async () => {
+        seedProofParameters({ lim_lookahead: 5 });
+        render(<ProofPanel deviceId="a" />);
+        selectSection('Limiter');
+        const lookahead = screen.getByRole('slider', { name: 'Limiter lookahead' });
+        const before = captureUndoHistory();
+
+        fireEvent.keyDown(lookahead, { key: 'End' });
+        await waitFor(() => expect(documentParameter('a', 'lim_lookahead')).toBe(10));
+        expect(captureUndoHistory().past).toHaveLength(before.past.length + 1);
+
+        await act(() => undo());
+        expect(documentParameter('a', 'lim_lookahead')).toBe(5);
+        expect(projectParameter('a', 'lim_lookahead')).toBe(5);
+        expect(lookahead).toHaveAttribute('aria-valuenow', '5');
+
+        await act(() => redo());
+        expect(documentParameter('a', 'lim_lookahead')).toBe(10);
+        expect(projectParameter('a', 'lim_lookahead')).toBe(10);
+        expect(lookahead).toHaveAttribute('aria-valuenow', '10');
+    });
+
+    it('commits one lookahead drag and cancels a later preview without history', async () => {
+        seedProofParameters({ lim_lookahead: 5, lim_ceiling: -1 });
+        render(<ProofPanel deviceId="a" />);
+        selectSection('Limiter');
+        const lookahead = screen.getByRole('slider', { name: 'Limiter lookahead' });
+        const before = captureUndoHistory();
+
+        beginCeilingDrag(lookahead);
+        fireEvent.pointerMove(lookahead, { pointerId: 1, clientY: 70 });
+        const preview = Number(lookahead.getAttribute('aria-valuenow'));
+        expect(preview).toBeGreaterThan(5);
+        expect(documentParameter('a', 'lim_lookahead')).toBe(5);
+        expect(captureUndoHistory()).toEqual(before);
+        fireEvent.pointerUp(lookahead, { pointerId: 1 });
+        await waitFor(() => expect(documentParameter('a', 'lim_lookahead')).toBe(preview));
+        expect(projectParameter('a', 'lim_lookahead')).toBe(preview);
+        expect(captureUndoHistory().past).toHaveLength(before.past.length + 1);
+
+        beginCeilingDrag(lookahead);
+        fireEvent.pointerMove(lookahead, { pointerId: 1, clientY: 70 });
+        expect(Number(lookahead.getAttribute('aria-valuenow'))).toBeGreaterThan(preview);
+        fireEvent.pointerCancel(lookahead, { pointerId: 1 });
+        fireEvent.pointerUp(lookahead, { pointerId: 1 });
+        expect(lookahead).toHaveAttribute('aria-valuenow', String(preview));
+        expect(documentParameter('a', 'lim_lookahead')).toBe(preview);
+        expect(captureUndoHistory().past).toHaveLength(before.past.length + 1);
+
+        await act(() => undo());
+        expect(documentParameter('a', 'lim_lookahead')).toBe(5);
+        await act(() => redo());
+        expect(documentParameter('a', 'lim_lookahead')).toBe(preview);
+    });
+
+    it('settles a lookahead edit before a subsequent ceiling edit', async () => {
+        seedProofParameters({ lim_lookahead: 5, lim_ceiling: -1 });
+        render(<ProofPanel deviceId="a" />);
+        selectSection('Limiter');
+        const lookahead = screen.getByRole('slider', { name: 'Limiter lookahead' });
+        const ceiling = screen.getByRole('slider', { name: 'Limiter ceiling' });
+        const before = captureUndoHistory();
+
+        fireEvent.keyDown(lookahead, { key: 'End' });
+        fireEvent.keyDown(ceiling, { key: 'ArrowUp' });
+        await waitFor(() => expect(captureUndoHistory().past).toHaveLength(before.past.length + 2));
+        expect(documentParameter('a', 'lim_lookahead')).toBe(10);
+        expect(documentParameter('a', 'lim_ceiling')).toBeCloseTo(-0.9);
+
+        await act(() => undo());
+        expect(documentParameter('a', 'lim_ceiling')).toBe(-1);
+        expect(documentParameter('a', 'lim_lookahead')).toBe(10);
+        await act(() => undo());
+        expect(documentParameter('a', 'lim_lookahead')).toBe(5);
+    });
+
+    it('carries a held lookahead preview into the first bridge and restores a sparse row on Undo', async () => {
+        render(<ProofPanel deviceId="a" />);
+        selectSection('Limiter');
+        const lookahead = screen.getByRole('slider', { name: 'Limiter lookahead' });
+        const before = captureUndoHistory();
+
+        beginCeilingDrag(lookahead);
+        fireEvent.pointerMove(lookahead, { pointerId: 1, clientY: 70 });
+        const preview = Number(lookahead.getAttribute('aria-valuenow'));
+        expect(preview).toBeGreaterThan(5);
+        const previewWrite = audioEngine.updateDeviceParam.mock.calls.at(-1);
+        expect(previewWrite).toEqual(['track', 'a', 'lim_lookahead', preview, expect.any(Symbol)]);
+
+        audioEngine.updateDeviceParam.mockClear();
+        act(() => {
+            registerProofDevice({ deviceId: 'a', bridge: { reorderModules: vi.fn(), resetIntegrated: vi.fn() } });
+            syncFullPatch('a');
+        });
+        expect(audioEngine.updateDeviceParam.mock.calls).toContainEqual(previewWrite);
+        expect(documentParameter('a', 'lim_lookahead')).toBeUndefined();
+        expect(captureUndoHistory()).toEqual(before);
+
+        fireEvent.pointerUp(lookahead, { pointerId: 1 });
+        await waitFor(() => expect(documentParameter('a', 'lim_lookahead')).toBe(preview));
+        expect(captureUndoHistory().past).toHaveLength(before.past.length + 1);
+        await act(() => undo());
+        expect(documentParameter('a', 'lim_lookahead')).toBeUndefined();
+        expect(projectParameter('a', 'lim_lookahead')).toBeUndefined();
+        expect(lookahead).toHaveAttribute('aria-valuenow', '5');
+        await act(() => redo());
+        expect(documentParameter('a', 'lim_lookahead')).toBe(preview);
+        expect(lookahead).toHaveAttribute('aria-valuenow', String(preview));
     });
 
     it.each([
@@ -679,7 +788,7 @@ describe('Proof cumulative disclosure in project truth', () => {
             );
             expect(within(group).getByRole('slider', { name: slider })).toBeVisible();
         }
-        expect(screen.getByText('Output true peak')).toBeVisible();
+        expect(screen.getByText('Maximum true peak since reset')).toBeVisible();
         expect(screen.getByRole('slider', { name: 'Master limiter ceiling' })).toBeVisible();
     });
 
@@ -695,7 +804,12 @@ describe('Proof cumulative disclosure in project truth', () => {
             expect(getProofState('a').patch).toBe(patch);
             expect(captureUndoHistory()).toEqual(history);
         }
-        await act(() => setProofPanelUiLevel('a', 4));
+        await act(async () => {
+            await executeUserAppAction({
+                type: 'setDeviceState',
+                payload: { deviceId: 'a', state: { version: 1, data: { disclosureTier: 'route' } } },
+            });
+        });
         expect(getProofState('a').uiLevel).toBe(4);
         await act(() =>
             executeUserAppAction({
@@ -803,6 +917,74 @@ describe('Proof cumulative disclosure in project truth', () => {
             selectSection(section);
             expect(screen.getByRole('alert')).toHaveTextContent(/LUFS/);
         }
+    });
+
+    it('groups comparison controls with timed readings and routes both resets to the shared meter reset', () => {
+        const resetIntegrated = vi.fn();
+        registerProofDevice({ deviceId: 'a', bridge: { reorderModules: vi.fn(), resetIntegrated } });
+        updateProofMeters('a', {
+            ...getProofState('a'),
+            inputLufs: -18,
+            outputLufs: -14,
+            integratedLufs: -15,
+            truePeakDb: -2,
+            lra: 4,
+        });
+        const history = captureUndoHistory();
+        render(<ProofPanel deviceId="a" />);
+        const desk = within(screen.getByRole('region', { name: 'Listening comparison' }));
+        expect(desk.getByRole('button', { name: 'A/B compare' })).toBeVisible();
+        expect(desk.getByRole('slider', { name: 'Master limiter ceiling' })).toBeVisible();
+        expect(desk.getByText('Ceiling -1.0 dBTP')).toBeVisible();
+        expect(
+            desk.getByText('With Proof enabled: A dry at chain input, input and output gain bypassed · B wet')
+        ).toBeVisible();
+        expect(desk.getByText('400 ms · before input gain')).toBeVisible();
+        expect(desk.getByText('400 ms output')).toBeVisible();
+        expect(desk.getByText('Since reset · held in A')).toBeVisible();
+        expect(desk.getByText('Maximum true peak since reset')).toBeVisible();
+        expect(desk.getByText('In', { exact: true }).parentElement).toHaveTextContent('-18.0 LUFS');
+        expect(desk.getByText('Out', { exact: true }).parentElement).toHaveTextContent('-14.0 LUFS');
+        expect(desk.getByText('Integrated', { exact: true }).parentElement).toHaveTextContent('-15.0 LUFS');
+        expect(desk.getByText('Peak', { exact: true }).parentElement).toHaveTextContent('-2.0 dBTP');
+        expect(desk.getByText('LRA · since reset', { exact: true }).parentElement).toHaveTextContent('4.0 LU');
+        act(() =>
+            updateProofMeters('a', {
+                ...getProofState('a'),
+                inputLufs: -20,
+                outputLufs: -16,
+                integratedLufs: -17,
+                truePeakDb: -3,
+                lra: 5,
+            })
+        );
+        expect(desk.getByText('In', { exact: true }).parentElement).toHaveTextContent('-20.0 LUFS');
+        expect(desk.getByText('Out', { exact: true }).parentElement).toHaveTextContent('-16.0 LUFS');
+        expect(desk.getByText('Integrated', { exact: true }).parentElement).toHaveTextContent('-17.0 LUFS');
+        expect(desk.getByText('Peak', { exact: true }).parentElement).toHaveTextContent('-3.0 dBTP');
+        expect(desk.getByText('LRA · since reset', { exact: true }).parentElement).toHaveTextContent('5.0 LU');
+        const compare = desk.getByRole('button', { name: 'A/B compare' });
+        fireEvent.click(compare);
+        expect(compare).toHaveAttribute('aria-pressed', 'true');
+        expect(compare).toHaveTextContent('A / dry');
+        expect(audioEngine.updateDeviceParam.mock.calls.map((args) => args.slice(0, 4))).toContainEqual([
+            'track',
+            'a',
+            'ab_bypass',
+            1,
+        ]);
+        fireEvent.click(desk.getByRole('button', { name: 'Reset meters (Integrated, Peak and LRA)' }));
+        expect(resetIntegrated).toHaveBeenCalledOnce();
+        selectSection('Metering');
+        fireEvent.click(
+            within(screen.getByRole('region', { name: 'Metering controls' })).getByRole('button', {
+                name: 'Reset Integrated, Peak & LRA',
+            })
+        );
+        expect(resetIntegrated).toHaveBeenCalledTimes(2);
+        expect(captureUndoHistory()).toEqual(history);
+        expect(projectParameter('a', 'ab_bypass')).toBeUndefined();
+        expect(documentParameter('a', 'ab_bypass')).toBeUndefined();
     });
 
     it('keeps A/B compare runtime-only through the rendered wet/dry round-trip', async () => {

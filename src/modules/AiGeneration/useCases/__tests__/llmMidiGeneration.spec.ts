@@ -56,15 +56,58 @@ describe('generateMidiViaLlm', () => {
     });
 
     it('uses the built-in pattern when no retained provider is available', async () => {
-        const notes = await generateMidiViaLlm('ambient');
+        const { notes, fallbackPattern } = await generateMidiViaLlm('ambient');
 
         expect(notes.length).toBeGreaterThan(0);
+        expect(fallbackPattern).not.toBeNull();
+        const template = rawPatternTemplates.find((entry) => entry.id === fallbackPattern?.id);
+        expect(template?.name).toBe(fallbackPattern?.name);
         expect(mocks.generateWebLlmCompletion).not.toHaveBeenCalled();
         expect(mocks.streamCloudChatCompletion).not.toHaveBeenCalled();
         expect(notificationEventBus.emit).toHaveBeenCalledWith(
             'ui.notify',
             expect.objectContaining({ level: 'warning', message: expect.stringContaining('built-in pattern') })
         );
+    });
+
+    it('reports the matched built-in template identity for the bracket-prefixed panel prompt', async () => {
+        const issuePrompt =
+            '[Genre: EDM / House, Instrument: Analog Synth] Four bars of original syncopated house keys in D minor, with short offbeat chord stabs.';
+
+        const { notes, fallbackPattern } = await generateMidiViaLlm(issuePrompt);
+
+        expect(notes.length).toBeGreaterThan(0);
+        expect(fallbackPattern).not.toBeNull();
+        const template = rawPatternTemplates.find((entry) => entry.id === fallbackPattern?.id);
+        expect(template).toBeDefined();
+        expect(fallbackPattern).toEqual({ id: template?.id, name: template?.name });
+        expect(notificationEventBus.emit).toHaveBeenCalledWith(
+            'ui.notify',
+            expect.objectContaining({ level: 'warning', message: expect.stringContaining('built-in pattern') })
+        );
+    });
+
+    it('returns default-melody-pattern identity and default notes when no template matches', async () => {
+        const allNotes = await generateMidiViaLlm('zzqqxx0');
+        const sliced = await generateMidiViaLlm('zzqqxx0', 4);
+
+        expect(allNotes.fallbackPattern).toEqual({
+            id: 'default-melody-pattern',
+            name: 'Default melody pattern',
+        });
+        expect(allNotes.notes).toEqual([
+            { pitch: 60, velocity: 80, start_beat: 0, duration_beats: 0.5 },
+            { pitch: 64, velocity: 75, start_beat: 0.5, duration_beats: 0.5 },
+            { pitch: 67, velocity: 70, start_beat: 1, duration_beats: 0.5 },
+            { pitch: 72, velocity: 75, start_beat: 1.5, duration_beats: 0.5 },
+            { pitch: 67, velocity: 70, start_beat: 2, duration_beats: 0.5 },
+            { pitch: 64, velocity: 75, start_beat: 2.5, duration_beats: 0.5 },
+            { pitch: 60, velocity: 80, start_beat: 3, duration_beats: 0.5 },
+            { pitch: 64, velocity: 75, start_beat: 3.5, duration_beats: 0.5 },
+        ]);
+        expect(sliced.notes).toHaveLength(4);
+        expect(sliced.notes).toEqual(allNotes.notes.slice(0, 4));
+        expect(sliced.fallbackPattern).toEqual(allNotes.fallbackPattern);
     });
 
     it('accumulates hosted stream tokens into validated MIDI notes', async () => {
@@ -75,10 +118,16 @@ describe('generateMidiViaLlm', () => {
             return Promise.resolve({ status: 'complete' });
         });
 
-        await expect(generateMidiViaLlm('bassline')).resolves.toEqual([
-            { pitch: 60, velocity: 80, start_beat: 0, duration_beats: 1 },
-            { pitch: 67, velocity: 72, start_beat: 1, duration_beats: 0.5 },
-        ]);
+        const result = await generateMidiViaLlm('bassline');
+
+        expect(result).toEqual({
+            notes: [
+                { pitch: 60, velocity: 80, start_beat: 0, duration_beats: 1 },
+                { pitch: 67, velocity: 72, start_beat: 1, duration_beats: 0.5 },
+            ],
+            fallbackPattern: null,
+        });
+        expect(result.fallbackPattern).toBeNull();
         expect(mocks.streamCloudChatCompletion).toHaveBeenCalledOnce();
     });
 
@@ -98,16 +147,19 @@ describe('generateMidiViaLlm', () => {
         mocks.resolveBackend.mockReturnValue('webllm');
         mocks.generateWebLlmCompletion.mockResolvedValue('{"notes":"not-an-array"}');
 
-        const notes = await generateMidiViaLlm('ambient');
+        const { notes, fallbackPattern } = await generateMidiViaLlm('ambient');
 
         expect(notes.length).toBeGreaterThan(0);
+        expect(fallbackPattern).not.toBeNull();
+        const template = rawPatternTemplates.find((entry) => entry.id === fallbackPattern?.id);
+        expect(template?.name).toBe(fallbackPattern?.name);
         expect(mocks.generateWebLlmCompletion).toHaveBeenCalledOnce();
     });
 
     it('admits the requested key and scale into the matched built-in template', async () => {
         const generateSpy = spyOnTemplateGenerate('ml-scale');
 
-        const notes = await generateMidiViaLlm('ascending scale in D major');
+        const { notes } = await generateMidiViaLlm('ascending scale in D major');
 
         expect(generateSpy).toHaveBeenCalledWith({ key: 'D', scale: 'major', density: 5, complexity: 5 });
         expect(notes.map((note) => note.pitch % 12)).toEqual(D_MAJOR_RUN_PITCH_CLASSES);
@@ -116,7 +168,7 @@ describe('generateMidiViaLlm', () => {
     it('admits a repeated request in another key and scale', async () => {
         const generateSpy = spyOnTemplateGenerate('ml-scale');
 
-        const notes = await generateMidiViaLlm('ascending scale in C minor');
+        const { notes } = await generateMidiViaLlm('ascending scale in C minor');
 
         expect(generateSpy).toHaveBeenCalledWith({ key: 'C', scale: 'minor', density: 5, complexity: 5 });
         expect(notes.map((note) => note.pitch % 12)).toEqual(C_MINOR_RUN_PITCH_CLASSES);
@@ -125,7 +177,7 @@ describe('generateMidiViaLlm', () => {
     it('keeps the built-in defaults when the prompt names no key or scale', async () => {
         const generateSpy = spyOnTemplateGenerate('ml-scale');
 
-        const notes = await generateMidiViaLlm('ascending scale');
+        const { notes } = await generateMidiViaLlm('ascending scale');
 
         expect(generateSpy).toHaveBeenCalledWith({ key: 'C', scale: 'minor', density: 5, complexity: 5 });
         expect(notes.map((note) => note.pitch % 12)).toEqual(C_MINOR_RUN_PITCH_CLASSES);
@@ -136,9 +188,10 @@ describe('generateMidiViaLlm', () => {
         mocks.generateWebLlmCompletion.mockResolvedValue('not json at all');
         const generateSpy = spyOnTemplateGenerate('ml-scale');
 
-        const notes = await generateMidiViaLlm('ascending scale in D major');
+        const { notes, fallbackPattern } = await generateMidiViaLlm('ascending scale in D major');
 
         expect(generateSpy).toHaveBeenCalledWith({ key: 'D', scale: 'major', density: 5, complexity: 5 });
         expect(notes.map((note) => note.pitch % 12)).toEqual(D_MAJOR_RUN_PITCH_CLASSES);
+        expect(fallbackPattern).toEqual({ id: 'ml-scale', name: 'Scale Run' });
     });
 });
