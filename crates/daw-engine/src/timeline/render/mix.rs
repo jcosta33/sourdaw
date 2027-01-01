@@ -308,7 +308,6 @@ pub(super) fn run_sends(
         // decision in a single place.
         send_left.copy_from_slice(&left[..frames]);
         send_right.copy_from_slice(&right[..frames]);
-        send.delay.run(send_left, send_right, frames);
         let effective_send_gated =
             send.solo_gated || (hold_closed_gates && send.solo_gate.level == 0.0);
         send.solo_gate.run(
@@ -316,6 +315,7 @@ pub(super) fn run_sends(
             &mut send_left[..frames],
             &mut send_right[..frames],
         );
+        send.delay.run(send_left, send_right, frames);
         let (left, right) = (&send_left[..frames], &send_right[..frames]);
 
         let Some(bus) = buses.iter_mut().find(|bus| bus.id == send.bus_id) else {
