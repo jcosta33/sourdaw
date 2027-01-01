@@ -83,6 +83,8 @@ function getSlotView(status: LlmEngineStatus, control: ModelControl): SlotView {
         case 'error':
             return getFailedView(status, control);
     }
+    const exhaustive: never = status;
+    return exhaustive;
 }
 
 /** The composer's model field: the model in use now, opening the model menu. */
