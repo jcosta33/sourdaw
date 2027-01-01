@@ -10,6 +10,25 @@ declare global {
 }
 
 test.describe('Preset sound audition', () => {
+    test('previews a preset without creating a track in an empty project', async ({ page }) => {
+        await setupWorkspace(page);
+        await launch_new_project(page);
+        const inspect = () =>
+            page.evaluate(async () => {
+                const entryPath = '/e2e/direct-project-setup.js';
+                const entry: ProjectInspectionModule = await import(entryPath);
+                return entry.inspectProject();
+            });
+        const baseline = await inspect();
+        const browser = page.getByRole('complementary', { name: 'Browser panel' });
+        await browser.getByRole('tab', { name: 'Instruments', exact: true }).click();
+        await browser.getByRole('searchbox', { name: 'Search browser' }).fill('Acid Bass');
+        await browser.getByRole('button', { name: 'Acid Bass', exact: true }).hover();
+        await browser.getByRole('button', { name: 'Preview Acid Bass', exact: true }).click();
+        await browser.getByRole('button', { name: 'Stop previewing Acid Bass', exact: true }).click();
+        expect(await inspect()).toEqual(baseline);
+    });
+
     test('plays real preset PCM while preserving the live project and complete history', async ({ page }) => {
         await page.addInitScript(() => {
             window.presetPreviewStarts = [];
