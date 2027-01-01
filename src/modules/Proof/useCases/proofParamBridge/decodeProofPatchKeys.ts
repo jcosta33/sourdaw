@@ -177,6 +177,7 @@ const SCALAR_NUMBER_FIELDS = [
     ['output_gain', 'outputGain', PROOF_PATCH_RANGES.outputGain],
     ['img_mono_bass_freq', 'imgMonoBassFreq', PROOF_PATCH_RANGES.imgMonoBassFreq],
     ['lim_release', 'limRelease', PROOF_PATCH_RANGES.limRelease],
+    ['lim_lookahead', 'limLookahead', PROOF_PATCH_RANGES.limLookahead],
 ] as const;
 
 const SCALAR_BOOL_FIELDS = [
@@ -249,7 +250,7 @@ function decodeEqChanges(
     delta: Partial<ProofPatch>
 ): void {
     let changed = false;
-    const bands = currentPatch.eqBands.map((band) => ({ ...band }));
+    const bands = currentPatch.eqBands.map((band) => Object.assign({}, band));
     for (const [index, band] of bands.entries()) {
         for (const field of EQ_FIELDS) {
             if (keys.has(`eq_band${index}_${field}`) && decodeEqField(values, index, field, band)) {
@@ -269,7 +270,7 @@ function decodeDynChanges(
     delta: Partial<ProofPatch>
 ): void {
     let changed = false;
-    const bands = currentPatch.dynBands.map((band) => ({ ...band }));
+    const bands = currentPatch.dynBands.map((band) => Object.assign({}, band));
     for (const [index, band] of bands.entries()) {
         for (const field of DYN_FIELDS) {
             if (keys.has(`dyn_band${index}_${field}`) && decodeDynField(values, index, field, band)) {
@@ -313,7 +314,7 @@ function decodeExcChanges(
     delta: Partial<ProofPatch>
 ): void {
     let changed = false;
-    const bands = currentPatch.excBands.map((band) => ({ ...band }));
+    const bands = currentPatch.excBands.map((band) => Object.assign({}, band));
     for (const [index, band] of bands.entries()) {
         for (const field of EXC_FIELDS) {
             if (keys.has(`exc_band${index}_${field}`) && decodeExcField(values, index, field, band)) {

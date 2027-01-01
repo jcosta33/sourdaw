@@ -12621,7 +12621,7 @@
     },
     "src/modules/Proof/useCases/proofParamBridge/setProofParamWithPatch.ts": {
         "eslint/complexity": {
-            "count": 3
+            "count": 1
         },
         "sourdaw-craft/no-useless-clone-spread": {
             "count": 1

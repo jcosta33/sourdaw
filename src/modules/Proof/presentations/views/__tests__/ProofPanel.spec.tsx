@@ -6,8 +6,8 @@ import { createTrack, persistDevicePatch } from '#/modules/Arrangement/useCases'
 import { updateDeviceParam } from '#/modules/AudioEngine/useCases';
 import { executeUserAppAction, executeUserAppActionBatch } from '#/modules/Command/useCases';
 
-import { getProofPatchParameterValues } from '../../../services/getProofPatchParameterValues';
 import { getProofPatchSnapshot, type ProofTarget } from '../../../models/ProofPatch';
+import { getProofPatchParameterValues } from '../../../services/getProofPatchParameterValues';
 import {
     proofStore,
     getProofState,
@@ -391,14 +391,26 @@ function seedProofTrack(devices: Array<{ id: string; parameterValues?: Record<st
         tracks: [
             {
                 ...createTrack({ id: 'track-1', name: 'Proof track', kind: 'audio' }),
-                devices: devices.map(({ id, parameterValues, uiLevel }) => ({
-                    id,
-                    type: 'proof',
-                    name: 'Proof',
-                    bypassed: false,
-                    parameterValues: parameterValues ?? {},
-                    ...(uiLevel !== undefined ? { deviceState: { version: 1, data: { uiLevel } } } : {}),
-                })),
+                devices: devices.map(({ id, parameterValues, uiLevel }) => {
+                    const device: {
+                        id: string;
+                        type: 'proof';
+                        name: string;
+                        bypassed: boolean;
+                        parameterValues: Record<string, number>;
+                        deviceState?: { version: 1; data: { uiLevel: number } };
+                    } = {
+                        id,
+                        type: 'proof',
+                        name: 'Proof',
+                        bypassed: false,
+                        parameterValues: parameterValues ?? {},
+                    };
+                    if (uiLevel !== undefined) {
+                        device.deviceState = { version: 1, data: { uiLevel } };
+                    }
+                    return device;
+                }),
             },
         ],
     });

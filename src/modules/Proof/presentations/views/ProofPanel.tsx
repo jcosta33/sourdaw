@@ -135,8 +135,11 @@ export const ProofPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
         }
         const acceptedPatch = acceptedPatchSnapshotRef.current === patchSnapshot;
         acceptedPatchSnapshotRef.current = null;
-        if (previousPatch.snapshot !== patchSnapshot && !acceptedPatch) {
+        if (previousPatch.snapshot !== patchSnapshot) {
             const reconciledPatch = proofPatchProjection.consumeReconciledFlag(deviceId);
+            if (acceptedPatch) {
+                return;
+            }
             const hasPreview =
                 limiterPreviewTokenRef.current === activeGestureTokenRef.current ||
                 proofPatchProjection.hasHeldPreview(deviceId);

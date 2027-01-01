@@ -18,6 +18,12 @@ import { proofPatchProjection } from './reconcileProofPatch';
 export type Baseline = { present: boolean; value: number | undefined };
 export type RuntimeAuthority = ReturnType<typeof captureDeviceParameterRuntimeWriteAuthority>;
 export type PatchCommitValidation = NonNullable<ReturnType<typeof captureDevicePatchCommitValidation>>;
+export type TrackedParamWrite = {
+    paramId: string;
+    value: number;
+    expectedValuePresent: boolean;
+    expectedValue?: number;
+};
 
 export type ParamOrigin = {
     trackId: string;
@@ -40,6 +46,8 @@ export type HeldPreview = {
 };
 
 const DEFAULT_PARAMETER_VALUES = getProofPatchParameterValues(DEFAULT_PATCH);
+const latestPreviewTokenByDevice = new Map<string, Map<string, symbol>>();
+const queuedHeldByDevice = new Map<string, Set<ReadonlyMap<string, HeldPreview>>>();
 
 function findOwner(trackId: string, deviceId: string): { track: Track; device: Device } | undefined {
     const track = trackStore.value?.tracks.find((candidate) => candidate.id === trackId);
@@ -118,9 +126,125 @@ function heldIsCurrent(held: HeldPreview, device: Device): boolean {
     if (present !== held.baseline.present) {
         return false;
     }
-    return present
-        ? Object.is(device.parameterValues[held.paramId], held.baseline.value)
-        : Object.is(held.absentValue, readAbsentValue(device, held.paramId));
+    if (present) {
+        return Object.is(device.parameterValues[held.paramId], held.baseline.value);
+    }
+    return Object.is(held.absentValue, readAbsentValue(device, held.paramId));
+}
+
+function isSameProjectRoot(origin: ParamOrigin): boolean {
+    return captureProjectRootIdentity() === origin.root;
+}
+
+function setLatestPreviewToken(deviceId: string, paramId: string, token: symbol): void {
+    let deviceTokens = latestPreviewTokenByDevice.get(deviceId);
+    if (!deviceTokens) {
+        deviceTokens = new Map();
+        latestPreviewTokenByDevice.set(deviceId, deviceTokens);
+    }
+    deviceTokens.set(paramId, token);
+}
+
+function retireLatestTokens(deviceId: string, entries: Iterable<HeldPreview>): void {
+    const deviceTokens = latestPreviewTokenByDevice.get(deviceId);
+    if (!deviceTokens) {
+        return;
+    }
+    for (const held of entries) {
+        if (deviceTokens.get(held.paramId) === held.token || !proofPatchProjection.isPreviewHeld(deviceId, held.paramId)) {
+            deviceTokens.delete(held.paramId);
+        }
+    }
+    if (deviceTokens.size === 0) {
+        latestPreviewTokenByDevice.delete(deviceId);
+    }
+}
+
+function isSupersededLocally(deviceId: string, held: HeldPreview): boolean {
+    const latest = latestPreviewTokenByDevice.get(deviceId)?.get(held.paramId);
+    return latest !== undefined && latest !== held.token;
+}
+
+function registerQueuedHeld(deviceId: string, takenHeld: ReadonlyMap<string, HeldPreview>): void {
+    if (takenHeld.size === 0) {
+        return;
+    }
+    let deviceQueue = queuedHeldByDevice.get(deviceId);
+    if (!deviceQueue) {
+        deviceQueue = new Set();
+        queuedHeldByDevice.set(deviceId, deviceQueue);
+    }
+    deviceQueue.add(takenHeld);
+}
+
+function unregisterQueuedHeld(deviceId: string, takenHeld: ReadonlyMap<string, HeldPreview>): void {
+    const deviceQueue = queuedHeldByDevice.get(deviceId);
+    if (!deviceQueue) {
+        return;
+    }
+    deviceQueue.delete(takenHeld);
+    if (deviceQueue.size === 0) {
+        queuedHeldByDevice.delete(deviceId);
+    }
+}
+
+function matchesCommittedExpectation(
+    baseline: Baseline,
+    expectedPresent: boolean,
+    expectedValue: number | undefined
+): boolean {
+    if (baseline.present !== expectedPresent) {
+        return false;
+    }
+    if (expectedPresent) {
+        return Object.is(baseline.value, expectedValue);
+    }
+    return true;
+}
+
+function advanceBaselineMap(map: ReadonlyMap<string, HeldPreview> | undefined, write: TrackedParamWrite): void {
+    if (!map) {
+        return;
+    }
+    const held = map.get(write.paramId);
+    if (held && matchesCommittedExpectation(held.baseline, write.expectedValuePresent, write.expectedValue)) {
+        held.baseline = { present: true, value: write.value };
+    }
+}
+
+function advanceQueuedBaselines(input: {
+    deviceId: string;
+    ownTakenHeld: ReadonlyMap<string, HeldPreview>;
+    activePreviews: ReadonlyMap<string, HeldPreview> | undefined;
+    writes: readonly TrackedParamWrite[];
+}): void {
+    const { deviceId, ownTakenHeld, activePreviews, writes } = input;
+    const queuedMaps = queuedHeldByDevice.get(deviceId);
+    for (const write of writes) {
+        advanceBaselineMap(activePreviews, write);
+        if (!queuedMaps) {
+            continue;
+        }
+        for (const queuedMap of queuedMaps) {
+            if (queuedMap !== ownTakenHeld) {
+                advanceBaselineMap(queuedMap, write);
+            }
+        }
+    }
+}
+
+function restoreOrReleaseForOrigin(origin: ParamOrigin, entries: ReadonlyMap<string, HeldPreview>): void {
+    if (isSameProjectRoot(origin)) {
+        restoreHeld(origin.deviceId, entries, findOwner(origin.trackId, origin.deviceId)?.device);
+    } else {
+        releaseHeld(origin.deviceId, entries.values());
+    }
+    retireLatestTokens(origin.deviceId, entries.values());
+}
+
+function resetTracking(): void {
+    latestPreviewTokenByDevice.clear();
+    queuedHeldByDevice.clear();
 }
 
 function releaseHeld(deviceId: string, entries: Iterable<HeldPreview>): void {
@@ -184,9 +308,18 @@ export const proofParamOrigin = {
     findOwner,
     capture,
     matchesCurrent,
+    isSameProjectRoot,
     readBaseline,
     readAbsentValue,
     heldIsCurrent,
     releaseHeld,
     restoreHeld,
+    setLatestPreviewToken,
+    retireLatestTokens,
+    isSupersededLocally,
+    registerQueuedHeld,
+    unregisterQueuedHeld,
+    advanceQueuedBaselines,
+    restoreOrReleaseForOrigin,
+    resetTracking,
 };

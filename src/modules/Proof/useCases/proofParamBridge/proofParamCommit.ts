@@ -82,6 +82,7 @@ function ensureHeldPreviewEntry(input: {
         return false;
     }
     const token = Symbol(paramId);
+    proofParamOrigin.setLatestPreviewToken(deviceId, paramId, token);
     proofPatchProjection.holdPreview(deviceId, paramId, token);
     devicePreviews.set(paramId, {
         token,
@@ -116,43 +117,93 @@ function preview({ deviceId, groupKey, writes, patchDelta }: PreviewProofParamsI
             devicePreviews,
         });
         if (!ok) {
-            proofParamOrigin.restoreHeld(deviceId, takeHeldGroup(deviceId, groupKey), captured.device);
+            const heldGroup = takeHeldGroup(deviceId, groupKey);
+            proofParamOrigin.restoreHeld(deviceId, heldGroup, captured.device);
+            proofParamOrigin.retireLatestTokens(deviceId, heldGroup.values());
             return;
         }
     }
-    for (const { paramId, value } of writes) {
-        const held = devicePreviews.get(paramId);
-        if (held && !Object.is(held.previewValue, value)) {
-            sendProofParam(deviceId, paramId, value, held.runtime.owner);
-            held.previewValue = value;
+    try {
+        for (const { paramId, value } of writes) {
+            const held = devicePreviews.get(paramId);
+            if (held && !Object.is(held.previewValue, value)) {
+                sendProofParam(deviceId, paramId, value, held.runtime.owner);
+                held.previewValue = value;
+            }
         }
+    } catch (error) {
+        const heldGroup = takeHeldGroup(deviceId, groupKey);
+        proofParamOrigin.restoreHeld(deviceId, heldGroup, captured.device);
+        proofParamOrigin.retireLatestTokens(deviceId, heldGroup.values());
+        throw error;
     }
     if (Object.keys(patchDelta).length > 0) {
         updateProofPatch({ deviceId, patch: patchDelta, preservePresetId: true });
     }
 }
 
-function buildSetDeviceParameterAction(
-    origin: ParamOrigin,
-    paramId: string,
-    value: number,
-    baseline: Baseline
-): SetDeviceParameterAction {
-    return {
-        type: 'setDeviceParameter',
-        payload: {
-            deviceId: origin.deviceId,
-            paramId,
-            value,
-            expectedTrackId: origin.trackId,
-            expectedDeviceType: 'proof',
-            expectedDeviceIds: origin.deviceIds,
-            expectedTrackFrozen: origin.frozen,
-            expectedValuePresent: baseline.present,
-            ...(baseline.present ? { expectedValue: baseline.value } : {}),
-            automationRecordingPolicy: 'suppressed',
-        },
+function buildSetDeviceParameterAction(input: {
+    origin: ParamOrigin;
+    paramId: string;
+    value: number;
+    baseline: Baseline;
+}): SetDeviceParameterAction {
+    const { origin, paramId, value, baseline } = input;
+    const payload: SetDeviceParameterAction['payload'] = {
+        deviceId: origin.deviceId,
+        paramId,
+        value,
+        expectedTrackId: origin.trackId,
+        expectedDeviceType: 'proof',
+        expectedDeviceIds: origin.deviceIds,
+        expectedTrackFrozen: origin.frozen,
+        expectedValuePresent: baseline.present,
+        automationRecordingPolicy: 'suppressed',
     };
+    if (baseline.present) {
+        payload.expectedValue = baseline.value;
+    }
+    return { type: 'setDeviceParameter', payload };
+}
+
+function areHeldEntriesCurrent(takenHeld: ReadonlyMap<string, HeldPreview>, liveDevice: Device): boolean {
+    for (const held of takenHeld.values()) {
+        if (!proofParamOrigin.heldIsCurrent(held, liveDevice)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+function evaluateCandidateWrite(input: {
+    origin: ParamOrigin;
+    liveDevice: Device;
+    paramId: string;
+    value: number;
+    forceWriteAllKeys: boolean;
+}): { present: boolean; effectiveChange: boolean; action?: SetDeviceParameterAction } {
+    const { origin, liveDevice, paramId, value, forceWriteAllKeys } = input;
+    const baseline = proofParamOrigin.readBaseline(liveDevice.parameterValues, paramId);
+    const effectiveBaseline = baseline.present ? baseline.value : proofParamOrigin.readAbsentValue(liveDevice, paramId);
+    if (!Object.is(effectiveBaseline, value)) {
+        return {
+            present: baseline.present,
+            effectiveChange: true,
+            action: buildSetDeviceParameterAction({ origin, paramId, value, baseline }),
+        };
+    }
+    if (forceWriteAllKeys && !baseline.present) {
+        return {
+            present: false,
+            effectiveChange: false,
+            action: buildSetDeviceParameterAction({ origin, paramId, value, baseline }),
+        };
+    }
+    return { present: baseline.present, effectiveChange: false };
+}
+
+function isPartialLegacySet(forceWriteAllKeys: boolean | undefined, presentCount: number, totalCount: number): boolean {
+    return Boolean(forceWriteAllKeys) && presentCount > 0 && presentCount < totalCount;
 }
 
 function planCommitActions(input: {
@@ -164,28 +215,31 @@ function planCommitActions(input: {
     forceWriteAllKeys?: boolean;
 }): CommitPlan {
     const { liveDevice, origin, takenHeld, candidateValues, validateBeforeCommit, forceWriteAllKeys } = input;
-    for (const held of takenHeld.values()) {
-        if (!proofParamOrigin.heldIsCurrent(held, liveDevice)) {
-            return { status: 'invalid' };
-        }
+    if (!areHeldEntriesCurrent(takenHeld, liveDevice)) {
+        return { status: 'invalid' };
     }
-    const mergedValues = { ...liveDevice.parameterValues };
+    const mergedValues = Object.assign({}, liveDevice.parameterValues);
     let anyEffectiveChange = false;
+    let presentCount = 0;
     const actions: SetDeviceParameterAction[] = [];
 
     for (const [paramId, value] of candidateValues.entries()) {
         mergedValues[paramId] = value;
-        const baseline = proofParamOrigin.readBaseline(liveDevice.parameterValues, paramId);
-        const effectiveBaseline = baseline.present ? baseline.value : proofParamOrigin.readAbsentValue(liveDevice, paramId);
-        if (!Object.is(effectiveBaseline, value)) {
-            anyEffectiveChange = true;
-            actions.push(buildSetDeviceParameterAction(origin, paramId, value, baseline));
-        } else if (forceWriteAllKeys && !baseline.present) {
-            actions.push(buildSetDeviceParameterAction(origin, paramId, value, baseline));
+        const result = evaluateCandidateWrite({
+            origin,
+            liveDevice,
+            paramId,
+            value,
+            forceWriteAllKeys: forceWriteAllKeys === true,
+        });
+        presentCount += result.present ? 1 : 0;
+        anyEffectiveChange ||= result.effectiveChange;
+        if (result.action) {
+            actions.push(result.action);
         }
     }
 
-    if (!anyEffectiveChange) {
+    if (!anyEffectiveChange && !isPartialLegacySet(forceWriteAllKeys, presentCount, candidateValues.size)) {
         return { status: 'noop' };
     }
     if (validateBeforeCommit && !validateBeforeCommit(mergedValues)) {
@@ -202,7 +256,7 @@ function applyCommittedPatchToStore(input: {
     const { origin, actions, chainOrder } = input;
     const { deviceId, trackId } = origin;
     const liveOwner = proofParamOrigin.findOwner(trackId, deviceId);
-    const committedValues: Record<string, number> = { ...liveOwner?.device.parameterValues };
+    const committedValues: Record<string, number> = Object.assign({}, liveOwner?.device.parameterValues);
     const committedKeys = new Set<string>();
     for (const action of actions) {
         const { paramId, value } = action.payload;
@@ -269,7 +323,10 @@ async function executeCommitPlan(input: {
     const { origin, actions, takenHeld, label, validateBeforeCommit, chainOrder, onCommitted } = input;
     const { deviceId, trackId } = origin;
     const receipt = { committed: false };
-    const allHeldValid = () => [...takenHeld.values()].every((held) => held.runtime.canCommit());
+    const allHeldValid = () =>
+        Array.from(takenHeld.values()).every(
+            (held) => proofParamOrigin.isSupersededLocally(deviceId, held) || held.runtime.canCommit()
+        );
     const shouldExecute = () => {
         const liveDevice = proofParamOrigin.matchesCurrent(origin);
         if (!liveDevice || !allHeldValid()) {
@@ -278,7 +335,7 @@ async function executeCommitPlan(input: {
         if (!validateBeforeCommit) {
             return true;
         }
-        const merged = { ...liveDevice.parameterValues };
+        const merged: Record<string, number> = Object.assign({}, liveDevice.parameterValues);
         for (const action of actions) {
             merged[action.payload.paramId] = action.payload.value;
         }
@@ -306,7 +363,14 @@ async function executeCommitPlan(input: {
             runtimeAuthorityFor,
             onCommitted: () => {
                 receipt.committed = true;
+                proofParamOrigin.advanceQueuedBaselines({
+                    deviceId,
+                    ownTakenHeld: takenHeld,
+                    activePreviews: previewsByDevice.get(deviceId),
+                    writes: actions.map((action) => action.payload),
+                });
                 proofParamOrigin.releaseHeld(deviceId, takenHeld.values());
+                proofParamOrigin.retireLatestTokens(deviceId, takenHeld.values());
                 applyCommittedPatchToStore({ origin, actions, chainOrder });
                 onCommitted?.();
             },
@@ -315,7 +379,7 @@ async function executeCommitPlan(input: {
         notifyUser(error instanceof Error ? error.message : 'Proof parameter change failed', 'error');
     } finally {
         if (!receipt.committed) {
-            proofParamOrigin.restoreHeld(deviceId, takenHeld, proofParamOrigin.findOwner(trackId, deviceId)?.device);
+            proofParamOrigin.restoreOrReleaseForOrigin(origin, takenHeld);
         }
     }
 }
@@ -328,6 +392,7 @@ function resolveNonReadyPlan(input: {
     onCommitted?: () => void;
 }): void {
     proofParamOrigin.restoreHeld(input.deviceId, input.takenHeld, input.liveDevice);
+    proofParamOrigin.retireLatestTokens(input.deviceId, input.takenHeld.values());
     if (input.plan.status === 'noop' && input.takenHeld.size > 0) {
         input.onCommitted?.();
     }
@@ -347,7 +412,7 @@ async function runQueuedCommitTask(input: CommitTaskInput): Promise<void> {
         await Promise.allSettled([input.previous.done]);
         const currentDevice = proofParamOrigin.matchesCurrent(input.origin);
         if (!currentDevice) {
-            proofParamOrigin.restoreHeld(input.deviceId, input.takenHeld, undefined);
+            proofParamOrigin.restoreOrReleaseForOrigin(input.origin, input.takenHeld);
             return;
         }
         plan = planCommitActions({
@@ -388,6 +453,7 @@ function commit(input: CommitProofParamsInput): Promise<void> {
     const captured = proofParamOrigin.capture(deviceId);
     if (!captured) {
         proofParamOrigin.restoreHeld(deviceId, takenHeld, undefined);
+        proofParamOrigin.retireLatestTokens(deviceId, takenHeld.values());
         return Promise.resolve();
     }
     proofPatchProjection.ensure(deviceId);
@@ -421,6 +487,7 @@ function commit(input: CommitProofParamsInput): Promise<void> {
         done: Promise.resolve(),
         ownerIsCurrent: () => proofParamOrigin.matchesCurrent(captured.origin) !== undefined,
     };
+    proofParamOrigin.registerQueuedHeld(deviceId, takenHeld);
     const task = runQueuedCommitTask({
         ...input,
         previous,
@@ -429,6 +496,7 @@ function commit(input: CommitProofParamsInput): Promise<void> {
         takenHeld,
         candidateValues,
     }).finally(() => {
+        proofParamOrigin.unregisterQueuedHeld(deviceId, takenHeld);
         if (pendingByDevice.get(deviceId) === settlement) {
             pendingByDevice.delete(deviceId);
         }
@@ -447,6 +515,7 @@ function cancelHeld(deviceId: string): void {
     const target = resolveEligibleDeviceWriteTarget(deviceId);
     const owner = target.status === 'eligible' ? proofParamOrigin.findOwner(target.trackId, deviceId) : undefined;
     proofParamOrigin.restoreHeld(deviceId, devicePreviews, owner?.device);
+    proofParamOrigin.retireLatestTokens(deviceId, devicePreviews.values());
 }
 
 function discardHeld(deviceId: string): void {
@@ -456,6 +525,7 @@ function discardHeld(deviceId: string): void {
     }
     previewsByDevice.delete(deviceId);
     proofParamOrigin.releaseHeld(deviceId, devicePreviews.values());
+    proofParamOrigin.retireLatestTokens(deviceId, devicePreviews.values());
 }
 
 function reset(): void {
@@ -463,6 +533,7 @@ function reset(): void {
         proofParamOrigin.releaseHeld(deviceId, devicePreviews.values());
     }
     previewsByDevice.clear();
+    proofParamOrigin.resetTracking();
     pendingByDevice.clear();
 }
 
@@ -471,6 +542,8 @@ export const proofParamCommit = {
     commit,
     cancelHeld,
     discardHeld,
+    heldRuntimeOwner: (deviceId: string, paramId: string): symbol | undefined =>
+        previewsByDevice.get(deviceId)?.get(paramId)?.runtime.owner,
     settlement: (deviceId: string) => pendingByDevice.get(deviceId),
     reset,
 };

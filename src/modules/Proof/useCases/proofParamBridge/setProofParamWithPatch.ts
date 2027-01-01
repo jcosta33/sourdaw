@@ -73,19 +73,33 @@ function mergeChangedBands<Item extends object, Change extends { bandIndex: numb
     return { value, changedParams };
 }
 
-function mergeChangedIndexedNumbers<TupleType extends number[]>(
-    current: readonly number[],
-    requested: readonly number[],
+function mergeChangedTriple(
+    current: readonly [number, number, number],
+    requested: readonly [number, number, number],
     changes: readonly number[]
-): { value: TupleType; changedIndices: number[] } {
-    const value = [...current] as TupleType;
+): { value: [number, number, number]; changedIndices: number[] } {
+    const value: [number, number, number] = [current[0], current[1], current[2]];
     const changedIndices = changes.flatMap((index) => {
-        const currentValue = value[index];
-        const requestedValue = requested[index];
-        if (currentValue === undefined || requestedValue === undefined || Object.is(currentValue, requestedValue)) {
+        if ((index !== 0 && index !== 1 && index !== 2) || Object.is(value[index], requested[index])) {
             return [];
         }
-        value[index] = requestedValue;
+        value[index] = requested[index];
+        return [index];
+    });
+    return { value, changedIndices };
+}
+
+function mergeChangedQuad(
+    current: readonly [number, number, number, number],
+    requested: readonly [number, number, number, number],
+    changes: readonly number[]
+): { value: [number, number, number, number]; changedIndices: number[] } {
+    const value: [number, number, number, number] = [current[0], current[1], current[2], current[3]];
+    const changedIndices = changes.flatMap((index) => {
+        if ((index !== 0 && index !== 1 && index !== 2 && index !== 3) || Object.is(value[index], requested[index])) {
+            return [];
+        }
+        value[index] = requested[index];
         return [index];
     });
     return { value, changedIndices };
@@ -100,7 +114,7 @@ function getSectionParams(input: OtherProofPatchEdit): ProofParamWrite[] {
                 { paramId: `eq_band${index}_q`, value: band.q },
                 { paramId: `eq_band${index}_type`, value: band.type },
                 { paramId: `eq_band${index}_channel`, value: band.channel },
-                { paramId: `eq_band${index}_enabled`, value: band.enabled ? 1 : 0 },
+                { paramId: `eq_band${index}_enabled`, value: toEngineValue(band.enabled) },
             ]);
         case 'dynCrossoverFreqs':
             return input.value.map((value, index) => ({ paramId: `dyn_xover${index}`, value }));
@@ -112,8 +126,8 @@ function getSectionParams(input: OtherProofPatchEdit): ProofParamWrite[] {
                 { paramId: `dyn_band${index}_release`, value: band.release },
                 { paramId: `dyn_band${index}_knee`, value: band.knee },
                 { paramId: `dyn_band${index}_makeup`, value: band.makeup },
-                { paramId: `dyn_band${index}_auto_makeup`, value: band.autoMakeup ? 1 : 0 },
-                { paramId: `dyn_band${index}_bypass`, value: band.bypassed ? 1 : 0 },
+                { paramId: `dyn_band${index}_auto_makeup`, value: toEngineValue(band.autoMakeup) },
+                { paramId: `dyn_band${index}_bypass`, value: toEngineValue(band.bypassed) },
             ]);
         case 'imgBandWidth':
             return input.value.map((value, index) => ({ paramId: `img_width${index}`, value }));
@@ -122,7 +136,7 @@ function getSectionParams(input: OtherProofPatchEdit): ProofParamWrite[] {
                 { paramId: `exc_band${index}_type`, value: band.type },
                 { paramId: `exc_band${index}_drive`, value: band.drive },
                 { paramId: `exc_band${index}_blend`, value: band.blend },
-                { paramId: `exc_band${index}_enabled`, value: band.enabled ? 1 : 0 },
+                { paramId: `exc_band${index}_enabled`, value: toEngineValue(band.enabled) },
             ]);
         case 'chainOrder':
             return input.value.map((value, index) => ({ paramId: `chain_order_${index}`, value }));
@@ -200,7 +214,7 @@ function normalizeChangedAggregateEdit(
             };
         }
         case 'dynCrossoverFreqs': {
-            const { value, changedIndices } = mergeChangedIndexedNumbers<ProofPatch['dynCrossoverFreqs']>(
+            const { value, changedIndices } = mergeChangedTriple(
                 patch.dynCrossoverFreqs,
                 input.value,
                 input.changedParams.map(({ crossoverIndex }) => crossoverIndex)
@@ -222,7 +236,7 @@ function normalizeChangedAggregateEdit(
             };
         }
         case 'imgBandWidth': {
-            const { value, changedIndices } = mergeChangedIndexedNumbers<ProofPatch['imgBandWidth']>(
+            const { value, changedIndices } = mergeChangedQuad(
                 patch.imgBandWidth,
                 input.value,
                 input.changedParams.map(({ bandIndex }) => bandIndex)
@@ -318,6 +332,7 @@ function validateChainOrderFromValues(values: Readonly<Record<string, number>>):
 }
 
 function diffSectionWrites(
+    deviceId: string,
     writes: readonly ProofParamWrite[],
     committedValues: Readonly<Record<string, number>>
 ): ProofParamWrite[] {
@@ -325,7 +340,7 @@ function diffSectionWrites(
         const baseline = Object.hasOwn(committedValues, paramId)
             ? committedValues[paramId]
             : DEFAULT_PARAMETER_VALUES[paramId];
-        return !Object.is(baseline, value);
+        return !Object.is(baseline, value) || proofParamCommit.heldRuntimeOwner(deviceId, paramId) !== undefined;
     });
 }
 
@@ -380,18 +395,19 @@ function dispatchFullSectionOrScalarEdit(
         return;
     }
     const mappedParam = getMappedScalarParam(input);
-    const writes = mappedParam
-        ? [{ paramId: mappedParam.name, value: mappedParam.value }]
-        : diffSectionWrites(getSectionParams(input), readCommittedParameterValues(deviceId, trackId));
+    const fullWrites = mappedParam ? [{ paramId: mappedParam.name, value: mappedParam.value }] : getSectionParams(input);
 
     if (input.isTransient) {
-        proofParamCommit.preview({ deviceId, groupKey: key, writes, patchDelta: { [key]: value } });
+        const previewWrites = mappedParam
+            ? fullWrites
+            : diffSectionWrites(deviceId, fullWrites, readCommittedParameterValues(deviceId, trackId));
+        proofParamCommit.preview({ deviceId, groupKey: key, writes: previewWrites, patchDelta: { [key]: value } });
         return;
     }
     void proofParamCommit.commit({
         deviceId,
         groupKey: key,
-        writes,
+        writes: fullWrites,
         label: PROOF_EDIT_LABELS[key],
         validateBeforeCommit: key === 'dynCrossoverFreqs' ? validateDynCrossoversFromValues : undefined,
         onCommitted: input.onCommitted,

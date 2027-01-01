@@ -37,7 +37,6 @@ import {
     registerCrdtStorageRuntime,
     removeCrdtDoc,
     resetCrdtProjectAuthority,
-    transactSnapshot,
 } from '#/modules/CrdtDocument/useCases';
 import { runProjectLoadTransaction, setProjectIdentityTransitionDependencies } from '#/modules/Project/useCases';
 import {
@@ -48,7 +47,9 @@ import {
 } from '#/utils/Notification/notificationEventBus';
 
 import { DEFAULT_PATCH } from '../../../models/ProofPatch';
-import { getProofState, proofStore } from '../../../stores/proofStore';
+import { getProofState, proofStore, updateProofPatch } from '../../../stores/proofStore';
+import { proofParamCommit } from '../../../useCases/proofParamBridge/proofParamCommit';
+import { proofPatchProjection } from '../../../useCases/proofParamBridge/reconcileProofPatch';
 import { registerProofDevice } from '../../../useCases/proofParamBridge/registerProofDevice';
 import { reorderChain } from '../../../useCases/proofParamBridge/reorderChain';
 import { setProofParamWithPatch } from '../../../useCases/proofParamBridge/setProofParamWithPatch';
@@ -57,9 +58,26 @@ import { resetProofForProject } from '../../../useCases/resetProofForProject';
 import { selectProofPatch } from '../../../useCases/selectProofPatch';
 import { ProofPanel } from '../ProofPanel';
 
-const audioEngine = vi.hoisted(() => ({
+type CaptureAuthorityOverride = (
+    trackId: string,
+    deviceId: string,
+    paramId: string,
+    owner?: symbol
+) => {
+    owner: symbol;
+    isCurrent: () => boolean;
+    canCommit: () => boolean;
+    release: () => void;
+};
+
+const audioEngine = vi.hoisted((): {
+    updateDeviceParam: ReturnType<typeof vi.fn>;
+    updateDevicePatch: ReturnType<typeof vi.fn>;
+    captureAuthority: CaptureAuthorityOverride | null;
+} => ({
     updateDeviceParam: vi.fn(),
     updateDevicePatch: vi.fn(),
+    captureAuthority: null,
 }));
 
 const PROJECT_ID = 'proof-param-undo-integration';
@@ -70,6 +88,15 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     return {
         ...actual,
         applyRuntimeGraphDelta: vi.fn(() => ({ acceptance: 'accepted' as const, application: 'applied' as const })),
+        captureDeviceParameterRuntimeWriteAuthority: (
+            trackId: string,
+            deviceId: string,
+            paramId: string,
+            owner?: symbol
+        ) =>
+            audioEngine.captureAuthority
+                ? audioEngine.captureAuthority(trackId, deviceId, paramId, owner)
+                : actual.captureDeviceParameterRuntimeWriteAuthority(trackId, deviceId, paramId, owner),
         mirrorDeviceChainDelta: vi.fn(() => Promise.resolve({ outcome: 'skipped' as const, reason: 'test' })),
         updateDeviceParam: audioEngine.updateDeviceParam,
         updateDevicePatch: audioEngine.updateDevicePatch,
@@ -254,13 +281,9 @@ describe('Proof parameter undoable edits through real Command and CRDT', () => {
             await act(() => undo());
             expect(projectDevice('a')).toBeDefined();
             expect(rawDevice('a')).toBeDefined();
-            if (initiallySaved) {
-                expect(projectParameter('a', paramId)).toBe(initial);
-                expect(rawParameter('a', paramId)).toBe(initial);
-            } else {
-                expect(projectParameter('a', paramId)).toBeUndefined();
-                expect(rawParameter('a', paramId)).toBeUndefined();
-            }
+            const expectedRestored = initiallySaved ? initial : undefined;
+            expect(projectParameter('a', paramId)).toBe(expectedRestored);
+            expect(rawParameter('a', paramId)).toBe(expectedRestored);
             expect(getProofState('a').patch[patchKey]).toBe(initial);
             expect(slider).toHaveAttribute('aria-valuenow', String(initial));
             expect(enginePlays('a', paramId)).toBe(initial);
@@ -922,6 +945,37 @@ describe('Proof parameter undoable edits through real Command and CRDT', () => {
         const inputGainKnob = screen.getByRole('slider', { name: 'Input gain' });
         const baseHistory = historyLength();
 
+        const writeOwners = new Map<string, symbol | undefined>();
+        const writeSequences = new Map<string, number>();
+        let nextSequence = 1;
+        const originalUpdate = audioEngine.updateDeviceParam.getMockImplementation();
+        audioEngine.updateDeviceParam.mockImplementation(
+            (trackId: string, deviceId: string, paramId: string, _value: number, owner?: symbol) => {
+                const key = JSON.stringify([trackId, deviceId, paramId]);
+                writeOwners.set(key, owner);
+                writeSequences.set(key, nextSequence++);
+            }
+        );
+        audioEngine.captureAuthority = (
+            trackId: string,
+            deviceId: string,
+            paramId: string,
+            owner: symbol = Symbol('test-runtime-write')
+        ) => {
+            const key = JSON.stringify([trackId, deviceId, paramId]);
+            const capturedSequence = writeSequences.get(key);
+            return {
+                owner,
+                isCurrent: () => writeOwners.get(key) === owner,
+                canCommit: () => writeOwners.get(key) === owner || writeSequences.get(key) === capturedSequence,
+                release: () => {
+                    if (writeOwners.get(key) === owner) {
+                        writeOwners.delete(key);
+                    }
+                },
+            };
+        };
+
         const originalWait = automergeStorage.waitForAutomergeSnapshotTransaction;
         const firstStarted = Promise.withResolvers<void>();
         const releaseFirst = Promise.withResolvers<void>();
@@ -942,19 +996,22 @@ describe('Proof parameter undoable edits through real Command and CRDT', () => {
             fireEvent.pointerUp(inputGainKnob, { pointerId: 1 });
             await firstStarted.promise;
 
-            // Drag #2 starts on the same paramId while commit #1 is awaiting its CRDT write.
+            // Drag #2 starts on the same paramId while commit #1 is awaiting its CRDT write,
+            // advancing the runtime write owner/sequence and revoking commit #1's runtime lease.
             act(() => {
                 setProofParamWithPatch({ deviceId: 'a', key: 'inputGain', value: 6, isTransient: true });
             });
             expect(getProofState('a').patch.inputGain).toBe(6);
+            expect(enginePlays('a', 'input_gain')).toBe(6);
 
             releaseFirst.resolve();
             await waitFor(() => expect(historyLength()).toBe(baseHistory + 1));
 
-            // Commit #1 settled without wiping drag #2's active preview.
+            // Commit #1 settled project-only without wiping drag #2's active preview or audio value.
             expect(rawParameter('a', 'input_gain')).toBe(firstCommitValue);
             expect(getProofState('a').patch.inputGain).toBe(6);
             expect(inputGainKnob).toHaveAttribute('aria-valuenow', '6');
+            expect(enginePlays('a', 'input_gain')).toBe(6);
 
             act(() => {
                 setProofParamWithPatch({ deviceId: 'a', key: 'inputGain', value: 6, isTransient: false });
@@ -964,8 +1021,158 @@ describe('Proof parameter undoable edits through real Command and CRDT', () => {
 
             await act(() => undo());
             expect(rawParameter('a', 'input_gain')).toBe(firstCommitValue);
+            await act(() => undo());
+            expect(rawParameter('a', 'input_gain')).toBe(0);
         } finally {
             releaseFirst.resolve();
+            waitSpy.mockRestore();
+            audioEngine.captureAuthority = null;
+            if (originalUpdate) {
+                audioEngine.updateDeviceParam.mockImplementation(originalUpdate);
+            } else {
+                audioEngine.updateDeviceParam.mockReset();
+            }
+        }
+    });
+
+    it('releases EQ curve preview tokens with zero undo steps when dragged back to start', async () => {
+        await addProofDevice('a');
+        const { container } = render(<ProofPanel deviceId="a" />);
+        selectSection('EQ');
+        const canvas = container.querySelector<HTMLCanvasElement>(
+            'canvas[aria-label="8-band parametric EQ frequency response"]'
+        );
+        if (!canvas) {
+            throw new Error('Expected EQ curve canvas');
+        }
+        const baseHistory = historyLength();
+        const peakX = (Math.log10(250 / 20) / Math.log10(20000 / 20)) * 500;
+        Object.defineProperties(canvas, {
+            setPointerCapture: { configurable: true, value: vi.fn() },
+            releasePointerCapture: { configurable: true, value: vi.fn() },
+        });
+
+        fireEvent.pointerDown(canvas, { button: 0, clientX: peakX, clientY: 60, pointerId: 12 });
+        fireEvent.pointerMove(canvas, { clientX: peakX + 18, clientY: 32, pointerId: 12 });
+        expect(proofPatchProjection.hasHeldPreview('a')).toBe(true);
+
+        fireEvent.pointerMove(canvas, { clientX: peakX, clientY: 60, pointerId: 12 });
+        fireEvent.pointerUp(canvas, { pointerId: 12 });
+
+        expect(historyLength()).toBe(baseHistory);
+        expect(proofPatchProjection.hasHeldPreview('a')).toBe(false);
+        expect(getProofState('a').patch.eqBands[2]).toMatchObject({ freq: 250, gain: 0 });
+        expect(enginePlays('a', 'eq_band2_freq')).toBe(250);
+        expect(enginePlays('a', 'eq_band2_gain')).toBe(0);
+
+        await act(async () => {
+            await executeUserAppAction({
+                type: 'setDeviceParameter',
+                payload: { deviceId: 'a', paramId: 'eq_band2_freq', value: 300 },
+            });
+            await executeUserAppAction({
+                type: 'setDeviceParameter',
+                payload: { deviceId: 'a', paramId: 'eq_band2_gain', value: 2 },
+            });
+        });
+        expect(getProofState('a').patch.eqBands[2]).toMatchObject({ freq: 300, gain: 2 });
+
+        await act(() => undo());
+        expect(getProofState('a').patch.eqBands[2]).toMatchObject({ freq: 300, gain: 0 });
+        await act(() => redo());
+        expect(getProofState('a').patch.eqBands[2]).toMatchObject({ freq: 300, gain: 2 });
+    });
+
+    it('cancels a held limiter lookahead preview when selectProofPatch loads a factory preset', async () => {
+        await addProofDevice('a');
+        render(<ProofPanel deviceId="a" />);
+        selectSection('Limiter');
+        const lookaheadKnob = screen.getByRole('slider', { name: 'Limiter lookahead' });
+
+        beginPointerDrag(lookaheadKnob, 100, 3);
+        fireEvent.pointerMove(lookaheadKnob, { pointerId: 3, clientY: 60 });
+        expect(getProofState('a').patch.limLookahead).toBeGreaterThan(5);
+
+        await act(async () => {
+            await selectProofPatch('a', { kind: 'preset', presetId: 'cd-master' });
+        });
+
+        expect(getProofState('a').patch.presetId).toBe('cd-master');
+        expect(getProofState('a').patch.limLookahead).toBe(5);
+        expect(enginePlays('a', 'lim_lookahead')).toBe(5);
+
+        const historyAfterPreset = historyLength();
+        fireEvent.pointerUp(lookaheadKnob, { pointerId: 3 });
+        expect(historyLength()).toBe(historyAfterPreset);
+        expect(getProofState('a').patch.limLookahead).toBe(5);
+    });
+
+    it('does not restore Project A parameter values into a same-id device after switching to Project B', async () => {
+        await addProofDevice('a');
+        const { unmount } = render(<ProofPanel deviceId="a" />);
+        selectSection('Signal Chain');
+        const inputGainKnob = screen.getByRole('slider', { name: 'Input gain' });
+
+        const originalWait = automergeStorage.waitForAutomergeSnapshotTransaction;
+        const firstStarted = Promise.withResolvers<void>();
+        const releaseProjectA = Promise.withResolvers<void>();
+        const waitSpy = vi
+            .spyOn(automergeStorage, 'waitForAutomergeSnapshotTransaction')
+            .mockImplementationOnce(async (transaction) => {
+                firstStarted.resolve();
+                await releaseProjectA.promise;
+                return originalWait(transaction);
+            });
+
+        try {
+            beginPointerDrag(inputGainKnob, 100, 4);
+            fireEvent.pointerMove(inputGainKnob, { pointerId: 4, clientY: 80 });
+            fireEvent.pointerUp(inputGainKnob, { pointerId: 4 });
+            await firstStarted.promise;
+            const projectASettlement = proofParamCommit.settlement('a');
+
+            unmount();
+            unregisterProofDevice('a');
+            resetProofForProject();
+
+            const nextTransition = runProjectLoadTransaction();
+            expect(await nextTransition.prepare()).toBe(true);
+            expect(nextTransition.activate()).toBe(true);
+            resetCrdtProjectAuthority('proof-param-undo-project-b');
+            removeCrdtDoc('root');
+            createCrdtDoc('root');
+            registerCrdtStorageRuntime();
+            clearUndoHistory();
+            registerHandlers();
+            const projectBTracks = sanitizeTrackSnapshot({
+                tracks: [
+                    {
+                        id: TRACK_ID,
+                        name: 'Mastering B',
+                        kind: 'audio',
+                        devices: [{ id: 'a', type: 'proof', name: 'Proof', bypassed: false, parameterValues: { input_gain: -4 } }],
+                    },
+                ],
+            });
+            trackStore.set({ ...defaultTrackState, tracks: projectBTracks.tracks });
+            mutateCrdtDoc<{ tracks: Pick<TrackStoreState, 'tracks'> }>('root', (doc) => {
+                doc.tracks = { tracks: projectBTracks.tracks };
+            });
+            flushAutomergeStorageWrites();
+            updateProofPatch({ deviceId: 'a', patch: { inputGain: -4 } });
+            proofPatchProjection.ensure('a');
+            audioEngine.updateDeviceParam.mockClear();
+
+            releaseProjectA.resolve();
+            await act(async () => {
+                await projectASettlement?.done;
+            });
+
+            expect(getProofState('a').patch.inputGain).toBe(-4);
+            expect(rawParameter('a', 'input_gain')).toBe(-4);
+            expect(audioEngine.updateDeviceParam).not.toHaveBeenCalled();
+        } finally {
+            releaseProjectA.resolve();
             waitSpy.mockRestore();
         }
     });
