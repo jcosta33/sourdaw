@@ -170,7 +170,9 @@ describe('ProofEqTab', () => {
             const onPatchChange = vi.fn<ProofEqTabProps['onPatchChange']>((edit) => {
                 if (edit.key === 'eqBands') {
                     patch = { ...patch, eqBands: edit.value };
-                    rerender(<ProofEqTab patch={patch} hasAlert={false} gestureOwner={0} onPatchChange={onPatchChange} />);
+                    rerender(
+                        <ProofEqTab patch={patch} hasAlert={false} gestureOwner={0} onPatchChange={onPatchChange} />
+                    );
                 }
             });
 
