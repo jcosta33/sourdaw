@@ -12,7 +12,6 @@ import {
 import { getCrustState, loadCrustPatch } from '../../stores/crustStore';
 
 import { algorithmFromStyle } from './algorithmFromStyle';
-import { CRUST_CHOICE_FIELDS, CRUST_SWITCH_FIELDS, crustChoicePreviews } from './crustChoicePreviews';
 import {
     ALGORITHM_INDEX,
     DITHER_INDEX,
@@ -53,7 +52,15 @@ const NUMERIC_FIELDS = [
     CRUST_PARAM_IDS.scHpfFreq,
 ] as const satisfies readonly (keyof CrustPatch)[];
 
-const BOOLEAN_FIELDS = CRUST_SWITCH_FIELDS;
+const BOOLEAN_FIELDS = [
+    CRUST_PARAM_IDS.attackAuto,
+    CRUST_PARAM_IDS.releaseAuto,
+    CRUST_PARAM_IDS.truePeak,
+    CRUST_PARAM_IDS.satEnabled,
+    CRUST_PARAM_IDS.deltaListen,
+    CRUST_PARAM_IDS.unityGain,
+    CRUST_PARAM_IDS.scHpfEnabled,
+] as const satisfies readonly (keyof CrustPatch)[];
 
 function isFiniteNumber(value: unknown): value is number {
     return typeof value === 'number' && Number.isFinite(value);
@@ -66,15 +73,12 @@ function isStoredTrue(stored: number): boolean {
 /**
  * The project's `parameterValues` record is the engine's numeric encoding (the
  * same numbers `persistDeviceParam` writes), so every enum name here is read
- * back through the index tables the encoder owns. A stored number outside a
- * table leaves that field at its current patch value rather than inventing a
- * neighbour — a corrupt record must not be silently reinterpreted.
+ * back through the index tables the encoder owns. An absent value shows what the
+ * engine plays without one. A stored number outside a table leaves that field at
+ * its current patch value rather than inventing a neighbour — a corrupt record
+ * must not be silently reinterpreted.
  */
-function withGlobalFields(
-    patch: CrustPatch,
-    parameterValues: Record<string, number>,
-    restorePresetDefaults: boolean
-): CrustPatch {
+function withGlobalFields(patch: CrustPatch, parameterValues: Record<string, number>): CrustPatch {
     let next = patch;
 
     // Stored project values can be out of range; keep the visible patch on the declared range.
@@ -90,8 +94,10 @@ function withGlobalFields(
     }
 
     for (const field of BOOLEAN_FIELDS) {
-        let stored = parameterValues[field];
-        if (restorePresetDefaults && !Object.hasOwn(parameterValues, field)) {
+        let stored: number | undefined;
+        if (Object.hasOwn(parameterValues, field)) {
+            stored = parameterValues[field];
+        } else {
             stored = Number(DEFAULT_CRUST_PATCH[field]);
         }
         if (isFiniteNumber(stored) && !Object.is(next[field], isStoredTrue(stored))) {
@@ -121,59 +127,12 @@ function absentEnumValue(field: EnumField, patch: CrustPatch): string {
     return field === 'scrollSpeed' ? patch.scrollSpeed : DEFAULT_CRUST_PATCH[field];
 }
 
-function withEnumFields(
-    patch: CrustPatch,
-    parameterValues: Record<string, number>,
-    restorePresetDefaults: boolean
-): CrustPatch {
+function withEnumFields(patch: CrustPatch, parameterValues: Record<string, number>): CrustPatch {
     let next = patch;
     for (const field of Object.keys(ENUM_FIELD_NAMES) as EnumField[]) {
-        let name: string | null = null;
+        let name: string | null;
         if (Object.hasOwn(parameterValues, field)) {
             name = nameAt(ENUM_FIELD_NAMES[field], parameterValues[field]);
-        } else if (restorePresetDefaults || (field === 'algorithm' && Object.hasOwn(parameterValues, 'style'))) {
-            name = absentEnumValue(field, next);
-        }
-        if (name !== null && next[field] !== name) {
-            next = { ...next, [field]: name };
-        }
-    }
-    return next;
-}
-
-function withSparseSwitches(
-    patch: CrustPatch,
-    values: Record<string, number>,
-    previews: Record<string, number>
-): CrustPatch {
-    let next = patch;
-    for (const field of BOOLEAN_FIELDS) {
-        const stored = previews[field] ?? values[field];
-        let value: boolean | undefined;
-        if (!Object.hasOwn(previews, field) && !Object.hasOwn(values, field)) {
-            value = DEFAULT_CRUST_PATCH[field];
-        } else if (isFiniteNumber(stored)) {
-            value = isStoredTrue(stored);
-        }
-        if (value !== undefined && next[field] !== value) {
-            next = { ...next, [field]: value };
-        }
-    }
-    return next;
-}
-
-function withSparseChoices(
-    patch: CrustPatch,
-    values: Record<string, number>,
-    previews: Record<string, number>
-): CrustPatch {
-    let next = withSparseSwitches(patch, values, previews);
-    for (const field of CRUST_CHOICE_FIELDS) {
-        let name: string | null;
-        if (Object.hasOwn(previews, field)) {
-            name = nameAt(ENUM_FIELD_NAMES[field], previews[field]);
-        } else if (Object.hasOwn(values, field)) {
-            name = nameAt(ENUM_FIELD_NAMES[field], values[field]);
         } else {
             name = absentEnumValue(field, next);
         }
@@ -268,16 +227,9 @@ export function hydrateCrustPatchFromProject(
     const parameterValues = device.parameterValues ?? {};
 
     const currentPatch = getCrustState(deviceId).patch;
-    const restorePresetDefaults = presetMetadata !== undefined;
-    if (restorePresetDefaults) {
-        crustChoicePreviews.retire(deviceId);
-    }
-    let patch = withGlobalFields(currentPatch, parameterValues, restorePresetDefaults);
+    let patch = withGlobalFields(currentPatch, parameterValues);
     patch = withPresetMetadata(patch, device.deviceState, presetMetadata);
-    patch = withEnumFields(patch, parameterValues, restorePresetDefaults);
-    if (!restorePresetDefaults) {
-        patch = withSparseChoices(patch, parameterValues, crustChoicePreviews.read(deviceId));
-    }
+    patch = withEnumFields(patch, parameterValues);
     patch = withStoredOversampling(
         patch,
         Object.hasOwn(parameterValues, CRUST_PARAM_IDS.oversampling)
