@@ -45,14 +45,17 @@ describe('Source, Unison and Noise values', () => {
         const control = knob(name);
 
         fireEvent.keyDown(control, { key: 'Home' });
+        fireEvent.keyUp(control, { key: 'Home' });
         expect(onParam).toHaveBeenLastCalledWith(key, param.min);
         fireEvent.keyDown(control, { key: 'End' });
+        fireEvent.keyUp(control, { key: 'End' });
         expect(onParam).toHaveBeenLastCalledWith(key, param.max);
-        fireEvent.doubleClick(control);
-        expect(onParam).toHaveBeenLastCalledWith(key, param.default);
         // Home and End leave the knob's live value at the end it went to.
         fireEvent.keyDown(control, { key: 'ArrowDown' });
+        fireEvent.keyUp(control, { key: 'ArrowDown' });
         expect(onParam).toHaveBeenLastCalledWith(key, expect.closeTo(param.max - step, 5));
+        fireEvent.doubleClick(control);
+        expect(onParam).toHaveBeenLastCalledWith(key, param.default);
         expect(param.step ?? step).toBe(step);
     });
 
