@@ -78,7 +78,7 @@ const captureTabWidths = (
 };
 
 type MeasureNextLayoutInput = {
-    row: HTMLDivElement;
+    availableWidth: number;
     tablist: HTMLDivElement;
     items: readonly DawTabStripItem<string>[];
     activeId: string;
@@ -90,7 +90,7 @@ type MeasureNextLayoutInput = {
 };
 
 const computeNextLayout = ({
-    row,
+    availableWidth,
     tablist,
     items,
     activeId,
@@ -108,7 +108,7 @@ const computeNextLayout = ({
     const hiddenIndexes = computeHiddenTabIndexes({
         tabWidths,
         gap: columnGapOf(tablist),
-        availableWidth: row.clientWidth,
+        availableWidth,
         moreKeyWidth: keyWidth,
         selectedIndex: items.findIndex((item) => item.id === activeId),
     });
@@ -159,7 +159,7 @@ const useMoreTabLayout = <TId extends string>({
     const widthsRef = useRef(new Map<string, number>());
     const menuOpenRef = useRef(false);
     const [layout, setLayout] = useState<MoreLayout>(INITIAL_LAYOUT);
-    const [, setResizeCount] = useState(0);
+    const [rowWidth, setRowWidth] = useState(0);
 
     const fontRevision = useFontRevision();
     const measurementKey = `${itemKey}\n${fontRevision}`;
@@ -167,6 +167,7 @@ const useMoreTabLayout = <TId extends string>({
     const showAll = layout.measuredFor !== measurementKey;
     // The key and its menu follow the last layout, so they stay mounted while every tab is shown for measuring.
     const hiddenItems = items.filter((item) => layout.hiddenIds.includes(item.id) && item.id !== activeId);
+    const hiddenCount = hiddenItems.length;
     const isHidden = (item: DawTabStripItem<TId>): boolean => !showAll && hiddenItems.includes(item);
 
     useEffect(() => {
@@ -174,7 +175,7 @@ const useMoreTabLayout = <TId extends string>({
         if (!row) {
             return undefined;
         }
-        const observer = new ResizeObserver(() => setResizeCount((count) => count + 1));
+        const observer = new ResizeObserver(() => setRowWidth(row.clientWidth));
         observer.observe(row);
         return () => observer.disconnect();
     }, []);
@@ -191,9 +192,9 @@ const useMoreTabLayout = <TId extends string>({
             captureTabWidths(items, tabElements, widthsRef.current);
         }
 
-        const keyElement = keyRef.current;
+        const keyElement = hiddenCount > 0 ? keyRef.current : null;
         const { next, hiddenIndexes } = computeNextLayout({
-            row,
+            availableWidth: rowWidth > 0 ? rowWidth : row.clientWidth,
             tablist,
             items,
             activeId,
@@ -215,7 +216,7 @@ const useMoreTabLayout = <TId extends string>({
         }
 
         setLayout((previous) => (isSameLayout(previous, next) ? previous : next));
-    });
+    }, [activeId, hiddenCount, items, layout.keyWidth, measurementKey, rowWidth, showAll]);
 
     const setMenuOpen = (open: boolean): void => {
         menuOpenRef.current = open;
