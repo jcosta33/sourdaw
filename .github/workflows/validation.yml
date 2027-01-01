@@ -118,6 +118,7 @@ jobs:
               - 'scripts/aptWithoutMicrosoftFeed.sh'
               - '.github/workflows/validation.yml'
               - '.github/workflows/cargo-dependency-seed.yml'
+              - 'src/modules/Project/services/__tests__/fixtures/scalaParity.json'
             e2e:
               - 'src/**'
               - 'public/**'
@@ -276,6 +277,7 @@ jobs:
               - 'scripts/aptWithoutMicrosoftFeed.sh'
               - '.github/workflows/validation.yml'
               - '.github/workflows/cargo-dependency-seed.yml'
+              - 'src/modules/Project/services/__tests__/fixtures/scalaParity.json'
             e2e:
               - 'src/**'
               - 'public/**'

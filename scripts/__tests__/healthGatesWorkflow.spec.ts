@@ -1725,6 +1725,7 @@ print('fixture passed')
                 'scripts/aptWithoutMicrosoftFeed.sh',
                 '.github/workflows/validation.yml',
                 '.github/workflows/cargo-dependency-seed.yml',
+                'src/modules/Project/services/__tests__/fixtures/scalaParity.json',
             ] as const;
             const nativeLinuxNonTriggerPaths = [
                 'crates/daw-wasm-decoder/src/lib.rs',
