@@ -11,7 +11,7 @@ import { notifyUser } from '#/utils/Notification/notifyUser';
 import { type PluginDescriptorView as PluginDescriptor } from '../../../models/PluginDescriptorViewTypes';
 import { type SoundPresetView as SoundPreset } from '../../../models/SoundPresetViewTypes';
 import { executePresetLoad } from '../../../useCases/executePresetLoad';
-import { BrowserRouteBody, BrowserRouteFooter, BrowserRouteSection } from '../../components/Sidebar/BrowserRouteBody';
+import { BrowserRouteBody, BrowserRouteFooter } from '../../components/Sidebar/BrowserRouteBody';
 import { EmptyState } from '../../components/Sidebar/EmptyState';
 import { InstrumentCard } from '../../components/Sidebar/InstrumentCard';
 import { PresetItem } from '../../components/Sidebar/PresetItem';
@@ -28,7 +28,6 @@ import {
     type EffectPlugin,
     Music2,
 } from './effectsTabHelpers';
-import { SearchPremiumEffectCard } from './searchInstrumentCards';
 import { type SidebarRoute, type SidebarPanelActions } from './SidebarTypes';
 import { useRouteReturnFocus } from './useRouteReturnFocus';
 
@@ -237,29 +236,6 @@ export const EffectsTab = ({
         }
     };
 
-    const renderSearchPremiumCard = (id: string) => {
-        switch (id) {
-            case 'proof':
-                return <SearchPremiumEffectCard id="proof" onClick={addProof} />;
-            case 'gluten':
-                return <SearchPremiumEffectCard id="gluten" onClick={addGluten} />;
-            case 'crust':
-                return <SearchPremiumEffectCard id="crust" onClick={addCrust} />;
-            case 'dutch-oven':
-                return <SearchPremiumEffectCard id="dutch-oven" onClick={addDutchOven} />;
-            case 'native-scoring':
-                return <SearchPremiumEffectCard id="native-scoring" onClick={addScoring} />;
-            case 'grinder':
-                return <SearchPremiumEffectCard id="grinder" onClick={addGrinder} />;
-            case 'bacteria':
-                return <SearchPremiumEffectCard id="bacteria" onClick={addBacteria} />;
-            case 'yeast':
-                return <SearchPremiumEffectCard id="yeast" onClick={addYeast} />;
-            default:
-                return null;
-        }
-    };
-
     // Only the Yeast rack has a device add action. Standalone MIDI processor
     // factories are not device descriptors and cannot be added by name.
     const midiDevices = [{ id: 'yeast', search: `Yeast MIDI FX ${YEAST_DESCRIPTION}` }];
@@ -281,32 +257,29 @@ export const EffectsTab = ({
         const filteredEffects = effects.filter(
             (param) => param.name.toLowerCase().includes(query) || param.category.toLowerCase().includes(query)
         );
-        const searchMidiCards = matches.map(({ id }) => <Fragment key={id}>{renderSearchPremiumCard(id)}</Fragment>);
-        const total = filteredEffects.length + filteredFxPresets.length + searchMidiCards.length;
+        const total = filteredEffects.length + filteredFxPresets.length + midiCards.length;
 
         return (
-            <BrowserRouteBody variant="search">
+            <BrowserRouteBody>
                 <SearchSummary count={total} query={query} />
                 {total === 0 ? <EmptyState message="No effects found." /> : null}
                 {filteredEffects.length > 0 ? (
-                    <BrowserRouteSection label="Audio FX" lineClassName="bg-border/15">
+                    <RouteGroup heading="Audio FX" tone="plain" className="pt-[11px]" cardGapClassName="gap-[7px]">
                         <EffectDeviceList
                             plugins={filteredEffects}
-                            renderCard={renderSearchPremiumCard}
+                            renderCard={renderPremiumCard}
                             selectedTrackId={selectedTrackId}
                             panelActions={panelActions}
                         />
-                    </BrowserRouteSection>
+                    </RouteGroup>
                 ) : null}
-                {searchMidiCards.length > 0 ? (
-                    <BrowserRouteSection label="MIDI FX">{searchMidiCards}</BrowserRouteSection>
+                {midiCards.length > 0 ? (
+                    <RouteGroup heading="MIDI FX" tone="plain" className="pt-[11px]" cardGapClassName="gap-[7px]">
+                        {midiCards}
+                    </RouteGroup>
                 ) : null}
                 {filteredFxPresets.length > 0 ? (
-                    <BrowserRouteSection
-                        label="FX Chain Presets"
-                        startSlot={<Sparkles className="size-3 text-muted-foreground" aria-hidden="true" />}
-                        lineClassName="bg-border/15"
-                    >
+                    <RouteGroup heading="FX Chain Presets" tone="plain" className="pt-[11px]">
                         {filteredFxPresets.map((preset) => (
                             <PresetItem
                                 key={preset.id}
@@ -318,9 +291,9 @@ export const EffectsTab = ({
                                 preview={preview}
                             />
                         ))}
-                    </BrowserRouteSection>
+                    </RouteGroup>
                 ) : null}
-                <BrowserRouteFooter>
+                <BrowserRouteFooter bleedRight>
                     <PluginBrowser selectedTrackId={selectedTrackId} searchQuery={searchQuery} />
                 </BrowserRouteFooter>
             </BrowserRouteBody>
@@ -331,17 +304,19 @@ export const EffectsTab = ({
         return (
             <BrowserRouteBody>
                 {fxPresets.length > 0 ? (
-                    fxPresets.map((preset) => (
-                        <PresetItem
-                            key={preset.id}
-                            preset={preset}
-                            selectedTrackId={selectedTrackId}
-                            favorites={favorites}
-                            onToggleFavorite={onToggleFavorite}
-                            onClick={() => handleFxPresetClick(preset)}
-                            preview={preview}
-                        />
-                    ))
+                    <div className="flex flex-col">
+                        {fxPresets.map((preset) => (
+                            <PresetItem
+                                key={preset.id}
+                                preset={preset}
+                                selectedTrackId={selectedTrackId}
+                                favorites={favorites}
+                                onToggleFavorite={onToggleFavorite}
+                                onClick={() => handleFxPresetClick(preset)}
+                                preview={preview}
+                            />
+                        ))}
+                    </div>
                 ) : (
                     <EmptyState message="No FX chain presets." />
                 )}

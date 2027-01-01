@@ -252,6 +252,14 @@ test('Gluten dry, parallel and wet WAVs retain the compensated timeline at 10 ms
                 type: 'setTrackGain',
                 payload: { trackId, gain: 1, expectedGain: track.gain },
             });
+            const masterTrack = arrangement.trackStore.value?.tracks.find((candidate) => candidate.kind === 'master');
+            if (!masterTrack) {
+                throw new Error('Master track was not committed');
+            }
+            await command.executeAppAction({
+                type: 'setTrackGain',
+                payload: { trackId: masterTrack.id, gain: 1, expectedGain: masterTrack.gain },
+            });
             await command.executeAppAction({ type: 'setMasterGain', payload: { gain: 1 } });
             await command.executeAppAction({ type: 'addDevice', payload: { trackId, deviceId, deviceType: 'gluten' } });
             for (const [paramId, value] of Object.entries({
@@ -276,9 +284,14 @@ test('Gluten dry, parallel and wet WAVs retain the compensated timeline at 10 ms
             await command.executeAppAction({ type: 'bypassDevice', payload: { deviceId, bypassed: true } });
             crdt.settlePendingProjectWritesAndCaptureRevision();
             const appliedTrack = arrangement.trackStore.value?.tracks.find((candidate) => candidate.id === trackId);
+            const appliedMaster = arrangement.trackStore.value?.tracks.find(
+                (candidate) => candidate.id === masterTrack.id
+            );
             if (
                 appliedTrack?.gain !== 1 ||
                 appliedTrack.pan !== 0 ||
+                appliedMaster?.gain !== 1 ||
+                appliedMaster.pan !== 0 ||
                 transport.transportStore.value?.masterGain !== 100
             ) {
                 throw new Error('Expected unity track and master gain with center pan for the live/export comparison');

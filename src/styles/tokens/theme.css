@@ -207,7 +207,14 @@
     --color-device-crust: #cf9c9c;
     --color-device-proof: #8ac2ce;
     --color-device-yeast: #e09aa6;
-    --color-device-scoring: #a9b8ec;
+    --color-device-scoring: #bbcd93;
+
+    /* Scoring tuner display: tight and usable wedges, and strobe bars (drifting and locked). */
+    --color-scoring-tight: #1a1d14;
+    --color-scoring-usable: #0b0b09;
+    --color-scoring-bar: #625d57;
+    --color-scoring-lock: #83945c;
+    --color-scoring-tick: #6b655e;
 
     /* A device's colour for fills and lines on its screen, where light keeps it brighter than its ink. */
     --color-screen-crumbs: #cfb568;

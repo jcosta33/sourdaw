@@ -32,12 +32,39 @@ export function buildUnipolarArc(normalized: number, color: string): string {
     return `conic-gradient(from 225deg, ${color} 0deg, ${color} ${valueDeg}deg, ${UNLIT_ARC} ${valueDeg}deg, ${UNLIT_ARC} 270deg, transparent 270deg)`;
 }
 
+/** A ring lit outward from an origin fraction to the value. */
+export function buildOriginArc(normalized: number, origin: number, color: string): string {
+    const originDeg = origin * 270;
+    const valueDeg = normalized * 270;
+    // Lit between the origin and the value, whichever side of the origin the value is on.
+    const litFrom = Math.min(originDeg, valueDeg);
+    const litTo = Math.max(originDeg, valueDeg);
+    return `conic-gradient(from 225deg, ${UNLIT_ARC} 0deg, ${UNLIT_ARC} ${litFrom}deg, ${color} ${litFrom}deg, ${color} ${litTo}deg, ${UNLIT_ARC} ${litTo}deg, ${UNLIT_ARC} 270deg, transparent 270deg)`;
+}
+
 /** A ring lit outward from the center of the sweep (50% = 135deg from start) to the value. */
 export function buildBipolarArc(normalized: number, color: string): string {
-    const centerDeg = 135;
-    const valueDeg = normalized * 270;
-    // Lit between the center and the value, whichever side of the center the value is on.
-    const litFrom = Math.min(centerDeg, valueDeg);
-    const litTo = Math.max(centerDeg, valueDeg);
-    return `conic-gradient(from 225deg, ${UNLIT_ARC} 0deg, ${UNLIT_ARC} ${litFrom}deg, ${color} ${litFrom}deg, ${color} ${litTo}deg, ${UNLIT_ARC} ${litTo}deg, ${UNLIT_ARC} 270deg, transparent 270deg)`;
+    return buildOriginArc(normalized, 0.5, color);
+}
+
+/** The fraction of the sweep at which an optional `arcOrigin` sits. */
+export function resolveOriginFraction(arcOrigin: number | undefined, range: KnobScale): number | undefined {
+    if (arcOrigin === undefined) {
+        return undefined;
+    }
+    return knobFraction(arcOrigin, range);
+}
+
+/** A value ring lit from `originFraction` when set, center when `bipolar`, or the sweep start. */
+export function buildValueArc(
+    normalized: number,
+    { bipolar, originFraction, color }: { bipolar: boolean; originFraction?: number; color: string }
+): string {
+    if (originFraction !== undefined) {
+        return buildOriginArc(normalized, originFraction, color);
+    }
+    if (bipolar) {
+        return buildBipolarArc(normalized, color);
+    }
+    return buildUnipolarArc(normalized, color);
 }

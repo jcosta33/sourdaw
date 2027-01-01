@@ -1000,7 +1000,9 @@ describe('InstrumentsTab', () => {
                 />
             );
 
-        it('pads the filtered category view on a category route during an active search', () => {
+        const paddingClass = /(^|\s)p[xytblr]?-/;
+
+        it('filters the category view on a category route with no inset of its own', () => {
             arrangementMocks.getFactoryPresets.mockReturnValue([
                 preset('synth-warm-saw', 'Warm Saw', 'synth', 'factory'),
                 preset('synth-cold-saw', 'Cold Saw', 'synth', 'factory'),
@@ -1012,10 +1014,10 @@ describe('InstrumentsTab', () => {
             expect(within(body).getByText('Warm Saw')).toBeInTheDocument();
             expect(within(body).queryByText('Cold Saw')).not.toBeInTheDocument();
             expect(within(body).queryByText(/result for/i)).not.toBeInTheDocument();
-            expect(body).toHaveClass('px-1.5', 'pt-1.5', 'pb-4');
+            expect(body.className).not.toMatch(paddingClass);
         });
 
-        it('pads the filtered My Presets view during an active search', () => {
+        it('filters the My Presets view during an active search with no inset of its own', () => {
             arrangementMocks.getUserPresets.mockReturnValue([
                 preset('user-warm-keys', 'Warm Keys', 'keys', 'user'),
                 preset('user-cold-keys', 'Cold Keys', 'keys', 'user'),
@@ -1027,16 +1029,96 @@ describe('InstrumentsTab', () => {
             expect(within(body).getByText('Warm Keys')).toBeInTheDocument();
             expect(within(body).queryByText('Cold Keys')).not.toBeInTheDocument();
             expect(within(body).queryByText(/result for/i)).not.toBeInTheDocument();
-            expect(body).toHaveClass('px-1.5', 'pt-1.5', 'pb-4');
+            expect(body.className).not.toMatch(paddingClass);
         });
 
-        it('pads the root fallback view while its search is active', () => {
+        it('keeps the root fallback view at the root’s edges while its search is active', () => {
             renderAt('instrumentsLegacy', '  warm  ');
 
             const body = screen.getByTestId('browser-route-body');
             expect(within(body).getByText('Play Dough')).toBeInTheDocument();
             expect(within(body).queryByText('No instruments found.')).not.toBeInTheDocument();
-            expect(body).toHaveClass('px-1.5', 'pt-1.5', 'pb-4');
+            expect(body.className).not.toMatch(paddingClass);
+        });
+
+        it('draws a premium match as the pressed-in card of the root, in the same card gap', () => {
+            arrangementMocks.getFactoryPresets.mockReturnValue([]);
+
+            renderAt('instruments', 'fermenter');
+
+            const card = screen.getByRole('button', { name: 'Fermenter Synth' });
+            expect(card).toHaveClass('h-[58px]', 'shadow-[var(--shadow-recess)]');
+            expect(card.parentElement).toHaveClass('flex-col', 'gap-[7px]');
+        });
+    });
+
+    describe('My Presets category labels', () => {
+        const preset = (id: string, name: string, category: string, source: 'factory' | 'user'): FactoryPresetMock => ({
+            id,
+            name,
+            category,
+            description: '',
+            trackKind: 'midi',
+            devices: [{ type: 'builtin-synth', name: 'Fermenter', parameterValues: {} }],
+            tags: [],
+            author: source,
+            isFactory: source === 'factory',
+        });
+
+        const describedTextParts = (row: HTMLElement): string[] => {
+            const ids = row.getAttribute('aria-describedby') ?? '';
+            return ids.split(' ').map((id) => document.getElementById(id)?.textContent ?? '');
+        };
+
+        it('shows each saved preset category label in My Presets while hiding it in a category view', () => {
+            arrangementMocks.getUserPresets.mockReturnValue([
+                preset('user-bass', 'Sub Bass', 'bass', 'user'),
+                preset('user-lead', 'Bright Lead', 'lead', 'user'),
+            ]);
+            arrangementMocks.getFactoryPresets.mockReturnValue([
+                preset('synth-warm-saw', 'Warm Saw', 'synth', 'factory'),
+            ]);
+
+            const myPresets = renderWithTooltip(
+                <InstrumentsTab
+                    selectedTrackId={mockTrack.id}
+                    searchQuery=""
+                    selectedTrack={mockTrack}
+                    favorites={new Set()}
+                    onToggleFavorite={vi.fn()}
+                    preview={mockPreview}
+                    currentRoute={{ id: 'instruments-user', title: 'My Presets' }}
+                    pushRoute={vi.fn()}
+                    panelActions={makePanelActions()}
+                />
+            );
+
+            const bassRow = screen.getByRole('button', { name: 'Sub Bass' });
+            const leadRow = screen.getByRole('button', { name: 'Bright Lead' });
+            expect(within(bassRow).getByText('Bass')).toBeVisible();
+            expect(within(leadRow).getByText('Lead')).toBeVisible();
+            expect(describedTextParts(bassRow)).toContain('bass');
+            expect(describedTextParts(leadRow)).toContain('lead');
+
+            myPresets.unmount();
+
+            renderWithTooltip(
+                <InstrumentsTab
+                    selectedTrackId={mockTrack.id}
+                    searchQuery=""
+                    selectedTrack={mockTrack}
+                    favorites={new Set()}
+                    onToggleFavorite={vi.fn()}
+                    preview={mockPreview}
+                    currentRoute={{ id: 'instruments-synth', title: 'Synth' }}
+                    pushRoute={vi.fn()}
+                    panelActions={makePanelActions()}
+                />
+            );
+
+            const synthRow = screen.getByRole('button', { name: 'Warm Saw' });
+            expect(within(synthRow).queryByText('Synth')).toBeNull();
+            expect(describedTextParts(synthRow)).not.toContain('synth');
         });
     });
 });

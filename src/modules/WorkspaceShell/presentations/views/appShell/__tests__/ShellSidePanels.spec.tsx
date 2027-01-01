@@ -64,10 +64,10 @@ describe('ShellSidePanels', () => {
     it.each([
         { viewportWidth: 1440, sidebar: 222, inspector: 252, chat: 320, centre: 616 },
         { viewportWidth: 1280, sidebar: 222, inspector: 252, chat: 320, centre: 456 },
-        { viewportWidth: 1024, sidebar: 218.07, inspector: 247.14, chat: 308.79, centre: 220 },
-        { viewportWidth: 819, sidebar: 176.59, inspector: 196.21, chat: 196.21, centre: 220 },
-        { viewportWidth: 512, sidebar: 81.31, inspector: 90.34, chat: 90.34, centre: 220 },
-        { viewportWidth: 256, sidebar: 1.86, inspector: 2.07, chat: 2.07, centre: 220 },
+        { viewportWidth: 1024, sidebar: 219.73, inspector: 246.64, chat: 307.63, centre: 220 },
+        { viewportWidth: 819, sidebar: 189.67, inspector: 189.67, chat: 189.67, centre: 220 },
+        { viewportWidth: 512, sidebar: 87.33, inspector: 87.33, chat: 87.33, centre: 220 },
+        { viewportWidth: 256, sidebar: 2, inspector: 2, chat: 2, centre: 220 },
     ])(
         'fits the panels, handles, centre and margins into $viewportWidth px',
         ({ viewportWidth, sidebar, inspector, chat, centre }) => {
@@ -79,8 +79,8 @@ describe('ShellSidePanels', () => {
             const panels = shownWidth('sidebar') + shownWidth('inspector') + shownWidth('chat');
             const handles = screen.getAllByRole('separator');
             expect(handles).toHaveLength(3);
-            // The style serialises each width to about six figures, so the remainder is exact to 0.001px.
-            expect(viewportWidth - 2 * 6 - handles.length * 6 - panels).toBeCloseTo(centre, 3);
+            // The style serialises each width to six figures (<= 0.0005px each, <= 0.0015px across three panels).
+            expect(viewportWidth - 2 * 6 - handles.length * 6 - panels).toBeCloseTo(centre, 2);
         }
     );
 

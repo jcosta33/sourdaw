@@ -37,14 +37,14 @@ describe('allocateMainFirstWidths', () => {
 
     it('cannot give the timeline 0 CSS width at a 640px 200% viewport with default panels open', () => {
         // Nightly display-scale iframe: innerWidth 640, defaults from WorkspaceState,
-        // inspector minWidth 200, sidebar minWidth 180, both panels plus track list open.
+        // inspector minWidth 200, sidebar minWidth 200, both panels plus track list open.
         const viewportWidth = 640;
         const shellGaps = 2 * SHELL_WINDOW_PADDING + 2 * SHELL_RESIZE_HANDLE_WIDTH;
         const shell = allocateMainFirstWidths({
             available: viewportWidth - shellGaps,
             minMain: MIN_ARRANGE_COLUMN_WIDTH,
             sides: [
-                { preferred: defaultWorkspaceState.sidebarWidth, min: 180 },
+                { preferred: defaultWorkspaceState.sidebarWidth, min: 200 },
                 { preferred: defaultWorkspaceState.inspectorWidth, min: 200 },
             ],
         });

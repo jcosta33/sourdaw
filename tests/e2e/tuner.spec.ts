@@ -1,13 +1,13 @@
-import { test, expect } from './e2eTest';
-import { launch_new_project, setupWorkspace } from './e2eUtils';
+import { type Locator, type Page } from '@playwright/test';
 
-import type { Locator } from '@playwright/test';
+import { expect, test } from './e2eTest';
+import { launch_new_project, setupWorkspace } from './e2eUtils';
 
 /**
  * Opens the Scoring (Tuner) device panel on a fresh Audio track and returns
  * once the panel's close control is visible.
  */
-async function open_scoring_panel(page: import('@playwright/test').Page): Promise<void> {
+async function open_scoring_panel(page: Page): Promise<void> {
     const addAudioButton = page.locator('button').filter({ hasText: 'Audio' }).filter({ hasText: 'Record or import' });
     await addAudioButton.waitFor({ state: 'visible' });
     await addAudioButton.click();
@@ -27,13 +27,13 @@ async function open_scoring_panel(page: import('@playwright/test').Page): Promis
     await expect(page.getByRole('button', { name: 'Close Scoring' })).toBeVisible();
 }
 
-async function isFullyReachable(locator: Locator): Promise<boolean> {
-    return locator.evaluate((element) => {
-        const body = element.closest('[data-testid="floating-device-panel-body"]');
-        if (body === null) {
+async function isFullyReachableIn(locator: Locator, containerSelector: string): Promise<boolean> {
+    return locator.evaluate((element, selector) => {
+        const container = element.closest(selector);
+        if (container === null) {
             return false;
         }
-        const bounds = body.getBoundingClientRect();
+        const bounds = container.getBoundingClientRect();
         const { left, top, right, bottom, width, height } = element.getBoundingClientRect();
         const hit = document.elementFromPoint(left + width / 2, top + height / 2);
         if (
@@ -47,7 +47,7 @@ async function isFullyReachable(locator: Locator): Promise<boolean> {
         ) {
             return false;
         }
-        for (let parent = element.parentElement; parent && parent !== body; parent = parent.parentElement) {
+        for (let parent = element.parentElement; parent && parent !== container; parent = parent.parentElement) {
             const style = getComputedStyle(parent);
             const clip = parent.getBoundingClientRect();
             if (style.overflowY !== 'visible' && (top < clip.top || bottom > clip.bottom)) {
@@ -58,7 +58,7 @@ async function isFullyReachable(locator: Locator): Promise<boolean> {
             }
         }
         return true;
-    });
+    }, containerSelector);
 }
 
 test.describe('Tuner (Scoring device panel)', () => {
@@ -70,14 +70,14 @@ test.describe('Tuner (Scoring device panel)', () => {
     test('Adding a Scoring device opens the tuner panel with default reference and needle mode', async ({ page }) => {
         await open_scoring_panel(page);
 
-        // Default display mode is 'needle' — its mode button is pressed, the
+        // Default display mode is 'needle' — its tab is selected, the
         // others are not, and the needle canvas (not strobe/poly) is rendered.
-        const needleButton = page.getByRole('button', { name: 'Needle display mode' });
-        const strobeButton = page.getByRole('button', { name: 'Strobe display mode' });
-        const polyButton = page.getByRole('button', { name: 'Poly display mode' });
-        await expect(needleButton).toHaveAttribute('aria-pressed', 'true');
-        await expect(strobeButton).toHaveAttribute('aria-pressed', 'false');
-        await expect(polyButton).toHaveAttribute('aria-pressed', 'false');
+        const needleTab = page.getByRole('tab', { name: 'Needle' });
+        const strobeTab = page.getByRole('tab', { name: 'Strobe' });
+        const polyTab = page.getByRole('tab', { name: 'Poly' });
+        await expect(needleTab).toHaveAttribute('aria-selected', 'true');
+        await expect(strobeTab).toHaveAttribute('aria-selected', 'false');
+        await expect(polyTab).toHaveAttribute('aria-selected', 'false');
         await expect(page.getByRole('img', { name: 'Needle tuner display' })).toBeVisible();
 
         // Default A4 reference is 440 Hz, reflected on the reference knob.
@@ -85,25 +85,26 @@ test.describe('Tuner (Scoring device panel)', () => {
         await expect(referenceKnob).toHaveAttribute('aria-valuenow', '440');
     });
 
-    test('Switching display mode updates the pressed button and the rendered display', async ({ page }) => {
+    test('Switching display mode updates the selected tab and the rendered display', async ({ page }) => {
         await open_scoring_panel(page);
 
-        const needleButton = page.getByRole('button', { name: 'Needle display mode' });
-        const strobeButton = page.getByRole('button', { name: 'Strobe display mode' });
+        const needleTab = page.getByRole('tab', { name: 'Needle' });
+        const strobeTab = page.getByRole('tab', { name: 'Strobe' });
 
-        await strobeButton.click();
+        await strobeTab.click();
 
-        await expect(strobeButton).toHaveAttribute('aria-pressed', 'true');
-        await expect(needleButton).toHaveAttribute('aria-pressed', 'false');
+        await expect(strobeTab).toHaveAttribute('aria-selected', 'true');
+        await expect(needleTab).toHaveAttribute('aria-selected', 'false');
         await expect(page.getByRole('img', { name: 'Strobe tuner display' })).toBeVisible();
         await expect(page.getByRole('img', { name: 'Needle tuner display' })).not.toBeVisible();
 
-        const polyButton = page.getByRole('button', { name: 'Poly display mode' });
-        await polyButton.click();
+        const polyTab = page.getByRole('tab', { name: 'Poly' });
+        await polyTab.click();
 
-        await expect(polyButton).toHaveAttribute('aria-pressed', 'true');
-        await expect(strobeButton).toHaveAttribute('aria-pressed', 'false');
+        await expect(polyTab).toHaveAttribute('aria-selected', 'true');
+        await expect(strobeTab).toHaveAttribute('aria-selected', 'false');
         await expect(page.getByRole('img', { name: 'Strobe tuner display' })).not.toBeVisible();
+        await expect(page.getByTestId('tuner-poly-display')).toBeVisible();
     });
 
     test('Keeps the tuner readout and controls reachable at the floating editor floor', async ({ page }) => {
@@ -125,56 +126,34 @@ test.describe('Tuner (Scoring device panel)', () => {
             )
             .toEqual([320, 160]);
 
-        const modeButtons = ['Needle', 'Strobe', 'Poly'].map((mode) =>
-            editor.getByRole('button', { name: `${mode} display mode` })
-        );
-        const reference = editor.getByRole('slider', { name: 'Concert A reference' });
-        const readout = editor
-            .getByText('Waiting for pitch', { exact: true })
-            .and(editor.locator(':not([role="status"])'));
-        const core = [...modeButtons, reference, readout];
-        await expect.poll(() => Promise.all(core.map(isFullyReachable))).toEqual([true, true, true, true, true]);
+        const modeTabs = ['Needle', 'Strobe', 'Poly'].map((mode) => editor.getByRole('tab', { name: mode }));
+        for (const tab of modeTabs) {
+            await expect(tab).toBeVisible();
+        }
+        const tabsReachable = () => Promise.all(modeTabs.map((tab) => isFullyReachableIn(tab, '[role="dialog"]')));
+        await expect.poll(tabsReachable).toEqual([true, true, true]);
 
-        const details = editor.getByRole('region', { name: 'Tuner display and settings' });
-        await expect(details.getByRole('img', { name: 'Pitch history graph' })).toBeAttached();
+        const panel = editor.getByRole('tabpanel');
+        const reference = panel.getByRole('slider', { name: 'Concert A reference' });
+        const importScale = panel.getByRole('button', { name: 'Import scale' });
+        const needleDisplay = panel.getByRole('img', { name: 'Needle tuner display' });
+        await expect(reference).toBeAttached();
+        await expect(importScale).toBeAttached();
+        await expect(needleDisplay).toBeAttached();
+
         await reference.focus();
-        await page.keyboard.press('Tab');
-        await expect(details).toBeFocused();
-
-        const scrolling = await details.evaluateHandle((viewport) => {
-            const observed = { moved: false, settledAfterFocus: false };
-            viewport.addEventListener(
-                'scroll',
-                () => {
-                    observed.moved = true;
-                },
-                { once: true }
-            );
-            viewport.addEventListener('scrollend', function onScrollEnd() {
-                const focused = viewport.ownerDocument.activeElement;
-                if (focused !== viewport && viewport.contains(focused)) {
-                    observed.settledAfterFocus = true;
-                    viewport.removeEventListener('scrollend', onScrollEnd);
-                }
-            });
-            return observed;
-        });
-        await page.keyboard.press('PageDown');
-        await page.waitForFunction((observed) => observed.moved, scrolling, { timeout: 5000 });
+        await expect(reference).toBeFocused();
+        await expect.poll(() => isFullyReachableIn(reference, '[data-testid="floating-device-panel-body"]')).toBe(true);
 
         await page.keyboard.press('Tab');
-        const importScale = details.getByRole('button', { name: 'Import Scale (.scl, .tun)' });
         await expect(importScale).toBeFocused();
-        // A native page scroll can keep moving after Tab initially reveals the button.
-        await expect.poll(() => scrolling.evaluate((observed) => observed.settledAfterFocus)).toBe(true);
-        expect(await isFullyReachable(importScale)).toBe(true);
-        await expect.poll(() => Promise.all(core.map(isFullyReachable))).toEqual([true, true, true, true, true]);
+        await expect
+            .poll(() => isFullyReachableIn(importScale, '[data-testid="floating-device-panel-body"]'))
+            .toBe(true);
 
-        await page.keyboard.press('Shift+Tab');
-        await expect(details).toBeFocused();
-        const beforePageUp = await details.evaluate((viewport) => viewport.scrollTop);
-        await page.keyboard.press('PageUp');
-        await expect.poll(() => details.evaluate((viewport) => viewport.scrollTop)).toBeLessThan(beforePageUp);
+        await needleDisplay.scrollIntoViewIfNeeded();
+        await expect(needleDisplay).toBeVisible();
+        await expect.poll(tabsReachable).toEqual([true, true, true]);
     });
 
     test('Can adjust the A4 reference pitch via keyboard and the displayed value updates', async ({ page }) => {

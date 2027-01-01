@@ -504,6 +504,7 @@ function assertValidationScopeClassification(workflows: WorkflowSnapshot): void 
                     web: true,
                     unclassified: false,
                     rust: false,
+                    native_linux: false,
                 });
             }
         }
@@ -512,11 +513,12 @@ function assertValidationScopeClassification(workflows: WorkflowSnapshot): void 
             copy.label,
             scopes,
             [...VALIDATION_NEIGHBOR_CHANGED_PATHS, ...OXLINT_AND_AGENT_EVIDENCE_CHANGED_PATHS],
-            { web: true, unclassified: false, rust: false }
+            { web: true, unclassified: false, rust: false, native_linux: false }
         );
 
         assertValidationScopeExpectations(copy.label, scopes, ['config/unclassified-example.json'], {
             web: false,
+            native_linux: false,
             unclassified: true,
         });
     }
@@ -565,6 +567,7 @@ function makeValidationResults(overrides: Record<string, { result: string; outpu
             result: 'success',
             outputs: {
                 rust: 'false',
+                native_linux: 'false',
                 e2e: 'false',
                 web: 'true',
                 code: 'true',
@@ -576,6 +579,7 @@ function makeValidationResults(overrides: Record<string, { result: string; outpu
         lint: { result: 'success' },
         'affected-unit': { result: 'success', outputs: { outcome: 'affected' } },
         rust: { result: 'skipped' },
+        'native-linux': { result: 'skipped' },
         'wasm-freshness': { result: 'skipped' },
         'dependency-review': { result: 'success' },
         'pr-secrets': { result: 'success' },
@@ -1649,6 +1653,7 @@ print('fixture passed')
                         EVENT: 'pull_request',
                         PROFILE: 'broad',
                         RUST: 'false',
+                        NATIVE_LINUX: 'false',
                         E2E: 'false',
                         WEB: 'false',
                         WASM: 'true',
@@ -1668,6 +1673,7 @@ print('fixture passed')
                         EVENT: 'pull_request',
                         PROFILE: 'docs',
                         RUST: 'false',
+                        NATIVE_LINUX: 'false',
                         E2E: 'false',
                         WEB: 'false',
                         WASM: 'true',
@@ -1678,6 +1684,214 @@ print('fixture passed')
                 });
                 expect(docsRun.status, docsRun.stderr).toBe(0);
                 expect(readFileSync(output, 'utf8')).toContain('wasm=false\n');
+            } finally {
+                rmSync(temporary, { recursive: true, force: true });
+            }
+        });
+
+        it('selects and requires the Linux native crate job, and refuses failed or skipped results when it should run', () => {
+            const decide = getJob(workflows, 'validation.yml', 'decide');
+            const outputs = toObject(decide.outputs, 'decide outputs');
+            expect(outputs.native_linux).toBe('${{ steps.scope.outputs.native_linux }}');
+            const workflowCall = toObject(
+                toObject(workflows['validation.yml'], 'validation.yml').on,
+                'validation.yml on'
+            );
+            expect(
+                toObject(toObject(workflowCall.workflow_call, 'workflow_call').outputs, 'workflow_call outputs')
+                    .native_linux
+            ).toEqual({
+                description:
+                    'Whether the head touches sourdaw-native, its crate dependencies, workspace manifests, or the Rust toolchain.',
+                value: '${{ jobs.decide.outputs.native_linux }}',
+            });
+
+            const nativeLinuxTriggerPaths = [
+                'crates/sourdaw-native/src/lib.rs',
+                'crates/daw-core/src/lib.rs',
+                'crates/daw-collab/src/lib.rs',
+                'crates/daw-engine/src/lib.rs',
+                'crates/daw-plugin-host/src/lib.rs',
+                'crates/daw-dsp/src/lib.rs',
+                'crates/daw-io/src/lib.rs',
+                'crates/proof-chamber/src/lib.rs',
+                'crates/scoring/src/lib.rs',
+                'crates/sourdaw-harness-fx/src/lib.rs',
+                'Cargo.toml',
+                'Cargo.lock',
+                '.cargo/config.toml',
+                'rust-toolchain.toml',
+                'scripts/ensurePinnedRustToolchain.sh',
+                'scripts/aptWithoutMicrosoftFeed.sh',
+                '.github/workflows/validation.yml',
+                '.github/workflows/cargo-dependency-seed.yml',
+                'src/modules/Project/services/__tests__/fixtures/scalaParity.json',
+            ] as const;
+            const nativeLinuxNonTriggerPaths = [
+                'crates/daw-wasm-decoder/src/lib.rs',
+                'crates/sourdaw-harness-tone/src/lib.rs',
+                'src/app/bootstrap.ts',
+            ] as const;
+
+            const decideSteps = toArray(decide.steps, 'decide steps').map((step) => toObject(step, 'decide step'));
+            const filterSteps = decideSteps.filter(
+                (step) =>
+                    step.name === 'Filter changed paths' ||
+                    step.name === 'Retry changed-paths filter after a transient API failure'
+            );
+            expect(filterSteps.map((step) => step.name)).toEqual([
+                'Filter changed paths',
+                'Retry changed-paths filter after a transient API failure',
+            ]);
+            for (const filterStep of filterSteps) {
+                const label = String(filterStep.name);
+                const scopes = parseValidationFilterScopes(
+                    String(toObject(filterStep.with, 'filter with').filters),
+                    label
+                );
+                for (const triggerPath of nativeLinuxTriggerPaths) {
+                    assertValidationScopeExpectations(label, scopes, [triggerPath], { native_linux: true });
+                }
+                for (const nonTriggerPath of nativeLinuxNonTriggerPaths) {
+                    assertValidationScopeExpectations(label, scopes, [nonTriggerPath], { native_linux: false });
+                }
+            }
+
+            const job = getJob(workflows, 'validation.yml', 'native-linux');
+            expect(job.name).toBe('Native crate (Linux)');
+            expect(job.needs).toBe('decide');
+            expect(job.if).toBe("needs.decide.outputs.native_linux == 'true'");
+            expect(job['runs-on']).toBe('ubuntu-latest');
+            expect(job['timeout-minutes']).toBe(60);
+            expect(job['continue-on-error']).toBeUndefined();
+
+            const steps = toArray(job.steps, 'native-linux steps').map((step) => toObject(step, 'native-linux step'));
+            const checkout = steps.find((step) => step.name === 'Checkout');
+            expect(checkout?.uses).toBe('actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1');
+            expect(toObject(checkout?.with, 'native-linux checkout with')).toEqual({ 'persist-credentials': false });
+
+            const alsa = steps.find((step) => step.name === 'Install ALSA development headers');
+            expect(alsa?.shell).toBe('bash');
+            expect(alsa?.['timeout-minutes']).toBe(30);
+            expect(String(alsa?.run)).toContain(
+                "scripts/aptWithoutMicrosoftFeed.sh --deadline 8m -- bash -c 'apt-get update && apt-get install -y libasound2-dev'"
+            );
+
+            const toolchainRestore = steps.find((step) => step.name === 'Restore pinned Rust toolchain');
+            expect(toolchainRestore?.id).toBe('pinned-toolchain');
+            expect(toolchainRestore?.uses).toBe('actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9');
+            expect(toObject(toolchainRestore?.with, 'native-linux toolchain restore with')).toEqual({
+                path: '~/.rustup/toolchains',
+                key: "pinned-rust-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml') }}",
+            });
+
+            const toolchainInstall = steps.find((step) => step.name === 'Install the pinned Rust toolchain');
+            expect(toolchainInstall?.run).toBe(
+                'bash scripts/ensurePinnedRustToolchain.sh "${{ steps.pinned-toolchain.outputs.cache-hit }}"'
+            );
+
+            const rustCache = steps.find((step) => step.name === 'Cache cargo build');
+            expect(rustCache?.uses).toBe('Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0');
+
+            const cargoDeps = steps.find((step) => step.name === 'Cache Cargo dependencies');
+            expect(cargoDeps?.id).toBe('cargo-deps');
+            expect(cargoDeps?.uses).toBe('actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9');
+            const cargoDepsWith = toObject(cargoDeps?.with, 'native-linux cargo-deps with');
+            expect(String(cargoDepsWith.path).trim()).toBe('~/.cargo/registry\n~/.cargo/git');
+            expect(cargoDepsWith.key).toBe(
+                "cargo-deps-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('Cargo.lock', '**/Cargo.toml', '.cargo/config.toml', 'rust-toolchain.toml') }}"
+            );
+
+            const expectedCargoEnv = {
+                CARGO_HTTP_MULTIPLEXING: 'false',
+                CARGO_NET_OFFLINE: "${{ steps.cargo-deps.outputs.cache-hit == 'true' && 'true' || 'false' }}",
+            };
+            const lintStep = steps.find((step) => step.name === 'Lint the native crate');
+            expect(toObject(lintStep?.env, 'native-linux lint env')).toEqual(expectedCargoEnv);
+            expect(lintStep?.run).toBe('cargo clippy --package sourdaw-native --all-targets --features napi-addon');
+
+            const testStep = steps.find((step) => step.name === 'Test the native crate');
+            expect(toObject(testStep?.env, 'native-linux test env')).toEqual(expectedCargoEnv);
+            expect(testStep?.run).toBe(
+                'cargo test --package sourdaw-native --features napi-addon -- --exact --skip commands::midi::tests::ports::a_virtual_port_keeps_its_id_across_enumerations_and_instances --skip shutdown::tests::the_cascade_releases_the_open_midi_input'
+            );
+
+            const gate = getJob(workflows, 'validation.yml', 'validation-gate');
+            expect(toArray(gate.needs, 'validation-gate needs')).toContain('native-linux');
+            const validationGateRun = assertValidationGateSummary(workflows['validation.yml']);
+            expect(validationGateRun).toContain('.["native-linux"].result == selected(.decide.outputs.native_linux)');
+
+            const runGate = (results: string): number | null =>
+                spawnSync('bash', ['-c', validationGateRun], {
+                    env: { ...runnerEnvironment, PULL_REQUEST: 'true', RESULTS: results },
+                    encoding: 'utf8',
+                }).status;
+            const base = toObject(JSON.parse(makeValidationResults()), 'validation results');
+            expect(runGate(JSON.stringify(base))).toBe(0);
+
+            const required = structuredClone(base);
+            const requiredDecide = toObject(required.decide, 'required decide result');
+            const requiredOutputs = toObject(requiredDecide.outputs, 'required decide outputs');
+            requiredOutputs.native_linux = 'true';
+            requiredDecide.outputs = requiredOutputs;
+            required.decide = requiredDecide;
+            required['native-linux'] = { result: 'success' };
+            expect(runGate(JSON.stringify(required))).toBe(0);
+
+            for (const badResult of ['failure', 'cancelled', 'skipped'] as const) {
+                const rejected = structuredClone(required);
+                rejected['native-linux'] = { result: badResult };
+                expect(runGate(JSON.stringify(rejected)), `native_linux=true with ${badResult}`).not.toBe(0);
+            }
+
+            const unselectedSuccess = structuredClone(base);
+            unselectedSuccess['native-linux'] = { result: 'success' };
+            expect(runGate(JSON.stringify(unselectedSuccess))).not.toBe(0);
+
+            const resolveScope = decideSteps.find((step) => step.name === 'Resolve scope');
+            const run = resolveScope?.run;
+            expect(typeof run).toBe('string');
+            const temporary = mkdtempSync(join(tmpdir(), 'sourdaw-native-linux-scope-'));
+            try {
+                const output = join(temporary, 'outputs');
+                const runScope = (extraEnv: Record<string, string>) => {
+                    writeFileSync(output, '');
+                    return spawnSync('bash', ['-c', String(run)], {
+                        env: {
+                            ...runnerEnvironment,
+                            EVENT: 'pull_request',
+                            PROFILE: 'broad',
+                            RUST: 'false',
+                            NATIVE_LINUX: 'false',
+                            E2E: 'false',
+                            WEB: 'false',
+                            WASM: 'false',
+                            UNCLASSIFIED: 'false',
+                            GITHUB_OUTPUT: output,
+                            ...extraEnv,
+                        },
+                        encoding: 'utf8',
+                    });
+                };
+
+                const broadNative = runScope({ PROFILE: 'broad', NATIVE_LINUX: 'true' });
+                expect(broadNative.status, broadNative.stderr).toBe(0);
+                const broadNativeOutput = readFileSync(output, 'utf8');
+                expect(broadNativeOutput).toContain('native_linux=true\n');
+                expect(broadNativeOutput).toContain('code=true\n');
+
+                for (const profile of ['docs', 'tooling'] as const) {
+                    const narrowRun = runScope({ PROFILE: profile, NATIVE_LINUX: 'true' });
+                    expect(narrowRun.status, narrowRun.stderr).toBe(0);
+                    expect(readFileSync(output, 'utf8'), profile).toContain('native_linux=false\n');
+                }
+
+                const unclassifiedRun = runScope({ UNCLASSIFIED: 'true', NATIVE_LINUX: 'false' });
+                expect(unclassifiedRun.status, unclassifiedRun.stderr).toBe(0);
+                expect(readFileSync(output, 'utf8')).toContain('native_linux=true\n');
+
+                const emptyVerdict = runScope({ NATIVE_LINUX: '' });
+                expect(emptyVerdict.status).not.toBe(0);
             } finally {
                 rmSync(temporary, { recursive: true, force: true });
             }
@@ -1995,7 +2209,6 @@ print('fixture passed')
                 'boundaries',
                 'native-macos',
                 'native-windows',
-                'native-linux',
                 'native-windows-crate',
                 'guard-storage-macos',
             ] as const;
@@ -2128,6 +2341,7 @@ print('fixture passed')
             'lint',
             'affected-unit',
             'rust',
+            'native-linux',
             'wasm-freshness',
             'dependency-review',
             'pr-secrets',
@@ -2146,6 +2360,7 @@ print('fixture passed')
 
         const allFalseFilters: Readonly<Record<string, string>> = {
             RUST: 'false',
+            NATIVE_LINUX: 'false',
             E2E: 'false',
             WEB: 'false',
             WASM: 'false',
@@ -2155,6 +2370,7 @@ print('fixture passed')
         const allScopeOutputs: Readonly<Record<string, string>> = {
             heavy: 'false',
             rust: 'false',
+            native_linux: 'false',
             e2e: 'false',
             web: 'false',
             code: 'false',
@@ -2213,6 +2429,7 @@ print('fixture passed')
                 expectedOutputs: {
                     heavy: 'false',
                     rust: 'true',
+                    native_linux: 'true',
                     e2e: 'true',
                     web: 'true',
                     code: 'true',
@@ -2225,6 +2442,7 @@ print('fixture passed')
                     'lint',
                     'affected-unit',
                     'rust',
+                    'native-linux',
                     'wasm-freshness',
                     'dependency-review',
                     'pr-secrets',
@@ -2374,6 +2592,7 @@ print('fixture passed')
                 ]) {
                     expect(classifyChangedPaths(scopes, [changedPath]), `${copy.label} ${changedPath}`).toMatchObject({
                         rust: false,
+                        native_linux: false,
                         e2e: false,
                         web: false,
                         wasm: false,

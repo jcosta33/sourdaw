@@ -763,6 +763,21 @@ describe('RotaryKnob', () => {
         expect(arc).toBeTruthy();
     });
 
+    it('lights the arc outward from an asymmetric arcOrigin value', () => {
+        const { container, rerender } = render(
+            <RotaryKnob value={442} onChange={vi.fn()} min={400} max={490} arcOrigin={440} />
+        );
+        const well = container.querySelector<HTMLElement>('[data-knob-well]');
+        expect(well?.style.background).toContain('120deg');
+        expect(well?.style.background).toContain('126deg');
+        expect(well?.style.background).toMatch(/var\(--color-knob-track\) 0deg, var\(--color-knob-track\) 120deg/u);
+
+        rerender(<RotaryKnob value={430} onChange={vi.fn()} min={400} max={490} arcOrigin={440} />);
+        expect(well?.style.background).toContain('90deg');
+        expect(well?.style.background).toContain('120deg');
+        expect(well?.style.background).toMatch(/var\(--color-knob-track\) 0deg, var\(--color-knob-track\) 90deg/u);
+    });
+
     it('should render xl size indicator dimensions', () => {
         const { container } = render(<RotaryKnob value={50} onChange={vi.fn()} size="xl" />);
         const indicator = container.querySelector('.bg-cap-pointer');
