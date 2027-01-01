@@ -49,9 +49,12 @@ describe('computeFirstReflectionsScene', () => {
         expect(longPredelay.maxMs).toBe(800);
         expect(longPredelay.ticks[4]?.label).toBe('800 ms');
 
-        const small = computeFirstReflectionsScene({ ...CATHEDRAL_INPUT, predelay: 10, size: 0.2 });
-        const larger = computeFirstReflectionsScene({ ...CATHEDRAL_INPUT, predelay: 10, size: 0.8 });
+        const small = computeFirstReflectionsScene({ ...CATHEDRAL_INPUT, predelay: 40, size: 0.75 });
+        const larger = computeFirstReflectionsScene({ ...CATHEDRAL_INPUT, predelay: 40, size: 1 });
+        expect(small.maxMs).toBe(200);
+        expect(larger.maxMs).toBe(200);
         expect(larger.reflections[0]?.x ?? 0).toBeGreaterThan(small.reflections[0]?.x ?? 0);
+        expect(larger.reflections[11]?.x ?? 0).toBeGreaterThan(small.reflections[11]?.x ?? 0);
 
         const reverse = computeFirstReflectionsScene({
             ...CATHEDRAL_INPUT,

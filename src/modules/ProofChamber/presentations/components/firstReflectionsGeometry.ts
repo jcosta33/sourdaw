@@ -57,17 +57,16 @@ export type FirstReflectionsScene = {
 };
 
 function tailOnsetMs(algorithm: ProofChamberAlgorithm, predelay: number, size: number): number {
-    switch (algorithm) {
-        case 'plate':
-            return predelay + 11.9;
-        case 'spring':
-            return predelay + 50 + 250 * size;
-        case 'reverse':
-            return 500 + 2500 * size;
-        case 'fdn-8':
-        case 'fdn-16':
-            return predelay + 10 + 20 * size;
+    if (algorithm === 'plate') {
+        return predelay + 11.9;
     }
+    if (algorithm === 'spring') {
+        return predelay + 50 + 250 * size;
+    }
+    if (algorithm === 'reverse') {
+        return 500 + 2500 * size;
+    }
+    return predelay + 10 + 20 * size;
 }
 
 function gainToY(gain: number): number {
