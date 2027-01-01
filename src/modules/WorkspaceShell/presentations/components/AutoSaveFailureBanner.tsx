@@ -41,9 +41,11 @@ export const AutoSaveFailureBanner = ({ health, onExportProjectFile }: AutoSaveF
             return;
         }
         setExportPending(true);
-        void onExportProjectFile().finally(() => {
-            setExportPending(false);
-        });
+        void onExportProjectFile()
+            .catch(() => undefined)
+            .finally(() => {
+                setExportPending(false);
+            });
     };
 
     return (

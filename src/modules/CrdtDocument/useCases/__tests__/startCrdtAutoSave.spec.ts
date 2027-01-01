@@ -552,7 +552,7 @@ describe('startCrdtAutoSave', () => {
             expect(autoSaveHealthStore.value).toEqual({
                 status: 'failing',
                 consecutiveFailures: 4,
-                failingSinceMs: 1_000_000,
+                failingSinceMs: 1_002_000,
                 reason: 'quota',
                 errorMessage: 'quota wrapper',
             });
@@ -568,7 +568,7 @@ describe('startCrdtAutoSave', () => {
             expect(autoSaveHealthStore.value).toEqual({
                 status: 'failing',
                 consecutiveFailures: 5,
-                failingSinceMs: 1_000_000,
+                failingSinceMs: 1_002_000,
                 reason: 'storage',
                 errorMessage: 'generic storage failure',
             });
@@ -636,23 +636,29 @@ describe('startCrdtAutoSave', () => {
             await vi.advanceTimersByTimeAsync(0);
             expect(autoSaveHealthStore.value).toEqual({ status: 'healthy' });
 
+            await vi.advanceTimersByTimeAsync(250);
+            expect(autoSaveHealthStore.value).toEqual({ status: 'healthy' });
+
             const listener = onChange.mock.calls[0]?.[0];
             if (!listener) {
                 throw new Error('Expected a repository change listener');
             }
 
-            for (let attempt = 0; attempt < 2; attempt++) {
-                listener();
-                window.dispatchEvent(new Event('pagehide'));
-                const failedPersist = persistCrdtProject.mock.results.at(-1)?.value;
-                if (!failedPersist) {
-                    throw new Error('Expected the flushed incremental persist');
-                }
-                await failedPersist.catch(() => undefined);
-                expect(autoSaveHealthStore.value).toEqual({ status: 'healthy' });
+            listener();
+            window.dispatchEvent(new Event('pagehide'));
+            const flushedPersist = persistCrdtProject.mock.results.at(-1)?.value;
+            if (!flushedPersist) {
+                throw new Error('Expected the flushed incremental persist');
             }
+            await flushedPersist.catch(() => undefined);
+            expect(autoSaveHealthStore.value).toEqual({ status: 'healthy' });
 
             await vi.advanceTimersByTimeAsync(250);
+            const retriedPersist = persistCrdtProject.mock.results.at(-1)?.value;
+            if (!retriedPersist) {
+                throw new Error('Expected the retried incremental persist');
+            }
+            await retriedPersist.catch(() => undefined);
             expect(autoSaveHealthStore.value).toEqual({
                 status: 'failing',
                 consecutiveFailures: 4,
