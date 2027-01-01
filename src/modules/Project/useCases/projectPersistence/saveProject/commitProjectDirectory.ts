@@ -103,10 +103,10 @@ export async function commitProjectDirectory({
     // Let a continuation refusal propagate. The folder helpers forward a
     // throwing shouldContinue unchanged, so a revision-moved snapshot keeps its
     // superseded classification instead of becoming their plain authority error.
-    const isCurrent = (): boolean => {
+    function isCurrent(): boolean {
         assertSnapshotContinuation();
         return true;
-    };
+    }
     const originals = await projectOriginalMediaPort.capture(
         projectId,
         collectProjectOriginalHashes(built.data),
@@ -126,7 +126,9 @@ export async function commitProjectDirectory({
             media: originals.media,
             unavailableOriginals: originals.unavailable,
             pcm,
-            freezeProjectIdByBufferId: new Map(collectProjectFreezeOnlyBufferIds(built.data).map((id) => [id, createdAt])),
+            freezeProjectIdByBufferId: new Map(
+                collectProjectFreezeOnlyBufferIds(built.data).map((id) => [id, createdAt])
+            ),
             isCurrent,
         })
     );

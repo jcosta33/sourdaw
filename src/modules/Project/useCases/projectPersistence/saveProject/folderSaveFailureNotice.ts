@@ -117,11 +117,7 @@ function claimFailureNotice(sessionIdentity: string, key: string, explicitUserSa
     return true;
 }
 
-function createFolderSaveAction(
-    label: string,
-    projectId: string,
-    execute: () => Promise<boolean>
-): NotificationAction {
+function createFolderSaveAction(label: string, projectId: string, execute: () => Promise<boolean>): NotificationAction {
     return {
         label,
         isValid: () => isProjectStillOpen(projectId),

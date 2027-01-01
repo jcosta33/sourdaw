@@ -3,11 +3,7 @@ import { withProjectAudioStorageLock } from '#/infra/storage/withProjectAudioSto
 import { flushAutomergeStorageWrites } from '#/infra/store/storage/createAutomergeStorage';
 import { ensureCachedAudioBuffersDurable } from '#/modules/AudioEngine/useCases';
 import { agentProjectRepairStateStore } from '#/modules/CrdtDocument/stores';
-import {
-    captureProjectIdentity,
-    captureProjectRevision,
-    persistCrdtProject,
-} from '#/modules/CrdtDocument/useCases';
+import { captureProjectIdentity, captureProjectRevision, persistCrdtProject } from '#/modules/CrdtDocument/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { projectDirectoryBinding } from '../../../repositories/project/projectDirectoryBinding';
@@ -306,25 +302,38 @@ function folderSaveAvailable(): boolean {
  * instead. A save queued behind the one that opened the dialog awaits the same
  * pending selection, so two presses produce one dialog and one folder.
  */
+function resolveExistingFolderSelection(
+    projectId: string | undefined,
+    forceFolderSelection: boolean
+): { reused: true; root: Promise<FileSystemDirectoryHandle> | null } | { reused: false } {
+    if (forceFolderSelection || !projectId) {
+        return { reused: false };
+    }
+    if (cachedProjectDirectoryRoot(projectId)) {
+        return { reused: true, root: null };
+    }
+    if (pendingFolderSelection?.projectId === projectId) {
+        return { reused: true, root: pendingFolderSelection.root };
+    }
+    return { reused: false };
+}
+
 function requestProjectFolderSelection(forceFolderSelection = false): Promise<FileSystemDirectoryHandle> | null {
-    if (projectLoadFailureStore.value !== null) {
+    if (projectLoadFailureStore.value !== null || !folderSaveAvailable()) {
         return null;
     }
     const project = projectStore.value;
-    if (!project || !folderSaveAvailable()) {
+    if (!project) {
         return null;
     }
-    const projectId = project.projectId;
-    if (!forceFolderSelection && projectId && cachedProjectDirectoryRoot(projectId)) {
-        return null;
-    }
-    if (!forceFolderSelection && projectId && pendingFolderSelection?.projectId === projectId) {
-        return pendingFolderSelection.root;
+    const existing = resolveExistingFolderSelection(project.projectId, forceFolderSelection);
+    if (existing.reused) {
+        return existing.root;
     }
     const selection = beginProjectDirectorySelection();
     void selection.catch(() => undefined);
-    if (projectId) {
-        pendingFolderSelection = { projectId, root: selection };
+    if (project.projectId) {
+        pendingFolderSelection = { projectId: project.projectId, root: selection };
     }
     return selection;
 }
