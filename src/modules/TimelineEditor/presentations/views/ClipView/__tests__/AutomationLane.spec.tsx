@@ -1,7 +1,18 @@
+import { type ComponentProps, type ReactElement, useState } from 'react';
+
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
-import { AutomationLane } from '../AutomationLane';
+import { PITCH_RAIL_WIDTH } from '../../../helpers/pianoRollConstants';
+import { AutomationLane as ControlledAutomationLane } from '../AutomationLane';
+
+/** The lane's choice is held by the clip editor around it. */
+function AutomationLane(
+    props: Omit<ComponentProps<typeof ControlledAutomationLane>, 'selectedLane' | 'onSelectedLaneChange'>
+): ReactElement {
+    const [lane, setLane] = useState('velocity');
+    return <ControlledAutomationLane {...props} selectedLane={lane} onSelectedLaneChange={setLane} />;
+}
 
 vi.mock('#/components/daw/DawCompactSelect', () => ({
     DawCompactSelect: ({
@@ -180,6 +191,29 @@ describe('AutomationLane', () => {
         const { container } = render(<AutomationLane {...defaultProps} />);
         const gutter = container.querySelector('[style*="66px"]');
         expect(gutter).toBeTruthy();
+    });
+
+    // A content x sits on screen at the gutter, plus the scroller's margin and padding, less the scroll
+    // offset; the roll's sits at its key rail less the same offset. So the two agree on every beat at
+    // every scroll position exactly when the first three add up to the rail.
+    it.each([
+        { lane: 'velocity', lead: 0 },
+        { lane: 'probability', lead: 0 },
+        { lane: 'cc1', lead: 5 },
+        { lane: 'pitchBend', lead: 5 },
+    ])('keeps the beats of the $lane lane under the roll, with $lead px shown before beat 0', ({ lane, lead }) => {
+        setTrackDevices([{ type: 'levain' }]);
+        const scrollRef = { current: null as HTMLDivElement | null };
+        const { container } = render(<AutomationLane {...defaultProps} scrollRef={scrollRef} />);
+
+        fireEvent.change(screen.getByLabelText('Automation lane type'), { target: { value: lane } });
+
+        const gutter = container.querySelector<HTMLElement>('[style*="66px"]');
+        const margin = Number.parseFloat(scrollRef.current?.style.marginLeft ?? '');
+        const padding = Number.parseFloat(scrollRef.current?.style.paddingLeft ?? '');
+        expect(Number.parseFloat(gutter?.style.width ?? '') + margin + padding).toBe(PITCH_RAIL_WIDTH);
+        expect(padding).toBe(lead);
+        setTrackDevices([]);
     });
 
     // audit MD-2 — the MPE lanes follow the track's own instrument: offered when

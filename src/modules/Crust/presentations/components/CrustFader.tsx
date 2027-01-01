@@ -1,13 +1,12 @@
 import { type ReactElement } from 'react';
 
 import { Slider } from '#/components/ui/slider';
-import { cn } from '#/utils/Styles/cn';
 
 import { useCrustFaderGesture } from '../hooks/useCrustFaderGesture';
 
 import { type CrustKnobGestures, type CrustSetParam } from './CrustKnob';
 
-/** A horizontal level of the limiter, on the shared slider. */
+/** A horizontal level of the limiter, on the shared lying fader. */
 export const CrustFader = ({
     param,
     name,
@@ -33,18 +32,15 @@ export const CrustFader = ({
     const { slider, surface } = useCrustFaderGesture({ param, value, min, max, step: 0.1, setParam, gestures });
 
     return (
-        // The groove stays unfilled: the cap alone stands for the level.
-        <div className={cn('[--part-color:transparent]', className)} {...surface}>
+        <div className={className} {...surface}>
             <Slider
+                look="fader"
                 aria-label={name}
                 aria-valuetext={valueText}
                 value={[value]}
                 min={min}
                 max={max}
                 step={0.1}
-                // The travel is inset by the thumb at both ends, on screen and under the pointer alike.
-                thumbAlignment="edge"
-                className="h-7"
                 {...slider}
             />
         </div>

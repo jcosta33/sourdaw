@@ -1,4 +1,4 @@
-import { type ReactElement, type ReactNode, type Ref, useRef } from 'react';
+import { type ReactElement, type ReactNode, type Ref, useId, useRef } from 'react';
 
 import { formatSignedDb, isSilent, isTruePeakOverCeiling, NO_READING, overTargetDb } from '../helpers/crustReadouts';
 import { type CrustWallFeed, deepestRecentReductionDb } from '../helpers/crustWallFeed';
@@ -21,12 +21,16 @@ function writeExcess(element: HTMLElement | null, db: number): void {
     writeReadout(element, `${text} dB`, Number(text) > 0);
 }
 
-const Readout = ({ label, children }: { label: string; children: ReactNode }): ReactElement => (
-    <div className="flex h-5 items-center justify-between gap-2 whitespace-nowrap">
-        <dt>{label}</dt>
-        <dd>{children}</dd>
-    </div>
-);
+const Readout = ({ label, children }: { label: string; children: ReactNode }): ReactElement => {
+    const labelId = useId();
+
+    return (
+        <div className="flex h-5 items-center justify-between gap-2 whitespace-nowrap">
+            <dt id={labelId}>{label}</dt>
+            <dd aria-labelledby={labelId}>{children}</dd>
+        </div>
+    );
+};
 
 const Value = ({ ref }: { ref: Ref<HTMLSpanElement> }): ReactElement => (
     // Forced colours paint amber as any other text, so there a line under the figure carries it.

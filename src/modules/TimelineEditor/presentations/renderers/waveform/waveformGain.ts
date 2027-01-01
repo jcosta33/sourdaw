@@ -13,15 +13,21 @@ export function isEnvelopeShaping(envelope: ClipGainEnvelope | undefined): envel
     return envelope !== undefined && envelope.enabled && envelope.points.length > 0;
 }
 
+const playedPoints = (envelope: ClipGainEnvelope): ClipGainEnvelope['points'] =>
+    envelope.points.map((point) => ({ ...point, gainDb: playedGainDb(point.gainDb) }));
+
+const sampleDb = (points: ClipGainEnvelope['points'], beatOffset: number): number =>
+    sampleGainEnvelopeSeries(points, beatOffset, beatOffset)[0]?.gainDb ?? 0;
+
 export function envelopeDbAt(envelope: ClipGainEnvelope, beatOffset: number): number {
-    const played = envelope.points.map((point) => ({ ...point, gainDb: playedGainDb(point.gainDb) }));
-    return sampleGainEnvelopeSeries(played, beatOffset, beatOffset)[0]?.gainDb ?? 0;
+    return sampleDb(playedPoints(envelope), beatOffset);
 }
 
-/** The linear gain the enabled envelope adds at `beatOffset` into its clip. */
-export function envelopeGainAt(envelope: ClipGainEnvelope | undefined, beatOffset: number): number {
+/** The linear gain the enabled envelope adds at a beat into its clip. Its points are limited once, for many beats. */
+export function createEnvelopeGain(envelope: ClipGainEnvelope | undefined): (beatOffset: number) => number {
     if (!isEnvelopeShaping(envelope)) {
-        return 1;
+        return () => 1;
     }
-    return envelopeGainDbToLinear(envelopeDbAt(envelope, beatOffset));
+    const points = playedPoints(envelope);
+    return (beatOffset) => envelopeGainDbToLinear(sampleDb(points, beatOffset));
 }

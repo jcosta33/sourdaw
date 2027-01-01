@@ -5,8 +5,7 @@
  * Macros) with live activity indicators, adds a source → target routing with a
  * depth slider, and lists the patch's existing modulation assignments with a
  * per-row remove control. Adding and removing both go through the caller's
- * handler, which replaces the whole assignment table in the store and the
- * engine (see `setBacteriaModAssignmentsWithAudio`).
+ * handlers.
  */
 import { type ReactElement, useState } from 'react';
 

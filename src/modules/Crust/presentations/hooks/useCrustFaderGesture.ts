@@ -11,8 +11,8 @@ import {
     relativeDrag,
 } from '../helpers/crustFaderDrag';
 
-/** The width of the slider's thumb box, which its travel is short of the slider by. */
-const THUMB_WIDTH = 16;
+/** The width of the shared fader's thumb box, which its travel is short of the slider by. */
+const THUMB_WIDTH = 28;
 
 type FaderOptions = CrustFaderRange & {
     param: 'gain' | 'ceiling';
@@ -46,7 +46,8 @@ function isOnCap(target: EventTarget): boolean {
 
 /**
  * The slider would jump to wherever its track is pressed, so a press off the cap is taken from it and drags the
- * level from where it stood. A Ctrl or Cmd press anywhere is taken too, to move the level finely.
+ * level from where it stood. A Ctrl or Cmd press anywhere is taken too, to move the level finely. While a value
+ * is being typed, such a press only takes what was typed.
  */
 function takeRelativePress(event: PointerEvent<HTMLDivElement>, options: FaderOptions): CrustRelativeDrag | null {
     const isFine = event.metaKey || event.ctrlKey;
@@ -56,11 +57,14 @@ function takeRelativePress(event: PointerEvent<HTMLDivElement>, options: FaderOp
     event.preventDefault();
     event.stopPropagation();
     const surface = event.currentTarget;
+    const cap = surface.querySelector<HTMLElement>('[role="slider"]');
+    const isTyping = surface.querySelector('[data-pending-edit]') !== null;
+    // Focus leaving the typed-value box is what takes its text.
+    cap?.focus({ preventScroll: true, focusVisible: false });
     const travel = surface.getBoundingClientRect().width - THUMB_WIDTH;
-    if (travel <= 0) {
+    if (isTyping || travel <= 0) {
         return null;
     }
-    surface.querySelector<HTMLElement>('[role="slider"]')?.focus({ preventScroll: true, focusVisible: false });
     surface.setPointerCapture(event.pointerId);
     const share = isFine ? FINE_DRAG_SHARE : PLAIN_DRAG_SHARE;
     return relativeDrag({ x: event.clientX, value: options.value }, travel, options, share);

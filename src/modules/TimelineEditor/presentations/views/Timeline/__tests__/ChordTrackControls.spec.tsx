@@ -67,12 +67,12 @@ describe('ChordTrackControls', () => {
         }
     });
 
-    it.each([true, false])('draws the key as idle, with no lamp line, while harmonic following is %s', (enabled) => {
+    it.each([true, false])('draws the key as idle, with no lit icon, while harmonic following is %s', (enabled) => {
         render(controls(0, enabled));
 
         expect(getOptionsKey(enabled)).toHaveClass('bg-timeline-chord-chip');
         expect(getOptionsKey(enabled)).not.toHaveClass('daw-key-on');
-        expect(getOptionsKey(enabled)).not.toHaveClass('daw-lamp-line');
+        expect(getOptionsKey(enabled)).not.toHaveClass('daw-lamp-icon');
     });
 
     it.each([

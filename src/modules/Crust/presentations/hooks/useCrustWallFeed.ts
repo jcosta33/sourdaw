@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 
 import { trackStore } from '#/modules/Arrangement/stores';
 
-import { crustMeterStore, getCrustMeters, getCrustState } from '../../stores/crustStore';
+import { type CrustMeterState, crustMeterStore, getCrustState, isCrustMeterReading } from '../../stores/crustStore';
 import { createCrustWallFeed, type CrustWallFeed, toWallReading, WALL_ROW_MS } from '../helpers/crustWallFeed';
 
 function isDeviceBypassed(deviceId: string): boolean {
@@ -10,45 +10,50 @@ function isDeviceBypassed(deviceId: string): boolean {
     return tracks.some((track) => track.devices.some((device) => device.id === deviceId && device.bypassed));
 }
 
+function readingOrNull(meters: CrustMeterState | undefined): CrustMeterState | null {
+    return isCrustMeterReading(meters) ? meters : null;
+}
+
 /**
  * Keeps one device's meter readings for as long as the panel is open, whichever view is shown, without
- * rendering React for any of them. A bypassed device meters nothing, so for as long as it is bypassed its wall
- * moves on empty and what the engine last reported is not taken as a reading.
+ * rendering React for any of them. While the device is bypassed, or has no reading, its wall moves on empty and
+ * no figure stands. What the engine last reported for a bypassed device is not taken as a reading.
  */
 export function useCrustWallFeed(deviceId: string): CrustWallFeed {
-    const [feed] = useState(() => createCrustWallFeed(getCrustMeters(deviceId)));
+    const [feed] = useState(() => createCrustWallFeed(readingOrNull(crustMeterStore.value?.[deviceId])));
 
     useEffect(() => {
         let idleTimer: number | null = null;
+        // Every tick of this device replaces its slice. A slice already seen is another device's tick.
+        let seen = crustMeterStore.value?.[deviceId];
 
         function recordNothing(): void {
             feed.idle(performance.now());
         }
 
-        function followBypass(): void {
-            const isBypassed = isDeviceBypassed(deviceId);
-            if (isBypassed && idleTimer === null) {
+        function followMetering(): void {
+            const isIdle = isDeviceBypassed(deviceId) || !isCrustMeterReading(seen);
+            if (isIdle && idleTimer === null) {
                 recordNothing();
                 idleTimer = window.setInterval(recordNothing, WALL_ROW_MS);
-            } else if (!isBypassed && idleTimer !== null) {
+            } else if (!isIdle && idleTimer !== null) {
                 window.clearInterval(idleTimer);
                 idleTimer = null;
             }
         }
 
-        feed.reset(getCrustMeters(deviceId));
-        followBypass();
-        const unsubscribeTracks = trackStore.subscribe(followBypass);
+        feed.reset(readingOrNull(seen));
+        followMetering();
+        const unsubscribeTracks = trackStore.subscribe(followMetering);
 
-        // Every tick of this device replaces its slice. A slice already seen is another device's tick.
-        let seen = crustMeterStore.value?.[deviceId];
         const unsubscribeMeters = crustMeterStore.subscribe((instances) => {
             const meters = instances?.[deviceId];
-            if (meters === undefined || meters === seen) {
+            if (meters === seen) {
                 return;
             }
             seen = meters;
-            if (idleTimer === null) {
+            followMetering();
+            if (idleTimer === null && meters !== undefined) {
                 feed.record(meters, toWallReading(meters, getCrustState(deviceId).patch), performance.now());
             }
         });

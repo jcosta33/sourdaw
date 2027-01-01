@@ -1,6 +1,7 @@
 import { logger } from '#/infra/logger/appLogger';
 
 import { type BuiltinDeviceNode } from '../../models/AudioEngineState';
+import { BACTERIA_SILENCE_DB } from '../../models/BacteriaMeter';
 import { getAudioDeviceRuntimeSink } from '../audioDeviceRuntimeSink';
 import {
     isBacteriaDevice,
@@ -11,6 +12,7 @@ import {
 } from '../BacteriaNode';
 import { isKneadDevice, createKneadNode, type KneadNodeResult } from '../KneadNode';
 import { isProofChamberDevice, createProofChamberNode, type ProofChamberNodeResult } from '../ProofChamberNode';
+import { BACTERIA_BAND_COUNT } from '../telemetryAllocator';
 import {
     effectRuntime,
     type WasmDeviceCreateDeps,
@@ -93,9 +95,9 @@ type BacteriaPublishContext = {
 
 function resetBacteriaMeters(deviceId: string): void {
     getAudioDeviceRuntimeSink().updateBacteriaMeters(deviceId, {
-        inputDb: 0,
-        outputDb: 0,
-        bandLevels: [0, 0, 0, 0, 0, 0],
+        inputDb: BACTERIA_SILENCE_DB,
+        outputDb: BACTERIA_SILENCE_DB,
+        bandLevels: Array.from({ length: BACTERIA_BAND_COUNT }, () => BACTERIA_SILENCE_DB),
         latency: 0,
     });
 }

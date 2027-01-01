@@ -11,6 +11,7 @@ import {
     type DecodedBankZone,
     type LoadDecodedBankInput,
 } from './decodedBankResourceState';
+import { isZoneWithinLod } from './helpers';
 
 import type { MicPositionType } from '../../models/LevainPatch';
 import type { createDecodedBankAdmission } from './decodedBankAdmission';
@@ -61,13 +62,9 @@ function planDecodedBankZones(manifest: SampleManifest, lod: LoadDecodedBankInpu
     for (const articulation of manifest.articulations) {
         numArticulations = Math.max(numArticulations, articulation.id + 1);
         for (const zone of articulation.zones) {
-            if (lod.maxMics > 0 && zone.micId >= lod.maxMics) {
-                continue;
+            if (isZoneWithinLod(zone, lod)) {
+                zones.push(Object.freeze({ zone, articulationId: articulation.id }));
             }
-            if (lod.maxRoundRobins > 0 && zone.rrPos >= lod.maxRoundRobins) {
-                continue;
-            }
-            zones.push(Object.freeze({ zone, articulationId: articulation.id }));
         }
     }
     if (lod.maxMics > 0) {

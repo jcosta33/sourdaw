@@ -880,7 +880,7 @@ describe('WaveformEditor', () => {
             expect(trigger).toHaveFocus();
         });
 
-        it('closes on an outside mousedown once the menu sits outside its editor', () => {
+        it('closes on an outside press once the menu sits outside its editor', () => {
             render(
                 <>
                     <button type="button">Clip trigger</button>
@@ -889,7 +889,7 @@ describe('WaveformEditor', () => {
             );
             fireEvent.contextMenu(screen.getByLabelText('Waveform editor'), { clientX: 32, clientY: 48 });
 
-            fireEvent.mouseDown(screen.getByRole('button', { name: 'Clip trigger' }));
+            fireEvent.pointerDown(screen.getByRole('button', { name: 'Clip trigger' }));
 
             expect(screen.queryByRole('menu')).not.toBeInTheDocument();
         });
@@ -1666,7 +1666,7 @@ describe('WaveformEditor', () => {
         fireEvent.contextMenu(screen.getByLabelText('Waveform editor'), { clientX: 32, clientY: 48 });
         expect(screen.getByRole('menu')).toBeInTheDocument();
 
-        fireEvent.mouseDown(document.body);
+        fireEvent.pointerDown(document.body);
 
         expect(screen.queryByRole('menu')).not.toBeInTheDocument();
     });
@@ -1943,10 +1943,10 @@ describe('WaveformEditor', () => {
         // The file is trimmed by one second, two beats at 120 BPM, so file beat 0 sits at song beat 2.
         const trimmedClip = (): Clip => audioClip({ startBeat: 4, endBeat: 16, audioOffsetSeconds: 1 });
 
-        it('asks for an audio file in page text when there is no recording', () => {
+        it('asks for an audio file in the name tone when there is no recording', () => {
             render(<WaveformEditor {...defaultProps} />);
 
-            expect(screen.getByText('Drop an audio file here')).toHaveClass('text-foreground');
+            expect(screen.getByText('Drop an audio file here')).toHaveClass('text-text-name');
         });
 
         it('places the view on a recording that arrives after the editor opened', () => {
@@ -2151,6 +2151,74 @@ describe('WaveformEditor', () => {
 
             // Released two beats left of the content at x = 240; forty pixels on, the clip is at 200.
             await waitFor(() => expect(clipGroundXs.at(-1)).toBe(200));
+        });
+
+        // One marker on the clip's first beat, under x = 160, whose drag moves the view with it.
+        const renderDraggableMarker = () => {
+            const context = stubCanvasContext();
+            const clipGroundXs: number[] = [];
+            context.fillRect.mockImplementation((x: number, _y: number, width: number, height: number) => {
+                if (width === 160 && height === 219) {
+                    clipGroundXs.push(x);
+                }
+            });
+            sizeElements(400, 219);
+            showClipsInStore([audioClip({ startBeat: 16, endBeat: 20 })]);
+            vi.mocked(getCachedAudioBuffer).mockReturnValue(audioBufferOfSeconds(2));
+            warpedWith([{ id: 'm1', originalBeat: 0, warpedBeat: 0 }]);
+            const view = render(<WaveformEditor {...defaultProps} />);
+            const canvas = screen.getByLabelText('Waveform editor');
+            canvas.setPointerCapture = vi.fn();
+            return { canvas, clipGroundXs, view };
+        };
+
+        const dragMarker = (canvas: HTMLElement, pointerId: number, button = 0): void => {
+            fireEvent.pointerDown(canvas, { clientX: 160, clientY: 60, pointerId, button });
+            fireEvent.pointerMove(canvas, { clientX: 240, clientY: 60, pointerId });
+        };
+
+        it('leaves a marker alone for a press of another button', () => {
+            const { canvas } = renderDraggableMarker();
+
+            dragMarker(canvas, 7, 2);
+            fireEvent.pointerUp(canvas, { pointerId: 7, button: 2 });
+
+            expect(canvas.setPointerCapture).not.toHaveBeenCalled();
+            expect(vi.mocked(commitWarpMarkerBeatDrag)).not.toHaveBeenCalled();
+        });
+
+        it('gives up a marker drag on Escape, puts the view back, and takes the next drag', () => {
+            const { canvas, clipGroundXs } = renderDraggableMarker();
+            dragMarker(canvas, 7);
+
+            const unclaimed = fireEvent.keyDown(document.body, { key: 'Escape' });
+            fireEvent.pointerUp(canvas, { pointerId: 7 });
+
+            expect(unclaimed).toBe(false);
+            expect(clipGroundXs.at(-1)).toBe(160);
+            expect(vi.mocked(commitWarpMarkerBeatDrag)).not.toHaveBeenCalled();
+
+            dragMarker(canvas, 8);
+            fireEvent.pointerUp(canvas, { pointerId: 8 });
+            expect(vi.mocked(commitWarpMarkerBeatDrag)).toHaveBeenCalledTimes(1);
+        });
+
+        it.each(['release', 'clip change', 'unmount'])('holds Escape only until a %s ends the drag', (ending) => {
+            const { canvas, view } = renderDraggableMarker();
+            expect(fireEvent.keyDown(document.body, { key: 'Escape' })).toBe(true);
+            dragMarker(canvas, 7);
+            expect(document.documentElement).toHaveAttribute('data-drag-gesture-active');
+
+            if (ending === 'release') {
+                fireEvent.pointerUp(canvas, { pointerId: 7 });
+            } else if (ending === 'clip change') {
+                view.rerender(<WaveformEditor clipId="clip-2" />);
+            } else {
+                view.unmount();
+            }
+
+            expect(document.documentElement).not.toHaveAttribute('data-drag-gesture-active');
+            expect(fireEvent.keyDown(document.body, { key: 'Escape' })).toBe(true);
         });
 
         it('stops a drag at the end of its loop pass, where the marker can be picked up again', () => {

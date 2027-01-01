@@ -72,13 +72,14 @@ export const AiChangeToast = (): ReactElement | null => {
             className="fixed bottom-16 right-4 z-50 w-72 p-3 animate-in slide-in-from-right-5"
             role="status"
             aria-live="polite"
+            data-bottom-right-window=""
         >
             <Row align="start" gap={2}>
                 {isAppliedChange ? (
                     <Row
                         justify="center"
                         shrink={false}
-                        className="mt-0.5 size-5 rounded-full bg-[var(--color-state-success)]/20"
+                        className="mt-0.5 size-5 rounded-full bg-[var(--color-state-success)]/(--label-tint-share)"
                     >
                         <Check className="size-3 text-[var(--color-state-success)]" />
                     </Row>

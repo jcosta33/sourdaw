@@ -44,7 +44,11 @@ test.describe('Crust metering layout', () => {
                     valueLeft: value.getBoundingClientRect().left,
                 };
             });
-            const texts = Array.from(element.querySelectorAll('span, dt'), (child) => {
+            // Text that is not drawn has an all-zero box, which would read as lying off the screen.
+            const drawn = Array.from(element.querySelectorAll('span, dt')).filter(
+                (child) => child.getClientRects().length > 0
+            );
+            const texts = drawn.map((child) => {
                 const rect = child.getBoundingClientRect();
                 return { left: rect.left, right: rect.right };
             });
@@ -56,6 +60,7 @@ test.describe('Crust metering layout', () => {
         for (const readout of geometry.readouts) {
             expect(readout.valueLeft).toBeGreaterThanOrEqual(readout.labelRight - 1);
         }
+        expect(geometry.texts.length).toBeGreaterThan(geometry.readouts.length);
         for (const text of geometry.texts) {
             expect(text.left).toBeGreaterThanOrEqual(geometry.left - 1);
             expect(text.right).toBeLessThanOrEqual(geometry.right + 1);

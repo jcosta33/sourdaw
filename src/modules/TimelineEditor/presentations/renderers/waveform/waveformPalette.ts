@@ -49,11 +49,11 @@ export function readWaveformTokens(): WaveformTokens {
     };
 }
 
-function opaque(color: string, fallback: string): Rgba {
+export function opaque(color: string, fallback: string): Rgba {
     return clampRgba(parseCssColor(color) ?? parseCssColor(fallback) ?? [0, 0, 0, 1]);
 }
 
-function toCss(color: Rgba, alpha = 1): string {
+export function toCss(color: Rgba, alpha = 1): string {
     const [red, green, blue] = clampRgba(color);
     const channels = `${Math.round(red * 255)}, ${Math.round(green * 255)}, ${Math.round(blue * 255)}`;
     if (alpha < 1) {

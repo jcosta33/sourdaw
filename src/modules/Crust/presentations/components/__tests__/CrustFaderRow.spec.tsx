@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { openKnobGestures } from '../../../__tests__/openKnobGestures';
@@ -24,6 +24,17 @@ function renderRow(patch: Partial<CrustPatch> = {}) {
 
 const push = (): HTMLElement => screen.getByRole('slider', { name: 'Push, input gain' });
 const ceilingField = (): HTMLElement => screen.getByRole('spinbutton', { name: 'Output ceiling in dBTP' });
+
+function smallestBoxHolding(first: HTMLElement, second: HTMLElement): HTMLElement {
+    let box = first.parentElement;
+    while (box && !box.contains(second)) {
+        box = box.parentElement;
+    }
+    if (!box) {
+        throw new Error('The two share no box');
+    }
+    return box;
+}
 
 /** jsdom has no pointer capture, which the slider asks of its thumb. */
 function allowCapture(thumb: HTMLElement): void {
@@ -75,6 +86,20 @@ describe('CrustFaderRow', () => {
         expect(screen.getAllByLabelText('Output ceiling in dBTP')).toEqual([ceilingField()]);
     });
 
+    it('boxes each figure with its own fader, so that a wrapping row cannot part them', () => {
+        renderRow();
+        const ceiling = screen.getByRole('slider', { name: 'Ceiling, output level' });
+        const truePeak = screen.getByRole('button', { name: 'True peak' });
+
+        const pushBox = smallestBoxHolding(screen.getByText('Push'), push());
+        const ceilingBox = smallestBoxHolding(ceilingField(), ceiling);
+
+        expect(pushBox).not.toContainElement(ceiling);
+        expect(pushBox).not.toContainElement(truePeak);
+        expect(ceilingBox).not.toContainElement(push());
+        expect(ceilingBox).not.toContainElement(truePeak);
+    });
+
     it.each([
         ['Push, input gain', 'gain', 6.1],
         ['Ceiling, output level', 'ceiling', -0.2],
@@ -89,13 +114,14 @@ describe('CrustFaderRow', () => {
         ]);
     });
 
-    it('previews a drag and writes it once on release', () => {
+    it('drags the cap from where it was taken, and writes the level once on release', () => {
         const { setParam } = renderRow();
         allowCapture(push());
 
-        fireEvent.pointerDown(push(), { button: 0, pointerId: 1, clientX: 0 });
-        fireEvent.pointerMove(push(), { pointerId: 1, clientX: 30 });
-        fireEvent.pointerUp(push(), { pointerId: 1, clientX: 30 });
+        // Taken 10px right of the cap's centre: the 30px of travel count, not where the pointer lies.
+        fireEvent.pointerDown(push(), { button: 0, pointerId: 1, clientX: 10 });
+        fireEvent.pointerMove(push(), { pointerId: 1, clientX: 40 });
+        fireEvent.pointerUp(push(), { pointerId: 1, clientX: 40 });
         fireEvent.lostPointerCapture(push(), { pointerId: 1 });
 
         expect(setParam.mock.calls).toEqual([
@@ -105,9 +131,9 @@ describe('CrustFaderRow', () => {
     });
 
     it.each([
-        // 41px of the cap's 164px travel is 4.5 of Push's 18 dB, and 82px is 3 of the ceiling's 6 dB.
-        ['Push, input gain', 'gain', 170, 129, 1.5],
-        ['Ceiling, output level', 'ceiling', 10, -72, -3.3],
+        // 38px of the cap's 152px travel is 4.5 of Push's 18 dB, and 76px is 3 of the ceiling's 6 dB.
+        ['Push, input gain', 'gain', 170, 132, 1.5],
+        ['Ceiling, output level', 'ceiling', 10, -66, -3.3],
     ])('leaves %s alone for a press off the cap, and drags it from where it was', (name, param, from, to, level) => {
         const { setParam } = renderRow({ gain: 6 });
         const { slider, fader } = boxesOf(screen.getByRole('slider', { name }));
@@ -143,10 +169,10 @@ describe('CrustFaderRow', () => {
         const { fader } = boxesOf(push());
 
         fireEvent.pointerDown(push(), { button: 0, pointerId: 1, clientX: 0, ctrlKey: true });
-        fireEvent.pointerMove(fader, { pointerId: 1, clientX: 164 });
-        fireEvent.pointerUp(fader, { pointerId: 1, clientX: 164 });
+        fireEvent.pointerMove(fader, { pointerId: 1, clientX: 152 });
+        fireEvent.pointerUp(fader, { pointerId: 1, clientX: 152 });
 
-        // 164px is the whole travel of the cap in a 180px fader, 18 dB plainly.
+        // 152px is the whole travel of the cap in a 180px fader, 18 dB plainly.
         expect(setParam.mock.calls).toEqual([
             ['gain', 1.8, true],
             ['gain', 1.8, false],
@@ -164,6 +190,23 @@ describe('CrustFaderRow', () => {
 
         expect(gestures.cancel).toHaveBeenCalledExactlyOnceWith('gain');
         expect(setParam.mock.calls).toEqual([['gain', 3, true]]);
+    });
+
+    it('only takes a value typed on the cap for a press off it, without starting a drag', () => {
+        const { setParam } = renderRow({ gain: 6 });
+        const { slider, fader } = boxesOf(push());
+        fireEvent.doubleClick(push());
+        fireEvent.change(screen.getByRole('textbox', { name: 'Push, input gain' }), { target: { value: '9' } });
+
+        fireEvent.pointerDown(slider, { button: 0, pointerId: 1, clientX: 170 });
+        fireEvent.pointerMove(fader, { pointerId: 1, clientX: 20 });
+        fireEvent.pointerUp(fader, { pointerId: 1, clientX: 20 });
+
+        expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+        expect(setParam.mock.calls).toEqual([
+            ['gain', 9, true],
+            ['gain', 9, false],
+        ]);
     });
 
     it('shows whether True peak is on and switches it', () => {
@@ -194,6 +237,23 @@ describe('CrustFaderRow', () => {
         expect(ceilingEntry.settle).not.toHaveBeenCalled();
         fireEvent.blur(ceilingField());
 
+        expect(ceilingEntry.settle).toHaveBeenCalledTimes(1);
+        expect(ceilingEntry.cancel).not.toHaveBeenCalled();
+    });
+
+    it('keeps a typed ceiling open when the window loses focus, and settles it once it is left', () => {
+        const { ceilingEntry } = renderRow();
+        act(() => ceilingField().focus());
+        fireEvent.change(ceilingField(), { target: { value: '-1.5' } });
+
+        // A blur that leaves the field as the focused element is what a window losing focus sends.
+        fireEvent.blur(ceilingField());
+        fireEvent.focus(ceilingField());
+
+        expect(ceilingField()).toHaveValue(-1.5);
+        expect(ceilingEntry.start).toHaveBeenCalledTimes(1);
+        expect(ceilingEntry.settle).not.toHaveBeenCalled();
+        act(() => ceilingField().blur());
         expect(ceilingEntry.settle).toHaveBeenCalledTimes(1);
         expect(ceilingEntry.cancel).not.toHaveBeenCalled();
     });

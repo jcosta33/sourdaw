@@ -150,6 +150,18 @@ async function finishCurrentDrop(path: string, count: number): Promise<void> {
     expect(screen.getByText(path.slice(1), { exact: true })).toBeInTheDocument();
 }
 
+/** A peak reply as the preload carries it: the addon's little-endian `f32` bytes. */
+function peakBytes(peaks: unknown): Uint8Array {
+    if (!Array.isArray(peaks)) {
+        throw new TypeError('Expected waveform peaks');
+    }
+    const view = new DataView(new ArrayBuffer(peaks.length * Float32Array.BYTES_PER_ELEMENT));
+    for (const [index, value] of peaks.entries()) {
+        view.setFloat32(index * Float32Array.BYTES_PER_ELEMENT, Number(value), true);
+    }
+    return new Uint8Array(view.buffer);
+}
+
 function expectSecondWaveform(): void {
     const calls = paint.mock.calls.slice(-3);
     expect(calls).toHaveLength(3);
@@ -173,10 +185,11 @@ async function setupAuthorityFixture({
     if (nativeEnabled) {
         Object.defineProperty(window, 'sourdaw', {
             configurable: true,
-            value: { invoke: native.invoke, listen: () => () => {} } satisfies Pick<
-                SourdawDesktopBridge,
-                'invoke' | 'listen'
-            >,
+            value: {
+                invoke: native.invoke,
+                invokeBinaryResponse: async (command, input) => peakBytes(await native.invoke(command, input)),
+                listen: () => () => {},
+            } satisfies Pick<SourdawDesktopBridge, 'invoke' | 'invokeBinaryResponse' | 'listen'>,
         });
     } else {
         Reflect.deleteProperty(window, 'sourdaw');
@@ -310,11 +323,11 @@ async function setupAuthorityFixture({
     });
     flushAutomergeStorageWrites();
     const view = render(<CrumbsPanel deviceId={deviceId} />);
-    const faceplate = view.container.querySelector<HTMLElement>('.crumbs-faceplate');
-    if (!faceplate) {
+    const mounted = view.container.querySelector<HTMLElement>('[aria-label="Crumbs controls"]');
+    if (!mounted) {
         throw new Error('The actual Crumbs panel must mount');
     }
-    panel = faceplate;
+    panel = mounted;
     if (nativeEnabled) {
         await waitFor(() => expect(screen.getByText('Ready', { exact: true })).toBeInTheDocument());
     }
@@ -386,7 +399,7 @@ describe('Crumbs waveform authority from the actual application producer', () =>
         expect(capturedB.value?.filePath ?? null).toBeNull();
 
         await act(async () => {
-            fireEvent.click(within(panel).getByRole('button', { name: 'Slice' }));
+            fireEvent.click(within(panel).getByRole('tab', { name: 'Slice' }));
             await awaitModeCompletions(2);
             flushAutomergeStorageWrites();
         });
@@ -652,7 +665,7 @@ describe('Crumbs waveform authority from the actual application producer', () =>
         expect(rawDevice().deviceState).toMatchObject({
             data: { mode: 'slice', activeSample: { filePath: '/saved.wav' } },
         });
-        expect(within(panel).getByRole('button', { name: 'Slice', pressed: true })).toBeInTheDocument();
+        expect(within(panel).getByRole('tab', { name: 'Slice', selected: true })).toBeInTheDocument();
     });
 
     it('retains a pending owner when another actual Crumbs device loads independently', async () => {
@@ -671,7 +684,7 @@ describe('Crumbs waveform authority from the actual application producer', () =>
             });
         });
         const view = render(<CrumbsPanel deviceId={otherId} />);
-        const otherPanel = view.container.querySelector<HTMLElement>('.crumbs-faceplate');
+        const otherPanel = view.container.querySelector<HTMLElement>('[aria-label="Crumbs controls"]');
         if (!otherPanel) {
             throw new Error('Expected the independent Crumbs panel');
         }
@@ -892,8 +905,8 @@ describe('Crumbs waveform authority from the actual application producer', () =>
             projectCrdtToStores();
         });
         const currentPanel = screen
-            .getByRole('group', { name: 'Sampler mode' })
-            .closest<HTMLElement>('.crumbs-faceplate');
+            .getByRole('tablist', { name: 'Sampler mode' })
+            .closest<HTMLElement>('[aria-label="Crumbs controls"]');
         if (!currentPanel) {
             throw new Error('Expected the current Crumbs panel');
         }
@@ -964,7 +977,7 @@ describe('Crumbs project replacement in the browser', () => {
         const capturedPath = capturedB.value?.filePath ?? null;
         await act(async () => {
             fireEvent.click(
-                within(screen.getByRole('group', { name: 'Sampler mode' })).getByRole('button', { name: 'Slice' })
+                within(screen.getByRole('tablist', { name: 'Sampler mode' })).getByRole('tab', { name: 'Slice' })
             );
             flushAutomergeStorageWrites();
         });

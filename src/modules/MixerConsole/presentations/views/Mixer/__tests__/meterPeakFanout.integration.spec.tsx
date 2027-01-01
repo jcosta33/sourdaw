@@ -104,31 +104,31 @@ describe('real master peak fanout into mixer displays', () => {
         for (const tick of scheduler.values()) {
             act(() => tick(1234, 16));
         }
-        expect(hold).toHaveAttribute('title', 'Peak -6.0 dB. Click to reset');
-        expect(sideValues()).toEqual(['-6.0 dB', '-12.0 dB']);
+        expect(hold).toHaveAttribute('title', 'Peak −6.0 dB. Click to reset');
+        expect(sideValues()).toEqual(['−6.0 dB', '−12.0 dB']);
         accumulator[0] = 0.25;
         sides.left = 0.1875;
         for (const tick of scheduler.values()) {
             act(() => tick(1235, 16));
         }
         expect(accumulator[0]).toBe(0);
-        expect(hold).toHaveAttribute('title', 'Peak -6.0 dB. Click to reset');
-        expect(sideValues()).toEqual(['-12.0 dB', '-12.0 dB']);
+        expect(hold).toHaveAttribute('title', 'Peak −6.0 dB. Click to reset');
+        expect(sideValues()).toEqual(['−12.0 dB', '−12.0 dB']);
         sides.left = 0;
         sides.right = 0;
         for (const tick of scheduler.values()) {
             act(() => tick(1236, 16));
         }
-        expect(sideValues()).toEqual(['-60.0 dB', '-60.0 dB']);
-        expect(hold).toHaveAttribute('title', 'Peak -6.0 dB. Click to reset');
+        expect(sideValues()).toEqual(['−60.0 dB', '−60.0 dB']);
+        expect(hold).toHaveAttribute('title', 'Peak −6.0 dB. Click to reset');
         fireEvent.click(hold);
-        expect(hold).toHaveAttribute('title', 'Peak -∞ dB. Click to reset');
+        expect(hold).toHaveAttribute('title', 'Peak −∞ dB. Click to reset');
         accumulator[0] = 1;
         sides.left = 0.375;
         for (const tick of scheduler.values()) {
             act(() => tick(1237, 16));
         }
-        expect(sideValues()).toEqual(['0.0 dB', '-60.0 dB']);
+        expect(sideValues()).toEqual(['0.0 dB', '−60.0 dB']);
         expect(hold).toHaveAttribute('title', 'Peak 0.0 dB. Click to reset');
     });
 });

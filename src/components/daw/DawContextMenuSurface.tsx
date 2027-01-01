@@ -145,8 +145,12 @@ const resetTypeahead = (state: TypeaheadState): void => {
     state.lastCharacter = '';
 };
 
-const isNavigationKey = (key: string): boolean =>
-    key === 'ArrowDown' || key === 'ArrowUp' || key === 'Home' || key === 'End';
+const isNavigationPress = ({ key, ctrlKey, metaKey, altKey }: KeyboardEvent<HTMLDivElement>): boolean => {
+    if (ctrlKey || metaKey || altKey) {
+        return false;
+    }
+    return key === 'ArrowDown' || key === 'ArrowUp' || key === 'Home' || key === 'End';
+};
 
 const moveMenuFocus = (event: KeyboardEvent<HTMLDivElement>, entries: HTMLElement[], currentIndex: number): void => {
     event.preventDefault();
@@ -217,13 +221,19 @@ const handleMenuKeyDown = (event: KeyboardEvent<HTMLDivElement>, typeahead: Type
         return;
     }
 
-    if (isNavigationKey(event.key)) {
+    if (isNavigationPress(event)) {
         resetTypeahead(typeahead);
         moveMenuFocus(event, entries, currentIndex);
         return;
     }
 
     handleTypeaheadKey(event, entries, currentIndex, typeahead);
+};
+
+/** Whether the focus is still the closing menu's to hand back: on nothing, on the page, or in the menu itself. */
+const isFocusUnclaimed = (surface: HTMLElement | null): boolean => {
+    const focused = document.activeElement;
+    return focused === null || focused === document.body || surface?.contains(focused) === true;
 };
 
 const useMenuFocus = (
@@ -240,7 +250,9 @@ const useMenuFocus = (
     // (`CommandInterface/.../keyboardShortcutsContract.ts`), so an unfocused
     // menu leaves Delete free to delete the selected clips behind it (#3831).
     // On close focus returns where it came from, the same dismiss-restore
-    // contract as the shortcut cheat sheet.
+    // contract as the shortcut cheat sheet. A control that has taken the focus
+    // meanwhile keeps it: pressing it is what closed the menu, and pulling the
+    // focus back would end its drag and send its keys elsewhere.
     useEffect(() => {
         const activeElement = document.activeElement;
         returnFocusRef.current = activeElement instanceof HTMLElement ? activeElement : null;
@@ -256,7 +268,9 @@ const useMenuFocus = (
         const typeahead = typeaheadRef.current;
         return () => {
             resetTypeahead(typeahead);
-            returnFocusRef.current?.focus({ preventScroll: true });
+            if (isFocusUnclaimed(surface)) {
+                returnFocusRef.current?.focus({ preventScroll: true });
+            }
             returnFocusRef.current = null;
         };
     }, [surfaceRef, typeaheadRef]);

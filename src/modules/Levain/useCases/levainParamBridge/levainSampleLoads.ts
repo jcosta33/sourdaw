@@ -1,6 +1,8 @@
 import { logger } from '#/infra/logger/appLogger';
 
+import { type LevainBankSummary } from '../../models/LevainBankSummary';
 import { type MicPositionType } from '../../models/LevainPatch';
+import { setLoadedBank } from '../../stores/levainStore';
 
 import type {
     LevainBridgeDeps,
@@ -16,7 +18,16 @@ type SampleLoadOperation = {
 
 type CommittedBank = {
     sequence: number;
+    /** The node that committed it: a newer node under the same device id holds none of it. */
+    port: MessagePort;
     micPositions: readonly (MicPositionType | null)[];
+    summary: LevainBankSummary | null;
+};
+
+type LatestLoad = {
+    sequence: number;
+    settled: boolean;
+    summary: LevainBankSummary | null;
 };
 
 type SampleLoadRegistration = {
@@ -32,20 +43,20 @@ type LevainSampleLoadState = {
     // the previous one so the last-started load — not the last-finishing one —
     // wins the worklet zone map and the UI progress.
     loadOperations: Map<string, SampleLoadOperation>;
-    // Per-device record of the mic names the engine last actually committed.
-    // `publishLoadedMicPositions` is the only reader — it derives the panel's
-    // `loadedMicPositions` from this plus `latestLoadState` rather than from
-    // any single settlement. `sequence` orders commits across overlapping
+    // Per-device record of the bank the engine last actually committed.
+    // `publishLoadedBank` is the only reader — it derives the panel's
+    // `loadedMicPositions` and `loadedBank` from this plus `latestLoadState`
+    // rather than from any single settlement. `sequence` orders commits across overlapping
     // loads so a late-resolving earlier load can never clobber a later one's
     // commit — see `recordCommittedBank`. Unregistering the device deletes
     // its entry: a re-registration starts with no committed bank.
     committedBanks: Map<string, CommittedBank>;
-    // Per-device bookkeeping for whichever load started most recently and
-    // whether it has settled (resolved or rejected) yet. `publishLoadedMicPositions`
-    // reads this to decide between clearing the panel's rows (unsettled) and
-    // showing the committed bank (settled). Unregistering the device deletes
-    // its entry.
-    latestLoadState: Map<string, { sequence: number; settled: boolean }>;
+    // Per-device bookkeeping for whichever load started most recently, whether
+    // it has settled (resolved or rejected) yet and which recordings it reads.
+    // `publishLoadedBank` reads this to decide between clearing the panel's
+    // rows (unsettled) and showing the committed bank (settled). Unregistering
+    // the device deletes its entry.
+    latestLoadState: Map<string, LatestLoad>;
     nextLoadSequence: number;
 };
 
@@ -62,17 +73,12 @@ type LevainSampleLoadState = {
 // `sequence` is assigned once per call to `loadSamplesForInstrument`, in
 // start order, so the guard below is a last-committed-wins check on
 // start order rather than resolution order.
-function recordCommittedBank(
-    state: LevainSampleLoadState,
-    deviceId: string,
-    sequence: number,
-    micPositions: readonly (MicPositionType | null)[]
-): void {
+function recordCommittedBank(state: LevainSampleLoadState, deviceId: string, bank: CommittedBank): void {
     const existing = state.committedBanks.get(deviceId);
-    if (existing && existing.sequence >= sequence) {
+    if (existing && existing.sequence >= bank.sequence) {
         return;
     }
-    state.committedBanks.set(deviceId, { sequence, micPositions });
+    state.committedBanks.set(deviceId, bank);
 }
 
 // Marks `sequence`'s load settled if it is still the device's
@@ -88,27 +94,58 @@ function markLoadSettledIfCurrent(state: LevainSampleLoadState, deviceId: string
     return true;
 }
 
-// The single writer of the panel's `loadedMicPositions`: every other call
-// site in this bridge goes through this. No-ops for an unregistered
-// device (`unregisterLevainDevice` already dropped its records). While
-// the device's most-recently-started load has not yet settled, the panel
-// must show no rows — reading the committed bank here instead would
-// flash the *previous* bank during a new load. Once that load has
-// settled (resolved or rejected), the committed bank is the truth: the
-// engine only ever sounds what it last actually committed, regardless of
-// how the load that got superseded, or the one that follows it, turns
-// out.
-function publishLoadedMicPositions(state: LevainSampleLoadState, deviceId: string): void {
+/** The bank the device's current node sounds: the last one it committed. */
+function soundingBank(state: LevainSampleLoadState, deviceId: string): CommittedBank | undefined {
+    const committed = state.committedBanks.get(deviceId);
+    if (committed?.port !== state.registration.activePort(deviceId)) {
+        return undefined;
+    }
+    return committed;
+}
+
+// The single writer of the panel's `loadedMicPositions` and `loadedBank`:
+// every other call site in this bridge goes through this. No-ops for an
+// unregistered device (`unregisterLevainDevice` already dropped its records).
+// While the device's most-recently-started load has not yet settled, the
+// panel must show no mic rows — reading the committed bank's here instead
+// would offer the *previous* bank's controls during a new load. The picture is
+// of what sounds: the committed bank, until the engine commits another. Only
+// with none committed does it show the recordings a load has announced.
+function publishLoadedBank(state: LevainSampleLoadState, deviceId: string): void {
     if (!state.registration.isDeviceActive(deviceId)) {
         return;
     }
     const latest = state.latestLoadState.get(deviceId);
-    if (!latest || !latest.settled) {
-        state.deps.setLoadedMicPositions(deviceId, null);
+    const sounding = soundingBank(state, deviceId);
+    let micPositions: CommittedBank['micPositions'] | null = null;
+    let filling: LevainBankSummary | null = null;
+    if (latest?.settled) {
+        micPositions = sounding?.micPositions ?? null;
+    } else if (latest) {
+        filling = latest.summary;
+    }
+
+    state.deps.setLoadedMicPositions(deviceId, micPositions);
+    if (sounding) {
+        setLoadedBank(deviceId, sounding.summary, true);
         return;
     }
-    const committed = state.committedBanks.get(deviceId);
-    state.deps.setLoadedMicPositions(deviceId, committed ? committed.micPositions : null);
+    setLoadedBank(deviceId, filling, false);
+}
+
+// Only the load that started last may put its recordings on the panel.
+function announceLoadingBank(
+    state: LevainSampleLoadState,
+    deviceId: string,
+    sequence: number,
+    summary: LevainBankSummary
+): void {
+    const latest = state.latestLoadState.get(deviceId);
+    if (!latest || latest.sequence !== sequence) {
+        return;
+    }
+    latest.summary = summary;
+    publishLoadedBank(state, deviceId);
 }
 
 async function followCurrentSampleLoad(operation: SampleLoadOperation): Promise<LevainSampleLoadOutcome> {
@@ -144,11 +181,18 @@ function loadSamplesForInstrument(
     // Stage card must stop rendering the previous bank's mic rows while
     // this one is in flight, not carry them over stale.
     const sequence = ++state.nextLoadSequence;
-    state.latestLoadState.set(deviceId, { sequence, settled: false });
-    publishLoadedMicPositions(state, deviceId);
+    state.latestLoadState.set(deviceId, { sequence, settled: false, summary: null });
+    publishLoadedBank(state, deviceId);
 
     const controller = new AbortController();
+    // Kept even once superseded: the engine may still commit this load's bank.
+    let summary: LevainBankSummary | null = null;
     const sampleLoad = state.deps.autoLoadLevainSamples(deviceId, port, instrumentId, controller.signal, (progress) => {
+        if (typeof progress !== 'number' && progress.type === 'bank') {
+            summary = progress.summary;
+            announceLoadingBank(state, deviceId, sequence, progress.summary);
+            return;
+        }
         const observer = state.registration.progressObserver(deviceId);
         if (
             observer?.port !== port ||
@@ -169,13 +213,13 @@ function loadSamplesForInstrument(
             // re-registered under the same id) before this reply arrived
             // must not resurrect a dead node's bank.
             if (micPositions && state.registration.activePort(deviceId) === port) {
-                recordCommittedBank(state, deviceId, sequence, micPositions);
+                recordCommittedBank(state, deviceId, { sequence, port, micPositions, summary });
             }
             markLoadSettledIfCurrent(state, deviceId, sequence);
             // A resolution always republishes — even superseded, it may
             // have just changed the committed bank a later rejection
             // reads back.
-            publishLoadedMicPositions(state, deviceId);
+            publishLoadedBank(state, deviceId);
             // A superseding load already owns the UI; don't claim ready over it.
             if (controller.signal.aborted) {
                 return 'cancelled';
@@ -190,7 +234,7 @@ function loadSamplesForInstrument(
             // report — the successor that superseded it already owns
             // (or still holds) the publish.
             if (markLoadSettledIfCurrent(state, deviceId, sequence)) {
-                publishLoadedMicPositions(state, deviceId);
+                publishLoadedBank(state, deviceId);
             }
             if (controller.signal.aborted) {
                 return 'cancelled';
@@ -234,7 +278,7 @@ function clearSampleLoad(state: LevainSampleLoadState, deviceId: string): void {
 
 /**
  * Owns the per-device sample-load operation chain and the committed-bank
- * records the panel's `loadedMicPositions` readout is derived from.
+ * records the panel's `loadedMicPositions` and `loadedBank` are derived from.
  */
 export function createLevainSampleLoads(deps: LevainBridgeDeps, registration: SampleLoadRegistration) {
     const state: LevainSampleLoadState = {

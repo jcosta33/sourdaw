@@ -5,6 +5,7 @@ import { ScrollArea, ScrollBar } from '#/components/ui/scroll-area';
 import { useStoreSelector } from '#/infra/store/useStoreSelector';
 import { timelineEditingStore } from '#/modules/Arrangement/stores';
 import { getTracksShownInViews } from '#/modules/Arrangement/useCases';
+import { cn } from '#/utils/Styles/cn';
 
 import { type Track } from '../../models/TrackViewTypes';
 import { useTracks } from '../hooks/useTracks';
@@ -58,13 +59,18 @@ export const MixerPanel = ({ style }: MixerPanelProps): ReactElement => {
         <Stack shrink={false} style={style} role="region" aria-label="Mixer panel">
             {/* The viewport content fills the dock; the padding keeps a strip that takes the focus clear of Master,
                 which stays at the right edge. */}
-            <ScrollArea className="min-h-0 flex-1 [&_[data-slot=scroll-area-viewport]]:scroll-pr-24 [&_[data-slot=scroll-area-viewport]>div]:h-full">
+            <ScrollArea
+                className={cn(
+                    'mixer-strips min-h-0 flex-1',
+                    '[&_[data-slot=scroll-area-viewport]]:scroll-pr-24 [&_[data-slot=scroll-area-viewport]>div]:h-full'
+                )}
+            >
                 {/* Delete removes nothing on a strip. Only an insert row does, and it takes the key first. */}
                 <Row
                     role="grid"
                     aria-label={`Mixer channels, ${channelTracks.length} channels`}
                     align="stretch"
-                    className="h-full min-h-[205px] w-max min-w-full has-[[data-playing-mixer-value]]:h-auto has-[[data-playing-mixer-value]]:min-h-[max(100%,205px)]"
+                    className="h-full min-h-[205px] w-max min-w-full"
                     onKeyDown={containRemoveKey}
                 >
                     {channelTracks.map((track, index) =>
@@ -97,6 +103,7 @@ export const MixerPanel = ({ style }: MixerPanelProps): ReactElement => {
                         track={masterTrack}
                         isSelected={masterTrack !== undefined && masterTrack.id === selectedTrackId}
                         isTabStop={tabStopIndex === -1}
+                        narrow={channelStripWidth === 'narrow'}
                     />
                 </Row>
                 <ScrollBar orientation="horizontal" />

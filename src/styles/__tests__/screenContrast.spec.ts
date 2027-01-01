@@ -23,10 +23,12 @@ const SCREEN_COLOUR_TOKENS = [
     '--color-screen-meter-clip',
     '--color-screen-heat',
     '--color-screen-lit',
+    '--color-screen-crumbs',
 ];
 
 const TEXT_TOKENS = ['--color-screen-label', '--color-screen-lit'];
 const GRAPHIC_TOKENS = [
+    '--color-screen-crumbs',
     '--color-screen-trace',
     '--color-screen-trace-wave',
     '--color-screen-trace-stereo',
@@ -102,6 +104,18 @@ describe('screen colours meet contrast limits in both themes', () => {
 describe('a device screen', () => {
     it.each(THEMES)('keeps its labels readable in the %s theme', (theme) => {
         expect(contrastOnScreen(theme, '--color-screen-label')).toBeGreaterThanOrEqual(4.5);
+    });
+
+    it.each(THEMES)("shows the sample hall's lit and unlit seats in every part colour in the %s theme", (theme) => {
+        const bed = readThemeToken(theme, '--color-screen');
+        const restShare = Number.parseFloat(readThemeToken(theme, '--levain-rest-mix')) / 100;
+
+        for (const part of ['--color-device-levain', '--color-part-sage', '--color-part-amber']) {
+            const resting = mix(readThemeToken(theme, part), bed, restShare);
+
+            expect(contrastOnScreen(theme, part), `${part} lit`).toBeGreaterThanOrEqual(3);
+            expect(contrastRatio(resting, bed), `${part} resting`).toBeGreaterThanOrEqual(3);
+        }
     });
 
     it.each(THEMES)("shows Gluten's curve and its level dot in the %s theme", (theme) => {

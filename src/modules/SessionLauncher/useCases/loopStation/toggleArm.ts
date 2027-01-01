@@ -12,7 +12,7 @@ export function toggleArm(): void {
     loopStationStore.set({ ...state, armed: next });
 
     pushUndoEntry(
-        next ? 'Arm loop station' : 'Disarm loop station',
+        next ? 'Arm keys' : 'Disarm keys',
         () => {
             const current = loopStationStore.value;
             if (!current) {

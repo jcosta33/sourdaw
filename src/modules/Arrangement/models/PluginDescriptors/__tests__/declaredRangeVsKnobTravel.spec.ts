@@ -589,6 +589,11 @@ type PanelBinding = {
      * than device descriptor parameters, so they remain unbound.
      */
     readonly unboundKnobTableSource?: string;
+    /**
+     * Typed table whose rows are keyed by parameter id and carry the bounds of
+     * knobs drawn through one generic element.
+     */
+    readonly knobTableSource?: string;
     readonly translation:
         | { readonly kind: 'identity' }
         | { readonly kind: 'table'; readonly source: string }
@@ -635,6 +640,7 @@ const PANEL_BINDINGS: Readonly<Record<string, PanelBinding>> = {
     },
     bacteria: {
         presentationRoot: 'src/modules/Bacteria/presentations',
+        knobTableSource: 'src/modules/Bacteria/presentations/helpers/bacteriaBandKnobs.ts',
         translation: { kind: 'identity' },
     },
     grinder: {
@@ -968,6 +974,30 @@ function readUnboundKnobTableCount(source: string): number {
     return [...text.matchAll(/^[ \t]+knob\(\s*'/gm)].length;
 }
 
+/**
+ * The knobs a typed table declares, one per `id: { min, max, … }` row. A row
+ * whose bounds cannot be read counts as unbound, so it cannot leave unseen.
+ */
+function readKnobTable(table: string): { bound: KnobTravel[]; unbound: number } {
+    const file = join(REPO_ROOT, table);
+    const source = stripComments(readFileSync(file, 'utf8'));
+    const references = readImportedReferences(file);
+    const bound: KnobTravel[] = [];
+    let unbound = 0;
+    for (const row of source.matchAll(/^ {4}(\w+): \{/gm)) {
+        const body = readBraced(source, row.index + row[0].length - 1);
+        const min = readNumericBound(`{${/\bmin: ([\w.-]+)/.exec(body)?.[1] ?? ''}}`, references);
+        const max = readNumericBound(`{${/\bmax: ([\w.-]+)/.exec(body)?.[1] ?? ''}}`, references);
+        if (min === null || max === null) {
+            unbound++;
+            continue;
+        }
+        const line = source.slice(0, row.index).split('\n').length;
+        bound.push({ paramId: row[1]!, min, max, at: `${table}:${line}` });
+    }
+    return { bound, unbound };
+}
+
 function readPanelKnobs(deviceId: string): { byParam: ReadonlyMap<string, KnobTravel[]>; unbound: number } {
     const binding = PANEL_BINDINGS[deviceId]!;
     const translate = buildPanelTranslator(binding);
@@ -976,8 +1006,13 @@ function readPanelKnobs(deviceId: string): { byParam: ReadonlyMap<string, KnobTr
 
     const byParam = new Map<string, KnobTravel[]>();
     let unbound = 0;
-    for (const file of collectTsx(join(REPO_ROOT, binding.presentationRoot))) {
-        const read = readKnobsFromFile(file, actionParamIds);
+    const reads = collectTsx(join(REPO_ROOT, binding.presentationRoot)).map((file) =>
+        readKnobsFromFile(file, actionParamIds)
+    );
+    if (binding.knobTableSource !== undefined) {
+        reads.push(readKnobTable(binding.knobTableSource));
+    }
+    for (const read of reads) {
         unbound += read.unbound;
         for (const knob of read.bound) {
             const id = translate(knob.paramId);
@@ -2212,7 +2247,9 @@ describe('declared parameter range agrees with the knob that drives it', () => {
         expect(gluten.get('ratio')?.[0]?.max).toBe(20);
 
         const bacteria = readPanelKnobs('bacteria').byParam;
-        expect(bacteria.get('mix')?.[0]?.max).toBe(1); // k= binding
+        expect(bacteria.get('mix')?.[0]?.max).toBe(1); // paramId= binding
+        expect(bacteria.get('drive')?.[0]?.max).toBe(100); // typed knob table
+        expect(bacteria.get('filterCutoff')?.[0]?.max).toBe(20_000); // imported bound in that table
 
         const chamber = readPanelKnobs('dutch-oven').byParam;
         // Reached only through the PARAM_MAP translation: the panel spells this

@@ -113,7 +113,7 @@ test('Crust Sat Mix automation survives durable reopen in the exported WAV', asy
             const wav = dialog.getByTestId('export-format-wav');
             await wav.check();
             await expect(wav).toBeChecked();
-            await expect(dialog.getByRole('checkbox', { name: 'MP3 Lossy crust', exact: true })).not.toBeChecked();
+            await expect(dialog.getByRole('checkbox', { name: 'MP3', exact: true })).not.toBeChecked();
             await expect(dialog.getByRole('checkbox', { name: /FLAC/i })).not.toBeChecked();
             await dialog.getByRole('radio', { name: '48.0k', exact: true }).click();
             await dialog.getByRole('radio', { name: '24-bit', exact: true }).click();

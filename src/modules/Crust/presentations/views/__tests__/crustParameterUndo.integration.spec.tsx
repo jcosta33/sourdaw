@@ -525,7 +525,7 @@ describe('Crust numeric gestures through real Command and CRDT', () => {
         expect(projectedDevice()).toEqual(rawDevice());
         expect(input).toHaveFocus();
         expect(captureUndoHistory().past).toHaveLength(1);
-        fireEvent.blur(input);
+        act(() => input.blur());
         expect(captureUndoHistory().past).toHaveLength(1);
         await act(() => undo());
         expect(rawDevice().parameterValues.ceiling).toBe(-0.3);
@@ -545,7 +545,7 @@ describe('Crust numeric gestures through real Command and CRDT', () => {
         await waitFor(() => expect(rawDevice().parameterValues.ceiling).toBe(-1.5));
         expect(projectedDevice()).toEqual(rawDevice());
         expect(captureUndoHistory().past).toHaveLength(2);
-        fireEvent.blur(input);
+        act(() => input.blur());
         expect(captureUndoHistory().past).toHaveLength(2);
         await act(() => undo());
         expect(rawDevice().parameterValues.ceiling).toBe(-2);

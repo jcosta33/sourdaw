@@ -2,6 +2,16 @@ import { type ReactElement, useRef, useState } from 'react';
 
 import { SliderValueEntry } from '#/components/ui/slider-value-entry';
 
+/** The number the text stands for, or `null` for text that writes nothing. */
+const readTypedNumber = (text: string): number | null => {
+    // `Number` reads blank text as 0, which nobody typed.
+    if (text.trim() === '') {
+        return null;
+    }
+    const typed = Number(text);
+    return Number.isNaN(typed) ? null : typed;
+};
+
 /** A knob's printed value as a button that opens a box to type a whole number in its range. */
 export const CrustTypedValue = ({
     name,
@@ -20,22 +30,17 @@ export const CrustTypedValue = ({
 }): ReactElement => {
     const [opening, setOpening] = useState<{ text: string } | null>(null);
     const buttonRef = useRef<HTMLButtonElement>(null);
-    const boxRef = useRef<HTMLSpanElement>(null);
-    const isEditedRef = useRef(false);
 
     const accept = (typed: number): void => {
         const next = Math.round(Math.max(min, Math.min(max, typed)));
-        // Unedited text may be older than the value, which another source can change while the box is open.
-        if (isEditedRef.current && next !== value) {
+        if (next !== value) {
             onType(next);
         }
     };
-    const close = (): void => {
-        if (boxRef.current?.contains(document.activeElement)) {
-            buttonRef.current?.focus();
-        }
-        isEditedRef.current = false;
-        setOpening(null);
+    const close = (): void => setOpening(null);
+    const handBackFocus = (): void => {
+        close();
+        buttonRef.current?.focus();
     };
 
     return (
@@ -52,11 +57,11 @@ export const CrustTypedValue = ({
             {opening === null ? null : (
                 // As wide as the box, and centred, so that the box lies over the value.
                 <span
-                    ref={boxRef}
                     className="absolute inset-y-0 left-1/2 w-12 -translate-x-1/2"
-                    // Focus that left for no other control comes back. Focus moved to a control stays there.
+                    // Focus that left for no other control comes back. Focus moved to a control stays there, and a box
+                    // still focused has only lost its window.
                     onBlur={(event) => {
-                        if (event.relatedTarget === null) {
+                        if (event.relatedTarget === null && document.activeElement !== event.target) {
                             buttonRef.current?.focus();
                         }
                     }}
@@ -66,16 +71,16 @@ export const CrustTypedValue = ({
                             event.preventDefault();
                         }
                     }}
-                    onChange={() => {
-                        isEditedRef.current = true;
-                    }}
                 >
                     <SliderValueEntry
+                        handleRef={null}
                         opening={opening}
-                        label={name}
-                        place={{ bar: true, value: min, min, max }}
+                        aria-label={name}
+                        place={{ rowThumbWidth: 48, value, min, max }}
+                        read={readTypedNumber}
                         onAccept={accept}
                         onClose={close}
+                        onHandBack={handBackFocus}
                     />
                 </span>
             )}

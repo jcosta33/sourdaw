@@ -1,9 +1,10 @@
-import { type ReactElement, useState } from 'react';
+import { type ReactElement } from 'react';
 
-import { DawCompactInput } from '#/components/daw/DawCompactInput';
+import { DawInfoTip } from '#/components/daw/DawInfoTip';
 
 import { type ExportNormalization, MAX_EXPORT_TARGET_LUFS, MIN_EXPORT_TARGET_LUFS } from '../../models/ExportSettings';
 
+import { ExportDecimalField } from './ExportDecimalField';
 import { ExportFieldUnit, ExportSegments, ExportSettingRow } from './ExportDialogSettingRow';
 import { padDecimal, withMinusSign } from './exportDialogText';
 import { type ExportDialogDraftModel } from './useExportDialogDraft';
@@ -30,57 +31,64 @@ const LoudnessField = ({
     value,
     disabled,
     onValueChange,
-}: LoudnessFieldProps): ReactElement => {
-    // The decimal is added only at rest: rewriting a field that is being typed in would fight the typing.
-    const [editing, setEditing] = useState(false);
-    return (
-        <ExportSettingRow column="right" name={<label htmlFor={id}>{label}</label>}>
-            <ExportFieldUnit unit={unit} unitId={`${id}-unit`}>
-                <DawCompactInput
-                    id={id}
-                    className="pr-12"
-                    type="number"
-                    min={min}
-                    max={max}
-                    step={0.1}
-                    value={editing ? value : padDecimal(value)}
-                    disabled={disabled}
-                    aria-describedby={`${id}-unit ${LOUDNESS_HELP_ID}`}
-                    onFocus={() => setEditing(true)}
-                    onBlur={() => setEditing(false)}
-                    onChange={(event) => {
-                        if (event.target.value === '') {
-                            return;
-                        }
-                        onValueChange(Number(event.target.value));
-                    }}
-                />
-            </ExportFieldUnit>
-        </ExportSettingRow>
-    );
-};
+}: LoudnessFieldProps): ReactElement => (
+    <ExportSettingRow column="right" name={<label htmlFor={id}>{label}</label>}>
+        <ExportFieldUnit unit={unit} unitId={`${id}-unit`}>
+            <ExportDecimalField
+                id={id}
+                min={min}
+                max={max}
+                value={value}
+                disabled={disabled}
+                describedBy={`${id}-unit ${LOUDNESS_HELP_ID}`}
+                onValueChange={onValueChange}
+            />
+        </ExportFieldUnit>
+    </ExportSettingRow>
+);
 
 type LoudnessProps = {
     draft: ExportDialogDraftModel;
     exporting: boolean;
 };
 
-export const ExportLoudnessChoice = ({ draft, exporting }: LoudnessProps): ReactElement => (
-    <ExportSettingRow column="right" name="Loudness">
-        <ExportSegments<ExportNormalization>
-            name="Loudness"
-            value={draft.normalization}
-            segments={[
-                { value: 'off', label: 'As mixed' },
-                { value: 'r128', label: `${withMinusSign(draft.targetLufs)} LUFS` },
-            ]}
-            disabled={exporting}
-            fill
-            describedBy={LOUDNESS_HELP_ID}
-            onChoose={draft.updateNormalization}
-        />
-    </ExportSettingRow>
-);
+/** What reaching the chosen loudness target does to the file. */
+const describeLoudnessTarget = (draft: ExportDialogDraftModel): string => {
+    const target = `${withMinusSign(draft.targetLufs)} LUFS`;
+    const ceiling = `${withMinusSign(padDecimal(draft.ceilingDbTp))} dBTP`;
+    return `Measures programme loudness and inter-sample peaks, then applies one gain to reach ${target} without exceeding ${ceiling}.`;
+};
+
+export const ExportLoudnessChoice = ({ draft, exporting }: LoudnessProps): ReactElement => {
+    const help = draft.normalization === 'r128' ? describeLoudnessTarget(draft) : null;
+    const name = (
+        <span className="flex items-center gap-1">
+            Loudness
+            {help ? <DawInfoTip about="Loudness">{help}</DawInfoTip> : null}
+        </span>
+    );
+    return (
+        <ExportSettingRow column="right" name={name}>
+            <ExportSegments<ExportNormalization>
+                name="Loudness"
+                value={draft.normalization}
+                segments={[
+                    { value: 'off', label: 'As mixed' },
+                    { value: 'r128', label: `${withMinusSign(draft.targetLufs)} LUFS` },
+                ]}
+                disabled={exporting}
+                fill
+                describedBy={help ? LOUDNESS_HELP_ID : undefined}
+                onChoose={draft.updateNormalization}
+            />
+            {help ? (
+                <span id={LOUDNESS_HELP_ID} className="sr-only">
+                    {help}
+                </span>
+            ) : null}
+        </ExportSettingRow>
+    );
+};
 
 export const ExportTargetLoudnessField = ({ draft, exporting }: LoudnessProps): ReactElement => (
     <LoudnessField
@@ -107,16 +115,3 @@ export const ExportCeilingField = ({ draft, exporting }: LoudnessProps): ReactEl
         onValueChange={draft.updateCeilingDbTp}
     />
 );
-
-/** The one explanatory line that stays on screen. */
-export const ExportLoudnessHelp = ({ draft }: { draft: ExportDialogDraftModel }): ReactElement => {
-    const target = `${withMinusSign(draft.targetLufs)} LUFS`;
-    const ceiling = `${withMinusSign(padDecimal(draft.ceilingDbTp))} dBTP`;
-    return (
-        <p id={LOUDNESS_HELP_ID} className="text-caption leading-[15px] text-balance text-text-tertiary">
-            {draft.normalization === 'r128'
-                ? `Measures programme loudness and inter-sample peaks, then applies one gain to reach ${target} without exceeding ${ceiling}.`
-                : 'No loudness gain is applied in As mixed. The true peak ceiling applies only when loudness normalization is selected.'}
-        </p>
-    );
-};

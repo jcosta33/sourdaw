@@ -15,7 +15,7 @@ import { type ClosedProps } from '#/components/closedProps';
 import { isMacPlatform } from '#/utils/platformCapabilities';
 import { cn } from '#/utils/Styles/cn';
 
-import { useValueScrub } from './useValueScrub';
+import { isAppShortcut, useValueScrub } from './useValueScrub';
 
 type ReadoutPrint = { text: string; unit?: string };
 
@@ -230,6 +230,9 @@ function useReadoutGestures({
             openEntry();
         },
         onKeyDown: (event: KeyboardEvent<HTMLDivElement>) => {
+            if (isAppShortcut(event)) {
+                return;
+            }
             if (event.key === 'Delete' || event.key === 'Backspace') {
                 event.preventDefault();
                 reset();
@@ -389,7 +392,8 @@ function ReadoutEntry({
             }}
             onKeyDown={handleKeyDown}
             className={cn(
-                'absolute bottom-0 h-6 w-full min-w-[6ch] rounded-sm bg-transparent p-0 text-text-primary',
+                // Named here: an input takes the font around the control, which can differ from the value's.
+                'absolute bottom-0 h-6 w-full min-w-[6ch] rounded-sm bg-transparent p-0 font-sans text-text-primary',
                 'outline-solid outline-1 outline-offset-1 outline-ring',
                 VALUE_TEXT_CLASS_NAME,
                 align === 'right' ? 'right-0 text-right' : 'left-0 text-left'

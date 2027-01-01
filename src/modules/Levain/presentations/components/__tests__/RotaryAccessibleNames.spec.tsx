@@ -37,14 +37,7 @@ describe('Levain rotary accessible names', () => {
 
     it('distinguishes the expression crossfade and vibrato range controls', () => {
         const patch = createDefaultPatch('violin-1');
-        render(
-            <ExpressionPanel
-                expression={patch.expression}
-                legato={patch.legato}
-                onChangeExp={vi.fn()}
-                onChangeLeg={vi.fn()}
-            />
-        );
+        render(<ExpressionPanel expression={patch.expression} onChangeExp={vi.fn()} />);
 
         expectSliders([
             'Dynamic crossfade',

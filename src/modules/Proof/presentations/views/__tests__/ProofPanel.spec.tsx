@@ -1451,7 +1451,7 @@ describe('ProofPanel', () => {
 
         renderProofPanel();
 
-        const inputMeter = screen.getByLabelText('IN peak left');
+        const inputMeter = screen.getByLabelText('In peak left');
         expect(inputMeter).toHaveAttribute('role', 'meter');
         expect(inputMeter).toHaveAttribute('aria-valuenow', '-12');
         expect(inputMeter).toHaveAttribute('aria-valuemin', '-60');

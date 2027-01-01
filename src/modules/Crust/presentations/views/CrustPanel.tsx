@@ -72,11 +72,7 @@ export const CrustPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
     };
 
     async function handleSelectStreamingPreset(preset: StreamingPreset): Promise<void> {
-        const writeCeiling = preset.id !== 'custom' ? numeric.capture(CRUST_PARAM_IDS.ceiling) : null;
-        const accepted = await setCrustStreamingPreset(deviceId, preset.id);
-        if (accepted && writeCeiling) {
-            writeCeiling(preset.tpCeiling);
-        }
+        await setCrustStreamingPreset(deviceId, preset.id);
     }
 
     function handleResetPeak(): void {
