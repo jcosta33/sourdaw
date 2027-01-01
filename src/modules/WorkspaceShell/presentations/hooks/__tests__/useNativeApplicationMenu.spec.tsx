@@ -70,6 +70,9 @@ const projectActions = vi.hoisted(() => ({
     getProjectSnapshotKey: vi.fn((createdAt: number) => `sourdaw:project:${createdAt}`),
     isOpenProjectKey: vi.fn((key: string) => key === `sourdaw:project:${projectState.createdAt}`),
     loadRecentProject: vi.fn<ProjectUseCases['loadRecentProject']>(async () => 'committed'),
+    offerBackupRecoveryForFailedOpen: vi.fn<ProjectUseCases['offerBackupRecoveryForFailedOpen']>(
+        async () => 'unavailable'
+    ),
     recentProjectChanges: { subscribe: vi.fn((_listener: () => void) => () => undefined) },
     // The registry's contract, kept behind spies: a withdrawal turns false every
     // check captured before it. Importing the real module from here would cross
@@ -86,6 +89,7 @@ const projectActions = vi.hoisted(() => ({
 }));
 
 vi.mock('#/modules/Project/stores', () => ({
+    projectLoadFailureStore: { value: null },
     projectStore: {
         get value() {
             projectState.reads += 1;
@@ -115,6 +119,7 @@ vi.mock('#/modules/Project/useCases', () => ({
     isOpenProjectKey: projectActions.isOpenProjectKey,
     loadRecentProject: projectActions.loadRecentProject,
     newProject: projectActions.newProject,
+    offerBackupRecoveryForFailedOpen: projectActions.offerBackupRecoveryForFailedOpen,
     pickAndImportProjectFile: projectActions.pickAndImportProjectFile,
     quiesceProjectSession: projectActions.quiesceProjectSession,
     recentProjectChanges: projectActions.recentProjectChanges,
@@ -380,6 +385,7 @@ describe('useNativeApplicationMenu', () => {
         projectActions.pickAndImportProjectFile.mockResolvedValue(true);
         projectActions.cancelProjectSessionQuiesce.mockReset().mockResolvedValue('rejected');
         projectActions.newProject.mockClear();
+        projectActions.getRecentProjects.mockReset().mockReturnValue([]);
         projectActions.loadRecentProject.mockClear();
         projectActions.pendingProjectReplacements.withdraw.mockClear();
         projectActions.recentProjectChanges.subscribe.mockClear();
@@ -2123,6 +2129,52 @@ describe('useNativeApplicationMenu', () => {
                 projectKey: 'sourdaw:project:1',
                 revision: 'revision-1',
             })
+        );
+    });
+
+    it('offers verified backup recovery when native Open Recent fails for a project with a projectId', async () => {
+        projectActions.getRecentProjects.mockReturnValue([
+            {
+                key: 'sourdaw:project:99',
+                name: 'Damaged Native Recent',
+                updatedAt: 1000,
+                projectId: '44444444-4444-4444-8444-444444444444',
+            },
+        ]);
+        projectActions.loadRecentProject.mockResolvedValueOnce('failed');
+        projectActions.offerBackupRecoveryForFailedOpen.mockResolvedValueOnce('recovered');
+
+        renderHook(() =>
+            useNativeApplicationMenu({
+                projectId: 'project',
+                name: 'Song',
+                createdAt: 1,
+                updatedAt: 2,
+                dirty: false,
+                loading: false,
+                keyRoot: 0,
+                scaleName: 'chromatic',
+                tuning: { name: 'Equal Temperament', frequencies: [] },
+                productionBrief: emptyProductionBrief,
+                initialized: true,
+            })
+        );
+
+        desktop.listener?.({
+            action: 'project:open-recent',
+            recentKey: 'sourdaw:project:99',
+        });
+
+        await vi.waitFor(() =>
+            expect(projectActions.offerBackupRecoveryForFailedOpen).toHaveBeenCalledWith({
+                projectId: '44444444-4444-4444-8444-444444444444',
+                projectName: 'Damaged Native Recent',
+                shouldContinue: expect.any(Function),
+            })
+        );
+        expect(notifications.notifyUser).toHaveBeenCalledWith(
+            'Opened a backup copy of "Damaged Native Recent".',
+            'info'
         );
     });
 });

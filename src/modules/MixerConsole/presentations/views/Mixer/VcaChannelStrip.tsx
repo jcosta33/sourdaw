@@ -1,5 +1,6 @@
-import { type KeyboardEvent, type MouseEvent, type ReactElement, useState } from 'react';
+import { type KeyboardEvent, type MouseEvent, type ReactElement, useId, useRef, useState } from 'react';
 
+import { type DrivenValueHandle } from '#/components/daw/drivenValueHandle';
 import { Fader } from '#/components/daw/Fader';
 import { FADER_MAX_GAIN, formatGainDb } from '#/utils/audioLevelLaw';
 import { cn } from '#/utils/Styles/cn';
@@ -10,6 +11,7 @@ import { type Track } from '../../../models/TrackViewTypes';
 import { useChannelStripActions } from '../../hooks/useChannelStripActions';
 import { useTracks } from '../../hooks/useTracks';
 
+import { AutomatedStripValue } from './expandedChannelStrip/AutomatedStripValue';
 import { ChannelStripContextMenu } from './expandedChannelStrip/ChannelStripContextMenu';
 import { ChannelStripName, describeStripKind } from './expandedChannelStrip/ChannelStripName';
 import { ArmRow, ChannelStripMuteSolo } from './expandedChannelStrip/ChannelStripToggles';
@@ -42,6 +44,8 @@ function VcaFaderSection({
     narrow: boolean;
 }): ReactElement {
     const { controlRef, onControlContextMenu, onControlKeyDown, invalidate } = menu;
+    const descriptionId = useId();
+    const drivenFaderRef = useRef<DrivenValueHandle>(null);
     const stepping = useKeyStepping();
     const level = withMinusSign(formatGainDb(actions.displayGain));
     return (
@@ -80,11 +84,23 @@ function VcaFaderSection({
                     defaultValue={1}
                     height="fill"
                     aria-label={`${track.name} gain`}
+                    aria-describedby={descriptionId}
+                    drivenValueRef={drivenFaderRef}
                 />
             </div>
             {narrow ? <ArmRow /> : null}
             <StripValueLine marks={<HiddenChannelBadge hidden={track.hidden} trackId={track.id} />}>
-                {level}
+                <AutomatedStripValue
+                    trackId={track.id}
+                    automationMode={track.automationMode}
+                    parameter="gain"
+                    value={level}
+                    baseValue={`${level} dB`}
+                    followsPlaying={!actions.isSettingGain && !stepping.isStepping}
+                    descriptionId={descriptionId}
+                    drivenValueRef={drivenFaderRef}
+                    signPlace="open"
+                />
             </StripValueLine>
         </>
     );

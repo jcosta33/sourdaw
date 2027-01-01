@@ -185,6 +185,8 @@ export type PreparedProjectDirectoryRead = {
     media: ReadonlyMap<string, Uint8Array>;
     /** Set for a shared project: its audio is still on the way, so none of it is missing yet. */
     audioArrivesFromSession?: true;
+    /** Set for a backup copy: its audio is already retained in browser storage and should load from IDB. */
+    audioFromBrowserStorage?: true;
     commitDocument: Awaited<ReturnType<typeof prepareExternalProjectDocument>>['commit'];
 };
 

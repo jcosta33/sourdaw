@@ -24,6 +24,7 @@ import { saveProject } from '../../useCases/projectPersistence/saveProject/saveP
 import { saveProjectBeforeReplacement } from '../../useCases/projectPersistence/saveProject/saveProjectBeforeReplacement';
 
 import { ArrangementSelector } from './ArrangementSelector';
+import { ProjectBackupsDialog } from './ProjectBackupsDialog';
 import { RecentProjectsSubmenu } from './RecentProjectsSubmenu';
 import { TemplateChooser } from './TemplateChooser';
 
@@ -69,9 +70,15 @@ type ProjectEntriesProps = {
     shortcuts: ProjectMenuShortcuts;
     onChooseTemplate: (category: TemplateCategory | 'all') => void;
     onChooseRename: () => void;
+    onChooseBackups: () => void;
 };
 
-const ProjectEntries = ({ shortcuts, onChooseTemplate, onChooseRename }: ProjectEntriesProps): ReactElement => (
+const ProjectEntries = ({
+    shortcuts,
+    onChooseTemplate,
+    onChooseRename,
+    onChooseBackups,
+}: ProjectEntriesProps): ReactElement => (
     <>
         <DropdownMenuItem data-testid="menu-new-project" onSelect={startNewProject}>
             New Project
@@ -93,6 +100,9 @@ const ProjectEntries = ({ shortcuts, onChooseTemplate, onChooseRename }: Project
         <DropdownMenuItem onSelect={onChooseRename}>Rename…</DropdownMenuItem>
         <DropdownMenuItem onSelect={openBrowserProjectTab}>Project Settings…</DropdownMenuItem>
         <DropdownMenuItem onSelect={toggleBranchManager}>Branch Manager…</DropdownMenuItem>
+        <DropdownMenuItem data-testid="menu-project-backups" onSelect={onChooseBackups}>
+            Automatic Backups…
+        </DropdownMenuItem>
 
         <DropdownMenuSeparator />
 
@@ -136,6 +146,31 @@ type RecentProjectsMenuProps = {
     describedBy?: string;
 };
 
+type ProjectMenuDialogsProps = {
+    templateChooserOpen: boolean;
+    templateChooserCategory: TemplateCategory | 'all';
+    backupsOpen: boolean;
+    onCloseTemplateChooser: () => void;
+    onCloseBackups: () => void;
+};
+
+const ProjectMenuDialogs = ({
+    templateChooserOpen,
+    templateChooserCategory,
+    backupsOpen,
+    onCloseTemplateChooser,
+    onCloseBackups,
+}: ProjectMenuDialogsProps): ReactElement => (
+    <>
+        <TemplateChooser
+            open={templateChooserOpen}
+            initialCategory={templateChooserCategory}
+            onClose={onCloseTemplateChooser}
+        />
+        <ProjectBackupsDialog open={backupsOpen} onClose={onCloseBackups} />
+    </>
+);
+
 /** The Project menu, on the key that holds the open project's name. */
 export const RecentProjectsMenu = ({
     name,
@@ -146,6 +181,7 @@ export const RecentProjectsMenu = ({
 }: RecentProjectsMenuProps): ReactElement => {
     const [templateChooserOpen, setTemplateChooserOpen] = useState(false);
     const [templateChooserCategory, setTemplateChooserCategory] = useState<TemplateCategory | 'all'>('all');
+    const [backupsOpen, setBackupsOpen] = useState(false);
     const [renamingArrangement, setRenamingArrangement] = useState(false);
     const renameChosenRef = useRef(false);
 
@@ -201,16 +237,17 @@ export const RecentProjectsMenu = ({
                         onChooseRename={() => {
                             renameChosenRef.current = true;
                         }}
+                        onChooseBackups={() => setBackupsOpen(true)}
                     />
                     <ArrangementSelector onRenamingChange={setRenamingArrangement} />
                 </DropdownMenuContent>
             </DropdownMenu>
-            <TemplateChooser
-                open={templateChooserOpen}
-                initialCategory={templateChooserCategory}
-                onClose={() => {
-                    setTemplateChooserOpen(false);
-                }}
+            <ProjectMenuDialogs
+                templateChooserOpen={templateChooserOpen}
+                templateChooserCategory={templateChooserCategory}
+                backupsOpen={backupsOpen}
+                onCloseTemplateChooser={() => setTemplateChooserOpen(false)}
+                onCloseBackups={() => setBackupsOpen(false)}
             />
         </>
     );

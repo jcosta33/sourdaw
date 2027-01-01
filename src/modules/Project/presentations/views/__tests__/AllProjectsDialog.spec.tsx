@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
+import { offerBackupRecoveryForFailedOpen } from '../../../useCases/projectBackups/offerBackupRecoveryForFailedOpen';
 import { listStoredProjects, type StoredProjectEntry } from '../../../useCases/recentProjects/listStoredProjects';
 import { openStoredProject } from '../../../useCases/recentProjects/openStoredProject';
 import { removeFromRecentProjects } from '../../../useCases/recentProjects/removeFromRecentProjects';
@@ -22,6 +23,10 @@ vi.mock('#/infra/store/useStore', () => ({
 
 vi.mock('#/utils/Notification/notifyUser', () => ({
     notifyUser: vi.fn(),
+}));
+
+vi.mock('../../../useCases/projectBackups/offerBackupRecoveryForFailedOpen', () => ({
+    offerBackupRecoveryForFailedOpen: vi.fn(),
 }));
 
 vi.mock('../../../useCases/recentProjects/listStoredProjects', () => ({
@@ -59,6 +64,7 @@ describe('AllProjectsDialog', () => {
         };
         vi.mocked(listStoredProjects).mockResolvedValue([]);
         vi.mocked(openStoredProject).mockResolvedValue('committed');
+        vi.mocked(offerBackupRecoveryForFailedOpen).mockResolvedValue('unavailable');
     });
 
     it('lists readable and unreadable stored projects without hiding others', async () => {
@@ -357,5 +363,29 @@ describe('AllProjectsDialog', () => {
         expect(onClose).not.toHaveBeenCalled();
         expect(row).toHaveAttribute('aria-disabled', 'false');
         expect(row).not.toBeDisabled();
+    });
+
+    it('offers verified backup recovery and closes when opening a failed project with a projectId', async () => {
+        const entry = readableEntry(1, {
+            name: 'Damaged Song',
+            projectId: '33333333-3333-4333-8333-333333333333',
+        });
+        const onClose = vi.fn();
+        vi.mocked(listStoredProjects).mockResolvedValue([entry]);
+        vi.mocked(openStoredProject).mockResolvedValue('failed');
+        vi.mocked(offerBackupRecoveryForFailedOpen).mockResolvedValue('recovered');
+
+        render(<AllProjectsDialog open onClose={onClose} />);
+        fireEvent.click(await screen.findByRole('button', { name: /Damaged Song/ }));
+
+        await waitFor(() =>
+            expect(offerBackupRecoveryForFailedOpen).toHaveBeenCalledWith({
+                projectId: '33333333-3333-4333-8333-333333333333',
+                projectName: 'Damaged Song',
+                shouldContinue: expect.any(Function),
+            })
+        );
+        expect(onClose).toHaveBeenCalledTimes(1);
+        expect(notifyUser).toHaveBeenCalledWith('Opened a backup copy of "Damaged Song".', 'info');
     });
 });

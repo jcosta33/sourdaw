@@ -228,11 +228,6 @@
       "count": 1
     }
   },
-  "src/modules/ControlSurface/presentations/views/HardwareMappingManager.tsx": {
-    "@eslint-react/naming-convention-ref-name": {
-      "count": 4
-    }
-  },
   "src/modules/CrdtDocument/presentations/views/BranchManagerDialog.tsx": {
     "no-void": {
       "count": 3

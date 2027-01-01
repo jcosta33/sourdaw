@@ -195,7 +195,7 @@ impl CrumbsVoice {
         self.source_sample_rate = params.source_sample_rate;
         self.choke_group = params.choke_group;
         self.playback_mode = params.playback_mode;
-        self.loop_mode = params.loop_mode;
+        self.loop_mode = params.effective_loop_mode();
         self.region_start = params.start_frame;
         self.loop_start = params.loop_start;
         self.loop_end = params.loop_end;
@@ -966,6 +966,26 @@ pub struct VoiceTriggerParams {
     pub filter_cutoff: f32,
     pub filter_resonance: f32,
     pub filter_type: FilterType,
+}
+
+impl VoiceTriggerParams {
+    /// Effective loop mode for playback and work-budget accounting.
+    ///
+    /// OneShot voices ignore note-off, so any looping mode would loop forever.
+    pub(crate) fn effective_loop_mode(&self) -> LoopMode {
+        match self.playback_mode {
+            PlaybackMode::OneShot => LoopMode::Off,
+            PlaybackMode::Sustain => self.loop_mode,
+        }
+    }
+
+    /// Whether triggering with these parameters can run the Forward loop seam crossfade.
+    pub(crate) fn seam_crossfade_possible(&self) -> bool {
+        self.effective_loop_mode() == LoopMode::Forward
+            && self.loop_crossfade > 0
+            && self.loop_start > self.start_frame
+            && (self.loop_end == 0 || self.loop_end > self.loop_start)
+    }
 }
 
 impl Default for VoiceTriggerParams {
@@ -2235,5 +2255,22 @@ mod tests {
             "after 24,000 output frames the loop must have wrapped, playhead at {}",
             voice.position()
         );
+    }
+
+    #[test]
+    fn oneshot_trigger_params_disable_seam_crossfade_even_with_preroll() {
+        let mut params = VoiceTriggerParams {
+            playback_mode: PlaybackMode::OneShot,
+            loop_mode: LoopMode::Forward,
+            loop_crossfade: 64,
+            start_frame: 0,
+            loop_start: 128,
+            loop_end: 512,
+            ..VoiceTriggerParams::default()
+        };
+        assert!(!params.seam_crossfade_possible());
+
+        params.playback_mode = PlaybackMode::Sustain;
+        assert!(params.seam_crossfade_possible());
     }
 }
