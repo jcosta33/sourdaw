@@ -86,7 +86,11 @@ const ShortcutKeysDisplay = ({ keys }: { keys: readonly string[] }): ReactElemen
         <span className="shrink-0 text-text-primary [word-spacing:1px]">
             {keys.map((combo, index) => (
                 <Fragment key={combo}>
-                    {index > 0 ? <span aria-hidden="true" className="mx-1.5 text-choice-idle">/</span> : null}
+                    {index > 0 ? (
+                        <span aria-hidden="true" className="mx-1.5 text-choice-idle">
+                            /
+                        </span>
+                    ) : null}
                     {formatShortcutCombo(combo)}
                 </Fragment>
             ))}
