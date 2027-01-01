@@ -337,6 +337,7 @@ const stampByActionType: Stamp = {
     createProjectFromTemplate: leaveUnstamped,
     setProductionBrief: leaveUnstamped,
     repairProjectData: leaveUnstamped,
+    setProjectPanLaw: leaveUnstamped,
     setProjectTuning: leaveUnstamped,
     setMidiOutput: leaveUnstamped,
     setTrackVca: leaveUnstamped,

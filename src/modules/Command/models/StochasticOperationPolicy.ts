@@ -297,6 +297,7 @@ export const commandRequiresSeedByActionType: { readonly [Type in AppActionType]
     createProjectFromTemplate: false,
     setProductionBrief: false,
     repairProjectData: false,
+    setProjectPanLaw: false,
     setProjectTuning: false,
     setMidiOutput: false,
     setTrackVca: false,

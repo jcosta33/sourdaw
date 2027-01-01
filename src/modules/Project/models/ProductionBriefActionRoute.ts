@@ -302,6 +302,7 @@ export const productionBriefRouteByActionType: { readonly [Type in AppActionType
     createProjectFromTemplate: 'content',
     setProductionBrief: 'brief',
     repairProjectData: 'repair',
+    setProjectPanLaw: 'content',
     setProjectTuning: 'content',
     setMidiOutput: 'content',
     setTrackVca: 'content',

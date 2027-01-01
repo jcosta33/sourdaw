@@ -364,6 +364,7 @@ const executionPolicyByActionType: { readonly [Type in AppActionType]: AppAction
     createProjectFromTemplate: defaultPolicy,
     setProductionBrief: defaultPolicy,
     repairProjectData: defaultPolicy,
+    setProjectPanLaw: defaultPolicy,
     setProjectTuning: defaultPolicy,
     setMidiOutput: defaultPolicy,
     setTrackVca: defaultPolicy,

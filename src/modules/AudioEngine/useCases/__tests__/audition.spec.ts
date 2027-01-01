@@ -71,6 +71,7 @@ function createTestTrackStrip(trackId: string, deviceNodes: BuiltinDeviceNode[] 
         vcaGainNode: createTestGainNode(),
         postFaderGain: createTestGainNode(),
         panNode: createTestStereoPannerNode(),
+        panLawGain: createTestGainNode(),
         meterNode: null,
         analyserNode: createMockAudioNode('analyser'),
         carrierGate: createTestGainNode(),

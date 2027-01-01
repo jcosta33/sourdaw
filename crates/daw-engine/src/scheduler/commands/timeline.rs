@@ -11,6 +11,7 @@ use crate::timeline::ClipPlayback;
 use crate::timeline::DeviceParamEvent;
 use crate::timeline::DeviceParamTarget;
 use crate::timeline::LoopPass;
+use crate::timeline::PanLaw;
 use crate::timeline::RetiredTimelineObject;
 use crate::timeline::TimelineClip;
 use std::sync::Arc;
@@ -131,6 +132,16 @@ impl AudioScheduler {
         smoothing: f32,
     ) -> Option<RetiredGraphObjects> {
         self.timeline.set_master_fader_target(value, smoothing);
+        None
+    }
+
+    pub(in crate::scheduler) fn handle_set_pan_law(
+        &mut self,
+        pan_law: PanLaw,
+        smoothing: Option<f32>,
+    ) -> Option<RetiredGraphObjects> {
+        self.timeline
+            .set_pan_law(pan_law, smoothing, self.sample_rate);
         None
     }
 

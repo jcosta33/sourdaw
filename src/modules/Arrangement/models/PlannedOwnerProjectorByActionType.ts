@@ -316,6 +316,7 @@ export const plannedOwnerProjectorByActionType: {
     createProjectFromTemplate: projectEveryOwner,
     setProductionBrief: projectEveryOwner,
     repairProjectData: projectEveryOwner,
+    setProjectPanLaw: projectEveryOwner,
     setProjectTuning: projectEveryOwner,
     setMidiOutput: projectEveryOwner,
     setTrackVca: projectEveryOwner,

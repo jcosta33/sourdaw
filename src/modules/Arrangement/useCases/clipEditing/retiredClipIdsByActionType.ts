@@ -316,6 +316,7 @@ const retiredClipIdsByActionType: {
     createProjectFromTemplate: retiresNoClip,
     setProductionBrief: retiresNoClip,
     repairProjectData: retiresNoClip,
+    setProjectPanLaw: retiresNoClip,
     setProjectTuning: retiresNoClip,
     setMidiOutput: retiresNoClip,
     setTrackVca: retiresNoClip,

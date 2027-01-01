@@ -508,6 +508,7 @@ export const trackProjectionByActionType: {
     createProjectFromTemplate: keepTrack,
     setProductionBrief: keepTrack,
     repairProjectData: keepTrack,
+    setProjectPanLaw: keepTrack,
     setProjectTuning: keepTrack,
     setTrackVca: projectTrackVca,
     setMidiOutput: projectTrackRoutingAction,

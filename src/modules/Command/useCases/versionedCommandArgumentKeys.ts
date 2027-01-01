@@ -7981,6 +7981,34 @@ const schemaDefinitions = [
         additionalProperties: false,
     },
     {
+        type: 'literal',
+        value: -3,
+    },
+    {
+        type: 'literal',
+        value: -4.5,
+    },
+    {
+        type: 'literal',
+        value: -6,
+    },
+    {
+        type: 'literal',
+        value: 0,
+    },
+    {
+        anyOf: [968, 969, 970, 971],
+    },
+    {
+        type: 'object',
+        properties: {
+            expectedPanLawDb: 972,
+            panLawDb: 972,
+        },
+        required: ['panLawDb'],
+        additionalProperties: false,
+    },
+    {
         type: 'object',
         properties: {
             frequencies: 87,
@@ -7992,8 +8020,8 @@ const schemaDefinitions = [
     {
         type: 'object',
         properties: {
-            expectedTuning: 968,
-            tuning: 968,
+            expectedTuning: 974,
+            tuning: 974,
         },
         required: ['tuning'],
         additionalProperties: false,
@@ -8015,7 +8043,7 @@ const schemaDefinitions = [
     {
         type: 'object',
         properties: {
-            kind: 971,
+            kind: 977,
             presetId: 1,
         },
         required: ['kind', 'presetId'],
@@ -8042,28 +8070,28 @@ const schemaDefinitions = [
         value: 'podcast',
     },
     {
-        anyOf: [974, 975, 976, 910, 977, 918],
+        anyOf: [980, 981, 982, 910, 983, 918],
     },
     {
         type: 'object',
         properties: {
-            kind: 973,
-            target: 978,
+            kind: 979,
+            target: 984,
         },
         required: ['kind', 'target'],
         additionalProperties: false,
     },
     {
-        anyOf: [972, 979],
+        anyOf: [978, 985],
     },
     {
         type: 'object',
         properties: {
-            after: 970,
-            before: 970,
+            after: 976,
+            before: 976,
             deviceId: 1,
             deviceIds: 2,
-            selection: 980,
+            selection: 986,
             trackId: 1,
         },
         required: ['after', 'before', 'deviceId', 'deviceIds', 'selection', 'trackId'],
@@ -8123,7 +8151,7 @@ const schemaDefinitions = [
     },
     {
         type: 'array',
-        items: 986,
+        items: 992,
     },
     {
         type: 'object',
@@ -8135,7 +8163,7 @@ const schemaDefinitions = [
         additionalProperties: false,
     },
     {
-        anyOf: [57, 988],
+        anyOf: [57, 994],
     },
     {
         type: 'object',
@@ -8147,7 +8175,7 @@ const schemaDefinitions = [
         additionalProperties: false,
     },
     {
-        anyOf: [57, 990],
+        anyOf: [57, 996],
     },
     {
         type: 'object',
@@ -8158,12 +8186,12 @@ const schemaDefinitions = [
             estimatedDuration: 0,
             gapSeconds: 0,
             id: 1,
-            markers: 987,
+            markers: 993,
             name: 1,
             notes: 1,
-            programChange: 989,
+            programChange: 995,
             projectPath: 157,
-            timeSignature: 991,
+            timeSignature: 997,
         },
         required: [
             'autoStop',
@@ -8183,14 +8211,14 @@ const schemaDefinitions = [
     },
     {
         type: 'array',
-        items: 992,
+        items: 998,
     },
     {
         type: 'object',
         properties: {
             autoAdvance: 13,
             countInBars: 0,
-            items: 993,
+            items: 999,
             name: 1,
         },
         required: ['autoAdvance', 'countInBars', 'items', 'name'],
@@ -8199,9 +8227,9 @@ const schemaDefinitions = [
     {
         type: 'object',
         properties: {
-            expected: 994,
+            expected: 1000,
             label: 1,
-            replacement: 994,
+            replacement: 1000,
         },
         required: ['expected', 'label', 'replacement'],
         additionalProperties: false,
@@ -8265,7 +8293,7 @@ const schemaDefinitions = [
     {
         type: 'object',
         properties: {
-            kind: 1001,
+            kind: 1007,
         },
         required: ['kind'],
         additionalProperties: false,
@@ -8277,7 +8305,7 @@ const schemaDefinitions = [
     {
         type: 'object',
         properties: {
-            kind: 1003,
+            kind: 1009,
         },
         required: ['kind'],
         additionalProperties: false,
@@ -8289,7 +8317,7 @@ const schemaDefinitions = [
     {
         type: 'object',
         properties: {
-            kind: 1005,
+            kind: 1011,
         },
         required: ['kind'],
         additionalProperties: false,
@@ -8301,20 +8329,20 @@ const schemaDefinitions = [
     {
         type: 'object',
         properties: {
-            kind: 1007,
+            kind: 1013,
             value: 0,
         },
         required: ['kind', 'value'],
         additionalProperties: false,
     },
     {
-        anyOf: [1002, 1004, 1006, 1008],
+        anyOf: [1008, 1010, 1012, 1014],
     },
     {
         type: 'object',
         properties: {
-            after: 1009,
-            before: 1009,
+            after: 1015,
+            before: 1015,
             deviceId: 1,
             deviceIds: 2,
             trackId: 1,
@@ -8431,12 +8459,12 @@ const schemaDefinitions = [
         value: 'arrange',
     },
     {
-        anyOf: [1021, 112],
+        anyOf: [1027, 112],
     },
     {
         type: 'object',
         properties: {
-            mode: 1022,
+            mode: 1028,
         },
         required: ['mode'],
         additionalProperties: false,
@@ -8449,7 +8477,7 @@ const schemaDefinitions = [
         type: 'object',
         properties: {
             index: 0,
-            type: 1024,
+            type: 1030,
         },
         required: ['index', 'type'],
         additionalProperties: false,
@@ -8461,7 +8489,7 @@ const schemaDefinitions = [
     {
         type: 'object',
         properties: {
-            type: 1026,
+            type: 1032,
         },
         required: ['type'],
         additionalProperties: false,
@@ -8473,7 +8501,7 @@ const schemaDefinitions = [
     {
         type: 'object',
         properties: {
-            type: 1028,
+            type: 1034,
         },
         required: ['type'],
         additionalProperties: false,
@@ -8503,7 +8531,7 @@ const schemaDefinitions = [
         additionalProperties: false,
     },
     {
-        anyOf: [1025, 1027, 1029, 1030, 1031, 1032],
+        anyOf: [1031, 1033, 1035, 1036, 1037, 1038],
     },
     {
         type: 'literal',
@@ -8514,19 +8542,19 @@ const schemaDefinitions = [
         value: 'tie',
     },
     {
-        anyOf: [120, 649, 80, 1034, 1035],
+        anyOf: [120, 649, 80, 1040, 1041],
     },
     {
         type: 'object',
         properties: {
             active: 13,
             gateMul: 0,
-            noteSelector: 1033,
+            noteSelector: 1039,
             octaveOffset: 0,
             probability: 0,
             ratchet: 0,
             semitoneOffset: 0,
-            stepType: 1036,
+            stepType: 1042,
             velocity: 0,
             velocityOverride: 13,
         },
@@ -8546,15 +8574,15 @@ const schemaDefinitions = [
     },
     {
         type: 'array',
-        items: 1037,
+        items: 1043,
     },
     {
         type: 'object',
         properties: {
             deviceId: 1,
-            expectedSteps: 1038,
+            expectedSteps: 1044,
             processorId: 1,
-            steps: 1038,
+            steps: 1044,
         },
         required: ['processorId', 'steps'],
         additionalProperties: false,
@@ -8589,7 +8617,7 @@ const schemaDefinitions = [
         value: 'pitchBend',
     },
     {
-        anyOf: [657, 649, 1042],
+        anyOf: [657, 649, 1048],
     },
     {
         type: 'object',
@@ -8597,20 +8625,20 @@ const schemaDefinitions = [
             afterBeat: 0,
             beforeBeat: 0,
             id: 1,
-            kind: 1043,
+            kind: 1049,
         },
         required: ['afterBeat', 'beforeBeat', 'id', 'kind'],
         additionalProperties: false,
     },
     {
         type: 'array',
-        items: 1044,
+        items: 1050,
     },
     {
         type: 'object',
         properties: {
             beatDelta: 0,
-            coordinates: 1045,
+            coordinates: 1051,
         },
         required: ['beatDelta', 'coordinates'],
         additionalProperties: false,
@@ -8623,7 +8651,7 @@ const schemaDefinitions = [
             expectedLoopOriginBeat: 460,
             expectedOffset: 0,
             loopOriginBeat: 460,
-            midiRowCoordinates: 1046,
+            midiRowCoordinates: 1052,
             offset: 0,
             rowLiftBeats: 0,
         },
@@ -8725,12 +8753,12 @@ const schemaDefinitions = [
         value: 'redo',
     },
     {
-        anyOf: [1057, 509],
+        anyOf: [1063, 509],
     },
     {
         type: 'object',
         properties: {
-            direction: 1058,
+            direction: 1064,
             feedback: 430,
             slotId: 1,
         },
@@ -8748,7 +8776,7 @@ const schemaDefinitions = [
         additionalProperties: false,
     },
     {
-        anyOf: [1059, 1060],
+        anyOf: [1065, 1066],
     },
     {
         type: 'object',
@@ -8780,8 +8808,8 @@ const schemaDefinitions = [
     {
         type: 'object',
         properties: {
-            from: 1064,
-            to: 1064,
+            from: 1070,
+            to: 1070,
         },
         required: ['from', 'to'],
         additionalProperties: false,
@@ -8791,7 +8819,7 @@ const schemaDefinitions = [
         properties: {
             clipId: 1,
             expectedEndBeat: 0,
-            loopChange: 1065,
+            loopChange: 1071,
             newEndBeat: 0,
         },
         required: ['clipId', 'newEndBeat'],
@@ -8808,7 +8836,7 @@ const schemaDefinitions = [
             expectedStartBeat: 0,
             loopOriginBeat: 460,
             midiOffsetBeats: 460,
-            midiRowCoordinates: 1046,
+            midiRowCoordinates: 1052,
             newStartBeat: 0,
         },
         required: ['clipId', 'newStartBeat'],
@@ -8863,9 +8891,9 @@ const schemaDefinitions = [
     {
         type: 'object',
         properties: {
-            expectedPatch: 1071,
+            expectedPatch: 1077,
             modulatorId: 1,
-            patch: 1071,
+            patch: 1077,
         },
         required: ['modulatorId', 'patch'],
         additionalProperties: false,
@@ -9223,57 +9251,58 @@ const schemaIdByActionType = {
     setPlayback: 966,
     setPreRollBars: 905,
     setProductionBrief: 967,
-    setProjectTuning: 969,
-    setProofPatchSelection: 981,
+    setProjectPanLaw: 973,
+    setProjectTuning: 975,
+    setProofPatchSelection: 987,
     setPunchEnabled: 958,
     setPunchIn: 624,
     setPunchOut: 624,
-    setRaveBlend: 982,
-    setScratchPadSectionColor: 983,
-    setSectionColor: 984,
-    setSend: 985,
-    setSetlist: 995,
-    setSnapValue: 996,
-    setSoloSafe: 997,
-    setTempo: 998,
-    setTimeSignature: 999,
-    setToasterFactoryKit: 1000,
-    setToasterMasterGain: 1010,
-    setTrackColor: 1011,
-    setTrackGain: 1012,
-    setTrackHeight: 1013,
-    setTrackInput: 1014,
-    setTrackNotes: 1015,
-    setTrackOutput: 1016,
-    setTrackPan: 1017,
-    setTrackVca: 1018,
-    setWarpAlgorithm: 1019,
-    setWarpPitchShift: 1020,
-    setWorkspaceMode: 1023,
-    setYeastArpPattern: 1039,
-    setYeastProcessorBypass: 1040,
-    setYeastProcessorParam: 1041,
-    slipClipContent: 1047,
-    soloTrack: 1048,
-    splitClip: 1049,
+    setRaveBlend: 988,
+    setScratchPadSectionColor: 989,
+    setSectionColor: 990,
+    setSend: 991,
+    setSetlist: 1001,
+    setSnapValue: 1002,
+    setSoloSafe: 1003,
+    setTempo: 1004,
+    setTimeSignature: 1005,
+    setToasterFactoryKit: 1006,
+    setToasterMasterGain: 1016,
+    setTrackColor: 1017,
+    setTrackGain: 1018,
+    setTrackHeight: 1019,
+    setTrackInput: 1020,
+    setTrackNotes: 1021,
+    setTrackOutput: 1022,
+    setTrackPan: 1023,
+    setTrackVca: 1024,
+    setWarpAlgorithm: 1025,
+    setWarpPitchShift: 1026,
+    setWorkspaceMode: 1029,
+    setYeastArpPattern: 1045,
+    setYeastProcessorBypass: 1046,
+    setYeastProcessorParam: 1047,
+    slipClipContent: 1053,
+    soloTrack: 1054,
+    splitClip: 1055,
     startMacroRecording: 135,
     stopMacroRecording: 272,
     stopPlayback: 135,
-    stretchAutomation: 1050,
-    stripSilence: 1051,
-    switchMonitor: 1052,
-    switchTrackAlternative: 1053,
-    thinAutomation: 1054,
+    stretchAutomation: 1056,
+    stripSilence: 1057,
+    switchMonitor: 1058,
+    switchTrackAlternative: 1059,
+    thinAutomation: 1060,
     toggleAdjustmentLayer: 584,
     toggleChatPanel: 135,
-    toggleChordTrack: 1055,
-    toggleClipGainEnvelope: 1056,
+    toggleChordTrack: 1061,
+    toggleClipGainEnvelope: 1062,
     toggleControlRoomDim: 135,
     toggleControlRoomMono: 135,
     toggleCountIn: 958,
     toggleInspector: 135,
     toggleLoop: 135,
-    toggleLoopRecord: 1061,
+    toggleLoopRecord: 1067,
     toggleMetronome: 135,
     toggleNodeView: 135,
     togglePlayback: 135,
@@ -9285,20 +9314,20 @@ const schemaIdByActionType = {
     toggleSidebar: 135,
     toggleSoloSafe: 191,
     toggleUndoTree: 135,
-    transposeNotes: 1062,
-    triggerScene: 1063,
-    trimClipEnd: 1066,
-    trimClipStart: 1067,
+    transposeNotes: 1068,
+    triggerScene: 1069,
+    trimClipEnd: 1072,
+    trimClipStart: 1073,
     undo: 135,
     unfreezeTrack: 191,
-    ungroupTracks: 1068,
-    updateChordEvent: 1069,
-    updateMidiFxParam: 1070,
-    updateModulator: 1072,
-    variationMidi: 1073,
+    ungroupTracks: 1074,
+    updateChordEvent: 1075,
+    updateMidiFxParam: 1076,
+    updateModulator: 1078,
+    variationMidi: 1079,
     zoomToFit: 135,
     zoomToSelection: 135,
-    zoomTracksVertical: 1074,
+    zoomTracksVertical: 1080,
 } as const satisfies Readonly<Record<AppActionType, number>>;
 
 function isRecord(value: unknown): value is Record<string, unknown> {

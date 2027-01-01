@@ -32,4 +32,25 @@ describe('notifyUser', () => {
 
         expect(emit).toHaveBeenCalledWith('ui.notify', { message: 'Action available', level: 'info', action });
     });
+
+    it('emits secondaryActions when provided as a non-empty array', () => {
+        const primary = { label: 'Try again', isValid: () => true, execute: vi.fn() };
+        const secondary = [{ label: 'Download copy', isValid: () => true, execute: vi.fn() }];
+        notifyUser('Could not save', 'error', primary, secondary);
+
+        expect(emit).toHaveBeenCalledWith('ui.notify', {
+            message: 'Could not save',
+            level: 'error',
+            action: primary,
+            secondaryActions: secondary,
+        });
+    });
+
+    it('omits secondaryActions when given an empty array', () => {
+        const primary = { label: 'Undo', isValid: () => true, execute: vi.fn() };
+        notifyUser('Action available', 'info', primary, []);
+
+        expect(emit).toHaveBeenCalledWith('ui.notify', { message: 'Action available', level: 'info', action: primary });
+        expect(Object.hasOwn(emit.mock.calls[0]![1], 'secondaryActions')).toBe(false);
+    });
 });

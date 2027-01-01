@@ -383,6 +383,7 @@ const HANDLER_MINTED_ID_READERS: { readonly [Type in AppActionType]: HandlerMint
     createProjectFromTemplate: noHandlerMintedIds,
     setProductionBrief: noHandlerMintedIds,
     repairProjectData: noHandlerMintedIds,
+    setProjectPanLaw: noHandlerMintedIds,
     setProjectTuning: noHandlerMintedIds,
     setMidiOutput: noHandlerMintedIds,
     setTrackVca: noHandlerMintedIds,

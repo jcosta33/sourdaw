@@ -382,6 +382,7 @@ const plannedBusByActionType: {
     createProjectFromTemplate: unchangedBus,
     setProductionBrief: unchangedBus,
     repairProjectData: unchangedBus,
+    setProjectPanLaw: unchangedBus,
     setProjectTuning: unchangedBus,
     setMidiOutput: unchangedBus,
     setTrackVca: unchangedBus,

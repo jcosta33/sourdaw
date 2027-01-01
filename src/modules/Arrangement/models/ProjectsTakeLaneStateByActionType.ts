@@ -297,6 +297,7 @@ export const projectsTakeLaneStateByActionType: { readonly [Type in AppActionTyp
     createProjectFromTemplate: false,
     setProductionBrief: false,
     repairProjectData: false,
+    setProjectPanLaw: false,
     setProjectTuning: false,
     setMidiOutput: false,
     setTrackVca: false,

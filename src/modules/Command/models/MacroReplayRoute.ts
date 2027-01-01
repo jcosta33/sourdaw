@@ -361,6 +361,7 @@ export const macroReplayRouteByActionType: { readonly [Type in AppActionType]: M
     createProjectFromTemplate: replayRoute,
     setProductionBrief: replayRoute,
     repairProjectData: replayRoute,
+    setProjectPanLaw: replayRoute,
     setProjectTuning: replayRoute,
     setMidiOutput: replayRoute,
     setTrackVca: replayRoute,

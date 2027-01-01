@@ -311,6 +311,7 @@ export const automationRecordingPolicyByActionType: {
     createProjectFromTemplate: noPolicy,
     setProductionBrief: noPolicy,
     repairProjectData: noPolicy,
+    setProjectPanLaw: noPolicy,
     setProjectTuning: noPolicy,
     setMidiOutput: noPolicy,
     setTrackVca: noPolicy,

@@ -117,6 +117,8 @@ vi.mock('#/modules/CrdtDocument/useCases', () => ({
     }),
     resetCrdtProject: vi.fn(),
     exportSdawFile: vi.fn(),
+    exportRootCrdtDocument: vi.fn(),
+    settledProjectRevisionMatchesLiveIgnoringSaveWrites: vi.fn(() => true),
     prepareExternalProjectDocument: vi.fn(() => {
         throw new Error('Unexpected directory read in this fixture');
     }),

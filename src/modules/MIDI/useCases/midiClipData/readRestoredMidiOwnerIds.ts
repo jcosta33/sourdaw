@@ -313,6 +313,7 @@ const restoredMidiOwnerIdsByActionType: {
     createProjectFromTemplate: noOwnerIds,
     setProductionBrief: noOwnerIds,
     repairProjectData: noOwnerIds,
+    setProjectPanLaw: noOwnerIds,
     setProjectTuning: noOwnerIds,
     setMidiOutput: noOwnerIds,
     setTrackVca: noOwnerIds,

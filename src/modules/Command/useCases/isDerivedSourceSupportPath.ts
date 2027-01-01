@@ -323,6 +323,7 @@ const DERIVED_SOURCE_SUPPORT_PATHS: { readonly [Type in AppActionType]: SupportP
     createProjectFromTemplate: noSupportPath,
     setProductionBrief: noSupportPath,
     repairProjectData: noSupportPath,
+    setProjectPanLaw: noSupportPath,
     setProjectTuning: noSupportPath,
     setMidiOutput: noSupportPath,
     setTrackVca: noSupportPath,

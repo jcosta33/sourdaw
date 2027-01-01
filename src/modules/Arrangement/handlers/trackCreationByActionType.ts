@@ -305,6 +305,7 @@ export const trackCreationByActionType: { readonly [Type in AppActionType]: Trac
     createProjectFromTemplate: 'unplanned',
     setProductionBrief: 'none',
     repairProjectData: 'none',
+    setProjectPanLaw: 'none',
     setProjectTuning: 'none',
     setMidiOutput: 'none',
     setTrackVca: 'none',

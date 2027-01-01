@@ -306,6 +306,7 @@ export const clipSatelliteReplacementByActionType: {
     createProjectFromTemplate: noReplacements,
     setProductionBrief: noReplacements,
     repairProjectData: noReplacements,
+    setProjectPanLaw: noReplacements,
     setProjectTuning: noReplacements,
     setMidiOutput: noReplacements,
     setTrackVca: noReplacements,

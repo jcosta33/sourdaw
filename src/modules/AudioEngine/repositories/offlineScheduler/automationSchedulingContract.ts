@@ -1,3 +1,5 @@
+import { type PanLawDb } from '#/utils/audioLevelLaw';
+
 import { type AutomationLane } from '../../models/AutomationViewTypes';
 import { type AudioDeviceStrategy } from '../deviceStrategy/AudioDeviceStrategy';
 
@@ -78,6 +80,8 @@ export type ScheduleTrackAutomationInput = {
      */
     trackGainNode: { gain: AudioParam };
     trackPanNode: { pan: AudioParam };
+    trackPanLawGain?: { gain: AudioParam };
+    panLawDb?: PanLawDb;
     /** App-owned graph bindings keyed by the persisted `send:<busId>` target. */
     sendAutomationParams?: ReadonlyMap<string, AudioParam>;
     deviceEntries: ScheduleTrackAutomationDeviceEntry[];

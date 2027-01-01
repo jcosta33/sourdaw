@@ -306,6 +306,7 @@ export const indirectMutationByActionType: {
     createProjectFromTemplate: indirectMutationRules.none,
     setProductionBrief: indirectMutationRules.none,
     repairProjectData: indirectMutationRules.none,
+    setProjectPanLaw: indirectMutationRules.none,
     setProjectTuning: indirectMutationRules.none,
     setMidiOutput: indirectMutationRules.none,
     setTrackVca: indirectMutationRules.none,

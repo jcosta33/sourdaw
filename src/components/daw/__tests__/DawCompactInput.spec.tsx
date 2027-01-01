@@ -24,4 +24,26 @@ describe('DawCompactInput', () => {
             'text-xs'
         );
     });
+
+    it('inherits typography and drops box padding when size is inherit', () => {
+        render(<DawCompactInput size="inherit" aria-label="v" />);
+        const input = screen.getByRole('textbox', { name: 'v' });
+        expect(input).toHaveClass(
+            'h-auto',
+            'p-0',
+            'text-[length:inherit]',
+            'leading-[inherit]',
+            '[font-weight:inherit]',
+            'daw-recess',
+            'min-w-0'
+        );
+        expect(input).not.toHaveClass('h-8', 'h-6', 'px-[13px]', 'py-[5px]', 'text-sm', 'text-xs');
+    });
+
+    it('keeps inline surface classes and drops text-[11px] when size is inherit', () => {
+        render(<DawCompactInput size="inherit" variant="inline" aria-label="v" />);
+        const input = screen.getByRole('textbox', { name: 'v' });
+        expect(input).toHaveClass('bg-transparent', 'text-inherit', 'min-h-5');
+        expect(input).not.toHaveClass('text-[11px]');
+    });
 });

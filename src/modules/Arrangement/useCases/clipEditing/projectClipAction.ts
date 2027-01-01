@@ -418,6 +418,7 @@ const projectClipActionByActionType: {
     createProjectFromTemplate: keepState,
     setProductionBrief: keepState,
     repairProjectData: keepState,
+    setProjectPanLaw: keepState,
     setProjectTuning: keepState,
     setTrackVca: keepState,
     setMidiOutput: projectTrackRouting,

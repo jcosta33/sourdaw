@@ -422,6 +422,7 @@ const relinkPrefixStepByActionType: {
     createProjectFromTemplate: keepTracks,
     setProductionBrief: keepTracks,
     repairProjectData: keepTracks,
+    setProjectPanLaw: keepTracks,
     setProjectTuning: keepTracks,
     setMidiOutput: keepTracks,
     setTrackVca: keepTracks,

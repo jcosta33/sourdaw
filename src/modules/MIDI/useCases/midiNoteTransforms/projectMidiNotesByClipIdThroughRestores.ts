@@ -507,6 +507,7 @@ const notesProjectionByActionType: {
     createProjectFromTemplate: noNotesProjection,
     setProductionBrief: noNotesProjection,
     repairProjectData: noNotesProjection,
+    setProjectPanLaw: noNotesProjection,
     setProjectTuning: noNotesProjection,
     setMidiOutput: noNotesProjection,
     setTrackVca: noNotesProjection,

@@ -271,6 +271,9 @@ pub(crate) enum GraphRefusal {
         to_frame: u64,
     },
     MasterGainNegative,
+    InvalidPanLaw {
+        pan_law_db: f64,
+    },
 
     NotHostedParameterId {
         parameter_id: String,

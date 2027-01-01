@@ -343,6 +343,7 @@ const REQUIRED_ID_ARGUMENTS: { readonly [Type in AppActionType]: RequiredIdArgum
     createProjectFromTemplate: ruleDrivenArguments,
     setProductionBrief: ruleDrivenArguments,
     repairProjectData: ruleDrivenArguments,
+    setProjectPanLaw: ruleDrivenArguments,
     setProjectTuning: ruleDrivenArguments,
     setMidiOutput: ruleDrivenArguments,
     setTrackVca: ruleDrivenArguments,

@@ -330,6 +330,7 @@ export const deviceChainMutationTrackIdByActionType: {
     createProjectFromTemplate: noMutatedTrack,
     setProductionBrief: noMutatedTrack,
     repairProjectData: noMutatedTrack,
+    setProjectPanLaw: noMutatedTrack,
     setProjectTuning: noMutatedTrack,
     setMidiOutput: noMutatedTrack,
     setTrackVca: noMutatedTrack,

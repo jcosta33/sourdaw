@@ -460,6 +460,7 @@ const plannedSendByActionType: {
     createProjectFromTemplate: unchangedSend,
     setProductionBrief: unchangedSend,
     repairProjectData: unchangedSend,
+    setProjectPanLaw: unchangedSend,
     setProjectTuning: unchangedSend,
     setMidiOutput: unchangedSend,
     setTrackVca: unchangedSend,

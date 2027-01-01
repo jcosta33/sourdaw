@@ -477,6 +477,7 @@ export const macroReplayCreateByActionType: {
     createProjectFromTemplate: notAGeneratedCreate,
     setProductionBrief: notAGeneratedCreate,
     repairProjectData: notAGeneratedCreate,
+    setProjectPanLaw: notAGeneratedCreate,
     setProjectTuning: notAGeneratedCreate,
     setMidiOutput: notAGeneratedCreate,
     setTrackVca: notAGeneratedCreate,

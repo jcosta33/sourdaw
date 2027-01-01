@@ -320,6 +320,7 @@ export const semanticDiffClassificationByActionType: {
     createProjectFromTemplate: NONE,
     setProductionBrief: { project: true, overwrite: true },
     repairProjectData: NONE,
+    setProjectPanLaw: { project: true, overwrite: true },
     setProjectTuning: { project: true, overwrite: true },
     setMidiOutput: NONE,
     setTrackVca: NONE,

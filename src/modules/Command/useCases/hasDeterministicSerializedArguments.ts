@@ -317,6 +317,7 @@ const SERIALIZED_ARGUMENTS_CHECKS: { readonly [Type in AppActionType]: Serialize
     createProjectFromTemplate: anyArguments,
     setProductionBrief: anyArguments,
     repairProjectData: anyArguments,
+    setProjectPanLaw: anyArguments,
     setProjectTuning: anyArguments,
     setMidiOutput: anyArguments,
     setTrackVca: anyArguments,

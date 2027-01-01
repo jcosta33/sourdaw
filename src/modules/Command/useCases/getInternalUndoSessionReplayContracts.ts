@@ -122,6 +122,7 @@ function createReversibleReplayContract(
         | 'setClapAuxReturn'
         | 'setClipDenoiseAudio'
         | 'setClipFollowAction'
+        | 'setProjectPanLaw'
         | 'setProjectTuning'
 ): SessionActionContract {
     return {
@@ -321,6 +322,7 @@ export function getInternalUndoSessionReplayContracts(): readonly SessionActionC
         createReversibleReplayContract('setClapAuxReturn'),
         createReversibleReplayContract('setClipDenoiseAudio'),
         createReversibleReplayContract('setClipFollowAction'),
+        createReversibleReplayContract('setProjectPanLaw'),
         createReversibleReplayContract('setProjectTuning'),
         ...createVerticalZoomReplayContracts(),
         // Not agent commands, but a person's velocity transforms undo across a reload;

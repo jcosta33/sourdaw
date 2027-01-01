@@ -4,6 +4,7 @@
 
 mod automation;
 mod clips;
+mod pan_law;
 mod routing;
 mod sends;
 mod strips;

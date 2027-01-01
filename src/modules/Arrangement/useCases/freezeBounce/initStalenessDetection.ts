@@ -1,4 +1,5 @@
 import { subgraphPrintInputsMatch, subscribeSubgraphPrintInputStores } from '#/modules/AudioEngine/useCases';
+import { projectStore } from '#/modules/Project/stores';
 import { FREEZE_BAKE_VERSION } from '#/utils/frozenBufferTail';
 
 import { updateTrack } from '../../repositories/track/updateTrack';
@@ -41,6 +42,18 @@ function bakedUnderOlderRules(track: Track): boolean {
  *
  * Conforms to R8: Staleness Detection.
  */
+function subscribePanLawChanges(onPanLawChange: () => void): () => void {
+    let lastPanLawDb = projectStore.value?.panLawDb;
+    return projectStore.subscribe((project) => {
+        const nextPanLawDb = project?.panLawDb;
+        if (nextPanLawDb === lastPanLawDb) {
+            return;
+        }
+        lastPanLawDb = nextPanLawDb;
+        onPanLawChange();
+    });
+}
+
 export function initStalenessDetection(): () => void {
     const seen = new Map<string, FreezePrintInput>();
     let evaluating = false;
@@ -110,11 +123,13 @@ export function initStalenessDetection(): () => void {
     }
 
     const unsubscribe = subscribeSubgraphPrintInputStores(evaluate);
+    const unsubscribeProject = subscribePanLawChanges(evaluate);
 
     // Unsubscribing is what stops evaluation: no write reaches `evaluate` after it. A pass already
     // running finishes, but against cleared state it can only record first sightings.
     return () => {
         seen.clear();
         unsubscribe();
+        unsubscribeProject();
     };
 }

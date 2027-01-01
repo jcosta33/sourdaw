@@ -324,6 +324,7 @@ export const legacyRangeRemovalByActionType: {
     createProjectFromTemplate: notLegacyRangeWrite,
     setProductionBrief: notLegacyRangeWrite,
     repairProjectData: notLegacyRangeWrite,
+    setProjectPanLaw: notLegacyRangeWrite,
     setProjectTuning: notLegacyRangeWrite,
     setMidiOutput: notLegacyRangeWrite,
     setTrackVca: notLegacyRangeWrite,

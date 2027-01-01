@@ -302,6 +302,7 @@ export const clipLifecycleKindByActionType: { readonly [Type in AppActionType]: 
     createProjectFromTemplate: 'none',
     setProductionBrief: 'none',
     repairProjectData: 'none',
+    setProjectPanLaw: 'none',
     setProjectTuning: 'none',
     setMidiOutput: 'none',
     setTrackVca: 'none',

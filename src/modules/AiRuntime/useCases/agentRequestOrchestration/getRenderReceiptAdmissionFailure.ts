@@ -312,6 +312,7 @@ const renderReceiptGateByActionType: GateLookup = {
     createProjectFromTemplate: notRenderReceiptGated,
     setProductionBrief: notRenderReceiptGated,
     repairProjectData: notRenderReceiptGated,
+    setProjectPanLaw: notRenderReceiptGated,
     setProjectTuning: notRenderReceiptGated,
     setMidiOutput: notRenderReceiptGated,
     setTrackVca: notRenderReceiptGated,

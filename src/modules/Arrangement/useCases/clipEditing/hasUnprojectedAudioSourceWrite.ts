@@ -355,6 +355,7 @@ const hasUnprojectedAudioSourceWriteByActionType: {
     createProjectFromTemplate: noUnprojectedWrite,
     setProductionBrief: noUnprojectedWrite,
     repairProjectData: noUnprojectedWrite,
+    setProjectPanLaw: noUnprojectedWrite,
     setProjectTuning: noUnprojectedWrite,
     setMidiOutput: noUnprojectedWrite,
     setTrackVca: noUnprojectedWrite,

@@ -113,8 +113,8 @@ class FakeObjectStore {
         private readonly staged: Map<string, string | null>
     ) {}
 
-    get(key: string): FakeRequest<string | null> {
-        return this.request(() => this.committed.get(key) ?? null);
+    get(key: string): FakeRequest<string | undefined> {
+        return this.request(() => this.committed.get(key));
     }
 
     put(value: string, key: string): FakeRequest<undefined> {

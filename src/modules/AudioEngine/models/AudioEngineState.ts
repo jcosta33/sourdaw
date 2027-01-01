@@ -6,6 +6,7 @@
  * consumers keep importing from this path.
  */
 
+import type { PanLawDb } from '#/utils/audioLevelLaw';
 import type { ToasterDeviceControls } from './AudioEngineStateOwners/AudioDeviceNode';
 import type {
     AudioDeviceWaitResult,
@@ -84,6 +85,7 @@ export type AudioEngine = {
     suspend(): Promise<void>;
     setMasterGain(value: number): void;
     getMasterGain(): number;
+    setPanLaw(panLawDb: PanLawDb): void;
     /** Apply control-room monitoring to the listening path only; never the programme. */
     setControlRoomMonitoring(monitoring: ControlRoomMonitoring): void;
     getState(): AudioEngineState;

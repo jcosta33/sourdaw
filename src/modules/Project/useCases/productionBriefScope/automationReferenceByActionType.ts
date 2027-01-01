@@ -311,6 +311,7 @@ export const automationReferenceByActionType: {
     createProjectFromTemplate: automationReferenceRules.namesLaneOrContent,
     setProductionBrief: automationReferenceRules.namesLaneOrContent,
     repairProjectData: automationReferenceRules.namesLaneOrContent,
+    setProjectPanLaw: automationReferenceRules.namesLaneOrContent,
     setProjectTuning: automationReferenceRules.namesLaneOrContent,
     setMidiOutput: automationReferenceRules.namesLaneOrContent,
     setTrackVca: automationReferenceRules.namesLaneOrContent,

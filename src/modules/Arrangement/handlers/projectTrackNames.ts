@@ -367,6 +367,7 @@ export const trackNameProjectionByActionType: {
     createProjectFromTemplate: keepTrackNames,
     setProductionBrief: keepTrackNames,
     repairProjectData: keepTrackNames,
+    setProjectPanLaw: keepTrackNames,
     setProjectTuning: keepTrackNames,
     setMidiOutput: keepTrackNames,
     setTrackVca: keepTrackNames,
