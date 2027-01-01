@@ -1,13 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { DEFAULT_PATCH } from '../../../models/GlutenPatch';
-import {
-    describePreset,
-    formatSpokenHertz,
-    formatSpokenMilliseconds,
-    formatSpokenStep,
-    formatValue,
-} from '../formatGlutenValue';
+import { describePreset, formatGlutenKnobValue, formatValue } from '../formatGlutenValue';
 
 describe('formatValue', () => {
     it.each([
@@ -38,62 +32,66 @@ describe('formatValue', () => {
     });
 });
 
-describe('formatSpokenMilliseconds', () => {
+describe('formatGlutenKnobValue for ms', () => {
     it.each([
-        [0.05, '50 µs'],
-        [10, '10 ms'],
-        [10.1, '10.1 ms'],
-        [10.120000000000001, '10.12 ms'],
-        [1.001, '1.001 ms'],
-        [1000, '1 s'],
-        [1001, '1.001 s'],
-        [1000.1, '1.0001 s'],
-    ])('says %s as %s', (value, expected) => {
-        expect(formatSpokenMilliseconds(value)).toBe(expected);
+        [0.05, 3, '50 µs'],
+        [0.05, 4, '50 µs'],
+        [0.0501, 4, '50.1 µs'],
+        [10, 2, '10 ms'],
+        [10.1, 2, '10.1 ms'],
+        [10.120000000000001, 2, '10.12 ms'],
+        [1.001, 3, '1.001 ms'],
+        [1000, 1, '1.00 s'],
+        [1001, 1, '1.001 s'],
+        [1000.1, 1, '1.0001 s'],
+        [0.05, 2, '50 µs'],
+        [1.55, 2, '1.55 ms'],
+        [2.05, 2, '2.05 ms'],
+        [12, 2, '12 ms'],
+        [12.05, 2, '12.05 ms'],
+    ])('formats %s ms with fineDecimals %s as %s', (value, fineDecimals, expected) => {
+        expect(formatGlutenKnobValue(value, fineDecimals, 'ms')).toBe(expected);
     });
 });
 
-describe('formatSpokenHertz', () => {
+describe('formatGlutenKnobValue for Hz', () => {
     it.each([
-        [440, '440 Hz'],
-        [80.5, '80.5 Hz'],
-        [999.96, '1 kHz'],
-        [1010, '1.01 kHz'],
-        [1001, '1.001 kHz'],
-        [1000.1, '1.0001 kHz'],
-        [19_999.999999999996, '20 kHz'],
-    ])('says %s as %s', (value, expected) => {
-        expect(formatSpokenHertz(value)).toBe(expected);
+        [440, 1, '440 Hz'],
+        [80.5, 1, '80.5 Hz'],
+        [999.96, 1, '1 kHz'],
+        [1010, 0, '1.01 kHz'],
+        [1001, 0, '1.001 kHz'],
+        [1000.1, 1, '1.0001 kHz'],
+        [19_999.999999999996, 0, '20 kHz'],
+    ])('formats %s Hz with fineDecimals %s as %s', (value, fineDecimals, expected) => {
+        expect(formatGlutenKnobValue(value, fineDecimals, 'Hz')).toBe(expected);
     });
 });
 
-describe('formatSpokenStep', () => {
+describe('formatGlutenKnobValue for stepped units', () => {
     it.each([
-        [3, 0.05, 'dB', '+3.0 dB'],
-        [3.0500000000000003, 0.05, 'dB', '+3.05 dB'],
-        [0, 0.05, 'dB', '0.0 dB'],
-        [-4.55, 0.05, 'dB', '−4.55 dB'],
-        [-17.95, 0.05, 'dB', '−17.95 dB'],
-        [6, 0.05, 'dB-width', '6.0 dB'],
-        [6.05, 0.05, 'dB-width', '6.05 dB'],
-        [8, 0.05, ':1', '8.0:1'],
-        [4.05, 0.05, ':1', '4.05:1'],
-        [20, 0.05, ':1', '∞:1'],
-        [50, 0.1, '%', '50%'],
-        [50.1, 0.1, '%', '50.1%'],
-        [0.501 * 100, 0.1, '%', '50.1%'],
-        // Link, a share of one stepped by 0.001, so by 0.1 of a percent.
-        [65, 0.1, '%', '65%'],
-        [65.1, 0.1, '%', '65.1%'],
-        // Xfmr, Odd and Even.
-        [0.25, 0.001, undefined, '0.25'],
-        [0.251, 0.001, undefined, '0.251'],
-        // Color, printed to the thousandth.
-        [0.01, 0.0001, 'thousandths', '0.010'],
-        [0.003, 0.0001, 'thousandths', '0.003'],
-        [0.0031, 0.0001, 'thousandths', '0.0031'],
-    ] as const)('says %s, stepped by %s, in %s as %s', (value, finestStep, unit, expected) => {
-        expect(formatSpokenStep(value, finestStep, unit)).toBe(expected);
+        [3, 2, 'dB', '+3.0 dB'],
+        [3.0500000000000003, 2, 'dB', '+3.05 dB'],
+        [0, 2, 'dB', '0.0 dB'],
+        [-4.55, 2, 'dB', '−4.55 dB'],
+        [-17.95, 2, 'dB', '−17.95 dB'],
+        [6, 2, 'dB-width', '6.0 dB'],
+        [6.05, 2, 'dB-width', '6.05 dB'],
+        [8, 2, ':1', '8.0:1'],
+        [4.05, 2, ':1', '4.05:1'],
+        [20, 2, ':1', '∞:1'],
+        [50, 1, '%', '50%'],
+        [50.1, 1, '%', '50.1%'],
+        [0.501, 3, 'mix', '50.1%'],
+        [0.65, 3, 'link', '65%'],
+        [0.651, 3, 'link', '65.1%'],
+        [0.25, 3, undefined, '0.25'],
+        [0.251, 3, undefined, '0.251'],
+        [0.01, 4, 'thousandths', '0.010'],
+        [0.003, 4, 'thousandths', '0.003'],
+        [0.0031, 4, 'thousandths', '0.0031'],
+    ] as const)('formats %s with fineDecimals %s in %s as %s', (value, fineDecimals, unit, expected) => {
+        expect(formatGlutenKnobValue(value, fineDecimals, unit)).toBe(expected);
     });
 
     it.each([
@@ -103,21 +101,8 @@ describe('formatSpokenStep', () => {
         [6, 'dB-width'],
         [19.5, ':1'],
         [0.5, undefined],
-    ] as const)('says %s in %s as it is printed when the print hides no step', (value, unit) => {
-        expect(formatSpokenStep(value, 0.5, unit)).toBe(formatValue(value, unit));
-    });
-});
-
-// Look is a time, so the milliseconds helper says it, in the unit it is printed in.
-describe('formatSpokenMilliseconds for Look', () => {
-    it.each([
-        [0.05, '50 µs'],
-        [1.55, '1.55 ms'],
-        [2.05, '2.05 ms'],
-        [12, '12 ms'],
-        [12.05, '12.05 ms'],
-    ])('says %s as %s', (value, expected) => {
-        expect(formatSpokenMilliseconds(value)).toBe(expected);
+    ] as const)('formats %s in %s at coarse precision when fineDecimals matches coarse step', (value, unit) => {
+        expect(formatGlutenKnobValue(value, 1, unit)).toBe(formatValue(value, unit));
     });
 });
 

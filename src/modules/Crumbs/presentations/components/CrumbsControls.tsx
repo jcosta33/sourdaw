@@ -16,13 +16,6 @@ import {
     formatResonance,
     formatSeconds,
     formatSemitones,
-    formatSpokenCents,
-    formatSpokenCutoff,
-    formatSpokenPan,
-    formatSpokenPercent,
-    formatSpokenResonance,
-    formatSpokenSeconds,
-    formatSpokenSemitones,
 } from '../helpers/formatCrumbsValue';
 
 import type { CrumbsPersistedParamId } from '../../models/CrumbsParameterMap';
@@ -99,8 +92,7 @@ const PitchAndStackGroup = ({
                 size="panel-lg"
                 name="Tune"
                 value={tune}
-                valueText={formatSemitones(tune)}
-                spokenText={formatSpokenSemitones(tune)}
+                formatValue={(v, fineDecimals) => formatSemitones(v, fineDecimals)}
                 min={-24}
                 max={24}
                 step={0.1}
@@ -112,10 +104,11 @@ const PitchAndStackGroup = ({
                 size="panel"
                 name="Voices"
                 value={voiceStack.stackCount}
-                valueText={`${voiceStack.stackCount}`}
+                formatValue={(v) => String(Math.round(v))}
                 min={1}
                 max={8}
                 step={1}
+                fineStep={1}
                 defaultValue={1}
                 onChange={(v, isTransient) => onStackChange({ stackCount: Math.round(v) }, isTransient)}
             />
@@ -123,8 +116,7 @@ const PitchAndStackGroup = ({
                 size="panel"
                 name="Detune"
                 value={voiceStack.detuneSpread}
-                valueText={formatCents(voiceStack.detuneSpread)}
-                spokenText={formatSpokenCents(voiceStack.detuneSpread)}
+                formatValue={(v, fineDecimals) => formatCents(v, fineDecimals)}
                 min={0}
                 max={100}
                 step={0.5}
@@ -137,8 +129,7 @@ const PitchAndStackGroup = ({
                 size="panel"
                 name="Spread"
                 value={voiceStack.stackSpread}
-                valueText={formatPercent(voiceStack.stackSpread)}
-                spokenText={formatSpokenPercent(voiceStack.stackSpread)}
+                formatValue={(v, fineDecimals) => formatPercent(v, fineDecimals)}
                 min={0}
                 max={1}
                 step={0.01}
@@ -164,8 +155,7 @@ const EnvelopeGroup = ({
                 size="panel"
                 name="Attack"
                 value={envelope.attack}
-                valueText={formatSeconds(envelope.attack)}
-                spokenText={formatSpokenSeconds(envelope.attack)}
+                formatValue={(v, fineDecimals) => formatSeconds(v, fineDecimals)}
                 min={0.001}
                 max={2}
                 step={0.001}
@@ -177,8 +167,7 @@ const EnvelopeGroup = ({
                 size="panel"
                 name="Hold"
                 value={envelope.hold}
-                valueText={formatSeconds(envelope.hold)}
-                spokenText={formatSpokenSeconds(envelope.hold)}
+                formatValue={(v, fineDecimals) => formatSeconds(v, fineDecimals)}
                 min={0}
                 max={2}
                 step={0.001}
@@ -189,8 +178,7 @@ const EnvelopeGroup = ({
                 size="panel"
                 name="Decay"
                 value={envelope.decay}
-                valueText={formatSeconds(envelope.decay)}
-                spokenText={formatSpokenSeconds(envelope.decay)}
+                formatValue={(v, fineDecimals) => formatSeconds(v, fineDecimals)}
                 min={0.001}
                 max={5}
                 step={0.001}
@@ -202,8 +190,7 @@ const EnvelopeGroup = ({
                 size="panel"
                 name="Sustain"
                 value={envelope.sustain}
-                valueText={formatPercent(envelope.sustain)}
-                spokenText={formatSpokenPercent(envelope.sustain)}
+                formatValue={(v, fineDecimals) => formatPercent(v, fineDecimals)}
                 min={0}
                 max={1}
                 step={0.01}
@@ -214,8 +201,7 @@ const EnvelopeGroup = ({
                 size="panel"
                 name="Release"
                 value={envelope.release}
-                valueText={formatSeconds(envelope.release)}
-                spokenText={formatSpokenSeconds(envelope.release)}
+                formatValue={(v, fineDecimals) => formatSeconds(v, fineDecimals)}
                 min={0.001}
                 max={10}
                 step={0.001}
@@ -239,8 +225,7 @@ const FilterGroup = ({
             size="panel-lg"
             name="Cutoff"
             value={filterCutoff}
-            valueText={formatCutoff(filterCutoff)}
-            spokenText={formatSpokenCutoff(filterCutoff)}
+            formatValue={(v, fineDecimals) => formatCutoff(v, fineDecimals)}
             min={MIN_AUDIBLE_FREQ_HZ}
             max={MAX_AUDIBLE_FREQ_HZ}
             step={10}
@@ -252,8 +237,7 @@ const FilterGroup = ({
             size="panel"
             name="Resonance"
             value={filterResonance}
-            valueText={formatResonance(filterResonance)}
-            spokenText={formatSpokenResonance(filterResonance)}
+            formatValue={(v, fineDecimals) => formatResonance(v, fineDecimals)}
             min={0.5}
             max={20}
             step={0.1}
@@ -273,8 +257,7 @@ const OutputGroup = ({
             size="panel-lg"
             name="Gain"
             value={masterGain}
-            valueText={formatPercent(masterGain)}
-            spokenText={formatSpokenPercent(masterGain)}
+            formatValue={(v, fineDecimals) => formatPercent(v, fineDecimals)}
             min={0}
             max={2}
             step={0.01}
@@ -285,8 +268,7 @@ const OutputGroup = ({
             size="panel"
             name="Pan"
             value={pan}
-            valueText={formatPan(pan)}
-            spokenText={formatSpokenPan(pan)}
+            formatValue={(v, fineDecimals) => formatPan(v, fineDecimals)}
             min={-1}
             max={1}
             step={0.01}

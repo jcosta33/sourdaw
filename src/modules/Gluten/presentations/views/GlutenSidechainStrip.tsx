@@ -9,7 +9,7 @@ import { GlutenDividedGroup, GlutenDividedRow } from '../components/GlutenDivide
 import { GlutenKeyPlace, GlutenKnobCell } from '../components/GlutenKnobCell';
 import { GlutenLampKey } from '../components/GlutenLampKey';
 import { GlutenReadout } from '../components/GlutenReadout';
-import { formatSpokenHertz, formatSpokenStep, formatValue } from '../helpers/formatGlutenValue';
+import { formatGlutenKnobValue, formatValue } from '../helpers/formatGlutenValue';
 import { gateFor } from '../helpers/glutenPanelGates';
 
 import { GlutenKnob } from './GlutenKnob';
@@ -36,8 +36,7 @@ const HighPassGroup = ({ deviceId, patch }: SidechainGroupProps): ReactElement =
                 size="panel-sm"
                 name="SC HPF"
                 value={patch.scHpfFreq}
-                valueText={formatValue(patch.scHpfFreq, 'Hz')}
-                spokenText={formatSpokenHertz(patch.scHpfFreq)}
+                formatValue={(v, fineDecimals) => formatGlutenKnobValue(v, fineDecimals, 'Hz')}
                 min={20}
                 max={500}
                 step={1}
@@ -66,8 +65,7 @@ const LowPassGroup = ({ deviceId, patch }: SidechainGroupProps): ReactElement =>
                 size="panel-sm"
                 name="SC LPF"
                 value={patch.scLpfFreq}
-                valueText={formatValue(patch.scLpfFreq, 'Hz')}
-                spokenText={formatSpokenHertz(patch.scLpfFreq)}
+                formatValue={(v, fineDecimals) => formatGlutenKnobValue(v, fineDecimals, 'Hz')}
                 min={1000}
                 max={MAX_AUDIBLE_FREQ_HZ}
                 step={100}
@@ -97,8 +95,7 @@ const SidechainEqGroup = ({ deviceId, patch }: SidechainGroupProps): ReactElemen
                     size="panel-sm"
                     name="SC EQ"
                     value={patch.scEqFreq}
-                    valueText={formatValue(patch.scEqFreq, 'Hz')}
-                    spokenText={formatSpokenHertz(patch.scEqFreq)}
+                    formatValue={(v, fineDecimals) => formatGlutenKnobValue(v, fineDecimals, 'Hz')}
                     min={MIN_AUDIBLE_FREQ_HZ}
                     max={MAX_AUDIBLE_FREQ_HZ}
                     step={10}
@@ -114,11 +111,10 @@ const SidechainEqGroup = ({ deviceId, patch }: SidechainGroupProps): ReactElemen
                     size="panel-sm"
                     name="EQ Gain"
                     value={patch.scEqGain}
-                    valueText={formatValue(patch.scEqGain, 'dB')}
+                    formatValue={(v, fineDecimals) => formatGlutenKnobValue(v, fineDecimals, 'dB')}
                     min={-18}
                     max={18}
                     step={0.5}
-                    spokenText={formatSpokenStep(patch.scEqGain, 0.05, 'dB')}
                     defaultValue={0}
                     gate={gateFor(patch, GLUTEN_PARAM_IDS.scEqGain, 'EQ Gain')}
                 />
@@ -130,7 +126,7 @@ const SidechainEqGroup = ({ deviceId, patch }: SidechainGroupProps): ReactElemen
                     size="panel-sm"
                     name="EQ Q"
                     value={patch.scEqQ}
-                    valueText={formatValue(patch.scEqQ)}
+                    formatValue={(v, fineDecimals) => formatGlutenKnobValue(v, fineDecimals)}
                     min={0.1}
                     max={10}
                     step={0.1}

@@ -1,70 +1,63 @@
+import { formatStepDecimals } from '#/components/daw/knobMath';
+
 import { type GlutenPatch } from '../../models/GlutenPatch';
 
 import { clampToRange, glutenRatioRange } from './glutenControlRanges';
 import { gateFor } from './glutenPanelGates';
 import { TOPOLOGY_META } from './glutenTypeAndStyle';
 
-/**
- * A time as a screen reader says it, where the printed text rounds more coarsely than its knob steps. It keeps
- * the finest step, a fine drag's 0.001 ms or 0.1 ms, and drops needless zeros.
- */
-export function formatSpokenMilliseconds(value: number): string {
+export type GlutenKnobUnit = 'dB' | 'dB-width' | ':1' | '%' | 'mix' | 'link' | 'ms' | 'Hz' | 'thousandths';
+
+function formatKnobMilliseconds(value: number, fineDecimals: number): string {
     if (value < 1) {
-        return `${Math.round(value * 1000)} µs`;
+        return `${formatStepDecimals(value * 1000, 0, Math.max(0, fineDecimals - 3))} µs`;
     }
     if (value >= 1000) {
-        return `${Number((value / 1000).toFixed(4))} s`;
+        return `${formatStepDecimals(value / 1000, 2, fineDecimals + 3)} s`;
     }
-    return `${Number(value.toFixed(3))} ms`;
+    if (value < 2) {
+        return `${Number(value.toFixed(Math.max(2, fineDecimals)))} ms`;
+    }
+    return `${Number(value.toFixed(fineDecimals))} ms`;
 }
 
-/**
- * A frequency as a screen reader says it, for the same reason. It keeps the finest step of a fine drag on any
- * frequency knob, 0.1 Hz, and drops needless zeros.
- */
-export function formatSpokenHertz(value: number): string {
-    const hertz = Number(value.toFixed(1));
+function formatKnobHertz(value: number, fineDecimals: number): string {
+    const hertz = Number(value.toFixed(fineDecimals));
     if (hertz >= 1000) {
-        return `${Number((hertz / 1000).toFixed(4))} kHz`;
+        return `${Number((hertz / 1000).toFixed(fineDecimals + 3))} kHz`;
     }
     return `${hertz} Hz`;
 }
 
-/** The decimals each unit is printed with. A share is a percentage here, and a bare number has no unit. */
-const PRINTED_DECIMALS = { dB: 1, 'dB-width': 1, ':1': 1, '%': 0, thousandths: 3, bare: 2 } as const;
-
-/**
- * A value as a screen reader says it: as printed, with more decimals only where the print would hide a step the
- * knob can take.
- */
-export function formatSpokenStep(
-    value: number,
-    finestStep: number,
-    unit?: Exclude<keyof typeof PRINTED_DECIMALS, 'bare'>
-): string {
-    if (unit === ':1' && value >= 20) {
-        return '∞:1';
+/** Formats a Gluten knob value with its fine-step decimal budget for both display and `aria-valuetext`. */
+export function formatGlutenKnobValue(value: number, fineDecimals: number, unit?: GlutenKnobUnit): string {
+    if (unit === ':1') {
+        return value >= 20 ? '∞:1' : `${formatStepDecimals(value, 1, fineDecimals)}:1`;
     }
-
-    const finestDecimals = Math.ceil(-Math.log10(finestStep));
-    const stepped = Number(value.toFixed(finestDecimals));
-    let decimals: number = PRINTED_DECIMALS[unit ?? 'bare'];
-    while (decimals < finestDecimals && Number(value.toFixed(decimals)) !== stepped) {
-        decimals += 1;
-    }
-    const number = value.toFixed(decimals);
-
     if (unit === 'dB') {
+        const number = formatStepDecimals(value, 1, fineDecimals);
         const sign = value > 0 ? '+' : '';
         return `${sign}${number.replace('-', '−')} dB`;
     }
     if (unit === 'dB-width') {
-        return `${number} dB`;
+        return `${formatStepDecimals(value, 1, fineDecimals)} dB`;
     }
     if (unit === 'thousandths') {
-        return number;
+        return formatStepDecimals(value, 3, fineDecimals);
     }
-    return `${number}${unit ?? ''}`;
+    if (unit === undefined) {
+        return formatStepDecimals(value, 2, fineDecimals);
+    }
+    if (unit === '%') {
+        return `${formatStepDecimals(value, 0, fineDecimals)}%`;
+    }
+    if (unit === 'mix' || unit === 'link') {
+        return `${formatStepDecimals(value * 100, 0, Math.max(0, fineDecimals - 2))}%`;
+    }
+    if (unit === 'ms') {
+        return formatKnobMilliseconds(value, fineDecimals);
+    }
+    return formatKnobHertz(value, fineDecimals);
 }
 
 function formatMilliseconds(value: number): string {
