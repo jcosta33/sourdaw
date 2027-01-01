@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { registerProjectLifecycle } from '#/app/registerProjectLifecycle';
 import { markerStore, trackStore } from '#/modules/Arrangement/stores';
 import { automationStore } from '#/modules/Automation/stores';
+import { DEFAULT_PAN_LAW_DB, type PanLawDb } from '#/utils/audioLevelLaw';
 
 import { hydrateModuleStoresFromProjectData } from '../hydrateModuleStoresFromProjectData';
 import { type HydratableProjectData } from '../isHydratableProjectData';
@@ -16,6 +17,7 @@ const mocks = vi.hoisted(() => ({
     hydrateClipWarpStates: vi.fn(),
     hydrateModulationState: vi.fn(),
     hydrateCvGateState: vi.fn(),
+    setPanLawValue: vi.fn(),
     setSidechainRoutes: vi.fn(),
     restoreTransportSnapshot: vi.fn(),
 }));
@@ -25,6 +27,11 @@ vi.mock('#/modules/Arrangement/useCases', async (importOriginal) => ({
     restoreAdjustmentLayerSnapshot: mocks.restoreAdjustmentLayerSnapshot,
     hydrateClipGainEnvelopes: mocks.hydrateClipGainEnvelopes,
     hydrateClipWarpStates: mocks.hydrateClipWarpStates,
+}));
+
+vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/AudioEngine/useCases')>()),
+    setPanLawValue: mocks.setPanLawValue,
 }));
 
 vi.mock('#/modules/Automation/useCases', async (importOriginal) => ({
@@ -73,9 +80,13 @@ type HydratableProjectDataOverrides = Pick<
     | 'transport'
     | 'vcaGroups'
     | 'yeast'
->;
+> & {
+    meta?: Partial<HydratableProjectData['meta']>;
+};
 
 function createHydratableProjectData(overrides: HydratableProjectDataOverrides = {}): HydratableProjectData {
+    const { meta: metaOverrides, ...restOverrides } = overrides;
+
     return {
         version: 1,
         meta: {
@@ -85,9 +96,10 @@ function createHydratableProjectData(overrides: HydratableProjectDataOverrides =
             keyRoot: 0,
             scaleName: 'Major',
             tuning: { name: 'Equal temperament', frequencies: [] },
+            ...metaOverrides,
         },
         arrangement: { tracks: [] },
-        ...overrides,
+        ...restOverrides,
     };
 }
 
@@ -165,6 +177,26 @@ describe('hydrateModuleStoresFromProjectData', () => {
         expect(mocks.hydrateGrooveTemplates).toHaveBeenCalledWith({ templates: [], assignments: [] });
         expect(mocks.hydrateYeastState).toHaveBeenCalledWith(undefined);
         expect(mocks.setSidechainRoutes).toHaveBeenCalledWith([]);
+        expect(mocks.setPanLawValue).toHaveBeenCalledWith(DEFAULT_PAN_LAW_DB);
+    });
+
+    it('forwards explicit project panLawDb to AudioEngine', () => {
+        hydrateModuleStoresFromProjectData(createHydratableProjectData({ meta: { panLawDb: -6 } }));
+
+        expect(mocks.setPanLawValue).toHaveBeenCalledExactlyOnceWith(-6);
+    });
+
+    it('normalizes -0 panLawDb to +0 before pushing to AudioEngine', () => {
+        hydrateModuleStoresFromProjectData(createHydratableProjectData({ meta: { panLawDb: -0 } }));
+
+        expect(mocks.setPanLawValue).toHaveBeenCalledOnce();
+        expect(Object.is(mocks.setPanLawValue.mock.calls[0]?.[0], 0)).toBe(true);
+    });
+
+    it('falls back to DEFAULT_PAN_LAW_DB when persisted panLawDb is invalid', () => {
+        hydrateModuleStoresFromProjectData(createHydratableProjectData({ meta: { panLawDb: -12 as PanLawDb } }));
+
+        expect(mocks.setPanLawValue).toHaveBeenCalledExactlyOnceWith(DEFAULT_PAN_LAW_DB);
     });
 
     it('forwards the device-keyed yeast racks to the Yeast module untouched', () => {
