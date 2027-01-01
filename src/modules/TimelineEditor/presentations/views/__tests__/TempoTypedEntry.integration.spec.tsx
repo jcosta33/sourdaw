@@ -1,6 +1,6 @@
 import * as Automerge from '@automerge/automerge';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { TooltipProvider } from '#/components/ui/tooltip';
@@ -30,10 +30,35 @@ import {
 
 import { TempoEditor } from '../TempoEditor';
 
+// The suite stubs tooltips out; here they take focus and Escape as they do in the app.
+vi.unmock('#/components/ui/tooltip');
+
+const dispatched = vi.hoisted((): Promise<unknown>[] => []);
+const askedFor = vi.hoisted((): unknown[] => []);
+
+vi.mock('#/modules/Command/useCases', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('#/modules/Command/useCases')>();
+    return {
+        ...actual,
+        executeUserAppAction: (...args: Parameters<typeof actual.executeUserAppAction>) => {
+            const run = actual.executeUserAppAction(...args);
+            dispatched.push(run);
+            askedFor.push(args[0]);
+            return run;
+        },
+    };
+});
+
 function documentHeads(): string[] {
     flushAutomergeStorageWrites();
     const document = getCrdtDoc('root');
     return document ? Automerge.getHeads(document) : [];
+}
+
+async function settleWrites(): Promise<void> {
+    await act(async () => {
+        await Promise.all(dispatched);
+    });
 }
 
 function renderTempoEditor(): void {
@@ -60,6 +85,8 @@ function getTempoInput(): HTMLInputElement {
 
 describe('typed tempo entry', () => {
     beforeEach(() => {
+        dispatched.length = 0;
+        askedFor.length = 0;
         fillActionDispatchRegisteredPorts();
         Container.clear();
         setNotificationEventBus(
@@ -96,16 +123,17 @@ describe('typed tempo entry', () => {
 
         fireEvent.keyDown(field, { key: '1' });
         const input = getTempoInput();
+        expect(input).toHaveFocus();
         expect(input).toHaveValue(1);
 
         fireEvent.change(input, { target: { value: '128.55' } });
         fireEvent.keyDown(input, { key: 'Enter' });
         fireEvent.blur(input);
 
-        await waitFor(() => {
-            expect(transportStore.value?.tempo).toBe(128.55);
-            expect(undoHistoryStore.value?.past).toHaveLength(1);
-        });
+        await settleWrites();
+        expect(askedFor).toEqual([{ type: 'setTempo', payload: { bpm: 128.55 } }]);
+        expect(transportStore.value?.tempo).toBe(128.55);
+        expect(undoHistoryStore.value?.past).toHaveLength(1);
         flushAutomergeStorageWrites();
         expect(getCrdtDoc('root')).toMatchObject({ transport: { tempo: 128.55 } });
 
@@ -124,7 +152,7 @@ describe('typed tempo entry', () => {
         expect(getCrdtDoc('root')).toMatchObject({ transport: { tempo: 128.55 } });
     });
 
-    it('cancels entry without closing the editor or writing', () => {
+    it('cancels entry without closing the editor or writing', async () => {
         const headsBefore = documentHeads();
         const field = openTempoPopover();
         act(() => field.focus());
@@ -134,6 +162,8 @@ describe('typed tempo entry', () => {
         fireEvent.change(input, { target: { value: '145' } });
         fireEvent.keyDown(input, { key: 'Escape' });
 
+        await settleWrites();
+        expect(askedFor).toEqual([]);
         expect(screen.getByRole('dialog', { name: 'Tempo' })).toBeInTheDocument();
         const settledField = screen.getByRole('spinbutton', { name: 'Tempo BPM' });
         expect(settledField).not.toBeInstanceOf(HTMLInputElement);
@@ -144,7 +174,7 @@ describe('typed tempo entry', () => {
         expect(documentHeads()).toEqual(headsBefore);
     });
 
-    it.each(['120', '', '9999', 'not a number'])('does not write %s on blur', async (typed) => {
+    it.each(['120', '', '19', '301', '9999', 'not a number'])('does not write %s on blur', async (typed) => {
         const headsBefore = documentHeads();
         const field = openTempoPopover();
         act(() => field.focus());
@@ -154,10 +184,8 @@ describe('typed tempo entry', () => {
         fireEvent.change(input, { target: { value: typed } });
         fireEvent.blur(input);
 
-        await act(async () => {
-            await Promise.resolve();
-        });
-
+        await settleWrites();
+        expect(askedFor).toEqual([]);
         expect(screen.getByRole('spinbutton', { name: 'Tempo BPM' })).not.toBeInstanceOf(HTMLInputElement);
         expect(undoHistoryStore.value?.past).toHaveLength(0);
         expect(transportStore.value?.tempo).toBe(120);
@@ -176,10 +204,10 @@ describe('typed tempo entry', () => {
         fireEvent.change(input, { target: { value: '136' } });
         fireEvent.keyDown(input, { key: 'Enter' });
 
-        await waitFor(() => {
-            expect(transportStore.value?.tempo).toBe(136);
-            expect(undoHistoryStore.value?.past).toHaveLength(1);
-        });
+        await settleWrites();
+        expect(askedFor).toEqual([{ type: 'setTempo', payload: { bpm: 136 } }]);
+        expect(transportStore.value?.tempo).toBe(136);
+        expect(undoHistoryStore.value?.past).toHaveLength(1);
     });
 
     it('does not open typed entry and keeps the lock reason readable while locked on a linear tempo ramp', () => {
@@ -213,6 +241,7 @@ describe('typed tempo entry', () => {
         expect(lockedField).toHaveAccessibleDescription(
             'The playhead is inside a tempo ramp. Edit its end points in the tempo map.'
         );
+        expect(askedFor).toEqual([]);
         expect(undoHistoryStore.value?.past).toHaveLength(0);
         expect(documentHeads()).toEqual(headsBefore);
     });
@@ -234,10 +263,10 @@ describe('typed tempo entry', () => {
         fireEvent.change(input, { target: { value: '152.25' } });
         fireEvent.keyDown(input, { key: 'Enter' });
 
-        await waitFor(() => {
-            expect(tempoMapStore.value?.changes[0]?.tempo).toBe(152.25);
-            expect(undoHistoryStore.value?.past).toHaveLength(1);
-        });
+        await settleWrites();
+        expect(askedFor).toEqual([{ type: 'setTempo', payload: { bpm: 152.25, tempoChangeId: 'c1' } }]);
+        expect(tempoMapStore.value?.changes[0]?.tempo).toBe(152.25);
+        expect(undoHistoryStore.value?.past).toHaveLength(1);
         flushAutomergeStorageWrites();
         expect(getCrdtDoc('root')).toMatchObject({
             tempoMap: { changes: [{ id: 'c1', beat: 4, tempo: 152.25, curve: 'instant' }] },

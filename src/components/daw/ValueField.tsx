@@ -115,6 +115,92 @@ function inputClassName(size: ValueFieldProps['size'] = 'sm'): string {
     );
 }
 
+type ParseValueFieldCommitInput = {
+    text: string;
+    value: number;
+    min: number;
+    max: number;
+};
+
+/** Parse, range-check, and round typed input; returns `null` when invalid or unchanged. */
+function parseValueFieldCommit({ text, value, min, max }: ParseValueFieldCommitInput): number | null {
+    const trimmed = text.trim();
+    if (trimmed === '') {
+        return null;
+    }
+    const parsed = Number(trimmed);
+    if (!Number.isFinite(parsed) || parsed < min || parsed > max) {
+        return null;
+    }
+    const rounded = Math.round(parsed * 100) / 100 + 0;
+    const currentRounded = Math.round(value * 100) / 100 + 0;
+    if (rounded === value || rounded === currentRounded) {
+        return null;
+    }
+    return rounded;
+}
+
+type ValueFieldInputProps = {
+    inputRef: RefObject<HTMLInputElement | null>;
+    draft: string;
+    min: number;
+    max: number;
+    ariaLabel: string | undefined;
+    ariaDescribedBy: string | undefined;
+    size: ValueFieldProps['size'];
+    onDraftChange: (value: string) => void;
+    onCommit: (value: string, shouldReturnFocus: boolean) => void;
+    onCancel: () => void;
+};
+
+const ValueFieldInput = ({
+    inputRef,
+    draft,
+    min,
+    max,
+    ariaLabel,
+    ariaDescribedBy,
+    size,
+    onDraftChange,
+    onCommit,
+    onCancel,
+}: ValueFieldInputProps): ReactElement => {
+    const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>): void => {
+        // Space, digits and Escape belong to the open input rather than DAW shortcuts or popover dismiss.
+        event.stopPropagation();
+        if (event.nativeEvent.isComposing) {
+            return;
+        }
+        if (event.key === 'Enter') {
+            event.preventDefault();
+            onCommit(event.currentTarget.value, true);
+            return;
+        }
+        if (event.key === 'Escape') {
+            event.preventDefault();
+            onCancel();
+        }
+    };
+
+    return (
+        <input
+            ref={inputRef}
+            type="number"
+            data-pending-edit=""
+            value={draft}
+            min={min}
+            max={max}
+            step="any"
+            aria-label={ariaLabel}
+            aria-describedby={ariaDescribedBy}
+            onChange={(event) => onDraftChange(event.target.value)}
+            onBlur={(event) => onCommit(event.currentTarget.value, false)}
+            onKeyDown={handleKeyDown}
+            className={inputClassName(size)}
+        />
+    );
+};
+
 type ValueFieldEntryOptions = {
     rootRef: RefObject<HTMLDivElement | null>;
     value: number;
@@ -178,23 +264,10 @@ function useValueFieldEntry({ rootRef, value, min, max, readOnly, onChange }: Va
         if (readOnly) {
             return;
         }
-        const trimmed = text.trim();
-        if (trimmed === '') {
-            return;
+        const next = parseValueFieldCommit({ text, value, min, max });
+        if (next !== null) {
+            onChange(next);
         }
-        const parsed = Number(trimmed);
-        if (!Number.isFinite(parsed)) {
-            return;
-        }
-        if (parsed < min || parsed > max) {
-            return;
-        }
-        const rounded = Math.round(parsed * 100) / 100;
-        const currentRounded = Math.round(value * 100) / 100;
-        if (rounded === value || rounded === currentRounded) {
-            return;
-        }
-        onChange(rounded);
     };
 
     const cancel = (): void => {
@@ -206,15 +279,183 @@ function useValueFieldEntry({ rootRef, value, min, max, readOnly, onChange }: Va
         setDraft(null);
     };
 
+    return { draft, setDraft, inputRef, open, commit, cancel };
+}
+
+type SpinbuttonHandlers = {
+    onClick: () => void;
+    onDoubleClick: () => void;
+    onKeyDown: (event: KeyboardEvent<HTMLDivElement>) => void;
+};
+
+type CreateSpinbuttonHandlersInput = {
+    rootRef: RefObject<HTMLDivElement | null>;
+    readOnly: boolean;
+    onReset: (() => void) | undefined;
+    roundedValue: number;
+    isDragging: boolean;
+    onScrubKeyDown: (event: KeyboardEvent<HTMLDivElement>) => void;
+    openEntry: (initialDraft: string, selectAll: boolean) => void;
+};
+
+function createSpinbuttonHandlers({
+    rootRef,
+    readOnly,
+    onReset,
+    roundedValue,
+    isDragging,
+    onScrubKeyDown,
+    openEntry,
+}: CreateSpinbuttonHandlersInput): SpinbuttonHandlers {
     return {
-        draft,
-        setDraft,
-        inputRef,
-        open,
-        commit,
-        cancel,
+        onClick: () => {
+            rootRef.current?.focus();
+        },
+        onDoubleClick: () => {
+            if (readOnly) {
+                return;
+            }
+            if (onReset) {
+                onReset();
+                return;
+            }
+            openEntry(String(roundedValue), true);
+        },
+        onKeyDown: (event) => {
+            if (!isAppShortcut(event) && !readOnly && !isDragging) {
+                if (/^\d$/.test(event.key)) {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    openEntry(event.key, false);
+                    return;
+                }
+                if (event.key === 'Enter' || event.key === 'F2') {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    openEntry(String(roundedValue), true);
+                    return;
+                }
+            }
+            onScrubKeyDown(event);
+        },
     };
 }
+
+type ValueFieldSpinbuttonProps = {
+    rootRef: RefObject<HTMLDivElement | null>;
+    scrub: ReturnType<typeof useValueScrub>;
+    roundedValue: number;
+    min: number;
+    max: number;
+    unit: string;
+    ariaLabel: string | undefined;
+    ariaDescribedBy: string | undefined;
+    readOnly: boolean;
+    size: ValueFieldProps['size'];
+    handlers: SpinbuttonHandlers;
+};
+
+const ValueFieldSpinbutton = ({
+    rootRef,
+    scrub,
+    roundedValue,
+    min,
+    max,
+    unit,
+    ariaLabel,
+    ariaDescribedBy,
+    readOnly,
+    size,
+    handlers,
+}: ValueFieldSpinbuttonProps): ReactElement => (
+    <div
+        role="spinbutton"
+        tabIndex={0}
+        aria-label={ariaLabel}
+        aria-describedby={ariaDescribedBy}
+        aria-valuenow={roundedValue}
+        aria-valuemin={min}
+        aria-valuemax={max}
+        aria-valuetext={`${roundedValue}${unit}`}
+        aria-readonly={readOnly}
+        ref={rootRef}
+        onPointerDown={scrub.onPointerDown}
+        onPointerMove={scrub.onPointerMove}
+        onPointerUp={scrub.onPointerUp}
+        onPointerCancel={scrub.onPointerInterrupt}
+        onLostPointerCapture={scrub.onPointerInterrupt}
+        onClick={handlers.onClick}
+        onDoubleClick={handlers.onDoubleClick}
+        onKeyDown={handlers.onKeyDown}
+        className={fieldClassName({ size, isDragging: scrub.isDragging, readOnly })}
+    >
+        {roundedValue}
+        {unit}
+    </div>
+);
+
+type ValueFieldControlProps = {
+    rootRef: RefObject<HTMLDivElement | null>;
+    scrub: ReturnType<typeof useValueScrub>;
+    entry: ReturnType<typeof useValueFieldEntry>;
+    roundedValue: number;
+    min: number;
+    max: number;
+    unit: string;
+    ariaLabel: string | undefined;
+    ariaDescribedBy: string | undefined;
+    readOnly: boolean;
+    size: ValueFieldProps['size'];
+    handlers: SpinbuttonHandlers;
+};
+
+const ValueFieldControl = ({
+    rootRef,
+    scrub,
+    entry,
+    roundedValue,
+    min,
+    max,
+    unit,
+    ariaLabel,
+    ariaDescribedBy,
+    readOnly,
+    size,
+    handlers,
+}: ValueFieldControlProps): ReactElement => {
+    if (entry.draft !== null) {
+        return (
+            <ValueFieldInput
+                inputRef={entry.inputRef}
+                draft={entry.draft}
+                min={min}
+                max={max}
+                ariaLabel={ariaLabel}
+                ariaDescribedBy={ariaDescribedBy}
+                size={size}
+                onDraftChange={entry.setDraft}
+                onCommit={entry.commit}
+                onCancel={entry.cancel}
+            />
+        );
+    }
+
+    return (
+        <ValueFieldSpinbutton
+            rootRef={rootRef}
+            scrub={scrub}
+            roundedValue={roundedValue}
+            min={min}
+            max={max}
+            unit={unit}
+            ariaLabel={ariaLabel}
+            ariaDescribedBy={ariaDescribedBy}
+            readOnly={readOnly}
+            size={size}
+            handlers={handlers}
+        />
+    );
+};
 
 /**
  * ValueField / ScrubField
@@ -255,117 +496,41 @@ export const ValueField = ({
         onPreviewCancel,
         dragBasis,
     });
-    const entry = useValueFieldEntry({
-        rootRef,
-        value,
-        min,
-        max,
-        readOnly,
-        onChange,
-    });
+    const entry = useValueFieldEntry({ rootRef, value, min, max, readOnly, onChange });
 
     let displayValue = value;
     if (scrub.pendingValue !== null) {
         displayValue = scrub.pendingValue;
     }
     const roundedValue = Math.round(displayValue * 100) / 100;
-
-    const handleClick = (): void => {
-        if (!readOnly) {
-            rootRef.current?.focus();
-        }
-    };
-
-    const handleDoubleClick = (): void => {
-        if (readOnly) {
-            return;
-        }
-        if (onReset) {
-            onReset();
-            return;
-        }
-        entry.open(String(roundedValue), true);
-    };
-
-    const handleSpinbuttonKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
-        if (!isAppShortcut(event) && !readOnly && !scrub.isDragging) {
-            if (/^\d$/.test(event.key) || (event.key === '-' && min < 0)) {
-                event.preventDefault();
-                event.stopPropagation();
-                entry.open(event.key, false);
-                return;
-            }
-            if (event.key === 'Enter' || event.key === 'F2') {
-                event.preventDefault();
-                event.stopPropagation();
-                entry.open(String(roundedValue), true);
-                return;
-            }
-        }
-        scrub.onKeyDown(event);
-    };
-
-    const handleInputKeyDown = (event: KeyboardEvent<HTMLInputElement>): void => {
-        // Space, digits and Escape belong to the open input rather than DAW shortcuts or popover dismiss.
-        event.stopPropagation();
-        if (event.nativeEvent.isComposing) {
-            return;
-        }
-        if (event.key === 'Enter') {
-            event.preventDefault();
-            entry.commit(event.currentTarget.value, true);
-            return;
-        }
-        if (event.key === 'Escape') {
-            event.preventDefault();
-            entry.cancel();
-        }
-    };
+    const resolvedAriaLabel = ariaLabel ?? label;
+    const spinbuttonHandlers = createSpinbuttonHandlers({
+        rootRef,
+        readOnly,
+        onReset,
+        roundedValue,
+        isDragging: scrub.isDragging,
+        onScrubKeyDown: scrub.onKeyDown,
+        openEntry: entry.open,
+    });
 
     return (
         <div className="flex flex-col items-center gap-0.5 group">
             {label ? <span className="mb-0.5 text-caption leading-tight text-text-tertiary">{label}</span> : null}
-            {entry.draft !== null ? (
-                <input
-                    ref={entry.inputRef}
-                    type="number"
-                    value={entry.draft}
-                    min={min}
-                    max={max}
-                    step="any"
-                    aria-label={ariaLabel ?? label}
-                    aria-describedby={ariaDescribedBy}
-                    onChange={(event) => entry.setDraft(event.target.value)}
-                    onBlur={(event) => entry.commit(event.currentTarget.value, false)}
-                    onKeyDown={handleInputKeyDown}
-                    className={inputClassName(size)}
-                />
-            ) : (
-                <div
-                    role="spinbutton"
-                    tabIndex={0}
-                    aria-label={ariaLabel ?? label}
-                    aria-describedby={ariaDescribedBy}
-                    aria-valuenow={roundedValue}
-                    aria-valuemin={min}
-                    aria-valuemax={max}
-                    aria-valuetext={`${roundedValue}${unit}`}
-                    aria-readonly={readOnly}
-                    ref={rootRef}
-                    onPointerDown={scrub.onPointerDown}
-                    onPointerMove={scrub.onPointerMove}
-                    onPointerUp={scrub.onPointerUp}
-                    onPointerCancel={scrub.onPointerInterrupt}
-                    onLostPointerCapture={scrub.onPointerInterrupt}
-                    onClick={handleClick}
-                    onDoubleClick={handleDoubleClick}
-                    onKeyDown={handleSpinbuttonKeyDown}
-                    className={fieldClassName({ size, isDragging: scrub.isDragging, readOnly })}
-                >
-                    {roundedValue}
-                    {unit}
-                </div>
-            )}
+            <ValueFieldControl
+                rootRef={rootRef}
+                scrub={scrub}
+                entry={entry}
+                roundedValue={roundedValue}
+                min={min}
+                max={max}
+                unit={unit}
+                ariaLabel={resolvedAriaLabel}
+                ariaDescribedBy={ariaDescribedBy}
+                readOnly={readOnly}
+                size={size}
+                handlers={spinbuttonHandlers}
+            />
         </div>
     );
 };

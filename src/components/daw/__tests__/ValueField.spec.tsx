@@ -929,23 +929,54 @@ describe('ValueField', () => {
             expect(settled).toHaveFocus();
         });
 
-        it('opens on minus only when min is negative', () => {
-            render(
-                <>
-                    <ValueField value={0} onChange={vi.fn()} ariaLabel="Pitch" min={-24} max={24} />
-                    <ValueField value={100} onChange={vi.fn()} ariaLabel="Tempo" min={20} max={300} />
-                </>
-            );
+        it('does not open on minus on a negative-range field, and commits negative values entered via Enter', () => {
+            const onChange = vi.fn();
+            render(<ValueField value={0} onChange={onChange} ariaLabel="Pitch" min={-24} max={24} />);
 
             const pitch = screen.getByRole('spinbutton', { name: 'Pitch' });
             act(() => pitch.focus());
             fireEvent.keyDown(pitch, { key: '-' });
-            expect(screen.getByRole('spinbutton', { name: 'Pitch' })).toBeInstanceOf(HTMLInputElement);
+            expect(screen.getByRole('spinbutton', { name: 'Pitch' })).not.toBeInstanceOf(HTMLInputElement);
 
-            const tempo = screen.getByRole('spinbutton', { name: 'Tempo' });
-            act(() => tempo.focus());
-            fireEvent.keyDown(tempo, { key: '-' });
-            expect(screen.getByRole('spinbutton', { name: 'Tempo' })).not.toBeInstanceOf(HTMLInputElement);
+            fireEvent.keyDown(pitch, { key: 'Enter' });
+            const input = screen.getByRole('spinbutton', { name: 'Pitch' });
+            expect(input).toBeInstanceOf(HTMLInputElement);
+            fireEvent.change(input, { target: { value: '-12.5' } });
+            fireEvent.keyDown(input, { key: 'Enter' });
+
+            expect(onChange).toHaveBeenCalledExactlyOnceWith(-12.5);
+        });
+
+        it('marks the open input with data-pending-edit so enclosing popovers leave Escape to it', () => {
+            render(<ValueField value={120} onChange={vi.fn()} ariaLabel="Tempo BPM" min={20} max={300} />);
+            const spinbutton = screen.getByRole('spinbutton', { name: 'Tempo BPM' });
+            act(() => spinbutton.focus());
+
+            fireEvent.keyDown(spinbutton, { key: 'Enter' });
+
+            const input = screen.getByRole('spinbutton', { name: 'Tempo BPM' });
+            expect(input).toHaveAttribute('data-pending-edit');
+        });
+
+        it('does not write when a fractional value rounded to two decimals is submitted unchanged', () => {
+            const onChange = vi.fn();
+            render(<ValueField value={126.6667} onChange={onChange} ariaLabel="Tempo BPM" min={20} max={300} />);
+
+            const openWithEnter = (): HTMLElement => {
+                const spinbutton = screen.getByRole('spinbutton', { name: 'Tempo BPM' });
+                act(() => spinbutton.focus());
+                fireEvent.keyDown(spinbutton, { key: 'Enter' });
+                return screen.getByRole('spinbutton', { name: 'Tempo BPM' });
+            };
+
+            const blurInput = openWithEnter();
+            expect(blurInput).toHaveValue(126.67);
+            fireEvent.blur(blurInput);
+            expect(onChange).not.toHaveBeenCalled();
+
+            const enterInput = openWithEnter();
+            fireEvent.keyDown(enterInput, { key: 'Enter' });
+            expect(onChange).not.toHaveBeenCalled();
         });
 
         it.each(['Enter', 'F2'])('%s opens the input with the current value', (key) => {
