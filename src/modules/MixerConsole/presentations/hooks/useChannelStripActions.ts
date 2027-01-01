@@ -30,6 +30,7 @@ import { type Track } from '../../models/TrackViewTypes';
  * history is declined.
  */
 const PERFORMATIVE_TOGGLE = { skipUndo: true } as const;
+const NOT_A_GESTURE = { automationRecordingPolicy: 'suppressed' } as const;
 
 type StripCommitQueueOptions = {
     startSynchronouslyWhenIdle?: boolean;
@@ -225,19 +226,18 @@ export function useChannelStripActions(track: Track): ChannelStripActions {
      * `AppActionCommittedError` from a post-commit effect), in which case truth
      * is the new value and the prop in this closure is a render behind.
      *
-     * Routed through the same use case the gesture used, so the Toaster pad
-     * mirror is corrected with the strip gain rather than left on the abandoned
-     * value. That also means the correction reaches the automation recorder
-     * while a pass is rolling — a restatement being recorded as if it were a
-     * gesture.
+     * Routed through `setTrackGain`/`setTrackPan` with
+     * `automationRecordingPolicy: 'suppressed'`, keeping the Toaster pad pan
+     * mirror aligned on pan while ensuring restoring project truth after a
+     * failed commit never records into an active automation pass.
      */
     const restoreEngineFromProjectTruth = (parameterId: 'gain' | 'pan'): void => {
         const committed = trackStore.value?.tracks.find((candidate) => candidate.id === track.id);
         if (parameterId === 'gain') {
-            setTrackGain(track.id, committed?.gain ?? track.gain, true);
+            setTrackGain(track.id, committed?.gain ?? track.gain, true, NOT_A_GESTURE);
             return;
         }
-        setTrackPan(track.id, committed?.pan ?? track.pan, true);
+        setTrackPan(track.id, committed?.pan ?? track.pan, true, NOT_A_GESTURE);
     };
 
     /**
@@ -247,8 +247,10 @@ export function useChannelStripActions(track: Track): ChannelStripActions {
      * reconciles both from project truth as before. Otherwise something
      * newer has already taken over — restoring here would clobber it with
      * this stale commit's outcome, so this instead re-asserts whatever
-     * `displayedGain`/`displayedPan` currently holds on the engine, and leaves
-     * the display state untouched; its own eventual settle reconciles the rest.
+     * `displayedGain`/`displayedPan` currently holds on the engine with
+     * automation recording suppressed (the newer gesture or its own commit
+     * owns recording that value), and leaves the display state untouched; its
+     * own eventual settle reconciles the rest.
      */
     const settleContinuation = (parameterId: 'gain' | 'pan', token: number): void => {
         if (parameterId === 'gain') {
@@ -258,7 +260,7 @@ export function useChannelStripActions(track: Track): ChannelStripActions {
                 return;
             }
             if (displayedGain.current !== null) {
-                setTrackGain(track.id, displayedGain.current, true);
+                setTrackGain(track.id, displayedGain.current, true, NOT_A_GESTURE);
             }
             return;
         }
@@ -269,7 +271,7 @@ export function useChannelStripActions(track: Track): ChannelStripActions {
             return;
         }
         if (displayedPan.current !== null) {
-            setTrackPan(track.id, displayedPan.current, true);
+            setTrackPan(track.id, displayedPan.current, true, NOT_A_GESTURE);
         }
     };
 

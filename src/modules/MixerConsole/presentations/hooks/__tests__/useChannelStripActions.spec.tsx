@@ -152,6 +152,8 @@ const seedProjectTruth = (overrides: Partial<Track> = {}): void => {
     trackStore.set({ tracks: [makeTrack(overrides)], selectedTrackId: null, ghostClips: [] });
 };
 
+const SUPPRESSED = { automationRecordingPolicy: 'suppressed' } as const;
+
 describe('useChannelStripActions', () => {
     beforeEach(() => {
         vi.clearAllMocks();
@@ -308,9 +310,11 @@ describe('useChannelStripActions', () => {
      * until the next write to that track.
      */
     it('re-drives the engine from project truth when the commit rejects', async () => {
-        seedProjectTruth({ id: 'track-1', gain: 0.8 });
+        seedProjectTruth({ id: 'track-1', gain: 0.8, automationMode: 'write' });
         mocks.executeAppAction.mockRejectedValueOnce(new Error('commit failed'));
-        const { result } = renderHook(() => useChannelStripActions(makeTrack({ id: 'track-1', gain: 0.8 })));
+        const { result } = renderHook(() =>
+            useChannelStripActions(makeTrack({ id: 'track-1', gain: 0.8, automationMode: 'write' }))
+        );
 
         act(() => {
             result.current.setGain(0.35, true);
@@ -322,7 +326,7 @@ describe('useChannelStripActions', () => {
             await Promise.resolve();
         });
 
-        expect(mocks.setTrackGain).toHaveBeenLastCalledWith('track-1', 0.8, true);
+        expect(mocks.setTrackGain).toHaveBeenLastCalledWith('track-1', 0.8, true, SUPPRESSED);
         expect(result.current.displayGain).toBe(0.8);
     });
 
@@ -344,12 +348,30 @@ describe('useChannelStripActions', () => {
             await Promise.resolve();
         });
 
-        expect(mocks.setTrackGain).toHaveBeenLastCalledWith('track-1', 0.5, true);
+        expect(mocks.setTrackGain).toHaveBeenNthCalledWith(1, 'track-1', 0.35, true);
+        expect(mocks.setTrackGain).toHaveBeenLastCalledWith('track-1', 0.5, true, SUPPRESSED);
     });
 
     it('re-drives the pan engine from project truth when the commit rejects', async () => {
-        seedProjectTruth({ id: 'track-1', pan: 12 });
+        seedProjectTruth({ id: 'track-1', pan: 12, automationMode: 'write' });
         mocks.executeAppAction.mockRejectedValueOnce(new Error('commit failed'));
+        const { result } = renderHook(() =>
+            useChannelStripActions(makeTrack({ id: 'track-1', pan: 12, automationMode: 'write' }))
+        );
+
+        await act(async () => {
+            result.current.setPan(-30, true);
+            result.current.setPan(-30, false);
+            await Promise.resolve();
+        });
+
+        expect(mocks.setTrackPan).toHaveBeenNthCalledWith(1, 'track-1', -30, true);
+        expect(mocks.setTrackPan).toHaveBeenLastCalledWith('track-1', 12, true, SUPPRESSED);
+    });
+
+    it('re-drives the pan engine from the committed value when a commit fails after writing', async () => {
+        seedProjectTruth({ id: 'track-1', pan: -5 });
+        mocks.executeAppAction.mockRejectedValueOnce(new Error('post-commit effect failed'));
         const { result } = renderHook(() => useChannelStripActions(makeTrack({ id: 'track-1', pan: 12 })));
 
         await act(async () => {
@@ -358,7 +380,8 @@ describe('useChannelStripActions', () => {
             await Promise.resolve();
         });
 
-        expect(mocks.setTrackPan).toHaveBeenLastCalledWith('track-1', 12, true);
+        expect(mocks.setTrackPan).toHaveBeenNthCalledWith(1, 'track-1', -30, true);
+        expect(mocks.setTrackPan).toHaveBeenLastCalledWith('track-1', -5, true, SUPPRESSED);
     });
 
     it('does not re-drive the engine when the commit succeeds', async () => {
@@ -700,6 +723,7 @@ describe('useChannelStripActions', () => {
         });
 
         expect(result.current.displayGain).toBe(0.3);
+        expect(mocks.setTrackGain).toHaveBeenCalledWith('track-1', 0.2, true);
         expect(mocks.executeAppAction).toHaveBeenCalledTimes(1);
 
         // Resolve commit 1, update store to 0.65.
@@ -713,7 +737,7 @@ describe('useChannelStripActions', () => {
         });
 
         expect(result.current.displayGain).toBe(0.3);
-        expect(mocks.setTrackGain).toHaveBeenLastCalledWith('track-1', 0.3, true);
+        expect(mocks.setTrackGain).toHaveBeenLastCalledWith('track-1', 0.3, true, SUPPRESSED);
         expect(mocks.executeAppAction).toHaveBeenCalledTimes(2);
         expect(mocks.executeAppAction).toHaveBeenLastCalledWith({
             type: 'setTrackGain',
@@ -891,6 +915,7 @@ describe('useChannelStripActions', () => {
         });
 
         expect(result.current.displayPan).toBe(-25);
+        expect(mocks.setTrackPan).toHaveBeenCalledWith('track-1', -20, true);
         expect(mocks.executeAppAction).toHaveBeenCalledTimes(1);
 
         // Resolve commit 1, update store to 15.
@@ -904,7 +929,7 @@ describe('useChannelStripActions', () => {
         });
 
         expect(result.current.displayPan).toBe(-25);
-        expect(mocks.setTrackPan).toHaveBeenLastCalledWith('track-1', -25, true);
+        expect(mocks.setTrackPan).toHaveBeenLastCalledWith('track-1', -25, true, SUPPRESSED);
         expect(mocks.executeAppAction).toHaveBeenCalledTimes(2);
         expect(mocks.executeAppAction).toHaveBeenLastCalledWith({
             type: 'setTrackPan',
@@ -962,7 +987,8 @@ describe('useChannelStripActions', () => {
         // displayGain remains 0.30.
         expect(result.current.displayGain).toBe(0.3);
         // Engine is NOT restored to pre-gesture 0.8.
-        expect(mocks.setTrackGain).not.toHaveBeenCalledWith('track-1', 0.8, true);
+        expect(mocks.setTrackGain.mock.calls.every(([, value]) => value !== 0.8)).toBe(true);
+        expect(mocks.setTrackGain).toHaveBeenCalledWith('track-1', 0.3, true, SUPPRESSED);
         // And mocks.logger.error logs the failure.
         expect(mocks.logger.error).toHaveBeenCalledTimes(1);
         const logged = mocks.logger.error.mock.calls[0]![0] as Error;
