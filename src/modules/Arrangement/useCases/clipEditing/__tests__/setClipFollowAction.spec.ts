@@ -38,9 +38,11 @@ describe('setClipFollowAction', () => {
         expect(setClipFollowAction('clip-1', null)).toBe(true);
 
         const cleared = trackStore.value?.tracks[0]?.clips[0];
-        expect(cleared).toBeDefined();
-        expect(cleared?.followAction).toBeUndefined();
-        expect(Object.hasOwn(cleared!, 'followAction')).toBe(false);
+        if (!cleared) {
+            throw new Error('Expected cleared clip');
+        }
+        expect(cleared.followAction).toBeUndefined();
+        expect(Object.hasOwn(cleared, 'followAction')).toBe(false);
     });
 
     it('returns false when the clip is missing', () => {

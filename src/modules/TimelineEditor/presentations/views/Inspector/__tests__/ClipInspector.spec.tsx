@@ -841,12 +841,12 @@ describe('ClipInspector', () => {
     });
 
     it('renders Follow Action as "none" when clip.followAction is undefined and dispatches setClipFollowAction on change', () => {
-        const { container } = render(<ClipInspector {...defaultProps} />);
-        const select = container.querySelector<HTMLSelectElement>('#follow-action-select');
+        render(<ClipInspector {...defaultProps} />);
+        const select = screen.getByLabelText<HTMLSelectElement>('Follow Action');
         expect(select).toBeInTheDocument();
-        expect(select?.value).toBe('none');
+        expect(select.value).toBe('none');
 
-        fireEvent.change(select!, { target: { value: 'stop' } });
+        fireEvent.change(select, { target: { value: 'stop' } });
 
         expect(commandMocks.executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
             type: 'setClipFollowAction',
@@ -855,13 +855,11 @@ describe('ClipInspector', () => {
     });
 
     it('renders Follow Action when set and dispatches followAction: null when changed back to "none"', () => {
-        const { container } = render(
-            <ClipInspector {...defaultProps} clip={{ ...defaultProps.clip, followAction: 'play_next' }} />
-        );
-        const select = container.querySelector<HTMLSelectElement>('#follow-action-select');
-        expect(select?.value).toBe('play_next');
+        render(<ClipInspector {...defaultProps} clip={{ ...defaultProps.clip, followAction: 'play_next' }} />);
+        const select = screen.getByLabelText<HTMLSelectElement>('Follow Action');
+        expect(select.value).toBe('play_next');
 
-        fireEvent.change(select!, { target: { value: 'none' } });
+        fireEvent.change(select, { target: { value: 'none' } });
 
         expect(commandMocks.executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
             type: 'setClipFollowAction',

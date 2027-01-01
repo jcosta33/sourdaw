@@ -22,6 +22,7 @@ import {
     resetCrdtProjectAuthority,
 } from '#/modules/CrdtDocument/useCases';
 import { resolveClipLoopOriginAdvance } from '#/utils/clipLoopOrigin';
+import { type HandlerSessionActionEntry } from '#/utils/handlerContract';
 
 import { type TrackClipStateSnapshot } from '../../../events/arrangementTrackSnapshots';
 import { type Clip, createTrack } from '../../../models/Track';
@@ -336,9 +337,30 @@ describe('clip metadata handler replay', () => {
             })
         ).toBe(true);
 
-        const validInverse = setDesc.inverseAction!;
-        const validRedo = setDesc.redoAction!;
-        const invalidEntries = [
+        const validInverse = setDesc.inverseAction;
+        const validRedo = setDesc.redoAction;
+        if (!validInverse || !validRedo) {
+            throw new Error('Expected setClipFollowAction inverse and redo');
+        }
+        // Persisted session entries are untrusted data: JSON.parse yields an untyped value, so no cast is needed.
+        const invalidFollowActionEntry: HandlerSessionActionEntry = JSON.parse(
+            JSON.stringify({
+                action: { type: 'setClipFollowAction', payload: { clipId: clip.id, followAction: 'explode' } },
+                inverseAction: validInverse,
+                redoAction: validRedo,
+            })
+        );
+        const invalidExpectedFollowActionEntry: HandlerSessionActionEntry = JSON.parse(
+            JSON.stringify({
+                action: setAction,
+                inverseAction: {
+                    type: 'setClipFollowAction',
+                    payload: { clipId: clip.id, followAction: null, expectedFollowAction: 'explode' },
+                },
+                redoAction: validRedo,
+            })
+        );
+        const invalidEntries: readonly HandlerSessionActionEntry[] = [
             // Missing guard on inverse
             {
                 action: setAction,
@@ -355,11 +377,9 @@ describe('clip metadata handler replay', () => {
                 redoAction: validRedo,
             },
             // Invalid followAction enum value
-            {
-                action: { type: 'setClipFollowAction', payload: { clipId: clip.id, followAction: 'explode' } },
-                inverseAction: validInverse,
-                redoAction: validRedo,
-            },
+            invalidFollowActionEntry,
+            // Invalid expectedFollowAction enum value
+            invalidExpectedFollowActionEntry,
             // Wrong action type
             {
                 action: setAction,
@@ -377,11 +397,7 @@ describe('clip metadata handler replay', () => {
             },
         ];
         for (const candidate of invalidEntries) {
-            expect(
-                handleSetClipFollowAction.validateSessionEntry?.(
-                    candidate as Parameters<NonNullable<typeof handleSetClipFollowAction.validateSessionEntry>>[0]
-                )
-            ).toBe(false);
+            expect(handleSetClipFollowAction.validateSessionEntry?.(candidate)).toBe(false);
         }
     });
 

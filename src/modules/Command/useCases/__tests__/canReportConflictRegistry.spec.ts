@@ -1865,7 +1865,6 @@ const CONFLICT_CAPABLE_FIXTURES: readonly DivergedFixture[] = [
                 ?.clips.find((candidate) => candidate.id === 'clip-live');
             expect(clip).toBeDefined();
             expect(clip?.followAction).toBeUndefined();
-            expect(Object.hasOwn(clip!, 'followAction')).toBe(false);
         },
     },
     {

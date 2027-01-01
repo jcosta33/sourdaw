@@ -1,26 +1,22 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { ClipDummy } from '#/modules/Arrangement/__tests__/ClipDummy';
-import { TrackDummy } from '#/modules/Arrangement/__tests__/TrackDummy';
-import { trackStore } from '#/modules/Arrangement/stores';
-import { getArrangementHandlers } from '#/modules/Arrangement/useCases';
+import { defaultTrackState } from '#/modules/Arrangement/stores';
+import { addClip, createTrack, getArrangementHandlers, setTrackStoreState } from '#/modules/Arrangement/useCases';
 
 import { clearHandlerRegistry, registerHandlerMap } from '../../stores/handlerRegistry';
+import { type SessionActionEntry } from '../../stores/undoSessionMirror';
 import { getInternalUndoSessionReplayContracts } from '../getInternalUndoSessionReplayContracts';
 
-function makeEntry() {
+function makeEntry(): SessionActionEntry {
     return {
-        id: 'e1',
-        label: 'Set clip follow action',
-        timestamp: 1,
-        action: { type: 'setClipFollowAction' as const, payload: { clipId: 'clip-1', followAction: 'stop' as const } },
+        action: { type: 'setClipFollowAction', payload: { clipId: 'clip-1', followAction: 'stop' } },
         inverseAction: {
-            type: 'setClipFollowAction' as const,
-            payload: { clipId: 'clip-1', followAction: null, expectedFollowAction: 'stop' as const },
+            type: 'setClipFollowAction',
+            payload: { clipId: 'clip-1', followAction: null, expectedFollowAction: 'stop' },
         },
         redoAction: {
-            type: 'setClipFollowAction' as const,
-            payload: { clipId: 'clip-1', followAction: 'stop' as const, expectedFollowAction: null },
+            type: 'setClipFollowAction',
+            payload: { clipId: 'clip-1', followAction: 'stop', expectedFollowAction: null },
         },
     };
 }
@@ -29,14 +25,23 @@ describe('setClipFollowAction session replay contract', () => {
     beforeEach(() => {
         clearHandlerRegistry();
         registerHandlerMap(getArrangementHandlers());
-        const clip = ClipDummy.create({ id: 'clip-1', trackId: 'track-1' });
-        const track = TrackDummy.create({ id: 'track-1', clips: [clip] });
-        trackStore.set({ tracks: [track], selectedTrackId: track.id, ghostClips: [] });
+        setTrackStoreState({
+            ...defaultTrackState,
+            tracks: [createTrack({ id: 'track-1', name: 'Audio', kind: 'audio', withoutDefaultDevice: true })],
+        });
+        addClip({
+            id: 'clip-1',
+            trackId: 'track-1',
+            startBeat: 0,
+            endBeat: 4,
+            name: 'Clip 1',
+            type: 'audio',
+        });
     });
 
     afterEach(() => {
         clearHandlerRegistry();
-        trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
+        setTrackStoreState({ ...defaultTrackState, tracks: [] });
     });
 
     it('is registered as a version-1 forward reversible contract', () => {
@@ -65,18 +70,17 @@ describe('setClipFollowAction session replay contract', () => {
         const contract = getInternalUndoSessionReplayContracts().find(
             (candidate) => candidate.actionType === 'setClipFollowAction'
         );
-        const validateEntryRaw = contract?.validateEntry as (entry: unknown) => boolean;
         const valid = makeEntry();
 
-        expect(validateEntryRaw(valid)).toBe(true);
+        expect(contract?.validateEntry?.(valid)).toBe(true);
         expect(
-            validateEntryRaw({
+            contract?.validateEntry?.({
                 ...valid,
                 inverseAction: { type: 'setClipFollowAction', payload: { clipId: 'clip-1', followAction: null } },
             })
         ).toBe(false);
         expect(
-            validateEntryRaw({
+            contract?.validateEntry?.({
                 ...valid,
                 redoAction: {
                     type: 'setClipFollowAction',
@@ -85,7 +89,7 @@ describe('setClipFollowAction session replay contract', () => {
             })
         ).toBe(false);
         expect(
-            validateEntryRaw({
+            contract?.validateEntry?.({
                 ...valid,
                 inverseAction: {
                     type: 'setClipFollowAction',
