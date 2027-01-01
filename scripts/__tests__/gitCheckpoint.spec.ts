@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, join, resolve } from 'node:path';
+
 import { expect, it } from 'vitest';
 
 it.skipIf(process.platform === 'win32')('returns the conventional exit status when Git is terminated', () => {
