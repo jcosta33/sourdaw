@@ -11,13 +11,14 @@ import {
     machineMemoryStore,
 } from '#/modules/AiRuntime/stores';
 import { configureCloudProvider, removeCloudProvider } from '#/modules/AiRuntime/useCases';
-import { type CapabilityReport } from '#/modules/BrowserAi/models/CapabilityReport';
 import { capabilityStore } from '#/modules/BrowserAi/stores';
 import { detectCapabilities } from '#/modules/BrowserAi/useCases';
 import { defaultTransportState, recordingStartStore, transportStore } from '#/modules/Transport/stores';
 
 import { pickedLocalModelStore } from '../../../../stores/pickedLocalModelStore';
 import { ModelSlot } from '../ModelSlot';
+
+type CapabilityReport = Extract<NonNullable<typeof capabilityStore.value>, { phase: 'done' }>['report'];
 
 const openPreferencesSection = vi.hoisted(() => vi.fn());
 const initEngine = vi.hoisted(() => vi.fn());

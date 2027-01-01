@@ -2,7 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { Container } from '#/infra/di/Container';
 import { injectDependencies } from '#/infra/di/testing/injectDependencies';
-import { type CapabilityReport } from '#/modules/BrowserAi/models/CapabilityReport';
 import { capabilityStore } from '#/modules/BrowserAi/stores';
 import { detectCapabilities } from '#/modules/BrowserAi/useCases';
 import { defaultTransportState, recordingStartStore, transportStore } from '#/modules/Transport/stores';
@@ -12,6 +11,8 @@ import { configureCloudProvider } from '../cloudApiManagement/configureCloudProv
 import { removeCloudProvider } from '../cloudApiManagement/removeCloudProvider';
 import { resolveBackend } from '../llmOrchestration/backendResolution/helpers';
 import { retryBrowserAiCapabilityCheck } from '../retryBrowserAiCapabilityCheck';
+
+type CapabilityReport = Extract<NonNullable<typeof capabilityStore.value>, { phase: 'done' }>['report'];
 
 type DetectCapabilitiesRepo = (input: {
     forceRefresh: boolean;

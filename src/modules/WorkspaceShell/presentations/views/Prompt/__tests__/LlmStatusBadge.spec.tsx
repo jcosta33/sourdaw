@@ -13,7 +13,6 @@ import {
     machineMemoryStore,
 } from '#/modules/AiRuntime/stores';
 import { configureCloudProvider, removeCloudProvider } from '#/modules/AiRuntime/useCases';
-import { type CapabilityReport } from '#/modules/BrowserAi/models/CapabilityReport';
 import { capabilityStore } from '#/modules/BrowserAi/stores';
 import { detectCapabilities } from '#/modules/BrowserAi/useCases';
 import { defaultTransportState, recordingStartStore, transportStore } from '#/modules/Transport/stores';
@@ -22,6 +21,8 @@ import { pickedLocalModelStore } from '../../../../stores/pickedLocalModelStore'
 import { LlmStatusBadge } from '../LlmStatusBadge';
 
 import type { listOfferedLocalModels } from '#/modules/AiRuntime/useCases';
+
+type CapabilityReport = Extract<NonNullable<typeof capabilityStore.value>, { phase: 'done' }>['report'];
 
 type MachineMemoryReading = Parameters<typeof listOfferedLocalModels>[0];
 
