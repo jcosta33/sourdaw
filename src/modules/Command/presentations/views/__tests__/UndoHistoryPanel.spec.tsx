@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { logger } from '#/infra/logger/appLogger';
@@ -176,7 +176,7 @@ describe('UndoHistoryPanel', () => {
         expect(screen.queryByText('drag b')).not.toBeInTheDocument();
 
         fireEvent.click(screen.getByText('drag c'));
-        expect(moveHistoryToStep).toHaveBeenCalledWith('drag c');
+        expect(moveHistoryToStep).toHaveBeenCalledWith('drag c', { onError: expect.any(Function) });
     });
 
     it('redoes through the whole clicked future step', () => {
@@ -192,10 +192,10 @@ describe('UndoHistoryPanel', () => {
         expect(screen.queryByText('drag c')).not.toBeInTheDocument();
 
         fireEvent.click(screen.getByText('drag a'));
-        expect(moveHistoryToStep).toHaveBeenCalledWith('drag c');
+        expect(moveHistoryToStep).toHaveBeenCalledWith('drag c', { onError: expect.any(Function) });
 
         fireEvent.click(screen.getByText('last'));
-        expect(moveHistoryToStep).toHaveBeenLastCalledWith('last');
+        expect(moveHistoryToStep).toHaveBeenLastCalledWith('last', { onError: expect.any(Function) });
     });
 
     it('leaves a fully inert unit out of the rows', () => {
@@ -217,21 +217,25 @@ describe('UndoHistoryPanel', () => {
         expect(screen.queryByText('cut clip')).not.toBeInTheDocument();
     });
 
-    it('logs and notifies an Undo error when moving to a past step rejects', async () => {
+    it('passes an error reporter that logs and notifies an Undo error when a past step fails', () => {
         const failure = new Error('past step failed');
-        vi.mocked(moveHistoryToStep).mockRejectedValueOnce(failure);
         undoStore.set({ past: [entry('first'), entry('second')], future: [] });
         openPanelOverHistory();
 
         render(<UndoHistoryPanel />);
         fireEvent.click(screen.getByText('first'));
 
-        await waitFor(() => {
-            expect(notifyUser).toHaveBeenCalledExactlyOnceWith(
-                "Undo couldn't be applied. Check your project before continuing.",
-                'error'
-            );
-        });
+        expect(moveHistoryToStep).toHaveBeenCalledWith('first', { onError: expect.any(Function) });
+        const onError = vi.mocked(moveHistoryToStep).mock.calls[0]?.[1]?.onError;
+        if (!onError) {
+            throw new Error('Expected onError callback to be passed to moveHistoryToStep');
+        }
+        onError('undo', failure);
+
+        expect(notifyUser).toHaveBeenCalledExactlyOnceWith(
+            "Undo couldn't be applied. Check your project before continuing.",
+            'error'
+        );
         expect(logger.error).toHaveBeenCalledTimes(1);
         const logged = vi.mocked(logger.error).mock.calls[0]?.[0];
         if (!(logged instanceof Error)) {
@@ -241,21 +245,25 @@ describe('UndoHistoryPanel', () => {
         expect(logged.cause).toBe(failure);
     });
 
-    it('logs and notifies a Redo error when moving to a future step rejects', async () => {
+    it('passes an error reporter that logs and notifies a Redo error when a future step fails', () => {
         const failure = new Error('future step failed');
-        vi.mocked(moveHistoryToStep).mockRejectedValueOnce(failure);
         undoStore.set({ past: [entry('first')], future: [entry('next')] });
         openPanelOverHistory();
 
         render(<UndoHistoryPanel />);
         fireEvent.click(screen.getByText('next'));
 
-        await waitFor(() => {
-            expect(notifyUser).toHaveBeenCalledExactlyOnceWith(
-                "Redo couldn't be applied. Check your project before continuing.",
-                'error'
-            );
-        });
+        expect(moveHistoryToStep).toHaveBeenCalledWith('next', { onError: expect.any(Function) });
+        const onError = vi.mocked(moveHistoryToStep).mock.calls[0]?.[1]?.onError;
+        if (!onError) {
+            throw new Error('Expected onError callback to be passed to moveHistoryToStep');
+        }
+        onError('redo', failure);
+
+        expect(notifyUser).toHaveBeenCalledExactlyOnceWith(
+            "Redo couldn't be applied. Check your project before continuing.",
+            'error'
+        );
         expect(logger.error).toHaveBeenCalledTimes(1);
         const logged = vi.mocked(logger.error).mock.calls[0]?.[0];
         if (!(logged instanceof Error)) {
@@ -265,26 +273,21 @@ describe('UndoHistoryPanel', () => {
         expect(logged.cause).toBe(failure);
     });
 
-    it('stays silent when moving to a step rejects with an already-reported conflict error', async () => {
+    it('stays silent when the error reporter receives an already-reported conflict error', () => {
         const reportedConflict = new AppActionConflictError('reverseClip', 'Already shown.', { reported: true });
-        const sentinelFailure = new Error('sentinel failure');
-        vi.mocked(moveHistoryToStep).mockRejectedValueOnce(reportedConflict).mockRejectedValueOnce(sentinelFailure);
         undoStore.set({ past: [entry('first'), entry('second')], future: [] });
         openPanelOverHistory();
 
         render(<UndoHistoryPanel />);
         fireEvent.click(screen.getByText('first'));
-        fireEvent.click(screen.getByText('second'));
 
-        await waitFor(() => expect(logger.error).toHaveBeenCalledTimes(1));
-        const logged = vi.mocked(logger.error).mock.calls[0]?.[0];
-        if (!(logged instanceof Error)) {
-            throw new Error('Expected logger.error to receive an Error instance');
+        const onError = vi.mocked(moveHistoryToStep).mock.calls[0]?.[1]?.onError;
+        if (!onError) {
+            throw new Error('Expected onError callback to be passed to moveHistoryToStep');
         }
-        expect(logged.cause).toBe(sentinelFailure);
-        expect(notifyUser).toHaveBeenCalledExactlyOnceWith(
-            "Undo couldn't be applied. Check your project before continuing.",
-            'error'
-        );
+        onError('undo', reportedConflict);
+
+        expect(logger.error).not.toHaveBeenCalled();
+        expect(notifyUser).not.toHaveBeenCalled();
     });
 });

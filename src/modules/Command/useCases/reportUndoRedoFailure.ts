@@ -1,4 +1,5 @@
 import { logger } from '#/infra/logger/appLogger';
+import { AutomergeStorageTransactionCommittedError } from '#/infra/store/storage/createAutomergeStorage';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { AppActionCommittedError, AppActionConflictError } from '../errors/AppActionExecutionError';
@@ -12,7 +13,7 @@ export function reportUndoRedoFailure(action: 'undo' | 'redo', error: unknown): 
 
     logger.error(new Error(`${label} failed`, { cause: error }));
 
-    if (error instanceof AppActionCommittedError) {
+    if (error instanceof AppActionCommittedError || error instanceof AutomergeStorageTransactionCommittedError) {
         notifyUser(`${label} was applied, but a follow-up step failed. Check your project before continuing.`, 'error');
         return;
     }
