@@ -376,9 +376,7 @@ async function persistAndVerifyBackup(input: {
     }
 }
 
-async function executeCreateProjectBackup(
-    options?: CreateProjectBackupOptions
-): Promise<CreateProjectBackupResult> {
+async function executeCreateProjectBackup(options?: CreateProjectBackupOptions): Promise<CreateProjectBackupResult> {
     await backupRetentionPruner.drainPendingReleases();
 
     const session = getActiveBackupSession();

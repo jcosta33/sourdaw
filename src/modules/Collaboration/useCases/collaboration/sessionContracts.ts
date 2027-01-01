@@ -26,8 +26,7 @@ export type SessionReceiver = {
 
 /** Host-local record of the project snapshot taken before admitting a peer. */
 export type PeerPreJoinBackupRecord =
-    | { status: 'captured'; backupId: string; capturedAt: number }
-    | { status: 'unavailable'; reason: string };
+    { status: 'captured'; backupId: string; capturedAt: number } | { status: 'unavailable'; reason: string };
 
 export type InstalledSessionOwner = {
     retired: boolean;

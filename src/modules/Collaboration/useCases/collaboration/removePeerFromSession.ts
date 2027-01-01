@@ -102,6 +102,44 @@ function recordRemovedPeerRecovery(
     preJoinRecoveryStore.set([nextEntry, ...existing.filter((entry) => entry.peerId !== peerId)]);
 }
 
+function revokePeerAccess(owner: InstalledSessionOwner, peerId: PeerId): void {
+    owner.revokedPeerIds.add(peerId);
+    const inviteId = owner.peerInviteIds.get(peerId);
+    if (inviteId) {
+        owner.revokedPendingInviteIds.add(inviteId);
+        owner.peerInviteIds.delete(peerId);
+    }
+    if (runtime.state.pendingInviteId === peerId) {
+        runtime.state.pendingInviteId = null;
+    }
+    owner.automergeSync?.refusePeer(peerId);
+    owner.assetTransfer?.cancelPeerTransfers(peerId);
+    runtime.cancelPeerCleanupTimer(peerId);
+}
+
+function finalizePeerRemoval(
+    owner: InstalledSessionOwner,
+    peerId: PeerId,
+    peerName: string,
+    preJoinRecord: PeerPreJoinBackupRecord | undefined
+): void {
+    if (!runtime.canWrite(owner)) {
+        if (preJoinRecord?.status === 'captured') {
+            preJoinBackup.releasePreJoinBackupPin(preJoinRecord.backupId);
+        }
+        return;
+    }
+
+    runtime.removePeer(owner, peerId);
+
+    const current = collaborationStore.value;
+    if (current?.isEnabled && current.isHost && !current.peers.some((peer) => peer.isConnected)) {
+        collaborationStore.set({ ...current, connectionStatus: 'disconnected' });
+    }
+
+    recordRemovedPeerRecovery(peerId, peerName, preJoinRecord);
+}
+
 /**
  * Remove a non-host peer from the active collaboration session.
  *
@@ -121,34 +159,7 @@ export async function removePeerFromSession(peerId: PeerId): Promise<void> {
     const preJoinRecord = owner.peerPreJoinBackups.get(peerId);
     owner.peerPreJoinBackups.delete(peerId);
 
-    owner.revokedPeerIds.add(peerId);
-    const inviteId = owner.peerInviteIds.get(peerId);
-    if (inviteId) {
-        owner.revokedPendingInviteIds.add(inviteId);
-        owner.peerInviteIds.delete(peerId);
-    }
-    if (runtime.state.pendingInviteId === peerId) {
-        runtime.state.pendingInviteId = null;
-    }
-    owner.automergeSync?.refusePeer(peerId);
-    owner.assetTransfer?.cancelPeerTransfers(peerId);
-    runtime.cancelPeerCleanupTimer(peerId);
-
+    revokePeerAccess(owner, peerId);
     await notifyPeerRemoved(owner.peerManager, peerId);
-
-    if (!runtime.canWrite(owner)) {
-        if (preJoinRecord?.status === 'captured') {
-            preJoinBackup.releasePreJoinBackupPin(preJoinRecord.backupId);
-        }
-        return;
-    }
-
-    runtime.removePeer(owner, peerId);
-
-    const current = collaborationStore.value;
-    if (current?.isEnabled && current.isHost && !current.peers.some((peer) => peer.isConnected)) {
-        collaborationStore.set({ ...current, connectionStatus: 'disconnected' });
-    }
-
-    recordRemovedPeerRecovery(peerId, peerName, preJoinRecord);
+    finalizePeerRemoval(owner, peerId, peerName, preJoinRecord);
 }

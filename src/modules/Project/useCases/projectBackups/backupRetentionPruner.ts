@@ -63,7 +63,11 @@ export const backupRetentionPruner = {
             try {
                 await releaseCheckpointAudioRetention(entry);
             } catch (error) {
-                logger.warn('[createProjectBackup] Retry release of pruned retention failed:', entry.checkpointId, error);
+                logger.warn(
+                    '[createProjectBackup] Retry release of pruned retention failed:',
+                    entry.checkpointId,
+                    error
+                );
                 pendingRetentionReleases.push(entry);
             }
         }
