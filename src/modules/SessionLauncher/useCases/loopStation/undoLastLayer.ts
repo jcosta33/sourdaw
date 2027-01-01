@@ -18,7 +18,12 @@ export function undoLastLayer(slotId: string): Promise<void> {
 
     // Runtime-only layers have no mixed PCM owner in the root.
     const layers = pad.layers.slice(0, -1);
-    const { audioBufferId: _bufferId, overdubFeedback: _overdubFeedback, ...metadata } = pad;
+    const {
+        audioBufferId: _bufferId,
+        overdubFeedback: _overdubFeedback,
+        recordedBeatsPerBar: _recordedBeatsPerBar,
+        ...metadata
+    } = pad;
     const next = layers.length > 0 ? { ...pad, layers } : { ...metadata, layers, state: 'empty' as const };
     if (layers.length === 0) {
         stopLoopSlotAudio(slotId, true);

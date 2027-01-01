@@ -20,6 +20,10 @@ import { sessionSyncHooks } from './sessionSyncHooks';
 const HOST_DEPARTED_MESSAGE =
     'The session host disconnected — this session has ended. Your local copy of the project is intact; leave the session to continue working on it.';
 
+/** Shown to a joiner when the host explicitly removes them from the session. */
+export const HOST_REMOVED_MESSAGE =
+    'The host ended your access to this session. You kept your local copy of the project and can continue working alone.';
+
 const HOST_UNRELATED_PROJECT_MESSAGE =
     'Could not join: the host has a different project open. Your project was not changed.';
 
@@ -34,8 +38,12 @@ type HandlePeerMessageInput = { peerId: PeerId; message: PeerMessage };
 function handlePeerMessage(
     owner: InstalledSessionOwner,
     sessionState: SessionState,
-    { peerId, message }: HandlePeerMessageInput
+    { peerId, message }: HandlePeerMessageInput,
+    onRemovedByHost?: (owner: InstalledSessionOwner) => Promise<void> | void
 ): void {
+    if (owner.revokedPeerIds.has(peerId)) {
+        return;
+    }
     switch (message.type) {
         case 'crdt-sync':
             handleCrdtSyncPeerMessage(owner, peerId, message);
@@ -52,7 +60,25 @@ function handlePeerMessage(
         case 'peer-leave':
             handlePeerLeave(owner, sessionState, peerId, message);
             return;
+        case 'peer-removed':
+            handlePeerRemoved(owner, peerId, message, onRemovedByHost);
+            return;
     }
+}
+
+function handlePeerRemoved(
+    owner: InstalledSessionOwner,
+    peerId: PeerId,
+    message: Extract<PeerMessage, { type: 'peer-removed' }>,
+    onRemovedByHost?: (owner: InstalledSessionOwner) => Promise<void> | void
+): void {
+    const localPeerId = collaborationStore.value?.localPeerId;
+    if (!isHostPeerOfJoinedSession(peerId) || !localPeerId || message.peerId !== localPeerId) {
+        return;
+    }
+    void Promise.resolve(onRemovedByHost?.(owner)).catch((error: unknown) => {
+        logger.warn('[Collaboration] Failed to settle teardown after host removal:', error);
+    });
 }
 
 function handleCrdtSyncPeerMessage(
@@ -139,12 +165,11 @@ function handlePeerConnected(
     liveness: SessionOwnerLiveness,
     peerId: PeerId
 ): void {
-    // Cancel any pending cleanup from a prior disconnect.
-    const existing = peerCleanupTimers.get(peerId);
-    if (existing !== undefined) {
-        clearTimeout(existing);
-        peerCleanupTimers.delete(peerId);
+    if (owner.revokedPeerIds.has(peerId)) {
+        return;
     }
+    // Cancel any pending cleanup from a prior disconnect.
+    cancelPeerCleanupTimer(peerId);
 
     // While receiving, `addPeer` would reset the SyncState that go-live adopts.
     if (!owner.receiver) {
@@ -274,6 +299,9 @@ function handlePeerDisconnected(
     liveness: SessionOwnerLiveness,
     peerId: PeerId
 ): void {
+    if (owner.revokedPeerIds.has(peerId)) {
+        return;
+    }
     owner.automergeSync?.removePeer(peerId);
     updatePeerConnectionState(peerId, false);
 
@@ -454,6 +482,14 @@ function updatePeerConnectionState(peerId: PeerId, isConnected: boolean): void {
     });
 }
 
+function cancelPeerCleanupTimer(peerId: PeerId): void {
+    const timer = peerCleanupTimers.get(peerId);
+    if (timer !== undefined) {
+        clearTimeout(timer);
+        peerCleanupTimers.delete(peerId);
+    }
+}
+
 function clearPeerCleanupTimers(): void {
     for (const timer of peerCleanupTimers.values()) {
         clearTimeout(timer);
@@ -474,5 +510,6 @@ export const sessionPeerRoster = {
     removePeer,
     updatePeerLastSeen,
     updatePeerConnectionState,
+    cancelPeerCleanupTimer,
     clearPeerCleanupTimers,
 };

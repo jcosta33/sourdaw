@@ -35,6 +35,12 @@ export type InstalledSessionOwner = {
     synchronizeAssetOwner: ((nextOwnerId: string) => ReturnType<AssetTransfer['prepareDurableOwnerRebind']>) | null;
     /** Peers disconnected for having a separately created project open. */
     refusedPeerIds: Set<PeerId>;
+    /** Peers explicitly removed by the host during this session. */
+    revokedPeerIds: Set<PeerId>;
+    /** Invite slot IDs whose admitted peer was removed by the host. */
+    revokedPendingInviteIds: Set<PeerId>;
+    /** Maps each admitted peer ID to the pending invite ID used to admit them. */
+    peerInviteIds: Map<PeerId, PeerId>;
     /** Set while a joiner is still receiving the host's project. */
     receiver: SessionReceiver | null;
 };
@@ -105,6 +111,7 @@ export type SessionRuntimeLifecycle = {
     install(owner: InstalledSessionOwner): void;
     cleanup(owner: InstalledSessionOwner | null): boolean;
     settleRetainedTeardown(): Promise<void>;
+    onRemovedByHost(owner: InstalledSessionOwner): Promise<void>;
 };
 
 export type InitializeSessionRuntimeOptions = {

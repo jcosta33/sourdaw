@@ -604,4 +604,33 @@ describe('LoopSlotCell', () => {
         expect(finish).toHaveAttribute('data-finish');
         expect(finish).not.toHaveAttribute('aria-pressed');
     });
+
+    it.each(['stopped', 'ready'] as const)(
+        'counts a %s loop’s bars in its recordedBeatsPerBar instead of the project meter',
+        (state) => {
+            render(cell(slotWith({ state, lengthBeats: 12, recordedBeatsPerBar: 3 })));
+
+            expect(group()).toHaveTextContent('4 bars');
+            expect(group()).not.toHaveTextContent('3 bars');
+        }
+    );
+
+    it('falls back to the project beatsPerBar for legacy slots without recordedBeatsPerBar', () => {
+        render(cell(slotWith({ state: 'stopped', lengthBeats: 12, recordedBeatsPerBar: undefined })));
+
+        expect(group()).toHaveTextContent('3 bars');
+    });
+
+    it.each([
+        { lengthBeats: 8, text: '8 beats', rejected: '2 bars' },
+        { lengthBeats: 13, text: '13 beats', rejected: 'bar' },
+    ])(
+        'displays "$text" when recordedBeatsPerBar is null (mixed meter) even if $lengthBeats beats fits project bars',
+        ({ lengthBeats, text, rejected }) => {
+            render(cell(slotWith({ state: 'stopped', lengthBeats, recordedBeatsPerBar: null })));
+
+            expect(group()).toHaveTextContent(text);
+            expect(group()).not.toHaveTextContent(rejected);
+        }
+    );
 });

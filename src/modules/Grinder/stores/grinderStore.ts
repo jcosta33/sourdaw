@@ -316,20 +316,17 @@ function applySnapshotToPedals(pedals: readonly GrinderPedal[], bypassStates: Re
     );
 }
 
-export function recallGrinderSnapshot(deviceId: string, snapshotIndex: number): GrinderPatch | null {
-    const instances = grinderStore.value ?? {};
-    const state = normalizeGrinderState(instances[deviceId]);
-    const snapshot = state.basePatch.snapshots[snapshotIndex];
-
+export function computeGrinderSnapshotPatch(basePatch: GrinderPatch, snapshotIndex: number): GrinderPatch | null {
+    const snapshot = basePatch.snapshots[snapshotIndex];
     if (!snapshot) {
         return null;
     }
 
     const nextPatch: GrinderPatch = {
-        ...state.basePatch,
+        ...basePatch,
         activeSnapshot: snapshotIndex,
-        prePedals: applySnapshotToPedals(state.basePatch.prePedals, snapshot.bypassStates),
-        postPedals: applySnapshotToPedals(state.basePatch.postPedals, snapshot.bypassStates),
+        prePedals: applySnapshotToPedals(basePatch.prePedals, snapshot.bypassStates),
+        postPedals: applySnapshotToPedals(basePatch.postPedals, snapshot.bypassStates),
     };
 
     for (const [key, value] of Object.entries(snapshot.paramOverrides)) {
@@ -338,6 +335,18 @@ export function recallGrinderSnapshot(deviceId: string, snapshotIndex: number): 
         if (key in nextPatch && typeof nextPatch[key as keyof GrinderPatch] === 'number') {
             (nextPatch as Record<string, unknown>)[key] = value;
         }
+    }
+
+    return nextPatch;
+}
+
+export function recallGrinderSnapshot(deviceId: string, snapshotIndex: number): GrinderPatch | null {
+    const instances = grinderStore.value ?? {};
+    const state = normalizeGrinderState(instances[deviceId]);
+    const nextPatch = computeGrinderSnapshotPatch(state.basePatch, snapshotIndex);
+
+    if (!nextPatch) {
+        return null;
     }
 
     grinderStore.set({

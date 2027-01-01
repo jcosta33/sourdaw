@@ -7,6 +7,7 @@ import {
     DEFAULT_GRINDER_NEURAL_LIBRARY_STATE,
     grinderNeuralLibraryStore,
 } from '../../../stores/grinderNeuralLibraryStore';
+import { commitGrinderImportedNeuralModel } from '../../../useCases/grinderParamBridge/commitGrinderImportedNeuralModel';
 import { importGrinderNeuralModels } from '../../../useCases/importGrinderNeuralModels';
 import { removeGrinderNeuralModel } from '../../../useCases/removeGrinderNeuralModel';
 import { restoreGrinderNeuralLibrary } from '../../../useCases/restoreGrinderNeuralLibrary';
@@ -41,7 +42,7 @@ function visibleImportedEntries(
     return imported_entries;
 }
 
-export function useGrinderNeuralLibrary(patch: GrinderPatch, replacePatch: (next: GrinderPatch) => void) {
+export function useGrinderNeuralLibrary(deviceId: string, patch: GrinderPatch) {
     const neural_library_state = useStore(grinderNeuralLibraryStore, DEFAULT_GRINDER_NEURAL_LIBRARY_STATE);
     const imported_neural_entries = neural_library_state.entries;
     const visible_imported_entries = visibleImportedEntries(patch, imported_neural_entries);
@@ -55,16 +56,7 @@ export function useGrinderNeuralLibrary(patch: GrinderPatch, replacePatch: (next
     }, [neural_library_state.hydrated, neural_library_state.loading]);
 
     function selectImportedNeuralModel(entry: GrinderImportedNeuralModel): void {
-        replacePatch({
-            ...patch,
-            neuralModelId: entry.id,
-            neuralModelName: entry.name,
-            neuralModelFamily: entry.family,
-            neuralModelSource: 'imported',
-            neuralModelProfile: entry.profile,
-            neuralPlacement: entry.placement,
-            neuralTier: entry.profile.preferredTier,
-        });
+        void commitGrinderImportedNeuralModel(deviceId, entry);
     }
 
     async function importNeuralModels(): Promise<void> {

@@ -99,6 +99,7 @@ export { resolveTempoMapAddOffer } from './transportQueries/resolveTempoMapAddOf
 export { resolveTempoFieldState } from './transportQueries/resolveTempoFieldState';
 export { resolveTimeSignatureFieldState } from './transportQueries/resolveTimeSignatureFieldState';
 export { getTimeSignatureAtBeat } from './transportQueries/getTimeSignatureAtBeat';
+export { getConstantMeterInRange } from './transportQueries/getConstantMeterInRange';
 export { getBarStartBeat } from './transportQueries/getBarStartBeat';
 export { getBarAtBeat } from './transportQueries/getBarAtBeat';
 export { getTimelineRulerGrid } from './transportQueries/getTimelineRulerGrid';

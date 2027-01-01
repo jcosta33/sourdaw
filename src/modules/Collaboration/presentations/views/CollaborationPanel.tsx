@@ -19,10 +19,11 @@ import { createSession } from '../../useCases/collaboration/createSession';
 import { generateInvite } from '../../useCases/collaboration/generateInvite';
 import { joinSession } from '../../useCases/collaboration/joinSession';
 import { leaveSession } from '../../useCases/collaboration/leaveSession';
+import { removePeerFromSession } from '../../useCases/collaboration/removePeerFromSession';
 import { CollaborationBlock } from '../components/CollaborationBlock';
 import { CollaborationStatusRow } from '../components/CollaborationStatusRow';
 import { InviteCodeRow } from '../components/InviteCodeRow';
-import { PeerPresenceRow } from '../components/PeerPresenceRow';
+import { PeerListBlock } from '../components/PeerListBlock';
 import { useClipboardFeedback } from '../hooks/useClipboardFeedback';
 import { useCollaborationState } from '../hooks/useCollaborationState';
 
@@ -129,6 +130,14 @@ export const CollaborationPanel = (): ReactElement | null => {
         }
     };
 
+    const handleRemovePeer = async (peerId: string) => {
+        try {
+            await removePeerFromSession(peerId);
+        } catch (error) {
+            logger.warn('Failed to remove peer from session:', error);
+        }
+    };
+
     const statusIcon = (() => {
         if (state.connectionStatus === 'connected') {
             return <Wifi className="size-3 text-[var(--color-state-success)]" />;
@@ -196,26 +205,7 @@ export const CollaborationPanel = (): ReactElement | null => {
                 {state.isEnabled ? (
                     <>
                         {/* Peer list */}
-                        {state.peers.length > 0 ? (
-                            <CollaborationBlock
-                                title="Peers"
-                                description="Everyone currently connected to the shared session."
-                                className="max-h-40 overflow-y-auto"
-                            >
-                                <Stack gap={1}>
-                                    {state.peers.map((peer) => (
-                                        <PeerPresenceRow
-                                            key={peer.id}
-                                            name={peer.name}
-                                            color={peer.color}
-                                            isConnected={peer.isConnected}
-                                            isHost={peer.isHost}
-                                            syncHealth={peer.syncHealth}
-                                        />
-                                    ))}
-                                </Stack>
-                            </CollaborationBlock>
-                        ) : null}
+                        <PeerListBlock peers={state.peers} isHost={state.isHost} onRemovePeer={handleRemovePeer} />
 
                         {/* Host controls: invite methods */}
                         {state.isHost ? (
@@ -224,6 +214,9 @@ export const CollaborationPanel = (): ReactElement | null => {
                                 description="Generate an invite, share it, then accept the join answer."
                                 className="flex flex-col gap-1.5"
                             >
+                                <DawUtilityNotice className="px-2.5 py-2 text-[10px] text-foreground/80">
+                                    Whoever joins with an invite can change and delete anything in the project.
+                                </DawUtilityNotice>
                                 <Row align="stretch" gap={1}>
                                     <Button
                                         variant="default"
