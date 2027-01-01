@@ -443,7 +443,10 @@ function handlePersistProjectFailure(input: {
     isCurrent: () => boolean;
 }): false {
     const { error, projectId, sessionIdentity, outgoing, explicitUserSave, isCurrent } = input;
-    if (error instanceof ProjectSnapshotSupersededError && !explicitUserSave) {
+    const isSuperseded = folderSaveFailureNotice
+        .collectErrorChain(error)
+        .some((candidate) => candidate instanceof ProjectSnapshotSupersededError);
+    if (isSuperseded && !explicitUserSave) {
         logger.warn(
             '[saveProject] Background snapshot was superseded by newer edits; the project stays dirty for the next save.',
             error

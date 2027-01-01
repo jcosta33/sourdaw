@@ -107,10 +107,10 @@ function replaceQueued(
     notification: AppNotification,
     history: AppNotification[]
 ): NotificationState {
-    const nextHistory =
-        notification.id === queued.id
-            ? history
-            : history.map((entry) => (entry.id === queued.id ? { ...entry, superseded: true } : entry));
+    let nextHistory = history;
+    if (notification.id !== queued.id) {
+        nextHistory = history.map((entry) => (entry.id === queued.id ? { ...entry, superseded: true } : entry));
+    }
     return {
         ...state,
         items: state.items.map((existing) => (existing === queued ? notification : existing)),
