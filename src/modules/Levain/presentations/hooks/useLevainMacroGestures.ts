@@ -6,6 +6,17 @@ import { createLevainMacroControl } from '../../useCases/levainParamBridge/creat
 type MacroControl = ReturnType<typeof createLevainMacroControl>;
 type MacroPreviews = Partial<Record<number, number>>;
 
+function omitMacroPreview(base: MacroPreviews, index: number): MacroPreviews {
+    const next: MacroPreviews = {};
+    for (const [key, entryValue] of Object.entries(base)) {
+        const numericKey = Number(key);
+        if (numericKey !== index && entryValue !== undefined) {
+            next[numericKey] = entryValue;
+        }
+    }
+    return next;
+}
+
 /** Bind all 8 Levain performance knobs to undoable parameter controls with live audio preview. */
 export function useLevainMacroGestures(deviceId: string, active: boolean, committedMacros: readonly number[]) {
     const controlsRef = useRef<MacroControl[]>([]);
@@ -30,9 +41,7 @@ export function useLevainMacroGestures(deviceId: string, active: boolean, commit
                         if (!Object.hasOwn(base, index)) {
                             return current.deviceId === deviceId ? current : { deviceId, values: {} };
                         }
-                        const next = { ...base };
-                        delete next[index];
-                        return { deviceId, values: next };
+                        return { deviceId, values: omitMacroPreview(base, index) };
                     }
                     if (base[index] === value) {
                         return current;

@@ -1359,8 +1359,20 @@ it.each([1, 6])('keeps Space unavailable and the other macro routes connected wi
         expect(knob).not.toHaveAttribute('aria-disabled', 'true');
         fireEvent.keyDown(knob, { key: 'ArrowUp' });
         fireEvent.keyUp(knob, { key: 'ArrowUp' });
-        expect(macroControlMocks.change).toHaveBeenNthCalledWith(++callCount, 'test-device', index, expect.any(Number), true);
-        expect(macroControlMocks.change).toHaveBeenNthCalledWith(++callCount, 'test-device', index, expect.any(Number), false);
+        expect(macroControlMocks.change).toHaveBeenNthCalledWith(
+            ++callCount,
+            'test-device',
+            index,
+            expect.any(Number),
+            true
+        );
+        expect(macroControlMocks.change).toHaveBeenNthCalledWith(
+            ++callCount,
+            'test-device',
+            index,
+            expect.any(Number),
+            false
+        );
     }
     expect(macroControlMocks.change).toHaveBeenCalledTimes(14);
 });

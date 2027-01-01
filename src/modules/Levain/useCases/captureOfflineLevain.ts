@@ -12,27 +12,40 @@ type CaptureOfflineLevainInput = {
     state?: LevainState | null;
 };
 
-/** Capture the instrument identity and patch before any offline setup can yield. */
-export function captureOfflineLevain({ deviceId, device, state }: CaptureOfflineLevainInput) {
+function resolveCapturedLevainState({ deviceId, device, state }: CaptureOfflineLevainInput): LevainState {
     const session = state === undefined ? levainStore.value?.[deviceId] : state;
-    let restored: LevainState | null = null;
-    if (!session) {
-        if (device !== undefined) {
-            restored = device === null ? null : hydrateLevainStateFromDevice(device);
-        } else if (state === undefined) {
-            restored = hydrateLevainStateFromProject(deviceId);
-        }
+    if (session) {
+        return session;
     }
-    let savedParameterValues: Readonly<Record<string, number>> = {};
     if (device !== undefined) {
-        if (device !== null) {
-            savedParameterValues = device.parameterValues;
-        }
-    } else if (state === undefined) {
-        savedParameterValues = findProjectLevainDevice(deviceId)?.parameterValues ?? {};
+        return device === null ? defaultLevainState : hydrateLevainStateFromDevice(device);
     }
+    if (state === undefined) {
+        return hydrateLevainStateFromProject(deviceId) ?? defaultLevainState;
+    }
+    return defaultLevainState;
+}
+
+function resolveCapturedParameterValues({
+    deviceId,
+    device,
+    state,
+}: CaptureOfflineLevainInput): Readonly<Record<string, number>> {
+    if (device !== undefined) {
+        return device === null ? {} : device.parameterValues;
+    }
+    if (state === undefined) {
+        return findProjectLevainDevice(deviceId)?.parameterValues ?? {};
+    }
+    return {};
+}
+
+/** Capture the instrument identity and patch before any offline setup can yield. */
+export function captureOfflineLevain(input: CaptureOfflineLevainInput) {
+    const resolvedState = resolveCapturedLevainState(input);
+    const savedParameterValues = resolveCapturedParameterValues(input);
     return structuredClone({
-        patch: (session ?? restored ?? defaultLevainState).patch,
+        patch: resolvedState.patch,
         savedMacros: readSavedLevainMacros(savedParameterValues),
     });
 }

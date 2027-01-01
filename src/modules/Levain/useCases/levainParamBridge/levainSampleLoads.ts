@@ -159,6 +159,36 @@ async function followCurrentSampleLoad(operation: SampleLoadOperation): Promise<
     return outcome;
 }
 
+function registerSampleLoadOperation(
+    state: LevainSampleLoadState,
+    deviceId: string,
+    controller: AbortController,
+    observedLoad: Promise<LevainSampleLoadOutcome>
+): SampleLoadOperation {
+    const { promise: aborted, resolve: resolveAborted } = Promise.withResolvers<LevainSampleLoadOutcome>();
+    function onAbort(): void {
+        resolveAborted('cancelled');
+    }
+    controller.signal.addEventListener('abort', onAbort, { once: true });
+    const completion = Promise.race([observedLoad, aborted]).finally(() => {
+        controller.signal.removeEventListener('abort', onAbort);
+    });
+    const operation: SampleLoadOperation = { controller, completion };
+    const previous = state.loadOperations.get(deviceId);
+    if (previous) {
+        previous.successor = operation;
+        previous.controller.abort();
+    }
+    state.loadOperations.set(deviceId, operation);
+    void completion.then(() => {
+        if (state.loadOperations.get(deviceId) === operation) {
+            state.loadOperations.delete(deviceId);
+        }
+        return undefined;
+    });
+    return operation;
+}
+
 function loadSamplesForInstrument(
     state: LevainSampleLoadState,
     deviceId: string,
@@ -251,28 +281,7 @@ function loadSamplesForInstrument(
             return 'failed';
         }
     );
-    const { promise: aborted, resolve: resolveAborted } = Promise.withResolvers<LevainSampleLoadOutcome>();
-    function onAbort(): void {
-        resolveAborted('cancelled');
-    }
-    controller.signal.addEventListener('abort', onAbort, { once: true });
-    const completion = Promise.race([observedLoad, aborted]).finally(() => {
-        controller.signal.removeEventListener('abort', onAbort);
-    });
-    const operation: SampleLoadOperation = { controller, completion };
-    const previous = state.loadOperations.get(deviceId);
-    if (previous) {
-        previous.successor = operation;
-        previous.controller.abort();
-    }
-    state.loadOperations.set(deviceId, operation);
-    void completion.then(() => {
-        if (state.loadOperations.get(deviceId) === operation) {
-            state.loadOperations.delete(deviceId);
-        }
-        return undefined;
-    });
-    return followCurrentSampleLoad(operation);
+    return followCurrentSampleLoad(registerSampleLoadOperation(state, deviceId, controller, observedLoad));
 }
 
 function clearSampleLoad(state: LevainSampleLoadState, deviceId: string): void {

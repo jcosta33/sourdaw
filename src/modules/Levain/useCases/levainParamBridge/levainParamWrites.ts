@@ -383,6 +383,25 @@ function applySavedSpaceMacro(
     sendSpaceMacro(state, target, micPositions, savedSpace);
 }
 
+function restoreMicVolumeIfIdle(
+    state: LevainParamWriteState,
+    target: LevainWriteTarget,
+    patch: LevainPatch,
+    micIndex: number
+): void {
+    if (micIndex === -1) {
+        return;
+    }
+    const key = `${target.deviceId}:mic_${micIndex}_volume`;
+    if (state.pendingKeysByDevice.get(target.deviceId)?.has(key)) {
+        return;
+    }
+    const volume = patch.micPositions[micIndex]?.volume;
+    if (volume !== undefined) {
+        setRuntimeParam(state, target, `mic_${micIndex}_volume`, volume);
+    }
+}
+
 function restoreSpaceDefault(
     state: LevainParamWriteState,
     target: LevainWriteTarget,
@@ -393,20 +412,9 @@ function restoreSpaceDefault(
     if (roomIndex === -1) {
         return;
     }
-    const pending = state.pendingKeysByDevice.get(target.deviceId);
     const closeIndex = loadedMicPositions ? loadedMicPositions.indexOf('close') : -1;
-    if (closeIndex !== -1 && !pending?.has(`${target.deviceId}:mic_${closeIndex}_volume`)) {
-        const closeVolume = patch.micPositions[closeIndex]?.volume;
-        if (closeVolume !== undefined) {
-            setRuntimeParam(state, target, `mic_${closeIndex}_volume`, closeVolume);
-        }
-    }
-    if (!pending?.has(`${target.deviceId}:mic_${roomIndex}_volume`)) {
-        const roomVolume = patch.micPositions[roomIndex]?.volume;
-        if (roomVolume !== undefined) {
-            setRuntimeParam(state, target, `mic_${roomIndex}_volume`, roomVolume);
-        }
-    }
+    restoreMicVolumeIfIdle(state, target, patch, closeIndex);
+    restoreMicVolumeIfIdle(state, target, patch, roomIndex);
 }
 
 type RestoreAbsentMacroInput = {
@@ -414,6 +422,12 @@ type RestoreAbsentMacroInput = {
     patch: LevainPatch;
     savedParameters: Readonly<Record<string, number>>;
 };
+
+function restoreTightnessDefault(state: LevainParamWriteState, target: LevainWriteTarget, patch: LevainPatch): void {
+    if (!state.pendingKeysByDevice.get(target.deviceId)?.has(`${target.deviceId}:humanize_amount`)) {
+        setRuntimeParam(state, target, 'humanize', patch.humanize.amount);
+    }
+}
 
 function restoreAbsentMacroToEngine(
     state: LevainParamWriteState,
@@ -430,9 +444,7 @@ function restoreAbsentMacroToEngine(
         return;
     }
     if (label === 'Tightness') {
-        if (!state.pendingKeysByDevice.get(deviceId)?.has(`${deviceId}:humanize_amount`)) {
-            setRuntimeParam(state, target, 'humanize', patch.humanize.amount);
-        }
+        restoreTightnessDefault(state, target, patch);
         return;
     }
     if (label === 'Space') {
@@ -474,6 +486,21 @@ type ApplyPatchMacroInput = {
     applyLoadedSpace: boolean;
 };
 
+function applyPatchVibratoMacro(
+    state: LevainParamWriteState,
+    target: LevainWriteTarget,
+    value: number,
+    savedParameters: Readonly<Record<string, number>>
+): void {
+    const savedVibrato = readSavedLevainMacro(savedParameters, 'macroVibrato');
+    const effectiveValue = savedVibrato ?? savedParameters.vibratoDepth;
+    if (savedVibrato === undefined && effectiveValue !== undefined) {
+        setRuntimeParam(state, target, 'vibrato_depth', effectiveValue);
+        return;
+    }
+    sendEngineHeldMacro(state, target, 'Vibrato', effectiveValue ?? value);
+}
+
 function applyPatchMacro(state: LevainParamWriteState, target: LevainWriteTarget, input: ApplyPatchMacroInput): void {
     const { deviceId, label, value, savedParameters, applyLoadedSpace } = input;
     if (label === 'Tightness') {
@@ -491,13 +518,7 @@ function applyPatchMacro(state: LevainParamWriteState, target: LevainWriteTarget
         return;
     }
     if (label === 'Vibrato') {
-        const savedVibrato = readSavedLevainMacro(savedParameters, 'macroVibrato');
-        const effectiveValue = savedVibrato ?? savedParameters.vibratoDepth;
-        if (savedVibrato === undefined && effectiveValue !== undefined) {
-            setRuntimeParam(state, target, 'vibrato_depth', effectiveValue);
-            return;
-        }
-        sendEngineHeldMacro(state, target, label, effectiveValue ?? value);
+        applyPatchVibratoMacro(state, target, value, savedParameters);
         return;
     }
     sendEngineHeldMacro(state, target, label, value);
