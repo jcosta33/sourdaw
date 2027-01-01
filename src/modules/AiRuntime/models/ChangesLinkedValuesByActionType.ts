@@ -187,6 +187,7 @@ export const changesLinkedValuesByActionType: { readonly [Type in AppActionType]
     restoreCrossfadeClips: true,
     setClipGain: true,
     setClipColor: true,
+    setClipFollowAction: true,
     lockClip: true,
     consolidateSelection: true,
     bounceSelection: true,

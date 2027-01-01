@@ -19,6 +19,9 @@ export function settleRecordingSession(session: RecordingSession, result: Record
         callback?.(result);
     } catch (error) {
         logger.error(new Error(`Recording terminal callback failed on track ${trackId}`, { cause: error }));
+        if (result.kind === 'partial') {
+            void result.finalizeTempFile('preserve-for-recovery');
+        }
     } finally {
         terminateRecordingWorker(session);
         cleanupNodesForRecordingSession(session);

@@ -10,6 +10,7 @@ type ClipEditType =
     | 'muteClip'
     | 'lockClip'
     | 'setClipColor'
+    | 'setClipFollowAction'
     | 'setClipFade'
     | 'nudgeClip'
     | 'trimClipStart'
@@ -23,6 +24,7 @@ const CLIP_EDIT_TYPES: ReadonlySet<AppAction['type']> = new Set<AppAction['type'
     'muteClip',
     'lockClip',
     'setClipColor',
+    'setClipFollowAction',
     'setClipFade',
     'nudgeClip',
     'trimClipStart',

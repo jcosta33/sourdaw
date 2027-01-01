@@ -218,7 +218,6 @@ vi.mock('#/modules/Arrangement/useCases', async (importOriginal) => {
         trimClipEnd: vi.fn(),
         setClipFade: vi.fn(),
         setClipGain: vi.fn(),
-        setClipFollowAction: vi.fn(),
     };
 });
 
@@ -955,5 +954,32 @@ describe('ClipInspector', () => {
         for (const chip of otherChips) {
             expect(chip.style.outlineStyle).toBe('none');
         }
+    });
+
+    it('renders Follow Action as "none" when clip.followAction is undefined and dispatches setClipFollowAction on change', () => {
+        render(<ClipInspector {...defaultProps} />);
+        const select = screen.getByLabelText<HTMLSelectElement>('Follow Action');
+        expect(select).toBeInTheDocument();
+        expect(select.value).toBe('none');
+
+        fireEvent.change(select, { target: { value: 'stop' } });
+
+        expect(commandMocks.executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
+            type: 'setClipFollowAction',
+            payload: { clipId: 'clip-1', followAction: 'stop' },
+        });
+    });
+
+    it('renders Follow Action when set and dispatches followAction: null when changed back to "none"', () => {
+        render(<ClipInspector {...defaultProps} clip={{ ...defaultProps.clip, followAction: 'play_next' }} />);
+        const select = screen.getByLabelText<HTMLSelectElement>('Follow Action');
+        expect(select.value).toBe('play_next');
+
+        fireEvent.change(select, { target: { value: 'none' } });
+
+        expect(commandMocks.executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
+            type: 'setClipFollowAction',
+            payload: { clipId: 'clip-1', followAction: null },
+        });
     });
 });

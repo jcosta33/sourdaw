@@ -2,27 +2,29 @@ import { logger } from '#/infra/logger/appLogger';
 import { activeRecordingRef, trackStore } from '#/modules/Arrangement/stores';
 import {
     captureRecordingCommitRetirement,
-    commitRecording,
     discardRecording,
     startRecording,
     updateClip,
 } from '#/modules/Arrangement/useCases';
-import { cacheAudioBuffer, getCompensationDelay, startAudioRecording } from '#/modules/AudioEngine/useCases';
+import { getCompensationDelay, startAudioRecording } from '#/modules/AudioEngine/useCases';
 import { getSettledProjectId } from '#/modules/Project/stores';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
-import { beatAtSecondsFromAnchor, secondsBetweenBeats } from '../../models/TempoMap';
+import { secondsBetweenBeats } from '../../models/TempoMap';
 import { updateTransportState } from '../../repositories/transport/updateTransportState';
 import { playheadClockRef } from '../../stores/playheadClockRef';
 import { tempoMapStore } from '../../stores/tempoMapStore';
 import { transportStore } from '../../stores/transportStore';
-import { commitRecoveredAudioRecording } from '../transportControls/commitRecoveredAudioRecording';
 import { createAutomaticPunchEnding } from '../transportControls/createAutomaticPunchEnding';
 import { createRecordingCaptureClocks } from '../transportControls/createRecordingCaptureClocks';
 import { isTakeTargetTrack } from '../transportControls/isTakeTargetTrack';
 import { recordingLifecycle } from '../transportControls/recordingLifecycle';
 
 import { closeAutomaticPunch } from './closeAutomaticPunch';
+import {
+    handlePunchAudioTerminal,
+    type PunchAudioTrackAdmission as AudioTrackAdmission,
+} from './handlePunchAudioTerminal';
 import { initialEmissionRetirements } from './initialEmissionRetirements';
 import { nativeRecordingEntry } from './nativeRecordingEntry';
 import { opensPunchIn } from './opensPunchIn';
@@ -52,23 +54,7 @@ type PunchSetup = {
     punch: ReturnType<typeof createAutomaticPunchEnding>;
 };
 type PunchSession = PunchSetup & { clips: ReturnType<typeof startRecording> };
-type AudioCaptureAnchor = {
-    provisionalStartBeat: number;
-    songSeconds: number;
-    contextSeconds: number;
-    latencySeconds: number;
-};
-type AudioTrackAdmission = {
-    trackId: string;
-    inputId: AudioRecordingTrack['inputId'];
-    recClip: RecordingClip | undefined;
-    retireCommit: () => void;
-    latencySeconds: number;
-    captureClock: ReturnType<ReturnType<typeof createRecordingCaptureClocks>['create']>;
-    captureAnchor: AudioCaptureAnchor | null;
-    recordingStopsAtAdmission: number;
-};
-type AudioTerminalResult = Parameters<Parameters<typeof startAudioRecording>[1]>[0];
+type AudioCaptureAnchor = NonNullable<AudioTrackAdmission['captureAnchor']>;
 
 export const schedulerTickRecording = {
     stageLoopWrapTakes,
@@ -291,123 +277,6 @@ function createAudioPunchAdmission(
     };
 }
 
-function handlePunchedCommitFailure(error: unknown, recordedClipId: string, ownsCapture: () => boolean): void {
-    if (error instanceof Error && error.name === 'RecordingCommitOwnershipRefusal') {
-        notifyUser('Recording changed while it was finishing; your current edit was kept.', 'warning');
-        return;
-    }
-    if (error instanceof Error && error.name === 'RecordingRootMovedRefusal') {
-        notifyUser('Punch-in recording stopped — the take was not kept on this branch.', 'warning');
-        return;
-    }
-    logger.error(new Error('Punch-in recording commit failed', { cause: error }));
-    if (ownsCapture()) {
-        notifyUser('Punch-in recording failed — the take was discarded. Try recording again.', 'error');
-        discardRecording(recordedClipId);
-        return;
-    }
-    notifyUser('Punch-in recording failed — the take was not kept on this branch.', 'error');
-}
-
-function finalizePunchedAudioClip(
-    phase: RecordingPhase,
-    punchSession: PunchSession,
-    admission: AudioTrackAdmission,
-    captured: { recClip: RecordingClip; bufferId: string; buffer: AudioBuffer; sampleZeroContextSeconds: number }
-): void {
-    const { tick } = phase;
-    const { recClip, bufferId, buffer, sampleZeroContextSeconds } = captured;
-    const liveClip = trackStore.value?.tracks.flatMap((time) => time.clips).find((clip) => clip.id === recClip.id);
-    const finalizedClip = liveClip ?? recClip;
-    const recordedClip = { ...finalizedClip, audioBufferId: bufferId };
-    // Sample zero belongs to the producer's clock. The callback can arrive
-    // after a wrap, tempo edit, or stop has replaced the published pair.
-    const occurrence = admission.captureClock.relocation ?? admission.captureAnchor;
-    function ownsCapture(): boolean {
-        return ownsAudioCapture(punchSession.captureClocks, admission.captureClock);
-    }
-    if (!occurrence) {
-        void commitRecoveredAudioRecording(
-            { ...recClip, audioBufferId: bufferId },
-            beatAtSecondsFromAnchor(tick.changes, 0, buffer.duration, tick.current.tempo),
-            ownsCapture
-        );
-        return;
-    }
-    const capture = {
-        provisionalStartBeat: admission.captureAnchor
-            ? admission.captureAnchor.provisionalStartBeat
-            : finalizedClip.startBeat,
-        sourceContextOriginSeconds: sampleZeroContextSeconds - admission.latencySeconds,
-        mediaOriginSeconds:
-            occurrence.songSeconds + sampleZeroContextSeconds - occurrence.contextSeconds - admission.latencySeconds,
-    };
-    // The user-facing stop awaits this through the lifecycle; the scheduler
-    // itself never blocks on it.
-    recordingLifecycle.trackCommit(
-        commitRecording(
-            recordedClip,
-            { ...capture, sourceDurationSeconds: buffer.duration },
-            { shouldExecute: ownsCapture }
-        ).catch((error: unknown) => {
-            handlePunchedCommitFailure(error, recordedClip.id, ownsCapture);
-        })
-    );
-}
-
-function handleAudioCaptureTerminal(
-    phase: RecordingPhase,
-    punchSession: PunchSession,
-    admission: AudioTrackAdmission,
-    result: AudioTerminalResult
-): void {
-    const { tick } = phase;
-    const { captureClocks } = punchSession;
-    punchSession.captureClocks.remove(admission.trackId);
-    if (!ownsAudioCapture(captureClocks, admission.captureClock)) {
-        admission.retireCommit();
-        notifyUser('Punch-in recording stopped — the take was not kept on this branch.', 'warning');
-        return;
-    }
-    if (result.kind === 'failed') {
-        admission.retireCommit();
-        // A capture that dies mid-punch must not strand an empty provisional clip.
-        notifyUser('Punch-in recording failed — the partial take was discarded.', 'error');
-        if (admission.recClip) {
-            discardRecording(admission.recClip.id);
-        }
-        return;
-    }
-    const { buffer } = result;
-    const bufferId = `rec-${crypto.randomUUID()}`;
-    cacheAudioBuffer({ buffer, bufferId });
-    const sampleZeroContextSeconds = result.sampleZeroContextFrame / result.sampleRate;
-    if (admission.captureClock.nativeOwned || !admission.captureClock.frozen) {
-        admission.captureClock.freeze(sampleZeroContextSeconds, buffer.duration);
-    }
-    const recClip = admission.recClip;
-    if (
-        recClip &&
-        admission.captureClock.nativeOwned &&
-        (!admission.captureClock.nativeHistory.isProjectionKnown() || !admission.captureClock.relocation)
-    ) {
-        void commitRecoveredAudioRecording(
-            { ...recClip, audioBufferId: bufferId },
-            beatAtSecondsFromAnchor(tick.changes, 0, buffer.duration, tick.current.tempo),
-            () => ownsAudioCapture(captureClocks, admission.captureClock)
-        );
-        return;
-    }
-    if (recClip) {
-        finalizePunchedAudioClip(phase, punchSession, admission, {
-            recClip,
-            bufferId,
-            buffer,
-            sampleZeroContextSeconds,
-        });
-    }
-}
-
 function handleAudioAdmissionSettled(
     punchSession: PunchSession,
     admission: AudioTrackAdmission,
@@ -468,7 +337,14 @@ function admitAudioPunchTrack(phase: RecordingPhase, punchSession: PunchSession,
     const admissionPromise = Promise.resolve(
         startAudioRecording(
             admission.trackId,
-            (result) => handleAudioCaptureTerminal(phase, punchSession, admission, result),
+            (result) =>
+                handlePunchAudioTerminal({
+                    changes: tick.changes,
+                    tempo: tick.current.tempo,
+                    captureClocks: punchSession.captureClocks,
+                    admission,
+                    result,
+                }),
             admission.inputId,
             captureClockObserver
         )

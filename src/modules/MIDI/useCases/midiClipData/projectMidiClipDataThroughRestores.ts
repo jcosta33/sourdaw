@@ -228,6 +228,7 @@ const controllerRestoresByActionType: {
     restoreCrossfadeClips: noControllerRestores,
     setClipGain: noControllerRestores,
     setClipColor: noControllerRestores,
+    setClipFollowAction: noControllerRestores,
     lockClip: noControllerRestores,
     consolidateSelection: noControllerRestores,
     bounceSelection: noControllerRestores,

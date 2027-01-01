@@ -8,14 +8,13 @@ import {
     type RecordingStartRecoveryMetadata,
 } from '../../models/RecordingRecovery';
 import { readRecordingPublication } from '../../models/RecordingRingProtocol';
-import { MAX_MONO_FLOAT32_RIFF_SAMPLES } from '../../models/RecordingWavLimits';
 
 import { acquireRecordingTakeLock } from './acquireRecordingTakeLock';
 import { acquireSharedMediaStream } from './acquireSharedMediaStream';
+import { armLoopCaptureRecorder } from './armLoopCaptureRecorder';
 import { cleanupNodesForRecordingSession } from './cleanupNodesForRecordingSession';
 import { liveLoopRecordingTempFiles } from './loopRecordingTempFiles';
-import { readRecordingPcm } from './readRecordingPcm';
-import { SAB_BYTES, STOP_FLUSH_TIMEOUT_MS } from './recordingSession';
+import { SAB_BYTES, STOP_FLUSH_TIMEOUT_MS, type RecordingPartialReason } from './recordingSession';
 import { releaseSharedMediaStream } from './releaseSharedMediaStream';
 import { removeRecordingTempFile } from './removeRecordingTempFile';
 import { sweepAbandonedRecordingTempFilesOnce } from './sweepAbandonedRecordingTempFiles';
@@ -42,6 +41,18 @@ type Terminal =
           /** Quanta the recorder dated past a stale worklet `currentFrame` instead of abandoning the take. */
           correctedQuanta: number;
       } & CaptureFrame)
+    | {
+          kind: 'partial';
+          buffer: AudioBuffer;
+          sampleZeroContextFrame: number | null;
+          sampleRate: number;
+          frameCount: number;
+          reason: RecordingPartialReason;
+          detail: string;
+          inputLatencySeconds: number | null;
+          correctedQuanta: number;
+          finalizeTempFile: (outcome: 'committed' | 'preserve-for-recovery') => Promise<void>;
+      }
     | { kind: 'failed'; reason: string }
     | { kind: 'cancelled' };
 type CaptureHandle = {
@@ -58,17 +69,6 @@ type CaptureResources = CaptureNodes & {
     releaseTakeLock: (() => Promise<void>) | null;
 };
 type CaptureStatus = 'opening' | 'starting' | 'recording' | 'stopping' | 'settled';
-type WorkerReply =
-    | { type: 'ready' }
-    | {
-          type: 'finalized';
-          frameCount?: unknown;
-          channelCount?: unknown;
-          sampleZeroContextFrame?: unknown;
-          sampleRate?: unknown;
-      }
-    | { type: 'error'; message: string };
-
 type StoppedCapture = CaptureFrame & { sampleCount: number; correctedQuanta: number };
 type CaptureEngine = Pick<AudioEngine, 'context' | 'isAudioAvailable' | 'resume'>;
 type CaptureSession = {
@@ -85,6 +85,7 @@ type CaptureSession = {
     settle: (result: Terminal) => void;
     fail: (reason: string, cause?: unknown) => void;
     inputEnded: () => void;
+    onFlushTimeout?: () => void;
 };
 type RecorderFormat = {
     control: Int32Array;
@@ -193,7 +194,16 @@ function createCaptureSession(
         clearTimeout(session.deadline);
         clearInterval(session.firstFramePoll);
         session.inputTrack?.removeEventListener('ended', inputEnded);
-        if (result.kind !== 'completed') {
+        if (result.kind === 'partial') {
+            if (result.sampleZeroContextFrame !== null) {
+                session.firstFrame.resolve({
+                    sampleZeroContextFrame: result.sampleZeroContextFrame,
+                    sampleRate: result.sampleRate,
+                });
+            } else {
+                session.firstFrame.reject(new Error(result.detail));
+            }
+        } else if (result.kind !== 'completed') {
             session.firstFrame.reject(new Error(result.kind === 'failed' ? result.reason : 'Loop recording cancelled'));
         }
         try {
@@ -233,7 +243,13 @@ function stopCapture(session: CaptureSession, endFrame?: number): void {
     clearInterval(session.firstFramePoll);
     clearTimeout(session.deadline);
     session.deadline = setTimeout(
-        () => session.fail('The recorder did not finish the pass in time.'),
+        () => {
+            if (session.onFlushTimeout) {
+                session.onFlushTimeout();
+                return;
+            }
+            session.fail('The recorder did not finish the pass in time.');
+        },
         millisecondsUntilFrame(session.context, endFrame) + STOP_FLUSH_TIMEOUT_MS
     );
     session.resources.recordingNode?.port.postMessage(
@@ -312,121 +328,6 @@ function beginCapturingFrames(
             publishFirstFrame(session, frame);
         }
     }, FRAME_POLL_MS);
-}
-
-function matchesFinalizedTake(
-    data: Extract<WorkerReply, { type: 'finalized' }>,
-    capture: StoppedCapture,
-    channelCount: 1 | 2
-): boolean {
-    return (
-        data.sampleZeroContextFrame === capture.sampleZeroContextFrame &&
-        data.sampleRate === capture.sampleRate &&
-        data.channelCount === channelCount &&
-        data.frameCount === capture.sampleCount / channelCount &&
-        capture.sampleCount <= MAX_MONO_FLOAT32_RIFF_SAMPLES
-    );
-}
-
-async function readFinalizedTake(
-    session: CaptureSession,
-    { sampleZeroContextFrame, sampleRate, sampleCount, correctedQuanta }: StoppedCapture,
-    { channelCount, inputLatencySeconds }: RecorderFormat
-): Promise<void> {
-    const frameCount = sampleCount / channelCount;
-    const prefixFrames = session.endFrame === undefined ? frameCount : session.endFrame - sampleZeroContextFrame;
-    const buffer = await readRecordingPcm(
-        session.resources,
-        { frameCount, sampleRate, channelCount, prefixFrames },
-        session.context,
-        ownsSession
-    );
-    if (buffer && ownsSession()) {
-        if (correctedQuanta > 0) {
-            logger.info(
-                `Loop Station capture dated ${correctedQuanta} render quanta past a stale worklet currentFrame`
-            );
-        }
-        session.settle({
-            kind: 'completed',
-            buffer,
-            sampleZeroContextFrame,
-            sampleRate,
-            inputLatencySeconds,
-            correctedQuanta,
-        });
-    }
-
-    function ownsSession(): boolean {
-        return session.status === 'stopping';
-    }
-}
-
-function matchesCaptureWindow(session: CaptureSession, capture: StoppedCapture, channelCount: 1 | 2): boolean {
-    const { startFrame, endFrame } = session;
-    const { sampleZeroContextFrame, sampleCount } = capture;
-    if (startFrame !== undefined && sampleZeroContextFrame !== startFrame) {
-        return false;
-    }
-    if (endFrame === undefined) {
-        return startFrame === undefined;
-    }
-    const prefixFrames = endFrame - sampleZeroContextFrame;
-    // A delayed command may acknowledge a longer take. Only its requested complete prefix is retained.
-    return prefixFrames > 0 && sampleCount / channelCount >= prefixFrames;
-}
-
-function armRecorder(session: CaptureSession, worker: Worker, node: AudioWorkletNode, format: RecorderFormat): void {
-    let stopped: StoppedCapture | null = null;
-    let reading = false;
-
-    node.port.onmessage = ({ data }: MessageEvent<{ type: string; publishedSampleCount?: number }>) => {
-        if (data.type !== 'stopped' || session.status !== 'stopping' || stopped !== null) {
-            return;
-        }
-        const publication = readRecordingPublication(format.control);
-        if (publication.status === 'protocol-error') {
-            // Keep the worker draining so it can retire the invalid take through its existing error path.
-            return;
-        }
-        stopped = readCaptureFrame(publication, session.context.sampleRate, format.channelCount);
-        if (
-            stopped === null ||
-            stopped.sampleCount !== data.publishedSampleCount ||
-            !matchesCaptureWindow(session, stopped, format.channelCount)
-        ) {
-            session.fail('No complete PCM was captured, or its frame count changed.');
-            return;
-        }
-        publishFirstFrame(session, stopped);
-        worker.postMessage({ type: 'stop', expectedFinalSampleCount: stopped.sampleCount });
-        session.inputTrack?.removeEventListener('ended', session.inputEnded);
-        retireCaptureNodes(session.resources);
-    };
-
-    worker.onmessage = ({ data }: MessageEvent<WorkerReply>) => {
-        if (data.type === 'error') {
-            session.fail(data.message);
-            return;
-        }
-        if (data.type === 'ready' && session.status === 'starting') {
-            beginCapturingFrames(session, worker, node, format);
-            return;
-        }
-        if (data.type !== 'finalized' || session.status !== 'stopping' || stopped === null || reading) {
-            return;
-        }
-        if (!matchesFinalizedTake(data, stopped, format.channelCount)) {
-            session.fail('The finalized recording did not match its capture clock or PCM format.');
-            return;
-        }
-        reading = true;
-        void readFinalizedTake(session, stopped, format).catch((error: unknown) =>
-            session.fail('Could not read the recorded PCM.', error)
-        );
-    };
-    worker.onerror = (event) => session.fail('The recording worker stopped unexpectedly.', event);
-    node.onprocessorerror = (event) => session.fail('The audio capture processor stopped unexpectedly.', event);
 }
 
 async function prepareLoopTakeRecovery(input: {
@@ -570,7 +471,16 @@ async function openCapture(
     const worker = new Worker(new URL('../../workers/recordingWorker.ts', import.meta.url), { type: 'module' });
     resources.worker = worker;
     session.status = 'starting';
-    armRecorder(session, worker, node, { control, channelCount, inputLatencySeconds });
+    const format = { control, channelCount, inputLatencySeconds };
+    armLoopCaptureRecorder({
+        session,
+        worker,
+        node,
+        format,
+        beginCapturingFrames: () => beginCapturingFrames(session, worker, node, format),
+        publishFirstFrame: (frame) => publishFirstFrame(session, frame),
+        retireCaptureNodes,
+    });
     session.deadline = setTimeout(
         () => session.fail('The selected input did not supply its first PCM frame.'),
         STOP_FLUSH_TIMEOUT_MS

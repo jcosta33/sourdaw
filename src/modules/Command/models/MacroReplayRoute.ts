@@ -242,6 +242,7 @@ export const macroReplayRouteByActionType: { readonly [Type in AppActionType]: M
     restoreCrossfadeClips: replayRoute,
     setClipGain: replayRoute,
     setClipColor: replayRoute,
+    setClipFollowAction: replayRoute,
     lockClip: replayRoute,
     consolidateSelection: replayRoute,
     bounceSelection: replayRoute,

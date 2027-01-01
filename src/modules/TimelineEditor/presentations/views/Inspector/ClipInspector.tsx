@@ -10,7 +10,7 @@ import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { Separator } from '#/components/ui/separator';
 import { Slider } from '#/components/ui/slider';
-import { CLIP_GAIN_CONTROL_LABELS, getClipEndLimit, setClipFollowAction } from '#/modules/Arrangement/useCases';
+import { CLIP_GAIN_CONTROL_LABELS, getClipEndLimit } from '#/modules/Arrangement/useCases';
 import { executeUserAppAction } from '#/modules/Command/useCases';
 import { formatMusicalLength, formatMusicalPosition } from '#/modules/Transport/useCases';
 import { dbToGain, formatGainDb, gainToDb, SEND_MIN_DB } from '#/utils/audioLevelLaw';
@@ -455,9 +455,14 @@ export const ClipInspector = ({ clip, trackId, trackName, trackColor, onBack }: 
                             className="text-[10px]"
                             value={clip.followAction ?? 'none'}
                             onChange={(event) => {
-                                const val =
-                                    event.target.value === 'none' ? undefined : (event.target.value as FollowAction);
-                                setClipFollowAction(clip.id, val);
+                                const val = event.target.value === 'none' ? null : (event.target.value as FollowAction);
+                                void executeUserAppAction({
+                                    type: 'setClipFollowAction',
+                                    payload: {
+                                        clipId: clip.id,
+                                        followAction: val,
+                                    },
+                                });
                             }}
                         >
                             <option className="bg-bg-overlay" value="none">
