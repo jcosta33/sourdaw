@@ -14,8 +14,8 @@ test('band settings remain visible after keyboard edits and section changes', as
     await page.getByRole('menuitem', { name: /^Proof$/ }).click();
     await expect(inspector.getByRole('button', { name: /^Bypass Proof$/i })).toBeVisible();
     await inspector.getByText('Proof', { exact: false }).first().click();
-    const sections = page.getByRole('group', { name: 'Proof editor sections' });
-    await sections.getByRole('button', { name: 'Dynamics', exact: true }).click();
+    const sections = page.getByRole('tablist', { name: 'Proof editor sections' });
+    await sections.getByRole('tab', { name: 'Dynamics', exact: true }).click();
     const crossover = page.getByRole('slider', { name: 'Dynamics low crossover frequency' });
     await expect(page.getByText('120 Hz', { exact: true })).toBeVisible();
     await crossover.press('ArrowUp');
@@ -31,7 +31,7 @@ test('band settings remain visible after keyboard edits and section changes', as
     await expect(threshold).toHaveAttribute('aria-valuenow', '-19.5');
     await expect(band.getByText('-19.5 dB', { exact: true })).toBeVisible();
     await expect(neighbour.getByText('-18.0 dB', { exact: true })).toBeVisible();
-    await sections.getByRole('button', { name: 'Exciter', exact: true }).click();
+    await sections.getByRole('tab', { name: 'Exciter', exact: true }).click();
     const exciter = page.getByRole('group', { name: 'Exciter Sub band' });
     const highMidType = page.getByRole('combobox', { name: 'Exciter Hi-Mid saturation type' });
     const subType = page.getByRole('combobox', { name: 'Exciter Sub saturation type' });
@@ -47,10 +47,10 @@ test('band settings remain visible after keyboard edits and section changes', as
     await expect(drive).toHaveAttribute('aria-valuenow', '0.21');
     await expect(exciter.getByText('0.21', { exact: true })).toBeVisible();
     await expect(exciter.getByText('0.30', { exact: true })).toBeVisible();
-    await sections.getByRole('button', { name: 'Dynamics', exact: true }).click();
+    await sections.getByRole('tab', { name: 'Dynamics', exact: true }).click();
     await expect(threshold).toHaveAttribute('aria-valuenow', '-19.5');
     await expect(band.getByText('-19.5 dB', { exact: true })).toBeVisible();
-    await sections.getByRole('button', { name: 'Exciter', exact: true }).click();
+    await sections.getByRole('tab', { name: 'Exciter', exact: true }).click();
     await expect(exciter.getByText('0.21', { exact: true })).toBeVisible();
     await expect(exciter.getByText('0.30', { exact: true })).toBeVisible();
     await expect(highMidType).toHaveValue('1');

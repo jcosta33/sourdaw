@@ -1,11 +1,16 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { DEFAULT_PATCH, cloneProofPatch } from '../../../models/ProofPatch';
+import { DEFAULT_PATCH, type ProofPatch, cloneProofPatch } from '../../../models/ProofPatch';
 import { getProofState, proofStore, updateProofMeters } from '../../../stores/proofStore';
 import { PROOF_PRESETS } from '../../../useCases/proofPresets';
 import { ProofPanelHeader } from '../ProofPanelHeader';
-import { PROOF_MODULE_BYPASS_KEYS, PROOF_SECTIONS, type ProofSection } from '../proofPanelModel';
+import {
+    PROOF_MODULE_BYPASS_KEYS,
+    PROOF_SECTIONS,
+    type ProofPatchChange,
+    type ProofSection,
+} from '../proofPanelModel';
 
 const sampleRateMock = vi.fn<() => number>(() => 48_000);
 const updateDeviceParamMock = vi.fn();
@@ -49,13 +54,21 @@ function getWarmPreset() {
     return preset;
 }
 
+type RenderHeaderOptions = {
+    patch?: ProofPatch;
+    section?: ProofSection;
+    onSelectPreset?: (presetId: string) => void;
+    onSelectSection?: (section: ProofSection) => void;
+    onPatchChange?: ProofPatchChange;
+};
+
 function renderHeader({
     patch = cloneProofPatch(getWarmPreset().patch),
-    section = 'Chain' as ProofSection,
+    section = 'Chain',
     onSelectPreset = vi.fn<(presetId: string) => void>(),
     onSelectSection = vi.fn<(section: ProofSection) => void>(),
     onPatchChange = vi.fn(),
-} = {}) {
+}: RenderHeaderOptions = {}) {
     const utils = render(
         <ProofPanelHeader
             deviceId={DEVICE_ID}
