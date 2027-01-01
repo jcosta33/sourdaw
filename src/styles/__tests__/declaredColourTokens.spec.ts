@@ -161,9 +161,12 @@ function findUndeclaredColourTokens(
     declared: ReadonlySet<string>
 ): UndeclaredColourReference[] {
     const isCss = extname(filePath) === '.css';
-    const fragments: TextFragment[] = isCss
-        ? [{ baseLine: 1, text: stripCssCommentsPreservingStrings(source) }]
-        : collectScriptStringFragments(filePath, source);
+    let fragments: TextFragment[];
+    if (isCss) {
+        fragments = [{ baseLine: 1, text: stripCssCommentsPreservingStrings(source) }];
+    } else {
+        fragments = collectScriptStringFragments(filePath, source);
+    }
 
     const specificMatchers: ReadonlyArray<{ pattern: RegExp; toToken: (capture: string) => string }> = [
         {
@@ -258,11 +261,18 @@ function isExcludedSource(relativePath: string): boolean {
 }
 
 function listCheckedSources(): string[] {
-    return readdirSync(sourceRoot, { recursive: true, withFileTypes: true })
-        .filter((entry) => entry.isFile())
-        .map((file) => relative(sourceRoot, join(file.parentPath, file.name)).split(sep).join('/'))
-        .filter((path) => checkedExtensions.has(extname(path)) && !isExcludedSource(path))
-        .sort();
+    const paths: string[] = [];
+    for (const entry of readdirSync(sourceRoot, { recursive: true, withFileTypes: true })) {
+        if (!entry.isFile()) {
+            continue;
+        }
+        const relativePath = relative(sourceRoot, join(entry.parentPath, entry.name)).split(sep).join('/');
+        if (!checkedExtensions.has(extname(relativePath)) || isExcludedSource(relativePath)) {
+            continue;
+        }
+        paths.push(relativePath);
+    }
+    return paths.sort();
 }
 
 describe('declared colour tokens', () => {
