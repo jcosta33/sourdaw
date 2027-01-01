@@ -29,6 +29,7 @@ import {
     setupProjectionBridge,
 } from '#/modules/CrdtDocument/useCases';
 
+import { FERMENTER_DESCRIPTOR } from '../../../models/PluginDescriptors/FermenterDescriptor';
 import { type Device, type Track, trackStore } from '../../../stores/trackStore';
 import { createTrack } from '../../../useCases/createTrack';
 import { applyDeviceChainRuntimeDelta } from '../../../useCases/device/applyDeviceChainRuntimeDelta';
@@ -632,9 +633,10 @@ describe.each(['builtin-chorus', 'builtin-phaser'])('%s after a sparse Fermenter
                 throw new Error('Expected Fermenter runtime parameter IDs');
             }
             const parameterIds = [...instrument.parameterIds];
-            expect(parameterIds).toEqual(
-                runtimeGraphTopology.createWebAudioNode(currentTrack()).devices[0]?.parameterIds
-            );
+            const declaredParameterIds = FERMENTER_DESCRIPTOR.parameters
+                .map(({ id }) => id)
+                .sort((left, right) => left.localeCompare(right));
+            expect(parameterIds).toEqual(declaredParameterIds);
 
             const expectInsertedPath = () => {
                 expectSparseFermenterProject(effectType);
