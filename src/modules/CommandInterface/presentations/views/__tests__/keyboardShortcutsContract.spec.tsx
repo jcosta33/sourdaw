@@ -1308,4 +1308,197 @@ describe('useGlobalKeyboardShortcuts — canvas editors claim their own keys (#2
             expect(mocks.handleKeydown.mock.calls.at(-1)?.[0]).toMatchObject({ key: 'a', alt: true });
         });
     });
+
+    describe('Delete Selection focus scoping (#10697)', () => {
+        function lastBlocksSelectionDeletion(): boolean | undefined {
+            const calls = mocks.handleKeydown.mock.calls;
+            expect(calls.length).toBeGreaterThan(0);
+            return calls[calls.length - 1]![0].blocksSelectionDeletion;
+        }
+
+        function mountScopedSurface(): {
+            scope: HTMLDivElement;
+            canvas: HTMLCanvasElement;
+            scopedButton: HTMLButtonElement;
+        } {
+            const scope = mount(document.createElement('div'));
+            scope.setAttribute('data-selection-delete-scope', '');
+            const canvas = scope.appendChild(document.createElement('canvas'));
+            canvas.tabIndex = 0;
+            const scopedButton = scope.appendChild(document.createElement('button'));
+            scopedButton.type = 'button';
+            return { scope, canvas, scopedButton };
+        }
+
+        it('admits Delete on page root targets (window, document.body, document.documentElement)', () => {
+            openSessionWithCommandHandlers();
+            render(<Host />);
+
+            for (const target of [window, document.body, document.documentElement]) {
+                mocks.handleKeydown.mockClear();
+                dispatchKey(target, { key: 'Delete' });
+                expect(lastBlocksSelectionDeletion()).toBe(false);
+            }
+        });
+
+        it('admits Delete on a timeline canvas inside [data-selection-delete-scope]', () => {
+            openSessionWithCommandHandlers();
+            render(<Host />);
+            const { canvas } = mountScopedSurface();
+            canvas.focus();
+
+            dispatchKey(canvas, { key: 'Delete' });
+
+            expect(lastBlocksSelectionDeletion()).toBe(false);
+        });
+
+        it('admits Delete on a pointer-clicked button inside [data-selection-delete-scope]', () => {
+            openSessionWithCommandHandlers();
+            render(<Host />);
+            const { scopedButton } = mountScopedSurface();
+            focusByPointer(scopedButton);
+
+            dispatchKey(scopedButton, { key: 'Delete' });
+
+            expect(lastBlocksSelectionDeletion()).toBe(false);
+        });
+
+        it('admits Delete on a button inside [data-selection-delete-scope] with restoredPointerOwner after a pointer-opened popup closes', () => {
+            openSessionWithCommandHandlers();
+            render(<Host />);
+            const { scopedButton } = mountScopedSurface();
+            const popup = mount(document.createElement('div'));
+            popup.id = 'scoped-popup';
+            const popupItem = popup.appendChild(document.createElement('button'));
+
+            focusByPointer(scopedButton);
+            scopedButton.setAttribute('aria-expanded', 'true');
+            scopedButton.setAttribute('aria-controls', popup.id);
+            popupItem.focus();
+            scopedButton.removeAttribute('aria-expanded');
+            popup.remove();
+            scopedButton.focus();
+
+            dispatchKey(scopedButton, { key: 'Delete' });
+
+            expect(lastBlocksSelectionDeletion()).toBe(false);
+        });
+
+        it('blocks Delete on a keyboard-tabbed button inside [data-selection-delete-scope] and after Tab clears pointer focus', () => {
+            openSessionWithCommandHandlers();
+            render(<Host />);
+            const { scopedButton } = mountScopedSurface();
+
+            scopedButton.focus();
+            dispatchKey(scopedButton, { key: 'Delete' });
+            expect(lastBlocksSelectionDeletion()).toBe(true);
+
+            focusByPointer(scopedButton);
+            dispatchKey(scopedButton, { key: 'Delete' });
+            expect(lastBlocksSelectionDeletion()).toBe(false);
+
+            dispatchKey(scopedButton, { key: 'Tab' });
+            dispatchKey(scopedButton, { key: 'Delete' });
+            expect(lastBlocksSelectionDeletion()).toBe(true);
+        });
+
+        it('blocks Delete on an outside button whether keyboard-tabbed or pointer-clicked', () => {
+            openSessionWithCommandHandlers();
+            render(<Host />);
+            const mixerTabButton = mount(document.createElement('button'));
+            mixerTabButton.type = 'button';
+
+            mixerTabButton.focus();
+            dispatchKey(mixerTabButton, { key: 'Delete' });
+            expect(lastBlocksSelectionDeletion()).toBe(true);
+
+            focusByPointer(mixerTabButton);
+            dispatchKey(mixerTabButton, { key: 'Delete' });
+            expect(lastBlocksSelectionDeletion()).toBe(true);
+        });
+
+        it('blocks Delete on faders and sliders both outside and inside [data-selection-delete-scope]', () => {
+            openSessionWithCommandHandlers();
+            render(<Host />);
+            const { scope } = mountScopedSurface();
+
+            const outsideRange = mount(document.createElement('input'));
+            outsideRange.type = 'range';
+            const outsideSlider = mount(document.createElement('div'));
+            outsideSlider.setAttribute('role', 'slider');
+            outsideSlider.tabIndex = 0;
+
+            const insideRange = scope.appendChild(document.createElement('input'));
+            insideRange.type = 'range';
+            const insideSlider = scope.appendChild(document.createElement('div'));
+            insideSlider.setAttribute('role', 'slider');
+            insideSlider.tabIndex = 0;
+
+            for (const control of [outsideRange, outsideSlider, insideRange, insideSlider]) {
+                mocks.handleKeydown.mockClear();
+                control.focus();
+                dispatchKey(control, { key: 'Delete' });
+                expect(lastBlocksSelectionDeletion(), control.outerHTML).toBe(true);
+            }
+        });
+
+        it('blocks Delete on non-button interactive controls ([role="scrollbar"], [role="separator"]) inside [data-selection-delete-scope]', () => {
+            openSessionWithCommandHandlers();
+            render(<Host />);
+            const { scope } = mountScopedSurface();
+
+            const scrollbar = scope.appendChild(document.createElement('div'));
+            scrollbar.setAttribute('role', 'scrollbar');
+            scrollbar.tabIndex = 0;
+
+            const separator = scope.appendChild(document.createElement('div'));
+            separator.setAttribute('role', 'separator');
+            separator.tabIndex = 0;
+
+            for (const control of [scrollbar, separator]) {
+                mocks.handleKeydown.mockClear();
+                control.focus();
+                dispatchKey(control, { key: 'Delete' });
+                expect(lastBlocksSelectionDeletion(), control.outerHTML).toBe(true);
+            }
+        });
+
+        it('blocks Delete when [data-block-selection-delete] is present inside [data-selection-delete-scope]', () => {
+            openSessionWithCommandHandlers();
+            render(<Host />);
+            const { scope } = mountScopedSurface();
+
+            const blockedSurface = scope.appendChild(document.createElement('div'));
+            blockedSurface.setAttribute('data-block-selection-delete', '');
+            blockedSurface.tabIndex = 0;
+            blockedSurface.focus();
+            dispatchKey(blockedSurface, { key: 'Delete' });
+            expect(lastBlocksSelectionDeletion()).toBe(true);
+
+            const blockedButton = blockedSurface.appendChild(document.createElement('button'));
+            blockedButton.type = 'button';
+            focusByPointer(blockedButton);
+            dispatchKey(blockedButton, { key: 'Delete' });
+            expect(lastBlocksSelectionDeletion()).toBe(true);
+        });
+
+        it('sets blocksSelectionDeletion to true for custom non-Delete keys (e.g. Mod+Shift+Delete) on an outside button', () => {
+            openSessionWithCommandHandlers();
+            render(<Host />);
+            const outsideButton = mount(document.createElement('button'));
+            outsideButton.type = 'button';
+            focusByPointer(outsideButton);
+
+            dispatchKey(outsideButton, { key: 'Delete', metaKey: true, shiftKey: true });
+
+            expect(mocks.handleKeydown).toHaveBeenCalledExactlyOnceWith(
+                expect.objectContaining({
+                    key: 'Delete',
+                    mod: true,
+                    shift: true,
+                    blocksSelectionDeletion: true,
+                })
+            );
+        });
+    });
 });
