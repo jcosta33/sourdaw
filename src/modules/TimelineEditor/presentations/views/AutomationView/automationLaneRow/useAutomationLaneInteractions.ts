@@ -33,10 +33,17 @@ import {
     onRubberBandStart,
     onTensionMouseDown as startTensionDrag,
 } from '../../../helpers/automationDrag';
+import { keepUnchangedSelection } from '../../../helpers/keepUnchangedSelection';
 import { refuseLinkedAutomationLaneEdit } from '../../../helpers/refuseLinkedAutomationLaneEdit';
 import { removeAutomationLaneWithUndo } from '../../../helpers/removeAutomationLaneWithUndo';
 
-import { type AutomationCoordFns, type LaneGeometry, type RubberBand, type TensionDrag } from './rowGeometry';
+import {
+    type AutomationCoordFns,
+    type LaneGeometry,
+    type RubberBand,
+    type TensionDrag,
+    type TensionHandle,
+} from './rowGeometry';
 
 export type AutomationShapeType = 'sine' | 'triangle' | 'sawtooth-up' | 'sawtooth-down' | 'square' | 'random';
 
@@ -52,6 +59,12 @@ export type AutomationLaneRowState = {
     setDragPointBeat: Dispatch<SetStateAction<number | null>>;
     hoveredBeat: number | null;
     setHoveredBeat: Dispatch<SetStateAction<number | null>>;
+    pressedPoint: AutomationPoint | null;
+    setPressedPoint: Dispatch<SetStateAction<AutomationPoint | null>>;
+    pressedRingKey: string | null;
+    setPressedRingKey: Dispatch<SetStateAction<string | null>>;
+    enteredPoint: AutomationPoint | null;
+    setEnteredPoint: Dispatch<SetStateAction<AutomationPoint | null>>;
     selectedPoints: number[];
     setSelectedPoints: Dispatch<SetStateAction<number[]>>;
     rubberBand: RubberBand | null;
@@ -71,6 +84,9 @@ export type AutomationLaneRowRefs = {
 export const useAutomationLaneState = (): AutomationLaneRowState => {
     const [dragPointBeat, setDragPointBeat] = useState<number | null>(null);
     const [hoveredBeat, setHoveredBeat] = useState<number | null>(null);
+    const [pressedPoint, setPressedPoint] = useState<AutomationPoint | null>(null);
+    const [enteredPoint, setEnteredPoint] = useState<AutomationPoint | null>(null);
+    const [pressedRingKey, setPressedRingKey] = useState<string | null>(null);
     const [selectedPoints, setSelectedPoints] = useState<number[]>([]);
     const [rubberBand, setRubberBand] = useState<RubberBand | null>(null);
     const [tensionDrag, setTensionDrag] = useState<TensionDrag | null>(null);
@@ -81,6 +97,12 @@ export const useAutomationLaneState = (): AutomationLaneRowState => {
         setDragPointBeat,
         hoveredBeat,
         setHoveredBeat,
+        pressedPoint,
+        setPressedPoint,
+        pressedRingKey,
+        setPressedRingKey,
+        enteredPoint,
+        setEnteredPoint,
         selectedPoints,
         setSelectedPoints,
         rubberBand,
@@ -193,17 +215,27 @@ export type AutomationLanePointHandlers = {
     onPointMouseDown: (point: AutomationPoint, event: MouseEvent<SVGCircleElement>) => void;
     onPointDoubleClick: (pointBeat: number, event: MouseEvent<SVGCircleElement>) => void;
     onPointContextMenu: (pointBeat: number, event: MouseEvent<SVGCircleElement>) => void;
-    onPointMouseEnter: (pointBeat: number) => void;
+    onPointMouseEnter: (point: AutomationPoint) => void;
     onPointMouseLeave: () => void;
-    onTensionMouseDown: (pointBeat: number, event: MouseEvent<SVGCircleElement>) => void;
+    onTensionMouseDown: (ring: TensionHandle, event: MouseEvent<SVGCircleElement>) => void;
 };
 
 const buildAutomationLanePointHandlers = (options: AutomationLaneInteractionOptions): AutomationLanePointHandlers => {
     const { lane, state, refs, coords } = options;
 
     const onPointMouseDown = (point: AutomationPoint, event: MouseEvent<SVGCircleElement>): void => {
+        state.setPressedPoint(point);
         refs.setActiveDragCancel(
-            startPointDrag(point.beat, event, lane, state.setDragPointBeat, state.setSelectedPoints, coords, point.id)
+            startPointDrag(
+                point.beat,
+                event,
+                lane,
+                state.setDragPointBeat,
+                state.setSelectedPoints,
+                coords,
+                point.id,
+                state.selectedPoints
+            )
         );
     };
 
@@ -218,8 +250,8 @@ const buildAutomationLanePointHandlers = (options: AutomationLaneInteractionOpti
         if (refuseLinkedAutomationLaneEdit(lane.id)) {
             return;
         }
-        const point = lane.points.find((param) => param.beat === pointBeat);
-        if (!point) {
+        const removed = lane.points.filter((param) => param.beat === pointBeat);
+        if (removed.length === 0) {
             return;
         }
         removeAutomationPoint(lane.id, pointBeat);
@@ -229,7 +261,9 @@ const buildAutomationLanePointHandlers = (options: AutomationLaneInteractionOpti
                 if (refuseLinkedAutomationLaneEdit(lane.id)) {
                     return;
                 }
-                addAutomationPoint(lane.id, point);
+                for (const point of removed) {
+                    addAutomationPoint(lane.id, point);
+                }
             },
             () => {
                 if (refuseLinkedAutomationLaneEdit(lane.id)) {
@@ -238,15 +272,22 @@ const buildAutomationLanePointHandlers = (options: AutomationLaneInteractionOpti
                 removeAutomationPoint(lane.id, pointBeat);
             }
         );
-        state.setSelectedPoints((prev) => prev.filter((b) => b !== pointBeat));
+        state.setSelectedPoints((prev) =>
+            keepUnchangedSelection(
+                prev,
+                prev.filter((b) => b !== pointBeat)
+            )
+        );
     };
 
-    const onTensionMouseDown = (pointBeat: number, event: MouseEvent<SVGCircleElement>): void => {
-        refs.setActiveDragCancel(startTensionDrag(pointBeat, event, lane, state.setTensionDrag));
+    const onTensionMouseDown = (ring: TensionHandle, event: MouseEvent<SVGCircleElement>): void => {
+        state.setPressedRingKey(ring.key);
+        refs.setActiveDragCancel(startTensionDrag(ring.point, event, lane, state.setTensionDrag));
     };
 
-    const onPointMouseEnter = (pointBeat: number): void => {
-        state.setHoveredBeat(pointBeat);
+    const onPointMouseEnter = (point: AutomationPoint): void => {
+        state.setHoveredBeat(point.beat);
+        state.setEnteredPoint(point);
     };
 
     const onPointMouseLeave = (): void => {
@@ -346,13 +387,14 @@ const buildAutomationLaneKeyboard = (
         }
         if (event.key === 'a' && (event.metaKey || event.ctrlKey)) {
             event.preventDefault();
-            state.setSelectedPoints(lane.points.map((param) => param.beat));
+            const beats = lane.points.map((param) => param.beat);
+            state.setSelectedPoints((prev) => keepUnchangedSelection(prev, beats));
         }
         // A live drag owns Escape: it cancels itself, and the selection being dragged stays. Once
         // none is live, only the plain press the drag owners act on clears it, so a held key's
         // repeat after the cancel cannot drop the selection.
         if (isPlainEscapePress(event) && !isDragGestureActive()) {
-            state.setSelectedPoints([]);
+            state.setSelectedPoints((prev) => keepUnchangedSelection(prev, []));
         }
     };
 

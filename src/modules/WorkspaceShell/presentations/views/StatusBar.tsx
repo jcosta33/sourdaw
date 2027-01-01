@@ -10,7 +10,7 @@ import { CvOutputStatusBadge } from './CvOutputStatusBadge';
 import { MidiStatusBadge } from './MidiStatusBadge';
 import { MonitorStatusBadge } from './MonitorStatusBadge';
 import { StatusBarMasterOutput } from './StatusBarMasterOutput';
-import { CollaborationButton, SelectionReadout } from './StatusBarReadouts';
+import { CollaborationButton, NoticesButton, SelectionReadout } from './StatusBarReadouts';
 
 const openThirdPartyLicenses = (): void => {
     window.open('/legal/THIRD-PARTY-NOTICES.md', '_blank');
@@ -30,13 +30,13 @@ export const StatusBar = (): ReactElement => {
         <footer
             aria-label="Application status"
             // The Audio status card makes it focusable only while it hands it the focus.
-            className="@container min-h-4 shrink-0 daw-panel-surface rounded-lg text-[11px] leading-4 tabular-nums text-text-tertiary focus:outline-none"
+            className="@container min-h-5 shrink-0 text-[11px] leading-4 tabular-nums text-text-tertiary focus:outline-none"
         >
             {/* As the footer narrows, latency leaves first, then the sample rate, both of which the card
                 holds. What still does not fit goes onto further lines of the same height, never cut off. */}
             <Row
                 wrap
-                className="min-h-4 gap-x-[18px] whitespace-nowrap px-2 @max-[680px]:gap-x-2 @max-[400px]:gap-x-1.5"
+                className="min-h-5 gap-x-[18px] whitespace-nowrap px-2 *:my-0.5 @max-[680px]:gap-x-2 @max-[400px]:gap-x-1.5"
             >
                 <AudioStatus {...audioStatusRefs} onOpenLicenses={openThirdPartyLicenses} />
                 {/* Shown by the frame tick only while the main thread is busy. Its width holds "100%", so that
@@ -66,6 +66,7 @@ export const StatusBar = (): ReactElement => {
                 {hasTransportMeter ? null : <StatusBarMasterOutput />}
                 <MonitorStatusBadge />
                 <CvOutputStatusBadge />
+                <NoticesButton />
                 <MidiStatusBadge />
                 <CollaborationButton />
                 <SelectionReadout />

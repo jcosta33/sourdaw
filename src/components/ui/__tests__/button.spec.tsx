@@ -91,10 +91,10 @@ describe('Button', () => {
         { size: 'sm', lamp: 'daw-lamp' },
         { size: 'bar', lamp: 'daw-lamp' },
         { size: 'icon', lamp: 'daw-lamp-over' },
-        { size: 'icon-xs', lamp: 'aria-pressed:daw-lamp-line' },
-        { size: 'icon-sm', lamp: 'aria-pressed:daw-lamp-line' },
-        { size: 'icon-transport', lamp: 'aria-pressed:daw-lamp-line' },
-        { size: 'icon-wide', lamp: 'aria-pressed:daw-lamp-line' },
+        { size: 'icon-xs', lamp: 'aria-pressed:daw-lamp-icon' },
+        { size: 'icon-sm', lamp: 'aria-pressed:daw-lamp-icon' },
+        { size: 'icon-transport', lamp: 'aria-pressed:daw-lamp-icon' },
+        { size: 'icon-wide', lamp: 'aria-pressed:daw-lamp-icon' },
     ] as const)('gives a pressed $size key its lamp', ({ size, lamp }) => {
         render(
             <Button type="button" size={size} aria-pressed aria-label="Loop">
@@ -124,14 +124,14 @@ describe('Button', () => {
         }
     );
 
-    // A dot would push the icon of a small key off centre, so these take the line, and only while on.
+    // A dot would push the icon of a small key off centre, so these light the icon, and only while on.
     it.each(
         (['icon-xs', 'icon-sm', 'icon-wide'] as const).flatMap((size) =>
             (['default', 'ghost'] as const).flatMap((variant) =>
                 [false, true].map((pressed) => ({ size, variant, pressed }))
             )
         )
-    )('gives a $variant $size key no dot and a line only while on (on: $pressed)', ({ size, variant, pressed }) => {
+    )('gives a $variant $size key no dot and a lit icon only while on (on: $pressed)', ({ size, variant, pressed }) => {
         render(
             <Button type="button" variant={variant} size={size} aria-pressed={pressed} aria-label="Loop">
                 <svg />
@@ -140,8 +140,41 @@ describe('Button', () => {
         const button = screen.getByRole('button', { name: 'Loop', pressed });
 
         expect(button.className).not.toMatch(/(?:^|\s)daw-lamp/u);
-        // The one rule that draws the line waits for the pressed state.
-        expect(button).toHaveClass('aria-pressed:daw-lamp-line');
+        // The one rule that lights the icon waits for the pressed state.
+        expect(button).toHaveClass('aria-pressed:daw-lamp-icon');
+        expect(button).not.toHaveClass('daw-lamp-icon');
+    });
+
+    // No state a key passes through may recolour the icon over the lamp's tone, or move the tone.
+    it.each(['default', 'ghost', 'destructive'] as const)(
+        'leaves the lit icon of a %s key alone under the pointer, held and with keyboard focus',
+        (variant) => {
+            render(
+                <Button type="button" variant={variant} size="icon-sm" aria-pressed aria-label="Loop">
+                    <svg />
+                </Button>
+            );
+            const classes = Array.from(screen.getByRole('button', { name: 'Loop' }).classList);
+            const inState = classes.filter((name) => /^(?:hover|active|focus-visible):/u.test(name));
+
+            expect(inState.length).toBeGreaterThan(0);
+            expect(inState.filter((name) => /--lamp|\[&_svg\]:!?text-|daw-lamp/u.test(name))).toEqual([]);
+        }
+    );
+
+    it.each(['default', 'ghost'] as const)('gives a %s key with something open no tint', (variant) => {
+        render(
+            <Button type="button" variant={variant} size="icon-sm" aria-expanded aria-label="More">
+                <svg />
+            </Button>
+        );
+        const classes = Array.from(screen.getByRole('button', { name: 'More' }).classList);
+
+        expect(classes.filter((name) => name.includes('daw-lamp-icon'))).toEqual([
+            'aria-pressed:daw-lamp-icon',
+            '[&[role=switch][aria-checked=true]]:daw-lamp-icon',
+            '[&[role=checkbox][aria-checked=true]]:daw-lamp-icon',
+        ]);
     });
 
     // A toggle is `ghost` off and `default` on, so anything that differs in its box moves its neighbours.

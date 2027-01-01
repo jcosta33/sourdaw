@@ -10,12 +10,14 @@ import {
     externalPluginActivationStore,
     pluginScanStore,
 } from '#/modules/PluginHost/stores';
-import { isSupportedPluginFormat } from '#/modules/PluginHost/useCases';
+import { findScannedPluginForDevice, isSupportedPluginFormat } from '#/modules/PluginHost/useCases';
 
 import { type DeviceParameterView as DeviceParameter } from '../../../models/PluginDescriptorViewTypes';
 import { type Device } from '../../../models/TrackViewTypes';
+import { InspectorBody } from '../../components/Inspector/InspectorBody';
 import { InspectorDetailHeader } from '../../components/Inspector/InspectorDetailHeader';
 import { MetaText } from '../../components/Inspector/MetaText';
+import { useTracks } from '../../hooks/useTracks';
 
 import { resolveDeviceLayout } from './deviceLayoutRegistry';
 import { ExternalPluginParameterList } from './ExternalPluginParameterList';
@@ -108,6 +110,17 @@ const EXTERNAL_PLUGIN_EDITOR_HINTS: Record<ExternalPluginEditorAccess, string> =
     'not-loaded': "Its editor can be opened from its device in the track's device list once the plugin is loaded.",
 };
 
+/** A third-party plugin's title says its format, once the scan knows the plugin. */
+function readPluginFormat(
+    device: Device,
+    scannedPlugins: Parameters<typeof findScannedPluginForDevice>[1]
+): string | undefined {
+    if (!isExternalPluginDeviceType(device.type)) {
+        return undefined;
+    }
+    return findScannedPluginForDevice(device, scannedPlugins)?.format.toUpperCase();
+}
+
 export const DeviceInspector = ({ device, trackId, onBack }: DeviceInspectorProps): ReactElement => {
     const pluginScanState = useStore(pluginScanStore, defaultPluginScanState);
     const activationState = useStore(externalPluginActivationStore, defaultExternalPluginActivationState);
@@ -117,6 +130,9 @@ export const DeviceInspector = ({ device, trackId, onBack }: DeviceInspectorProp
         activationState.byInstanceId
     );
     const plugin = resolveDevicePlugin(getBuiltinPlugins(), device);
+    const { tracks } = useTracks();
+    const track = tracks.find((candidate) => candidate.id === trackId);
+    const pluginFormat = readPluginFormat(device, pluginScanState.scannedPlugins);
 
     // Use static descriptor params, or derive from parameterValues for Faust/dynamic devices
     const parameters = plugin?.parameters ?? deriveParamsFromValues(device);
@@ -126,7 +142,7 @@ export const DeviceInspector = ({ device, trackId, onBack }: DeviceInspectorProp
         if (isExternalPluginDeviceType(device.type)) {
             return (
                 <Stack gap={2}>
-                    <div className="px-1">
+                    <div>
                         <MetaText>{EXTERNAL_PLUGIN_EDITOR_HINTS[editorAccess]}</MetaText>
                     </div>
                     {/* Keyed by instance so pending values, refusals, filter and page reset on a device switch. */}
@@ -141,33 +157,41 @@ export const DeviceInspector = ({ device, trackId, onBack }: DeviceInspectorProp
             return <GenericDeviceLayout device={device} trackId={trackId} parameters={parameters} />;
         }
         return (
-            <div className="px-1">
+            <div>
                 <MetaText>No parameters available for this device.</MetaText>
             </div>
         );
     };
 
     return (
-        <Stack gap={4} className="@container p-3">
+        <InspectorBody className="@container">
             <div
+                data-device-view-header=""
                 data-testid="device-inspector-header"
-                className="sticky top-0 z-10 -mx-3 -mt-3 border-b border-border-soft bg-surface-tray px-3 pt-3 pb-2"
+                className="sticky top-0 z-10 -mx-[11px] -mt-[13px] -mb-2 border-b border-border-soft bg-(--surface-plate-top) px-[11px] pt-[13px] pb-[7px]"
             >
                 <InspectorDetailHeader
-                    title={<h3 className="truncate text-xs font-medium text-foreground">{device.name}</h3>}
+                    title={<span className="block truncate">{device.name}</span>}
                     onBack={onBack}
                     backLabel="Back to track"
+                    parentName={track?.name}
+                    // The master's strip stays neutral, whatever colour its track stores.
+                    color={track?.kind === 'master' ? undefined : track?.color}
+                    kind={pluginFormat}
                     actions={
-                        <MechanicalSwitch
-                            checked={!device.bypassed}
-                            onChange={(context) => bypassDevice(device.id, !context)}
-                            size="sm"
-                        />
+                        // The 28px switch lies on the 20px title line, keeping its whole hit target.
+                        <div className="-my-1 shrink-0">
+                            <MechanicalSwitch
+                                checked={!device.bypassed}
+                                onChange={(context) => bypassDevice(device.id, !context)}
+                                size="sm"
+                            />
+                        </div>
                     }
                 />
             </div>
             {/* ── Registry-based layout ── */}
             {renderDeviceLayout()}
-        </Stack>
+        </InspectorBody>
     );
 };

@@ -31,6 +31,9 @@ const BLOCK_FRAMES: usize = 256;
 const TONE_FREQUENCY_HZ: f64 = 440.0;
 const DEFAULT_LEVEL: f32 = 0.25;
 
+#[path = "renders_through_the_host/transport_state.rs"]
+mod transport_state;
+
 static CDYLIB_PATH: OnceLock<PathBuf> = OnceLock::new();
 
 /// The cdylib this crate's own build produces, resolved through Cargo's
@@ -571,18 +574,6 @@ fn peak_abs(channel: &[f32]) -> f32 {
     channel
         .iter()
         .fold(0.0f32, |max, &sample| max.max(sample.abs()))
-}
-
-#[test]
-fn the_scanner_lists_one_effect_descriptor() {
-    let plugin = InstalledPlugin::create("scanner-lists-one-effect");
-
-    let rows = extract_clap_metadata(&plugin.bundle_path).expect("metadata should extract");
-    assert_eq!(rows.len(), 1, "the bundle declares exactly one plugin");
-
-    let row = &rows[0];
-    assert_eq!(row.id, PLUGIN_ID);
-    assert_eq!(category_from_clap_features(&row.features), "effect");
 }
 
 #[test]

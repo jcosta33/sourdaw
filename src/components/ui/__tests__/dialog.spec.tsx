@@ -23,16 +23,30 @@ describe('Dialog', () => {
         expect(screen.getByText('Actions')).toBeInTheDocument();
     });
 
-    it('carries the closing animation and drops the browser outline on its content', () => {
+    it('dims what lies behind it without blurring it', () => {
         render(
             <Dialog open>
                 <DialogContent showCloseButton={false} aria-describedby={undefined}>
-                    <DialogTitle>Closing</DialogTitle>
+                    <DialogTitle>Scrim</DialogTitle>
                 </DialogContent>
             </Dialog>
         );
 
-        expect(screen.getByRole('dialog')).toHaveClass('data-[state=closed]:animate-out', 'outline-none');
+        const scrim = document.querySelector('[data-slot="dialog-overlay"]');
+        expect(scrim).toHaveClass('bg-bg-scrim');
+        expect(scrim?.className).not.toContain('backdrop-blur');
+    });
+
+    it('drops the browser outline on its content', () => {
+        render(
+            <Dialog open>
+                <DialogContent showCloseButton={false} aria-describedby={undefined}>
+                    <DialogTitle>Outline</DialogTitle>
+                </DialogContent>
+            </Dialog>
+        );
+
+        expect(screen.getByRole('dialog')).toHaveClass('outline-none');
     });
 
     it('provides a viewport-bounded workspace size for complex settings surfaces', () => {
@@ -46,7 +60,7 @@ describe('Dialog', () => {
 
         const dialog = screen.getByRole('dialog');
         expect(dialog).toHaveClass(
-            'h-[680px]',
+            'h-[640px]',
             'max-h-[calc(100dvh-4rem)]',
             'w-[920px]',
             'max-w-[calc(100vw-4rem)]',

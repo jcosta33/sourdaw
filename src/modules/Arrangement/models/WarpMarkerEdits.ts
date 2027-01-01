@@ -1,7 +1,40 @@
+import { canInsertWarpMarker, resolveWarpMap, sourceAtWarpedBeat, type WarpMap } from '#/utils/audioWarpMap';
+
 import { createWarpMarker, type WarpState } from './WarpMarker';
 
-export function addManualMarkerToState(state: WarpState, beat: number, clipStartTempo?: number): WarpState {
-    const marker = createWarpMarker(beat, beat, { origin: 'user' });
+function selectInteriorWarpMap(map: WarpMap | null, warpedBeat: number): WarpMap | null {
+    const firstKnot = map?.knotBeats[0];
+    const lastKnot = map?.knotBeats.at(-1);
+    if (
+        map !== null &&
+        !map.isIdentity &&
+        firstKnot !== undefined &&
+        lastKnot !== undefined &&
+        warpedBeat > firstKnot &&
+        warpedBeat < lastKnot
+    ) {
+        return map;
+    }
+    return null;
+}
+
+export function addManualMarkerToState(
+    state: WarpState,
+    warpedBeat: number,
+    projectBaseTempo: number,
+    clipStartTempo: number | undefined
+): WarpState {
+    const map = selectInteriorWarpMap(resolveWarpMap(state, projectBaseTempo), warpedBeat);
+    let originalBeat = warpedBeat;
+    if (map !== null) {
+        originalBeat = (sourceAtWarpedBeat(map, warpedBeat) * map.referenceTempo) / 60;
+    }
+
+    const marker = createWarpMarker(originalBeat, warpedBeat, { origin: 'user' });
+    if (map !== null && !canInsertWarpMarker(state.markers, marker, map)) {
+        return state;
+    }
+
     const shouldStampOriginalTempo =
         state.originalTempo === null &&
         state.markers.length === 0 &&

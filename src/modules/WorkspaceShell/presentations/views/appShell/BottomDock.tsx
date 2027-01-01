@@ -1,4 +1,13 @@
-import { type ReactElement, type ReactNode, type RefObject, useEffect, useRef, useState } from 'react';
+import {
+    type Dispatch,
+    type ReactElement,
+    type ReactNode,
+    type RefObject,
+    type SetStateAction,
+    useEffect,
+    useRef,
+    useState,
+} from 'react';
 
 import { DawHeaderBand } from '#/components/daw/DawHeaderBand';
 import { DawPanelSurface } from '#/components/daw/DawPanelSurface';
@@ -18,6 +27,7 @@ import { AutomationBottomPanel, ClipView } from '#/modules/TimelineEditor/presen
 import { VIRTUAL_KEYBOARD_HEIGHT_BOUNDS } from '#/utils/Layout/panelDimensionBounds';
 import { clamp } from '#/utils/Math/clamp';
 
+import { onShowBottomDockAgent } from '../../../useCases/panels/bottomDock/onShowBottomDockAgent';
 import { onShowBottomDockEditor } from '../../../useCases/panels/bottomDock/onShowBottomDockEditor';
 import { onShowDevicePanel } from '../../../useCases/panels/devicePanels/onShowDevicePanel';
 import { openMixer } from '../../../useCases/togglePanel/panelToggles/openMixer';
@@ -54,7 +64,7 @@ type BottomTabState = {
 
 // The dock tabs in display order. Elastic and Takes are conditional; see `isBottomTabVisible`.
 const BOTTOM_TABS: readonly DawTabStripItem<BottomTabValue>[] = [
-    { id: 'mixer', label: 'Mixer' },
+    { id: 'mixer', label: 'Mixer', attributes: { 'data-onboarding': 'mixer-tab' } },
     { id: 'editor', label: 'Editor' },
     { id: 'automation', label: 'Automation' },
     { id: 'session', label: 'Session' },
@@ -123,6 +133,18 @@ export type BottomDockTabs = {
     setBottomTab: (value: BottomTabValue) => void;
     requestedAgentRun: { runId: string } | null;
     reviewAgentRun: (runId: string) => void;
+};
+
+const useShowAgentTabRequest = (
+    selectedClipId: string | null,
+    setBottomTabState: Dispatch<SetStateAction<BottomTabState>>
+): void => {
+    useEffect(() => {
+        return onShowBottomDockAgent(() => {
+            setBottomTabState({ value: 'agent', selectedClipId });
+            updateWorkspaceState({ mixerOpen: true });
+        });
+    }, [selectedClipId, setBottomTabState]);
 };
 
 export const useBottomDockTabs = ({
@@ -214,6 +236,8 @@ export const useBottomDockTabs = ({
         });
     }, [mixerOpen, selectedClipId]);
 
+    useShowAgentTabRequest(selectedClipId, setBottomTabState);
+
     const visibleBottomTabs = BOTTOM_TABS.filter((tab) =>
         isBottomTabVisible(tab.id, { isAudioClipSelected, takesTabAvailable })
     );
@@ -281,7 +305,11 @@ export const BottomDock = ({
                 style={bottomDock.style}
             >
                 {/* Bottom panel tab bar */}
-                <DawHeaderBand compact className="flex h-(--spacing-dock-tab-row) items-center gap-2 px-1.5 py-0">
+                <DawHeaderBand
+                    compact
+                    className="flex h-(--spacing-dock-tab-row) items-center gap-2 px-1.5 py-0"
+                    data-onboarding="dock-tabs"
+                >
                     <DawTabStrip
                         label="Bottom dock"
                         idPrefix={BOTTOM_TAB_ID_PREFIX}

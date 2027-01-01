@@ -13,7 +13,7 @@ describe('openBrowserMacrosTab', () => {
         browserTabRequestStore.set({ tab: null });
     });
 
-    it('asks the browser for its Macros tab and opens the panel', () => {
+    it('asks the browser for its Macros view and opens the panel', () => {
         openBrowserMacrosTab();
 
         expect(browserTabRequestStore.value?.tab).toBe('macros');

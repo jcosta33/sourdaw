@@ -6,15 +6,6 @@ import { PICK_ONE_ROW_CLASS_NAMES } from '../rowState';
 
 describe('DawPickerRow', () => {
     describe('element-type selection', () => {
-        it('renders as an anchor when href is set, forwarding href/target/rel', () => {
-            render(<DawPickerRow heading="Doc" href="https://example.com" target="_blank" rel="noreferrer" />);
-            const link = screen.getByRole('link', { name: 'Doc' });
-            expect(link.tagName).toBe('A');
-            expect(link).toHaveAttribute('href', 'https://example.com');
-            expect(link).toHaveAttribute('target', '_blank');
-            expect(link).toHaveAttribute('rel', 'noreferrer');
-        });
-
         it('renders as a button when onClick is set', () => {
             const onClick = vi.fn();
             render(<DawPickerRow heading="Item" onClick={onClick} />);
@@ -24,18 +15,10 @@ describe('DawPickerRow', () => {
             expect(onClick).toHaveBeenCalledOnce();
         });
 
-        it('renders as a plain div (no button/link role) when neither href nor onClick is set', () => {
+        it('renders as a plain div (no button role) without onClick', () => {
             render(<DawPickerRow heading="Label" />);
-            expect(screen.queryByRole('link')).toBeNull();
             expect(screen.queryByRole('button')).toBeNull();
             expect(screen.getByText('Label').tagName).toBe('DIV');
-        });
-
-        it('prefers href over onClick when both are set (renders a link)', () => {
-            const onClick = vi.fn();
-            render(<DawPickerRow heading="Item" href="https://example.com" onClick={onClick} />);
-            expect(screen.getByRole('link', { name: 'Item' })).toBeTruthy();
-            expect(screen.queryByRole('button')).toBeNull();
         });
     });
 

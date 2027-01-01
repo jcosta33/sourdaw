@@ -1,5 +1,5 @@
 import { trackStore } from '#/modules/Arrangement/stores';
-import { clampDeviceParameterValue } from '#/modules/Arrangement/useCases';
+import { clampDeviceParameterValue, quantiseDeviceParameterValue } from '#/modules/Arrangement/useCases';
 
 import { CRUST_PARAM_IDS } from '../../models/CrustParamIds';
 import {
@@ -12,6 +12,7 @@ import {
 import { getCrustState, loadCrustPatch } from '../../stores/crustStore';
 
 import { algorithmFromStyle } from './algorithmFromStyle';
+import { CRUST_CHOICE_FIELDS, CRUST_SWITCH_FIELDS, crustChoicePreviews } from './crustChoicePreviews';
 import {
     ALGORITHM_INDEX,
     DITHER_INDEX,
@@ -52,15 +53,7 @@ const NUMERIC_FIELDS = [
     CRUST_PARAM_IDS.scHpfFreq,
 ] as const satisfies readonly (keyof CrustPatch)[];
 
-const BOOLEAN_FIELDS = [
-    CRUST_PARAM_IDS.attackAuto,
-    CRUST_PARAM_IDS.releaseAuto,
-    CRUST_PARAM_IDS.truePeak,
-    CRUST_PARAM_IDS.satEnabled,
-    CRUST_PARAM_IDS.deltaListen,
-    CRUST_PARAM_IDS.unityGain,
-    CRUST_PARAM_IDS.scHpfEnabled,
-] as const satisfies readonly (keyof CrustPatch)[];
+const BOOLEAN_FIELDS = CRUST_SWITCH_FIELDS;
 
 function isFiniteNumber(value: unknown): value is number {
     return typeof value === 'number' && Number.isFinite(value);
@@ -148,15 +141,61 @@ function withEnumFields(
     return next;
 }
 
+function withSparseSwitches(
+    patch: CrustPatch,
+    values: Record<string, number>,
+    previews: Record<string, number>
+): CrustPatch {
+    let next = patch;
+    for (const field of BOOLEAN_FIELDS) {
+        const stored = previews[field] ?? values[field];
+        let value: boolean | undefined;
+        if (!Object.hasOwn(previews, field) && !Object.hasOwn(values, field)) {
+            value = DEFAULT_CRUST_PATCH[field];
+        } else if (isFiniteNumber(stored)) {
+            value = isStoredTrue(stored);
+        }
+        if (value !== undefined && next[field] !== value) {
+            next = { ...next, [field]: value };
+        }
+    }
+    return next;
+}
+
+function withSparseChoices(
+    patch: CrustPatch,
+    values: Record<string, number>,
+    previews: Record<string, number>
+): CrustPatch {
+    let next = withSparseSwitches(patch, values, previews);
+    for (const field of CRUST_CHOICE_FIELDS) {
+        let name: string | null;
+        if (Object.hasOwn(previews, field)) {
+            name = nameAt(ENUM_FIELD_NAMES[field], previews[field]);
+        } else if (Object.hasOwn(values, field)) {
+            name = nameAt(ENUM_FIELD_NAMES[field], values[field]);
+        } else {
+            name = absentEnumValue(field, next);
+        }
+        if (name !== null && next[field] !== name) {
+            next = { ...next, [field]: name };
+        }
+    }
+    return next;
+}
+
 function withStoredOversampling(patch: CrustPatch, storedOversampling: number | undefined): CrustPatch {
-    if (!Number.isFinite(storedOversampling)) {
+    if (!isFiniteNumber(storedOversampling)) {
         return patch;
     }
-    // Oversampling is membership-resolved against the declared factor set, the
-    // same law the preset encoder asks of the Arrangement descriptor: a
-    // stored number outside the set leaves the current patch value alone rather
-    // than loading the number nobody is playing.
-    const declared = asCrustOversampleFactor(storedOversampling as number);
+    // The engine plays a stored number outside the factor set as a factor in it,
+    // so the patch takes the factor that is heard.
+    const heard = quantiseDeviceParameterValue({
+        deviceType: 'crust',
+        paramId: CRUST_PARAM_IDS.oversampling,
+        value: storedOversampling,
+    });
+    const declared = asCrustOversampleFactor(heard);
     if (declared === null || declared === patch.oversampling) {
         return patch;
     }
@@ -229,12 +268,16 @@ export function hydrateCrustPatchFromProject(
     const parameterValues = device.parameterValues ?? {};
 
     const currentPatch = getCrustState(deviceId).patch;
-    // The regular projection can observe a queued enum or switch gesture before its frame writes.
-    // Only committed preset replay restores those missing controls to their engine defaults.
     const restorePresetDefaults = presetMetadata !== undefined;
+    if (restorePresetDefaults) {
+        crustChoicePreviews.retire(deviceId);
+    }
     let patch = withGlobalFields(currentPatch, parameterValues, restorePresetDefaults);
     patch = withPresetMetadata(patch, device.deviceState, presetMetadata);
     patch = withEnumFields(patch, parameterValues, restorePresetDefaults);
+    if (!restorePresetDefaults) {
+        patch = withSparseChoices(patch, parameterValues, crustChoicePreviews.read(deviceId));
+    }
     patch = withStoredOversampling(
         patch,
         Object.hasOwn(parameterValues, CRUST_PARAM_IDS.oversampling)

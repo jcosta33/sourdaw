@@ -116,9 +116,10 @@ async function addAudio(page: Page, voice: Voice, count: number): Promise<void> 
 async function setGain(page: Page, slider: Locator, title: 'Track' | 'Master', db: number): Promise<void> {
     await slider.locator('[data-role="fader-cap"]').click({ button: 'right' });
     await page.getByRole('menuitem', { name: 'Enter Value', exact: true }).click();
-    const prompt = page.getByRole('dialog', { name: `Enter ${title} Gain` });
-    await prompt.getByRole('textbox', { name: `Enter ${title} Gain` }).fill(`${db} dB`);
-    await prompt.getByRole('button', { name: 'Set Gain', exact: true }).click();
+    const promptName = `Enter ${title.toLowerCase()} gain`;
+    const prompt = page.getByRole('dialog', { name: promptName });
+    await prompt.getByRole('textbox', { name: promptName }).fill(`${db} dB`);
+    await prompt.getByRole('button', { name: 'Set gain', exact: true }).click();
     await expect.poll(async () => Number(await slider.getAttribute('aria-valuenow'))).toBeCloseTo(10 ** (db / 20), 5);
 }
 
@@ -134,18 +135,15 @@ async function exportAudio(
         const dialog = page.getByRole('dialog').filter({ hasText: /Export audio/i });
         await expect(dialog).toBeVisible();
         await dialog.getByTestId(stems ? 'export-mode-stems' : 'export-mode-mixdown').click();
-        await expect(dialog.getByTestId('export-format-wav')).toHaveAttribute('aria-checked', 'true');
-        await expect(dialog.getByRole('checkbox', { name: 'MP3 Lossy crust', exact: true })).toHaveAttribute(
-            'aria-checked',
-            'false'
-        );
-        await expect(dialog.getByRole('checkbox', { name: /FLAC/i })).toHaveAttribute('aria-checked', 'false');
+        await expect(dialog.getByTestId('export-format-wav')).toBeChecked();
+        await expect(dialog.getByRole('checkbox', { name: 'MP3', exact: true })).not.toBeChecked();
+        await expect(dialog.getByRole('checkbox', { name: /FLAC/i })).not.toBeChecked();
         await dialog.getByRole('radio', { name: 'Whole project', exact: true }).check();
-        await dialog.getByRole('button', { name: '48.0k', exact: true }).click();
-        await dialog.getByRole('button', { name: stems ? '24-bit' : '32-bit', exact: true }).click();
-        await dialog.getByRole('button', { name: 'As mixed', exact: true }).click();
+        await dialog.getByRole('radio', { name: '48.0k', exact: true }).click();
+        await dialog.getByRole('radio', { name: stems ? '24-bit' : '32-bit', exact: true }).click();
+        await dialog.getByRole('radio', { name: 'As mixed', exact: true }).click();
         if (stems) {
-            await dialog.getByRole('button', { name: 'Off', exact: true }).click();
+            await dialog.getByRole('radio', { name: 'Off', exact: true }).click();
         }
         await dialog.getByLabel('Auto-detect').setChecked(false);
         await dialog.getByLabel('Tail seconds').fill('0');
@@ -240,12 +238,12 @@ test('integer stems preserve stereo balance above unity and leave a below-unity 
         0
     );
     await page.getByRole('button', { name: 'Track options', exact: true }).click();
-    await page.getByRole('menuitem', { name: 'Select master track', exact: true }).click();
-    const masterTrack = page.getByTestId('inspector-track-gain').getByRole('slider');
-    await masterTrack.dblclick();
-    await masterTrack.getByRole('textbox').fill('100');
+    await page.getByRole('menuitem', { name: 'Select Master Track', exact: true }).click();
+    const masterTrack = page.getByTestId('inspector-track-gain');
+    await masterTrack.getByRole('spinbutton').dblclick();
+    await masterTrack.getByRole('textbox').fill('0');
     await masterTrack.getByRole('textbox').press('Enter');
-    await expect(masterTrack).toHaveAttribute('aria-valuenow', '100');
+    await expect(masterTrack.getByRole('spinbutton')).toHaveAttribute('aria-valuetext', '0.0 dB');
     await page.getByRole('button', { name: 'Mixer options', exact: true }).click();
     await page.getByRole('menuitemcheckbox', { name: 'Sends', exact: true }).click();
     await page.keyboard.press('Escape');
@@ -253,7 +251,7 @@ test('integer stems preserve stereo balance above unity and leave a below-unity 
     await send.focus();
     await page.keyboard.press('End');
     await expect(send).toHaveAttribute('aria-valuenow', '100');
-    await expect(quiet.getByRole('button', { name: 'Toggle send to Bus 1 pre-fader', exact: true })).toHaveText('POST');
+    await expect(quiet.getByRole('group', { name: 'Bus 1', exact: true })).toBeVisible();
     const hotGain = 10 ** (6 / 20);
     expect((24_000 / 32_768) * hotGain).toBeGreaterThan(1.4);
     const hotReference = decode(

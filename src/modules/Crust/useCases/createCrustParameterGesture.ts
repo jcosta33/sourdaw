@@ -44,6 +44,21 @@ const mountedScopes = new Set<Scope>();
 const stagedPresets = new Map<object, { deviceId: string; ownsProjection: () => boolean }>();
 
 export const crustPresetPreviewAuthority = {
+    hasPreview(deviceId: string, key: Key): boolean {
+        for (const scope of mountedScopes) {
+            const gesture = scope.gestures.get(key);
+            if (
+                scope.deviceId === deviceId &&
+                gesture &&
+                !gesture.settled &&
+                gesture.preview !== undefined &&
+                current(scope, gesture)
+            ) {
+                return true;
+            }
+        }
+        return false;
+    },
     stage(action: object, deviceId: string, ownsProjection: () => boolean): void {
         stagedPresets.set(action, { deviceId, ownsProjection });
     },

@@ -2,7 +2,7 @@
 type: spec
 id: SPEC-export-encoders-integrity
 title: Offline export encoders and signal integrity
-status: draft
+status: in-progress
 owner: The Sourdaw team
 sources:
   - intake/implementation-gaps.md

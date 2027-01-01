@@ -4,7 +4,7 @@ Signal routing topology: manages auxiliary sends, bus strips, sidechain routes, 
 
 ## Domain Ownership
 
-Owns auxiliary send routing, bus strips, sidechain routes, sidechain capability detection, and node graph / routing matrix UI visualization state. Does not own WebAudio node instantiation/DSP execution (AudioEngine) or track mixer channel ownership (Arrangement).
+Owns auxiliary send routing, bus strips, sidechain routes, sidechain capability detection, and routing graph / matrix visualization. Does not own WebAudio node instantiation/DSP execution (AudioEngine) or track mixer channel ownership (Arrangement).
 
 ## Public Contract Surface
 
@@ -13,8 +13,8 @@ Public surface: `useCases/index.ts`, `stores/index.ts`, `presentations/views/ind
 ## Key Subsystems
 
 - **`models/`**: `SidechainRoute.ts` (source/target track, device, bus, send level definitions), `TrackViewTypes.ts`.
-- **`stores/`**: `sidechainStore.ts` (persisted and live sidechain connection registry), `nodeView.ts` (node-graph canvas layout and zoom/pan).
-- **`presentations/views/`**: `RoutingMatrix.tsx` (cross-point track-to-bus/sidechain grid), `RoutingGraph.tsx` (visual DAG canvas).
+- **`stores/`**: `sidechainStore.ts` (persisted and live sidechain connection registry).
+- **`presentations/views/`**: `RoutingMatrix.tsx` (tracks and buses drawn as bus bars, with the send and output controls), `RoutingGraph.tsx` (visual DAG canvas).
 - **`errors/`**: `RoutingErrors.ts` (cycle detection, invalid target rejections).
 
 ## Invariants & Traps

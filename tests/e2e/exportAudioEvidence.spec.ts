@@ -80,7 +80,6 @@ test('exports a 30 s loop region of the Nebula Drift mix as a stereo WAV', async
 
         const launchScreen = page.getByLabel('Sourdaw — start a project');
         await expect(launchScreen).toBeVisible({ timeout: LAUNCH_SCREEN_FIRST_PAINT_TIMEOUT_MS });
-        await page.locator('#launch-demo-project').click();
         const card = page.getByRole('button', { name: /Nebula Drift/i });
         await expect(card).toBeVisible();
         await card.click();
@@ -93,12 +92,9 @@ test('exports a 30 s loop region of the Nebula Drift mix as a stereo WAV', async
         await page.keyboard.press(isMac ? 'Meta+Shift+E' : 'Control+Shift+E');
         const dialog = page.getByRole('dialog').filter({ hasText: /Export audio/i });
         await expect(dialog).toBeVisible();
-        await expect(dialog.getByTestId('export-format-wav')).toHaveAttribute('aria-checked', 'true');
-        await expect(dialog.getByRole('checkbox', { name: 'MP3 Lossy crust', exact: true })).toHaveAttribute(
-            'aria-checked',
-            'false'
-        );
-        await expect(dialog.getByRole('checkbox', { name: /FLAC/i })).toHaveAttribute('aria-checked', 'false');
+        await expect(dialog.getByTestId('export-format-wav')).toBeChecked();
+        await expect(dialog.getByRole('checkbox', { name: 'MP3', exact: true })).not.toBeChecked();
+        await expect(dialog.getByRole('checkbox', { name: /FLAC/i })).not.toBeChecked();
         await expect(dialog.getByRole('radio', { name: 'Whole project' })).toBeChecked();
         const loopRegion = dialog.getByRole('radio', {
             name: `Loop region (beat ${LOOP_START_BEAT}.00 → ${LOOP_END_BEAT}.00)`,
@@ -109,12 +105,12 @@ test('exports a 30 s loop region of the Nebula Drift mix as a stereo WAV', async
         await expect(loopRegion).toBeChecked();
         await expect(dialog.getByRole('radio', { name: 'Whole project' })).not.toBeChecked();
         // Auto-detect tail defaults on, so the manual Tail-seconds field is disabled
-        // and empty until it is toggled off. Toggling exposes the default (2s).
+        // and shows the detected figure. Toggling exposes the default (2s).
         const autoTail = dialog.getByLabel('Auto-detect');
         await expect(autoTail).toBeChecked();
         const tailInput = dialog.getByLabel('Tail seconds');
         await expect(tailInput).toBeDisabled();
-        await expect(tailInput).toHaveValue('');
+        await expect(tailInput).toHaveValue(/^\d+\.\d{2}$/);
         await autoTail.uncheck();
         await expect(tailInput).toBeEnabled();
         await expect(tailInput).toHaveValue(String(MANUAL_TAIL_SECONDS));
@@ -284,8 +280,8 @@ test('loop WAV carries the visible stepped Gain lane and excludes seam markers f
             await page.getByRole('menuitem', { name: /^Export Audio/ }).click();
             const dialog = page.getByRole('dialog').filter({ hasText: /Export audio/i });
             await expect(dialog).toBeVisible();
-            await expect(dialog.getByTestId('export-format-wav')).toHaveAttribute('aria-checked', 'true');
-            await dialog.getByLabel('Output channels', { exact: true }).selectOption('2');
+            await expect(dialog.getByTestId('export-format-wav')).toBeChecked();
+            await dialog.getByRole('radio', { name: 'Stereo', exact: true }).check();
             await dialog
                 .getByRole('radio', {
                     name: loop ? 'Loop region (beat 1.00 → 5.00)' : 'Whole project',
@@ -293,7 +289,7 @@ test('loop WAV carries the visible stepped Gain lane and excludes seam markers f
                 })
                 .check();
             for (const buttonName of ['48.0k', '24-bit', 'As mixed', 'Off']) {
-                await dialog.getByRole('button', { name: buttonName, exact: true }).click();
+                await dialog.getByRole('radio', { name: buttonName, exact: true }).click();
             }
             await dialog.getByLabel('Auto-detect').uncheck();
             await dialog.getByLabel('Tail seconds').fill('1');

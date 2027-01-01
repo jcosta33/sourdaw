@@ -1,4 +1,5 @@
 import { type LedgerMeasurementReadPort, type LedgerMeasurementRefPort } from '../deliverLedgerMeasurement.ts';
+import { type ManualTestReport } from '../deliveryReceipt.ts';
 import { type MintPermissions } from '../githubAppIdentity.ts';
 import { type LintLedgerCrossing } from '../lintLedgerCrossing.ts';
 import {
@@ -285,7 +286,8 @@ export type DeliveryCoordinatorDependencies = {
         number: number,
         port: DeliveryPort,
         tracker: TrackerCompletionPort,
-        markRemoteMutationKnownAbsent?: () => void
+        markRemoteMutationKnownAbsent?: () => void,
+        manualTestReport?: ManualTestReport
     ) => string;
 };
 

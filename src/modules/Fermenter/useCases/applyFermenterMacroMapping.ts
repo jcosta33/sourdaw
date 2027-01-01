@@ -1,6 +1,6 @@
+import { FERMENTER_PARAMS } from '../models/FermenterParams';
 import {
     DEFAULT_MACRO_MAPPINGS,
-    FERMENTER_PARAMS,
     type FermenterMacroMapping,
     type FermenterMacroTarget,
     type FermenterPatch,

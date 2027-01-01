@@ -181,10 +181,23 @@ pub(crate) unsafe extern "C" fn note_ports_get_extension(
 pub(crate) static DECLARED_NOTE_PORTS: std::sync::Mutex<Vec<u32>> =
     std::sync::Mutex::new(Vec::new());
 
-/// `(type, time, port_index)` of every MIDI-bearing event the last block
-/// carried.
-pub(crate) static PORT_EVENTS: std::sync::Mutex<Vec<(u16, u32, i32)>> =
-    std::sync::Mutex::new(Vec::new());
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum PortEvent {
+    Note {
+        type_: u16,
+        time: u32,
+        port: i16,
+        channel: i16,
+        key: i16,
+    },
+    Midi {
+        time: u32,
+        port: u16,
+        data: [u8; 3],
+    },
+}
+
+pub(crate) static PORT_EVENTS: std::sync::Mutex<Vec<PortEvent>> = std::sync::Mutex::new(Vec::new());
 
 pub(crate) unsafe extern "C" fn declared_note_port_count(
     _plugin: *const clap_plugin,
@@ -260,14 +273,26 @@ pub(crate) unsafe extern "C" fn stub_process_reading_ports(
         let type_ = unsafe { (*header).type_ };
         // SAFETY: the same live header.
         let time = unsafe { (*header).time };
-        let port = if type_ == CLAP_EVENT_MIDI {
+        let event = if type_ == CLAP_EVENT_MIDI {
             // SAFETY: a MIDI-typed header heads a `clap_event_midi`.
-            i32::from(unsafe { (*header.cast::<clap_sys::events::clap_event_midi>()).port_index })
+            let midi = unsafe { *header.cast::<clap_sys::events::clap_event_midi>() };
+            PortEvent::Midi {
+                time,
+                port: midi.port_index,
+                data: midi.data,
+            }
         } else {
             // SAFETY: the only other events sent here are keys.
-            i32::from(unsafe { (*header.cast::<clap_event_note>()).port_index })
+            let note = unsafe { *header.cast::<clap_event_note>() };
+            PortEvent::Note {
+                type_,
+                time,
+                port: note.port_index,
+                channel: note.channel,
+                key: note.key,
+            }
         };
-        read.push((type_, time, port));
+        read.push(event);
     }
     CLAP_PROCESS_CONTINUE
 }
@@ -376,7 +401,17 @@ pub(crate) fn events_received_with_note_ports(dialects: &[u32]) -> Vec<(u16, u32
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut wrapper = load_with_note_ports(dialects);
     process_events(&mut wrapper, &keys_around_channel_messages(), &[]);
-    PORT_EVENTS.lock().unwrap().clone()
+    PORT_EVENTS
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|event| match *event {
+            PortEvent::Note {
+                type_, time, port, ..
+            } => (type_, time, i32::from(port)),
+            PortEvent::Midi { time, port, .. } => (CLAP_EVENT_MIDI, time, i32::from(port)),
+        })
+        .collect()
 }
 
 pub(crate) fn keys_only_on(port: i32) -> Vec<(u16, u32, i32)> {

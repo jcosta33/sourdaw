@@ -442,6 +442,25 @@ describe('a freeze whose render reads a routed source track', () => {
         expect(findTrack(TRACK_ID).frozen).toBe(true);
     });
 
+    it('refuses the take when a freezing MIDI track is routed downstream during the render', async () => {
+        updateTrack(TRACK_ID, (track) => ({ ...track, kind: 'midi', midiOutputTrackId: null }));
+        updateTrack(OTHER_ID, (track) => ({ ...track, kind: 'midi' }));
+        vi.mocked(renderTrackOffline).mockImplementation(async () => {
+            await executeAppAction({
+                type: 'setMidiOutput',
+                payload: { trackId: TRACK_ID, destinationTrackId: OTHER_ID },
+            });
+            return renderedBuffer();
+        });
+
+        await executeAppAction({ type: 'freezeTrack', payload: { trackId: TRACK_ID } });
+
+        expect(findTrack(TRACK_ID).midiOutputTrackId).toBe(OTHER_ID);
+        expect(findTrack(TRACK_ID).frozen).toBe(false);
+        expect(cacheAudioBuffer).not.toHaveBeenCalled();
+        expect(notifyUser).toHaveBeenCalledWith(CHANGED_MESSAGE, 'error');
+    });
+
     it('refuses the take when a routed MIDI source has a note edited during the render', async () => {
         resetProject('midi');
         midiStore.set({
@@ -948,5 +967,26 @@ describe('a freeze whose render reads a routed source track', () => {
             expect(digestFreezePrintInput).not.toHaveBeenCalled();
             expect(findTrack(TRACK_ID).freezeState.status).toBe('frozen');
         });
+    });
+});
+
+describe('a freeze of a routed MIDI source', () => {
+    it('refuses without rendering or freezing while its notes route to another track', async () => {
+        resetProject('midi');
+        updateTrack(SOURCE_ID, (track) => ({
+            ...track,
+            outputId: 'master',
+            midiOutputTrackId: TRACK_ID,
+            devices: [],
+        }));
+        vi.mocked(renderTrackOffline).mockResolvedValue(renderedBuffer());
+
+        await executeAppAction({ type: 'freezeTrack', payload: { trackId: SOURCE_ID } });
+
+        expect(renderTrackOffline).not.toHaveBeenCalled();
+        expect(findTrack(SOURCE_ID).frozen).toBe(false);
+        expect(findTrack(SOURCE_ID).freezeState.status).toBe('unfrozen');
+        expect(cacheAudioBuffer).not.toHaveBeenCalled();
+        expect(notifyUser).toHaveBeenCalledWith(expect.stringContaining('Clear its MIDI routing'), 'warning');
     });
 });

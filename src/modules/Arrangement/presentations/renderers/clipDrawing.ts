@@ -33,12 +33,12 @@ import { drawMidiNotePreview, drawWaveformHint, drawWaveformPeaks } from './clip
 import { drawClipLoopMarkers, drawFadeCurves, drawSideCuts } from './clipDrawingMarks';
 import { type ClipCanvas, type ClipRow, type DrawnCanvasClip } from './clipDrawingTypes';
 import {
-    CLIP_LABEL_FONT,
     CLIP_LABEL_INSET_CSS_PX,
     type ClipLabelLayout,
     computeClipLabelLayout,
     fitClipLabel,
-    GENERATING_LABEL_FONT,
+    getClipLabelFont,
+    getGeneratingLabelFont,
     measureFittedLabel,
 } from './clipLabel';
 import { type ClipInk, readTimelinePalette } from './timelinePalette';
@@ -153,7 +153,7 @@ const fitClipName = (
     ctx: CanvasRenderingContext2D,
     name: string,
     layout: ClipLabelLayout,
-    font: string = CLIP_LABEL_FONT
+    font: string
 ): string | null => {
     if (!layout.visible) {
         return null;
@@ -265,7 +265,7 @@ function drawGeneratingClip(drawn: DrawnCanvasClip, now: number): void {
 
     // Never faded, on a muted clip either: a faded name cannot be read across the pulse.
     const layout = nameLayout(drawn);
-    const label = fitClipName(ctx, 'Generating...', layout, GENERATING_LABEL_FONT);
+    const label = fitClipName(ctx, 'Generating...', layout, getGeneratingLabelFont());
     drawClipName(ctx, label, layout, palette.clipName.css);
     if (selected) {
         drawSelectionMark(drawn);
@@ -332,7 +332,10 @@ function drawPlayingClip(drawn: DrawnCanvasClip): void {
 
     // Fitted before the content, which thins behind the name in a short row.
     const layout = nameLayout(drawn);
-    const name = showsClipName(clip) ? fitClipName(ctx, clipDisplayName(clip), layout) : null;
+    let name: string | null = null;
+    if (showsClipName(clip)) {
+        name = fitClipName(ctx, clipDisplayName(clip), layout, getClipLabelFont());
+    }
     if (name && trackHeight < NAME_VEIL_ROW_HEIGHT_CSS_PX && content !== 'notes') {
         drawn.veilRight = layout.xCssPx + measureFittedLabel(ctx, name) + NAME_VEIL_PAD_CSS_PX;
     }

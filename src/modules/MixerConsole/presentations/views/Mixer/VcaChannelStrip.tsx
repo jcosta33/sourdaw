@@ -1,10 +1,10 @@
 import { type KeyboardEvent, type MouseEvent, type ReactElement, useState } from 'react';
 
 import { Fader } from '#/components/daw/Fader';
-import { MixerStripValue } from '#/components/daw/MixerStripValue';
-import { Row, Stack } from '#/components/layout';
 import { FADER_MAX_GAIN, formatGainDb } from '#/utils/audioLevelLaw';
+import { cn } from '#/utils/Styles/cn';
 import { handleRovingRowKeyDown } from '#/utils/UI/rovingRowKeyboard';
+import { withMinusSign } from '#/utils/withMinusSign';
 
 import { type Track } from '../../../models/TrackViewTypes';
 import { useChannelStripActions } from '../../hooks/useChannelStripActions';
@@ -12,12 +12,14 @@ import { useTracks } from '../../hooks/useTracks';
 
 import { ChannelStripContextMenu } from './expandedChannelStrip/ChannelStripContextMenu';
 import { ChannelStripName, describeStripKind } from './expandedChannelStrip/ChannelStripName';
-import { ChannelStripMuteSolo } from './expandedChannelStrip/ChannelStripToggles';
+import { ArmRow, ChannelStripMuteSolo } from './expandedChannelStrip/ChannelStripToggles';
 import { ChannelValueMenus } from './expandedChannelStrip/ChannelValueMenu';
 import { type ChannelValueMenuController, useChannelValueMenus } from './expandedChannelStrip/useChannelValueMenu';
 import { useStripMenu } from './expandedChannelStrip/useStripMenu';
 import { HiddenChannelBadge } from './HiddenChannelBadge';
+import { StripValueLine } from './MixerLevelReadout';
 import { type ChannelStripWidth, MixerStripFrame } from './MixerStripFrame';
+import { VcaTrackCount } from './VcaTrackCount';
 
 export type VcaChannelStripProps = {
     track: Track;
@@ -31,18 +33,21 @@ function VcaFaderSection({
     track,
     actions,
     menu,
+    narrow,
 }: {
     track: Track;
     actions: ReturnType<typeof useChannelStripActions>;
     menu: ChannelValueMenuController;
+    narrow: boolean;
 }): ReactElement {
     const { controlRef, onControlContextMenu, onControlKeyDown, invalidate } = menu;
+    const level = withMinusSign(formatGainDb(actions.displayGain));
     return (
         <>
             <div
                 ref={controlRef}
                 role="presentation"
-                className="flex min-h-[70px] w-[34px] flex-1 flex-col"
+                className={cn('flex w-[34px] flex-1 flex-col', narrow ? 'min-h-[47px]' : 'min-h-[70px]')}
                 data-testid={`channel-gain-${track.id}`}
                 onPointerUp={actions.releaseGainAutomation}
                 onKeyUp={actions.releaseGainAutomation}
@@ -66,54 +71,13 @@ function VcaFaderSection({
                     aria-label={`${track.name} gain`}
                 />
             </div>
-            <Row justify="center" shrink={false} className="h-3.5 gap-[5px]">
-                <HiddenChannelBadge hidden={track.hidden} trackId={track.id} />
-                <MixerStripValue>{formatGainDb(actions.displayGain)}</MixerStripValue>
-            </Row>
+            {narrow ? <ArmRow /> : null}
+            <StripValueLine marks={<HiddenChannelBadge hidden={track.hidden} trackId={track.id} />}>
+                {level}
+            </StripValueLine>
         </>
     );
 }
-
-const VcaAssignedTracksList = ({
-    trackId,
-    assignedTracks,
-}: {
-    trackId: string;
-    assignedTracks: readonly Track[];
-}): ReactElement => (
-    <Stack gap={1} className="mt-auto w-full border-t border-border-soft/60 pt-1.5">
-        <span className="text-[9px] font-medium uppercase tracking-wider text-muted-foreground">Assigned</span>
-        <div
-            role="region"
-            aria-label="Assigned tracks"
-            // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- allow keyboard users to focus and scroll the overflow region
-            tabIndex={assignedTracks.length > 0 ? 0 : undefined}
-            className="max-h-24 overflow-y-auto overscroll-contain outline-none focus-visible:ring-1 focus-visible:ring-border-focus"
-        >
-            <div role="list" data-testid={`vca-assigned-tracks-${trackId}`} className="flex flex-col gap-0.5">
-                {assignedTracks.length === 0 ? (
-                    <span className="text-[9px] text-muted-foreground">None</span>
-                ) : (
-                    assignedTracks.map((member) => (
-                        <div
-                            key={member.id}
-                            role="listitem"
-                            className="flex shrink-0 items-center gap-1 truncate text-[9px] text-card-foreground"
-                            title={member.name}
-                        >
-                            <span
-                                className="size-1.5 shrink-0 rounded-full"
-                                style={{ backgroundColor: member.color }}
-                                aria-hidden="true"
-                            />
-                            <span className="truncate">{member.name}</span>
-                        </div>
-                    ))
-                )}
-            </div>
-        </div>
-    </Stack>
-);
 
 /**
  * Purpose-built reduced mixer strip for canonical VCA control tracks.
@@ -121,7 +85,7 @@ const VcaAssignedTracksList = ({
  * VCA tracks scale assigned members rather than passing audio, so this strip
  * intentionally omits audio-only controls (meters, pan, arm/monitoring,
  * MIDI FX, device slots, sends, and I/O routing) and shows only color, name,
- * mute/solo, unity-default fader with its readout, and assigned member tracks.
+ * mute/solo, unity-default fader with its readout, and how many tracks it moves.
  */
 export const VcaChannelStrip = ({
     track,
@@ -162,11 +126,9 @@ export const VcaChannelStrip = ({
             data-testid={`channel-${track.id}`}
             data-strip-kind="vca"
         >
-            <Row justify="center" shrink={false} className="h-[25px]">
-                <span className="text-[11px] leading-[14px] text-text-secondary">VCA</span>
-            </Row>
-            <VcaFaderSection track={track} actions={actions} menu={valueMenus.gain} />
-            <ChannelStripMuteSolo track={track} actions={actions} />
+            <VcaTrackCount vca={track} assignedTracks={assignedTracks} />
+            <VcaFaderSection track={track} actions={actions} menu={valueMenus.gain} narrow={width === 'narrow'} />
+            <ChannelStripMuteSolo track={track} actions={actions} width={width} />
             <ChannelStripName
                 name={track.name}
                 title={`${track.name}, ${describeStripKind(track, tracks)}`}
@@ -174,7 +136,6 @@ export const VcaChannelStrip = ({
                 isRenaming={isRenaming}
                 setIsRenaming={setIsRenaming}
             />
-            <VcaAssignedTracksList trackId={track.id} assignedTracks={assignedTracks} />
             {stripMenu.position ? (
                 <ChannelStripContextMenu
                     track={track}

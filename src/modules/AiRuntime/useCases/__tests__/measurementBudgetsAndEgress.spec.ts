@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandPaletteLabelsPort } from '#/app/__tests__/fillCommandPaletteLabelsPort';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import {
     configureAutomergeStoragePort,
@@ -105,6 +106,7 @@ import {
 } from './aiWorkflowCommandPreflightFixture';
 
 registerDeviceEnginePorts();
+fillCommandPaletteLabelsPort();
 
 // Only the engine's render boundary is replaced: compilation, grounding, the isolated preview,
 // target resolution, retention and the measurement figures are the real ones.
@@ -604,10 +606,9 @@ describe('a planner measurement draws on the run budgets', () => {
         expect(consumedBudget()).toEqual({});
         const [preview] = previews;
         expect(preview?.status).toBe('previewed');
-        if (preview?.status !== 'previewed') {
-            throw new Error('Expected a previewed workspace.');
+        if (preview?.status === 'previewed') {
+            expect(() => preview.workspace.getProjectDocument()).toThrow('released');
         }
-        expect(() => preview.workspace.getProjectDocument()).toThrow('released');
     });
 
     // Red when settling stops trusting the renders that ran over the renders that were planned.
@@ -2156,6 +2157,7 @@ const HOSTED_BODY_COVERAGE: Readonly<Record<string, CoverageRow>> = {
     },
     [`${USE_CASES}/parsePromptToActions.ts`]: { kind: 'composes', cases: [EXPLAIN_CASE] },
     [`${USE_CASES}/planPromptActions.ts`]: { kind: 'forwards', via: [`${USE_CASES}/parsePromptToActions.ts`] },
+    [`${USE_CASES}/planSelectedPresetRequest.ts`]: { kind: 'forwards', via: [`${USE_CASES}/parsePromptToActions.ts`] },
     [`${USE_CASES}/submitAdmittedPromptRequest.ts`]: {
         kind: 'forwards',
         via: [`${USE_CASES}/parsePromptToActions.ts`],

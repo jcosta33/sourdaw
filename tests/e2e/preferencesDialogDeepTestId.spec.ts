@@ -6,15 +6,13 @@ async function openPreferences(page: import('@playwright/test').Page): Promise<v
     await page.getByRole('dialog').waitFor({ state: 'visible' });
 }
 
-// Each section's first FieldGroup label — unique per section, so its presence
-// proves the content swapped after the nav click.
+// A visible label unique to each section, so its presence proves the content
+// swapped after the nav click.
 const SECTION_MARKER: Record<string, RegExp> = {
     General: /Track Height/i,
-    Appearance: /Theme/i,
-    Layout: /Panel Placement/i,
-    Audio: /Audio Devices/i,
+    Appearance: /Panel Placement/i,
+    Audio: /Processing Profile/i,
     MIDI: /MIDI Input/i,
-    Performance: /Audio Processing Profile/i,
     AI: /AI execution backend/i,
 };
 
@@ -56,10 +54,7 @@ test.describe('Preferences dialog — section navigation deep', () => {
         await expect(autoSave).toHaveAttribute('aria-checked', 'true');
         await autoSave.click();
         await expect(autoSave).toHaveAttribute('aria-checked', 'false');
-        await page
-            .getByRole('dialog')
-            .getByRole('button', { name: /^Done$/ })
-            .click();
+        await page.getByRole('dialog').getByRole('button', { name: 'Close', exact: true }).click();
         await expect(page.getByRole('dialog')).toHaveCount(0);
 
         await page.reload({ waitUntil: 'domcontentloaded' });
@@ -86,19 +81,16 @@ test.describe('Preferences dialog — section navigation deep', () => {
         await autoSave.click();
         await expect(autoSave).not.toHaveAttribute('aria-checked', initial ?? '');
 
-        await page
-            .getByRole('dialog')
-            .getByRole('button', { name: /Reset Defaults/i })
-            .click();
+        await page.getByRole('dialog').getByRole('button', { name: 'Reset Defaults' }).click();
+        const question = page.getByRole('alertdialog', { name: 'Reset Defaults?' });
+        await question.getByRole('button', { name: 'Reset', exact: true }).click();
+        await expect(question).toHaveCount(0);
         // After reset the toggle returns to its default-checked state.
         await expect(autoSave).toHaveAttribute('aria-checked', initial ?? '');
     });
 
-    test('Done button closes the dialog', async ({ page }) => {
-        await page
-            .getByRole('dialog')
-            .getByRole('button', { name: /^Done$/ })
-            .click();
+    test('Close key closes the dialog', async ({ page }) => {
+        await page.getByRole('dialog').getByRole('button', { name: 'Close', exact: true }).click();
         await expect(page.getByRole('dialog')).toHaveCount(0);
     });
 });

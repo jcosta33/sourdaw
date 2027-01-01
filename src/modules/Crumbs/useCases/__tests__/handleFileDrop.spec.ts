@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
+import { beginCrumbsSampleLoad } from '../../stores/sampleLoadGate';
 import { configureCrumbsSampleProjectAccess } from '../configureCrumbsSampleProjectAccess';
 import { handleCrumbsFileDrop } from '../handleFileDrop';
 
@@ -108,6 +109,26 @@ describe('handleCrumbsFileDrop', () => {
         } finally {
             disposeOwner();
         }
+    });
+
+    it('does not report a decode failure after a newer sample load starts', async () => {
+        const decode = Promise.withResolvers<Awaited<ReturnType<typeof mocks.loadSampleFromPath>>>();
+        const started = Promise.withResolvers<void>();
+        mocks.isCrumbsNativeAvailable.mockReturnValue(true);
+        mocks.getDroppedCrumbsFilePath.mockResolvedValue('/bad.wav');
+        mocks.loadSampleFromPath.mockImplementation((instanceId) => {
+            beginCrumbsSampleLoad(instanceId);
+            started.resolve();
+            return decode.promise;
+        });
+
+        const drop = handleCrumbsFileDrop('instance-1', createDropEvent(new File([], 'bad.wav')));
+        await started.promise;
+        beginCrumbsSampleLoad('instance-1');
+        decode.reject(new Error('Invalid WAV header'));
+
+        await expect(drop).resolves.toBeUndefined();
+        expect(mocks.switchCrumbsMode).not.toHaveBeenCalled();
     });
 
     it('should load the desktop path and switch to the suggested mode', async () => {

@@ -45,6 +45,8 @@ test.describe('Preferences — auto-save interval', () => {
         await expect(interval).toHaveValue('120000');
 
         await dialog.getByRole('button', { name: /Reset Defaults/i }).click();
+        await page.getByRole('alertdialog').getByRole('button', { name: 'Reset', exact: true }).click();
+        await expect(page.getByRole('alertdialog')).toHaveCount(0);
         await expect(interval).toHaveValue('30000');
     });
 });

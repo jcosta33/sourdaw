@@ -23,8 +23,8 @@ describe('readNativeDirectory', () => {
 
         expect(desktopInvoke).toHaveBeenCalledWith('list_directory', { path: '/Users/jose/Samples' });
         expect(entries).toEqual([
-            { name: 'Drums', isDirectory: true },
-            { name: 'kick.wav', isDirectory: false },
+            { name: 'Drums', isDirectory: true, sizeBytes: 0 },
+            { name: 'kick.wav', isDirectory: false, sizeBytes: 12 },
         ]);
     });
 });

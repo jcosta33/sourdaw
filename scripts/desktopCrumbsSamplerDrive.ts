@@ -118,7 +118,8 @@ async function dropSample(page: Page, panel: Locator, file: string, bytes: numbe
     }
     const observed: unknown = JSON.parse((await panel.getAttribute('data-crumbs-drop')) ?? 'null');
     assert.deepEqual(observed, { trusted: true, name: FILE, size: bytes });
-    await panel.getByText(FILE, { exact: true }).waitFor();
+    // The window shows the loaded file's name in its title row, outside the panel.
+    await deviceEditor(page, 'Crumbs').getByText(FILE, { exact: true }).waitFor();
     return true;
 }
 
@@ -141,6 +142,11 @@ async function paletteCommand(page: Page, command: string): Promise<void> {
     await input.fill(command);
     await page.getByRole('option', { name: command, exact: true }).waitFor();
     await input.press('Enter');
+}
+
+async function openNoteNavigator(page: Page): Promise<void> {
+    await page.getByTestId('toolbar-options').click();
+    await page.getByRole('button', { name: 'Note navigator…', exact: true }).click();
 }
 
 async function seedFirstPlay(page: Page, track: Locator, observations: CrumbsSamplerObservations): Promise<void> {
@@ -177,8 +183,7 @@ async function seedFirstPlay(page: Page, track: Locator, observations: CrumbsSam
     assert(point.y > 0 && point.y < surface.height);
     await timeline.dblclick({ position: point });
     await page.getByLabel('Piano roll editor').waitFor();
-    const navigator = page.getByRole('button', { name: 'Note navigator' });
-    await navigator.click();
+    await openNoteNavigator(page);
     await page.getByRole('option', { name: /^C2, starts at clip beat 0,/u }).waitFor();
     await page.keyboard.press('Escape');
     await timeline.click({ position: point });
@@ -200,7 +205,7 @@ async function seedFirstPlay(page: Page, track: Locator, observations: CrumbsSam
         await list.locator('[data-track-id][aria-selected="true"]').getAttribute('data-track-id'),
         observations.trackId
     );
-    await navigator.click();
+    await openNoteNavigator(page);
     await page.getByRole('option', { name: /^C2, starts at clip beat 0,/u }).waitFor();
     await page.keyboard.press('Escape');
 }
@@ -267,7 +272,7 @@ async function trial(
     observations: CrumbsSamplerObservations,
     kind: CrumbsTrial['kind']
 ): Promise<CrumbsTrial> {
-    const panel = deviceEditor(page, 'Sampler').getByRole('region', { name: 'Crumbs controls', exact: true });
+    const panel = deviceEditor(page, 'Crumbs').getByRole('region', { name: 'Crumbs controls', exact: true });
     const pad = panel.getByRole('button', { name: /^Pad 1(?: \(empty\))?$/u });
     await pad.scrollIntoViewIfNeeded();
     const box = await pad.boundingBox();
@@ -479,7 +484,7 @@ async function selectReopenedSampler(
             await page.getByRole('button', { name: 'Toggle inspector', exact: true }).click();
         }
         await inspector.waitFor({ state: 'visible' });
-        const back = inspector.getByRole('button', { name: 'Back to track', exact: true });
+        const back = inspector.getByRole('button', { name: /^Back to track /u });
         if (await back.isVisible()) {
             await back.click();
         }
@@ -487,6 +492,17 @@ async function selectReopenedSampler(
         await card.waitFor({ state: 'visible' });
         observations.reopenedDeviceId = cardDeviceId(await card.getAttribute('data-testid'));
     });
+}
+
+// A reopened sample is restored without waveform peaks, so its panel says so and shows no status word.
+async function waitForLoadedSampler(editor: Locator, phase: 'fresh' | 'reopened'): Promise<void> {
+    if (phase === 'fresh') {
+        await editor.getByText('Ready', { exact: true }).waitFor();
+        return;
+    }
+    await editor.getByText("The waveform can't be shown", { exact: true }).waitFor();
+    const status = editor.getByRole('group', { name: 'Status', exact: true }).getByRole('status');
+    await status.filter({ hasText: /^$/u }).waitFor({ state: 'attached' });
 }
 
 async function drivePhase(
@@ -523,7 +539,7 @@ async function drivePhase(
         }
         const trackList = page.getByRole('grid', { name: 'Track list', exact: true });
         const inspector = page.getByRole('complementary', { name: 'Inspector panel', exact: true });
-        const editor = deviceEditor(page, 'Sampler');
+        const editor = deviceEditor(page, 'Crumbs');
         let track: Locator;
         if (phase === 'fresh') {
             await browser.getByRole('tab', { name: 'Instruments', exact: true }).click();
@@ -539,8 +555,8 @@ async function drivePhase(
             observations.deviceId = cardDeviceId(await devicesNamed(inspector, 'Sampler').getAttribute('data-testid'));
             const panel = editor.getByRole('region', { name: 'Crumbs controls', exact: true });
             observations.trustedDrop = await dropSample(page, panel, file, sample.length);
-            await panel.getByText('Drum', { exact: true }).click();
-            await editor.getByRole('button', { name: 'Close Sampler', exact: true }).press('Enter');
+            await editor.getByRole('tab', { name: 'Drum', exact: true }).click();
+            await editor.getByRole('button', { name: 'Close Crumbs', exact: true }).press('Enter');
             await importControl(page, track, observer, observations);
             await seedFirstPlay(page, track, observations);
         } else {
@@ -556,7 +572,7 @@ async function drivePhase(
             .getByTestId(`device-card-${observations.deviceId}`)
             .getByText('Sampler', { exact: true })
             .click();
-        await editor.getByText('Ready', { exact: true }).waitFor();
+        await waitForLoadedSampler(editor, phase);
         await editor.getByText(FILE, { exact: true }).waitFor();
         await startTrials(page, observer, observations, phase);
         if (phase === 'fresh') {

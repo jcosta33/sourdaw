@@ -10,6 +10,7 @@ mod dry_lines;
 mod effect_placement;
 mod hosted_params;
 mod hosted_touch;
+mod hosted_transport;
 mod loop_pass;
 mod master_fader;
 mod midi_clears;

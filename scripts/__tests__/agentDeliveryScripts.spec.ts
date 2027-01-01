@@ -204,6 +204,7 @@ const publishLaneModuleFiles = [
     'scripts/publish-lane/github-queries.ts',
     'scripts/publish-lane/adoption.ts',
     'scripts/publish-lane/ports.ts',
+    'scripts/formattingSizeAdvisory.ts',
 ];
 
 function removeTemporaryDirectory(root: string): void {
@@ -578,6 +579,17 @@ async function coordinateMovedDeliveryHead(
         runGit(root, ['commit', '--no-gpg-sign', '--quiet', '-m', 'chore: extend workflow head']);
     }
     const selectedHead = runGit(root, ['rev-parse', 'HEAD']);
+    const report = {
+        head: selectedHead,
+        tested: [
+            {
+                action: 'Deliver the moved selected head',
+                observed: 'Delivery used the selected head',
+                outcome: 'passed' as const,
+            },
+        ],
+        untested: [],
+    };
     const restorePs = writeTrustedPsFixture(root);
     const ordinary = pullRequestSnapshot({
         baseRefOid: base,
@@ -717,7 +729,7 @@ async function coordinateMovedDeliveryHead(
     };
 
     try {
-        const outcome = await coordinateDelivery(2495, dependencies).then(
+        const outcome = await coordinateDelivery(2495, dependencies, report).then(
             () => ({ status: 'fulfilled' as const }),
             (error: unknown) => ({ status: 'rejected' as const, error })
         );
@@ -2072,13 +2084,24 @@ describe('package scripts and gitignore', () => {
             },
         };
 
-        deliverPullRequest(2495, port, tracker);
+        deliverPullRequest(2495, port, tracker, undefined, {
+            head: initial.headRefOid,
+            tested: [
+                {
+                    action: 'Inspect the stack',
+                    observed: 'The dependent PR targets the approved branch',
+                    outcome: 'passed',
+                },
+            ],
+            untested: [],
+        });
 
         expect(observedPairs).toEqual([
             { head: initial.headRefOid, main: 'a'.repeat(40) },
             { head: initial.headRefOid, main: 'a'.repeat(40) },
         ]);
         expect(receiptBody).toContain(`head: ${initial.headRefOid}`);
+        expect(receiptBody).toContain('Inspect the stack — The dependent PR targets the approved branch');
         expect(retargets).toEqual([{ number: 2601, base: 'main' }]);
         expect(trackerCompletions).toEqual([2406]);
         expect(logs).toEqual([

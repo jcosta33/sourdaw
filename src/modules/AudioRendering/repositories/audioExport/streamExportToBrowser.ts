@@ -13,7 +13,7 @@ type WritableExportFile = {
 type SavePicker = (options: {
     suggestedName: string;
     types: { accept: Record<string, string[]> }[];
-}) => Promise<{ createWritable: () => Promise<WritableExportFile> }>;
+}) => Promise<{ name?: unknown; createWritable: () => Promise<WritableExportFile> }>;
 const MAX_CHUNK = 1024 * 1024;
 const ZIP32_MAX = 0xffffffff;
 
@@ -54,7 +54,9 @@ function awaitSinkWrite(write: Promise<void>, signal?: AbortSignal): Promise<voi
     });
 }
 
-async function openBrowserWritable(input: BrowserExportInput): Promise<WritableExportFile> {
+async function openBrowserWritable(
+    input: BrowserExportInput
+): Promise<{ writable: WritableExportFile; pickedName: string }> {
     if (!hasBrowserSaveFilePicker()) {
         throw new TypeError(
             'Streaming export needs a browser with the Save File picker and writable file storage. Open Sourdaw in Chrome with file saving enabled.'
@@ -78,7 +80,7 @@ async function openBrowserWritable(input: BrowserExportInput): Promise<WritableE
     ) {
         throw new Error('Writable file storage is unavailable for streaming export.');
     }
-    return writable;
+    return { writable, pickedName: typeof handle.name === 'string' ? handle.name : '' };
 }
 
 type ArchiveDrainState = { archiveBytes: number; failure?: Error };
@@ -190,7 +192,7 @@ export async function streamExportToBrowser(input: BrowserExportInput) {
     if (input.requireReportPairs && !input.archive) {
         throw new Error('WAV reports require an export archive.');
     }
-    const writable = await openBrowserWritable(input);
+    const { writable, pickedName } = await openBrowserWritable(input);
     const drainState: ArchiveDrainState = { archiveBytes: 0 };
     let entries: ArchiveEntries = { count: 0, centralBytes: 22 };
     let closed = false;
@@ -224,6 +226,8 @@ export async function streamExportToBrowser(input: BrowserExportInput) {
         throw new Error('Export cancelled');
     }
     return {
+        /** The name the person gave the picked file; empty where the browser does not say. */
+        pickedName,
         async beginFile(name: string) {
             input.checkCancelled();
             if (closed || fileOpen || names.has(name) || /[\\/]/u.test(name)) {

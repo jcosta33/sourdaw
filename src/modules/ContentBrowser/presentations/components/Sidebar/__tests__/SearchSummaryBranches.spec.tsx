@@ -14,9 +14,10 @@ describe('SearchSummary — pluralization', () => {
         expect(screen.getByText(/2 results for "snare"/i)).toBeInTheDocument();
     });
 
-    it('renders "0 results" for zero', () => {
-        render(<SearchSummary count={0} query="empty" />);
-        expect(screen.getByText(/0 results for "empty"/i)).toBeInTheDocument();
+    it('renders nothing for zero', () => {
+        const { container } = render(<SearchSummary count={0} query="empty" />);
+        expect(container).toBeEmptyDOMElement();
+        expect(screen.queryByText(/results? for/i)).not.toBeInTheDocument();
     });
 });
 

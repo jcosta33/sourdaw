@@ -9,13 +9,7 @@ import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { Separator } from '#/components/ui/separator';
 import { Slider } from '#/components/ui/slider';
-import {
-    CLIP_GAIN_CONTROL_LABELS,
-    getClipEndLimit,
-    setClipColor,
-    renameClip,
-    setClipFollowAction,
-} from '#/modules/Arrangement/useCases';
+import { CLIP_GAIN_CONTROL_LABELS, getClipEndLimit, setClipFollowAction } from '#/modules/Arrangement/useCases';
 import { executeUserAppAction } from '#/modules/Command/useCases';
 import { formatMusicalLength, formatMusicalPosition } from '#/modules/Transport/useCases';
 import { dbToGain, formatGainDb, gainToDb, SEND_MIN_DB } from '#/utils/audioLevelLaw';
@@ -24,12 +18,14 @@ import { CLIP_COLOR_PRESETS } from '#/utils/UI/colorPresets';
 import { type Clip, type FollowAction, type StretchMode } from '../../../models/TrackViewTypes';
 import { ControlHeader } from '../../components/Inspector/ControlHeader';
 import { InsetPanel } from '../../components/Inspector/InsetPanel';
+import { InspectorBody } from '../../components/Inspector/InspectorBody';
 import { InspectorDetailHeader } from '../../components/Inspector/InspectorDetailHeader';
 import { useMeterInput } from '../../hooks/useMeterInput';
 
 import { ClipAudioAiSection } from './ClipAudioAiSection';
 import { ClipGainEnvelopeSection } from './ClipGainEnvelopeSection';
 import { ClipMidiAiSection } from './ClipMidiAiSection';
+import { ClipTitle } from './ClipTitle';
 
 /**
  * The gain slider travels in decibels: the floor is the effectively-silent
@@ -40,7 +36,7 @@ const CLIP_GAIN_MIN_DB = SEND_MIN_DB;
 const CLIP_GAIN_MAX_DB = gainToDb(2);
 
 function parseGainDbText(text: string): number | null {
-    const trimmed = text.trim().toLowerCase();
+    const trimmed = text.trim().toLowerCase().replaceAll('−', '-');
     if (trimmed === '-inf' || trimmed === '-infinity' || trimmed === '-∞') {
         return Number.NEGATIVE_INFINITY;
     }
@@ -64,23 +60,13 @@ type ClipInspectorProps = {
     clip: Clip;
     trackId: string;
     trackName: string;
+    trackColor: string;
     onBack: () => void;
 };
 
-export const ClipInspector = ({ clip, trackId, trackName, onBack }: ClipInspectorProps): ReactElement => {
+export const ClipInspector = ({ clip, trackId, trackName, trackColor, onBack }: ClipInspectorProps): ReactElement => {
     const duration = clip.endBeat - clip.startBeat;
     const meter = useMeterInput();
-    const [editingName, setEditingName] = useState(false);
-    const [nameValue, setNameValue] = useState(clip.name);
-
-    const commitClipName = (): void => {
-        const trimmed = nameValue.trim();
-        if (trimmed && trimmed !== clip.name) {
-            renameClip(clip.id, trimmed);
-        }
-        setEditingName(false);
-    };
-
     // Trim edits commit one undoable action per gesture, the same contract
     // as the gain slider and a timeline drag: the drag only moves local
     // thumb state — the store does not react mid-gesture — and the commit
@@ -200,46 +186,14 @@ export const ClipInspector = ({ clip, trackId, trackName, onBack }: ClipInspecto
     };
 
     return (
-        <Stack gap={4} className="p-3">
+        <InspectorBody>
             <InspectorDetailHeader
-                title={
-                    editingName ? (
-                        <DawCompactInput
-                            value={nameValue}
-                            onChange={(event) => setNameValue(event.target.value)}
-                            onBlur={commitClipName}
-                            onKeyDown={(event) => {
-                                if (event.nativeEvent.isComposing) {
-                                    return;
-                                }
-                                if (event.key === 'Enter') {
-                                    commitClipName();
-                                }
-                                if (event.key === 'Escape') {
-                                    setNameValue(clip.name);
-                                    setEditingName(false);
-                                }
-                            }}
-                            size="micro"
-                            className="w-full"
-                            aria-label={`Rename clip ${clip.name}`}
-                            autoFocus
-                        />
-                    ) : (
-                        <h3
-                            className="cursor-pointer truncate text-xs font-medium text-foreground hover:underline"
-                            onDoubleClick={() => {
-                                setNameValue(clip.name);
-                                setEditingName(true);
-                            }}
-                            title="Double-click to rename"
-                        >
-                            {clip.name}
-                        </h3>
-                    )
-                }
+                title={<ClipTitle clip={clip} />}
                 onBack={onBack}
                 backLabel="Back to track"
+                parentName={trackName}
+                color={trackColor}
+                kind={clip.type === 'audio' ? 'Audio clip' : 'MIDI clip'}
             />
             <section>
                 <DawHeaderBand compact placement="inPanel" title="Position" />
@@ -446,7 +400,12 @@ export const ClipInspector = ({ clip, trackId, trackName, onBack }: ClipInspecto
                                 outline: context === clip.color ? '2px solid white' : 'none',
                                 outlineOffset: '1px',
                             }}
-                            onClick={() => setClipColor(clip.id, context)}
+                            onClick={() => {
+                                void executeUserAppAction({
+                                    type: 'setClipColor',
+                                    payload: { clipId: clip.id, color: context },
+                                });
+                            }}
                             aria-label={context || 'Default color'}
                         />
                     ))}
@@ -595,6 +554,6 @@ export const ClipInspector = ({ clip, trackId, trackName, onBack }: ClipInspecto
                     <ClipMidiAiSection clip={clip} />
                 </>
             ) : null}
-        </Stack>
+        </InspectorBody>
     );
 };

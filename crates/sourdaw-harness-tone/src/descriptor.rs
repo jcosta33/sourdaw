@@ -12,6 +12,7 @@ use std::ptr;
 /// `factory::create_plugin` can compare an incoming `CStr` against it without
 /// re-parsing the descriptor.
 pub(crate) static PLUGIN_ID: &[u8] = b"com.sourdaw.harness-tone\0";
+pub(crate) static STATE_PLUGIN_ID: &[u8] = b"com.sourdaw.harness-tone-state\0";
 static PLUGIN_NAME: &[u8] = b"Sourdaw Harness Tone\0";
 static PLUGIN_VENDOR: &[u8] = b"Sourdaw\0";
 // Pinned to Cargo's own package version rather than duplicated, so the
@@ -54,5 +55,35 @@ pub(crate) static DESCRIPTOR: clap_plugin_descriptor = clap_plugin_descriptor {
     support_url: ptr::null(),
     version: PLUGIN_VERSION.as_ptr() as *const c_char,
     description: PLUGIN_DESCRIPTION.as_ptr() as *const c_char,
+    features: FEATURES.0.as_ptr(),
+};
+
+pub(crate) static STATE_DESCRIPTOR: clap_plugin_descriptor = clap_plugin_descriptor {
+    clap_version: CLAP_VERSION,
+    id: STATE_PLUGIN_ID.as_ptr() as *const c_char,
+    name: c"Sourdaw Harness Tone State".as_ptr(),
+    vendor: PLUGIN_VENDOR.as_ptr() as *const c_char,
+    url: ptr::null(),
+    manual_url: ptr::null(),
+    support_url: ptr::null(),
+    version: PLUGIN_VERSION.as_ptr() as *const c_char,
+    description: c"Self-sounding CLAP transport state witness.".as_ptr(),
+    features: FEATURES.0.as_ptr(),
+};
+
+#[cfg(target_os = "linux")]
+pub(crate) static GESTURE_PLUGIN_ID: &[u8] = b"com.sourdaw.harness-tone-gesture\0";
+
+#[cfg(target_os = "linux")]
+pub(crate) static GESTURE_DESCRIPTOR: clap_plugin_descriptor = clap_plugin_descriptor {
+    clap_version: CLAP_VERSION,
+    id: GESTURE_PLUGIN_ID.as_ptr() as *const c_char,
+    name: c"Sourdaw Harness Tone Gesture".as_ptr(),
+    vendor: PLUGIN_VENDOR.as_ptr() as *const c_char,
+    url: ptr::null(),
+    manual_url: ptr::null(),
+    support_url: ptr::null(),
+    version: PLUGIN_VERSION.as_ptr() as *const c_char,
+    description: c"Opt-in native Level gesture witness.".as_ptr(),
     features: FEATURES.0.as_ptr(),
 };

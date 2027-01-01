@@ -35,12 +35,15 @@ import {
     VOICE_DICTATION_STOP_CHANNEL,
     VOICE_DICTATION_TERMINAL_CHANNEL,
     WINDOW_CLOSE_CHANNEL,
+    WINDOW_FULL_SCREEN_CHANGED_CHANNEL,
     WINDOW_HIDDEN_CHANGED_CHANNEL,
+    WINDOW_IS_FULL_SCREEN_CHANNEL,
     WINDOW_IS_HIDDEN_CHANNEL,
     WINDOW_IS_MAXIMIZED_CHANNEL,
     WINDOW_MAXIMIZED_CHANGED_CHANNEL,
     WINDOW_MINIMIZE_CHANNEL,
     WINDOW_TOGGLE_MAXIMIZE_CHANNEL,
+    WINDOW_ZOOM_FACTOR_CHANNEL,
     NATIVE_MENU_ACTION_CHANNEL,
     NATIVE_MENU_PROJECT_STATE_CHANNEL,
     NATIVE_MENU_SAVE_RESULT_CHANNEL,
@@ -121,6 +124,26 @@ const asBytes = (command: string, payload: unknown): Uint8Array => {
         return new Uint8Array(payload);
     }
     throw new TypeError(`${command} returned an unsupported payload`);
+};
+
+/** Fan one boolean that main pushes out to its subscribers; the result subscribes and returns the unsubscribe. */
+const booleanSubscription = (ipc: RendererIpc, channel: string) => {
+    const listeners = new Set<(value: boolean) => void>();
+    ipc.on(channel, (_event, ...args) => {
+        const [value] = args;
+        if (typeof value !== 'boolean') {
+            return;
+        }
+        for (const listener of [...listeners]) {
+            listener(value);
+        }
+    });
+    return (callback: (value: boolean) => void): (() => void) => {
+        listeners.add(callback);
+        return () => {
+            listeners.delete(callback);
+        };
+    };
 };
 
 /**
@@ -235,8 +258,9 @@ export const createSourdawBridge = (
     const eventListeners = new Map<string, Set<(payload: unknown) => void>>();
     const streamListeners = new Map<string, (payload: unknown) => void>();
     const voiceTerminalListeners = new Map<string, Set<(event: string, payload: unknown) => void>>();
-    const maximizedListeners = new Set<(maximized: boolean) => void>();
-    const hiddenListeners = new Set<(hidden: boolean) => void>();
+    const listenMaximized = booleanSubscription(ipc, WINDOW_MAXIMIZED_CHANGED_CHANNEL);
+    const listenHidden = booleanSubscription(ipc, WINDOW_HIDDEN_CHANGED_CHANNEL);
+    const listenFullScreen = booleanSubscription(ipc, WINDOW_FULL_SCREEN_CHANGED_CHANNEL);
     const nativeMenuListeners = new Set<(intent: NativeMenuIntent) => void>();
     const rendererSessionListeners = new Set<(requestId: number) => void>();
     const rendererSessionCancelListeners = new Set<(requestId: number) => void>();
@@ -288,26 +312,6 @@ export const createSourdawBridge = (
         }
     });
 
-    ipc.on(WINDOW_MAXIMIZED_CHANGED_CHANNEL, (_event, ...args) => {
-        const [maximized] = args;
-        if (typeof maximized !== 'boolean') {
-            return;
-        }
-        for (const listener of [...maximizedListeners]) {
-            listener(maximized);
-        }
-    });
-
-    ipc.on(WINDOW_HIDDEN_CHANGED_CHANNEL, (_event, ...args) => {
-        const [hidden] = args;
-        if (typeof hidden !== 'boolean') {
-            return;
-        }
-        for (const listener of [...hiddenListeners]) {
-            listener(hidden);
-        }
-    });
-
     ipc.on(NATIVE_MENU_ACTION_CHANNEL, (_event, ...args) => {
         const [intent] = args;
         if (!isNativeMenuIntent(intent)) {
@@ -341,7 +345,10 @@ export const createSourdawBridge = (
         platform,
 
         display: {
-            setZoomFactor,
+            setZoomFactor: (factor) => {
+                setZoomFactor(factor);
+                void ipc.invoke(WINDOW_ZOOM_FACTOR_CHANNEL, factor);
+            },
         },
 
         invoke: async (command, args = []) => {
@@ -526,18 +533,16 @@ export const createSourdawBridge = (
                 }
                 return result;
             },
-            listenMaximized: (callback) => {
-                maximizedListeners.add(callback);
-                return () => {
-                    maximizedListeners.delete(callback);
-                };
+            isFullScreen: async () => {
+                const result = await ipc.invoke(WINDOW_IS_FULL_SCREEN_CHANNEL);
+                if (typeof result !== 'boolean') {
+                    throw new TypeError('window.isFullScreen returned a non-boolean payload');
+                }
+                return result;
             },
-            listenHidden: (callback) => {
-                hiddenListeners.add(callback);
-                return () => {
-                    hiddenListeners.delete(callback);
-                };
-            },
+            listenMaximized,
+            listenHidden,
+            listenFullScreen,
         },
 
         nativeMenu: {

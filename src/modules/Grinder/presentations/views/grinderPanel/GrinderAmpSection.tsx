@@ -16,6 +16,12 @@ import { GrinderKnob, GrinderTelemetryMeter } from './GrinderPanelPrimitives';
 
 const POWER_TUBES: readonly GrinderPowerTubeType[] = ['6l6', 'el34', 'el84'];
 const RECTIFIERS: readonly GrinderRectifierType[] = ['tube', 'solid-state', 'variac'];
+const POWER_TUBE_LABELS: Record<GrinderPowerTubeType, string> = { '6l6': '6L6', el34: 'EL34', el84: 'EL84' };
+const RECTIFIER_LABELS: Record<GrinderRectifierType, string> = {
+    tube: 'Tube',
+    'solid-state': 'Solid-state',
+    variac: 'Variac',
+};
 
 type TonePoint = readonly [number, number];
 
@@ -39,7 +45,7 @@ function ToneResponseChart({ points }: { points: ReadonlyArray<TonePoint> }): Re
             <path
                 d={`M ${points.map(([x, y]) => `${x} ${y}`).join(' L ')}`}
                 fill="none"
-                stroke="var(--color-accent-amber)"
+                stroke="var(--color-amber-on-shade)"
                 strokeWidth="2.5"
                 strokeLinecap="round"
                 strokeLinejoin="round"
@@ -216,7 +222,7 @@ function AmpTubeVoicing({
                     className="justify-start py-2 text-left text-compact"
                     onClick={() => replacePatch({ ...patch, powerTubeType: tube })}
                 >
-                    {tube}
+                    {POWER_TUBE_LABELS[tube]}
                 </DawPluginChip>
             ))}
             {RECTIFIERS.map((rectifier) => (
@@ -230,7 +236,7 @@ function AmpTubeVoicing({
                     className="justify-start py-2 text-left text-compact"
                     onClick={() => replacePatch({ ...patch, rectifierType: rectifier })}
                 >
-                    {rectifier}
+                    {RECTIFIER_LABELS[rectifier]}
                 </DawPluginChip>
             ))}
         </Grid>
