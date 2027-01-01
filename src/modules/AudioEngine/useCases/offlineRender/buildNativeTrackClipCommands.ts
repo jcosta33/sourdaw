@@ -13,7 +13,7 @@ export type BuildNativeTrackClipCommandsResult =
     | Readonly<{ outcome: 'admitted'; commands: AudioGraphCommand[]; remainingClipSlots: number }>;
 
 export type NativeTrackClipScheduleContext = Readonly<{
-    buffers: ReadonlyMap<string, AudioBuffer>;
+    buffers: Readonly<{ get: (id: string) => AudioBuffer | undefined }>;
     regionStartBeat: number;
     regionStartSec: number;
     durationSeconds: number;
@@ -33,7 +33,7 @@ type ClipCandidate = OfflineProjectableAudioClip & {
 };
 
 function readPlayableClipBuffer(
-    buffers: ReadonlyMap<string, AudioBuffer>,
+    buffers: Readonly<{ get: (id: string) => AudioBuffer | undefined }>,
     track: Track,
     clip: ClipCandidate,
     warn: (message: string) => void

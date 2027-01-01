@@ -22,7 +22,7 @@ type CrossingFadeInput = Readonly<{
 }>;
 
 export function attachOfflineCrossingFades<
-    T extends Readonly<{
+    TPlayback extends Readonly<{
         startSec: number;
         rawIterEndSec: number;
         webAudioFades?: OfflineCrossingFades;
@@ -30,9 +30,9 @@ export function attachOfflineCrossingFades<
 >(params: {
     input: CrossingFadeInput;
     loop: ReturnType<typeof projectClipLoopExpansion>;
-    bounded: T[];
-    finalCandidate: T | undefined;
-}): Array<T & { webAudioFades?: OfflineCrossingFades }> {
+    bounded: TPlayback[];
+    finalCandidate: TPlayback | undefined;
+}): Array<TPlayback & { webAudioFades?: OfflineCrossingFades }> {
     const { input, loop, bounded, finalCandidate } = params;
     if (!input.projectWebAudioFades) {
         return bounded;
@@ -46,7 +46,7 @@ export function attachOfflineCrossingFades<
         return bounded;
     }
     const clipEnd = input.projectBeatToSeconds(input.clip.endBeat) + input.compensationDelay;
-    let finalSegment: T | undefined;
+    let finalSegment: TPlayback | undefined;
     if (
         finalCandidate !== undefined &&
         Math.abs(finalCandidate.rawIterEndSec - clipEnd) <= FADE_BOUNDARY_TOLERANCE_SECONDS
