@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { Container } from '#/infra/di/Container';
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
@@ -174,6 +175,7 @@ describe('automation recording across a loop boundary', () => {
         pendingOrdinaryGainHistory.clear();
         retainedGainWritePasses.clear();
         unexpectedNotifications.length = 0;
+        Container.clear();
         setNotificationEventBus(recordingUnexpectedNotificationBus);
         configureAutomergeStoragePort(null);
         resetCrdtProjectAuthority('loop pass boundary');
@@ -191,15 +193,19 @@ describe('automation recording across a loop boundary', () => {
     afterEach(() => {
         const retainedCount = retainedGainWritePasses.size;
         const notifications = [...unexpectedNotifications];
-        stopAutomationRecording();
-        retainedGainWritePasses.clear();
-        unexpectedNotifications.length = 0;
-        trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
-        automationStore.set({ lanes: [] });
-        transportStore.set(defaultTransportState);
-        flushAutomergeStorageWrites();
-        configureAutomergeStoragePort(null);
-        removeCrdtDoc('root');
+        try {
+            stopAutomationRecording();
+        } finally {
+            retainedGainWritePasses.clear();
+            unexpectedNotifications.length = 0;
+            trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
+            automationStore.set({ lanes: [] });
+            transportStore.set(defaultTransportState);
+            flushAutomergeStorageWrites();
+            configureAutomergeStoragePort(null);
+            removeCrdtDoc('root');
+            Container.clear();
+        }
         expect(retainedCount).toBe(0);
         expect(notifications).toEqual([]);
     });
