@@ -66,6 +66,100 @@ function buildBusNodeStyle(color: string | undefined, top: number): TrackStripSt
     return style;
 }
 
+type IncomingPosition = {
+    item: BusIncomingNode;
+    top: number;
+};
+
+type FlowWiresProps = {
+    incomingPositions: readonly IncomingPosition[];
+    busTop: number;
+    outTop: number;
+    busColor: string;
+};
+
+const FlowWires = ({ incomingPositions, busTop, outTop, busColor }: FlowWiresProps): ReactElement => (
+    <svg aria-hidden="true" className="pointer-events-none absolute inset-0 size-full overflow-visible">
+        {[...incomingPositions].reverse().map(({ item, top }) => (
+            <path
+                key={item.id}
+                d={`M${INCOMING_LEFT} ${top + 13}H16Q12 ${top + 13} 12 ${top + 17}V${busTop}`}
+                fill="none"
+                strokeWidth={1.5}
+                style={{ stroke: wireColor(item.color) }}
+            />
+        ))}
+        <path
+            d={`M6 ${busTop + NODE_HEIGHT}V${outTop}`}
+            fill="none"
+            strokeWidth={1.5}
+            style={{ stroke: wireColor(busColor) }}
+        />
+    </svg>
+);
+
+type FlowNodeProps = {
+    label: string;
+    left: number;
+    top: number;
+    color?: string;
+    detail?: string;
+    isCurrent?: boolean;
+    onSelect?: () => void;
+};
+
+const FlowNode = ({ label, left, top, color, detail, isCurrent = false, onSelect }: FlowNodeProps): ReactElement => {
+    const content = (
+        <>
+            <span
+                aria-hidden="true"
+                className="track-row-strip w-0.5 shrink-0 self-stretch"
+                style={stripColorStyle(color)}
+            />
+            <span className="min-w-0 truncate">{label}</span>
+            {detail === undefined ? null : (
+                <span className="ml-auto shrink-0 text-[11px] leading-[14px] tabular-nums text-text-tertiary">
+                    {detail}
+                </span>
+            )}
+        </>
+    );
+
+    if (isCurrent) {
+        return (
+            <button
+                type="button"
+                aria-current="location"
+                className={NODE_CLASS}
+                style={buildBusNodeStyle(color, top)}
+                onKeyDown={claimRemoveKey}
+            >
+                {content}
+            </button>
+        );
+    }
+
+    if (onSelect) {
+        return (
+            <button
+                type="button"
+                className={cn(NODE_CLASS, 'hover:bg-choice-fill-hover')}
+                style={{ left, right: 0, top }}
+                onClick={onSelect}
+                onKeyDown={claimRemoveKey}
+            >
+                {content}
+            </button>
+        );
+    }
+
+    return (
+        <div className={NODE_CLASS} style={{ left, right: 0, top }}>
+            {content}
+        </div>
+    );
+};
+
 export const BusSignalFlowDiagram = ({
     track,
     incoming,
@@ -81,85 +175,27 @@ export const BusSignalFlowDiagram = ({
     const outTop = busTop + NODE_HEIGHT + STAGE_GAP;
     const totalHeight = outTop + NODE_HEIGHT;
     const outputColor = outputTrack?.kind === 'master' ? undefined : outputTrack?.color;
+    let selectOutput: (() => void) | undefined;
+    if (outputTrack) {
+        selectOutput = () => selectTrack(outputTrack.id);
+    }
 
     return (
         <div className="relative" style={{ height: totalHeight }} data-testid="bus-signal-flow">
-            <svg aria-hidden="true" className="pointer-events-none absolute inset-0 size-full overflow-visible">
-                {[...incomingPositions].reverse().map(({ item, top }) => (
-                    <path
-                        key={item.id}
-                        d={`M${INCOMING_LEFT} ${top + 13}H16Q12 ${top + 13} 12 ${top + 17}V${busTop}`}
-                        fill="none"
-                        strokeWidth={1.5}
-                        style={{ stroke: wireColor(item.color) }}
-                    />
-                ))}
-                <path
-                    d={`M6 ${busTop + NODE_HEIGHT}V${outTop}`}
-                    fill="none"
-                    strokeWidth={1.5}
-                    style={{ stroke: wireColor(track.color) }}
-                />
-            </svg>
+            <FlowWires incomingPositions={incomingPositions} busTop={busTop} outTop={outTop} busColor={track.color} />
             {incomingPositions.map(({ item, top }) => (
-                <button
+                <FlowNode
                     key={item.id}
-                    type="button"
-                    className={cn(NODE_CLASS, 'hover:bg-choice-fill-hover')}
-                    style={{ left: INCOMING_LEFT, right: 0, top }}
-                    onClick={() => selectTrack(item.id)}
-                    onKeyDown={claimRemoveKey}
-                >
-                    <span
-                        aria-hidden="true"
-                        className="track-row-strip w-0.5 shrink-0 self-stretch"
-                        style={stripColorStyle(item.color)}
-                    />
-                    <span className="min-w-0 truncate">{item.name}</span>
-                    <span className="ml-auto shrink-0 text-[11px] leading-[14px] tabular-nums text-text-tertiary">
-                        {item.levelLabel}
-                    </span>
-                </button>
-            ))}
-            <button
-                type="button"
-                aria-current="location"
-                className={NODE_CLASS}
-                style={buildBusNodeStyle(track.color, busTop)}
-                onKeyDown={claimRemoveKey}
-            >
-                <span
-                    aria-hidden="true"
-                    className="track-row-strip w-0.5 shrink-0 self-stretch"
-                    style={stripColorStyle(track.color)}
+                    label={item.name}
+                    detail={item.levelLabel}
+                    left={INCOMING_LEFT}
+                    top={top}
+                    color={item.color}
+                    onSelect={() => selectTrack(item.id)}
                 />
-                <span className="min-w-0 truncate">{track.name}</span>
-            </button>
-            {outputTrack ? (
-                <button
-                    type="button"
-                    className={cn(NODE_CLASS, 'hover:bg-choice-fill-hover')}
-                    style={{ left: 0, right: 0, top: outTop }}
-                    onClick={() => selectTrack(outputTrack.id)}
-                    onKeyDown={claimRemoveKey}
-                >
-                    <span
-                        aria-hidden="true"
-                        className="track-row-strip w-0.5 shrink-0 self-stretch"
-                        style={stripColorStyle(outputColor)}
-                    />
-                    <span className="min-w-0 truncate">{outputLabel}</span>
-                </button>
-            ) : (
-                <div className={NODE_CLASS} style={{ left: 0, right: 0, top: outTop }}>
-                    <span
-                        aria-hidden="true"
-                        className="track-row-strip w-0.5 shrink-0 self-stretch"
-                        style={stripColorStyle(undefined)}
-                    />
-                    <span className="min-w-0 truncate">{outputLabel}</span>
-                </div>
-            )}
+            ))}
+            <FlowNode label={track.name} left={0} top={busTop} color={track.color} isCurrent />
+            <FlowNode label={outputLabel} left={0} top={outTop} color={outputColor} onSelect={selectOutput} />
         </div>
     );
 };
