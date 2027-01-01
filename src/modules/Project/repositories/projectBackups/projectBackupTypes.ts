@@ -22,8 +22,7 @@ export type WriteProjectFolderBackupInput = {
     projectId: string;
     backupId: string;
     createdAt: number;
-    sdawBytes: Uint8Array;
-    expectedSha256: string;
+    encodeSdaw: () => Uint8Array;
 };
 
 export type WriteProjectFolderBackupResult =

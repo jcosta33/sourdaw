@@ -28,8 +28,7 @@ export async function writeProjectFolderBackup({
     projectId,
     backupId,
     createdAt,
-    sdawBytes,
-    expectedSha256,
+    encodeSdaw,
 }: WriteProjectFolderBackupInput): Promise<WriteProjectFolderBackupResult> {
     const root = await projectDirectoryBinding.loadProjectDirectoryRoot(projectId);
     if (root === null) {
@@ -47,6 +46,8 @@ export async function writeProjectFolderBackup({
                   create: false,
               });
     const backupsDir = await projectDir.getDirectoryHandle('backups', { create: true });
+    const sdawBytes = encodeSdaw();
+    const expectedSha256 = await hashSdawBytes(sdawBytes);
     const fileName = formatBackupFileName(createdAt, backupId);
     const fileHandle = await backupsDir.getFileHandle(fileName, { create: true });
 

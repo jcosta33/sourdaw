@@ -121,67 +121,6 @@ const SnapToGridRow = ({ prefs, update }: SectionProps): ReactElement => {
     );
 };
 
-const AutoBackupRow = ({ prefs, update }: SectionProps): ReactElement => {
-    const handleIntervalChange = (event: ChangeEvent<HTMLSelectElement>): void => {
-        const interval = Number(event.target.value);
-        if (!isAutoBackupIntervalMs(interval)) {
-            return;
-        }
-        update({ autoBackupIntervalMs: interval });
-    };
-
-    const handleMaxCountChange = (event: ChangeEvent<HTMLSelectElement>): void => {
-        const maxCount = Number(event.target.value);
-        if (!isAutoBackupMaxCount(maxCount)) {
-            return;
-        }
-        update({ autoBackupMaxCount: maxCount });
-    };
-
-    return (
-        <SettingRow label="Automatic Backups" info={{ id: AUTO_BACKUP_DESCRIPTION_ID, text: AUTO_BACKUP_FACT }}>
-            <Switch
-                checked={prefs.autoBackupEnabled}
-                onCheckedChange={(autoBackupEnabled) => update({ autoBackupEnabled })}
-                aria-label="Automatic Backups"
-                aria-describedby={AUTO_BACKUP_DESCRIPTION_ID}
-            />
-            {prefs.autoBackupEnabled ? (
-                <>
-                    <DawCompactSelect
-                        value={prefs.autoBackupIntervalMs}
-                        onChange={handleIntervalChange}
-                        size="slot"
-                        className="min-w-0 flex-1"
-                        aria-label="Backup interval"
-                        aria-describedby={AUTO_BACKUP_DESCRIPTION_ID}
-                    >
-                        {AUTO_BACKUP_INTERVAL_OPTIONS.map((option) => (
-                            <option key={option.value} value={option.value}>
-                                {option.label}
-                            </option>
-                        ))}
-                    </DawCompactSelect>
-                    <DawCompactSelect
-                        value={prefs.autoBackupMaxCount}
-                        onChange={handleMaxCountChange}
-                        size="slot"
-                        className="min-w-0 flex-1"
-                        aria-label="Backups to keep"
-                        aria-describedby={AUTO_BACKUP_DESCRIPTION_ID}
-                    >
-                        {AUTO_BACKUP_MAX_COUNT_OPTIONS.map((option) => (
-                            <option key={option.value} value={option.value}>
-                                {option.label}
-                            </option>
-                        ))}
-                    </DawCompactSelect>
-                </>
-            ) : null}
-        </SettingRow>
-    );
-};
-
 const TimelineRows = ({ prefs, update }: SectionProps): ReactElement => (
     <SettingGroup>
         <SettingRow label="Track Height">

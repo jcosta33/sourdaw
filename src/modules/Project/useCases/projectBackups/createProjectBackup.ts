@@ -274,6 +274,9 @@ export async function createProjectBackup(
     }
 
     const { audioBufferIds } = await inspectCheckpointRootMedia({ rootBytes: captured.rootBytes });
+    if (!isActiveBackupSession(projectId)) {
+        return { status: 'skipped', reason: 'superseded' };
+    }
     const backupId = crypto.randomUUID();
     const createdAt = now();
 
@@ -287,14 +290,11 @@ export async function createProjectBackup(
     let folderFileName: string | undefined;
 
     try {
-        const { sdaw: sdawBytes } = packageRootDocument(captured.rootBytes);
-        const sdawSha256 = await hashBackupBytes(sdawBytes);
         const folderResult = await writeProjectFolderBackup({
             projectId,
             backupId,
             createdAt,
-            sdawBytes,
-            expectedSha256: sdawSha256,
+            encodeSdaw: () => packageRootDocument(captured.rootBytes).sdaw,
         });
         if (folderResult.written) {
             folderFileName = folderResult.fileName;

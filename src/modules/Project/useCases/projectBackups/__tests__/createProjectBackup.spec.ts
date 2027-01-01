@@ -261,6 +261,7 @@ describe('createProjectBackup', () => {
         expect(first.backup.projectRevision).toBe('rev-1');
         expect(first.backup.createdAt).toBe(1_700_000_000_000);
         expect(first.backup.storageLocation).toBe('browser');
+        expect(packageRootDocument).not.toHaveBeenCalled();
 
         // Even with dirty: true, identical revision must be skipped.
         projectStore.set({ ...projectStore.value!, dirty: true });
@@ -474,6 +475,20 @@ describe('createProjectBackup', () => {
         expect(promptResult.backup.storageLocation).toBe('browser');
         expect(promptResult.backup.folderFileName).toBeUndefined();
         expect(projectDir.requestPermission).not.toHaveBeenCalled();
+        expect(packageRootDocument).toHaveBeenCalledTimes(1);
+    });
+
+    it('skips as superseded without acquiring audio retention if recording starts during inspectCheckpointRootMedia', async () => {
+        vi.mocked(inspectCheckpointRootMedia).mockImplementationOnce(async () => {
+            mocks.transportState = { isPlaying: true, isRecording: true };
+            return { audioBufferIds: ['buf-1'] };
+        });
+
+        const result = await createProjectBackup({ now: () => 1_700_000_000_000 });
+
+        expect(result).toEqual({ status: 'skipped', reason: 'superseded' });
+        expect(ensureCachedAudioBuffersDurable).not.toHaveBeenCalled();
+        expect(acquireCheckpointAudioRetention).not.toHaveBeenCalled();
     });
 
     it('readProjectBackup returns verified record and returns null if stored bytes are tampered', async () => {
