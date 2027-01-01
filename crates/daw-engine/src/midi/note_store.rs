@@ -311,6 +311,7 @@ mod tests {
                 absolute_occurrence_index: 0,
                 articulation_id: None,
                 message: crate::plugin_slot::MidiChannelMessage::Note,
+                voice_id: None,
             },
         }
     }

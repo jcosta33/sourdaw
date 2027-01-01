@@ -255,8 +255,7 @@ fn proof_registry_distinguishes_admitted_metadata_from_applied_targets() {
 /// A proof device is registered as an insert: no note store, and an
 /// `Effect` splice.
 ///
-/// The same law [`a_crust_device_registers_as_an_effect_without_a_note_store`]
-/// proves for the limiter, applied to the mastering suite:
+/// The same law holds for the limiter and the mastering suite:
 /// `BuiltinEffectType::sounds_notes` is the one registry either decision
 /// reads, and a mastering chain sounds nothing of its own.
 #[test]
@@ -311,8 +310,7 @@ fn proof_registration(ops: &[GraphCommand]) -> (usize, usize) {
 /// A proof's patch is written into the instance on the mapping thread and
 /// no `SetParam` command carries any of it.
 ///
-/// The same law the instruments, crust, grinder and bacteria are held to
-/// above, and for the same reason: the command ring is finite, and a
+/// The command ring is finite, and a
 /// mastering record is eight EQ bands, four dynamics bands, four exciter
 /// bands, the imager, the limiter and the ditherer. It carries one more
 /// reason of its own — the five `chain_order_{n}` keys, which
@@ -370,8 +368,8 @@ fn a_proof_patch_is_applied_control_side_and_carries_no_set_param_op() {
 /// latency for an id its effect table does not hold, and the ring applies
 /// commands in the order they are pushed. The look-ahead is what makes the
 /// figure worth reading — 10 ms is the widest the control admits
-/// (`MAX_LOOKAHEAD_MS`, `crates/daw-dsp/src/proof/limiter.rs`) and 480
-/// frames at this rate, against the 240 the limiter's own default reports.
+/// (`MAX_LOOKAHEAD_MS`) and 480 frames at this rate, against the 240 the
+/// limiter's own default reports.
 ///
 /// The declaration carries no dry line, and that is read here rather than
 /// left to the engine: a line is read on the bypassed pass alone, where

@@ -24,68 +24,55 @@ async function setScaleTo125(page: Page, app: FrameLocator): Promise<void> {
         await scale.press('ArrowRight');
     }
     await expect(scale).toHaveAttribute('aria-valuenow', '125');
-    await preferences.getByRole('button', { name: 'Done', exact: true }).click();
+    await preferences.getByRole('button', { name: 'Close', exact: true }).click();
     const frame = page.frames().find((candidate) => candidate.parentFrame() === page.mainFrame());
     assert(frame !== undefined, 'application iframe frame is missing after changing UI scale');
     await expect.poll(() => frame.evaluate(() => innerWidth)).toBe(1152);
 }
 
-async function expectHeaderControlReachable(control: Locator, name: string): Promise<void> {
+async function expectDockControlReachable(control: Locator, name: string): Promise<void> {
     const geometry = await control.evaluate((element) => {
-        const mixer = element.closest<HTMLElement>('[role="region"][aria-label="Mixer panel"]');
-        const header = element.closest<HTMLElement>('[data-slot="header-band"]');
-        if (!mixer || !header) {
-            throw new Error('Mixer header geometry is unavailable');
+        const row = element.closest<HTMLElement>('[data-slot="header-band"]');
+        const dock = row?.parentElement ?? null;
+        if (!row || !dock) {
+            throw new Error('Dock tab row geometry is unavailable');
         }
-        const mixerRect = mixer.getBoundingClientRect();
-        const headerRect = header.getBoundingClientRect();
+        const dockRect = dock.getBoundingClientRect();
+        const rowRect = row.getBoundingClientRect();
         const rect = element.getBoundingClientRect();
         const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
         return {
-            headerOverflow: Math.max(
-                headerRect.left - rect.left,
-                rect.right - headerRect.right,
-                headerRect.top - rect.top,
-                rect.bottom - headerRect.bottom
+            rowOverflow: Math.max(
+                rowRect.left - rect.left,
+                rect.right - rowRect.right,
+                rowRect.top - rect.top,
+                rect.bottom - rowRect.bottom
             ),
-            mixerOverflow: Math.max(
-                mixerRect.left - rect.left,
-                rect.right - mixerRect.right,
-                mixerRect.top - rect.top,
-                rect.bottom - mixerRect.bottom
+            dockOverflow: Math.max(
+                dockRect.left - rect.left,
+                rect.right - dockRect.right,
+                dockRect.top - rect.top,
+                rect.bottom - dockRect.bottom
             ),
-            headerBandOverflow: Math.max(
-                mixerRect.left - headerRect.left,
-                headerRect.right - mixerRect.right,
-                mixerRect.top - headerRect.top,
-                headerRect.bottom - mixerRect.bottom
+            rowDockOverflow: Math.max(
+                dockRect.left - rowRect.left,
+                rowRect.right - dockRect.right,
+                dockRect.top - rowRect.top,
+                rowRect.bottom - dockRect.bottom
             ),
             hit: hit === element || (hit !== null && element.contains(hit)),
         };
     });
 
-    expect(geometry.headerOverflow, `${name} stays in the header`).toBeLessThanOrEqual(0.5);
-    expect(geometry.mixerOverflow, `${name} stays in the dock`).toBeLessThanOrEqual(0.5);
-    expect(geometry.headerBandOverflow, 'The header stays in the dock').toBeLessThanOrEqual(0.5);
+    expect(geometry.rowOverflow, `${name} stays in the dock tab row`).toBeLessThanOrEqual(0.5);
+    expect(geometry.dockOverflow, `${name} stays in the dock`).toBeLessThanOrEqual(0.5);
+    expect(geometry.rowDockOverflow, 'The dock tab row stays in the dock').toBeLessThanOrEqual(0.5);
     expect(geometry.hit, `${name} receives its center point`).toBe(true);
-}
-
-async function expectHeaderControlsShareOneRow(controls: readonly Locator[]): Promise<void> {
-    const centers = await Promise.all(
-        controls.map((control) =>
-            control.evaluate((element) => {
-                const rect = element.getBoundingClientRect();
-                return rect.top + rect.height / 2;
-            })
-        )
-    );
-    const spread = Math.max(...centers) - Math.min(...centers);
-    expect(spread, 'Mixer header controls share one action row').toBeLessThanOrEqual(1);
 }
 
 async function expectMixerGridFitsViewport(viewport: Locator): Promise<void> {
     const geometry = await viewport.evaluate((element) => {
-        const grid = element.querySelector<HTMLElement>('[role="grid"][aria-label="Mixer channels"]');
+        const grid = element.querySelector<HTMLElement>('[role="grid"][aria-label^="Mixer channels"]');
         if (!grid) {
             throw new Error('Mixer grid geometry is unavailable');
         }
@@ -174,38 +161,24 @@ test('narrow Mixer exposes and uses horizontal channel scrolling', async ({ page
     assert(frame !== undefined, 'application iframe frame is missing after narrowing the browser');
     await expect.poll(() => frame.evaluate(() => [innerWidth, innerHeight])).toEqual([819, 614]);
 
-    const headerControls = [
-        { name: 'Show inserts', control: mixer.getByRole('button', { name: 'Show inserts', exact: true }) },
-        { name: 'Show sends', control: mixer.getByRole('button', { name: 'Show sends', exact: true }) },
-        {
-            name: 'Show inputs and outputs',
-            control: mixer.getByRole('button', { name: 'Show inputs and outputs', exact: true }),
-        },
-        { name: 'Add VCA track', control: mixer.getByTestId('mixer-add-vca') },
-        { name: 'Channel width', control: mixer.getByTestId('mixer-channel-width') },
-        { name: 'Save mixer snapshot', control: mixer.getByTestId('mixer-save-snapshot') },
-        { name: 'AI Mix Health Analysis', control: mixer.getByTestId('mixer-ai-health') },
-    ];
-    for (const { name, control } of headerControls) {
-        await expect(control).toBeVisible();
-        await expectHeaderControlReachable(control, name);
-    }
+    const options = app.getByRole('button', { name: 'Mixer options', exact: true });
+    await expect(options).toBeVisible();
+    await expectDockControlReachable(options, 'Mixer options');
 
-    const saveSnapshot = mixer.getByTestId('mixer-save-snapshot');
-    const recallSnapshot = mixer.getByTestId('mixer-recall-snapshot');
-    await expect(recallSnapshot).toBeDisabled();
-    await saveSnapshot.click();
-    await expect(recallSnapshot).toBeEnabled();
-    await expectHeaderControlReachable(recallSnapshot, 'Recall mixer snapshot');
+    const recallSnapshot = (): Locator => app.getByTestId('mixer-recall-snapshot');
+    await options.click();
+    await expect(recallSnapshot()).toBeDisabled();
+    await app.getByTestId('mixer-save-snapshot').click();
+    await options.click();
+    await expect(recallSnapshot()).toBeEnabled();
+    await page.keyboard.press('Escape');
 
-    const grid = mixer.getByRole('grid', { name: 'Mixer channels', exact: true });
+    const grid = mixer.getByRole('grid', { name: /^Mixer channels, \d+ channels$/ });
     const viewport = grid.locator('xpath=ancestor::*[@data-radix-scroll-area-viewport][1]');
     await expect
         .poll(() => viewport.evaluate((element) => element.scrollWidth - element.clientWidth))
         .toBeGreaterThan(0);
     await expectMixerGridFitsViewport(viewport);
-    const allHeaderControls = [...headerControls.map(({ control }) => control), recallSnapshot];
-    await expectHeaderControlsShareOneRow(allHeaderControls);
     const viewportBox = await viewport.boundingBox();
     assert(viewportBox !== null, 'Mixer scroll viewport has no rendered geometry');
     await page.mouse.move(viewportBox.x + viewportBox.width / 2, viewportBox.y + viewportBox.height / 2);
@@ -237,17 +210,15 @@ test('narrow Mixer exposes and uses horizontal channel scrolling', async ({ page
         .evaluateAll((buttons) => buttons.map((button) => button.getAttribute('data-active')));
     expect(channelMuteStates).toEqual(['false', 'false', 'false']);
 
-    const masterMute = master.getByRole('button', { name: 'Mute', exact: true });
-    const masterMuteBox = await masterMute.boundingBox();
-    assert(masterMuteBox !== null, 'Master Mute control has no rendered geometry');
-    const masterHit = await masterMute.evaluate((element) => {
-        const rect = element.getBoundingClientRect();
-        const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
-        return hit === element || (hit !== null && element.contains(hit));
-    });
-    expect(masterHit).toBe(true);
-    await page.mouse.click(masterMuteBox.x + masterMuteBox.width / 2, masterMuteBox.y + masterMuteBox.height / 2);
-    await expect(master.getByRole('button', { name: 'Unmute', exact: true })).toHaveAttribute('data-active', 'true');
+    await expect(master.getByRole('button', { name: /^(Mute|Unmute)$/ })).toHaveCount(0);
+    await master.getByText('Stereo out', { exact: true }).click({ button: 'right' });
+    await app
+        .getByRole('menu', { name: 'Master channel actions', exact: true })
+        .getByRole('menuitemcheckbox', { name: 'Mute', exact: true })
+        .click();
+
+    const masterUnmute = master.getByRole('button', { name: 'Unmute', exact: true });
+    await expect(masterUnmute).toHaveAttribute('data-active', 'true');
     await expect
         .poll(() =>
             channelRows
@@ -255,4 +226,19 @@ test('narrow Mixer exposes and uses horizontal channel scrolling', async ({ page
                 .evaluateAll((buttons) => buttons.map((button) => button.getAttribute('data-active')))
         )
         .toEqual(channelMuteStates);
+
+    const masterUnmuteBox = await masterUnmute.boundingBox();
+    assert(masterUnmuteBox !== null, 'Master Mute control has no rendered geometry');
+    const masterHit = await masterUnmute.evaluate((element) => {
+        const rect = element.getBoundingClientRect();
+        const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+        return hit === element || (hit !== null && element.contains(hit));
+    });
+    expect(masterHit).toBe(true);
+    await page.mouse.click(
+        masterUnmuteBox.x + masterUnmuteBox.width / 2,
+        masterUnmuteBox.y + masterUnmuteBox.height / 2
+    );
+    await expect(masterUnmute).toHaveCount(0);
+    await expect(master).toBeFocused();
 });

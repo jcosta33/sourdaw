@@ -66,8 +66,8 @@ export type PresenceDelta = Pick<PresenceData, 'peerId' | 'name' | 'color'> &
 export const JOIN_VERSION = 2;
 
 /**
- * Messages sent over the signaling channel (manual exchange or WebSocket).
- * These are used to establish WebRTC connections, not for project data.
+ * Messages exchanged out-of-band to establish WebRTC connections.
+ * These carry no project data.
  */
 export type SignalingMessage =
     | {
@@ -77,12 +77,6 @@ export type SignalingMessage =
           sessionId: string;
           sdp: string;
           pendingPeerId: PeerId;
-          /**
-           * The room capability the relay checks on `join`. It travels with the
-           * invite because the invite is already the thing that grants access —
-           * carrying it separately would mean a second secret to share.
-           */
-          sessionSecret: string;
       }
     | {
           type: 'answer';

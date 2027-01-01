@@ -1,4 +1,5 @@
 import { type AppAction } from '#/utils/handlerContract';
+import { isCommittedLoopStation } from '#/utils/loopStationProjectData';
 
 import { type TakeLane } from '../models/TakeLane';
 import { getHeldClips } from '../models/TrackAlternativeClips';
@@ -55,6 +56,14 @@ function holdsOnlyOwnClips(track: Track): boolean {
     );
 }
 
+function committedLoopsBelongToTrack(slots: RestoreTrackPayload['committedLoopSlots'], track: Track): boolean {
+    return (
+        slots === undefined ||
+        (isCommittedLoopStation({ slots }) &&
+            slots.every((loop) => loop.trackId === track.id && track.kind === 'audio'))
+    );
+}
+
 /**
  * The payload's contract types name only identities; the capture writes whole
  * store rows. Decoding them through the stores' own row laws restores exactly
@@ -63,7 +72,7 @@ function holdsOnlyOwnClips(track: Track): boolean {
 export function decodeRestoredTrackRows(payload: RestoreTrackPayload): DecodedRestoredTrackRows | null {
     const track = decodeTrackSnapshot(payload.trackSnapshot);
     const takeLanes = decodeExactTakeLaneSnapshots(payload.takeLaneSnapshots);
-    if (track?.id !== payload.trackId) {
+    if (track?.id !== payload.trackId || !committedLoopsBelongToTrack(payload.committedLoopSlots, track)) {
         return null;
     }
     const ownClipIds = new Set(getHeldClips(track).map((clip) => clip.id));

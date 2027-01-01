@@ -17,22 +17,26 @@ test.describe('Mixer snapshot recall — restores saved state', () => {
         const mixer = page.getByRole('region', { name: 'Mixer panel', exact: true });
         const kick = mixer.getByRole('row', { name: 'Kick channel', exact: true });
         const gainSlider = kick.getByRole('slider', { name: 'Kick gain', exact: true });
-        const recallButton = mixer.getByRole('button', { name: 'Recall mixer snapshot', exact: true });
+        const options = page.getByRole('button', { name: 'Mixer options', exact: true });
+        const recall = page.getByRole('menuitem', { name: 'Recall Snapshot', exact: true });
 
         await expect(gainSlider).toHaveAttribute('aria-valuenow', '0.8');
-        await expect(recallButton).toBeDisabled();
+        await options.click();
+        await expect(recall).toBeDisabled();
+        await page.keyboard.press('Escape');
 
         await gainSlider.press('ArrowUp');
         await expect(gainSlider).toHaveAttribute('aria-valuenow', '0.81');
 
-        await mixer.getByRole('button', { name: 'Save mixer snapshot', exact: true }).click();
-        await expect(recallButton).toBeEnabled();
+        await options.click();
+        await page.getByRole('menuitem', { name: 'Save Snapshot', exact: true }).click();
 
         await gainSlider.press('Home');
         await expect(gainSlider).toHaveAttribute('aria-valuenow', '0');
 
-        await recallButton.click();
-        const savedSnapshot = mixer.getByRole('menu').getByRole('button', { name: 'Snapshot 1', exact: true });
+        await options.click();
+        await recall.click();
+        const savedSnapshot = page.getByRole('menuitem', { name: 'Snapshot 1', exact: true });
         await expect(savedSnapshot).toBeVisible();
         await savedSnapshot.click();
         await expect(gainSlider).toHaveAttribute('aria-valuenow', '0.81');

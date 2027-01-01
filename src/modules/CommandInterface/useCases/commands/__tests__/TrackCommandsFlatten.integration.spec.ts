@@ -315,9 +315,11 @@ describe('palette Flatten Track confirmation through the real command and CRDT w
         expect(confirmations).toHaveLength(1);
         const confirmation = confirmations[0]!;
         expect(confirmation).toMatchObject({
-            title: 'Flatten "Frozen a"?',
-            message:
-                'Flatten replaces the editable clips and devices with one rendered audio clip. Undo before leaving this project if you want the originals back.',
+            title: 'Flatten “Frozen a”?',
+            fate: {
+                removes: { what: 'Its clips and devices', detail: 'One rendered audio clip takes their place' },
+                undo: 'Only until you leave this arrangement, branch or project',
+            },
             confirmLabel: 'Flatten',
             cancelLabel: 'Cancel',
             variant: 'danger',

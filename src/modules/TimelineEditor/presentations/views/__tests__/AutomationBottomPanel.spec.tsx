@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+import { DAW_PANEL_SURFACE_BORDER_WIDTH } from '#/components/daw/DawPanelSurface';
 import { scrollTimelineViewportHorizontallyFromWheel } from '#/modules/Arrangement/useCases';
 
 import { type AutomationLane } from '../../../models/AutomationViewTypes';
@@ -61,11 +62,15 @@ vi.mock('#/components/daw/DawHeaderBand', () => ({
     ),
 }));
 
-vi.mock('#/components/daw/DawPanelSurface', () => ({
-    DawPanelSurface: ({ children, className }: { children: React.ReactNode; className?: string }) => (
-        <div className={className}>{children}</div>
-    ),
-}));
+vi.mock('#/components/daw/DawPanelSurface', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('#/components/daw/DawPanelSurface')>();
+    return {
+        ...actual,
+        DawPanelSurface: ({ children, className }: { children: React.ReactNode; className?: string }) => (
+            <div className={className}>{children}</div>
+        ),
+    };
+});
 
 vi.mock('#/modules/Arrangement/presentations/views', () => ({
     // The layout module reads the row heights from this barrel; the panel draws none of them.
@@ -468,7 +473,7 @@ describe('AutomationBottomPanel', () => {
 
             expect(padding).toBeGreaterThan(0);
             expect(ruler.closest('.grid')).toHaveStyle({
-                gridTemplateColumns: `${200 + padding}px minmax(0,1fr)`,
+                gridTemplateColumns: `${200 + padding - DAW_PANEL_SURFACE_BORDER_WIDTH}px minmax(0,1fr)`,
             });
         });
 
@@ -481,7 +486,9 @@ describe('AutomationBottomPanel', () => {
             const padding = framePadding();
             const ruler = renderPanel(false);
 
-            expect(ruler.parentElement).toHaveStyle({ paddingLeft: `${padding}px` });
+            expect(ruler.parentElement).toHaveStyle({
+                paddingLeft: `${padding - DAW_PANEL_SURFACE_BORDER_WIDTH}px`,
+            });
         });
     });
 
@@ -490,9 +497,28 @@ describe('AutomationBottomPanel', () => {
         mocks.trackStore.value = { tracks: [makeTrack({ name })], selectedTrackId: 'track-1' };
         render(<AutomationBottomPanel />);
         const label = screen.getByText(name);
-        expect(label).toHaveClass('break-words');
+        expect(label).toHaveClass('break-words', 'text-text-name');
         expect(label.closest('.h-7')).toBeNull();
         expect(screen.getByTestId('mode-control')).toHaveAttribute('data-count', '0');
+    });
+
+    it('adds the selected send target from the bottom panel picker', () => {
+        mocks.getAutomationParameterOptions.mockReturnValue([{ id: 'send:room', name: 'Send: Room' }]);
+        renderSelectedTrack();
+        fireEvent.click(screen.getByRole('button', { name: 'Add Lane' }));
+        fireEvent.click(within(screen.getByRole('menu')).getByRole('button', { name: 'Send: Room' }));
+        expect(mocks.executeUserAppAction).toHaveBeenCalledExactlyOnceWith(
+            {
+                type: 'addAutomationLane',
+                payload: {
+                    trackId: 'track-1',
+                    parameterId: 'send:room',
+                    parameterName: 'Send: Room',
+                    laneId: expect.stringMatching(/^auto-/),
+                },
+            },
+            expect.objectContaining({ shouldExecute: expect.any(Function), shouldCommit: expect.any(Function) })
+        );
     });
 
     it('puts the add-lane action inside the empty state it explains', () => {

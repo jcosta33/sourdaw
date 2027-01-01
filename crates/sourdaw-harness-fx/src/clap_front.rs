@@ -38,6 +38,7 @@ use clap_sys::ext::note_ports::{
 };
 use clap_sys::ext::params::{
     clap_param_info, clap_plugin_params, CLAP_EXT_PARAMS, CLAP_PARAM_IS_AUTOMATABLE,
+    CLAP_PARAM_IS_STEPPED,
 };
 #[cfg(unix)]
 use clap_sys::ext::posix_fd_support::CLAP_EXT_POSIX_FD_SUPPORT;
@@ -93,6 +94,17 @@ pub const CLAP_AUX_A_PORT_ID: u32 = 12;
 pub const CLAP_AUX_B_PORT_ID: u32 = 81;
 /// The `Gain` parameter's id, in both formats.
 pub const GAIN_PARAM_ID: u32 = 0;
+pub const CLAP_VARIABLE_DELAY_PLUGIN_ID: &str = "com.sourdaw.harness-fx.variable-delay";
+/// Selects the next activation's delay: `0` is 64 frames, `1` is 128 frames.
+pub const LATENCY_SELECTION_PARAM_ID: u32 = 2;
+
+static VARIABLE_DELAY_PLUGIN_ID: &[u8] = b"com.sourdaw.harness-fx.variable-delay\0";
+static VARIABLE_DELAY_PLUGIN_NAME: &[u8] = b"Sourdaw Harness Fx Variable Delay\0";
+static VARIABLE_DELAY_DESCRIPTOR: clap_plugin_descriptor = descriptor(
+    VARIABLE_DELAY_PLUGIN_ID,
+    VARIABLE_DELAY_PLUGIN_NAME,
+    &FEATURES,
+);
 
 static PLUGIN_ID: &[u8] = b"com.sourdaw.harness-fx\0";
 static HARD_REALTIME_PLUGIN_ID: &[u8] = b"com.sourdaw.harness-fx.hard-realtime\0";
@@ -233,6 +245,9 @@ impl AuxOutputOrder {
 /// One instance, boxed behind `clap_plugin.plugin_data`.
 struct ClapInstance {
     echo: Echo,
+    variable_delay: bool,
+    long_delay_requested: AtomicBool,
+    host: *const clap_host,
     hard_realtime: bool,
     refuses_to_start_processing: bool,
     process_calls: ProcessCalls,
@@ -247,9 +262,32 @@ struct ClapInstance {
     voice: NoteVoice,
 }
 
+impl ClapInstance {
+    fn select_latency(&self, value: f64) {
+        if value != 0.0 && value != 1.0 {
+            return;
+        }
+
+        let long_delay = value == 1.0;
+        let previous = self
+            .long_delay_requested
+            .swap(long_delay, Ordering::Relaxed);
+        if previous == long_delay || self.host.is_null() {
+            return;
+        }
+
+        // SAFETY: the host outlives the plugin; restart requests are thread-safe.
+        if let Some(request_restart) = unsafe { (*self.host).request_restart } {
+            // SAFETY: this callback belongs to the same live host.
+            unsafe { request_restart(self.host) };
+        }
+    }
+}
+
 /// How one class departs from the plain effect.
 #[derive(Clone, Copy, Default)]
 struct Departures {
+    variable_delay: bool,
     hard_realtime: bool,
     fails_a_process_call: bool,
     refuses_to_start_processing: bool,
@@ -366,7 +404,7 @@ static FACTORY: clap_plugin_factory = clap_plugin_factory {
 };
 
 unsafe extern "C" fn plugin_count(_factory: *const clap_plugin_factory) -> u32 {
-    11
+    12
 }
 
 unsafe extern "C" fn plugin_descriptor(
@@ -385,6 +423,7 @@ unsafe extern "C" fn plugin_descriptor(
         8 => &raw const AUX_REORDERED_DESCRIPTOR,
         9 => &raw const MONO_AUX_DESCRIPTOR,
         10 => &raw const MONO_AUX_LAST_DESCRIPTOR,
+        11 => &raw const VARIABLE_DELAY_DESCRIPTOR,
         _ => ptr::null(),
     }
 }
@@ -401,6 +440,12 @@ unsafe extern "C" fn create_plugin(
     let requested = unsafe { CStr::from_ptr(plugin_id) }.to_bytes_with_nul();
     let (desc, departures) = if requested == PLUGIN_ID {
         (&raw const DESCRIPTOR, Departures::default())
+    } else if requested == VARIABLE_DELAY_PLUGIN_ID {
+        let departures = Departures {
+            variable_delay: true,
+            ..Departures::default()
+        };
+        (&raw const VARIABLE_DELAY_DESCRIPTOR, departures)
     } else if requested == HARD_REALTIME_PLUGIN_ID {
         let departures = Departures {
             hard_realtime: true,
@@ -472,6 +517,9 @@ unsafe extern "C" fn create_plugin(
 
     let instance = Box::into_raw(Box::new(ClapInstance {
         echo: Echo::new(),
+        variable_delay: departures.variable_delay,
+        long_delay_requested: AtomicBool::new(false),
+        host,
         hard_realtime: departures.hard_realtime,
         refuses_to_start_processing: departures.refuses_to_start_processing,
         process_calls: ProcessCalls::new(departures.fails_a_process_call),
@@ -567,6 +615,9 @@ unsafe extern "C" fn activate(
     // SAFETY: the host passes the plugin it created.
     match unsafe { instance_of(plugin) } {
         Some(instance) => {
+            instance
+                .echo
+                .activate_latency(instance.long_delay_requested.load(Ordering::Relaxed));
             instance.echo.reset();
             instance.voice.reset();
             instance.echo.record_declared_min_frames(min_frames_count);
@@ -724,6 +775,8 @@ unsafe fn read_parameter_events(
         let event = unsafe { &*(header as *const clap_event_param_value) };
         if event.param_id == GAIN_PARAM_ID {
             gain_points.push(header_ref.time, event.value);
+        } else if event.param_id == LATENCY_SELECTION_PARAM_ID && instance.variable_delay {
+            instance.select_latency(event.value);
         } else if event.param_id == COMMAND_PARAM_ID {
             if let Some(gui) = instance.gui.as_ref() {
                 gui.run_command(event.value);
@@ -1092,9 +1145,9 @@ static PARAMS: clap_plugin_params = clap_plugin_params {
 
 unsafe extern "C" fn param_count(plugin: *const clap_plugin) -> u32 {
     // SAFETY: the host passes the plugin it created.
-    match unsafe { gui_of(plugin) } {
-        Some(_) => 2,
-        None => 1,
+    match unsafe { instance_of(plugin) } {
+        Some(instance) if instance.gui.is_some() || instance.variable_delay => 2,
+        _ => 1,
     }
 }
 
@@ -1120,6 +1173,19 @@ unsafe extern "C" fn param_get_info(
             max_value: GAIN_MAX,
             default_value: GAIN_DEFAULT,
         },
+        // SAFETY: the host passes the plugin it created.
+        1 if unsafe { instance_of(plugin) }.is_some_and(|instance| instance.variable_delay) => {
+            clap_param_info {
+                id: LATENCY_SELECTION_PARAM_ID,
+                flags: CLAP_PARAM_IS_STEPPED,
+                cookie: ptr::null_mut(),
+                name: c_name(b"Latency selection\0"),
+                module: [0; CLAP_PATH_SIZE],
+                min_value: 0.0,
+                max_value: 1.0,
+                default_value: 0.0,
+            }
+        }
         // SAFETY: the host passes the plugin it created.
         1 if unsafe { gui_of(plugin) }.is_some() => clap_param_info {
             id: COMMAND_PARAM_ID as clap_id,
@@ -1152,6 +1218,12 @@ unsafe extern "C" fn param_get_value(
     };
     let value = if param_id == GAIN_PARAM_ID {
         instance.echo.gain()
+    } else if param_id == LATENCY_SELECTION_PARAM_ID && instance.variable_delay {
+        if instance.long_delay_requested.load(Ordering::Relaxed) {
+            1.0
+        } else {
+            0.0
+        }
     } else if param_id == COMMAND_PARAM_ID && instance.gui.is_some() {
         0.0
     } else {
@@ -1281,7 +1353,8 @@ unsafe extern "C" fn latency_get(plugin: *const clap_plugin) -> u32 {
     // SAFETY: the host passes the plugin it created.
     match unsafe { instance_of(plugin) } {
         Some(instance) if instance.instrument || instance.detector => 0,
-        _ => LATENCY_FRAMES as u32,
+        Some(instance) => instance.echo.latency_frames(),
+        None => LATENCY_FRAMES as u32,
     }
 }
 

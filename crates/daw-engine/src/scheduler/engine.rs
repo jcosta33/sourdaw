@@ -1,6 +1,7 @@
 //! The scheduler instance: its owned state, constructors, telemetry publication, accessors and shutdown.
 
 use crate::audio_thread::MAX_CALLBACK_FRAMES;
+use crate::hosted_touch::HostedTouchOwners;
 use crate::meter::PeakHold;
 #[cfg(test)]
 use crate::midi::diagnostics::active_midi_rt_diagnostics_channel;
@@ -38,6 +39,7 @@ use rtrb::PushError;
 use triple_buffer::Input;
 
 pub struct AudioScheduler {
+    pub(in crate::scheduler) hosted_touches: HostedTouchOwners,
     pub(in crate::scheduler) effects: Vec<ActiveEffect>,
     /// Effect id → slot into `effects`, so per-id resolution is O(1) on the
     /// callback. Maintained only by the registration and removal arms; see
@@ -198,6 +200,7 @@ impl AudioScheduler {
     ) -> Self {
         let command_queue_capacity = command_rx.buffer().capacity();
         Self {
+            hosted_touches: HostedTouchOwners::new(),
             effects: Vec::with_capacity(EFFECT_TABLE_CAPACITY),
             effect_index: IdSlotIndex::reserved(EFFECT_TABLE_CAPACITY),
             parameter_work: SlotWorkSet::reserved(EFFECT_TABLE_CAPACITY),

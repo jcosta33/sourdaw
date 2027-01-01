@@ -1044,6 +1044,20 @@ fn polarization_decay_hz(note_frequency_hz: f32) -> PolarizationDecay {
         ['crates/daw-dsp/benches/quantum-cost-table.md', '# retained measurement'],
         ['crates/daw-dsp/tests/quantum_bench_census.rs', 'fn census() {}'],
         ['scripts/checkReleaseInventory.ts', 'export const check = 1;'],
+        ['scripts/release-inventory/contracts.ts', 'fixture release inventory source'],
+        ['scripts/release-inventory/ddsp.ts', 'fixture release inventory source'],
+        ['scripts/release-inventory/distribution-contracts.ts', 'fixture release inventory source'],
+        ['scripts/release-inventory/grand-boule-measurement.ts', 'fixture release inventory source'],
+        ['scripts/release-inventory/grand-boule-release.ts', 'fixture release inventory source'],
+        ['scripts/release-inventory/grand-boule.ts', 'fixture release inventory source'],
+        ['scripts/release-inventory/inventory.ts', 'fixture release inventory source'],
+        ['scripts/release-inventory/owner-icon-decoding.ts', 'fixture release inventory source'],
+        ['scripts/release-inventory/owner-visual-assets.ts', 'fixture release inventory source'],
+        ['scripts/release-inventory/repository-read.ts', 'fixture release inventory source'],
+        ['scripts/release-inventory/repository-snapshot.ts', 'fixture release inventory source'],
+        ['scripts/release-inventory/source-analysis.ts', 'fixture release inventory source'],
+        ['scripts/release-inventory/surfaces.ts', 'fixture release inventory source'],
+        ['scripts/release-inventory/wasm.ts', 'fixture release inventory source'],
     ] as const) {
         mkdirSync(dirname(join(root, path)), { recursive: true });
         writeFileSync(join(root, path), contents);
@@ -2892,6 +2906,20 @@ describe('release inventory', () => {
                     'crates/daw-dsp/benches/quantum-cost-table.md',
                     'crates/daw-dsp/tests/quantum_bench_census.rs',
                     'scripts/checkReleaseInventory.ts',
+                    'scripts/release-inventory/contracts.ts',
+                    'scripts/release-inventory/ddsp.ts',
+                    'scripts/release-inventory/distribution-contracts.ts',
+                    'scripts/release-inventory/grand-boule-measurement.ts',
+                    'scripts/release-inventory/grand-boule-release.ts',
+                    'scripts/release-inventory/grand-boule.ts',
+                    'scripts/release-inventory/inventory.ts',
+                    'scripts/release-inventory/owner-icon-decoding.ts',
+                    'scripts/release-inventory/owner-visual-assets.ts',
+                    'scripts/release-inventory/repository-read.ts',
+                    'scripts/release-inventory/repository-snapshot.ts',
+                    'scripts/release-inventory/source-analysis.ts',
+                    'scripts/release-inventory/surfaces.ts',
+                    'scripts/release-inventory/wasm.ts',
                 ];
                 writeGrandBouleReleaseFixture(root);
                 for (const path of representatives) {
@@ -2915,8 +2943,8 @@ describe('release inventory', () => {
     // edits; it used to sit inside this boundary's tracked set, so an
     // unrelated bootstrap.ts edit moved the Grand Boule digest. Deleting the
     // `src/app/composeGrandBoule.ts` entries from GRAND_BOULE_RELEASE_REGISTRY's
-    // `grand-boule-project-state` boundary (checkReleaseInventory.ts) turns
-    // this red: bootstrap.ts would move the digest again, and composeGrandBoule.ts would not.
+    // `grand-boule-project-state` boundary turns this red: bootstrap.ts would
+    // move the digest again, and composeGrandBoule.ts would not.
     it('tracks composeGrandBoule.ts in project-state and leaves bootstrap.ts untracked (#3089)', () => {
         const root = mkdtempSync(join(tmpdir(), 'sourdaw-grand-boule-compose-boundary-'));
         writeGrandBouleReleaseFixture(root);
@@ -2933,7 +2961,7 @@ describe('release inventory', () => {
     // distributes, so editing one must leave the released provenance alone.
     // Deleting the `:(exclude,glob)src/modules/GrandBoule/**/__tests__/**`
     // pathspec from GRAND_BOULE_RELEASE_REGISTRY's `grand-boule-project-state`
-    // boundary (checkReleaseInventory.ts) turns this red.
+    // boundary turns this red.
     it('keeps a Grand Boule module spec out of the project-state tracked set (#2931)', () => {
         const root = mkdtempSync(join(tmpdir(), 'sourdaw-grand-boule-spec-exclusion-'));
         writeGrandBouleReleaseFixture(root);
@@ -2949,8 +2977,8 @@ describe('release inventory', () => {
 
     // #2931: the module AGENTS.md is agent guidance, not a distributed artifact.
     // Deleting the `:(exclude)src/modules/GrandBoule/AGENTS.md` pathspec from
-    // GRAND_BOULE_RELEASE_REGISTRY's `grand-boule-project-state` boundary
-    // (checkReleaseInventory.ts) turns this red.
+    // GRAND_BOULE_RELEASE_REGISTRY's `grand-boule-project-state` boundary turns
+    // this red.
     it('keeps the Grand Boule module AGENTS.md out of the project-state tracked set (#2931)', () => {
         const root = mkdtempSync(join(tmpdir(), 'sourdaw-grand-boule-agents-exclusion-'));
         writeGrandBouleReleaseFixture(root);
@@ -2967,7 +2995,7 @@ describe('release inventory', () => {
     // #2931: narrowing the boundary must not stop it binding the sources the
     // surface does distribute. Widening the exclusions past specs and the module
     // AGENTS.md in GRAND_BOULE_RELEASE_REGISTRY's `grand-boule-project-state`
-    // boundary (checkReleaseInventory.ts) turns this red.
+    // boundary turns this red.
     it('tracks a distributed Grand Boule source in project-state only (#2931)', () => {
         const root = mkdtempSync(join(tmpdir(), 'sourdaw-grand-boule-distributed-source-'));
         writeGrandBouleReleaseFixture(root);
@@ -4224,8 +4252,7 @@ describe('release inventory', () => {
             // A single stale label names exactly that boundary, its recorded and
             // current entries, its tracked-set pathspecs, and the remedy — not a
             // bare "digests does not match" with no boundary to fix. Deleting the
-            // per-label formatting in `formatDigestsMismatch` (checkReleaseInventory.ts)
-            // turns this red.
+            // per-label formatting in `formatDigestsMismatch` turns this red.
             const realProjectStateEntry = findDigestByLabel(current.digests, 'grand-boule-project-state');
             const staleProjectStateEntry = `tracked-set-sha256:${'0'.repeat(64)}:grand-boule-project-state`;
             const projectStateBoundary = GRAND_BOULE_RELEASE_REGISTRY.boundaries.find(
@@ -5152,13 +5179,21 @@ describe('release inventory', () => {
             }
         }
 
-        type ProofPackages = Record<string, { assembled?: { licenses: string[] }; files?: Array<{ sha256: string }> }>;
+        type ProofPackages = Record<
+            string,
+            {
+                assembled?: {
+                    metadata: Array<{ sourcePath: string; sha256: string }>;
+                    licenses: string[];
+                };
+            }
+        >;
 
-        function firstProof(manifest: Record<string, unknown>, kind: 'assembled' | 'files') {
+        function firstProof(manifest: Record<string, unknown>) {
             const packages = manifest.packages as ProofPackages;
-            const entry = Object.values(packages).find((proof) => proof[kind] !== undefined);
+            const entry = Object.values(packages).find((proof) => proof.assembled !== undefined);
             if (entry === undefined) {
-                throw new Error(`the live proof manifest has no ${kind} proof`);
+                throw new Error('the live proof manifest has no assembled proof');
             }
             return entry;
         }
@@ -5167,13 +5202,13 @@ describe('release inventory', () => {
             [
                 'a curated licence election',
                 (manifest: Record<string, unknown>) => {
-                    firstProof(manifest, 'assembled').assembled!.licenses = ['Zlib'];
+                    firstProof(manifest).assembled!.licenses = ['Zlib'];
                 },
             ],
             [
                 'a curated legal file entry',
                 (manifest: Record<string, unknown>) => {
-                    firstProof(manifest, 'files').files![0]!.sha256 = '0'.repeat(64);
+                    firstProof(manifest).assembled!.metadata[0]!.sha256 = '0'.repeat(64);
                 },
             ],
         ])('moves the curated proof digest on %s', (_change, edit) => {
@@ -5256,15 +5291,13 @@ describe('release inventory', () => {
 
     it('binds every dependency lock digest to its owning surface snapshot', () => {
         const value = inventory();
-        for (const id of ['javascript-dependencies', 'collaboration-server', 'rust-dependencies']) {
+        for (const id of ['javascript-dependencies', 'rust-dependencies']) {
             value.surfaces.push({ ...value.surfaces[0]!, id, digests: ['sha256:stale'] });
         }
 
         expect(validateReleaseInventory(value, snapshot())).toEqual(
             expect.arrayContaining([
                 `javascript-dependencies: digest must match pnpm-lock.yaml snapshot (sha256:${fixtureDigest})`,
-                `javascript-dependencies: digest must match server/package-lock.json snapshot (sha256:${fixtureDigest})`,
-                `collaboration-server: digest must match server/package-lock.json snapshot (sha256:${fixtureDigest})`,
                 `rust-dependencies: digest must match Cargo.lock snapshot (sha256:${fixtureDigest})`,
             ])
         );
@@ -5453,7 +5486,7 @@ describe('release inventory', () => {
         const root = mkdtempSync(join(tmpdir(), 'sourdaw-release-inventory-'));
         mkdirSync(join(root, 'crates/plugin-host/src'), { recursive: true });
         mkdirSync(join(root, 'public'), { recursive: true });
-        mkdirSync(join(root, 'server'), { recursive: true });
+        mkdirSync(join(root, 'scripts'), { recursive: true });
         writeFileSync(
             join(root, 'crates/plugin-host/src/descriptor.rs'),
             'static URL: &[u8] = b"https://app.example.net\\0";\n'
@@ -5464,7 +5497,7 @@ describe('release inventory', () => {
             "export const api = 'https://public.example.net/v1'; // ROLAND\n"
         );
         writeFileSync(
-            join(root, 'server/index.js'),
+            join(root, 'scripts/runtime-probe.js'),
             "export const api = 'wss://server.example.net/socket';\nnew WebSocket(api);\n"
         );
 
@@ -5473,13 +5506,13 @@ describe('release inventory', () => {
                 'crates/plugin-host/src/descriptor.rs',
                 'index.html',
                 'public/runtime.js',
-                'server/index.js',
+                'scripts/runtime-probe.js',
             ]);
             expect(result.externalReferences).toEqual([
                 { file: 'crates/plugin-host/src/descriptor.rs', value: 'https://app.example.net' },
                 { file: 'public/runtime.js', value: 'https://public.example.net/v1' },
-                { file: 'server/index.js', value: 'runtime:WebSocket' },
-                { file: 'server/index.js', value: 'wss://server.example.net/socket' },
+                { file: 'scripts/runtime-probe.js', value: 'runtime:WebSocket' },
+                { file: 'scripts/runtime-probe.js', value: 'wss://server.example.net/socket' },
             ]);
             expect(result.markPaths).toEqual({ Roland: ['index.html', 'public/runtime.js'] });
         } finally {

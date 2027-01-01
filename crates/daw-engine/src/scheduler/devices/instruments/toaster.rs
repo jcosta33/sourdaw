@@ -9,10 +9,9 @@ use daw_dsp::toaster::ToasterInstance;
 /// Pads one hosted Toaster addresses.
 ///
 /// The figure the web host constructs its own worklet instance with
-/// (`TOASTER_PAD_COUNT` in
-/// `src/modules/AudioEngine/worklets/toasterProcessor.ts`), so a kit that moves
-/// between the two runtimes finds the same grid on both. It is also the size of
-/// the two note banks [`toaster_pad_for_note`] maps and the bound
+/// (`TOASTER_PAD_COUNT`), so a kit that moves between the two runtimes finds
+/// the same grid on both. It is also the size of the two note banks
+/// [`toaster_pad_for_note`] maps and the bound
 /// [`toaster_pad_key`] refuses a pad address past.
 pub(in crate::scheduler::devices) const TOASTER_PAD_COUNT: u32 = 16;
 
@@ -27,22 +26,19 @@ pub(in crate::scheduler::devices) const TOASTER_PAD_COUNT: u32 = 16;
 ///
 /// Unlike [`GRAND_BOULE_RUN_FRAMES`] this figure cannot be refused against the
 /// instrument's own ceiling at compile time: `ToasterInstance` keeps its
-/// 4096-frame capacity private (`MAX_BLOCK_SIZE`,
-/// `crates/daw-dsp/src/toaster/mod.rs`, neither `pub` nor re-exported). The run
-/// is held well inside that capacity by being this constant rather than bound
-/// to an export, because exporting the capacity would change the daw-dsp
-/// package's hash and rebuild a committed wasm artifact for a number no
-/// renderer reads.
+/// 4096-frame capacity private (`MAX_BLOCK_SIZE`, neither `pub` nor
+/// re-exported). The run is held well inside that capacity by being this
+/// constant rather than bound to an export, because exporting the capacity
+/// would change the daw-dsp package's hash and rebuild a committed wasm
+/// artifact for a number no renderer reads.
 pub(in crate::scheduler::devices) const TOASTER_RUN_FRAMES: usize = 128;
 
 /// The MIDI note every hosted pad is struck with.
 ///
-/// The web transport pins `TOASTER_NEUTRAL_MIDI_NOTE`
-/// (`src/utils/toasterNoteProjection.ts`) for every clip hit, so a clip note
-/// addresses a pad and transposes nothing: the pitch of a hit is the pad's own
-/// `tune`. `DrumVoice::trigger` reads `midi_note - 60`
-/// (`crates/daw-dsp/src/toaster/voice.rs`), so this is the value that leaves a
-/// pad untransposed.
+/// The web transport pins `TOASTER_NEUTRAL_MIDI_NOTE` for every clip hit, so a
+/// clip note addresses a pad and transposes nothing: the pitch of a hit is the
+/// pad's own `tune`. `DrumVoice::trigger` reads `midi_note - 60`, so this is
+/// the value that leaves a pad untransposed.
 pub(in crate::scheduler::devices) const TOASTER_NEUTRAL_MIDI_NOTE: u8 = 60;
 
 /// The note the low pad bank starts at — General MIDI's drum octave, so a part
@@ -67,10 +63,10 @@ pub(in crate::scheduler::devices) const MILLISECONDS_PER_SECOND: f32 = 1000.0;
 /// The names that must land on a Toaster before every other entry in its patch:
 /// each pad's engine selection, in pad order.
 ///
-/// `Pad::set_param("engine_type")` calls `reset_engine_params`
-/// (`crates/daw-dsp/src/toaster/pad.rs`), which puts `snappy`, `noise_color`,
-/// `base_freq`, `pitch_amount`, `pitch_decay`, `noise_level`, `mod_ratio`,
-/// `mod_amount` and `feedback` back to their construction values. So a patch
+/// `Pad::set_param("engine_type")` calls `reset_engine_params`, which puts
+/// `snappy`, `noise_color`, `base_freq`, `pitch_amount`, `pitch_decay`,
+/// `noise_level`, `mod_ratio`, `mod_amount` and `feedback` back to their
+/// construction values. So a patch
 /// carrying both `pad3_engine_type` and `pad3_base_freq` must write the engine
 /// type first, whatever order the record's keys arrive in — a record off the
 /// wire has no order of its own — or the pad opens on the engine the record
@@ -103,9 +99,8 @@ pub(in crate::scheduler::devices) const TOASTER_PATCH_PRECEDENCE: &[&str] = &[
 /// carries, or `None` for a name that addresses no pad.
 ///
 /// The record's own spelling: the web host maps a kit's camelCase pad fields
-/// onto these snake_case names (`PAD_PARAM_MAP`, `toasterProcessor.ts`) and
-/// addresses the pad by index, so the index has to be read back out of the name
-/// on this side.
+/// onto these snake_case names (`PAD_PARAM_MAP`) and addresses the pad by
+/// index, so the index has to be read back out of the name on this side.
 ///
 /// `None` covers every pad-shaped name that names no pad — no digits, a pad at
 /// or past [`TOASTER_PAD_COUNT`], or an empty pad-side name — and
@@ -130,10 +125,10 @@ pub(in crate::scheduler::devices) fn toaster_pad_key(name: &str) -> Option<(u8, 
 
 /// The pad a note addresses, or `None` for a note in neither bank.
 ///
-/// A mirror of `resolveToasterPadIndex` (`src/utils/toasterNoteProjection.ts`),
-/// the rule the web transport applies to a clip note before it reaches the
-/// worklet: [`TOASTER_LOW_BANK_START`] is General MIDI's drum octave and
-/// [`TOASTER_HIGH_BANK_START`] the pad grid's own, each sixteen pads wide. A
+/// A mirror of `resolveToasterPadIndex`, the rule the web transport applies
+/// to a clip note before it reaches the worklet: [`TOASTER_LOW_BANK_START`]
+/// is General MIDI's drum octave and [`TOASTER_HIGH_BANK_START`] the pad
+/// grid's own, each sixteen pads wide. A
 /// note in neither bank addresses no pad and sounds nothing, which is what the
 /// web does with it too.
 pub(in crate::scheduler::devices) fn toaster_pad_for_note(note: u8) -> Option<u8> {
@@ -153,9 +148,9 @@ pub(in crate::scheduler::devices) fn toaster_pad_for_note(note: u8) -> Option<u8
 /// thirty-four-channel output buffer would set the size of every command the
 /// engine sends.
 ///
-/// This hosts [`ToasterInstance`], the object the browser worklet drives
-/// (`toasterProcessor.ts`), so a kit sounds the same under both runtimes rather
-/// than one of them re-deriving the machine.
+/// This hosts [`ToasterInstance`], the object the browser worklet drives, so
+/// a kit sounds the same under both runtimes rather than one of them
+/// re-deriving the machine.
 ///
 /// ## What this body reads, and what it does not
 ///
@@ -172,7 +167,7 @@ pub struct ToasterBody {
 impl ToasterBody {
     /// Build the drum machine on the control thread — it allocates its voice
     /// pool, its pads, its transient shapers, its four bus buffers and its
-    /// output buffer, none of which the audio thread may do (ADR 0020).
+    /// output buffer, none of which the audio thread may do.
     pub(in crate::scheduler::devices) fn new(sample_rate: f32) -> Self {
         Self {
             instance: ToasterInstance::new(sample_rate, TOASTER_PAD_COUNT),
@@ -237,13 +232,12 @@ impl ToasterBody {
     /// not written for.
     ///
     /// The velocity crosses on the MIDI scale because `ToasterEngine::note_on`
-    /// divides by 127 itself (`crates/daw-dsp/src/toaster/engine.rs`); dividing
-    /// here as well would sound every hit at a hundredth of its written
-    /// dynamic.
+    /// divides by 127 itself; dividing here as well would sound every hit at a
+    /// hundredth of its written dynamic.
     ///
-    /// The channel is ignored. A pad is addressed by note alone and holds no
-    /// channel of its own, so a note-off releases the pad its note names
-    /// whichever channel the part was written on.
+    /// A pad's voices keep the channel and source voice identity of the hit, so
+    /// a release can address one source's hit when another source shares the
+    /// pad and channel.
     pub(in crate::scheduler::devices) fn deliver(&mut self, event: &MidiNoteEvent) {
         // A pad is struck by a key and nothing else.
         if !event.is_note() {
@@ -252,12 +246,40 @@ impl ToasterBody {
         let Some(pad) = toaster_pad_for_note(event.note) else {
             return;
         };
+        let channel = u8::try_from(event.channel)
+            .ok()
+            .filter(|channel| *channel < 16);
         if event.is_note_on {
-            self.instance
-                .note_on(pad, f32::from(event.velocity), TOASTER_NEUTRAL_MIDI_NOTE);
+            if let Some(voice_id) = event.voice_id {
+                self.instance.note_on_with_voice(
+                    pad,
+                    f32::from(event.velocity),
+                    TOASTER_NEUTRAL_MIDI_NOTE,
+                    channel.unwrap_or(0),
+                    voice_id,
+                );
+            } else if let Some(channel) = channel {
+                self.instance.note_on_with_channel(
+                    pad,
+                    f32::from(event.velocity),
+                    TOASTER_NEUTRAL_MIDI_NOTE,
+                    channel,
+                );
+            } else {
+                self.instance
+                    .note_on(pad, f32::from(event.velocity), TOASTER_NEUTRAL_MIDI_NOTE);
+            }
             return;
         }
-        self.instance.note_off(pad);
+        if let Some(0) = event.voice_id {
+            self.instance.note_off(pad);
+        } else if let Some(voice_id) = event.voice_id {
+            self.instance.note_off_with_voice(pad, voice_id);
+        } else if let Some(channel) = channel {
+            self.instance.note_off_with_channel(pad, channel);
+        } else {
+            self.instance.note_off(pad);
+        }
     }
 
     /// Render one run into the instrument's own buffers and sum them out.
@@ -311,9 +333,9 @@ impl ToasterBody {
     /// [`TOASTER_DELAY_TIME`] is the one name whose unit differs between the two
     /// sides: a kit persists it in milliseconds and `StereoDelay::set_param`
     /// consumes seconds, so the worklet converts at its own door
-    /// (`toEngineKitParamValue`, `toasterProcessor.ts`) and this body converts
-    /// at this one. Both a patch entry and a live write converge here, so the
-    /// two cannot come to disagree about what a saved 250 means.
+    /// (`toEngineKitParamValue`) and this body converts at this one. Both a
+    /// patch entry and a live write converge here, so the two cannot come to
+    /// disagree about what a saved 250 means.
     ///
     /// Real-time safe: the name arrives inline in the command
     /// ([`BuiltinParamName`]), the pad address is read out of it by slicing, and
@@ -363,9 +385,8 @@ impl ToasterBody {
     ///
     /// The instrument produces its material in the block it was asked for and
     /// delays nothing on the way out — no stage of `ToasterEngine` holds a head
-    /// of its own — and the worklet declares no latency for its node either
-    /// (`ToasterNode.ts`), so a hosted kit and a worklet kit sit at the same
-    /// place in the arrangement.
+    /// of its own — and the worklet declares no latency for its node either, so
+    /// a hosted kit and a worklet kit sit at the same place in the arrangement.
     ///
     /// Declaring none is not the same as declaring zero, and this body declares
     /// none: [`PluginCore::declared_latency_frames`] answers `None` for it, on

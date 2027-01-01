@@ -22,8 +22,8 @@ const CRUST_RATE: f32 = 48_000.0;
 ///
 /// `style` is 2 and `algorithm` is 5, and the two name different
 /// limiters: `Algorithm::from_style_index(2)` is `Wall` while
-/// `Algorithm::from_index(5)` is `Bus`
-/// (`crates/daw-dsp/src/crust/params.rs`). The pair is picked for the one
+/// `Algorithm::from_index(5)` is `Bus`.
+/// The pair is picked for the one
 /// quantity the rest of this patch leaves free to separate them.
 /// `release_auto` is off with `release` named outright, so both algorithms
 /// release identically; `attack_auto` keeps its default of on, so the
@@ -89,7 +89,7 @@ fn crust_patch() -> Vec<(BuiltinParamName, f32)> {
 }
 
 /// A track carrying a ramp clip through a Crust insert, placed the way
-/// `commands/graph.rs` places a built-in effect: registered detached with
+/// the graph command places a built-in effect: registered detached with
 /// no note store, then spliced at the head of the chain.
 fn track_with_crust(harness: &mut Harness, material: Vec<f32>, patch: &[(BuiltinParamName, f32)]) {
     track_with_material_clip(harness, 1, 101, material);

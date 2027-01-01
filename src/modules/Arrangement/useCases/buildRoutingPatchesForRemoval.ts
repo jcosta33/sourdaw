@@ -3,8 +3,8 @@ import { type Track } from '../models/Track';
 import { reconcileRoutingAfterRemoval } from '../services/reconcileRoutingAfterRemoval';
 
 /**
- * Computes routing patches for every remaining track whose output or sends reference
- * the removed track, based on the routing state of `remainingTracks`.
+ * Computes routing patches for every remaining track whose audio or MIDI routing
+ * references the removed track, based on the routing state of `remainingTracks`.
  */
 export function buildRoutingPatchesForRemoval(options: {
     readonly removedTrackId: string;
@@ -23,6 +23,7 @@ export function buildRoutingPatchesForRemoval(options: {
             .filter(
                 (candidate) =>
                     candidate.outputId === removedTrackId ||
+                    candidate.midiOutputTrackId === removedTrackId ||
                     candidate.sends.some((send) => send.busId === removedTrackId)
             )
             .map((candidate) => {
@@ -32,8 +33,16 @@ export function buildRoutingPatchesForRemoval(options: {
                 }
                 return {
                     trackId: candidate.id,
-                    expected: { outputId: reconciled.outputId, sends: reconciled.sends },
-                    replacement: { outputId: candidate.outputId, sends: candidate.sends },
+                    expected: {
+                        outputId: reconciled.outputId,
+                        sends: reconciled.sends,
+                        midiOutputTrackId: reconciled.midiOutputTrackId,
+                    },
+                    replacement: {
+                        outputId: candidate.outputId,
+                        sends: candidate.sends,
+                        midiOutputTrackId: candidate.midiOutputTrackId,
+                    },
                 };
             })
     );

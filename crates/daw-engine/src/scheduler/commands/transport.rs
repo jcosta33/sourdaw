@@ -22,6 +22,7 @@ impl AudioScheduler {
         state: TransportState,
     ) -> Option<RetiredGraphObjects> {
         if !state.is_playing {
+            self.hosted_touches.clear();
             self.stop_playback();
         }
         self.begin_entry_pass_on_start(state.is_playing);
@@ -51,6 +52,7 @@ impl AudioScheduler {
         // retained tempo so plugins keep a consistent
         // (seconds, beats) pair.
         if !is_playing {
+            self.hosted_touches.clear();
             self.stop_playback();
         }
         self.begin_entry_pass_on_start(is_playing);
@@ -67,7 +69,7 @@ impl AudioScheduler {
     /// The maps arrive as one already-built box on the same contract as
     /// [`GraphCommand::AddPlugin`]: the audio thread swaps the box in and
     /// hands the one it replaced to the retirement channel, and never builds
-    /// or frees one (ADR 0020). Building them control-side is also what makes
+    /// or frees one. Building them control-side is also what makes
     /// the per-block lookup a binary search rather than an integral — see
     /// [`crate::transport_map::TempoMap`].
     pub(in crate::scheduler) fn handle_set_transport_maps(

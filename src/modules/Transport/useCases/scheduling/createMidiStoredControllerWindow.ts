@@ -1,3 +1,5 @@
+import { readSoloWithheldPadTrackIds } from '#/modules/Arrangement/stores';
+import { hostsPadOutputs } from '#/modules/AudioEngine/useCases';
 import { type MidiStoreState, resolveFrozenMidiControllerPasses } from '#/modules/MIDI/stores';
 
 import {
@@ -11,10 +13,11 @@ import {
 } from '../../services/storedControllerEngagement';
 
 import { type MidiWindowClock } from './createMidiWindowClock';
+import { frozenBufferIdOf } from './frozenBufferIdOf';
 import { listMutedMidiClips } from './listMutedMidiClips';
 import { releaseUnrestoredStoredControllers } from './releaseUnrestoredStoredControllers';
 import { type SchedulerTrack, type StoredControllerTarget } from './resolveMidiTrackPlayback';
-import { resolveStoredControllerClips } from './resolveStoredControllerClips';
+import { resolveRoutedStoredControllerClips } from './resolveRoutedStoredControllerClips';
 import { restoreStoredControllers } from './restoreStoredControllers';
 import { createSameFramePostQueue, type SameFramePostQueue } from './sameFramePostQueue';
 import { scheduleStoredControllers } from './scheduleStoredControllers';
@@ -26,13 +29,19 @@ type SchedulerClip = SchedulerTrack['clips'][number];
 
 export type MidiStoredControllerWindowInput = {
     midiState: MidiStoreState;
+    tracks: readonly SchedulerTrack[];
     fromBeat: number;
     toBeat: number;
     busTrackIds: ReadonlySet<string>;
     opensAtRelocation: boolean;
     clock: MidiWindowClock;
     isCurrent: () => boolean;
-    postHeldNoteExpression: (track: SchedulerTrack, posts: SameFramePostQueue, resumesAfterMute: boolean) => void;
+    postHeldNoteExpression: (
+        track: SchedulerTrack,
+        instrumentTrackId: string,
+        posts: SameFramePostQueue,
+        resumesAfterMute: boolean
+    ) => void;
 };
 
 export type ScheduleClipControllersRequest = {
@@ -44,12 +53,14 @@ export type ScheduleClipControllersRequest = {
 
 export type SettleGapWindowRequest = {
     track: SchedulerTrack;
+    instrumentTrack: SchedulerTrack;
     target: StoredControllerTarget | null;
     resumesAfterMute: boolean;
 };
 
 export type RestoreAfterTrackRequest = {
     track: SchedulerTrack;
+    instrumentTrack: SchedulerTrack;
     target: StoredControllerTarget | null;
     resumesAfterMute: boolean;
     queue: SameFramePostQueue;
@@ -57,6 +68,7 @@ export type RestoreAfterTrackRequest = {
 
 export type MidiStoredControllerWindow = {
     withholdTrack(track: SchedulerTrack): boolean;
+    withholdRoutedTrack(source: SchedulerTrack, destination: SchedulerTrack): boolean;
     takeResumeAfterMute(track: SchedulerTrack): boolean;
     scheduleClipControllers(request: ScheduleClipControllersRequest): void;
     settleGapWindow(request: SettleGapWindowRequest): void;
@@ -66,20 +78,49 @@ export type MidiStoredControllerWindow = {
 
 type StoredWindowState = MidiStoredControllerWindowInput & {
     restoredStoredControllerDevices: Set<string>;
+    withheldPadTrackIds: ReadonlySet<string>;
 };
 
-function shouldWithholdTrackMidi(track: SchedulerTrack, busTrackIds: ReadonlySet<string>): boolean {
+function shouldWithholdTrackMidi(
+    track: SchedulerTrack,
+    busTrackIds: ReadonlySet<string>,
+    withheldPadTrackIds: ReadonlySet<string>
+): boolean {
     if (track.disabled) {
+        return true;
+    }
+    if (withheldPadTrackIds.has(track.id) && !frozenBufferIdOf(track)) {
         return true;
     }
     return track.muted && !track.sends.some((send) => send.preFader && busTrackIds.has(send.busId));
 }
 
 function withholdTrackUnit(state: StoredWindowState, track: SchedulerTrack): boolean {
-    if (!shouldWithholdTrackMidi(track, state.busTrackIds)) {
+    if (!shouldWithholdTrackMidi(track, state.busTrackIds, state.withheldPadTrackIds)) {
         return false;
     }
     noteStoredControllersTrackMuteWithheld(track.id);
+    return true;
+}
+
+/**
+ * A routed source is withheld by its own mute or disable until its destination is
+ * audible: a muted source with a pre-fader send no longer plays its own strip, and
+ * the destination's own mute and solo rules decide whether its instrument sounds.
+ */
+function withholdRoutedTrackUnit(
+    state: StoredWindowState,
+    source: SchedulerTrack,
+    destination: SchedulerTrack
+): boolean {
+    const destinationWithheld = shouldWithholdTrackMidi(destination, state.busTrackIds, state.withheldPadTrackIds);
+    if (!source.disabled && !source.muted && !destinationWithheld) {
+        return false;
+    }
+    noteStoredControllersTrackMuteWithheld(source.id);
+    if (source.id !== destination.id && destinationWithheld) {
+        noteStoredControllersTrackMuteWithheld(destination.id);
+    }
     return true;
 }
 
@@ -139,25 +180,26 @@ function takeResumeAfterMuteUnit(state: StoredWindowState, track: SchedulerTrack
 
 function restoreStoredControllersOnTrack(
     state: StoredWindowState,
-    track: SchedulerTrack,
+    instrumentTrack: SchedulerTrack,
     target: StoredControllerTarget,
     queue: SameFramePostQueue
 ): void {
     restoreStoredControllers({
-        trackId: track.id,
+        trackId: instrumentTrack.id,
         device: target.device,
         node: target.node,
-        clips: resolveStoredControllerClips({
-            trackId: track.id,
-            clips: track.clips,
+        clips: resolveRoutedStoredControllerClips({
+            instrumentTrack,
+            tracks: state.tracks,
+            busTrackIds: state.busTrackIds,
             ccByClipId: state.midiState.ccByClipId,
         }),
         atBeat: state.fromBeat,
         windowToBeat: state.toBeat,
-        sampleFrameAtBeat: state.clock.sampleFrameAtBeatOnTrack(track.id),
+        sampleFrameAtBeat: state.clock.sampleFrameAtBeatOnTrack(instrumentTrack.id),
         queue,
     });
-    state.restoredStoredControllerDevices.add(storedControllerDeviceKey(track.id, target.device.id));
+    state.restoredStoredControllerDevices.add(storedControllerDeviceKey(instrumentTrack.id, target.device.id));
 }
 
 // Stored controllers join the window's queue, which posts them ahead of the
@@ -220,10 +262,10 @@ function settleGapWindowUnit(state: StoredWindowState, request: SettleGapWindowR
     }
     const queue = createSameFramePostQueue();
     if (request.resumesAfterMute) {
-        state.postHeldNoteExpression(request.track, queue, request.resumesAfterMute);
+        state.postHeldNoteExpression(request.track, request.instrumentTrack.id, queue, request.resumesAfterMute);
     }
     if (target) {
-        restoreStoredControllersOnTrack(state, request.track, target, queue);
+        restoreStoredControllersOnTrack(state, request.instrumentTrack, target, queue);
     }
     queue.flush(state.isCurrent);
 }
@@ -236,7 +278,7 @@ function restoreAfterTrackUnit(state: StoredWindowState, request: RestoreAfterTr
     if (!target) {
         return;
     }
-    restoreStoredControllersOnTrack(state, request.track, target, request.queue);
+    restoreStoredControllersOnTrack(state, request.instrumentTrack, target, request.queue);
 }
 
 function releaseUnrestoredUnit(state: StoredWindowState): void {
@@ -259,10 +301,14 @@ export function createMidiStoredControllerWindow(input: MidiStoredControllerWind
     const state: StoredWindowState = {
         ...input,
         restoredStoredControllerDevices: new Set<string>(),
+        withheldPadTrackIds: readSoloWithheldPadTrackIds(hostsPadOutputs),
     };
     return {
         withholdTrack(track) {
             return withholdTrackUnit(state, track);
+        },
+        withholdRoutedTrack(source, destination) {
+            return withholdRoutedTrackUnit(state, source, destination);
         },
         takeResumeAfterMute(track) {
             return takeResumeAfterMuteUnit(state, track);

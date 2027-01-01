@@ -15,7 +15,7 @@ import {
     writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve, sep } from 'node:path';
+import { dirname, join, resolve, sep } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
@@ -51,6 +51,8 @@ import {
     type Worktree,
 } from '../removeLane';
 import { clearGuardFailureReceipt, writeGuardFailureReceipt } from '../resourceGuard.ts';
+
+import { relativeImportClosure } from './fixtures/relativeImportClosure.ts';
 
 // A global `trace2.eventtarget` can feed a background daemon (git-ai) that writes `.git/ai` into a
 // repository after each git command returns, racing the fixtures' deletion with ENOTEMPTY. Global
@@ -318,6 +320,127 @@ function withGitFixture(fn: (context: { repository: string; git: (args: string[]
         fn({ repository, git });
     });
 }
+
+const repositoryRoot = join(import.meta.dirname, '..', '..');
+const removalCli = join(repositoryRoot, 'scripts', 'removeLane.ts');
+
+/**
+ * A temporary repository whose `origin/main` pins a byte copy of the removal CLI's relative-import
+ * closure. The real CLI runs from the working tree while Git resolves `origin/main` in this fixture;
+ * its origin names a missing local repository, so a run that passes verification refuses at fetch
+ * before it can lock or remove a lane.
+ */
+function removalClosureFixture() {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), 'sourdaw-remove-closure-')));
+    const git = (args: string[]) => runFixtureGit(args, { cwd: root });
+    try {
+        git(['init', '-b', 'main']);
+        git(['config', 'user.name', 'Fixture']);
+        git(['config', 'user.email', 'fixture@example.com']);
+        git(['remote', 'add', 'origin', join(root, 'missing-origin.git')]);
+        const closure = relativeImportClosure(repositoryRoot, 'scripts/removeLane.ts');
+        for (const path of closure) {
+            mkdirSync(dirname(join(root, path)), { recursive: true });
+            writeFileSync(join(root, path), readFileSync(join(repositoryRoot, path)));
+        }
+        git(['add', 'scripts']);
+        git(['commit', '-m', 'test: pin lane removal sources']);
+        git(['update-ref', 'refs/remotes/origin/main', 'HEAD']);
+        const run = (args: string[]) =>
+            spawnSync(process.execPath, [removalCli, ...args], {
+                cwd: root,
+                encoding: 'utf8',
+                env: fixtureGitEnv(),
+                timeout: FIXTURE_GIT_CHILD_TIMEOUT_MS * 8,
+            });
+        return {
+            closure,
+            git,
+            root,
+            run,
+            dispose: () => rmSync(root, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 }),
+        };
+    } catch (error) {
+        rmSync(root, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 });
+        throw error;
+    }
+}
+
+function directRemovalModes(target: string) {
+    return [
+        { name: 'lane:remove', args: [target] },
+        { name: 'lane:strand', args: ['--strand', target, '--reason', 'verify the import closure'] },
+    ];
+}
+
+describe('direct lane-removal import-closure verification', () => {
+    const owner = 'scripts/lane-removal/ownership.ts';
+
+    it.each(['missing', 'mutated'] as const)(
+        'refuses a %s non-root closure owner in both direct entry modes',
+        { timeout: 60_000 },
+        (kind) => {
+            const f = removalClosureFixture();
+            try {
+                expect(f.closure).toEqual(
+                    expect.arrayContaining([
+                        'scripts/removeLane.ts',
+                        owner,
+                        'scripts/trusted-github/import-scan.ts',
+                        'scripts/trusted-github/source-lexer.ts',
+                    ])
+                );
+                if (kind === 'missing') {
+                    f.git(['rm', owner]);
+                } else {
+                    const path = join(f.root, owner);
+                    writeFileSync(path, `${readFileSync(path, 'utf8')}\n// mutated\n`);
+                    f.git(['add', owner]);
+                }
+                f.git(['commit', '-m', `test: make the owner ${kind}`]);
+                f.git(['update-ref', 'refs/remotes/origin/main', 'HEAD']);
+
+                const refusal =
+                    kind === 'missing'
+                        ? `${owner} has no blob on origin/main; refusing to run an unverifiable copy`
+                        : `${owner} does not match origin/main; refusing to run a mutated copy`;
+                const target = join(f.root, '.agents', 'worktrees', 'closure-check');
+                for (const { args } of directRemovalModes(target)) {
+                    const result = f.run(args);
+                    expect(result.error).toBeUndefined();
+                    expect(result.status).toBe(1);
+                    expect(result.stderr).toContain(refusal);
+                }
+            } finally {
+                f.dispose();
+            }
+        }
+    );
+
+    it('accepts a pristine closure in both direct entry modes', { timeout: 60_000 }, () => {
+        const f = removalClosureFixture();
+        try {
+            expect(f.closure).toEqual(
+                expect.arrayContaining([
+                    'scripts/removeLane.ts',
+                    owner,
+                    'scripts/trusted-github/import-scan.ts',
+                    'scripts/trusted-github/source-lexer.ts',
+                ])
+            );
+            const target = join(f.root, '.agents', 'worktrees', 'closure-check');
+            for (const { args } of directRemovalModes(target)) {
+                const result = f.run(args);
+                expect(result.error).toBeUndefined();
+                expect(result.status).toBe(1);
+                expect(result.stderr).not.toContain('origin/main; refusing');
+                expect(result.stderr).toContain('missing-origin.git');
+            }
+        } finally {
+            f.dispose();
+        }
+    });
+});
 
 function withUnusualIgnoredLane(fn: (input: { repository: string; lane: string; ignored: string[] }) => void) {
     withTempDirectory('sourdaw-lane-fixture-', (repository) => {
@@ -2309,6 +2432,34 @@ describe('lane-removal fetch race', () => {
 });
 
 describe('lane-removal shell boundary', () => {
+    it.each(['ps', 'lsof'])('identifies successful %s diagnostics without relaying stderr', (command) => {
+        const program = `
+            import cp from 'node:child_process';
+            import {syncBuiltinESMExports} from 'node:module';
+            let diagnostic = true;
+            cp.spawnSync = () => {
+                let stderr = '';
+                if (diagnostic) stderr = 'private-path pid-data';
+                return {pid:process.pid,stdout:'catalog',stderr,status:0,signal:null};
+            };
+            syncBuiltinESMExports();
+            const {capture} = await import(${JSON.stringify(resolve('scripts/removeLane.ts'))});
+            let message;
+            try { capture(${JSON.stringify(command)}, []); } catch (error) { message = error.message; }
+            diagnostic = false;
+            console.log(JSON.stringify({message,control:capture(${JSON.stringify(command)}, [])}));
+        `;
+        const observed = JSON.parse(
+            execFileSync(process.execPath, ['--input-type=module', '-e', program], { encoding: 'utf8' })
+        );
+        expect(observed.message).toBe(
+            `open-file inspection was incomplete: ${command} emitted diagnostics; preserve the lane until inspection completes without diagnostics`
+        );
+        expect(observed.message).not.toContain('private-path');
+        expect(observed.message).not.toContain('pid-data');
+        expect(observed.control).toBe('catalog');
+    });
+
     it.skipIf(process.platform !== 'darwin')(
         'admits an unmatched lsof process selection only when the caller allows it',
         () => {

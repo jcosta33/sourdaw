@@ -3,6 +3,7 @@ use super::devices::DeviceEntry;
 use super::native_grinder::NativeGrinderEntry;
 use super::routes::{AdmittedClapAuxReturns, AdmittedDetectorRoute};
 use super::strips::{StripEntry, VcaEntry};
+use crate::commands::hosted_parameter_touch::PendingHostedTouch;
 use daw_engine::timeline::AutomationTarget;
 use std::collections::{HashMap, HashSet};
 
@@ -63,6 +64,7 @@ pub struct GraphRegistry {
     pub(in crate::commands::graph::registry) device_param_pending:
         HashMap<usize, Vec<DeviceParamStamp>>,
     pub(in crate::commands::graph::registry) grinder_models: HashMap<String, NativeGrinderEntry>,
+    pub(in crate::commands::graph::registry) hosted_touch_pending: Vec<PendingHostedTouch>,
 }
 
 impl Default for GraphRegistry {
@@ -86,6 +88,7 @@ impl Default for GraphRegistry {
             automation_pending: HashMap::new(),
             device_param_pending: HashMap::new(),
             grinder_models: HashMap::new(),
+            hosted_touch_pending: Vec::new(),
         }
     }
 }

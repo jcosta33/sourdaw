@@ -33,6 +33,63 @@ type RunDeviceLaneInput = {
     value: number;
 };
 
+type RestoreRetiredLane = (lane: AutomationLane, track: Track) => void;
+
+function createMixerRetirement(tick: AutomationTick) {
+    let gains: Map<string, AutomationLane | null> | undefined;
+    let pans: Map<string, AutomationLane | null> | undefined;
+
+    function targets(parameterId: string, trackKind: Track['kind']): Map<string, AutomationLane | null> | undefined {
+        if (parameterId === 'gain') {
+            if (trackKind === 'vca') {
+                return undefined;
+            }
+            gains ??= new Map();
+            return gains;
+        }
+        if (parameterId === 'pan') {
+            pans ??= new Map();
+            return pans;
+        }
+        return undefined;
+    }
+
+    function retire(lane: AutomationLane, track: Track): void {
+        const pending = targets(lane.parameterId, track.kind);
+        if (!pending) {
+            restoreBaseAtTick(tick, lane, track);
+            return;
+        }
+        // Null records an actual write, including one earlier in lane order.
+        if (!pending.has(lane.trackId)) {
+            pending.set(lane.trackId, lane);
+        }
+    }
+
+    function written(lane: AutomationLane, track: Track): void {
+        targets(lane.parameterId, track.kind)?.set(lane.trackId, null);
+    }
+
+    function flushTargets(pending: Map<string, AutomationLane | null> | undefined): void {
+        if (!pending) {
+            return;
+        }
+        for (const [trackId, lane] of pending) {
+            const track = tick.trackIndex.get(trackId);
+            if (lane && track) {
+                restoreBaseAtTick(tick, lane, track);
+            }
+        }
+    }
+
+    function flush(): void {
+        flushTargets(gains);
+        flushTargets(pans);
+    }
+
+    return { retire, written, flush };
+}
+
 // A follower's material belongs to its source, resolved by the real value
 // lookup below; its own empty points do not make it silent.
 function hasAutomationMaterial(lane: AutomationLane): boolean {
@@ -106,7 +163,7 @@ function retireZeroSpanAtTick(
     });
 }
 
-function restoreVanishedDrivingLanes(tick: AutomationTick): void {
+function restoreVanishedDrivingLanes(tick: AutomationTick, restore: RestoreRetiredLane): void {
     const currentLaneIds = new Set(tick.autoState.lanes.map((lane) => lane.id));
     for (const [laneId, previousLane] of automationState.drivingLanes) {
         if (currentLaneIds.has(laneId)) {
@@ -118,11 +175,11 @@ function restoreVanishedDrivingLanes(tick: AutomationTick): void {
         if (!track) {
             continue;
         }
-        restoreBaseAtTick(tick, previousLane, track);
+        restore(previousLane, track);
     }
 }
 
-// #4736: the device parameters a clip-scoped lane owns this tick, with the
+// The device parameters a clip-scoped lane owns this tick, with the
 // owning lane per (device, parameter) — the last qualifying clip lane in store
 // order, which is the deterministic tie-break when two clip lanes cover the
 // same parameter. The convention the exports follow is the established DAW
@@ -173,7 +230,7 @@ function resolveClipLaneDeviceKey(tick: AutomationTick, lane: AutomationLane): s
     return `${target.device.id}::${target.paramId}`;
 }
 
-function resolveLaneTrack(tick: AutomationTick, lane: AutomationLane): Track | null {
+function resolveLaneTrack(tick: AutomationTick, lane: AutomationLane, restore: RestoreRetiredLane): Track | null {
     if (!hasAutomationMaterial(lane)) {
         retireMissingMaterial(tick, lane);
         return null;
@@ -191,7 +248,7 @@ function resolveLaneTrack(tick: AutomationTick, lane: AutomationLane): Track | n
         // from a stale smoothed value.
         if (automationState.drivingLanes.delete(lane.id)) {
             automationState.pluginParamSlew.delete(lane.id);
-            restoreBaseAtTick(tick, lane, track);
+            restore(lane, track);
         }
         return null;
     }
@@ -207,8 +264,7 @@ function readLaneValue(
     let readBeat = tick.currentBeat;
     // Record this track's device-family read beat before any clip gating,
     // so a lane skipped below only because the compensated beat has not
-    // yet reached its clip still leaves modulation the beat to agree on
-    // (#4684) — see deviceReadBeatByTrack.ts.
+    // yet reached its clip still leaves modulation the beat to agree on.
     if (readsCompensatedClock) {
         readBeat = tick.compensatedBeatFor(lane.trackId);
         tick.recordDeviceReadBeat(lane.trackId, readBeat);
@@ -249,7 +305,7 @@ function runDeviceLane(input: RunDeviceLaneInput): void {
     const { tick, lane, track, clipOwnedDeviceParams, value } = input;
     const target = resolveDeviceParameterTarget(lane, track);
     if (!target) {
-        // MIDI-FX parameters are not automation targets (#4789): the note
+        // MIDI-FX parameters are not automation targets: the note
         // transforms (`applyTrackMidiFx`) read the stored `track.midiFx`
         // values once per clip pass, never a moving value, so a curve
         // driving one would not be audible. No picker offers these lanes
@@ -257,12 +313,12 @@ function runDeviceLane(input: RunDeviceLaneInput): void {
         // from a persisted project writes nothing.
         return;
     }
-    // #4736: while a clip-scoped lane's window covers this beat,
+    // While a clip-scoped lane's window covers this beat,
     // it owns the device parameter — a track-level lane (and a
     // clip lane that lost the store-order tie-break) holds its
     // tongue. The suppressed lane drops its slew state, so the
     // tick it comes back into scope it re-enters and writes its
-    // held value once (the #4741 entry law) instead of gliding
+    // held value once (the entry law) instead of gliding
     // from a stale smoothed value — exactly what the offline
     // merge splices at the ownership boundary.
     const clipOwner = clipOwnedDeviceParams.get(`${target.device.id}::${target.paramId}`);
@@ -288,20 +344,21 @@ function runDeviceLane(input: RunDeviceLaneInput): void {
 }
 
 export function runAutomationTickLanes(tick: AutomationTick): void {
-    restoreVanishedDrivingLanes(tick);
+    const mixerRetirement = createMixerRetirement(tick);
+    restoreVanishedDrivingLanes(tick, mixerRetirement.retire);
     const clipOwnedDeviceParams = planClipOwnedDeviceParams(tick);
-    // #4928: equal-scope duplicate track lanes resolve the way every export
+    // Equal-scope duplicate track lanes resolve the way every export
     // family does — a lane whose curve covers no span contributes nothing to a
     // sibling with material. See resolveZeroSpanDuplicateTrackLanes.
     const zeroSpanDuplicateLaneIds = resolveZeroSpanDuplicateTrackLanes(tick.autoState.lanes, tick.trackIndex);
 
     for (const lane of tick.autoState.lanes) {
-        const track = resolveLaneTrack(tick, lane);
+        const track = resolveLaneTrack(tick, lane, mixerRetirement.retire);
         if (!track) {
             continue;
         }
 
-        // RT-5/#4684 param-family split, resolved before the clip-bounds gate
+        // Param-family split, resolved before the clip-bounds gate
         // below so the gate and the curve read agree on one beat for this
         // lane. `gain`, `pan` and an existing send are the AudioParam-backed
         // families scheduled ahead at `now + compensationFor` (further down);
@@ -313,13 +370,13 @@ export function runAutomationTickLanes(tick: AutomationTick): void {
         const sendBusId = getSendAutomationBusId(lane.parameterId);
         const readsCompensatedClock = lane.parameterId !== 'gain' && lane.parameterId !== 'pan' && sendBusId === null;
 
-        // #4928: this lane's curve covers no span and an enabled sibling on the
+        // This lane's curve covers no span and an enabled sibling on the
         // same parameter carries material — the export merge gives the span to
         // the material lane, so the held duplicate stands down. Dropping the
         // driving and slew state without restoring a base is the
         // clip-suppression treatment: the winner writes this tick, and on the
         // tick the material lane goes away this lane re-enters and writes its
-        // held value once (the #4741 entry law) instead of gliding from stale
+        // held value once (the entry law) instead of gliding from stale
         // state.
         if (zeroSpanDuplicateLaneIds.has(lane.id)) {
             retireZeroSpanAtTick(tick, lane, track, readsCompensatedClock);
@@ -335,7 +392,7 @@ export function runAutomationTickLanes(tick: AutomationTick): void {
         // above will restore this lane's manual base on the tick it stops.
         automationState.drivingLanes.set(lane.id, lane);
 
-        // RT-5/#4684 param-family split. `gain`, `pan`, and an existing send are
+        // Param-family split. `gain`, `pan`, and an existing send are
         // backed by native AudioParams (fader GainNode.gain / StereoPannerNode.pan /
         // send GainNode.gain), so they adopt sample-accurate, PDC-aligned
         // scheduling: the value lands at `getCurrentTime() +
@@ -365,8 +422,10 @@ export function runAutomationTickLanes(tick: AutomationTick): void {
                 gainAutomationTrackIds: tick.gainAutomationTrackIds,
             })
         ) {
+            mixerRetirement.written(lane, track);
             continue;
         }
         runDeviceLane({ tick, lane, track, clipOwnedDeviceParams, value });
     }
+    mixerRetirement.flush();
 }

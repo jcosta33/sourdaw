@@ -12,7 +12,7 @@ import {
 import { isMidiTransformDevice } from '#/modules/AudioEngine/useCases';
 import { automationStore, modulationStore } from '#/modules/Automation/stores';
 import { agentProjectRepairStateStore } from '#/modules/CrdtDocument/stores';
-import { captureProjectRevision } from '#/modules/CrdtDocument/useCases';
+import { captureProjectRevision, DOC_PREFIX_ROOT, getCrdtDoc } from '#/modules/CrdtDocument/useCases';
 import {
     chordTrackStore,
     defaultChordTrackState,
@@ -23,6 +23,7 @@ import {
 import { readPersistedClapAuxReturn, sidechainStore } from '#/modules/Routing/stores';
 import { getAllSidechainRoutes } from '#/modules/Routing/useCases';
 import { tempoMapStore, timeSignatureMapStore, transportStore } from '#/modules/Transport/stores';
+import { readCommittedLoopStation, type CommittedLoopStation } from '#/utils/loopStationProjectData';
 
 import {
     CANONICAL_PROJECT_ID_VERSION,
@@ -226,7 +227,8 @@ function serializeProjectRouting(): Pick<
  * and every arrangement, including non-active ones). */
 function collectReferencedBufferIds(
     tracks: TrackStoreState,
-    arrangements: ArrangementStoreState['arrangements']
+    arrangements: ArrangementStoreState['arrangements'],
+    loopStation: CommittedLoopStation
 ): Pick<ProjectSnapshot, 'audioBufferIds' | 'freezeOnlyBufferIds'> {
     const allBufferIds = new Set<string>();
     const frozenBufferIds = new Set<string>();
@@ -251,10 +253,18 @@ function collectReferencedBufferIds(
             ordinaryBufferIds.add(id);
         }
     }
+    for (const slot of loopStation.slots) {
+        allBufferIds.add(slot.audioBufferId);
+        ordinaryBufferIds.add(slot.audioBufferId);
+    }
     return {
         audioBufferIds: [...allBufferIds],
         freezeOnlyBufferIds: Array.from(frozenBufferIds).filter((id) => !ordinaryBufferIds.has(id)),
     };
+}
+
+function readCommittedLoopMedia(loopStation: CommittedLoopStation): Pick<ProjectData, 'loopStation'> {
+    return loopStation.slots.length > 0 ? { loopStation } : {};
 }
 
 /** Every Yeast device's rack, from the live arrangement AND every stored
@@ -388,7 +398,8 @@ function serializeStoredArrangement(snapshot: ArrangementSnapshot): NonNullable<
 function serializeProjectData(
     sources: ProjectSources,
     arrangements: ArrangementStoreState['arrangements'],
-    preparedRevision: string | undefined
+    preparedRevision: string | undefined,
+    loopStation: CommittedLoopStation
 ): ProjectData {
     const { tracks, transport, automation, midi, project, arrState } = sources;
     const { version, ...routing } = serializeProjectRouting();
@@ -453,6 +464,7 @@ function serializeProjectData(
         timeSignatureMap: readTimeSignatureMap(),
         markers: readMarkers(),
         midiLearn: readMidiLearn(),
+        ...readCommittedLoopMedia(loopStation),
         takeLanes: readTakeLanes(),
         ...routing,
         arrangements: arrangements.map(serializeStoredArrangement),
@@ -491,8 +503,9 @@ export function captureProjectSnapshot({
     }
 
     const arrangements = readArrangements(sources.arrState, readLiveActiveArrangement);
-    const bufferIds = collectReferencedBufferIds(sources.tracks, arrangements);
-    const data = serializeProjectData(sources, arrangements, preparedRevision);
+    const loopStation = readCommittedLoopStation(getCrdtDoc(DOC_PREFIX_ROOT)?.loopStation);
+    const bufferIds = collectReferencedBufferIds(sources.tracks, arrangements, loopStation);
+    const data = serializeProjectData(sources, arrangements, preparedRevision, loopStation);
     return {
         data: structuredClone(data),
         snapshotRevision,

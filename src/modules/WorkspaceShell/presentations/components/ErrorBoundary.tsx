@@ -1,5 +1,6 @@
 import { Component, type ReactNode } from 'react';
 
+import { DawFailureScreen } from '#/components/daw/DawFailureScreen';
 import { Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { logger } from '#/infra/logger/appLogger';
@@ -13,16 +14,18 @@ import { logger } from '#/infra/logger/appLogger';
  */
 type ErrorBoundaryVariant = 'page' | 'inline';
 
-type Props = { children: ReactNode; variant?: ErrorBoundaryVariant };
+type Props = { children: ReactNode; variant?: ErrorBoundaryVariant; titleStrip?: ReactNode };
 type State = { hasError: boolean; error: Error | null };
 
-// Sizing is an inline style rather than a Tailwind class so the variant is an
-// observable DOM property: jsdom compiles no Tailwind, so a class-based height
-// would be untestable — and asserting on class strings is disallowed anyway.
+// The height, and the panel fallback's opaque ground, are inline styles rather than Tailwind classes so they are
+// observable DOM properties: jsdom compiles no Tailwind, so a class would be untestable — and asserting on class
+// strings is disallowed anyway.
 const FALLBACK_HEIGHT: Record<ErrorBoundaryVariant, string> = {
     page: '100vh',
     inline: '100%',
 };
+
+const TITLE = 'Something went wrong';
 
 export class ErrorBoundary extends Component<Props, State> {
     state: State = { hasError: false, error: null };
@@ -37,41 +40,66 @@ export class ErrorBoundary extends Component<Props, State> {
     }
 
     render(): ReactNode {
-        if (this.state.hasError) {
-            const variant = this.props.variant ?? 'page';
-            return (
-                <Stack
-                    align="center"
-                    justify="center"
-                    gap={4}
-                    className="overflow-auto bg-background text-foreground"
-                    style={{ height: FALLBACK_HEIGHT[variant] }}
-                >
-                    <h1 className="text-xl font-bold">Something went wrong</h1>
-                    <p className="text-sm text-muted-foreground max-w-md text-center">
-                        {this.state.error?.message ?? 'An unexpected error occurred.'}
-                    </p>
-                    <Button
-                        variant="bare"
-                        size="bare"
-                        type="button"
-                        className="rounded-md bg-primary px-4 py-2 text-sm text-primary-foreground"
-                        onClick={() => this.setState({ hasError: false, error: null })}
-                    >
-                        Try Again
-                    </Button>
-                    <Button
-                        variant="bare"
-                        size="bare"
-                        type="button"
-                        className="text-xs text-muted-foreground underline"
-                        onClick={() => window.location.reload()}
-                    >
-                        Reload App
-                    </Button>
-                </Stack>
-            );
+        if (!this.state.hasError) {
+            return this.props.children;
         }
-        return this.props.children;
+        const message = this.state.error?.message ?? 'An unexpected error occurred.';
+        if (this.props.variant === 'inline') {
+            return this.renderInlineFailure(message);
+        }
+        return this.renderPageFailure(message);
+    }
+
+    private readonly tryAgain = (): void => {
+        this.setState({ hasError: false, error: null });
+    };
+
+    private readonly reloadApp = (): void => {
+        window.location.reload();
+    };
+
+    private renderPageFailure(message: string): ReactNode {
+        return (
+            <div style={{ height: FALLBACK_HEIGHT.page }}>
+                <DawFailureScreen
+                    title={TITLE}
+                    titleId="app-failure-title"
+                    intro="Sourdaw hit a problem it couldn't recover from. Try again, or reload the app."
+                    detail={message}
+                    titleStrip={this.props.titleStrip}
+                    actions={
+                        <>
+                            <Button variant="primary" size="lg" type="button" onClick={this.tryAgain}>
+                                Try Again
+                            </Button>
+                            <Button size="lg" type="button" onClick={this.reloadApp}>
+                                Reload App
+                            </Button>
+                        </>
+                    }
+                />
+            </div>
+        );
+    }
+
+    private renderInlineFailure(message: string): ReactNode {
+        return (
+            <Stack
+                align="center"
+                justify="center"
+                gap={2}
+                className="overflow-auto p-3 text-center"
+                style={{ height: FALLBACK_HEIGHT.inline, backgroundColor: 'var(--color-background)' }}
+            >
+                <h1 className="text-sm text-text-name">{TITLE}</h1>
+                <p className="max-w-md text-xs text-text-secondary select-text wrap-anywhere">{message}</p>
+                <Button type="button" onClick={this.tryAgain}>
+                    Try Again
+                </Button>
+                <Button variant="ghost" type="button" onClick={this.reloadApp}>
+                    Reload App
+                </Button>
+            </Stack>
+        );
     }
 }

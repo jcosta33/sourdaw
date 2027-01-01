@@ -107,6 +107,7 @@ fn set_midi_fx_param_applies_the_addressed_value_to_the_chained_instance() {
                 frame_offset: 0,
                 articulation_id: None,
                 message: MidiChannelMessage::Note,
+                voice_id: None,
             },
         ))
         .unwrap();
@@ -120,20 +121,19 @@ fn set_midi_fx_param_applies_the_addressed_value_to_the_chained_instance() {
 }
 
 /// `SetParam` and `SetMidiFxParam` carry no owning payload onto the audio
-/// thread: consuming them there would free it inside the deadline (ADR
-/// 0020). Reading the parameter *out of a shared reference to the
+/// thread: consuming them there would free it inside the deadline.
+/// Reading the parameter *out of a shared reference to the
 /// command* is what pins that — moving out of a `&` compiles only while
 /// the payload is `Copy`, so reverting either parameter to a `String`
 /// fails this test at compile time rather than leaving a `Copy` bound on
 /// some other type still satisfied.
 ///
 /// `AddEffect`, `AddDetachedEffect`, `AddPlugin`, `AddHostedPlugin`
-/// and `AddMidiFx` used to share this pin as `Copy` type addresses or
-/// kind tags; they now carry the built instance itself, pre-built
+/// and `AddMidiFx` carry the built instance itself, pre-built
 /// control-side, and their contract — the drain installs it into a
 /// reserved slot or retires it, never constructs or frees it — is pinned
-/// at run time by the allocation guards in [`mod apply_alloc_guards`],
-/// which fire on a constructor call as reliably as on a `String` drop.
+/// at run time by the allocation guards, which fire on a constructor
+/// call as reliably as on a `String` drop.
 ///
 /// This is a property of these commands, not of the whole vocabulary:
 /// every remaining owning payload in the vocabulary is a pre-built

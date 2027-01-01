@@ -8,9 +8,9 @@ import { choose_view_entry, launch_new_project, setupWorkspace } from './e2eUtil
 // Chromium's own adapter, outside Sourdaw's capability detection, so the badge
 // cannot satisfy this spec by agreeing with its own report. The general matrix
 // has no adapter and therefore proves only the withheld branch; the onboarding
-// branch is proven by browserAiAdmittedPresentation.spec.ts on the hardware leg,
-// and runs here as well on a developer machine with a GPU. Per-model labels also
-// have deterministic coverage in the LlmStatusBadge component spec.
+// branch is proven on the hardware leg, and runs here as well on a developer
+// machine with a GPU. Per-model labels also have deterministic component
+// coverage.
 test.describe('LlmStatusBadge — model download affordances', () => {
     test('offers model onboarding only when this browser admits a WebGPU device', async ({ page }, testInfo) => {
         test.setTimeout(120000);
@@ -31,17 +31,16 @@ test.describe('LlmStatusBadge — model download affordances', () => {
             await expect(unavailable).toBeVisible();
             await expect(unavailable).toHaveAttribute('title', 'No configured AI backend is available');
             await expect(page.getByRole('button', { name: 'Load AI', exact: true })).toHaveCount(0);
-            await expect(page.getByRole('button', { name: /Download & Load /i })).toHaveCount(0);
+            await expect(page.getByRole('button', { name: /Download and load /i })).toHaveCount(0);
         } else {
             await page.getByRole('button', { name: 'Load AI', exact: true }).click();
 
-            // Model options are DawChooserCard buttons named "<display>
-            // <description> <params> <sizes>"; each card carries its download
-            // size in GB.
-            const cards = page.getByRole('button').filter({ hasText: /GB/ });
-            await expect(cards.nth(0)).toBeVisible({ timeout: 10_000 });
-            expect(await cards.count()).toBeGreaterThan(1);
-            await expect(page.getByRole('button', { name: /Download & Load /i })).toHaveText(/Download & Load Pro/);
+            // Model rows are buttons named "<display> <size> <use>"; each row
+            // carries its download size in GB.
+            const rows = page.getByRole('group', { name: 'Local models' }).getByRole('button');
+            await expect(rows.nth(0)).toBeVisible({ timeout: 10_000 });
+            expect(await rows.filter({ hasText: /GB/ }).count()).toBeGreaterThan(1);
+            await expect(page.getByRole('button', { name: /Download and load /i })).toHaveText(/Download and load Pro/);
             await expect(page.getByText(/Downloads and verifies this model/i)).toBeVisible();
         }
 

@@ -125,12 +125,18 @@ describe('connected measured audition controls', () => {
         });
     });
 
-    it('says how much of the measured part an excerpt plays, and nothing when it plays all of it', () => {
+    it('keeps whole-arrangement notes at matched loudness and the legacy excerpt notice', () => {
         const view = render(<MeasuredPreviewAudition {...input} />);
+        expect(screen.getByText('Hear the measured proposal before confirming')).toHaveClass('text-text-name');
+        expect(screen.getByText('Loudness matched at -16.0 LUFS')).toBeInTheDocument();
         expect(screen.queryByText(/^Plays the loudest/u)).toBeNull();
+        expect(screen.queryByText(/beats/u)).toBeNull();
         mocks.excerptSeconds = 42.6;
         view.rerender(<MeasuredPreviewAudition {...input} selectedIntentGroupIds={['gain', 'trim']} />);
         expect(screen.getByText('Plays the loudest 43 seconds of the measured part')).toBeInTheDocument();
+        expect(screen.getByText('Loudness matched at -16.0 LUFS')).toBeInTheDocument();
+        expect(screen.queryByText(/beats/u)).toBeNull();
+        expect(screen.queryByText(/baseline excerpt lasts/u)).toBeNull();
     });
 
     it.each([

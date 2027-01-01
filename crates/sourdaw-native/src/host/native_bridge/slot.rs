@@ -1,9 +1,9 @@
 //! The engine-facing hosted plugin slot and its NativePlugin processing path.
 
 use super::lifecycle::SharedHostedPlugin;
-use super::pending_parameters::{
-    PendingParameterQueue, PendingParameterUpdate, PENDING_PARAMETER_CAPACITY,
-};
+#[cfg(test)]
+use super::pending_parameters::PendingParameterQueue;
+use super::pending_parameters::{PendingParameterUpdate, PENDING_PARAMETER_CAPACITY};
 use super::transport::{host_midi_event, host_transport_from};
 use daw_engine::midi::channel_message_shedding::push_keeping_held_events;
 use daw_engine::midi_fx::MidiEventBuffer;
@@ -13,7 +13,7 @@ use daw_engine::plugin_slot::{
 use daw_plugin_host::traits::{
     ClapAuxOutput as HostedClapAuxOutput, ClapAuxOutputBinding, ClapDetectorBinding,
 };
-use daw_plugin_host::{HostMidiEvent, HostedPluginRuntime, HostedRuntime};
+use daw_plugin_host::{HostMidiEvent, HostParameterOrigin, HostedPluginRuntime, HostedRuntime};
 use std::sync::Arc;
 
 /// Maximum block size the native engine produces (matches ClapWrapper activation).
@@ -48,6 +48,7 @@ pub struct HostedPluginSlot<Runtime = HostedRuntime> {
     out_r_scratch: Box<[f32; MAX_BUFFER]>,
     /// Preallocated pending parameter drain scratch.
     pending_parameter_scratch: [PendingParameterUpdate; PENDING_PARAMETER_CAPACITY],
+    pending_parameter_origins: [HostParameterOrigin; PENDING_PARAMETER_CAPACITY],
     /// Events accepted for this plugin but not yet delivered to it, oldest
     /// first.
     ///
@@ -72,6 +73,7 @@ impl<Runtime: HostedPluginRuntime> HostedPluginSlot<Runtime> {
             out_l_scratch: Box::new([0.0f32; MAX_BUFFER]),
             out_r_scratch: Box::new([0.0f32; MAX_BUFFER]),
             pending_parameter_scratch,
+            pending_parameter_origins: [HostParameterOrigin::Live; PENDING_PARAMETER_CAPACITY],
             retained_events: MidiEventBuffer::new(),
         }
     }
@@ -103,6 +105,7 @@ impl<Runtime: HostedPluginRuntime> HostedPluginSlot<Runtime> {
     }
 }
 
+#[cfg(test)]
 pub(super) fn drain_pending_parameters_for_process(
     pending_parameters: &PendingParameterQueue,
     scratch: &mut [PendingParameterUpdate; PENDING_PARAMETER_CAPACITY],
@@ -117,10 +120,12 @@ impl<Runtime: HostedPluginRuntime + 'static> NativePlugin for HostedPluginSlot<R
     fn process_audio(&mut self, left: &mut [f32], right: &mut [f32], num_samples: usize) {
         let n = num_samples.min(MAX_BUFFER);
         let processed = self.plugin.with_process(|wrapper, pending_parameters| {
-            let parameter_count = drain_pending_parameters_for_process(
-                pending_parameters,
+            let parameter_count = pending_parameters.drain_with_origins(
                 &mut self.pending_parameter_scratch,
+                &mut self.pending_parameter_origins,
             );
+            wrapper
+                .set_parameter_update_origins(&self.pending_parameter_origins[..parameter_count]);
             let inputs: [&[f32]; 2] = [&left[..n], &right[..n]];
             let out_l = &mut self.out_l_scratch;
             let out_r = &mut self.out_r_scratch;
@@ -207,10 +212,12 @@ impl<Runtime: HostedPluginRuntime + 'static> NativePlugin for HostedPluginSlot<R
         let processed = self.plugin.with_process(|wrapper, pending_parameters| {
             // Refills a preallocated event in place — no allocation here.
             wrapper.set_transport(host_transport);
-            let parameter_count = drain_pending_parameters_for_process(
-                pending_parameters,
+            let parameter_count = pending_parameters.drain_with_origins(
                 &mut self.pending_parameter_scratch,
+                &mut self.pending_parameter_origins,
             );
+            wrapper
+                .set_parameter_update_origins(&self.pending_parameter_origins[..parameter_count]);
             let inputs: [&[f32]; 2] = [&left[..n], &right[..n]];
             let out_l = &mut self.out_l_scratch;
             let out_r = &mut self.out_r_scratch;
@@ -298,6 +305,35 @@ impl<Runtime: HostedPluginRuntime + 'static> NativePlugin for HostedPluginSlot<R
     fn apply_parameter_on_audio_thread(&mut self, id: u32, value: f64, sample_offset: u32) -> bool {
         self.plugin
             .enqueue_parameter_on_audio_thread(id, value, sample_offset)
+    }
+
+    fn write_live_parameter_on_audio_thread(&mut self, id: u32, value: f64) -> bool {
+        if !value.is_finite() {
+            return false;
+        }
+        self.plugin
+            .with_process(|wrapper, pending| {
+                if !wrapper.accepts_live_parameter_touch() {
+                    return false;
+                }
+                pending.enqueue(id, value, 0).is_ok()
+            })
+            .unwrap_or(false)
+    }
+
+    fn parameter_event_generation(&self) -> Option<u64> {
+        Some(self.plugin.parameter_event_generation())
+    }
+
+    fn acquire_parameter_on_audio_thread(&mut self, id: u32, value: f64) -> bool {
+        self.plugin
+            .with_process(|wrapper, pending| {
+                if !wrapper.accepts_live_parameter_touch() {
+                    return false;
+                }
+                pending.acquire_live(id, value, || wrapper.acquire_parameter_on_audio_thread(id))
+            })
+            .unwrap_or(false)
     }
 
     fn name(&self) -> &str {

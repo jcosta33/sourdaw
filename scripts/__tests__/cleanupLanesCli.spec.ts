@@ -62,7 +62,8 @@ describe('lane:cleanup import-closure verification', () => {
                 expect.arrayContaining([
                     'scripts/cleanupLanes.ts',
                     'scripts/removeLane.ts',
-                    'scripts/trustedGithubWriteBootstrap.ts',
+                    'scripts/trusted-github/import-scan.ts',
+                    'scripts/trusted-github/source-lexer.ts',
                 ])
             );
             const path = 'scripts/removeLane.ts';

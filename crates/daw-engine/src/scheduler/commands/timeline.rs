@@ -1,6 +1,8 @@
 //! Clip, playhead, automation and master-fader handlers over the timeline graph.
 
+use crate::hosted_touch::{TouchOperation, TouchPlacement, TouchReceipt, TouchRequest};
 use crate::scheduler::commands::protocol::RetiredGraphObjects;
+use crate::scheduler::devices::registry::PluginCore;
 use crate::scheduler::engine::AudioScheduler;
 use crate::timeline::AutomationTarget;
 use crate::timeline::AutomationWrite;
@@ -11,6 +13,7 @@ use crate::timeline::DeviceParamTarget;
 use crate::timeline::LoopPass;
 use crate::timeline::RetiredTimelineObject;
 use crate::timeline::TimelineClip;
+use std::sync::Arc;
 
 impl AudioScheduler {
     /// Add a clip, with its decoded material, to a track.
@@ -71,6 +74,7 @@ impl AudioScheduler {
         &mut self,
         frame: u64,
     ) -> Option<RetiredGraphObjects> {
+        self.hosted_touches.clear();
         // The locate takes the playhead off the frames a sounding
         // note's note-off was written for. Nothing will render
         // them, so the note is released at the head of what plays
@@ -147,6 +151,58 @@ impl AudioScheduler {
             self.timeline.record_unknown_target();
         }
         None
+    }
+
+    pub(in crate::scheduler) fn handle_hosted_parameter_touch(
+        &mut self,
+        effect_id: usize,
+        request: TouchRequest,
+        receipt: Arc<TouchReceipt>,
+    ) -> Option<RetiredGraphObjects> {
+        let frame = self.playhead_frames;
+        let sample_rate = f64::from(self.sample_rate);
+        let placement = TouchPlacement {
+            frame,
+            loop_wraps: self.loop_wraps,
+            beat: self
+                .transport_maps
+                .as_ref()
+                .map_or(0.0, |maps| maps.tempo.beats_at(frame, sample_rate)),
+            sample_rate: self.sample_rate,
+        };
+        let slot = self.effect_index.lookup(effect_id);
+        let processing_available = slot
+            .and_then(|slot| self.effects.get(slot))
+            .is_some_and(|effect| !effect.receives_no_block());
+        let plugin = slot
+            .and_then(|slot| self.effects.get_mut(slot))
+            .and_then(|effect| match &mut effect.instance {
+                PluginCore::Native(plugin) => Some(plugin.as_mut()),
+                _ => None,
+            });
+        let result = self.hosted_touches.apply(
+            effect_id,
+            request,
+            plugin,
+            self.transport.is_playing && self.transport_maps.is_some(),
+            processing_available,
+            placement,
+        );
+        if result.refusal.is_none() && request.operation != TouchOperation::Write {
+            if let Some(slot) = slot {
+                self.effects[slot].pending_params.hold(
+                    DeviceParamTarget::Hosted {
+                        id: request.parameter_id,
+                    },
+                    0,
+                );
+                if self.effects[slot].pending_params.is_empty() {
+                    self.parameter_work.remove(slot);
+                }
+            }
+        }
+        receipt.publish(result);
+        Some(RetiredGraphObjects::hosted_touch(receipt))
     }
 
     /// A time-stamped change to a device parameter — a built-in's, addressed

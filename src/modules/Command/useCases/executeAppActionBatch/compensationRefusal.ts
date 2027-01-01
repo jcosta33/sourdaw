@@ -17,7 +17,7 @@ function uncompensableActionRefusal(input: {
     }
     if (
         input.handler.isNoop?.(input.action, {
-            ...recordedHistoryExecutionContext(input.options.undoEntryIds),
+            ...recordedHistoryExecutionContext(input.options.undoEntryIds?.[input.context.actionIndex]),
             actions: input.context.actions,
             actionIndex: input.context.actionIndex,
             signal: input.options.signal,

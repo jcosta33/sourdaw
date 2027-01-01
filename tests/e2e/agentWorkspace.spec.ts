@@ -2,7 +2,7 @@ import { type Locator, type Page } from '@playwright/test';
 
 import { admitLoopbackProvider } from './admitLoopbackProvider';
 import { test, expect } from './e2eTest';
-import { launch_new_project, setupWorkspace } from './e2eUtils';
+import { choose_view_entry, launch_new_project, setupWorkspace } from './e2eUtils';
 import {
     createLoopbackAddTracksProposalToolCalls,
     startLoopbackOpenAiProvider,
@@ -15,7 +15,7 @@ const LOOPBACK_REPLY = 'Loopback provider reply for the agent workspace proof.';
 /** Multi-action apply prompt planned through the admitted loopback provider to raise a confirmation proposal. */
 const PROMPT = 'create 3 audio tracks';
 
-/** `AgentApprovalSection.tsx` labels the card's commit control; the chat panel's own Confirm reads plain "Confirm". */
+/** The workspace card's commit control; the chat panel's own Confirm reads plain "Confirm". */
 const WORKSPACE_CONFIRM_NAME = 'Confirm agent actions';
 
 /** Bounded so a workspace that never hands focus on fails instead of walking the whole document forever. */
@@ -89,12 +89,11 @@ async function confirmFromWorkspace(page: Page, workspace: Locator, baseline: nu
     await expect(trackArmButtons(page)).toHaveCount(baseline + 3, { timeout: 20_000 });
 }
 
-// Both reference hosts the campaign names have to prove the agent workspace on
-// product surfaces alone. This is the standalone-browser half: the loopback
-// OpenAI-compatible provider is admitted through `configureCloudProvider`, the
-// proposal is raised from the chat composer, and every approval, comparison
-// and revert below is driven from the workspace's own controls. The packaged
-// Electron half lives in `scripts/proveDesktopAgentWorkspace.ts`.
+// Both reference hosts have to prove the agent workspace on product surfaces
+// alone. This is the standalone-browser half: the loopback OpenAI-compatible
+// provider is admitted through `configureCloudProvider`, the proposal is
+// raised from the chat composer, and every approval, comparison and revert
+// below is driven from the workspace's own controls.
 test.describe('Agent workspace over an admitted loopback provider', () => {
     let provider: LoopbackOpenAiProvider;
 
@@ -318,14 +317,14 @@ test.describe('Prompt Bar provider route reporting', () => {
     });
 
     test('keeps Automatic local with a configured hosted provider after a Prompt Bar refusal', async ({ page }) => {
-        await page.getByTestId('toggle-preferences').click();
+        await choose_view_entry(page, 'toggle-preferences');
         const dialog = page.getByRole('dialog');
         await expect(dialog).toBeVisible();
         await dialog.getByRole('button', { name: 'AI', exact: true }).click();
         const backend = dialog.getByRole('combobox', { name: 'AI execution backend' });
         await backend.selectOption('auto');
         await expect(backend).toHaveValue('auto');
-        await dialog.getByRole('button', { name: 'Done', exact: true }).click();
+        await dialog.getByRole('button', { name: 'Close', exact: true }).click();
         await expect(dialog).toHaveCount(0);
 
         await page.getByTestId('prompt-input').fill(question);

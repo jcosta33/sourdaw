@@ -33,9 +33,9 @@ pub(in crate::scheduler) fn track_with_fermenter(
     track_with_patched_fermenter(harness, track_id, effect_id, &[]);
 }
 
-/// The commands that place a Fermenter generator on a track, the way
-/// `commands/graph.rs` places a built-in instrument: registered detached
-/// with its own note store, then spliced at the head of the chain.
+/// The commands that place a Fermenter generator on a track, the way the
+/// graph places a built-in instrument: registered detached with its own
+/// note store, then spliced at the head of the chain.
 pub(in crate::scheduler) fn fermenter_strip_commands(
     track_id: usize,
     effect_id: usize,

@@ -149,6 +149,7 @@ pub(in crate::scheduler) const LIVE_CHANNEL: i16 = 5;
 pub(in crate::scheduler) fn live_note_on(note: u8) -> MidiNoteEvent {
     MidiNoteEvent {
         channel: LIVE_CHANNEL,
+        voice_id: None,
         ..note_on(note)
     }
 }
@@ -157,6 +158,7 @@ pub(in crate::scheduler) fn live_note_on(note: u8) -> MidiNoteEvent {
 pub(in crate::scheduler) fn live_note_off(note: u8) -> MidiNoteEvent {
     MidiNoteEvent {
         is_note_on: false,
+        voice_id: None,
         ..live_note_on(note)
     }
 }
@@ -173,16 +175,20 @@ pub(in crate::scheduler) type SharedTransports = Arc<Mutex<Vec<RecordedTransport
 /// The transport facts the assertion reads, at a precision that compares.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(in crate::scheduler) struct RecordedTransport {
+    pub(in crate::scheduler) num_samples: usize,
     pub(in crate::scheduler) tempo: f64,
     pub(in crate::scheduler) is_playing: bool,
+    pub(in crate::scheduler) song_pos_seconds: f64,
     pub(in crate::scheduler) song_pos_beats: f64,
 }
 
 impl RecordedTransport {
-    pub(in crate::scheduler) fn of(state: &TransportState) -> Self {
+    pub(in crate::scheduler) fn of(state: &TransportState, num_samples: usize) -> Self {
         Self {
+            num_samples,
             tempo: state.tempo,
             is_playing: state.is_playing,
+            song_pos_seconds: state.song_pos_seconds,
             song_pos_beats: state.song_pos_beats,
         }
     }
@@ -197,14 +203,14 @@ impl NativePlugin for TransportRecordingPlugin {
         &mut self,
         _left: &mut [f32],
         _right: &mut [f32],
-        _num_samples: usize,
+        num_samples: usize,
         _midi_events: &[MidiNoteEvent],
         transport: &TransportState,
     ) {
         self.transports
             .lock()
             .expect("the transport log")
-            .push(RecordedTransport::of(transport));
+            .push(RecordedTransport::of(transport, num_samples));
     }
 
     fn name(&self) -> &str {

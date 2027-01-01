@@ -37,8 +37,8 @@ use daw_dsp::toaster::transient::TransientShaperError;
 /// constructed on the control thread against the stream's negotiated sample
 /// rate — `KneadEngine::new` alone performs some twenty zero-filled heap
 /// allocations — and the audio thread that receives it may neither construct
-/// one nor free it (ADR 0020): it installs the instance into the effect
-/// table, or hands it back over the retirement channel, and nothing else.
+/// one nor free it: it installs the instance into the effect table, or hands
+/// it back over the retirement channel, and nothing else.
 pub enum PluginCore {
     Knead(Box<KneadEngine>),
     Fermenter(Box<FermenterBody>),
@@ -89,8 +89,7 @@ impl PluginCore {
             // sounds the bank loaded into its instance and nothing else, and a
             // bank is a control-thread load this signature carries no source
             // for ([`Self::levain_with_patch`]), so the instance built here
-            // holds none and the body renders digital silence
-            // (`tests/levain_unloaded_instance_is_silent.rs`, `daw-dsp`).
+            // holds none and the body renders digital silence.
             //
             // Silence is the honest answer for a producer with no bank to
             // give: a sampler holding no recordings has nothing to sound, and
@@ -299,11 +298,11 @@ impl PluginCore {
     /// because a sampler is its bank: a Levain holding none renders silence
     /// whatever its patch says, and loading one is `begin_sample_bank`, an
     /// `add_sample` per recording, an `add_zone` per zone, `build_zone_map`
-    /// and `commit_sample_bank` (`crates/daw-dsp/src/levain/mod.rs`) — every
-    /// one of them an allocation the audio thread may not perform (ADR 0020),
-    /// and the last of them a replacement of the zone map, the sample pool and
-    /// the mic mixer. So the caller loads on this thread and hands the loaded
-    /// instance over, and the body never learns where a bank comes from.
+    /// and `commit_sample_bank` — every one of them an allocation the audio
+    /// thread may not perform, and the last of them a replacement of the zone
+    /// map, the sample pool and the mic mixer. So the caller loads on this
+    /// thread and hands the loaded instance over, and the body never learns
+    /// where a bank comes from.
     ///
     /// The patch is written into the instance before it crosses the ring for
     /// the same reason as [`Self::fermenter_with_patch`]: a sampler's patch is
@@ -325,8 +324,7 @@ impl PluginCore {
     ///
     /// Built here rather than on the audio thread for the reason
     /// [`ScoringBody::new`] states: the detector's analysis window and its two
-    /// autocorrelation buffers are allocations the callback may not perform
-    /// (ADR 0020).
+    /// autocorrelation buffers are allocations the callback may not perform.
     ///
     /// There is no ordering law over the writes — no name in this vocabulary
     /// rewrites another, so every entry the body admits addresses the one

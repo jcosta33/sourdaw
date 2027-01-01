@@ -29,6 +29,7 @@ vi.mock('#/modules/Automation/useCases', () => ({
 vi.mock('#/modules/MIDI/useCases', () => ({
     getMidiInputTrack: mocks.getMidiInputTrack,
     getMidiInputTrackOwnerId: mocks.getMidiInputTrackOwnerId,
+    getNotesForClip: vi.fn(() => []),
 }));
 vi.mock('#/modules/Arrangement/useCases/setTrackGainPan/setTrackGain', () => ({ setTrackGain: mocks.setTrackGain }));
 vi.mock('#/modules/Arrangement/useCases/setTrackGainPan/setTrackPan', () => ({ setTrackPan: mocks.setTrackPan }));

@@ -2,6 +2,7 @@ import { type Track } from '#/modules/Arrangement/stores';
 
 import { type OfflineDeviceAutomationLaw } from '../../repositories/offlineScheduler/automationScheduling';
 import { type offlineDeviceParameterLawState } from '../../repositories/offlineScheduler/offlineDeviceParameterLawState';
+import { engineParameterAdmissionRegistry } from '../engineParameterAdmissionRegistry';
 
 type OfflineDeviceParameterLaw = Pick<
     typeof offlineDeviceParameterLawState,
@@ -23,7 +24,7 @@ export function createOfflineDeviceAutomationLaw(
                 return false;
             }
             const device = devices.find((candidate) => candidate.id === deviceId);
-            if (!device || device.parameterValues[parameterId] === undefined) {
+            if (!device || engineParameterAdmissionRegistry.resolveAutomation(device)?.[parameterId] === undefined) {
                 return false;
             }
             return isAutomatable({ deviceType, paramId: parameterId });

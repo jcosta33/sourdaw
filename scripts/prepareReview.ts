@@ -289,6 +289,16 @@ export function readLivePullRequestBase(
     return parseLivePullRequestBaseRecord(queryPullRequestRecord(gh, number, '', label), number, label);
 }
 
+export function readLivePullRequestApprovalBase(
+    gh: (args: string[]) => string,
+    number: number,
+    label: string
+): LivePullRequestBase & { mergeable: unknown } {
+    const record = queryPullRequestRecord(gh, number, 'mergeable ', label);
+    const base = parseLivePullRequestBaseRecord(record, number, label);
+    return { ...base, mergeable: record.mergeable };
+}
+
 export function readReviewPullRequest(gh: (args: string[]) => string, number: number): ReviewPullRequest {
     const label = `PR #${number}`;
     const pr = queryPullRequestRecord(gh, number, 'title body ', label);

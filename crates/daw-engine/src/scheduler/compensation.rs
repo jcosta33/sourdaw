@@ -92,7 +92,7 @@ impl AudioScheduler {
     /// A splice that was refused, or that named an effect the table does not
     /// hold, installs nothing: its line is spare on arrival. Either way the
     /// spare leaves over the retirement channel rather than being freed on the
-    /// callback (ADR 0020).
+    /// callback.
     pub(in crate::scheduler) fn spare_input_hold(
         &mut self,
         effect_id: usize,

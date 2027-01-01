@@ -6,7 +6,7 @@ import { DawBlockedState } from '#/components/daw/DawBlockedState';
 import { DawEmptyState } from '#/components/daw/DawEmptyState';
 import { DawHeaderBand } from '#/components/daw/DawHeaderBand';
 import { DawHitArea } from '#/components/daw/DawHitArea';
-import { DawPanelSurface } from '#/components/daw/DawPanelSurface';
+import { DAW_PANEL_SURFACE_BORDER_WIDTH, DawPanelSurface } from '#/components/daw/DawPanelSurface';
 import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { useStore } from '#/infra/store/useStore';
@@ -166,11 +166,20 @@ export const AutomationBottomPanel = (): ReactElement => {
     const trackListWidth = ws.trackListWidth;
     const trackListOpen = ws.trackListOpen;
 
-    const trackLanes = selectedTrackId
-        ? autoState.lanes.filter((length) => length.trackId === selectedTrackId && !length.clipId)
-        : [];
+    let trackLanes: AutomationLane[] = [];
+    if (selectedTrackId) {
+        trackLanes = autoState.lanes.filter((length) => length.trackId === selectedTrackId && !length.clipId);
+    }
 
-    const availableParams = selectedTrack ? getAutomationParameterOptions(selectedTrack.id, selectedTrack.devices) : [];
+    let availableParams: ReturnType<typeof getAutomationParameterOptions> = [];
+    if (selectedTrack) {
+        availableParams = getAutomationParameterOptions(
+            selectedTrack.id,
+            selectedTrack.devices,
+            autoState.lanes,
+            trackState.tracks
+        );
+    }
 
     // Filter out params that already have lanes
     const unusedParams = availableParams.filter(
@@ -251,12 +260,14 @@ export const AutomationBottomPanel = (): ReactElement => {
     };
 
     const renderPanelBody = (): ReactElement => {
+        // The dock plate's border is already part of the frame inset, so only the rest belongs to the panel.
+        const arrangementInset = ARRANGE_FRAME_PADDING - DAW_PANEL_SURFACE_BORDER_WIDTH;
         if (!trackListOpen) {
             return (
                 <Stack
                     grow
                     className="min-w-0 overflow-hidden"
-                    style={{ paddingLeft: ARRANGE_FRAME_PADDING }}
+                    style={{ paddingLeft: arrangementInset }}
                     ref={setContainer}
                 >
                     {/* Right panel — automation lanes aligned with timeline */}
@@ -273,8 +284,8 @@ export const AutomationBottomPanel = (): ReactElement => {
             <div
                 className="grid min-h-0 min-w-0 flex-1 overflow-hidden"
                 style={{
-                    // The arrangement above sits in a frame, so its beat 1 is that much further in.
-                    gridTemplateColumns: `${trackListWidth + ARRANGE_FRAME_PADDING}px minmax(0,1fr)`,
+                    // Beat 1 sits at the arrangement's frame inset past the track list; the dock edge covers part of it.
+                    gridTemplateColumns: `${trackListWidth + arrangementInset}px minmax(0,1fr)`,
                     gridTemplateRows: 'auto auto minmax(0,1fr)',
                 }}
             >
@@ -283,7 +294,7 @@ export const AutomationBottomPanel = (): ReactElement => {
                     {/* Track info header */}
                     <DawHeaderBand className="flex min-h-7 items-center gap-2 px-2" compact>
                         <div className="size-2.5 shrink-0 rounded-sm" style={{ backgroundColor: trackColor }} />
-                        <span className="min-w-0 flex-1 break-words text-xs font-medium text-foreground">
+                        <span className="min-w-0 flex-1 break-words text-xs font-medium text-text-name">
                             {selectedTrack.name}
                         </span>
                     </DawHeaderBand>

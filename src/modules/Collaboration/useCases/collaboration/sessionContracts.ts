@@ -48,13 +48,6 @@ export type SessionState = {
     /** Host-assigned peer slot ID for the in-flight invite, if any. */
     pendingInviteId: PeerId | null;
     /**
-     * Room capability for the current session, minted by the host and adopted
-     * from the invite by a joiner. Kept here rather than in `collaborationStore`
-     * because it authorises relay membership and nothing outside this module's
-     * signaling path has any business reading it.
-     */
-    sessionSecret: string | null;
-    /**
      * This session's claim on the durable branch list, or `null` when it has
      * none — no session was begun, or another session owns the list.
      */

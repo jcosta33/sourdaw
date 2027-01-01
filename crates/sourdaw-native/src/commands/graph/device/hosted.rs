@@ -19,10 +19,10 @@ use std::time::Duration;
 /// payload owes the caller more than the instances this call's own attach pass
 /// took — a repair rebuilds the strips over instances that were attached long
 /// before the call began, and its `retractEveryCrumbsEngineAttachment` empties
-/// the caller's mirror on the way (`repairRuntimeGraphFromProject.ts`). Nothing
-/// re-attaches those: the repair does not release the engine, so the slots stay
-/// `Attached` and no attach pass will ever mention them again. Reporting what
-/// the batch *found* is what refills the mirror.
+/// the caller's mirror on the way. Nothing re-attaches those: the repair does
+/// not release the engine, so the slots stay `Attached` and no attach pass will
+/// ever mention them again. Reporting what the batch *found* is what refills
+/// the mirror.
 ///
 /// A hit is recorded even when the strip then omits the device: a non-carried
 /// strip still names the instance, and the caller's mirror is about what the
@@ -121,6 +121,8 @@ struct ProjectClapEffect {
 pub(in crate::commands::graph) struct HostedInstance {
     pub(in crate::commands::graph) device: EngineOwnedDevice,
     pub(in crate::commands::graph) plugin_name: String,
+    pub(in crate::commands::graph) touch_generation: Option<u64>,
+    pub(in crate::commands::graph) touch_parameters: Vec<u32>,
     /// Weak, so the snapshot never keeps a runtime alive or becomes the one
     /// whose drop tears a plugin down. The engine law binds no snapshot and
     /// holds an empty one.
@@ -175,6 +177,8 @@ impl HostedInstances {
                         HostedInstance {
                             device,
                             plugin_name: String::new(),
+                            touch_generation: None,
+                            touch_parameters: Vec::new(),
                             live_runtime: Weak::new(),
                         },
                     )
@@ -205,6 +209,16 @@ impl HostedInstances {
                                 chain_kind: instance.chain_kind,
                             },
                             plugin_name: instance.name.clone(),
+                            touch_generation: (instance.load_resolution.entry.format == "vst3")
+                                .then(|| instance.runtime.parameter_event_generation()),
+                            touch_parameters: instance
+                                .parameters
+                                .iter()
+                                .filter(|parameter| {
+                                    parameter.is_automatable && !parameter.is_read_only
+                                })
+                                .map(|parameter| parameter.id)
+                                .collect(),
                             live_runtime: Arc::downgrade(&instance.runtime),
                         },
                     )
@@ -375,11 +389,10 @@ impl HostedInstances {
 
 /// The project's device type for the Crumbs sampler.
 ///
-/// Mirrors `src/modules/Arrangement/models/PluginDescriptors/CrumbsDescriptor.ts`'s
-/// `id`, which is the value the renderer writes into every Crumbs device it
-/// creates. Not a `BuiltinEffectType` arm: the engine builds no Crumbs body,
-/// because `commands::crumbs` already owns one instance per device and the
-/// mapper borrows it.
+/// Mirrors `CRUMBS_DESCRIPTOR`'s `id`, which is the value the renderer
+/// writes into every Crumbs device it creates. Not a `BuiltinEffectType` arm:
+/// the engine builds no Crumbs body, because `commands::crumbs` already owns
+/// one instance per device and the mapper borrows it.
 pub(in crate::commands::graph) const CRUMBS_DEVICE_TYPE: &str = "builtin-crumbs";
 
 pub(in crate::commands::graph) fn detector_control_refusal(

@@ -127,6 +127,7 @@ pub(crate) fn engine_note(
         absolute_occurrence_index: 0,
         articulation_id: None,
         message: MidiChannelMessage::Note,
+        voice_id: None,
     }
 }
 

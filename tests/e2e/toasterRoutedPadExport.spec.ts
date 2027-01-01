@@ -51,10 +51,24 @@ async function prepareHit(page: Page, routed: boolean) {
                 sendReverb: 0,
                 sendDelay: 0,
             };
+            let witnessDeviceId = device.id;
+            let trackId = children[0].id;
+            if (!routed) {
+                trackId = crypto.randomUUID();
+                witnessDeviceId = crypto.randomUUID();
+                await command.executeAppAction({
+                    type: 'addTrack',
+                    payload: { id: trackId, name: 'Direct Toaster', kind: 'midi', withoutDefaultDevice: true },
+                });
+                await command.executeAppAction({
+                    type: 'addDevice',
+                    payload: { trackId, deviceId: witnessDeviceId, deviceType: 'toaster' },
+                });
+            }
             await command.executeAppAction({
                 type: 'setDeviceState',
                 payload: {
-                    deviceId: device.id,
+                    deviceId: witnessDeviceId,
                     state: { ...state, data: { ...state.data, kit: { ...kit, pads, reverbMix: 0, delayMix: 0 } } },
                 },
             });
@@ -63,9 +77,9 @@ async function prepareHit(page: Page, routed: boolean) {
                 for (const child of children) {
                     await command.executeAppAction({ type: 'removeTrack', payload: { trackId: child.id } });
                 }
+                await command.executeAppAction({ type: 'removeTrack', payload: { trackId: host.id } });
             }
             const firstChild = children[0];
-            const trackId = routed ? firstChild.id : host.id;
             if (routed) {
                 await command.executeAppAction({
                     type: 'setTrackGain',
@@ -104,11 +118,11 @@ async function exportWav(page: Page, path: string) {
         await page.keyboard.press(`${modifier}+Shift+E`);
         const dialog = page.getByRole('dialog').filter({ hasText: /Export audio/i });
         await expect(dialog).toBeVisible();
-        await expect(dialog.getByTestId('export-format-wav')).toHaveAttribute('aria-checked', 'true');
+        await expect(dialog.getByTestId('export-format-wav')).toBeChecked();
         await expect(dialog.getByRole('radio', { name: 'Whole project' })).toBeChecked();
-        await dialog.getByRole('button', { name: '44.1k', exact: true }).click();
-        await dialog.getByRole('button', { name: '32-bit', exact: true }).click();
-        await dialog.getByRole('button', { name: 'As mixed', exact: true }).click();
+        await dialog.getByRole('radio', { name: '44.1k', exact: true }).click();
+        await dialog.getByRole('radio', { name: '32-bit', exact: true }).click();
+        await dialog.getByRole('radio', { name: 'As mixed', exact: true }).click();
         await dialog.getByLabel('Auto-detect').setChecked(false);
         await dialog.getByLabel('Tail seconds').fill('0');
         await dialog.getByRole('button', { name: 'Export mixdown' }).click();
@@ -120,8 +134,7 @@ async function exportWav(page: Page, path: string) {
         await expect(failed).toBeHidden();
         await expect(complete).toBeVisible();
         await capture.waitForClose();
-        await dialog.getByRole('button', { name: 'Close' }).first().click();
-        await expect(dialog).toBeHidden();
+        await expect(dialog).toBeHidden({ timeout: 10_000 });
     } finally {
         await capture.dispose();
     }

@@ -21,7 +21,7 @@ sketch, which sounds like "digital with vibrato."
 
 ## Non-goals
 
-- The oscillator waveforms themselves (`../fermenter-virtual-analog/spec.md`).
+- The oscillator waveforms themselves.
 - LFO, envelope, and pitch modulation (`../fermenter-modulation/spec.md`) — drift
   is a separate, lowest modulation layer.
 

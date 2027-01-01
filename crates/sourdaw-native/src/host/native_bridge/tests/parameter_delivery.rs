@@ -309,3 +309,75 @@ fn an_audio_thread_write_refuses_a_non_finite_value() {
         "the refused write reached neither the queue nor the plugin"
     );
 }
+
+#[test]
+fn touch_takes_over_a_write_retained_by_an_unserved_hosted_block() {
+    let (mut slot, shared, processed) = process_recording_slot();
+    assert!(slot.apply_parameter_on_audio_thread(4, 0.1, 200));
+    shared
+        .enqueue_parameter(9, 0.5)
+        .expect("live write admitted");
+    assert!(slot.apply_parameter_on_audio_thread(8, 0.8, 100));
+    let control = shared.try_claim_control().expect("idle seam");
+    slot.process_audio(&mut [0.0; 256], &mut [0.0; 256], 256);
+    assert!(!slot.acquire_parameter_on_audio_thread(4, 0.7));
+    drop(control);
+    assert!(slot.acquire_parameter_on_audio_thread(4, 0.7));
+    render_one_block(&mut slot);
+    assert_eq!(
+        *processed.lock().expect("process log"),
+        vec![vec![(9, 0.5, 0), (8, 0.8, 0), (4, 0.7, 0),]]
+    );
+}
+
+#[test]
+fn an_unserved_touch_refuses_before_mutating_selected_or_neighboring_pending_writes() {
+    let (mut slot, shared, processed) = process_recording_slot();
+    assert!(slot.apply_parameter_on_audio_thread(4, 0.1, 2));
+    shared
+        .enqueue_parameter(4, 0.2)
+        .expect("selected live write");
+    shared
+        .enqueue_parameter(9, 0.5)
+        .expect("neighbor live write");
+    assert!(slot.apply_parameter_on_audio_thread(8, 0.8, 3));
+    shared
+        .with_control(Duration::from_millis(50), |plugin| {
+            plugin.set_touch_ready(false);
+            Ok::<_, String>(())
+        })
+        .expect("idle control visit");
+    let sequence = shared
+        .pending_parameters
+        .next_sequence
+        .load(Ordering::Acquire);
+
+    assert!(!slot.acquire_parameter_on_audio_thread(4, 0.7));
+    assert!(!slot.write_live_parameter_on_audio_thread(4, 0.9));
+    assert!(!slot.acquire_parameter_on_audio_thread(9, 0.6));
+    assert!(!slot.write_live_parameter_on_audio_thread(9, 0.6));
+    assert_eq!(
+        shared
+            .pending_parameters
+            .next_sequence
+            .load(Ordering::Acquire),
+        sequence
+    );
+
+    shared
+        .with_control(Duration::from_millis(50), |plugin| {
+            plugin.set_touch_ready(true);
+            Ok::<_, String>(())
+        })
+        .expect("idle control visit");
+    render_one_block(&mut slot);
+    assert_eq!(
+        *processed.lock().expect("process log"),
+        vec![vec![(4, 0.2, 0), (9, 0.5, 0), (4, 0.1, 2), (8, 0.8, 3)]]
+    );
+
+    assert!(slot.acquire_parameter_on_audio_thread(4, 0.7));
+    assert!(slot.write_live_parameter_on_audio_thread(4, 0.9));
+    render_one_block(&mut slot);
+    assert_eq!(processed.lock().expect("process log")[1], vec![(4, 0.9, 0)]);
+}

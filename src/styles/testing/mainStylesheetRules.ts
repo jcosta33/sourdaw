@@ -13,12 +13,11 @@
  * describes something the browser never applies.
  */
 
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { readStylesheet } from './readStylesheet';
 
 // Read from disk rather than imported: the test runner stubs stylesheet
 // imports to an empty string, `?raw` included.
-const mainStylesheet = readFileSync(resolve(process.cwd(), 'src/styles/main.css'), 'utf8');
+const mainStylesheet = readStylesheet('src/styles/main.css');
 
 type Declaration = {
     readonly property: string;
@@ -192,16 +191,18 @@ function reportable(block: OpenBlock, body: string, enclosing: readonly OpenBloc
     ];
 }
 
+let parsedMainStylesheet: readonly StylesheetRule[] | undefined;
+
 /**
  * Every rule the stylesheet ships. A stylesheet this size yielding none means the
  * scan lost its place rather than that the file holds none, so it throws.
  */
 export function stylesheetRules(): readonly StylesheetRule[] {
-    const rules = parseStylesheet(mainStylesheet);
-    if (rules.length === 0) {
+    parsedMainStylesheet ??= parseStylesheet(mainStylesheet);
+    if (parsedMainStylesheet.length === 0) {
         throw new Error('main.css parsed to no rules at all');
     }
-    return rules;
+    return parsedMainStylesheet;
 }
 
 /**

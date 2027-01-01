@@ -5,7 +5,12 @@
 import { lstatSync, readFileSync, realpathSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 
-import { PLAN_FILE_NAME, compareText, type AffectedUnitOutcome } from './prAffectedUnitContract.ts';
+import {
+    AFFECTED_UNIT_PLAN_VERSION,
+    PLAN_FILE_NAME,
+    compareText,
+    type AffectedUnitOutcome,
+} from './prAffectedUnitContract.ts';
 import { isV1UnitSpecPath } from './prAffectedUnitGraph.ts';
 import { manifestDigestMatches } from './prManifestDigest.ts';
 import { git } from './prValidationScopeCheckout.ts';
@@ -34,6 +39,7 @@ export type ValidatedAffectedUnitPlan = {
     checkout: string;
     selectedSpecs: string[];
     selectedCount: number;
+    affectedCount: number | null;
     reasons: ValidatedPlanReason[];
 };
 
@@ -84,12 +90,18 @@ function readEnvironmentSha(env: Readonly<Record<string, string | undefined>>, k
 }
 
 function readOutcome(value: unknown): AffectedUnitOutcome {
-    if (value === 'affected' || value === 'full' || value === 'not-applicable' || value === 'error') {
+    if (
+        value === 'affected' ||
+        value === 'partial' ||
+        value === 'full' ||
+        value === 'not-applicable' ||
+        value === 'error'
+    ) {
         return value;
     }
     throw new AffectedUnitExecutionError(
         'plan-outcome-invalid',
-        `expected outcome affected, full, not-applicable or error; received ${String(value)}`
+        `expected outcome affected, partial, full, not-applicable or error; received ${String(value)}`
     );
 }
 
@@ -186,41 +198,65 @@ function readSelectedCount(value: unknown): number {
     return value;
 }
 
-function validateSelection(
+function validateSelectedSpecs(
     outcome: AffectedUnitOutcome,
     selectedSpecs: readonly string[],
     selectedCount: number
 ): void {
-    if (outcome === 'affected') {
-        if (selectedSpecs.length === 0) {
-            throw new AffectedUnitExecutionError(
-                'plan-selection-empty',
-                'outcome affected requires a non-empty selectedSpecs list'
-            );
-        }
-        let previous: string | undefined;
-        for (const current of selectedSpecs) {
-            if (previous !== undefined) {
-                const order = compareText(previous, current);
-                if (order === 0) {
-                    throw new AffectedUnitExecutionError(
-                        'plan-selection-duplicate',
-                        `selectedSpecs contains duplicate path ${JSON.stringify(current)}`
-                    );
-                }
-                if (order > 0) {
-                    throw new AffectedUnitExecutionError(
-                        'plan-selection-unsorted',
-                        `selectedSpecs must be sorted; ${JSON.stringify(current)} follows ${JSON.stringify(previous)}`
-                    );
-                }
+    if (selectedSpecs.length === 0) {
+        throw new AffectedUnitExecutionError(
+            'plan-selection-empty',
+            `outcome ${outcome} requires a non-empty selectedSpecs list`
+        );
+    }
+    let previous: string | undefined;
+    for (const current of selectedSpecs) {
+        if (previous !== undefined) {
+            const order = compareText(previous, current);
+            if (order === 0) {
+                throw new AffectedUnitExecutionError(
+                    'plan-selection-duplicate',
+                    `selectedSpecs contains duplicate path ${JSON.stringify(current)}`
+                );
             }
-            previous = current;
+            if (order > 0) {
+                throw new AffectedUnitExecutionError(
+                    'plan-selection-unsorted',
+                    `selectedSpecs must be sorted; ${JSON.stringify(current)} follows ${JSON.stringify(previous)}`
+                );
+            }
         }
-        if (selectedCount !== selectedSpecs.length) {
+        previous = current;
+    }
+    if (selectedCount !== selectedSpecs.length) {
+        throw new AffectedUnitExecutionError(
+            'plan-selection-count-mismatch',
+            `selectedCount ${selectedCount} does not match selectedSpecs length ${selectedSpecs.length}`
+        );
+    }
+}
+
+function validateSelection(
+    outcome: AffectedUnitOutcome,
+    selectedSpecs: readonly string[],
+    selectedCount: number,
+    affectedCount: number | null
+): void {
+    if (outcome === 'affected' || outcome === 'partial') {
+        validateSelectedSpecs(outcome, selectedSpecs, selectedCount);
+        if (outcome === 'affected') {
+            if (affectedCount !== selectedCount) {
+                throw new AffectedUnitExecutionError(
+                    'plan-affected-count-mismatch',
+                    `outcome affected requires affectedCount ${selectedCount}, received ${String(affectedCount)}`
+                );
+            }
+            return;
+        }
+        if (affectedCount === null || affectedCount < selectedCount) {
             throw new AffectedUnitExecutionError(
-                'plan-selection-count-mismatch',
-                `selectedCount ${selectedCount} does not match selectedSpecs length ${selectedSpecs.length}`
+                'plan-affected-count-invalid',
+                `outcome partial requires affectedCount at least selectedCount ${selectedCount}, received ${String(affectedCount)}`
             );
         }
         return;
@@ -231,6 +267,67 @@ function validateSelection(
             `outcome ${outcome} requires an empty selectedSpecs list and selectedCount 0`
         );
     }
+    if (outcome === 'not-applicable' && affectedCount !== null && affectedCount !== 0) {
+        throw new AffectedUnitExecutionError(
+            'plan-affected-count-invalid',
+            `outcome not-applicable requires affectedCount null or 0, received ${String(affectedCount)}`
+        );
+    }
+    if (outcome === 'full' && affectedCount !== null) {
+        throw new AffectedUnitExecutionError(
+            'plan-affected-count-invalid',
+            `outcome full requires affectedCount null, received ${String(affectedCount)}`
+        );
+    }
+}
+
+function validatePlanCounts(
+    outcome: AffectedUnitOutcome,
+    selectedCount: number,
+    affectedCount: number | null,
+    totalUnitSpecs: number | null,
+    skippedCount: number | null
+): void {
+    const requiresUnitPopulation = outcome === 'affected' || outcome === 'partial';
+    if (totalUnitSpecs === null) {
+        if (requiresUnitPopulation) {
+            throw new AffectedUnitExecutionError(
+                'plan-count-invalid',
+                `outcome ${outcome} requires a numeric totalUnitSpecs`
+            );
+        }
+        if (skippedCount !== null) {
+            throw new AffectedUnitExecutionError(
+                'plan-count-invalid',
+                'skippedCount must be null when totalUnitSpecs is null'
+            );
+        }
+        return;
+    }
+    if (skippedCount === null) {
+        throw new AffectedUnitExecutionError(
+            'plan-count-invalid',
+            'skippedCount must be numeric when totalUnitSpecs is numeric'
+        );
+    }
+    if (selectedCount > totalUnitSpecs) {
+        throw new AffectedUnitExecutionError(
+            'plan-count-invalid',
+            `selectedCount ${selectedCount} exceeds totalUnitSpecs ${totalUnitSpecs}`
+        );
+    }
+    if (skippedCount !== totalUnitSpecs - selectedCount) {
+        throw new AffectedUnitExecutionError(
+            'plan-count-mismatch',
+            `skippedCount ${skippedCount} does not equal totalUnitSpecs ${totalUnitSpecs} minus selectedCount ${selectedCount}`
+        );
+    }
+    if (affectedCount !== null && affectedCount > totalUnitSpecs) {
+        throw new AffectedUnitExecutionError(
+            'plan-count-invalid',
+            `affectedCount ${affectedCount} exceeds totalUnitSpecs ${totalUnitSpecs}`
+        );
+    }
 }
 
 export function validatePlan(
@@ -238,8 +335,11 @@ export function validatePlan(
     root: string,
     env: Readonly<Record<string, string | undefined>>
 ): ValidatedAffectedUnitPlan {
-    if (raw.version !== 1) {
-        throw new AffectedUnitExecutionError('plan-version', `expected version 1, received ${String(raw.version)}`);
+    if (raw.version !== AFFECTED_UNIT_PLAN_VERSION) {
+        throw new AffectedUnitExecutionError(
+            'plan-version',
+            `expected version ${AFFECTED_UNIT_PLAN_VERSION}, received ${String(raw.version)}`
+        );
     }
     if (!manifestDigestMatches(raw)) {
         throw new AffectedUnitExecutionError(
@@ -298,16 +398,18 @@ export function validatePlan(
     }
 
     const reasons = readReasons(raw.reasons);
-    readNullableCount(raw.totalUnitSpecs, 'totalUnitSpecs');
-    readNullableCount(raw.skippedCount, 'skippedCount');
+    const totalUnitSpecs = readNullableCount(raw.totalUnitSpecs, 'totalUnitSpecs');
+    const skippedCount = readNullableCount(raw.skippedCount, 'skippedCount');
     validateEngines(raw.engines);
     validateScopeExclusions(raw.scopeExclusions);
     validateLimitations(raw.limitations);
     const selectedSpecs = readSelectedSpecs(raw.selectedSpecs);
     const selectedCount = readSelectedCount(raw.selectedCount);
-    validateSelection(outcome, selectedSpecs, selectedCount);
+    const affectedCount = readNullableCount(raw.affectedCount, 'affectedCount');
+    validateSelection(outcome, selectedSpecs, selectedCount, affectedCount);
+    validatePlanCounts(outcome, selectedCount, affectedCount, totalUnitSpecs, skippedCount);
 
-    return { outcome, base, head, checkout, selectedSpecs, selectedCount, reasons };
+    return { outcome, base, head, checkout, selectedSpecs, selectedCount, affectedCount, reasons };
 }
 
 function unsafeRepoRelativePathReason(path: string): string | undefined {
@@ -336,13 +438,13 @@ function unsafeRepoRelativePathReason(path: string): string | undefined {
         return 'path contains characters outside the repository spec path shape';
     }
     const segments = path.split('/');
-    if (segments.some((segment) => segment === '')) {
+    if (segments.includes('')) {
         return 'path has an empty segment';
     }
-    if (segments.some((segment) => segment === '.')) {
+    if (segments.includes('.')) {
         return 'path has a "." segment';
     }
-    if (segments.some((segment) => segment === '..')) {
+    if (segments.includes('..')) {
         return 'path has a ".." segment';
     }
     return undefined;

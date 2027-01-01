@@ -181,7 +181,7 @@ impl AudioScheduler {
     /// an upward damper crossing fires the Grand Boule's pedal-down thump, so a
     /// stop that lifted the damper would have the next press sound a noise the
     /// player never made. The foot is the renderer's to remember and to replay
-    /// onto a body the engine builds again (`liveMidiControlLatch.ts`).
+    /// onto a body the engine builds again.
     ///
     /// The seam therefore neither lifts a pedal nor kills the voices one is
     /// holding: a pedalled voice rings on exactly as the foot asks. Silencing
@@ -281,7 +281,7 @@ impl AudioScheduler {
     /// player's hands off the keys, not their foot off the pedal, and an
     /// upward damper crossing would fire the Grand Boule's pedal-down thump on
     /// the next press. The foot is the renderer's to remember and to replay
-    /// onto a body the engine builds again (`liveMidiControlLatch.ts`).
+    /// onto a body the engine builds again.
     ///
     /// That foot is the player's. A pedal the note store pressed is
     /// arrangement material, and the edge owes it a lift exactly as it owes a

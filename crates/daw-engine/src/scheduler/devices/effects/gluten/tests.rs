@@ -33,11 +33,10 @@ const GLUTEN_RATE: f32 = 48_000.0;
 ///
 /// `topology` is 2 (the FET compressor) rather than 0: `style`'s Glue
 /// preset ahead of it selects the VCA, so a body that lands `topology`
-/// before `style` — the order this law replaced (#4709) — leaves the VCA
+/// before `style` leaves the VCA
 /// engaged while the reference runs the FET, rendering a different
 /// compressor entirely — making the order among the three
-/// macros audible here, not only in the mapper's own batch spec
-/// (`set_device_parameters_routes_a_gluten_batch_macros_first`).
+/// macros audible here, not only in the mapper's own batch handling.
 const GLUTEN_PATCH: [(&str, f32); 8] = [
     ("style", 0.0),
     ("topology", 2.0),
@@ -63,7 +62,7 @@ fn gluten_patch() -> Vec<(BuiltinParamName, f32)> {
 }
 
 /// A track carrying a ramp clip through a Gluten insert, placed the way
-/// `commands/graph.rs` places a built-in effect: registered detached with
+/// the graph command places a built-in effect: registered detached with
 /// no note store, then spliced at the head of the chain.
 fn track_with_gluten(harness: &mut Harness, frames: usize, patch: &[(BuiltinParamName, f32)]) {
     track_with_ramp_clip(harness, 1, 101, frames);

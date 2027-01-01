@@ -232,7 +232,8 @@ fn a_transport_stop_silences_a_levain_body_pedalled_at_a_partial_position() {
 /// coming up and a stop without allocating.
 ///
 /// A controller and a stop are both applied on the audio thread, inside the
-/// command drain, so they are held to ADR 0020 exactly as a render is. The
+/// command drain, so they are held to the same zero-allocation rule exactly
+/// as a render is. The
 /// pedal has two routes through the instrument — a press that makes every
 /// later note-off defer, and a lift that fires the whole deferred queue
 /// (`LevainEngine::handle_cc`) — and `silence_pedal_held_voices` has a
@@ -245,7 +246,7 @@ fn a_transport_stop_silences_a_levain_body_pedalled_at_a_partial_position() {
 /// a guard holding controllers alone would never enter those paths.
 ///
 /// The bank is loaded outside the guard, where a sampler's samples, zone
-/// map and mic mixer are legitimately allocated (ADR 0020); everything the
+/// map and mic mixer are legitimately allocated; everything the
 /// audio thread would do is inside it, first block included, because a
 /// sampler that grew a buffer on its first tick would otherwise spend that
 /// growth where nothing was watching.

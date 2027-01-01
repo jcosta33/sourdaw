@@ -20,7 +20,7 @@ use super::*;
 ///
 /// The body is built outside the guard, where its look-ahead rings,
 /// its dry delay line and its loudness meters are legitimately
-/// allocated (ADR 0020), and it is registered and spliced the way the
+/// allocated, and it is registered and spliced the way the
 /// mapper registers an insert — detached with no note store, then
 /// placed on the chain — so what runs inside the guard is the whole
 /// callback path a strip carrying the device takes, not the body

@@ -14,6 +14,7 @@ import { closeCommandPalette } from '#/modules/WorkspaceShell/useCases';
 import { cn } from '#/utils/Styles/cn';
 
 import { type CommandContext } from '../../models/CommandContext';
+import { COMMAND_PALETTE_LABELS } from '../../useCases/commandPaletteLabels';
 import { getCommandContext } from '../../useCases/getCommandContext';
 import { getCommandInapplicabilityReason } from '../../useCases/getCommandInapplicabilityReason';
 
@@ -248,7 +249,7 @@ export const CommandPalette = (): ReactElement | null => {
                 }}
                 onCloseAutoFocus={keepCommandFocus}
             >
-                <DialogTitle className="sr-only">Command Palette</DialogTitle>
+                <DialogTitle className="sr-only">{COMMAND_PALETTE_LABELS.title}</DialogTitle>
                 <Row className="daw-header-band rounded-t-lg px-3">
                     <span className="mr-2 text-sm text-muted-foreground">&gt;</span>
                     <Input

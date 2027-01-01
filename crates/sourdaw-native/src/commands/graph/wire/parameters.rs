@@ -3,11 +3,10 @@ use serde::Deserialize;
 
 /// The most parameters one `set-device-parameters` record may carry.
 ///
-/// Sized from the wire producer, not any claimed instrument vocabulary:
-/// `mapFermenterPatchToDspPatch` (`src/modules/Fermenter/useCases/
-/// fermenterParamBridge/`) emits one key per patch field plus one per
-/// `macros` slot, and 128 holds one full patch with headroom; the
-/// TypeScript mirror of this ceiling is what pins that fit. Whether the
+/// Sized from the wire producer, not any claimed instrument vocabulary: a
+/// full patch emits one key per patch field plus one per `macros` slot, and
+/// 128 holds one full patch with headroom; the TypeScript mirror of this
+/// ceiling is what pins that fit. Whether the
 /// instrument honours a key is its own affair; a well-shaped name it does
 /// not recognize is simply a silent no-op there. The ceiling is charged
 /// against the record's length before any key is resolved, so a hostile

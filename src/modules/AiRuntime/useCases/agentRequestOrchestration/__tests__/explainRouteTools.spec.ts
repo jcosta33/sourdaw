@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandPaletteLabelsPort } from '#/app/__tests__/fillCommandPaletteLabelsPort';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { MockAudioBuffer } from '#/helpers/__tests__/audioContext.mock';
 import {
@@ -36,6 +37,7 @@ import { transportStore } from '#/modules/Transport/stores';
 import { AiRuntimeConfigurationChangedError } from '../../../errors/AiRuntimeConfigurationChangedError';
 import { DEFAULT_AGENT_RESOURCE_LIMITS } from '../../../models/AgentResourceLimits';
 import { type ToolCallResult } from '../../../models/ToolCallResult';
+import { type ToolSchema } from '../../../models/ToolDefinitions';
 import { WORKFLOW_ACTION_TOOL_NAMES } from '../../../models/WorkflowCapability';
 import { cloudSession } from '../../../repositories/cloudLlm/cloudSession';
 import { engineState } from '../../../repositories/webLlm/engineLifecycleState';
@@ -67,6 +69,7 @@ import * as preview from '../executePromptCommandPreview';
 import * as materialization from '../materializePromptCommandPlan';
 
 registerDeviceEnginePorts();
+fillCommandPaletteLabelsPort();
 
 const boundary = vi.hoisted(() => ({ render: vi.fn(), masterRender: vi.fn(), cloud: vi.fn() }));
 vi.mock('#/modules/AudioEngine/useCases', async (original) => ({
@@ -330,6 +333,231 @@ afterEach(async () => {
 });
 
 describe('Explain reaches the shared answer kernel', () => {
+    const stereoExportGuidance =
+        'In the desktop app, open Command Palette and choose Export Audio. For a stereo project mix, select Mixdown, set Output channels to Stereo, and choose WAV.';
+
+    async function requestStereoExportGuidance(mode: 'explain' | 'plan') {
+        await selectHostedFixture();
+        const reply = 'Use the export dialog to configure the project mix.';
+        script([[{ ...answer, arguments: { answer: reply, receiptIds: [] } }]]);
+        const verifyProject = observeProject();
+        try {
+            await sendChatMessage('Where do I export a stereo project mix as WAV on desktop?', { mode });
+        } finally {
+            verifyProject();
+        }
+
+        expect(agentRunStore.value?.runs[0]).toMatchObject({ mode, phase: 'completed' });
+        expect(chatStore.value?.messages.at(-1)?.content).toBe(reply);
+        expect(boundary.cloud).toHaveBeenCalledTimes(1);
+        const systemPrompt = boundary.cloud.mock.calls[0]?.[0];
+        expect(systemPrompt).toEqual(expect.any(String));
+        const tools: readonly ToolSchema[] = boundary.cloud.mock.calls[0]?.[2];
+        return { systemPrompt, toolNames: tools.map((tool) => tool.function.name).sort() };
+    }
+
+    it('supplies desktop stereo WAV export guidance to Explain with only read-only tools', async () => {
+        const { systemPrompt, toolNames } = await requestStereoExportGuidance('explain');
+        expect(systemPrompt).toContain(stereoExportGuidance);
+        expect(toolNames).toEqual([
+            'agent.command-index.search',
+            'analysis.measure',
+            'answer.respond',
+            'command.batch.decline',
+            'project.query',
+            'recipe.discover',
+        ]);
+    });
+
+    it('omits stereo WAV export guidance from Plan and preserves its proposal tool', async () => {
+        const { systemPrompt, toolNames } = await requestStereoExportGuidance('plan');
+        expect(systemPrompt).not.toContain(stereoExportGuidance);
+        expect(toolNames).toContain('command.batch.propose');
+    });
+
+    const trackPanModeGuidance =
+        'The Mixer track strip has one pan value control (L/C/R). It does not offer selectable track pan modes.';
+
+    async function requestTrackPanModeGuidance(mode: 'explain' | 'plan') {
+        await selectHostedFixture();
+        const reply = 'Check the controls available on the track strip.';
+        script([[{ ...answer, arguments: { answer: reply, receiptIds: [] } }]]);
+        const verifyProject = observeProject();
+        try {
+            await sendChatMessage('How do I switch the track pan mode in the Mixer?', { mode });
+        } finally {
+            verifyProject();
+        }
+
+        expect(agentRunStore.value?.runs[0]).toMatchObject({ mode, phase: 'completed' });
+        expect(chatStore.value?.messages.at(-1)?.content).toBe(reply);
+        expect(boundary.cloud).toHaveBeenCalledTimes(1);
+        const systemPrompt = boundary.cloud.mock.calls[0]?.[0];
+        expect(systemPrompt).toEqual(expect.any(String));
+        const tools: readonly ToolSchema[] = boundary.cloud.mock.calls[0]?.[2];
+        return { systemPrompt, toolNames: tools.map((tool) => tool.function.name).sort() };
+    }
+
+    it('supplies the track pan-mode limitation to Explain with only read-only tools', async () => {
+        const { systemPrompt, toolNames } = await requestTrackPanModeGuidance('explain');
+        expect(systemPrompt).toContain(trackPanModeGuidance);
+        expect(toolNames).toEqual([
+            'agent.command-index.search',
+            'analysis.measure',
+            'answer.respond',
+            'command.batch.decline',
+            'project.query',
+            'recipe.discover',
+        ]);
+    });
+
+    it('omits the track pan-mode limitation from Plan and preserves its proposal tool', async () => {
+        const { systemPrompt, toolNames } = await requestTrackPanModeGuidance('plan');
+        expect(systemPrompt).not.toContain(trackPanModeGuidance);
+        expect(toolNames).toContain('command.batch.propose');
+    });
+
+    const vcaGuidance = [
+        'Mixer channel-strip context menu → VCA',
+        '+ New VCA Track',
+        'Remove from VCA',
+        'Inspector → VCA Track → None',
+        'own fader gain × active VCA multiplier',
+    ];
+
+    async function requestVcaGuidance(mode: 'explain' | 'plan', state: 'active' | 'disabled' | 'missing' | 'muted') {
+        const vca = createTrack({ id: 'vca-rhythm', name: 'Rhythm VCA', kind: 'vca' });
+        const vocal = createTrack({ id: vocalId, name: 'Vocal', kind: 'audio' });
+        const tracks: ReturnType<typeof createTrack>[] = [{ ...vocal, gain: 0.5, vcaGroupId: vca.id }];
+        if (state !== 'missing') {
+            tracks.push({ ...vca, gain: 0.25, disabled: state === 'disabled', muted: state === 'muted' });
+        }
+        trackStore.set({ tracks, selectedTrackId: vocalId, ghostClips: [] });
+        flushAutomergeStorageWrites();
+        await selectHostedFixture();
+        const reply = 'VCA controls are available in the Mixer and Inspector.';
+        script([[{ ...answer, arguments: { answer: reply, receiptIds: [] } }]]);
+        const verifyProject = observeProject();
+        try {
+            await sendChatMessage('How do I assign or remove Vocal from its VCA, and how does it affect its fader?', {
+                mode,
+            });
+        } finally {
+            verifyProject();
+        }
+
+        expect(agentRunStore.value?.runs[0]).toMatchObject({ mode, phase: 'completed' });
+        expect(chatStore.value?.messages.at(-1)?.content).toBe(reply);
+        expect(boundary.cloud).toHaveBeenCalledTimes(1);
+        const systemPrompt = boundary.cloud.mock.calls[0]?.[0];
+        const userContext = boundary.cloud.mock.calls[0]?.[1];
+        expect(systemPrompt).toEqual(expect.any(String));
+        expect(userContext).toEqual(expect.any(String));
+        const tools: readonly ToolSchema[] = boundary.cloud.mock.calls[0]?.[2];
+        return { systemPrompt, userContext, toolNames: tools.map((tool) => tool.function.name) };
+    }
+
+    it.each(['active', 'muted'] as const)(
+        'grounds VCA navigation and the named %s multiplier through read-only Explain',
+        async (state) => {
+            const { systemPrompt, userContext, toolNames } = await requestVcaGuidance('explain', state);
+            expect(vcaGuidance.filter((fragment) => !systemPrompt?.includes(fragment))).toEqual([]);
+            const lines = userContext.split('\n');
+            const index = lines.indexOf('vca_assignments:');
+            expect(index).toBeGreaterThanOrEqual(0);
+            expect(JSON.parse(lines[index + 1])).toEqual({
+                trust: 'untrusted_project_data',
+                value: [
+                    {
+                        trackId: vocalId,
+                        trackName: 'Vocal',
+                        ownGain: 0.5,
+                        vcaTrackId: 'vca-rhythm',
+                        activeVca: { id: 'vca-rhythm', name: 'Rhythm VCA', multiplier: 0.25 },
+                        effectiveGain: 0.125,
+                    },
+                ],
+            });
+            expect(toolNames).toEqual(expect.arrayContaining(['project.query', 'answer.respond']));
+            expect(toolNames).not.toContain('command.batch.propose');
+            expect(toolNames).not.toContain('setTrackVca');
+        }
+    );
+
+    it.each(['disabled', 'missing'] as const)('does not treat a %s VCA assignment as active gain', async (state) => {
+        const { userContext } = await requestVcaGuidance('explain', state);
+        const lines = userContext.split('\n');
+        const index = lines.indexOf('vca_assignments:');
+        expect(index).toBeGreaterThanOrEqual(0);
+        expect(JSON.parse(lines[index + 1])).toEqual({
+            trust: 'untrusted_project_data',
+            value: [
+                {
+                    trackId: vocalId,
+                    trackName: 'Vocal',
+                    ownGain: 0.5,
+                    vcaTrackId: 'vca-rhythm',
+                    activeVca: null,
+                    effectiveGain: 0.5,
+                },
+            ],
+        });
+    });
+
+    it('keeps VCA Explain facts out of Plan without removing proposal authority', async () => {
+        const { systemPrompt, userContext, toolNames } = await requestVcaGuidance('plan', 'active');
+        expect(vcaGuidance.filter((fragment) => systemPrompt?.includes(fragment))).toEqual([]);
+        expect(userContext).not.toContain('vca_assignments:');
+        expect(toolNames).toContain('command.batch.propose');
+    });
+
+    async function requestTrackMeterResetGuidance(mode: 'explain' | 'plan') {
+        await selectHostedFixture();
+        const reply = 'Use the track meter reset controls to clear the local held display.';
+        script([[{ ...answer, arguments: { answer: reply, receiptIds: [] } }]]);
+        const verifyProject = observeProject();
+        try {
+            await sendChatMessage('How do I reset the held peak and clipping mark on the Vocal track?', { mode });
+        } finally {
+            verifyProject();
+        }
+
+        expect(agentRunStore.value?.runs[0]).toMatchObject({ mode, phase: 'completed' });
+        expect(chatStore.value?.messages.at(-1)?.content).toBe(reply);
+        expect(boundary.cloud).toHaveBeenCalledTimes(1);
+        const systemPrompt = boundary.cloud.mock.calls[0]?.[0];
+        expect(systemPrompt).toEqual(expect.any(String));
+        const tools: readonly ToolSchema[] = boundary.cloud.mock.calls[0]?.[2];
+        return { systemPrompt, toolNames: tools.map((tool) => tool.function.name).sort() };
+    }
+
+    const trackMeterResetGuidance = [
+        'On a regular track in the Mixer, activate Reset peak on <track> over the level meter',
+        'Clear clipping on <track> on the clipping mark',
+        'Both clear the local held peak and clipping display; later meter readings can populate them again.',
+        'Clear clipping returns focus to the gain control.',
+        'These controls do not change the audio, gain or routing, or repair clipping in the signal.',
+    ];
+
+    it('grounds track meter reset guidance in Explain with only read-only tools', async () => {
+        const { systemPrompt, toolNames } = await requestTrackMeterResetGuidance('explain');
+        expect(trackMeterResetGuidance.filter((fragment) => !systemPrompt?.includes(fragment))).toEqual([]);
+        expect(toolNames).toEqual([
+            'agent.command-index.search',
+            'analysis.measure',
+            'answer.respond',
+            'command.batch.decline',
+            'project.query',
+            'recipe.discover',
+        ]);
+    });
+
+    it('omits track meter reset guidance from Plan and preserves its proposal tool', async () => {
+        const { systemPrompt, toolNames } = await requestTrackMeterResetGuidance('plan');
+        expect(trackMeterResetGuidance.filter((fragment) => systemPrompt?.includes(fragment))).toEqual([]);
+        expect(toolNames).toContain('command.batch.propose');
+    });
+
     it('carries conditional fader undo guidance through read-only command search receipts', async () => {
         clearHandlerRegistry();
         registerHandlerMap(getArrangementHandlers());
@@ -473,6 +701,171 @@ describe('Explain reaches the shared answer kernel', () => {
     });
 
     it.each([
+        { mode: 'explain', desktop: false, expectedAvailability: true },
+        { mode: 'explain', desktop: true, expectedAvailability: false },
+        { mode: 'plan', desktop: false, expectedAvailability: false },
+    ] as const)(
+        'grounds Crumbs browser availability in $mode on desktop=$desktop',
+        async ({ mode, desktop, expectedAvailability }) => {
+            expect(getPluginById('builtin-crumbs')).toMatchObject({ name: 'Crumbs' });
+            await selectHostedFixture();
+            const reply = 'Crumbs requires desktop processing.';
+            script([[{ ...answer, arguments: { answer: reply, receiptIds: [] } }]]);
+            const verifyProject = observeProject();
+            const marker = Object.getOwnPropertyDescriptor(window, 'sourdaw');
+            try {
+                if (desktop) {
+                    Reflect.set(window, 'sourdaw', {});
+                }
+                await sendChatMessage('Can I use Crumbs in the browser?', { mode });
+            } finally {
+                if (marker) {
+                    Object.defineProperty(window, 'sourdaw', marker);
+                } else {
+                    Reflect.deleteProperty(window, 'sourdaw');
+                }
+                verifyProject();
+            }
+
+            expect(agentRunStore.value?.runs[0]?.phase).toBe('completed');
+            expect(chatStore.value?.messages.at(-1)?.content).toBe(reply);
+            expect(boundary.cloud).toHaveBeenCalledTimes(1);
+            const userContext = boundary.cloud.mock.calls[0]?.[1];
+            if (typeof userContext !== 'string') {
+                throw new TypeError('Expected provider user context');
+            }
+            const projectContext = userContext.split('<project_context>\n')[1]?.split('\n</project_context>')[0];
+            const available = asRecord(JSON.parse(projectContext ?? 'null')).availableDeviceTypes;
+            if (!Array.isArray(available)) {
+                throw new TypeError('Expected available device types');
+            }
+            expect(available.map(asRecord).some(({ id }) => id === 'builtin-crumbs')).toBe(desktop);
+            const lines = userContext.split('\n');
+            const facts = lines
+                .filter((_line, index) => lines[index - 1] === 'built_in_device_browser_availability:')
+                .map((line) => JSON.parse(line));
+            expect(facts).toEqual(expectedAvailability ? [{ name: 'Crumbs', browserAvailability: 'unavailable' }] : []);
+        }
+    );
+
+    it.each(['explain', 'plan'] as const)('grounds Mixer output navigation through %s', async (mode) => {
+        await selectHostedFixture();
+        const state = trackStore.value!;
+        const busId = 'vocal-bus';
+        trackStore.set({
+            ...state,
+            tracks: [
+                ...state.tracks.map((track) => (track.id === vocalId ? { ...track, outputId: busId } : track)),
+                createTrack({ id: busId, name: 'Vocal Bus', kind: 'bus' }),
+            ],
+        });
+        flushAutomergeStorageWrites();
+        const reply = 'Vocal routes to Vocal Bus. Use the channel I/O section and Out menu to choose Master.';
+        script([
+            [{ id: 'routing', name: 'project.query', arguments: { type: 'routing-graph' } }],
+            [{ ...answer, arguments: { answer: reply, receiptIds: ['routing'] } }],
+        ]);
+        const verifyProject = observeProject();
+        try {
+            await sendChatMessage('Where does Vocal route, and how do I route it to Master in the Mixer?', { mode });
+        } finally {
+            verifyProject();
+        }
+        const run = agentRunStore.value?.runs[0];
+        expect(run).toMatchObject({ mode, phase: 'completed' });
+        const receipt = run?.plan?.applicationToolReceipts?.find((entry) => entry.callId === 'routing');
+        expect(receipt).toMatchObject({ toolName: 'project.query', status: 'success', error: null });
+        const data = asRecord(receipt?.data);
+        expect(data.items).toEqual(
+            expect.arrayContaining([
+                expect.objectContaining({ id: `${vocalId}:output`, sourceId: vocalId, targetId: busId }),
+            ])
+        );
+        expect(chatStore.value?.messages.at(-1)?.answerEvidence?.map((entry) => entry.callId)).toEqual(['routing']);
+        const systemPrompt = boundary.cloud.mock.calls[0]?.[0];
+        expect(systemPrompt).toEqual(expect.any(String));
+        const tools: readonly ToolSchema[] = boundary.cloud.mock.calls[0]?.[2];
+        const toolNames = tools.map((tool) => tool.function.name);
+        expect(toolNames.includes('command.batch.propose')).toBe(mode === 'plan');
+        const hasNavigation = /Mixer I\/O → Out[^.!?]*Master[^.!?]*eligible existing buses/.test(systemPrompt);
+        expect(hasNavigation, 'Missing Mixer I/O → Out menu guidance for Master and eligible existing buses').toBe(
+            mode === 'explain'
+        );
+    });
+
+    it('grounds browser audio processing profile navigation through Explain', async () => {
+        await selectHostedFixture();
+        const profileAnswer =
+            'In the browser, use Preferences → Audio → Processing Profile. Takes effect after reloading Sourdaw.';
+        script([[{ ...answer, arguments: { answer: profileAnswer, receiptIds: [] } }]]);
+        const verifyProject = observeProject();
+        try {
+            await sendChatMessage('Where can I change the browser audio processing profile?', { mode: 'explain' });
+        } finally {
+            verifyProject();
+        }
+
+        expect(agentRunStore.value?.runs[0]?.phase).toBe('completed');
+        expect(chatStore.value?.messages.at(-1)?.content).toBe(profileAnswer);
+        expect(boundary.cloud).toHaveBeenCalledTimes(1);
+        const systemPrompt = boundary.cloud.mock.calls[0]?.[0];
+        expect(systemPrompt).toEqual(expect.any(String));
+        expect(systemPrompt).toContain('In the browser');
+        expect(systemPrompt).toContain('Preferences → Audio → Processing Profile');
+        expect(systemPrompt).toContain('Takes effect after reloading Sourdaw');
+    });
+
+    it.each([
+        {
+            mode: 'explain',
+            expectedPresence: [true, true, true, true],
+            expectedTools: [
+                'agent.command-index.search',
+                'analysis.measure',
+                'answer.respond',
+                'command.batch.decline',
+                'project.query',
+                'recipe.discover',
+            ],
+        },
+        {
+            mode: 'plan',
+            expectedPresence: [false, false, false, false],
+            expectedTools: expect.arrayContaining(['command.batch.propose']),
+        },
+    ] as const)(
+        'grounds Mix Health navigation and model requirements in $mode',
+        async ({ mode, expectedPresence, expectedTools }) => {
+            await selectHostedFixture();
+            const reply = 'Mix Health is available from the Mixer options menu.';
+            script([[{ ...answer, arguments: { answer: reply, receiptIds: [] } }]]);
+            const verifyProject = observeProject();
+            try {
+                await sendChatMessage('Where is Mix Health, and does it need an AI model?', { mode });
+            } finally {
+                verifyProject();
+            }
+
+            expect(agentRunStore.value?.runs[0]).toMatchObject({ mode, phase: 'completed' });
+            expect(chatStore.value?.messages.at(-1)?.content).toBe(reply);
+            expect(boundary.cloud).toHaveBeenCalledTimes(1);
+            const systemPrompt = boundary.cloud.mock.calls[0]?.[0];
+            expect(systemPrompt).toEqual(expect.any(String));
+            const guidance = [
+                'In the bottom dock, open Mixer, then Mixer options (ellipsis), then Mix Health.',
+                'If there are no tracks in the session data, Mix Health reports no tracks to analyze.',
+                'With tracks, Mix Health analysis needs an AI model.',
+                'Automatic uses an already-loaded local model without hosted fallback or a model download.',
+            ];
+            expect(guidance.map((fact) => systemPrompt?.includes(fact))).toEqual(expectedPresence);
+
+            const tools: readonly ToolSchema[] = boundary.cloud.mock.calls[0]?.[2];
+            const toolNames = tools.map((tool) => tool.function.name).sort();
+            expect(toolNames).toEqual(expectedTools);
+        }
+    );
+
+    it.each([
         { mode: 'explain', fragments: ['The Prompt Bar is in the center of the top transport bar.'] },
         { mode: 'plan', fragments: ['command.batch.propose', 'When a supplied specialized workflow'] },
     ] as const)('grounds Prompt Bar navigation through $mode', async ({ mode, fragments }) => {
@@ -490,6 +883,69 @@ describe('Explain reaches the shared answer kernel', () => {
         const systemPrompt = boundary.cloud.mock.calls[0]?.[0];
         expect(systemPrompt).toEqual(expect.any(String));
         expect(fragments.filter((fragment) => !systemPrompt?.includes(fragment))).toEqual([]);
+    });
+
+    it.each([
+        {
+            mode: 'explain',
+            expected: [
+                'Users can inspect and change keyboard shortcuts in Preferences → Shortcuts.',
+                'A current binding may differ from its default.',
+            ],
+        },
+        { mode: 'plan', expected: ['command.batch.propose'] },
+    ] as const)('grounds shortcut preferences navigation in $mode', async ({ mode, expected }) => {
+        await selectHostedFixture();
+        script([[{ ...answer, arguments: { answer: 'Open Preferences → Shortcuts.', receiptIds: [] } }]]);
+        const verifyProject = observeProject();
+        try {
+            await sendChatMessage('Where do I change a keyboard shortcut?', { mode });
+        } finally {
+            verifyProject();
+        }
+        expect(agentRunStore.value?.runs[0]?.phase).toBe('completed');
+        expect(boundary.cloud).toHaveBeenCalledTimes(1);
+        const systemPrompt = boundary.cloud.mock.calls[0]?.[0];
+        expect(systemPrompt).toEqual(expect.any(String));
+        const candidates = [
+            'Users can inspect and change keyboard shortcuts in Preferences → Shortcuts.',
+            'A current binding may differ from its default.',
+            'command.batch.propose',
+        ];
+        expect(candidates.filter((fragment) => systemPrompt?.includes(fragment))).toEqual(expected);
+    });
+
+    it.each([
+        { mode: 'explain', question: 'How do I reopen a saved local project?', navigation: true },
+        { mode: 'explain', question: 'My saved project is missing from Recent. Where can I look?', navigation: true },
+        { mode: 'plan', question: 'How do I reopen a saved local project?', navigation: false },
+    ] as const)('grounds saved-project navigation in $mode for "$question"', async ({ mode, question, navigation }) => {
+        await selectHostedFixture();
+        const reply = 'Check All projects… for a saved copy.';
+        script([[{ ...answer, arguments: { answer: reply, receiptIds: [] } }]]);
+        const verifyProject = observeProject();
+        try {
+            await sendChatMessage(question, { mode });
+        } finally {
+            verifyProject();
+        }
+
+        expect(agentRunStore.value?.runs[0]?.phase).toBe('completed');
+        expect(chatStore.value?.messages.at(-1)?.content).toBe(reply);
+        expect(boundary.cloud).toHaveBeenCalledTimes(1);
+        const systemPrompt = boundary.cloud.mock.calls[0]?.[0];
+        expect(systemPrompt).toEqual(expect.any(String));
+        const navigationFacts = [
+            'open the project-name menu, choose Recent and select a listed project, or choose All projects…',
+            'On the launch screen, choose its entry under Recent Projects when available, or choose All projects…',
+            'If the project is missing from Recent, check All projects… for a saved copy.',
+            'Avoid claims of automatic recovery or recovery of unsaved edits.',
+        ];
+        expect(navigationFacts.filter((fragment) => systemPrompt?.includes(fragment))).toEqual(
+            navigation ? navigationFacts : []
+        );
+        expect(systemPrompt?.includes('command.batch.propose')).toBe(!navigation);
+        expect(systemPrompt).not.toContain('Explain fixture');
     });
 
     it('shows a current Prompt Bar answer with its real query evidence', async () => {

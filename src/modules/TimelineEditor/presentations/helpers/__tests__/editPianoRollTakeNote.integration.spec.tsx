@@ -20,7 +20,13 @@ import {
     resolveClipsWithComping,
     setTrackStoreState,
 } from '#/modules/Arrangement/useCases';
-import { clearHandlerRegistry, macroStore, registerHandlerMap, undoStore } from '#/modules/Command/stores';
+import {
+    clearHandlerRegistry,
+    macroStore,
+    registerHandlerMap,
+    undoHistoryStore,
+    undoStore,
+} from '#/modules/Command/stores';
 import {
     clearUndoHistory,
     redo,
@@ -48,6 +54,7 @@ import {
     type PromptPayload,
     setNotificationEventBus,
 } from '#/utils/Notification/notificationEventBus';
+import { createSeededRandom } from '#/utils/SeededRandom/SeededRandom';
 
 import { usePianoRollInteractions } from '../../hooks/usePianoRollInteractions';
 import { PianoRollContextMenu } from '../../views/ClipView/PianoRollContextMenu';
@@ -58,6 +65,7 @@ import {
 } from '../applyPianoRollTakeMenuAction';
 import { editPianoRollTakeNote, insertPianoRollTakeNote } from '../editPianoRollTakeNote';
 import { ROW_HEIGHT } from '../pianoRollConstants';
+import { createPianoRollPointedSignal } from '../pianoRollPointedSignal';
 import { movePianoRollTakeRows } from '../pianoRollTakeRowActions';
 
 beforeEach(() => {
@@ -240,6 +248,7 @@ function SelectedNoteEditor({
     const handlers = usePianoRollInteractions({
         canvasRef,
         scrollRef: { current: null },
+        pointed: createPianoRollPointedSignal(),
         clipId: 'clip',
         trackId: 'track',
         notes: [...projection.baseNotes, ...projection.notes],
@@ -559,7 +568,7 @@ describe('selected piano roll Command callbacks', () => {
         }
         render(createElement(SelectedNoteEditor, { projection, viewId: view.id }));
         const canvas = screen.getByLabelText('selected-note-editor');
-        const y = 22 + (127 - expressive.pitch) * 16 + 8;
+        const y = 18 + (127 - expressive.pitch) * 16 + 8;
 
         fireEvent.mouseDown(canvas, { clientX: 76, clientY: y });
         fireEvent.mouseMove(canvas, { clientX: 56, clientY: y });
@@ -622,7 +631,7 @@ describe('selected piano roll Command callbacks', () => {
             takeLaneStore.value
         );
         render(createElement(SelectedNoteEditor, { projection, stepInput: true }));
-        const y = 22 + (127 - 70) * 16 + 8;
+        const y = 18 + (127 - 70) * 16 + 8;
         fireEvent.mouseDown(screen.getByLabelText('selected-note-editor'), { clientX: 120, clientY: y });
         await waitFor(() => expect(rows()?.map((takeRows) => takeRows?.length)).toEqual([4, 4]));
         const inserted = rows()?.[0]?.find((note) => note.pitch === 70);
@@ -652,7 +661,7 @@ describe('selected piano roll Command callbacks', () => {
         );
         const canvas = screen.getByLabelText('selected-note-editor');
         const x = aliases[0].startBeat * 40 + 20;
-        const y = 22 + (127 - aliases[0].pitch) * 16 + 8;
+        const y = 18 + (127 - aliases[0].pitch) * 16 + 8;
         fireEvent.mouseDown(canvas, { clientX: x, clientY: y });
         fireEvent.mouseMove(canvas, { clientX: x + 20, clientY: y });
         fireEvent.mouseUp(canvas, { clientX: x + 20, clientY: y });
@@ -694,7 +703,7 @@ describe('selected piano roll Command callbacks', () => {
         render(createElement(SelectedNoteEditor, { projection, selectedIds: new Set([frozen.id, base.id]) }));
         const canvas = screen.getByLabelText('selected-note-editor');
         const x = frozen.startBeat * 40 + 20;
-        const y = 22 + (127 - frozen.pitch) * 16 + 8;
+        const y = 18 + (127 - frozen.pitch) * 16 + 8;
         fireEvent.mouseDown(canvas, { clientX: x, clientY: y });
         fireEvent.mouseMove(canvas, { clientX: x + 20, clientY: y });
         fireEvent.mouseUp(canvas, { clientX: x + 20, clientY: y });
@@ -1563,6 +1572,149 @@ describe('selected piano roll Command callbacks', () => {
         expect(baseStarts()).toEqual([7.98, 7.98]);
         await redo();
         expect(baseStarts()[1]).toBeCloseTo(7.99, 9);
+    });
+
+    it('keeps source-zero take and base notes at the origin while humanizing a mixed phrase', async () => {
+        mixedGapProjection();
+        const lane = takeLaneStore.value?.lanes[0];
+        if (!lane) {
+            throw new Error('Expected take lane');
+        }
+        const takeNote = { id: 'take-zero', pitch: 62, startBeat: 0, duration: 0.5, velocity: 87 };
+        const baseNote = { id: 'base-zero', pitch: 62, startBeat: 0, duration: 0.5, velocity: 87 };
+        takeLaneStore.set({
+            lanes: [
+                {
+                    ...lane,
+                    activeCompRegions: [{ startBeat: 8, endBeat: 12, takeId: 'second' }],
+                    takes: lane.takes.map((take) => {
+                        if (take.midiSource?.sourceClipId !== 'second-source') {
+                            return take;
+                        }
+                        return {
+                            ...take,
+                            midiSource: {
+                                ...take.midiSource,
+                                sourceEntryBeat: 0,
+                                sourceEndBeat: 4,
+                                phaseHeadBeat: 8,
+                                rows: { ...take.midiSource.rows, notes: { present: true as const, value: [takeNote] } },
+                            },
+                        };
+                    }),
+                },
+            ],
+        });
+        midiStore.set({ ccByClipId: {}, pitchBendByClipId: {}, notesByClipId: { clip: [baseNote] } });
+        flushAutomergeStorageWrites();
+        const projection = projectPianoRollTakeNotes(
+            { id: 'clip', startBeat: 0, endBeat: 12 },
+            'track',
+            takeLaneStore.value,
+            [baseNote]
+        );
+        const takeView = projection.notes.find((note) => {
+            return projection.ownersByViewId.get(note.id)?.row.id === takeNote.id;
+        });
+        const baseView = projection.baseNotes.find((note) => {
+            return projection.baseOwnersByViewId.get(note.id)?.row.id === baseNote.id;
+        });
+        if (!takeView || !baseView) {
+            throw new Error('Expected source-zero take and base views');
+        }
+        expect(projection.ownersByViewId.get(takeView.id)?.row.startBeat).toBe(0);
+        expect(projection.baseOwnersByViewId.get(baseView.id)?.row.startBeat).toBe(0);
+        expect(takeView.startBeat).toBe(8);
+        expect(baseView.startBeat).toBe(0);
+
+        let seed = 0;
+        for (let candidate = 1; candidate <= 1000; candidate += 1) {
+            const random = createSeededRandom(candidate);
+            if (random() < 0.5 && random() < 0.5) {
+                seed = candidate;
+                break;
+            }
+        }
+        if (seed === 0) {
+            throw new Error('Expected a seed with two negative timing draws');
+        }
+        const beforeTakes = structuredClone(rows());
+        const beforeBase = structuredClone(midiStore.value?.notesByClipId.clip);
+        const historyLength = undoHistoryStore.value!.past.length;
+        expect(
+            await transformPianoRollTakeNotes(
+                projection,
+                'clip',
+                new Set([takeView.id, baseView.id]),
+                { kind: 'humanize', timingAmount: 1, velocityAmount: 1, seed, selected: true },
+                'Humanize MIDI take notes'
+            )
+        ).toBe(true);
+        const takeAfter = rows()?.[2]?.find((note) => note.id === takeNote.id);
+        const baseAfter = midiStore.value?.notesByClipId.clip?.find((note) => note.id === baseNote.id);
+        expect(takeAfter?.startBeat).toBe(0);
+        expect(baseAfter?.startBeat).toBe(0);
+        expect(baseAfter!.velocity).toBeGreaterThan(takeAfter!.velocity);
+        const entries = undoHistoryStore.value!.past.slice(historyLength);
+        expect(entries).toHaveLength(2);
+        expect(entries.map((entry) => entry.kind)).toEqual(['action', 'action']);
+        expect(entries[0]?.groupId).toBeDefined();
+        expect(entries[1]?.groupId).toBe(entries[0]?.groupId);
+
+        await expect(undo()).resolves.toEqual({ headConsumed: true });
+        expect(rows()).toEqual(beforeTakes);
+        expect(midiStore.value?.notesByClipId.clip).toEqual(beforeBase);
+    });
+
+    it('humanizes a mixed phrase by displayed onset in one undo group', async () => {
+        mixedGapProjection();
+        const laterTake = { id: 'later-take', pitch: 62, startBeat: 9.4, duration: 0.5, velocity: 87 };
+        setSourceNotes('second-source', [laterTake]);
+        const projection = projectPianoRollTakeNotes(
+            { id: 'clip', startBeat: 0, endBeat: 12 },
+            'track',
+            takeLaneStore.value,
+            midiStore.value?.notesByClipId.clip
+        );
+        const takeView = projection.notes.find((note) => {
+            return projection.ownersByViewId.get(note.id)?.row.id === laterTake.id;
+        });
+        const baseView = projection.baseNotes.find(
+            (note) => projection.baseOwnersByViewId.get(note.id)?.row.id === baseGapRow.id
+        );
+        if (!takeView || !baseView) {
+            throw new Error('Expected mixed phrase views');
+        }
+        expect(baseView.startBeat).toBeLessThan(takeView.startBeat);
+        const takeBefore = structuredClone(rows());
+        const baseBefore = structuredClone(midiStore.value?.notesByClipId.clip);
+        const historyLength = undoHistoryStore.value!.past.length;
+
+        expect(
+            await transformPianoRollTakeNotes(
+                projection,
+                'clip',
+                new Set([takeView.id, baseView.id]),
+                { kind: 'humanize', timingAmount: 1, velocityAmount: 1, seed: 17, selected: true },
+                'Humanize MIDI take notes'
+            )
+        ).toBe(true);
+        const takeAfter = rows()?.[2]?.find((note) => note.id === 'later-take');
+        const baseAfter = midiStore.value?.notesByClipId.clip?.find((note) => note.id === baseGapRow.id);
+        expect(takeAfter).toBeDefined();
+        expect(baseAfter).toBeDefined();
+        expect(baseAfter!.velocity).toBeGreaterThan(takeAfter!.velocity);
+        expect(Math.abs(takeAfter!.startBeat - 9.4)).toBeLessThanOrEqual(0.125);
+        expect(Math.abs(baseAfter!.startBeat - baseGapRow.startBeat)).toBeLessThanOrEqual(0.125);
+        const entries = undoHistoryStore.value!.past.slice(historyLength);
+        expect(entries).toHaveLength(2);
+        expect(entries.map((entry) => entry.kind)).toEqual(['action', 'action']);
+        expect(entries[0]?.groupId).toBeDefined();
+        expect(entries[1]?.groupId).toBe(entries[0]?.groupId);
+
+        await expect(undo()).resolves.toEqual({ headConsumed: true });
+        expect(rows()).toEqual(takeBefore);
+        expect(midiStore.value?.notesByClipId.clip).toEqual(baseBefore);
     });
 
     it('keeps frozen and base gap chords before their own ends in one strum', async () => {

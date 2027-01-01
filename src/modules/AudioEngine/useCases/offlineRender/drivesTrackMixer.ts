@@ -10,7 +10,7 @@ export function drivesTrackMixer(lane: { trackId: string; parameterId: string },
         return false;
     }
     return (
-        MIXER_AUTOMATION_PARAMETER_IDS.some((parameterId) => parameterId === lane.parameterId) ||
+        (MIXER_AUTOMATION_PARAMETER_IDS as readonly string[]).includes(lane.parameterId) ||
         lane.parameterId.startsWith('send:')
     );
 }

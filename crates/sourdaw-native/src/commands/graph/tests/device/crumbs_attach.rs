@@ -14,11 +14,11 @@ use daw_engine::timeline::DeviceKind;
 use serde_json::json;
 use std::collections::HashMap;
 
-/// Issue #2265: the engine starts here, on the first batch, so this is the
-/// only moment an instance created before it ran can take its slot. The
-/// batch that starts the engine attaches it — the panel's sampler becomes
-/// audible and recordable on the first play rather than staying dead for
-/// the session — and the batch's own application is unaffected.
+/// The engine starts here, on the first batch, so this is the only moment an
+/// instance created before it ran can take its slot. The batch that starts the
+/// engine attaches it — the panel's sampler becomes audible and recordable on
+/// the first play rather than staying dead for the session — and the batch's
+/// own application is unaffected.
 #[test]
 fn the_first_batch_attaches_dormant_crumbs() {
     use crate::host::native_bridge::CrumbsPluginSlot;
@@ -32,9 +32,8 @@ fn the_first_batch_attaches_dormant_crumbs() {
     ))
     .expect("a create before the engine runs holds a dormant instance");
 
-    // Filling the slot first is what makes this a capture engine, exactly
-    // as the lazy bootstrap's own tests do: the batch reuses this handle
-    // rather than opening a device.
+    // Filling the slot first is what makes this a capture engine: the batch
+    // reuses this handle rather than opening a device.
     let (engine, mut command_rx, _retired_adoption_rx) =
         daw_engine::engine_handle_for_command_capture(64).unwrap();
     *state.engine.lock().expect("the engine slot is free") = Some(engine);
@@ -64,13 +63,10 @@ fn the_first_batch_attaches_dormant_crumbs() {
     );
 }
 
-/// Issue #3807 (regression): the attach that installs a dormant crumbs
-/// slot publishes its own fence, ahead of the batch that triggered it in
-/// the same call — the two fences land on the ring attach-first, batch
-/// second. The batch's own fence must therefore be numbered one past the
-/// attach's, not on top of it. Before the fix, the attach never called
-/// `record_fenced_batch`, so this batch's fence collided with the
-/// attach's un-numbered one and reported 1 instead of 2.
+/// The attach that installs a dormant crumbs slot publishes its own fence,
+/// ahead of the batch that triggered it in the same call — the two fences
+/// land on the ring attach-first, batch second. The batch's own fence must
+/// therefore be numbered one past the attach's, not on top of it.
 #[test]
 fn a_crumbs_attach_fence_counts_toward_the_batch_it_precedes() {
     let state = AppState::default();
@@ -82,9 +78,8 @@ fn a_crumbs_attach_fence_counts_toward_the_batch_it_precedes() {
     ))
     .expect("a create before the engine runs holds a dormant instance");
 
-    // Filling the slot first is what makes this a capture engine, exactly
-    // as the lazy bootstrap's own tests do: the batch reuses this handle
-    // rather than opening a device.
+    // Filling the slot first is what makes this a capture engine: the batch
+    // reuses this handle rather than opening a device.
     let (engine, _command_rx, _retired_adoption_rx) =
         daw_engine::engine_handle_for_command_capture(64).unwrap();
     *state.engine.lock().expect("the engine slot is free") = Some(engine);
@@ -116,10 +111,6 @@ fn a_crumbs_attach_fence_counts_toward_the_batch_it_precedes() {
 /// — nothing is registered and nothing is allocated — and it joins the
 /// chain as a generator, because a sampler feeds its strip rather than
 /// processing it.
-///
-/// Before this, `register_crumbs_slot` homed the instance on the master
-/// insert chain, so the pads sounded outside the track's fader, pan, mute,
-/// inserts and sends.
 #[test]
 fn a_crumbs_device_splices_the_attached_instance_as_a_strip_generator() {
     let mut registry = GraphRegistry::default();
@@ -273,9 +264,9 @@ fn a_dormant_crumbs_instance_binds_in_the_batch_that_attaches_it() {
 
 /// And a call that refuses its batch after the attach still reports it.
 ///
-/// The attach has to precede `map_batch` for the binding above, so by the
-/// time a mapping refusal is decided the instance is engine-owned and out
-/// of the dormant set: no later batch will ever name it, `create_crumbs`
+/// The attach has to precede `map_batch` for the binding to happen, so by
+/// the time a mapping refusal is decided the instance is engine-owned and
+/// out of the dormant set: no later batch will ever name it, `create_crumbs`
 /// already answered `attached: false`, and no event follows. Silence here
 /// would leave the caller refusing its own Crumbs strip for the engine's
 /// whole life.
@@ -322,9 +313,8 @@ fn a_batch_refused_after_a_dormant_crumbs_attach_still_reports_the_attach() {
 /// holding, not just the ones its own pass attached.
 ///
 /// A graph repair rebuilds the topology without releasing the engine, and
-/// empties its own mirror on the way
-/// (`src/modules/Transport/useCases/repairRuntimeGraphFromProject.ts`). No
-/// attach can correct that: every slot is already `Attached`, so the pass
+/// empties its own mirror on the way. No attach can correct that: every slot
+/// is already `Attached`, so the pass
 /// finds nothing to take. Reporting only the pass would leave the mirror
 /// empty for the rest of the session, with every Crumbs strip falling back
 /// to Web Audio on every later play.

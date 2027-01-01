@@ -19,8 +19,6 @@ pub(in crate::commands) const MAX_MIDI_CONTROLLER: u8 = 127;
 /// The highest position a 7-bit controller can report.
 pub(in crate::commands) const MAX_MIDI_CONTROLLER_VALUE: u8 = 127;
 
-// ── Wire payloads (hand-maintained mirror of AudioGraphBackend.ts) ─────────
-
 /// One scheduled note, as the producer writes it.
 ///
 /// There is no frame offset here on purpose: delivery stamps the event from its

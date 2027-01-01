@@ -14,7 +14,7 @@ Public surface: `useCases/index.ts` only; the module exports no stores, events o
 
 - **`transformers/`**: Pure chroma extraction shared by dedicated workers and synchronous callers.
 - **`services/`**: Key classification, chroma flatness, key correlation profiles (`keyProfileCorrelation.ts`), spectral balance and level analyzers (`mixAnalysisHelpers.ts`, `readFrequencyBalance.ts`, `readLevels.ts`).
-- **`repositories/`**: Remote stem separation and Audio AI server connectivity (`isAudioAiServerRunning.ts`, `separateStems.ts`, `isStemSeparationAvailable.ts`).
+- **`repositories/`**: Remote stem separation and availability checks (`separateStems.ts`, `isStemSeparationAvailable.ts`).
 - **`models/`**: Feature metrics and pitch representations (`MixComparisonTypes.ts`, `PitchTypes.ts`).
 - **`handlers/`**: Production command handlers (`handleAnalyzeMix.ts`, `handleAudioToMidi.ts`, `handleAutoFixMix.ts`, `handleCompareToReference.ts`, `handleDetectKey.ts`, `handleDetectTempo.ts`).
 

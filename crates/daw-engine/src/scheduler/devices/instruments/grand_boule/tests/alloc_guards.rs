@@ -13,7 +13,7 @@ use crate::scheduler::devices::instruments::grand_boule::GrandBouleBody;
 /// A hosted Grand Boule sounds a note and renders without allocating.
 ///
 /// The body is built outside the guard, where its voice pool and its
-/// two channel buffers are legitimately allocated (ADR 0020); inside
+/// two channel buffers are legitimately allocated; inside
 /// it, only the note delivery and the render runs may run, and neither
 /// may touch the heap. The render reaches the instrument's whole voice
 /// bank, its sympathetic strings, its soundboard and its noise
@@ -47,6 +47,7 @@ fn a_grand_boule_note_on_and_render_allocate_nothing() {
         frame_offset: 0,
         articulation_id: None,
         message: MidiChannelMessage::Note,
+        voice_id: None,
     };
     let release = MidiNoteEvent {
         is_note_on: false,
@@ -82,7 +83,8 @@ fn a_grand_boule_note_on_and_render_allocate_nothing() {
 /// silenced at a stop, without allocating.
 ///
 /// A controller is applied on the audio thread inside the command
-/// drain, so it is held to ADR 0020 exactly as a render is. Every
+/// drain, so it is held to the same zero-allocation rule exactly as a
+/// render is. Every
 /// pedal has its own route through the instrument — the damper's
 /// upward crossing fires a noise burst, its downward one releases the
 /// voices it was holding, sostenuto captures the sounding voices on its
@@ -122,12 +124,10 @@ fn a_grand_boule_control_change_allocates_nothing() {
     const CC_UNA_CORDA: u8 = 67;
     /// How many blocks a release renders for before its window is read.
     ///
-    /// The window `a_grand_boule_holds_a_released_note_while_the_damper_is_down`
-    /// relies on runs out to 4096 frames past the note-on, which is
-    /// 3584 frames past the release that spec takes at frame 512 —
-    /// seven of these blocks. Reading the last of seven closes on the
-    /// same distance, where that spec has already established a held
-    /// string and a damped one are far apart.
+    /// The window runs out to 4096 frames past the note-on, which is
+    /// 3584 frames past a release taken at frame 512 — seven of these
+    /// blocks. Reading the last of seven closes on the same distance,
+    /// where a held string and a damped one are far apart.
     const RELEASE_BLOCKS: usize = 7;
     /// How far above the damped window the held one has to sit.
     ///
@@ -186,6 +186,7 @@ fn a_grand_boule_control_change_allocates_nothing() {
         frame_offset: 0,
         articulation_id: None,
         message: MidiChannelMessage::Note,
+        voice_id: None,
     };
     let release = MidiNoteEvent {
         is_note_on: false,
@@ -289,6 +290,7 @@ fn a_grand_boule_scheduled_controller_allocates_nothing() {
         frame_offset: 0,
         message: MidiChannelMessage::Note,
         articulation_id: None,
+        voice_id: None,
     };
     let release = MidiNoteEvent {
         is_note_on: false,

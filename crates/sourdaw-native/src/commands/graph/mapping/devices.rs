@@ -1,8 +1,8 @@
 use super::super::device::{
     admit_grinder_preset_parameters, bacteria_mod_assignment_route_refusal, builtin_parameter,
     grinder_preset_parameter_phase, immediate_device_parameters, insert_device_op, map_device,
-    normalized_builtin_parameter_value, proof_parameter_writes, strip_device_capacity, MapEnv,
-    MAX_BACTERIA_MOD_ASSIGNMENTS,
+    normalized_builtin_parameter_value, proof_parameter_writes, strip_device_capacity,
+    HostedBindingLaw, HostedInstances, MapEnv, MAX_BACTERIA_MOD_ASSIGNMENTS,
 };
 use super::super::ledger::QueueBudgets;
 use super::super::registry::{remove_device_op, touch, DeviceEntry, DeviceOrigin, GraphRegistry};
@@ -12,6 +12,7 @@ use super::super::wire::{
 use super::units::{finite, seconds_to_frames};
 use super::MappingContext;
 use crate::commands::graph_refusals::GraphRefusal;
+use crate::commands::hosted_parameter_touch::HostedTouchPayload;
 use daw_dsp::grinder::nam::native_admission::{next_native_nam_request, NativeGrinderModelRequest};
 use daw_dsp::proof::parameter_registry::{self as proof_parameters};
 use daw_engine::scheduler::{BuiltinEffectType, GraphCommand, GrinderModelUpdate};
@@ -172,6 +173,49 @@ pub(in crate::commands::graph) fn remove_device(
             strip_id: track_id.to_owned(),
         });
     }
+    Ok(())
+}
+
+pub(in crate::commands::graph) fn hosted_parameter_touch(
+    registry: &GraphRegistry,
+    ops: &mut Vec<GraphCommand>,
+    hosted: &HostedInstances,
+    target: &DeviceParameterTargetPayload,
+    touch: &HostedTouchPayload,
+) -> Result<(), GraphRefusal> {
+    let DeviceParameterTargetPayload::DeviceParameter {
+        track_id,
+        device_id,
+        parameter_id,
+    } = target;
+    let device = registry
+        .device(device_id)
+        .ok_or_else(|| GraphRefusal::UnknownDevice {
+            command: "hosted-parameter-touch",
+            device_id: device_id.clone(),
+        })?;
+    let instance =
+        hosted
+            .instances
+            .get(&touch.instance_id)
+            .ok_or(GraphRefusal::HostedTouchUnavailable(
+                "The hosted Touch instance is unavailable",
+            ))?;
+    let parameter_id = hosted_parameter_id(parameter_id)?;
+    if hosted.law != HostedBindingLaw::Engine
+        || device.origin() != DeviceOrigin::Hosted
+        || device.strip_id() != track_id.as_str()
+        || device.native_effect_id() != instance.device.engine_plugin_id
+        || instance.touch_generation.is_none()
+        || (!touch.is_release()
+            && (instance.touch_generation != Some(touch.generation)
+                || !instance.touch_parameters.contains(&parameter_id)))
+    {
+        return Err(GraphRefusal::HostedTouchUnavailable(
+            "The hosted Touch activation or parameter is stale",
+        ));
+    }
+    ops.push(touch.command(device.native_effect_id(), parameter_id)?);
     Ok(())
 }
 
@@ -462,10 +506,9 @@ pub(in crate::commands::graph) fn set_device_mod_assignments(
     }
     // Validated whole before any op is pushed, the same law
     // `map_device`'s construction-time check enforces: an out-of-range
-    // row here would otherwise reach `BacteriaEngine::add_mod_assignment`
-    // (`crates/daw-dsp/src/bacteria/engine.rs`), which drops it with a
-    // bare `return`, leaving the engine holding a partial table under
-    // an admitted batch.
+    // row here would otherwise reach `BacteriaEngine::add_mod_assignment`,
+    // which drops it with a bare `return`, leaving the engine holding a
+    // partial table under an admitted batch.
     for row in assignments {
         if let Some(reason) = bacteria_mod_assignment_route_refusal(row.source_id, row.target_param)
         {

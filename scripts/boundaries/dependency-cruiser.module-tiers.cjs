@@ -1,4 +1,4 @@
-/* SPDX-FileCopyrightText: Copyright Sourdaw Ltd. */
+/* SPDX-FileCopyrightText: Copyright the Sourdaw contributors */
 /* SPDX-License-Identifier: Apache-2.0 */
 
 // ----------------------------------------------------------------------------
@@ -196,9 +196,7 @@ const acceptedTierEdges = [
         reason:
             "Arrangement's transient-detection command handler orchestrates the Arrangement-owned warp-marker " +
             'capture and delegates onset analysis to the ElasticAudio use case through the useCases barrel, ' +
-            'which owns the transient lifecycle over Arrangement-owned markers. It retires when the handler ' +
-            'moves to an ElasticAudio handler map registered in src/app/bootstrap.ts, the same retirement as ' +
-            'the AudioEngine edge below.',
+            'which owns the transient lifecycle over Arrangement-owned markers.',
     },
     {
         from: 'AudioEngine',
@@ -215,14 +213,6 @@ const acceptedTierEdges = [
             'Offline render and the native live automation writer read automation and modulation stores, the ' +
             'lane ceiling and offline modulator plans to play automation. Part of the core cycle that ADR 0011 ' +
             'redraws.',
-    },
-    {
-        from: 'AudioEngine',
-        to: 'ElasticAudio',
-        reason:
-            "AudioEngine's final-feature handler map still hosts the elastic-editor action handlers, which call " +
-            'ElasticAudio use cases and read elasticAudioStore; it retires when those handlers move to an ' +
-            'ElasticAudio handler map registered in src/app/bootstrap.ts.',
     },
     {
         from: 'AudioEngine',

@@ -86,7 +86,7 @@ pub(in crate::commands::graph) fn map_device(
         }));
     }
 
-    // Crumbs is spliced, never built. `commands::crumbs` owns one engine
+    // Crumbs is spliced, never built. The Crumbs subsystem owns one engine
     // instance per device — created by the panel under the device's own id and
     // registered detached — so the chain borrows that instance exactly as it
     // borrows a hosted plugin, under the same engine-owned ownership: it is
@@ -142,7 +142,7 @@ pub(in crate::commands::graph) fn map_device(
             // A sampler sounds material of its own, so the chain sums it in at
             // the device's place rather than running it over the signal: the
             // strip hands it zeroed generator scratch and sums the result
-            // (`run_device_chain`, `crates/daw-engine/src/timeline.rs:2954-2982`).
+            // (`run_device_chain`).
             chain_kind: DeviceKind::Generator,
             scoring_telemetry: None,
             fermenter_telemetry: None,
@@ -291,7 +291,7 @@ pub(in crate::commands::graph) fn map_device(
 /// Two populations reach a strip chain. A built-in device is *built* here, on
 /// the mapping (control) thread, against the stream's `sample_rate`: the audio
 /// thread that applies the command installs or retires it and never constructs
-/// one (ADR 0020). A hosted plugin the engine already owns is *borrowed*:
+/// one. A hosted plugin the engine already owns is *borrowed*:
 /// `load_plugin` registered it and reserved its effect-table slot at that
 /// moment, so this maps the device onto that instance's existing engine plugin
 /// id and allocates nothing. Everything else in the project's native-DSP

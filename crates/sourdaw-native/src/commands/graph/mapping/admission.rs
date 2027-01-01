@@ -43,6 +43,20 @@ pub(in crate::commands::graph) fn map_batch(
             schema_version: batch.schema_version,
         });
     }
+    let has_touch = batch
+        .commands
+        .iter()
+        .any(|command| matches!(command, GraphCommandPayload::HostedParameterTouch { .. }));
+    if has_touch && registry.pending_hosted_touch_count() >= 128 {
+        return Err(GraphRefusal::HostedTouchUnavailable(
+            "The native Touch observation queue is full",
+        ));
+    }
+    if has_touch && batch.commands.len() != 1 {
+        return Err(GraphRefusal::HostedTouchUnavailable(
+            "A hosted Touch transition requires its own callback batch",
+        ));
+    }
     let model_inputs = native_grinder_inputs(batch)?;
     if !model_inputs.is_empty() && batch.schema_version != 2 {
         return Err(GraphRefusal::NamRequiresSchemaVersion2);
@@ -93,6 +107,7 @@ pub(in crate::commands::graph) fn map_batch(
         strip_id: String,
         initial_muted: bool,
         initial_solo_gated: bool,
+        initial_solo_gate_authoritative: bool,
     }
 
     let mut playing = false;
@@ -136,6 +151,7 @@ pub(in crate::commands::graph) fn map_batch(
                         strip_id: track_id.clone(),
                         initial_muted: *honor_muted && state.muted,
                         initial_solo_gated: state.solo_gated,
+                        initial_solo_gate_authoritative: state.solo_gate_authoritative,
                     });
                 }
                 GraphCommandPayload::CreateBusStrip {
@@ -149,6 +165,7 @@ pub(in crate::commands::graph) fn map_batch(
                         strip_id: bus_id.clone(),
                         initial_muted: *honor_muted && state.muted,
                         initial_solo_gated: state.solo_gated,
+                        initial_solo_gate_authoritative: state.solo_gate_authoritative,
                     });
                 }
                 GraphCommandPayload::SetTransportMaps { .. } => {
@@ -176,7 +193,9 @@ pub(in crate::commands::graph) fn map_batch(
             let vca = strip.vca_id().and_then(|id| registry.vca(id));
             let settled_mute_closed = created.initial_muted || vca.is_some_and(|v| v.muted());
             let effectively_soloed = strip.soloed() || vca.is_some_and(|v| v.soloed());
-            let settled_solo_closed = if created.initial_solo_gated {
+            let settled_solo_closed = if created.initial_solo_gate_authoritative {
+                created.initial_solo_gated
+            } else if created.initial_solo_gated {
                 true
             } else if strip.solo_safe() || !any_solo {
                 false

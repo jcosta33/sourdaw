@@ -4,13 +4,9 @@ import { getHeldClips } from '../models/TrackAlternativeClips';
 import { type Track } from '../stores/trackStore';
 
 import { type DecodedRestoredTrackRows } from './decodeRestoredTrackRows';
+import { hasExpectedRoutingState, type RoutingState } from './hasExpectedRoutingState';
 
 type RestoreTrackPayload = Extract<AppAction, { type: 'restoreTrack' }>['payload'];
-
-export type RoutingState = {
-    readonly outputId: string;
-    readonly sends: readonly { readonly busId: string; readonly level: number; readonly preFader: boolean }[];
-};
 
 function collectLiveHeldClipIds(liveTracks: readonly Track[]): Set<string> {
     return new Set(liveTracks.flatMap((track) => getHeldClips(track).map((clip) => clip.id)));
@@ -39,24 +35,6 @@ function lanesSpareLiveClips(
             !('clipId' in lane) ||
             (typeof lane.clipId === 'string' && (ownClipIds.has(lane.clipId) || !liveHeldClipIds.has(lane.clipId)))
     );
-}
-
-function hasExpectedRoutingState(current: RoutingState, expected: RoutingState): boolean {
-    if (current.outputId !== expected.outputId || current.sends.length !== expected.sends.length) {
-        return false;
-    }
-    const expectedBusIds = new Set(expected.sends.map((send) => send.busId));
-    if (expectedBusIds.size !== expected.sends.length) {
-        return false;
-    }
-    const currentByBus = new Map(current.sends.map((send) => [send.busId, send]));
-    if (currentByBus.size !== current.sends.length) {
-        return false;
-    }
-    return expected.sends.every((expectedSend) => {
-        const send = currentByBus.get(expectedSend.busId);
-        return send !== undefined && send.level === expectedSend.level && send.preFader === expectedSend.preFader;
-    });
 }
 
 type RoutingPatch = RestoreTrackPayload['routingPatches'][number];

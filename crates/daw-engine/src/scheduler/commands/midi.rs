@@ -20,15 +20,15 @@ impl AudioScheduler {
     /// contract as [`GraphCommand::AddPlugin`]: the audio thread installs it
     /// into a reserved slot or retires it — an unknown effect id and a full
     /// chain ([`crate::midi_fx::MIDI_FX_CHAIN_CAPACITY`]) both refuse the
-    /// whole command — and never constructs or frees one (ADR 0020).
+    /// whole command — and never constructs or frees one.
     pub(in crate::scheduler) fn handle_add_midi_fx(
         &mut self,
         id: usize,
         fx: Box<dyn MidiFx>,
     ) -> Option<RetiredGraphObjects> {
         // The instance was built on the control thread; this arm
-        // only moves it into a reserved slot or hands it back
-        // (ADR 0020). An unknown id retires it the same way a
+        // only moves it into a reserved slot or hands it back.
+        // An unknown id retires it the same way a
         // full chain does — dropping the box here would free it
         // inside the deadline.
         let Some(effect) = self.effect_mut(id) else {

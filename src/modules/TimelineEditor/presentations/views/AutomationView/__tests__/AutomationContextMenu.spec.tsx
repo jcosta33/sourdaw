@@ -9,6 +9,21 @@ vi.mock('#/utils/Styles/cn', () => ({
     cn: (...inputs: unknown[]) => inputs.filter(Boolean).join(' '),
 }));
 
+const firstEnabledMenuEntry = (menu: HTMLElement): HTMLElement => {
+    const entries = Array.from(
+        menu.querySelectorAll<HTMLElement>(
+            'button, a[href], [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"]'
+        )
+    );
+    const entry = entries.find(
+        (candidate) => !candidate.hasAttribute('disabled') && candidate.getAttribute('aria-disabled') !== 'true'
+    );
+    if (!entry) {
+        throw new Error('Expected the menu to have an enabled entry');
+    }
+    return entry;
+};
+
 const renderWithTooltip = (ui: React.ReactElement) => {
     return render(<TooltipProvider>{ui}</TooltipProvider>);
 };
@@ -40,6 +55,16 @@ describe('AutomationContextMenu', () => {
         const stepOption = screen.getByText(/Step/i);
         fireEvent.click(stepOption);
         expect(defaultProps.onCurveSelect).toHaveBeenCalledWith('step');
+    });
+
+    it('keeps the current curve row lit on focus and the other rows quiet', () => {
+        const points = [{ beat: 4, value: 0, curve: 'step' as const, tension: 0 }];
+        renderWithTooltip(<AutomationContextMenu {...defaultProps} points={points} />);
+
+        const current = screen.getByRole('button', { name: /Step/ });
+        expect(current).toHaveClass('text-lit');
+        expect(current).not.toHaveClass('focus-visible:text-text-primary');
+        expect(screen.getByRole('button', { name: 'Linear' })).toHaveClass('text-text-secondary');
     });
 
     it('should call onShapeInsert when shape option is clicked', () => {
@@ -96,12 +121,12 @@ describe('AutomationContextMenu', () => {
 
     it('takes focus when it opens, so the keyboard reaches its items', () => {
         renderWithTooltip(<AutomationContextMenu {...defaultProps} />);
-        expect(screen.getByRole('menu')).toHaveFocus();
+        expect(firstEnabledMenuEntry(screen.getByRole('menu'))).toHaveFocus();
     });
 
     it('closes on Escape', () => {
         renderWithTooltip(<AutomationContextMenu {...defaultProps} />);
-        fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
+        fireEvent.keyDown(firstEnabledMenuEntry(screen.getByRole('menu')), { key: 'Escape' });
         expect(defaultProps.onClose).toHaveBeenCalled();
     });
 

@@ -1,3 +1,4 @@
+use crate::commands::hosted_parameter_touch::HostedTouchReply;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -64,6 +65,8 @@ pub struct GraphApplyResultPayload {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub grinder_models: Option<Vec<GrinderModelReceipt>>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) hosted_parameter_touches: Option<Vec<HostedTouchReply>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub reports: Option<Vec<StripReportPayload>>,
     /// Instances that were loaded before any engine was running and that this
     /// batch took over — see
@@ -101,10 +104,9 @@ pub struct GraphApplyResultPayload {
     /// `create_crumbs` already answered `attached: false`, no later batch
     /// attaches an instance that is no longer dormant, and there is no event.
     /// And a caller that empties its mirror without releasing the engine — the
-    /// graph repair does exactly that
-    /// (`src/modules/Transport/useCases/repairRuntimeGraphFromProject.ts`) —
-    /// has no attach left to hear about: every slot is already `Attached`, so
-    /// only what the rebuild *found* can refill the mirror.
+    /// graph repair does exactly that — has no attach left to hear about:
+    /// every slot is already `Attached`, so only what the rebuild *found* can
+    /// refill the mirror.
     ///
     /// Reported separately from `attachedPlugins` because the two name
     /// different populations — a hosted plugin's instance id and a Crumbs
@@ -163,6 +165,7 @@ impl GraphApplyResultPayload {
             engine_incarnation: None,
             engine_id: None,
             grinder_models: None,
+            hosted_parameter_touches: None,
             reports: None,
             attached_plugins: None,
             attached_crumbs: None,
@@ -217,6 +220,7 @@ impl GraphApplyResultPayload {
             engine_incarnation: None,
             engine_id: None,
             grinder_models: None,
+            hosted_parameter_touches: None,
             reports: Some(reports),
             attached_plugins: Some(attached_plugins),
             attached_crumbs: None,
@@ -245,6 +249,7 @@ impl GraphApplyResultPayload {
             engine_incarnation: None,
             engine_id: None,
             grinder_models: None,
+            hosted_parameter_touches: None,
             reports: Some(reports),
             attached_plugins: None,
             attached_crumbs: None,
@@ -269,6 +274,7 @@ impl GraphApplyResultPayload {
             engine_incarnation: None,
             engine_id: None,
             grinder_models: None,
+            hosted_parameter_touches: None,
             reports: Some(reports),
             attached_plugins: None,
             attached_crumbs: None,

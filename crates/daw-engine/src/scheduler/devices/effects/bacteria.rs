@@ -13,7 +13,7 @@ use daw_dsp::primitives::sanitize::sanitize_block;
 /// the same record may carry, so a record drawn in the wrong order settles on
 /// the wrong device. Bacteria has no such pair. Its vocabulary is spelled
 /// twice over (`bitDepth` and `sampleRateReduce` each reach the distortion
-/// waveshaper in `distortion.rs` *and* the lo-fi codec in `lofi.rs`, because
+/// waveshaper *and* the lo-fi codec, because
 /// the engine broadcasts an unprefixed name to every sub-processor), but those
 /// are two stages reading one written value rather than two names writing one
 /// stage: both landings are wanted, and neither is undone by the other. Every
@@ -32,12 +32,12 @@ pub(in crate::scheduler::devices) const BACTERIA_PATCH_PRECEDENCE: &[&str] = &[]
 ///
 /// `phaserStages` calls `resize_with` on both all-pass chains for a count the
 /// parameter admits up to 12 where the constructor built 6, so any count above
-/// 6 reallocates (`crates/daw-dsp/src/bacteria/chorus.rs`). Every other arm in
+/// 6 reallocates. Every other arm in
 /// the engine's vocabulary is a scalar store, a clamp, a coefficient
 /// recompute, or an allocation-free rebuild over storage the constructor
 /// already sized — `convolutionIr` among them: the convolver synthesizes every
-/// built-in body when it is built and a write only chooses which one it reads
-/// (`crates/daw-dsp/src/bacteria/convolution.rs`), so the body a musician picks
+/// built-in body when it is built and a write only chooses which one it reads,
+/// so the body a musician picks
 /// lands on the audio thread like any other control.
 ///
 /// The name reaches the engine two ways — bare, because an unmatched name is
@@ -53,21 +53,20 @@ pub(in crate::scheduler::devices) const BACTERIA_PATCH_PRECEDENCE: &[&str] = &[]
 ///
 /// A live single-key write of it takes two different routes, neither of which
 /// is "held on the Web Audio fallback" as a whole. An automation write is kept
-/// off the native door entirely: `addressesParameter`
-/// (`src/modules/AudioEngine/useCases/livePlayback/nativeBuiltinBodies.ts`)
-/// refuses the name, and `readLiveAutomationWrites.ts` gates on that answer
-/// before it ever builds a native `SetParam`. A panel write is not gated the
-/// same way — `updateDeviceParam.ts` sends every live write natively through
-/// `nativeBuiltinWriteTarget` without consulting `addressesParameter` at all
-/// — so it does reach this door, and [`BacteriaBody::set_param`] is what
-/// drops it there. Either route leaves the parameter holding whatever value
-/// the record's own patch gave it.
+/// off the native door entirely: `addressesParameter` refuses the name, and
+/// `readLiveAutomationWrites` gates on that answer before any native
+/// `SetParam` is built. A panel write is not gated the same way —
+/// `updateDeviceParam` sends every live write natively through
+/// `nativeBuiltinWriteTarget` without consulting `addressesParameter` at all —
+/// so it does reach this door, and [`BacteriaBody::set_param`] is what drops it
+/// there. Either route leaves the parameter holding whatever value the record's
+/// own patch gave it.
 pub(in crate::scheduler::devices) const BACTERIA_CONTROL_THREAD_ONLY: &[&str] = &["phaserStages"];
 /// `name` with an optional `band{digit}` prefix stripped: the bare name the
 /// engine resolves once it has picked a band.
 ///
 /// The same reading `BacteriaEngine::apply_param`
-/// (`crates/daw-dsp/src/bacteria/engine.rs`) performs: four bytes of `band`,
+/// performs: four bytes of `band`,
 /// one decimal digit, then one byte the engine skips without reading —
 /// historically the underscore, but nothing in `apply_param` checks that it
 /// is. This helper exists only to decide whether
@@ -112,7 +111,7 @@ pub(in crate::scheduler::devices) fn bare_bacteria_param_name(name: &str) -> &st
 ///
 /// Bacteria is the first built-in whose engine reports a real,
 /// parameter-dependent figure: `BacteriaEngine::latency_samples`
-/// (`crates/daw-dsp/src/bacteria/engine.rs`) answers the oversampler's
+/// answers the oversampler's
 /// 6.5/9.75/11.375 base samples at 2x/4x/8x, Smudge's 2048-sample overlap-add
 /// window divided by the running factor, the lo-fi codec's 256-sample frame
 /// once `codecArtifact` passes 0.01, and the spectral stage's 2048-sample
@@ -122,7 +121,7 @@ pub(in crate::scheduler::devices) fn bare_bacteria_param_name(name: &str) -> &st
 /// figure the instance itself reports.
 ///
 /// - **The mapper publishes the opening figure.** `map_device`
-///   (`crates/sourdaw-native/src/commands/graph.rs`) reads
+///   reads
 ///   [`PluginCore::declared_latency_frames`] off the body it just built from
 ///   the persisted record, and sends a [`GraphCommand::SetEffectLatency`]
 ///   behind the registration carrying that figure — 0 where the record is
@@ -146,10 +145,10 @@ pub(in crate::scheduler::devices) fn bare_bacteria_param_name(name: &str) -> &st
 /// hosted plugin: a plugin keeps its latency through bypass so an A/B never
 /// moves the mix, and this one does not. Both carriers have to agree about the
 /// same device, and both read a bypassed one as delaying nothing — the
-/// renderer's own reading drops a bypassed device on every carrier
-/// (`getTrackLatency.ts`), and the web body is a true bypass that hands the
+/// renderer's own reading drops a bypassed device on every carrier, and the
+/// web body is a true bypass that hands the
 /// block on without the engine or a delay
-/// (`BacteriaEngine::process_block`, `crates/daw-dsp/src/bacteria/engine.rs`).
+/// (`BacteriaEngine::process_block`).
 /// Declaring the figure anyway would hold a natively carried strip back by a
 /// window nothing in it is waiting for, and flam every web strip beside it by
 /// exactly that. So [`ActiveEffect::refresh_declared_latency`] reads the bypass
@@ -167,23 +166,21 @@ pub(in crate::scheduler::devices) fn bare_bacteria_param_name(name: &str) -> &st
 /// ceiling, and the clamp is counted through the `pdc_clamped_routes`
 /// diagnostic rather than silently obeyed or silently dropped, which is the
 /// convention that constant's own documentation states.
-/// The `externalLatencyRegistry` path this replaces had no ceiling at all: it
-/// asked Web Audio for whatever delay was reported, so a patch this deep is
-/// newly a clamped alignment rather than an exact one.
+/// A patch this deep is therefore a clamped alignment rather than an exact
+/// one.
 ///
 /// Both hosts run the same `BacteriaEngine` over the same key stream, so the
 /// figure the audio thread reads is the figure the sound has:
-/// `updateDeviceParam` sends every write to both, and the only name one host
+/// every write goes to both, and the only name one host
 /// admits and the other does not — [`BACTERIA_CONTROL_THREAD_ONLY`] — moves no
 /// latency at all, since the phaser is an all-pass network with no group delay
 /// term in the report.
 ///
-/// The TypeScript side is what stops this being counted twice. A carried
-/// strip's Web Audio chain is gated shut rather than torn down
-/// (`startNativeLiveGraphSession.ts`), so its `BacteriaNode` goes on posting
-/// `latency-changed` and `wasmDeviceRegistry.ts` goes on filling
+/// A carried strip's Web Audio chain is gated shut rather than torn down, so
+/// its `BacteriaNode` goes on receiving `latency-changed` from the worklet
+/// and `bacteriaDescriptor` goes on reporting through `reportLatency` into
 /// `externalLatencyRegistry` for the same device id. `getCompensationDelay`
-/// (`useCases/latencyCompensation/compensation/`) therefore takes the set of
+/// therefore takes the set of
 /// engine-hosted strips and skips a device whose type is
 /// `latencyCompensatedByEngine` on one of them — the same exclusion
 /// `getDeviceLatencyMs` already makes for `external-plugin` — and then
@@ -204,8 +201,8 @@ impl BacteriaBody {
     /// codec frames, the crossover's full point topology, the per-band and dry
     /// alignment rings, and the modulation and macro tables at their
     /// capacities — and nothing on the process path grows any of them
-    /// afterwards. Those are allocations the audio thread may not perform
-    /// (ADR 0020), which is why the constructor runs here and the engine is
+    /// afterwards. Those are allocations the audio thread may not perform,
+    /// which is why the constructor runs here and the engine is
     /// handed across the ring already built.
     #[cfg(test)]
     pub(in crate::scheduler::devices) fn new(sample_rate: f32) -> Self {
@@ -234,13 +231,11 @@ impl BacteriaBody {
     /// `publish_band_levels`, a copy of each band's current meter — so a
     /// callback rendered in one call and the same callback rendered in runs
     /// produce identical samples, and a run length here would be a constant
-    /// nothing reads. That equivalence is pinned by
-    /// `a_bacteria_body_renders_the_same_whatever_the_callback_length` rather
-    /// than asserted, because it is what licenses the single call.
+    /// nothing reads.
     ///
     /// Both channels are then scrubbed of non-finite samples exactly as
-    /// `BacteriaInstance::process` (`crates/daw-dsp/src/bacteria/mod.rs`)
-    /// scrubs its own output buffers before handing them back. The scrubbed
+    /// `BacteriaInstance::process` scrubs its own output buffers before handing
+    /// them back. The scrubbed
     /// count is dropped here: the web path reports it as device health over a
     /// port this body does not have, and a counter no reader can reach would
     /// be state carried for nobody.

@@ -2,18 +2,15 @@
  * Preferences-dialog recovery for a harness plugin candidate the scan store
  * has quarantined.
  *
- * A machine that ever scanned a build carrying #3488's defect (the leaf
- * worker never ran, every candidate "timed out") holds a persisted
- * quarantine record for the harness plugin, and an ordinary scan skips a
- * quarantined candidate forever by design (AC-002). The product's only route
- * back is the Preferences dialog's "Retry Quarantined" button, so a first
- * scan that did not list the plugin is routed there before the driver's
- * "find" step gives up on it.
+ * A machine that ever scanned a build where the leaf worker never ran (every
+ * candidate "timed out") holds a persisted quarantine record for the harness
+ * plugin, and an ordinary scan skips a quarantined candidate forever by
+ * design. The product's only route back is the Preferences dialog's "Retry
+ * Quarantined" button, so a first scan that did not list the plugin is routed
+ * there before the find step gives up on it.
  *
- * Split out of `measureDesktopLatency.ts` to keep that driver under the
- * repository's per-file line budget; these helpers still drive a live
- * `Page`, so — like that driver, and unlike `desktopLatencyReadings.ts` —
- * this file is not unit-testable without Playwright.
+ * These helpers drive a live `Page`, so they are not unit-testable without
+ * Playwright.
  */
 
 import { type Page } from 'playwright';
@@ -21,11 +18,11 @@ import { type Page } from 'playwright';
 import { findQuarantineReason, type QuarantinedEntry } from './desktopLatencyReadings.ts';
 import { sleep } from './desktopLatencySleep.ts';
 
-/** `ViewMenu.tsx` — the toolbar button that opens the View menu, and the menu's Preferences entry. */
+/** The toolbar button that opens the View menu, and the menu's Preferences entry. */
 const VIEW_MENU_SELECTOR = '[data-testid="view-menu"]';
 const PREFERENCES_ENTRY_SELECTOR = '[data-testid="toggle-preferences"]';
 
-/** `PluginScanSettings.tsx` — its "Retry Quarantined" button and its scan-trigger button's "scanning" text. */
+/** The "Retry Quarantined" button and the scan-trigger button's "scanning" text. */
 const RETRY_QUARANTINED_BUTTON_NAME = 'Retry Quarantined';
 const PREFERENCES_SCANNING_BUTTON_NAME = 'Scanning...';
 
@@ -36,10 +33,9 @@ async function openPreferencesFromToolbar(page: Page, stepTimeoutMs: number): Pr
 }
 
 /**
- * `PreferencesDialog.tsx` navigates by clicking a sidebar item, and
- * `PluginScanSettings.tsx` — the "Plugin Paths" section — only mounts once
- * the "Audio" item is selected. Opening the dialog is not enough on its own:
- * a fresh dialog always lands on "General".
+ * The dialog navigates by clicking a sidebar item, and the "Plugin Paths"
+ * section only mounts once the "Audio" item is selected. Opening the dialog
+ * is not enough on its own: a fresh dialog always lands on "General".
  */
 async function openPreferencesOnAudioSection(page: Page, stepTimeoutMs: number): Promise<void> {
     await openPreferencesFromToolbar(page, stepTimeoutMs);
@@ -81,9 +77,9 @@ async function readQuarantinedEntries(page: Page): Promise<QuarantinedEntry[]> {
 }
 
 /**
- * `PluginScanSettings.tsx`'s scan-trigger button reads "Scanning..." only
- * while `state.isScanning`, so waiting for it to stop reading that is what
- * the product itself uses to mean "the scan finished".
+ * The scan-trigger button reads "Scanning..." only while `state.isScanning`,
+ * so waiting for it to stop reading that is what the product itself uses to
+ * mean "the scan finished".
  */
 async function waitForPreferencesScanToFinish(page: Page, scanStepTimeoutMs: number): Promise<void> {
     const scanningButton = page

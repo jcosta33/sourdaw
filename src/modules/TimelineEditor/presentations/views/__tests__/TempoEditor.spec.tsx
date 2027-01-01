@@ -264,7 +264,7 @@ describe('TempoEditor', () => {
             'The transport state has not loaded yet.'
         );
         expect(screen.getAllByText('The transport state has not loaded yet.')).toHaveLength(3);
-        expect(screen.getByTestId('tempo-lock-reason')).toHaveTextContent('loading');
+        expect(screen.getByTestId('tempo-lock-reason')).toHaveTextContent('Loading');
     });
 
     it('should name the field on the control itself, not on a wrapper ARIA ignores', () => {
@@ -284,7 +284,8 @@ describe('TempoEditor', () => {
         mockState.tempoField = { ...mapGovernedField, tempo: 110, editable: false, lockReason: 'tempo-ramp' };
         render(<TempoEditor />);
 
-        expect(screen.getByTestId('tempo-lock-reason')).toHaveTextContent('ramp');
+        expect(screen.getByTestId('tempo-lock-reason')).toHaveTextContent('Ramp');
+        expect(screen.getByTestId('tempo-lock-reason')).not.toHaveClass('uppercase');
     });
 
     it('should keep TAP focused but refuse its write when a tempo lock arrives', () => {
@@ -539,6 +540,9 @@ describe('TempoEditor', () => {
 
         const note = screen.getByTestId('transport-time-signature-scope');
         expect(note).toHaveClass('pointer-events-none');
+        expect(note.className).not.toMatch(/border|rounded|\bp[xy]-/);
+        expect(note).toHaveAccessibleName('Time signature edit scope');
+        expect(screen.getByRole('note')).toBe(note);
         expect(note).toHaveTextContent('Meter event · beat 148');
         expect(note).toHaveTextContent('Updates this event only. Project base is 4/4.');
         expect(note.id).not.toBe('');
@@ -566,10 +570,28 @@ describe('TempoEditor', () => {
         expect(note).toHaveTextContent('A meter event at beat 0 currently overrides it.');
     });
 
+    it('should show the project base scope note as its heading alone when nothing overrides it', () => {
+        mockState.timeSignatureControl.editingTimeSig = true;
+        mockState.timeSignatureControl.timeSigEditTarget = {
+            kind: 'base',
+            initialNumerator: 4,
+            initialDenominator: 4,
+            hasBeatZeroOverride: false,
+        };
+        render(<TempoEditor />);
+
+        const note = screen.getByRole('note', { name: 'Time signature edit scope' });
+        expect(note).toHaveTextContent(/^Project base meter$/);
+        expect(screen.getByLabelText('Time signature numerator')).toHaveAttribute('aria-describedby', note.id);
+        expect(screen.getByLabelText('Time signature denominator')).toHaveAccessibleDescription('Project base meter');
+    });
+
     it('should render "No tempo changes" when the map is open and empty', () => {
         mockState.mapOpen = true;
         render(<TempoEditor />);
-        expect(screen.getByText('No tempo changes')).toBeInTheDocument();
+        const emptyLine = screen.getByText('No tempo changes');
+        expect(emptyLine).toHaveClass('px-1.5', 'py-1', 'leading-5');
+        expect(emptyLine).not.toHaveClass('text-center');
     });
 
     it('should render tempo change rows and start editing when the tempo is clicked', () => {
@@ -583,7 +605,7 @@ describe('TempoEditor', () => {
         expect(mockState.startEditChange).toHaveBeenCalledWith(mockState.tempoMap.changes[0]);
     });
 
-    it('should style the curve badge differently for linear vs instant curve types', () => {
+    it('should draw both curve types as the same plain text', () => {
         mockState.mapOpen = true;
         mockState.tempoMap = {
             changes: [
@@ -593,10 +615,40 @@ describe('TempoEditor', () => {
         };
         render(<TempoEditor />);
 
-        const linearBadge = screen.getAllByText('linear').find((element) => element.tagName === 'SPAN');
-        const instantBadge = screen.getAllByText('instant').find((element) => element.tagName === 'SPAN');
-        expect(linearBadge).toHaveClass('text-[var(--color-accent-cyan)]');
-        expect(instantBadge).toHaveClass('bg-muted');
+        const linearText = screen.getByText('linear', { selector: 'span' });
+        const instantText = screen.getByText('instant', { selector: 'span' });
+        expect(linearText).toHaveClass('pl-[9px]', 'text-muted-foreground');
+        expect(instantText.className).toBe(linearText.className);
+        expect(linearText.className).not.toMatch(/\bbg-/);
+    });
+
+    it('should lay the map rows and the add row out on the same columns', () => {
+        mockState.tempoMap = { changes: [{ id: 'c1', beat: 4, tempo: 140, curve: 'linear' }] };
+        render(<TempoEditor />);
+
+        const mapRow = screen.getByRole('button', { name: 'Remove tempo change at beat 4' }).parentElement;
+        const addRow = screen.getByRole('button', { name: 'Add tempo change' }).parentElement;
+        const columns = ['grid', 'grid-cols-[5rem_5rem_minmax(0,1fr)_1.5rem]', 'gap-1', 'px-1.5'];
+        expect(mapRow).toHaveClass(...columns);
+        expect(addRow).toHaveClass(...columns);
+        // Without the same reserved gutter, a scrolling list would push its columns off the add row's.
+        expect(mapRow?.parentElement).toHaveClass('overflow-y-auto', '[scrollbar-gutter:stable]');
+        expect(addRow).toHaveClass('overflow-hidden', '[scrollbar-gutter:stable]');
+    });
+
+    it('should name a row with the two decimals it shows', () => {
+        mockState.tempoMap = { changes: [{ id: 'c1', beat: 16 / 3, tempo: 380 / 3, curve: 'linear' }] };
+        const { rerender } = render(<TempoEditor />);
+
+        const value = screen.getByRole('button', { name: '126.67 BPM at beat 5.33. Click to edit.' });
+        expect(value).toHaveTextContent(/^126\.67$/);
+        expect(screen.getByText('Beat 5.33')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Remove tempo change at beat 5.33' })).toBeInTheDocument();
+
+        mockState.editingChangeId = 'c1';
+        rerender(<TempoEditor />);
+
+        expect(screen.getByRole('spinbutton', { name: 'Edit tempo at beat 5.33' })).toBeInTheDocument();
     });
 
     it('should remove a tempo change when the trash button is clicked', () => {

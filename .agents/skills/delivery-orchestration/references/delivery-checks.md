@@ -40,14 +40,14 @@ Workflow separation is a security boundary. Owner-required `Gate` must pass on t
 GitHub accepts `skipped` required checks and prefers the newest same-name run, so an event that
 skips `Gate` can pass a red head (a `pull_request_review` trigger did, in production). Preserve:
 
-- `.github/workflows/health-gates.yml` answers to `pull_request` `opened`, `synchronize`, `reopened`,
+- The health gates workflow answers to `pull_request` `opened`, `synchronize`, `reopened`,
   `ready_for_review`, and `converted_to_draft`, and mints `Gate`. Its `gate` job and its assertion
   step carry `always()` so cancellation cannot skip the verdict. A draft still fails `Gate`: a
   skipped required check passes. Selected checks run only when the pull request is not a draft.
   The assertion requires successful scope and validation; cancelled or unexpectedly skipped checks fail. Do not add a
-  trigger to this file, and do not rename `gate`. A later event in the same concurrency group
+  trigger to that workflow, and do not rename `gate`. A later event in the same concurrency group
   cancels the in-progress run, and that cancelled `Gate` fails; a new push is that event.
-- `.github/workflows/validation.yml` runs scope-selected types, lint, the Rust workspace and
+- The validation workflow runs scope-selected types, lint, the Rust workspace and
   collaboration server, WASM artifact freshness, PR diff secret scanning and dependency review
   for every non-draft pull request. Production build, dependency boundaries, the native jobs and
   release inventory are not in PR. It also runs the bounded `Affected unit tests` job:
@@ -61,15 +61,15 @@ skips `Gate` can pass a red head (a `pull_request_review` trigger did, in produc
   smoke job or shared E2E build. Pull requests run no CodeQL analysis either: the Nightly
   security-extended job is the only CodeQL producer, so findings for pull-request changes are detected
   after merge. Full-history secret scanning remains in the nightly.
-- `.github/workflows/nightly.yml` owns the schedule and dispatch events: the full train and the
+- The nightly workflow owns the schedule and dispatch events: the full train and the
   nightly failure report. It owns the complete unit suite, its coverage collection and aggregate
   (required by `deploy-web` and `nightly-report`), the production build, the full end-to-end train and the Browser AI WebGPU hardware
   proof, which gate the production deploy, and the macOS native addon parity proof
   (`native-parity` builds the addon, requires the artifact the parity specs probe for, and runs
   those specs), which the nightly failure report observes without blocking deploy. It is the only
-  production web deploy — `vercel.json` disables the Git integration, so reaching `main` deploys
+  production web deploy — the hosting configuration disables the Git integration, so reaching `main` deploys
   nothing by itself.
-- `.github/workflows/ledger-measurement.yml` answers to `workflow_dispatch` alone and only
+- The ledger measurement workflow answers to `workflow_dispatch` alone and only
   `pnpm deliver` dispatches it, on the pair branch `ledger-measurement/<head>/<main>` that points at
   the measured `main` commit. Its first step refuses every ref but exactly that pair branch, so it
   never runs on `refs/heads/main` and never writes the default branch's caches; its next step
@@ -77,18 +77,18 @@ skips `Gate` can pass a red head (a `pull_request_review` trigger did, in produc
   waits on or reads it. Its merged tree is pull-request code, so it holds `contents: read`, reads no
   secret, checks out without persisted credentials and writes no cache; only
   `actions/cache/restore` may touch one, and the `setup-pnpm` composite keeps setup-node's
-  package-manager cache off. `scripts/ledgerMeasurementWorkflowContract.ts` pins the whole `run:` body
+  package-manager cache off. The ledger measurement workflow contract pins the whole `run:` body
   and `env` of every command step (the guards, the merge, the install and every enforcer), equal
   after trailing whitespace only, and refuses workflow- or job-level `env` or `defaults`, so no
   heredoc, function, conditional, `eval` or shell override can stop a guard from running.
 
-No job outside `health-gates.yml` may be named `Gate`.
+No job outside the health gates workflow may be named `Gate`.
 
-`scripts/prValidationScope.ts` records the affected validation profile and lint
+The validation-scope resolver records the affected validation profile and lint
 plan with reasons. Documentation and explicitly known review tooling take the narrow profiles;
 everything else keeps broad validation. No path selects end-to-end tests. The latest nightly is
 the unconditional full-load end-to-end gate. A change that
-touches only `tests/e2e/**` or `playwright.config.ts` still selects lint. Required
+touches only end-to-end test files or the Playwright configuration still selects lint. Required
 selected jobs must succeed, and scope resolution or missing evidence fails closed.
 The ruleset requires the single `Gate`; review must catch heads weakening their own workflow.
 
@@ -133,7 +133,7 @@ matching logins cannot substitute for that actor identity. Merge executes as the
 App; receipt and tracker writes retain their author App identities.
 
 At both validation points `deliver` also holds the live pull-request title to the subject contract
-`lane:publish` enforces (`assertConventionalSubject` in `scripts/prContract.ts`): it refuses a title
+`lane:publish` enforces (`assertConventionalSubject`): it refuses a title
 that is not conventional or that carries an issue-closing reference, because the title becomes the
 squash commit subject and GitHub closes every issue a closing keyword names in a commit on `main`.
 A title edited after publication is caught here. On a conforming lane, replace it with
@@ -152,15 +152,19 @@ After a merge, once the delivery lock is released, `deliver` refreshes the commi
 primary's shared object store with `git commit-graph write --reachable --split`, bounded to 120 s.
 The default `--split` merges small layers by git's size ratio and removes the commit-graph layer
 files it replaced, which keeps the chain short; it never deletes objects, packs or refs. Git's own
-`commit-graph-chain.lock` serializes concurrent writers, and the loser is reported on one line. A
+commit-graph lock serializes concurrent writers, and the loser is reported on one line. A
 failure or timeout of that refresh is reported on one line and never fails a completed delivery.
 
-### Optional human verification
+### Manual test report
 
-Human verification is optional context for the pull request, never a delivery gate. Record what was
-observed and what remained unavailable in the pull request conversation when useful. Delivery
-requires the exact-head review approval, the whole exact-head `Health gates` result, mergeability,
-the delivery receipt, issue closure and cleanup.
+An open delivery requires `--manual-test-report <json>`. `head` must be the full lowercase reviewed
+commit SHA. `tested` lists `{ action, observed, outcome: "passed" }` for manual checks performed.
+`untested` lists `{ behavior, reason }` for each behavior you did not test; write the reason as
+"Did not test because ..." and give the concrete obstacle, such as unavailable resources or a change
+that cannot be exercised. Do not substitute automated test or CI results for that reason. The
+receipt prints your tested and untested entries without adding Tested or Untested labels. The
+report is required even when `tested` is empty; an all-untested report must still name each behavior
+and its concrete reason. Recovery of an already merged pull request uses its historical receipt.
 
 ## CI admission
 
@@ -168,8 +172,8 @@ Snapshot-backed CI admission is advisory: successful, failed, pending, absent, c
 or unavailable rollup evidence does not itself block delivery. GitHub still enforces the live
 ruleset's required `Gate`; `deliver` refuses `BLOCKED` before any remote write, including receipts or
 merge attempts. Independently of admission mode, `deliver` proves which `Gate` it relies on
-(`validateGateProvenance` in `scripts/deliverPullRequest.ts`): no commit status may be named
-`Gate`, every `Gate` check run must be the GitHub Actions job of a `health-gates.yml`
+(`validateGateProvenance`): no commit status may be named
+`Gate`, every `Gate` check run must be the GitHub Actions job of a health gates workflow
 `pull_request` run on the exact head, the newest must be the successful `Gate` job of the newest
 run, and no non-draft attempt on the head may have failed. A later green rerun never retires such
 a failure; push a new commit. The squash commit message is the validated PR body. Dormant required-CI admission retains pinned workflow-derived gate and complete-rollup
@@ -181,8 +185,8 @@ GitHub structural mergeability independently gates base compatibility: delivery 
 transient `UNKNOWN`, refusing conflicts or a second `UNKNOWN`.
 
 A lint-ledger crossing is a file that `main` and the pull request both touched since their merge
-base and that a lint ledger (`LINT_LEDGER_FILES` in `scripts/lintLedgerCrossing.ts`) binds. The
-ledgers include the contract re-export baseline and historical dependency-boundary baselines (`.dependency-cruiser-known-violations*.json`),
+base and that a lint ledger (`LINT_LEDGER_FILES`) binds. The
+ledgers include the contract re-export baseline and historical dependency-boundary baselines (the known-violation JSON files),
 which bind the `from` file of each row. A side touches a file by editing it or by changing what a
 ledger records for it, so a ledger-only edit counts; when `main` changed the reachability baseline,
 every pull-request file the reachability gate cruises crosses. A ledger that does not parse as JSON,
@@ -190,15 +194,15 @@ or a boundary baseline that is not an array of rows with a `from` path, refuses 
 
 The non-strict ruleset's `Gate` measured the head merged into an older `main`, so two green
 measurements can squash into a red `main`. Delivery therefore admits a crossing only on a
-`ledger-measurement.yml` run that merged this exact head into a `main` commit and ran every ledger
-enforcer on the merged tree. `LEDGER_READERS` in `scripts/ledgerMeasurementWorkflowContract.ts`
-classifies every file under `scripts/` or at the repository root that names a ledger, or imports a
+ledger measurement workflow run that merged this exact head into a `main` commit and ran every ledger
+enforcer on the merged tree. `LEDGER_READERS`
+classifies every file in the scripts folder or at the repository root that names a ledger, or imports a
 file that reads one: a spec the measurement runs, a script a measurement step runs, a test helper
 reached only through those specs, or an exclusion stating why it opens no ledger of the merged tree.
 The health-gate spec derives that set and fails on a file the classification leaves out. A run
 measures a pair (head, main) only when all of these hold:
 
-- its workflow path is exactly `.github/workflows/ledger-measurement.yml`, its event
+- its workflow is exactly the ledger measurement workflow, its event
   `workflow_dispatch`, and its branch exactly `ledger-measurement/<head>/<head_sha>`: a run on
   `main`, or on a branch naming another head or another main, measured nothing;
 - its run-name parses to exactly the pull request's head SHA; a display name alone identifies
@@ -277,33 +281,33 @@ Ubuntu.
 For a targeted regeneration, run the affected package's `wasm:*` script, rewrite the manifest with
 `pnpm wasm:manifest` and commit the affected artifacts. The required WASM artifact freshness gate
 rebuilds the affected packages on Ubuntu and runs `wasm:verify` for their committed surface;
-Nightly owns the release inventory. Use the [release commands](../../../../AGENTS.md#checks) for
+Nightly owns the release inventory. Use the release commands in the root agent rules for
 affected inventory pins.
 
 ### Committed WASM
 
-For committed wasm artifacts, consult `scripts/wasm-artifacts.ts` for package and build-script
+For committed wasm artifacts, consult the wasm artifact registry for package and build-script
 names; they cannot be derived from crate names. Any non-test edit in a package's path-dependency
 closure, including comments, puts it in scope for the required PR rebuild-and-compare freshness
 gate: rebuild the package when its generated artifacts change, rewrite the manifest and commit the
 output. A changed declared output also selects its owning package,
 and a manifest-only change conservatively selects all packages, so an output-only edit cannot
-bypass the gate. Exception: root `Cargo.toml` contributes only canonical
+bypass the gate. Exception: the workspace-root Cargo manifest contributes only canonical
 profile tables, the workspace package table, patch/replace tables, the resolver line, and
 closure-resolved workspace dependencies; new members, comments, and unrelated dependencies do
 not. The manifest is a pure function of current artifacts and toolchain pins, so regenerating it
 cannot hide stale artifacts; it records no crate-source hash. Identify every affected package
-from `scripts/wasm-artifacts.ts`; rebuild each affected package when its generated artifacts must
+from the wasm artifact registry; rebuild each affected package when its generated artifacts must
 change, then rewrite the manifest and commit the output. PR CI's required WASM artifact freshness
 job rebuilds affected packages and compares the output with committed artifacts.
 
 ### Release tracked sets
 
 - **Release tracked sets**: the `gitPathspecs` of `GRAND_BOULE_RELEASE_REGISTRY` in
-  `scripts/checkReleaseInventory.ts` reach outside the Grand Boule module into Transport MIDI
+  the Grand Boule release inventory module reach outside the Grand Boule module into Transport MIDI
   scheduling, AudioEngine runtime and worklet files, and the command handler maps and argument
-  keys. Two boundaries pin admitted bytes (`pinsAdmittedBytes`): the DSP source under
-  `crates/daw-dsp/src/grand_boule` and ADR 0036. After committing an edit to either, run
+  keys. Two boundaries pin admitted bytes (`pinsAdmittedBytes`): the Grand Boule DSP source
+  and the Grand Boule readmission decision. After committing an edit to either, run
   `pnpm release:restamp:tracked-set`: it refuses uncommitted changes in those boundaries, prints
   `release inventory already current` or each moved digest, and rewrites the inventory for you to
   commit. Editing a file in any other boundary needs no inventory edit: the inventory records only

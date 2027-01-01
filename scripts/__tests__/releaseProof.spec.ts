@@ -692,7 +692,7 @@ function refreshSourceArchiveHash(fixture: Fixture): string {
 }
 
 function embeddedPythonHelper(name: string): string {
-    const source = readFileSync(join(workspaceRoot, 'scripts/releaseProof.ts'), 'utf8');
+    const source = readFileSync(join(workspaceRoot, 'scripts/release-proof/publication-scripts.ts'), 'utf8');
     const delimiter = String.fromCharCode(96);
     const opening = `const ${name} = String.raw${delimiter}`;
     const start = source.indexOf(opening);

@@ -11,7 +11,7 @@ import {
     setupWorkspace,
 } from './e2eUtils';
 
-// The private per-tab budget in public/entryLoadRecovery.js.
+// Mirrors the private per-tab retry budget used by the entry loader.
 const RETRY_KEY = 'sourdaw:entry-load-retry-v1';
 
 async function readEntryUrl(page: Page): Promise<string> {

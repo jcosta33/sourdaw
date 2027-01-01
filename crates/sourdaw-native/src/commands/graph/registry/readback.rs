@@ -1,7 +1,9 @@
 use super::super::ledger::{proven_popped, QueueBudgets};
 use super::state::GraphRegistry;
 use super::strips::StripKind;
+use crate::commands::hosted_parameter_touch::{self, HostedTouchReply, PendingHostedTouch};
 use daw_engine::scheduler::{FermenterReading, GraphProgressSnapshot, ScoringReading};
+use daw_engine::timeline::DeviceParamTarget;
 use std::collections::{BTreeMap, HashMap};
 
 #[cfg(test)]
@@ -167,6 +169,64 @@ impl GraphRegistry {
             .unwrap_or_default()
     }
 
+    pub(in crate::commands::graph) fn pending_hosted_touch_count(&self) -> usize {
+        self.hosted_touch_pending.len()
+    }
+
+    pub(in crate::commands::graph) fn record_hosted_touch_receipts(
+        &mut self,
+        receipts: &[PendingHostedTouch],
+    ) {
+        self.hosted_touch_pending.extend_from_slice(receipts);
+    }
+
+    #[cfg(test)]
+    pub(in crate::commands::graph) fn pending_hosted_touch_receipts(
+        &self,
+    ) -> &[PendingHostedTouch] {
+        &self.hosted_touch_pending
+    }
+
+    pub(in crate::commands::graph) fn finish_hosted_touch_receipts(
+        &mut self,
+        expected: Option<&str>,
+        replies: &mut [HostedTouchReply],
+    ) {
+        let current = self.engine_incarnation();
+        if hosted_parameter_touch::fence_incarnation(replies, expected, current.as_deref()) {
+            self.reconcile_hosted_touch_receipts();
+        }
+    }
+
+    pub(in crate::commands::graph) fn reconcile_hosted_touch_receipts(&mut self) {
+        let incarnation = self.engine_incarnation();
+        let queued = &mut self.device_param_pending;
+        let mut awaiting_earlier = false;
+        self.hosted_touch_pending.retain(|pending| {
+            if incarnation.as_deref() != Some(pending.engine_incarnation.as_str()) {
+                return false;
+            }
+            if awaiting_earlier {
+                return true;
+            }
+            let Some(result) = pending.receipt.read() else {
+                awaiting_earlier = true;
+                return true;
+            };
+            if result.refusal.is_none() && pending.clears_queue() {
+                if let Some(stamps) = queued.get_mut(&pending.effect_id) {
+                    let param = DeviceParamTarget::Hosted {
+                        id: pending.parameter_id,
+                    };
+                    stamps.retain(|stamp| {
+                        stamp.param != param || stamp.admitted_batch > pending.admitted_batch
+                    });
+                }
+            }
+            false
+        });
+    }
+
     /// Subtract from the ledger exactly what the engine's progress echo
     /// proves has left its fixed queue — never a count, always a per-stamp
     /// proof, because a stamp the ledger's own mirrored cancellations already
@@ -178,6 +238,7 @@ impl GraphRegistry {
     /// degrade the same direction — the ledger over-refuses until a later echo,
     /// never under-refuses.
     pub(in crate::commands::graph) fn release_landed(&mut self, progress: GraphProgressSnapshot) {
+        self.reconcile_hosted_touch_receipts();
         self.automation_pending.retain(|_, queued| {
             queued.retain_mut(|stamp| {
                 !proven_popped(

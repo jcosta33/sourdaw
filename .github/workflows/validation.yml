@@ -20,11 +20,8 @@ on:
         description: Whether the caller's event admits the heavy lane.
         value: ${{ jobs.decide.outputs.heavy }}
       rust:
-        description: Whether the head touches Rust or the collaboration server.
+        description: Whether the head touches Rust.
         value: ${{ jobs.decide.outputs.rust }}
-      server:
-        description: Whether the head touches the collaboration server.
-        value: ${{ jobs.decide.outputs.server }}
       e2e:
         description: Whether the head touches the browser surface. It selects static checks only; no end-to-end test runs here.
         value: ${{ jobs.decide.outputs.e2e }}
@@ -56,7 +53,6 @@ jobs:
     outputs:
       heavy: ${{ steps.scope.outputs.heavy }}
       rust: ${{ steps.scope.outputs.rust }}
-      server: ${{ steps.scope.outputs.server }}
       e2e: ${{ steps.scope.outputs.e2e }}
       web: ${{ steps.scope.outputs.web }}
       code: ${{ steps.scope.outputs.code }}
@@ -84,7 +80,6 @@ jobs:
               - 'Cargo.toml'
               - 'Cargo.lock'
               - 'rust-toolchain.toml'
-              - 'scripts/health-gates-server.sh'
               - 'scripts/health-gates-rust.sh'
               - 'scripts/ensurePinnedRustToolchain.sh'
               - 'scripts/guestKernelArchives.py'
@@ -98,14 +93,6 @@ jobs:
               - 'src/modules/AudioEngine/services/proofAppliedParameterContract.json'
               - 'src/modules/AudioEngine/wasm/daw_dsp.js'
               - 'src/modules/Project/services/__tests__/fixtures/scalaParity.json'
-            server:
-              - 'server/**'
-              - 'scripts/health-gates-server.sh'
-              - 'package.json'
-              - 'vite.config.ts'
-              - 'scripts/checkVitestCollectionScope.ts'
-              - '.github/workflows/health-gates.yml'
-              - '.github/workflows/nightly.yml'
             e2e:
               - 'src/**'
               - 'public/**'
@@ -179,7 +166,6 @@ jobs:
               - '!Cargo.toml'
               - '!Cargo.lock'
               - '!rust-toolchain.toml'
-              - '!server/**'
               - '!src/**'
               - '!public/**'
               - '!electron/**'
@@ -231,7 +217,6 @@ jobs:
               - 'Cargo.toml'
               - 'Cargo.lock'
               - 'rust-toolchain.toml'
-              - 'scripts/health-gates-server.sh'
               - 'scripts/health-gates-rust.sh'
               - 'scripts/ensurePinnedRustToolchain.sh'
               - 'scripts/guestKernelArchives.py'
@@ -245,14 +230,6 @@ jobs:
               - 'src/modules/AudioEngine/services/proofAppliedParameterContract.json'
               - 'src/modules/AudioEngine/wasm/daw_dsp.js'
               - 'src/modules/Project/services/__tests__/fixtures/scalaParity.json'
-            server:
-              - 'server/**'
-              - 'scripts/health-gates-server.sh'
-              - 'package.json'
-              - 'vite.config.ts'
-              - 'scripts/checkVitestCollectionScope.ts'
-              - '.github/workflows/health-gates.yml'
-              - '.github/workflows/nightly.yml'
             e2e:
               - 'src/**'
               - 'public/**'
@@ -326,7 +303,6 @@ jobs:
               - '!Cargo.toml'
               - '!Cargo.lock'
               - '!rust-toolchain.toml'
-              - '!server/**'
               - '!src/**'
               - '!public/**'
               - '!electron/**'
@@ -357,7 +333,6 @@ jobs:
           # or it failed too) fall through to the first attempt's, and both
           # being empty leaves the value empty for the guard below to refuse.
           RUST: ${{ steps.filter-retry.outputs.rust || steps.filter.outputs.rust }}
-          SERVER: ${{ steps.filter-retry.outputs.server || steps.filter.outputs.server }}
           E2E: ${{ steps.filter-retry.outputs.e2e || steps.filter.outputs.e2e }}
           WEB: ${{ steps.filter-retry.outputs.web || steps.filter.outputs.web }}
           WASM: ${{ steps.filter-retry.outputs.wasm || steps.filter.outputs.wasm }}
@@ -366,7 +341,7 @@ jobs:
           set -euo pipefail
           # An empty verdict means both filter attempts failed or never ran;
           # letting it read as `false` would skip every lane under a green job.
-          for verdict in "$RUST" "$SERVER" "$E2E" "$WEB" "$WASM" "$UNCLASSIFIED"; do
+          for verdict in "$RUST" "$E2E" "$WEB" "$WASM" "$UNCLASSIFIED"; do
             if [ "$verdict" != "true" ] && [ "$verdict" != "false" ]; then
               printf 'No scope verdict: both "Filter changed paths" and "Retry changed-paths filter after a transient API failure" failed or produced no output.\n' >&2
               exit 1
@@ -379,13 +354,11 @@ jobs:
           heavy=false
           if [ "$EVENT" = "pull_request_review" ]; then heavy=true; fi
           rust=$RUST
-          server=$SERVER
           e2e=$E2E
           web=$WEB
           wasm=$WASM
           if [ "$UNCLASSIFIED" = "true" ]; then
             rust=true
-            server=true
             e2e=true
             web=true
             wasm=true
@@ -395,7 +368,6 @@ jobs:
             case "$PROFILE" in
               docs|tooling)
                 rust=false
-                server=false
                 e2e=false
                 web=false
                 wasm=false
@@ -410,7 +382,7 @@ jobs:
           # even when no path filter claims the change (a non-Markdown file under
           # docs/, say); lint must never skip it.
           code=false
-          if [ "$rust" = "true" ] || [ "$server" = "true" ] || [ "$e2e" = "true" ] || [ "$web" = "true" ] || [ "$wasm" = "true" ]; then
+          if [ "$rust" = "true" ] || [ "$e2e" = "true" ] || [ "$web" = "true" ] || [ "$wasm" = "true" ]; then
             code=true
           fi
           if [ "$tooling" = "true" ]; then code=true; fi
@@ -418,7 +390,6 @@ jobs:
           {
             printf 'heavy=%s\n' "$heavy"
             printf 'rust=%s\n' "$rust"
-            printf 'server=%s\n' "$server"
             printf 'e2e=%s\n' "$e2e"
             printf 'web=%s\n' "$web"
             printf 'code=%s\n' "$code"
@@ -772,17 +743,19 @@ jobs:
           PR_LINT_PLAN: ${{ inputs.lint }}
         run: node scripts/prLintScope.ts
 
-  # Required affected-unit execution: this job validates the sealed affected-unit plan and, for
-  # outcome=affected, runs only the selected v1 unit specs; a failure fails validation-gate/Gate.
-  # not-applicable runs no tests. full runs no tests and states explicitly that Nightly covers the
-  # complete unit suite; error fails closed. No full suite is launched here; Nightly owns the
-  # complete unit suite and coverage.
+  # Required affected-unit execution: this job validates the sealed affected-unit plan and runs
+  # only the selected v1 unit specs for outcome=affected or partial; a failure fails the Gate.
+  # full and not-applicable skip the runner, and the validation gate records that Nightly owns
+  # the complete unit suite or that no v1 specs are affected. error fails closed. No full suite
+  # is launched here; Nightly owns the complete unit suite and coverage.
   affected-unit:
     name: Affected unit tests
     needs: decide
     if: needs.decide.outputs.web == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 35
+    outputs:
+      outcome: ${{ steps.plan.outputs.outcome }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -827,7 +800,8 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-      - name: Run selected affected unit specs or record Nightly coverage
+      - name: Run selected affected unit specs
+        if: steps.plan.outputs.outcome == 'affected' || steps.plan.outputs.outcome == 'partial'
         timeout-minutes: 16
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
@@ -835,9 +809,9 @@ jobs:
         run: node scripts/prAffectedUnitExecute.ts
 
   rust:
-    name: Rust workspace and collaboration server
+    name: Rust workspace
     needs: decide
-    if: (needs.decide.outputs.rust == 'true' || needs.decide.outputs.server == 'true')
+    if: needs.decide.outputs.rust == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -858,8 +832,6 @@ jobs:
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: ${{ env.NODE_VERSION }}
-          cache: npm
-          cache-dependency-path: server/package-lock.json
 
       # daw-engine depends on cpal, whose Linux backend builds against ALSA.
       # apt-get update flakes on transient mirror outages (exit 100), reding
@@ -914,19 +886,15 @@ jobs:
             ~/.cargo/git
           key: cargo-deps-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock', '**/Cargo.toml', '.cargo/config.toml', 'rust-toolchain.toml') }}
 
-      - name: Install server dependencies
-        working-directory: server
-        run: npm ci
-
       # One script so the local run and the CI run cannot drift. It keeps the
       # Rust legs in debug on purpose: `assert_no_alloc`'s `disable_release`
       # feature is on by default, so a release build turns every real-time
       # allocation guard into a no-op that passes while proving nothing.
-      - name: Server and Rust workspace health gates
+      - name: Rust workspace health gates
         env:
           CARGO_HTTP_MULTIPLEXING: 'false'
           CARGO_NET_OFFLINE: ${{ steps.cargo-deps.outputs.cache-hit == 'true' && 'true' || 'false' }}
-        run: node --run health:server:full
+        run: node --run health:rust
 
   wasm-freshness:
     name: WASM artifact freshness
@@ -1396,10 +1364,38 @@ jobs:
               else error("missing scope verdict") end;
             (keys | sort) == (["decide", "static", "lint", "affected-unit", "rust", "wasm-freshness", "dependency-review", "pr-secrets"] | sort) and
             .decide.result == "success" and .static.result == "success" and
-            (.decide.outputs | [.rust, .server, .e2e, .web, .code, .tooling, .wasm] | all(. == "true" or . == "false")) and
+            (.decide.outputs | [.rust, .e2e, .web, .code, .tooling, .wasm] | all(. == "true" or . == "false")) and
             .lint.result == selected(.decide.outputs.code) and
             .["affected-unit"].result == selected(.decide.outputs.web) and
-            .rust.result == selected(if .decide.outputs.rust == "true" or .decide.outputs.server == "true" then "true" else "false" end) and
+            (if .decide.outputs.web == "true"
+             then
+               (.["affected-unit"].outputs.outcome? // "") as $outcome |
+               ($outcome == "affected" or $outcome == "partial" or $outcome == "full" or $outcome == "not-applicable")
+             else
+               (.["affected-unit"].outputs.outcome? // "") == ""
+             end) and
+            .rust.result == selected(.decide.outputs.rust) and
             .["wasm-freshness"].result == selected(.decide.outputs.wasm) and
             .["dependency-review"].result == selected($pr) and
             .["pr-secrets"].result == selected($pr)'
+          AFFECTED_UNIT_OUTCOME="$(printf '%s' "$RESULTS" | jq -r '.["affected-unit"].outputs.outcome? // ""')"
+          case "$AFFECTED_UNIT_OUTCOME" in
+            full)
+              echo "Affected unit tests: full suite required; Nightly owns the complete unit suite."
+              if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+                printf '### Affected unit tests\n\n**Full suite required.** The PR CI selector did not run affected unit specs; Nightly owns the complete unit suite.\n' >> "$GITHUB_STEP_SUMMARY"
+              fi
+              ;;
+            not-applicable)
+              echo "Affected unit tests: not applicable; no v1 unit specs are affected."
+              if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+                printf '### Affected unit tests\n\n**Not applicable.** No v1 unit specs are affected; no affected unit tests ran.\n' >> "$GITHUB_STEP_SUMMARY"
+              fi
+              ;;
+            affected|partial|"")
+              ;;
+            *)
+              echo "Unexpected affected-unit outcome: $AFFECTED_UNIT_OUTCOME" >&2
+              exit 1
+              ;;
+          esac

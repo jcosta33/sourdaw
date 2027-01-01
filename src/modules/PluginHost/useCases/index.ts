@@ -65,3 +65,6 @@ export { addPluginFolder } from './pluginScan/scanning/addPluginFolder';
 export { removePluginFolder } from './pluginScan/scanning/removePluginFolder';
 export { refreshPluginFolderGrants } from './pluginScan/scanning/refreshPluginFolderGrants';
 export { removeScanPath } from './pluginScan/scanning/removeScanPath';
+
+export { observeExternalPluginEditorTouches } from './pluginLifecycle/observeExternalPluginEditorTouches';
+export { isExternalPluginEditorActivationCurrent } from './pluginLifecycle/isExternalPluginEditorActivationCurrent';

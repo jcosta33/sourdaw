@@ -100,6 +100,7 @@ ADR numbers 0001 and 0002 are reserved and must not be reused.
 | [0078](0078-bacteria-linear-crossover-revision.md)                                | Select Bacteria’s corrected Linear crossover at creation while preserving the original response for unmarked devices and recorded additions                                                                                                                                                        |
 | [0079](0079-claim-versus-state-advisory.md)                                       | Check an operator-facing message’s claims across an enumerated state table with one TypeSafe Noul per claim; readings are advice, never a gate, and `TYPESAFE_API_KEY` is exported from the operator’s `~/.zshenv`                                                                                 |
 | [0080](0080-reviewer-model-diversity-is-advisory.md)                              | Reviewer-model diversity is advisory: a same-model fresh review publishes without exhaustion or body attribution — **supersedes only the reviewer-model diversity, exhaustion, and public-attribution clauses of 0054 and 0057, including their 2026-12-05 addenda**                               |
+| [0081](0081-macro-protection-for-clip-and-time-edits.md)                          | Admit four macro clip and time edits against current protection while preserving guarded history replay |
 
 Genuinely open decisions that are not yet ADRs live in the
 [open-decision docket](open-decision-docket.md).

@@ -7,6 +7,7 @@ import {
 } from '#/modules/Project/useCases';
 import { openExportDialog, toggleBranchManager } from '#/modules/WorkspaceShell/useCases';
 
+import { COMMAND_PALETTE_LABELS } from '../commandPaletteLabels';
 import { type CallableCommandEntry } from '../searchCommandRegistry';
 
 /** Project commands — new, save, export audio, import/export files, version control. */
@@ -52,7 +53,7 @@ export const projectCommands: CallableCommandEntry[] = [
     },
     {
         id: 'export-audio',
-        label: 'Export Audio',
+        label: COMMAND_PALETTE_LABELS.exportAudio,
         description: 'Export mixdown or stems',
         category: 'Project',
         shortcut: '⌘⇧E',

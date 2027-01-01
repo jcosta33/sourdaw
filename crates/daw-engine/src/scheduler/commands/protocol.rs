@@ -4,6 +4,7 @@
 //! producer, and a retirement carrier carries queued commands. Co-locating them keeps the
 //! protocol acyclic and its public paths unchanged.
 
+use crate::hosted_touch::{TouchReceipt, TouchRequest};
 use crate::midi::note_store::MidiNoteStore;
 use crate::midi::note_store::TimedMidiNote;
 use crate::midi::stored_pedals::LiveHolds;
@@ -41,6 +42,7 @@ use crate::transport_map::TransportMaps;
 use daw_dsp::grinder::nam::native_admission::NativePreparedNam;
 use rtrb::Consumer;
 use rtrb::Producer;
+use std::sync::Arc;
 
 /// Commands sent from the UI/main thread to the audio thread (lock-free via rtrb).
 pub enum GraphCommand {
@@ -51,7 +53,7 @@ pub enum GraphCommand {
     ///
     /// The command owns the instance from the push to the apply, on the same
     /// contract as [`GraphCommand::AddPlugin`]: the audio thread installs it
-    /// or retires it, and never constructs or frees one (ADR 0020).
+    /// or retires it, and never constructs or frees one.
     ///
     /// The note store travels with it, `Some` exactly for a built-in that
     /// sounds notes ([`BuiltinEffectType::sounds_notes`]). A built-in
@@ -128,7 +130,7 @@ pub enum GraphCommand {
     /// compensation ceiling is applied where a delay is aimed rather than here.
     /// `dry_delay` is the line that runs in the device's place while it is
     /// bypassed, built on the control thread because the audio thread may
-    /// neither build one nor free one (ADR 0020). A device whose latency
+    /// neither build one nor free one. A device whose latency
     /// stands through its own bypass is shipped one exactly when the figure is
     /// non-zero ([`crate::pdc::CompensationDelay::for_latency`]); a body whose
     /// figure follows its own bypass is shipped none at all, because it
@@ -149,7 +151,7 @@ pub enum GraphCommand {
     /// A device with no store refuses [`GraphCommand::ScheduleMidiNotes`] and
     /// counts the refusal, which is the honest answer for a body that has
     /// nothing to sound a note with; building one on the audio thread instead
-    /// is the allocation ADR 0020 forbids.
+    /// is the allocation the audio thread may not perform.
     AddPlugin(usize, Box<dyn NativePlugin>, Option<Box<MidiNoteStore>>),
     /// Register a hosted plugin instance, homed detached rather than on the
     /// master insert chain.
@@ -233,7 +235,6 @@ pub enum GraphCommand {
     /// A note is not chase state and is dropped. A device that receives no
     /// block drops it at the door, untracked. A chase arriving with the
     /// device's bank full is refused and counted as an event-buffer overflow.
-    // Slice C (#7685 follow-up): the 128-event bank truncates silently.
     ChaseMidi(usize, MidiNoteEvent),
     /// Let go the pedals and the wheel the player holds live on every hosted
     /// instrument, for the MIDI channels whose bit is set in `channels` (bit
@@ -318,7 +319,7 @@ pub enum GraphCommand {
     /// contract as [`GraphCommand::AddPlugin`]: the audio thread installs it
     /// into a reserved slot or retires it — an unknown effect id and a full
     /// chain ([`crate::midi_fx::MIDI_FX_CHAIN_CAPACITY`]) both refuse the
-    /// whole command — and never constructs or frees one (ADR 0020).
+    /// whole command — and never constructs or frees one.
     AddMidiFx(usize, Box<dyn MidiFx>),
     /// Take the instance at one chain slot out of its effect, handing it to
     /// the retirement channel; the slot, not a chain position, is the address
@@ -358,7 +359,7 @@ pub enum GraphCommand {
     /// The maps arrive as one already-built box on the same contract as
     /// [`GraphCommand::AddPlugin`]: the audio thread swaps the box in and
     /// hands the one it replaced to the retirement channel, and never builds
-    /// or frees one (ADR 0020). Building them control-side is also what makes
+    /// or frees one. Building them control-side is also what makes
     /// the per-block lookup a binary search rather than an integral — see
     /// [`crate::transport_map::TempoMap`].
     SetTransportMaps(Box<TransportMaps>),
@@ -457,7 +458,7 @@ pub enum GraphCommand {
     /// `hold` is the line that holds a generator back to the depth of the
     /// strip's input — `Some` exactly for a `Generator` entry, built on the
     /// control thread by [`ChainEntry::input_hold`] because the audio thread
-    /// may neither build one nor free one (ADR 0020). The entry and its line
+    /// may neither build one nor free one. The entry and its line
     /// travel together, so no caller can splice an instrument onto a group
     /// without the line that aligns it. A line this splice displaces, and one
     /// a refused splice never installs, leave over the retirement channel.
@@ -636,6 +637,12 @@ pub enum GraphCommand {
         at_frame: u64,
     },
 
+    HostedParameterTouch {
+        effect_id: usize,
+        request: TouchRequest,
+        receipt: Arc<TouchReceipt>,
+    },
+
     /// Put a registered plugin on the engine's native input bus, so the
     /// render callback hands it every chunk the capture ring serves
     /// ([`AudioScheduler::deliver_capture`]).
@@ -658,12 +665,13 @@ pub enum GraphCommand {
 /// `Producer` of these across the public command vocabulary; the fields and
 /// constructors stay crate-private.
 pub struct RetiredGraphObjects {
+    pub(in crate::scheduler) hosted_touch_receipt: Option<Arc<TouchReceipt>>,
     pub(in crate::scheduler) grinder_update: Option<Box<GrinderModelUpdate>>,
     pub(in crate::scheduler) grinder_model: Option<NativePreparedNam>,
     pub(in crate::scheduler) effect: Option<ActiveEffect>,
     pub(in crate::scheduler) midi_fx: Option<Box<dyn MidiFx>>,
     /// A track, bus, or clip the graph gave up. Each owns sample buffers, so
-    /// dropping one on the callback is exactly the free ADR 0020 forbids.
+    /// dropping one on the callback is exactly the free the audio thread may not perform.
     pub(in crate::scheduler) timeline_object: Option<RetiredTimelineObject>,
     /// The tempo and meter maps a newer pair replaced. They own segment
     /// vectors, so they leave on the same contract as everything else here.
@@ -684,6 +692,7 @@ impl RetiredGraphObjects {
         midi_fx: Option<Box<dyn MidiFx>>,
     ) -> Self {
         Self {
+            hosted_touch_receipt: None,
             grinder_update: None,
             grinder_model: None,
             effect,
@@ -696,6 +705,12 @@ impl RetiredGraphObjects {
             queued_commands: Vec::new(),
             command_rx: None,
         }
+    }
+
+    pub(in crate::scheduler) fn hosted_touch(receipt: Arc<TouchReceipt>) -> Self {
+        let mut retired = Self::removed(None, None);
+        retired.hosted_touch_receipt = Some(receipt);
+        retired
     }
 
     pub(in crate::scheduler) fn timeline(object: RetiredTimelineObject) -> Self {
@@ -743,6 +758,7 @@ impl RetiredGraphObjects {
         let mut pending = pending.unwrap_or_else(|| Self::removed(None, None));
 
         Self {
+            hosted_touch_receipt: pending.hosted_touch_receipt.take(),
             grinder_update: pending.grinder_update.take(),
             grinder_model: pending.grinder_model.take(),
             effect: pending.effect.take(),

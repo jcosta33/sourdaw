@@ -13,7 +13,7 @@ use daw_dsp::proof::parameter_registry::{self as proof_parameters};
 /// Every other body's law exists because one of its names rewrites another the
 /// same record may carry, so a record drawn in the wrong order settles on the
 /// wrong device. Proof has no such pair. `ProofChain::set_param`
-/// (`crates/daw-dsp/src/proof/chain.rs`) routes on a leading prefix — `eq_`,
+/// routes on a leading prefix — `eq_`,
 /// `dyneq_`, `match_`, `dyn_`, `img_`, `exc_`, `lim_`, `dither_` — and each
 /// stage's own arm stores, clamps or redesigns exactly one field of one stage,
 /// so no two names in the vocabulary write one slot. The module order is
@@ -35,12 +35,11 @@ pub(in crate::scheduler::devices) const PROOF_PATCH_PRECEDENCE: &[&str] = &[];
 /// `ab_bypass` is the mastering panel's A/B compare, which `ProofChain::process`
 /// answers by bypassing the entire chain at input (including input gain, all
 /// processing stages, dither, and output gain) and returning the raw input
-/// delayed by the latency the chain reports at unity gain
-/// (`crates/daw-dsp/src/proof/chain.rs`); a compare pressed while the
-/// session rolls natively is a gesture on the carrier that is sounding. Before 11563e86b
-/// (2026-08-16) the panel persisted it into the device row like any other
-/// control; that commit stopped the persistence, but a project saved before it
-/// can still carry `ab_bypass: 1`. Feeding that value through `load_patch`
+/// delayed by the latency the chain reports at unity gain; a compare pressed
+/// while the session rolls natively is a gesture on the carrier that is
+/// sounding. A project's device row can still carry
+/// `ab_bypass: 1`, because the panel persisted it into the row like any other
+/// control. Feeding that value through `load_patch`
 /// would engage the compare and map the body dry for the whole session while
 /// the panel chip and the web twin read wet. Refusing the name at the door a
 /// saved record crosses leaves a natively carried body opening on the runtime
@@ -97,11 +96,11 @@ pub(in crate::scheduler::devices) fn proof_chain_order_slot(name: &str) -> Optio
 /// Proof is the one built-in whose modules can be reordered, and the two
 /// carriers spell that order differently. Project truth persists it as five
 /// keys, `chain_order_0` through `chain_order_4`, each holding the module id
-/// standing in that slot (`getProofPatchParameterValues`,
-/// `src/modules/Proof/services/`). The web twin does not read those keys at all:
+/// standing in that slot (`getProofPatchParameterValues`). The web twin does
+/// not read those keys at all:
 /// `ProofChain::set_param` has no `chain_order_` arm, and the worklet is
-/// reordered by a message of its own instead (`reorderChain.ts` →
-/// `bridge.reorderModules`). So a record's order reaches the chain here or
+/// reordered by a message of its own instead (`bridge.reorderModules`). So a
+/// record's order reaches the chain here or
 /// nowhere, and this body is what translates the five keys into the one
 /// `ProofChain::reorder` call the chain answers.
 ///
@@ -131,7 +130,7 @@ pub(in crate::scheduler::devices) fn proof_chain_order_slot(name: &str) -> Optio
 ///
 /// ## How this body is compensated
 ///
-/// `ProofChain::latency_samples` (`crates/daw-dsp/src/proof/chain.rs`) reports
+/// `ProofChain::latency_samples` reports
 /// the limiter's look-ahead delay line plus the linear-phase EQ's FIR group
 /// delay. The FIR term is 0 in production — `LinearPhaseEq` is built needing a
 /// rebuild, `eq_linear_phase` only marks it dirty, and nothing outside its own
@@ -141,8 +140,7 @@ pub(in crate::scheduler::devices) fn proof_chain_order_slot(name: &str) -> Optio
 /// plugin is: inside the engine, by the graph, against the figure the instance
 /// itself reports.
 ///
-/// - **The mapper publishes the opening figure.** `map_device`
-///   (`crates/sourdaw-native/src/commands/graph.rs`) reads
+/// - **The mapper publishes the opening figure.** `map_device` reads
 ///   [`PluginCore::declared_latency_frames`] off the body it just built from the
 ///   persisted record, and sends a [`GraphCommand::SetEffectLatency`] behind the
 ///   registration carrying that figure — 0 where the record is bypassed — and no
@@ -166,7 +164,7 @@ pub(in crate::scheduler::devices) fn proof_chain_order_slot(name: &str) -> Optio
 ///   web strip beside it by the whole figure.
 ///
 /// The figure cannot reach the compensation ceiling. `lim_lookahead` is clamped
-/// to 10 ms (`MAX_LOOKAHEAD_MS`, `crates/daw-dsp/src/proof/limiter.rs`), which is
+/// to 10 ms (`MAX_LOOKAHEAD_MS`), which is
 /// 1920 frames at 192 kHz — the highest rate the product opens a stream at — well
 /// under [`MAX_COMPENSATION_FRAMES`], so unlike a Bacteria this body never puts a
 /// route on the clamp.
@@ -195,7 +193,7 @@ impl ProofBody {
     /// rings sized for the longest look-ahead the control admits, the ditherer,
     /// six meter taps and the loudness meters' multi-second history — and
     /// nothing on the process path grows any of them afterwards. Those are
-    /// allocations the audio thread may not perform (ADR 0020), which is why the
+    /// allocations the audio thread may not perform, which is why the
     /// constructor runs here and the chain is handed across the ring already
     /// built.
     ///
@@ -222,7 +220,7 @@ impl ProofBody {
     /// callback rendered in runs produce identical samples.
     ///
     /// Both channels are then scrubbed of non-finite samples exactly as
-    /// `ProofInstance::process` (`crates/daw-dsp/src/proof/mod.rs`) scrubs its own
+    /// `ProofInstance::process` scrubs its own
     /// output buffers before handing them back. The scrubbed count is dropped
     /// here for the reason given on [`BacteriaBody::process`]: the web path
     /// reports it as device health over a port this body does not have.
@@ -258,8 +256,7 @@ impl ProofBody {
     ///
     /// A name in [`PROOF_RECORD_REFUSED`] is refused before it reaches
     /// [`Self::set_param`] at all: a record is allowed to carry a value the
-    /// live arm would still accept, because the record predates the commit
-    /// that stopped saving it. Every other entry lands through
+    /// live arm would still accept. Every other entry lands through
     /// [`Self::set_param`], the same door a live write arrives at, so the five
     /// `chain_order_{n}` keys a record carries reach the order the same way
     /// one written mid-session does — and a record's `bypass` is dropped there

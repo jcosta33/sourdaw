@@ -19,6 +19,7 @@ import { notifyUser } from '#/utils/Notification/notifyUser';
 import { getRecentProjects, type RecentProjectEntry } from '../../useCases/recentProjects/helpers';
 import { openStoredProject } from '../../useCases/recentProjects/openStoredProject';
 import { removeFromRecentProjects } from '../../useCases/recentProjects/removeFromRecentProjects';
+import { SAVED_PROJECT_NAVIGATION_LABELS } from '../../useCases/savedProjectNavigationLabels';
 
 const formatRelativeTime = (timestamp: number): string => {
     const now = Date.now();
@@ -89,13 +90,13 @@ const RecentProjectEntries = (): ReactElement => {
     return (
         <>
             <DropdownMenuItem data-testid="menu-all-projects" onSelect={openAllProjectsDialog}>
-                All projects…
+                {SAVED_PROJECT_NAVIGATION_LABELS.allProjects}
             </DropdownMenuItem>
 
             {entries.length > 0 ? (
                 <>
                     <DropdownMenuSeparator />
-                    <DropdownMenuLabel>Recent</DropdownMenuLabel>
+                    <DropdownMenuLabel>{SAVED_PROJECT_NAVIGATION_LABELS.recent}</DropdownMenuLabel>
                 </>
             ) : null}
 
@@ -139,9 +140,12 @@ const RecentProjectEntries = (): ReactElement => {
 /** The Project menu's second level: All projects and the recent list. */
 export const RecentProjectsSubmenu = (): ReactElement => (
     <DropdownMenuSub>
-        <DropdownMenuSubTrigger>Recent</DropdownMenuSubTrigger>
+        <DropdownMenuSubTrigger>{SAVED_PROJECT_NAVIGATION_LABELS.recent}</DropdownMenuSubTrigger>
         <DropdownMenuPortal>
-            <DropdownMenuSubContent loop className="w-56 max-h-[calc(100vh-3rem)] overflow-y-auto overscroll-contain">
+            <DropdownMenuSubContent
+                loop
+                className="w-56 max-h-(--radix-dropdown-menu-content-available-height) overflow-y-auto overscroll-contain"
+            >
                 <RecentProjectEntries />
             </DropdownMenuSubContent>
         </DropdownMenuPortal>

@@ -2,18 +2,18 @@ import { type NativeDspDeviceType } from '#/utils/nativeDspDeviceTypes';
 import { resolvePianoPedalMove } from '#/utils/pianoPedalController';
 
 import { isBacteriaDevice, createBacteriaNode } from '../../engine/BacteriaNode';
-import { isCrumbsDevice, createCrumbsNode } from '../../engine/CrumbsNode';
+import { isCrumbsDevice, createCrumbsNode, type CrumbsNodeResult } from '../../engine/CrumbsNode';
 import { isCrustDevice, createCrustNode } from '../../engine/CrustNode';
-import { isFermenterDevice, createFermenterNode } from '../../engine/FermenterNode';
+import { isFermenterDevice, createFermenterNode, type FermenterNodeResult } from '../../engine/FermenterNode';
 import { isGlutenDevice, createGlutenNode } from '../../engine/GlutenNode';
-import { isGrandBouleDevice, createGrandBouleNode } from '../../engine/GrandBouleNode';
+import { isGrandBouleDevice, createGrandBouleNode, type GrandBouleNodeResult } from '../../engine/GrandBouleNode';
 import { isGrinderDevice, createGrinderNode } from '../../engine/GrinderNode';
 import { isKneadDevice, createKneadNode } from '../../engine/KneadNode';
-import { isLevainDevice, createLevainNode } from '../../engine/LevainNode';
+import { isLevainDevice, createLevainNode, type LevainNodeResult } from '../../engine/LevainNode';
 import { isProofChamberDevice, createProofChamberNode } from '../../engine/ProofChamberNode';
 import { isProofDevice, createProofNode } from '../../engine/ProofNode';
 import { isScoringDevice, createScoringNode } from '../../engine/ScoringNode';
-import { isToasterDevice, createToasterNode } from '../../engine/ToasterNode';
+import { isToasterDevice, createToasterNode, type ToasterNodeResult } from '../../engine/ToasterNode';
 import { createTransientShaperNode, isTransientShaperDevice } from '../../engine/TransientShaperNode';
 import { type DeviceRuntimeOfflineFacts } from '../../models/BuiltinDeviceRuntime';
 import { type RuntimeDeviceControlTarget } from '../../models/RuntimeDeviceControl';
@@ -57,8 +57,8 @@ export type NativeDspNode = {
 /**
  * A node whose note surface has been mapped onto the named request contract.
  *
- * The two binders below produce this by spreading the node. That is a shallow
- * copy, and it is only correct because all four note-voicing factories return
+ * The binders below produce this by spreading the node. That is a shallow
+ * copy, and it is only correct because all five note-voicing factories return
  * plain object literals whose methods close over local state — no classes, no
  * getters, no `this`. A future node that is a class instance or exposes an
  * accessor would lose behaviour here while still satisfying this type. Wrap it
@@ -66,47 +66,7 @@ export type NativeDspNode = {
  */
 type NoteBoundNode<TNode> = Omit<TNode, 'noteOn' | 'noteOff'> & Required<Pick<NativeDspNode, 'noteOn' | 'noteOff'>>;
 
-/**
- * The melodic instruments — Fermenter, Levain, Grand Boule, Crumbs — all publish
- * `noteOn` as `(note, velocity, sampleFrame?, channel?)`.
- *
- * Their `noteOff` signatures do not agree, so there is one binder per shape
- * rather than one for all four. Fermenter and Levain take
- * `(note, sampleFrame?, channel?)`; Grand Boule puts a release velocity in slot
- * 3 and its channel in slot 4; Crumbs has no channel surface. Binding them all
- * through a single `(note, sampleFrame?)` adapter compiled — the trailing
- * parameters are optional — and silently dropped the member channel, so an
- * offline release could not tell two notes at the same pitch apart.
- */
-type MelodicNoteOn = (note: number, velocity: number, sampleFrame?: number, channel?: number) => void;
-
-type ChannelReleaseNoteNode = {
-    noteOn: MelodicNoteOn;
-    noteOff: (note: number, sampleFrame?: number, channel?: number) => void;
-};
-
-type PlainReleaseNoteNode = {
-    noteOn: MelodicNoteOn;
-    noteOff: (note: number, sampleFrame?: number) => void;
-};
-
-type ReleaseVelocityNoteNode = {
-    noteOn: MelodicNoteOn;
-    noteOff: (note: number, sampleFrame?: number, releaseVelocity?: number, channel?: number) => void;
-};
-
-type ArticulatedMelodicNoteNode = {
-    noteOn: (note: number, velocity: number, sampleFrame?: number, channel?: number, articulationId?: number) => void;
-    noteOff: (note: number, sampleFrame?: number, channel?: number) => void;
-};
-
-/** Toaster is pad-addressed: `(pad, velocity, midiNote?, sampleFrame?)`. */
-type PadNoteNode = {
-    noteOn: (pad: number, velocity: number, midiNote?: number, sampleFrame?: number) => void;
-    noteOff: (pad: number, sampleFrame?: number) => void;
-};
-
-function bindMelodicNotes<TNode extends PlainReleaseNoteNode>(node: TNode): NoteBoundNode<TNode> {
+function bindMelodicNotes(node: CrumbsNodeResult): NoteBoundNode<CrumbsNodeResult> {
     return {
         ...node,
         noteOn: ({ noteOrPad, velocity, sampleFrame, channel }) =>
@@ -115,7 +75,7 @@ function bindMelodicNotes<TNode extends PlainReleaseNoteNode>(node: TNode): Note
     };
 }
 
-function bindChannelReleaseMelodicNotes<TNode extends ChannelReleaseNoteNode>(node: TNode): NoteBoundNode<TNode> {
+function bindChannelReleaseMelodicNotes(node: FermenterNodeResult): NoteBoundNode<FermenterNodeResult> {
     return {
         ...node,
         noteOn: ({ noteOrPad, velocity, sampleFrame, channel }) =>
@@ -124,7 +84,7 @@ function bindChannelReleaseMelodicNotes<TNode extends ChannelReleaseNoteNode>(no
     };
 }
 
-function bindReleaseVelocityMelodicNotes<TNode extends ReleaseVelocityNoteNode>(node: TNode): NoteBoundNode<TNode> {
+function bindReleaseVelocityMelodicNotes(node: GrandBouleNodeResult): NoteBoundNode<GrandBouleNodeResult> {
     return {
         ...node,
         noteOn: ({ noteOrPad, velocity, sampleFrame, channel }) =>
@@ -135,16 +95,16 @@ function bindReleaseVelocityMelodicNotes<TNode extends ReleaseVelocityNoteNode>(
     };
 }
 
-function bindArticulatedMelodicNotes<TNode extends ArticulatedMelodicNoteNode>(node: TNode): NoteBoundNode<TNode> {
+function bindArticulatedMelodicNotes(node: LevainNodeResult): NoteBoundNode<LevainNodeResult> {
     return {
         ...node,
         noteOn: ({ noteOrPad, velocity, sampleFrame, channel, articulationId }) =>
-            node.noteOn(noteOrPad, velocity, sampleFrame, channel, articulationId),
+            node.noteOn(noteOrPad, velocity, sampleFrame, { channel, articulationId }),
         noteOff: ({ noteOrPad, sampleFrame, channel }) => node.noteOff(noteOrPad, sampleFrame, channel),
     };
 }
 
-function bindPadNotes<TNode extends PadNoteNode>(node: TNode): NoteBoundNode<TNode> {
+function bindPadNotes(node: ToasterNodeResult): NoteBoundNode<ToasterNodeResult> {
     return {
         ...node,
         noteOn: ({ noteOrPad, velocity, midiNote, sampleFrame }) =>
@@ -353,13 +313,10 @@ const NATIVE_DSP_OFFLINE_RUNTIME: DeviceRuntimeOfflineFacts = {
  * and the factory now read this table, so a device cannot be buildable yet
  * unreachable (MD-4 review).
  *
- * The note-voicing entries wrap their node in the adapter for that device's own
- * note API. This is the only place a positional note call is still written, and
- * each one sits beside the device whose signature it encodes. The compiler will
- * not catch an entry bound to the wrong adapter — every adapter's parameter
- * types are mutually assignable, since each slot is `number | undefined` and
- * names carry no weight — so `nativeDspNoteBinding.spec.ts` asserts the slots
- * each of these five bindings actually produces, for release as well as attack.
+ * The note-voicing entries bind their node through the binder for that device's
+ * own note API; this is the only place a positional note call remains. Each
+ * binder takes the concrete engine node type whose signature it encodes, so
+ * binding another device's node does not compile.
  */
 export const NATIVE_DSP_DEVICE_FACTORIES: readonly NativeDspDeviceFactory[] = [
     {

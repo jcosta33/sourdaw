@@ -124,10 +124,9 @@ pub(in crate::scheduler) fn levain_spec_sample(hertz: f32) -> Vec<f32> {
 /// Two calls build two independent instances that render identically. The
 /// bank is loaded into this instance alone — nothing here publishes or
 /// attaches a shared bank — and every seeded stage of the engine draws
-/// from a constant in its own config (`Rng::new(config.seed)`,
-/// `crates/daw-dsp/src/levain/humanize.rs`), so the reference side of a
-/// spec below is the body's instance built twice rather than an
-/// approximation of it.
+/// from a constant in its own config (`Rng::new(config.seed)`), so the
+/// reference side of a spec below is the body's instance built twice
+/// rather than an approximation of it.
 pub(in crate::scheduler) fn levain_instance() -> LevainInstance {
     let mut instance = LevainInstance::new(LEVAIN_RATE, LEVAIN_SPEC_VOICES);
     instance.begin_sample_bank("spec");
@@ -229,8 +228,8 @@ pub(in crate::scheduler) const LEVAIN_ID: usize = 7;
 
 pub(in crate::scheduler) const LEVAIN_TRACK: usize = 1;
 
-/// Place a Levain generator on a track, the way `commands/graph.rs` places
-/// a built-in instrument: registered detached with its own note store,
+/// Place a Levain generator on a track, the way the engine places a
+/// built-in instrument: registered detached with its own note store,
 /// then spliced at the head of the chain.
 ///
 /// The instance carries the fixture's committed bank ([`levain_instance`]),

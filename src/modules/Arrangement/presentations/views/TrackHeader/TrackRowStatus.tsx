@@ -1,4 +1,4 @@
-import { type ReactElement } from 'react';
+import { type ReactElement, useEffect, useRef } from 'react';
 
 import { AlertCircle, Snowflake } from 'lucide-react';
 
@@ -9,28 +9,65 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '#/components/ui/tooltip
 
 import { type Track } from '../../../models/Track';
 
-export function getFreezeErrorContent(track: Track): ReactElement | null {
-    const freezeErrorMessage =
-        track.freezeState.status === 'error' ? track.freezeState.errorMessage || 'Freeze failed. Try again.' : null;
-    return freezeErrorMessage ? (
+function FreezeErrorBadge({ message }: { message: string }): ReactElement {
+    const badgeRef = useRef<HTMLButtonElement>(null);
+    const heldRowRef = useRef<HTMLElement | null>(null);
+    const heldFocusRef = useRef(false);
+
+    useEffect(() => {
+        return () => {
+            if (!heldFocusRef.current) {
+                return;
+            }
+            const row = heldRowRef.current;
+            if (!row?.isConnected) {
+                return;
+            }
+            const active = document.activeElement;
+            if (active !== null && active !== document.body && active.isConnected) {
+                return;
+            }
+            row.focus({ preventScroll: true });
+        };
+    }, []);
+
+    return (
         <Tooltip>
             <TooltipTrigger asChild>
                 <Button
+                    ref={badgeRef}
                     variant="bare"
                     size="bare"
                     type="button"
-                    aria-label={`Freeze error: ${freezeErrorMessage}`}
+                    aria-label={`Freeze error: ${message}`}
                     data-testid="track-freeze-error-badge"
                     data-freeze-error
                     className="inline-flex size-5 shrink-0 items-center justify-center rounded-sm text-state-danger outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                    onFocus={(event) => {
+                        heldFocusRef.current = true;
+                        heldRowRef.current = event.currentTarget.closest<HTMLElement>('[role="row"]');
+                    }}
+                    onBlur={() => {
+                        queueMicrotask(() => {
+                            if (badgeRef.current?.isConnected && document.activeElement !== badgeRef.current) {
+                                heldFocusRef.current = false;
+                            }
+                        });
+                    }}
                     onClick={(event) => event.stopPropagation()}
                 >
                     <AlertCircle className="size-3" aria-hidden="true" />
                 </Button>
             </TooltipTrigger>
-            <TooltipContent>{freezeErrorMessage}</TooltipContent>
+            <TooltipContent>{message}</TooltipContent>
         </Tooltip>
-    ) : null;
+    );
+}
+
+export function getFreezeErrorContent(track: Track): ReactElement | null {
+    const freezeErrorMessage =
+        track.freezeState.status === 'error' ? track.freezeState.errorMessage || 'Freeze failed. Try again.' : null;
+    return freezeErrorMessage ? <FreezeErrorBadge message={freezeErrorMessage} /> : null;
 }
 
 /** What the row says about its freeze: the failure, the render in progress, or the frozen take. */
@@ -48,7 +85,7 @@ export const FreezeStatus = ({
     if (track.freezeState.status === 'freezing') {
         return (
             <Stack gap={1} className="w-16 shrink-0" data-testid="track-freezing-badge">
-                <span className="text-[8px] font-bold text-lit animate-pulse">FREEZING</span>
+                <span className="text-[11px] font-bold text-lit animate-pulse">Freezing</span>
                 <DawMeterBar value={(track.freezeState.renderProgress ?? 0) * 100} size="sm" fillClassName="bg-lit" />
             </Stack>
         );

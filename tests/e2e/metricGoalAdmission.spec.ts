@@ -28,9 +28,44 @@ async function projectTruth(page: Page) {
     });
 }
 
-for (const entry of ['chat', 'prompt-bar'] as const) {
-    test(`keeps the ${entry} constraint pending until its measured proof enables approval`, async ({ page }) => {
-        test.setTimeout(180_000);
+async function approvalEvidence(page: Page, confirmationId?: string) {
+    return page.evaluate(async (id) => {
+        const runtime: typeof import('../../src/modules/AiRuntime/useCases') =
+            await import('/src/modules/AiRuntime/useCases/index.ts');
+        const stores: typeof import('../../src/modules/AiRuntime/stores') =
+            await import('/src/modules/AiRuntime/stores/index.ts');
+        const confirmations = stores.pendingActionConfirmationStore.value?.confirmations;
+        let pending: NonNullable<typeof confirmations>[number] | undefined;
+        if (id === undefined) {
+            pending = confirmations?.findLast((candidate) => candidate.status === 'proposed');
+        } else {
+            pending = confirmations?.find((candidate) => candidate.id === id);
+        }
+        if (pending === undefined) {
+            throw new Error('Missing the actual persisted verified constraint.');
+        }
+        return {
+            id: pending.id,
+            revision: pending.projectRevision,
+            approvalRevision: pending.approvalSnapshot.agentApproval?.sourceRevision,
+            preview: pending.approvalSnapshot.measuredPreview,
+            view: runtime.getAgentApprovalView({ confirmationId: pending.id }),
+            state: pending.approvalSnapshot.metricGoalState,
+            receipts: stores.agentRunStore.value?.runs.find((run) => run.runId === pending.runId)?.plan
+                ?.applicationToolReceipts,
+        };
+    }, confirmationId);
+}
+
+for (const scenario of ['chat', 'prompt-bar', 'chat-after-edit'] as const) {
+    const entry = scenario === 'prompt-bar' ? 'prompt-bar' : 'chat';
+    const staleApproval = scenario === 'chat-after-edit';
+    const title = staleApproval
+        ? 'requires fresh measured approval in Chat after an independent track rename'
+        : `keeps the ${entry} constraint pending until its measured proof enables approval`;
+    test(title, async ({ page }) => {
+        // The stale case adds a second measured preview to the existing setup and approval phases.
+        test.setTimeout(staleApproval ? 240_000 : 180_000);
         await setupWorkspace(page);
         await launch_new_project(page);
         const subjects = await page.evaluate(async () => {
@@ -174,24 +209,7 @@ for (const entry of ['chat', 'prompt-bar'] as const) {
             });
             await expect(confirm).toBeEnabled();
             expect(await projectTruth(page)).toEqual(before);
-            const evidence = await page.evaluate(async () => {
-                const runtime: typeof import('../../src/modules/AiRuntime/useCases') =
-                    await import('/src/modules/AiRuntime/useCases/index.ts');
-                const stores: typeof import('../../src/modules/AiRuntime/stores') =
-                    await import('/src/modules/AiRuntime/stores/index.ts');
-                const pending = stores.pendingActionConfirmationStore.value?.confirmations.findLast(
-                    (candidate) => candidate.status === 'proposed'
-                );
-                if (pending === undefined) {
-                    throw new Error('Missing the actual persisted verified constraint.');
-                }
-                return {
-                    view: runtime.getAgentApprovalView({ confirmationId: pending.id }),
-                    state: pending.approvalSnapshot.metricGoalState,
-                    receipts: stores.agentRunStore.value?.runs.find((run) => run.runId === pending.runId)?.plan
-                        ?.applicationToolReceipts,
-                };
-            });
+            const evidence = await approvalEvidence(page);
             expect(evidence.view?.metricGoals).toMatchObject({
                 status: 'verified',
                 criteria: [{ unit: 'LUFS', tolerance: 0.5 }],
@@ -228,6 +246,80 @@ for (const entry of ['chat', 'prompt-bar'] as const) {
                 )
             ).toBe(true);
             expect(provider.requests).toHaveLength(1);
+            if (staleApproval) {
+                const trackList = page.getByRole('grid', { name: 'Track list', exact: true });
+                const bassRow = trackList.locator(`[data-track-id="${subjects.bassId}"]`);
+                await bassRow.click({ button: 'right', position: { x: 8, y: 8 } });
+                await page.getByRole('menuitem', { name: 'Rename…', exact: true }).click();
+                const editor = page.getByRole('textbox', { name: 'Rename Track', exact: true });
+                await editor.fill('Bass renamed independently');
+                await editor.press('Enter');
+                await expect(editor).not.toBeVisible();
+                await expect(bassRow).toContainText('Bass renamed independently');
+                const afterRename = await projectTruth(page);
+                expect(afterRename.revision).not.toBe(before.revision);
+                expect(evidence.revision).toBe(before.revision);
+                expect(evidence.preview?.revision).toBe(before.revision);
+
+                await expect(confirm).toBeVisible();
+                await expect(confirm).toBeDisabled();
+                const stale = await approvalEvidence(page, evidence.id);
+                expect(stale.view).toMatchObject({
+                    canConfirm: false,
+                    baseRevision: before.revision,
+                    freshness: { status: 'stale', currentRevision: afterRename.revision },
+                    rePreview: { available: true },
+                });
+                expect(stale.preview).toEqual(evidence.preview);
+                expect(stale.state).toBe(evidence.state);
+                expect(await projectTruth(page)).toEqual(afterRename);
+                expect(provider.requests).toHaveLength(1);
+
+                await expect(repreview).toBeEnabled();
+                await repreview.click();
+                await expect(page.getByText('Objective verification: verified', { exact: true })).toBeVisible({
+                    timeout: 60_000,
+                });
+                await expect(confirm).toBeEnabled();
+                const refreshed = await approvalEvidence(page);
+                expect(refreshed.id).not.toBe(evidence.id);
+                expect(refreshed.revision).toBe(afterRename.revision);
+                expect(refreshed.approvalRevision).toBe(afterRename.revision);
+                expect(refreshed.preview?.revision).toBe(afterRename.revision);
+                expect(refreshed.preview).not.toEqual(evidence.preview);
+                expect(refreshed.view).toMatchObject({
+                    canConfirm: true,
+                    supersedes: evidence.id,
+                    baseRevision: afterRename.revision,
+                    freshness: { status: 'current', currentRevision: afterRename.revision },
+                    metricGoals: { status: 'verified', criteria: [{ status: 'verified', outcome: 'met' }] },
+                });
+                expect((await approvalEvidence(page, evidence.id)).view?.supersededBy).toBe(refreshed.id);
+                expect(refreshed.state).not.toBe(evidence.state);
+                expect(refreshed.state).toContain(JSON.stringify(afterRename.revision));
+                const refreshedCriterion = refreshed.view?.metricGoals.criteria[0];
+                if (refreshedCriterion === undefined) {
+                    throw new Error('Missing the refreshed measured criterion.');
+                }
+                expect(refreshedCriterion).toMatchObject({
+                    metricId: criterion.metricId,
+                    source: criterion.source,
+                    targetIds: criterion.targetIds,
+                    range: criterion.range,
+                    relation: criterion.relation,
+                });
+                expect(Number.isFinite(refreshedCriterion.observed[0])).toBe(true);
+                expect(Number.isFinite(refreshedCriterion.baseline[0])).toBe(true);
+                expect(refreshedCriterion.observed[0]).toBeLessThan(refreshedCriterion.baseline[0] ?? 0);
+                await expect(page.getByText(refreshedCriterion.criterionText, { exact: true })).toBeVisible();
+                expect(await projectTruth(page)).toEqual(afterRename);
+                expect(provider.failures).toEqual([]);
+                expect(provider.requests).toHaveLength(1);
+                await test.info().attach('stale-approval-revisions', {
+                    body: JSON.stringify({ before, afterRename, evidence, stale, refreshed }),
+                    contentType: 'application/json',
+                });
+            }
             await confirm.click();
             await expect
                 .poll(() =>
@@ -248,6 +340,13 @@ for (const entry of ['chat', 'prompt-bar'] as const) {
                     }, subjects.deviceId)
                 )
                 .toBe(0);
+            if (staleApproval) {
+                await expect(
+                    page
+                        .getByRole('grid', { name: 'Track list', exact: true })
+                        .locator(`[data-track-id="${subjects.bassId}"]`)
+                ).toContainText('Bass renamed independently');
+            }
         } finally {
             const terminal = await page.evaluate(async () => {
                 const stores: typeof import('../../src/modules/AiRuntime/stores') =
@@ -272,6 +371,11 @@ for (const entry of ['chat', 'prompt-bar'] as const) {
                         id: confirmation.id,
                         status: confirmation.status,
                         error: confirmation.error,
+                        revision: confirmation.projectRevision,
+                        approvalRevision: confirmation.approvalSnapshot.agentApproval?.sourceRevision,
+                        previewRevision: confirmation.approvalSnapshot.measuredPreview?.revision,
+                        supersedes: confirmation.supersedes,
+                        supersededBy: confirmation.supersededBy,
                     })),
                 };
             });

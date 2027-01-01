@@ -2,7 +2,6 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { configuredLevainZoneTableBuilder } from '../../ports/configureLevainZoneTableBuilder';
 import { getLevainDeviceStateProjectAccess } from '../../stores/levainDeviceStateProjectAccess';
-import { coordinateLevainDeviceState } from '../coordinateLevainDeviceState';
 
 import type { executeUserAppAction } from '#/modules/Command/useCases';
 
@@ -30,12 +29,5 @@ describe('Levain registered ports before the composition root fills them', () =>
         expect(() => getLevainDeviceStateProjectAccess()).toThrow(
             'getLevainDeviceStateProjectAccess: no project access is registered; call configureLevainDeviceStateProjectAccess() from initLevainDeviceStateProjectAccess() in src/app/initLevainDeviceStateProjectAccess.ts'
         );
-    });
-
-    it('writes nothing when the coordinator runs before project access is registered', () => {
-        expect(() => coordinateLevainDeviceState('a', (prior) => prior)).toThrow(
-            'getLevainDeviceStateProjectAccess: no project access is registered; call configureLevainDeviceStateProjectAccess() from initLevainDeviceStateProjectAccess() in src/app/initLevainDeviceStateProjectAccess.ts'
-        );
-        expect(mocks.execute).not.toHaveBeenCalled();
     });
 });

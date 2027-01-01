@@ -37,6 +37,8 @@ export const automationState: {
      * fight the UI by rewriting the base every tick.
      */
     drivingLanes: Map<string, NonNullable<typeof automationStore.value>['lanes'][number]>;
+    appliedMixerGains: Map<string, number>;
+    appliedMixerPans: Map<string, number>;
     deliveredLanes: Map<string, { trackId: string; deviceId: string; paramId: string; value: number }>;
     deliveredLaneSnapshot: NonNullable<typeof automationStore.value>['lanes'] | undefined;
 } = {
@@ -48,6 +50,8 @@ export const automationState: {
     schedulerGeneration: undefined,
     lastTrackStoreState: undefined,
     drivingLanes: new Map(),
+    appliedMixerGains: new Map(),
+    appliedMixerPans: new Map(),
     deliveredLanes: new Map(),
     deliveredLaneSnapshot: undefined,
 };

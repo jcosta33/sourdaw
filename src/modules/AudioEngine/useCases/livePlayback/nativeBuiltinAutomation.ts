@@ -43,6 +43,7 @@ import {
     type OfflineDeviceParameterClamp,
     type OfflineDeviceParameterQuantise,
 } from '../../repositories/offlineScheduler/offlineDeviceParameterLawState';
+import { engineParameterAdmissionRegistry } from '../engineParameterAdmissionRegistry';
 import { type StripAutomationWritesEntry } from '../offlineRender/projectStripAutomationWrites';
 
 import { nativeBuiltinBody } from './nativeBuiltinBodies';
@@ -71,7 +72,7 @@ function builtinResolvesParameter(input: {
     if (!device) {
         return false;
     }
-    if (device.parameterValues[parameterId] === undefined) {
+    if (engineParameterAdmissionRegistry.resolveAutomation(device)?.[parameterId] === undefined) {
         return false;
     }
     if (!nativeBuiltinBody(deviceType)?.addressesParameter(parameterId)) {

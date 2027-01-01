@@ -39,6 +39,21 @@ type SettleConfirmedBatchOutcomeInput = {
     retainCommittedPendingActionResources: (confirmationId: string) => Promise<void>;
 };
 
+/**
+ * A reply's content while it is still the plain apply report, which a change line can stand in for.
+ * Only the report names the protected targets, so a report that has any is never a plain one.
+ */
+function readPlainApplyReport(
+    content: string,
+    appliedReport: string,
+    confirmation: PendingAppActionConfirmation
+): string | undefined {
+    if (content !== appliedReport || confirmation.approvalSnapshot.protectedUnchanged.length > 0) {
+        return undefined;
+    }
+    return content;
+}
+
 export async function settleConfirmedBatchOutcome(
     input: SettleConfirmedBatchOutcomeInput
 ): Promise<{ status: 'executed' } | CommittedEffectFailureResult> {
@@ -260,7 +275,8 @@ export async function settleConfirmedBatchOutcome(
                 });
             }
         }
-        let content = `Executed after confirmation:\n\n${executionReceipt}`;
+        const appliedReport = `Executed after confirmation:\n\n${executionReceipt}`;
+        let content = appliedReport;
         if (receiptPersistenceWarning.effectsPending) {
             content = `${content}\n\nExternal render or analysis effects remain pending; this run is not complete.`;
         }
@@ -299,6 +315,7 @@ export async function settleConfirmedBatchOutcome(
                 ? [manualReviewReason, manualReviewPersistenceWarning, runPersistenceWarning].filter(Boolean).join(' ')
                 : warning,
             content,
+            plainApplyReport: readPlainApplyReport(content, appliedReport, confirmation),
         });
     } catch (error) {
         const warning = error instanceof Error ? error.message : String(error);

@@ -8,6 +8,7 @@ import {
     setLevainParam,
     setLoadedMicPositions,
     setMacro,
+    setOfflineLoadError,
     setSampleLoadError,
     setSampleLoadProgress,
     updateMicPosition,
@@ -58,6 +59,11 @@ describe('levainStore mutators', () => {
 
         it('setSampleLoadError does not create an entry for a missing device', () => {
             setSampleLoadError('ghost', 'boom');
+            expect(levainStore.value?.ghost).toBeUndefined();
+        });
+
+        it('setOfflineLoadError does not create an entry for a missing device', () => {
+            setOfflineLoadError('ghost', 'boom');
             expect(levainStore.value?.ghost).toBeUndefined();
         });
 
@@ -150,6 +156,30 @@ describe('levainStore mutators', () => {
             seedDevice({ sampleLoadError: 'still broken', sampleLoadProgress: 0.5 });
             setSampleLoadProgress(DEVICE, null);
             expect(levainStore.value?.[DEVICE]?.sampleLoadError).toBe('still broken');
+        });
+
+        it("records an export's failure without touching the live load's progress", () => {
+            seedDevice({ sampleLoadProgress: 0.6 });
+            setOfflineLoadError(DEVICE, 'export bank rejected');
+            expect(levainStore.value?.[DEVICE]?.offlineLoadError).toBe('export bank rejected');
+            expect(levainStore.value?.[DEVICE]?.sampleLoadError).toBeNull();
+            expect(levainStore.value?.[DEVICE]?.sampleLoadProgress).toBe(0.6);
+        });
+
+        it("keeps an export's failure recorded when a live load then fails", () => {
+            seedDevice({ offlineLoadError: 'export bank rejected' });
+            setSampleLoadError(DEVICE, 'live load failed');
+            expect(levainStore.value?.[DEVICE]?.sampleLoadError).toBe('live load failed');
+            expect(levainStore.value?.[DEVICE]?.offlineLoadError).toBe('export bank rejected');
+        });
+
+        it("keeps an export's failure through a live load's progress and its end", () => {
+            seedDevice({ offlineLoadError: 'old export failure' });
+
+            for (const progress of [0.01, 0.5, 1, null]) {
+                setSampleLoadProgress(DEVICE, progress);
+                expect(levainStore.value?.[DEVICE]?.offlineLoadError).toBe('old export failure');
+            }
         });
     });
 });

@@ -22,8 +22,7 @@ use super::*;
 /// reference lifts pad 0 at the head of that same run. This is what keeps
 /// the note-off arm of [`ToasterBody::deliver`] observed: a body that
 /// dropped it would leave the kick ringing through the 1500 frames the
-/// reference spends choking it (`DrumVoice::release`,
-/// `crates/daw-dsp/src/toaster/voice.rs`). The engine's own stop
+/// reference spends choking it (`DrumVoice::release`). The engine's own stop
 /// synthesises exactly this event per held pad
 /// ([`ActiveEffect::release_sounding_notes`]), which is why the body must
 /// keep taking it even though the live note producer withholds a *clip's*
@@ -196,9 +195,8 @@ fn a_toaster_body_sums_into_what_already_stands_in_the_pair() {
     );
 }
 
-/// The `engine_type` wire value for the generic kick engine (`Pad::set_param`,
-/// `crates/daw-dsp/src/toaster/pad.rs`), which is the engine whose own
-/// `set_param` reads `base_freq` (`crates/daw-dsp/src/toaster/engines/kick.rs`).
+/// The `engine_type` wire value for the generic kick engine (`Pad::set_param`),
+/// which is the engine whose own `set_param` reads `base_freq`.
 const TOASTER_KICK_ENGINE: f32 = 0.0;
 
 /// A base frequency well away from that engine's own 50 Hz default
@@ -242,9 +240,9 @@ fn a_toaster_patch_voices_an_authored_808_and_resets_to_legacy_in_place() {
 /// This is what [`TOASTER_PATCH_PRECEDENCE`] is for. `Pad::set_param`'s
 /// `engine_type` arm calls `reset_engine_params`, which puts `base_freq`
 /// back to "none of my own", so a record drawn in name order — `base_freq`
-/// before `engine_type`, which is how `immediate_device_parameters`
-/// (`crates/sourdaw-native/src/commands/graph.rs`) orders everything outside
-/// the law — would write the frequency and then throw it away.
+/// before `engine_type`, which is how `immediate_device_parameters` orders
+/// everything outside the law — would write the frequency and then throw it
+/// away.
 ///
 /// The oracle is sample identity between the two draws on both channels. The
 /// third render is what makes that identity mean something: a pad carrying

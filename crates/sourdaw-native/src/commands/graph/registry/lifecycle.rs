@@ -74,6 +74,7 @@ impl GraphRegistry {
         self.bus_count = 0;
         self.automation_pending.clear();
         self.device_param_pending.clear();
+        self.hosted_touch_pending.clear();
         ops
     }
 

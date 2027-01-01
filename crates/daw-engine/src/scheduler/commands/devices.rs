@@ -66,7 +66,7 @@ impl AudioScheduler {
     ///
     /// The command owns the instance from the push to the apply, on the same
     /// contract as [`GraphCommand::AddPlugin`]: the audio thread installs it
-    /// or retires it, and never constructs or frees one (ADR 0020).
+    /// or retires it, and never constructs or frees one.
     ///
     /// The note store travels with it, `Some` exactly for a built-in that
     /// sounds notes ([`BuiltinEffectType::sounds_notes`]). A built-in
@@ -118,6 +118,7 @@ impl AudioScheduler {
         &mut self,
         id: usize,
     ) -> Option<RetiredGraphObjects> {
+        self.hosted_touches.retire_effect(id);
         self.timeline.clear_detector_for_effect(id);
         self.timeline.clear_clap_aux_return_for_effect(id);
         self.remove_effect(id).map(RetiredGraphObjects::effect)
@@ -286,7 +287,7 @@ impl AudioScheduler {
     /// compensation ceiling is applied where a delay is aimed rather than here.
     /// `dry_delay` is the line that runs in the device's place while it is
     /// bypassed, built on the control thread because the audio thread may
-    /// neither build one nor free one (ADR 0020). A device whose latency
+    /// neither build one nor free one. A device whose latency
     /// stands through its own bypass is shipped one exactly when the figure is
     /// non-zero ([`crate::pdc::CompensationDelay::for_latency`]); a body whose
     /// figure follows its own bypass is shipped none at all, because it
@@ -322,7 +323,7 @@ impl AudioScheduler {
     /// A device with no store refuses [`GraphCommand::ScheduleMidiNotes`] and
     /// counts the refusal, which is the honest answer for a body that has
     /// nothing to sound a note with; building one on the audio thread instead
-    /// is the allocation ADR 0020 forbids.
+    /// is the allocation the audio thread may not perform.
     pub(in crate::scheduler) fn handle_add_plugin(
         &mut self,
         id: usize,

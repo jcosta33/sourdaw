@@ -2,7 +2,10 @@ import { beforeEach, describe, it, expect, vi } from 'vitest';
 
 import { createMappedDeviceParameterGesture } from '#/modules/Arrangement/useCases';
 import { nativeGlutenModulation } from '#/modules/AudioEngine/ports';
-import { captureDeviceParameterRuntimeWriteAuthority } from '#/modules/AudioEngine/useCases';
+import {
+    captureDeviceParameterRuntimeWriteAuthority,
+    engineParameterAdmissionRegistry,
+} from '#/modules/AudioEngine/useCases';
 import {
     cancelModulationRedelivery,
     captureTouchAutomationRecordingAuthority,
@@ -99,6 +102,8 @@ const callbackWiring = vi.hoisted(() => {
         updateNativeFermenterTelemetry: vi.fn(),
         updateCrustMeters: vi.fn<(deviceId: string, meters: Record<string, unknown>) => void>(),
         deleteCrustMeters: vi.fn<(deviceId: string) => void>(),
+        deleteGlutenMeters: vi.fn<(deviceId: string) => void>(),
+        clearGlutenDevicePreviews: vi.fn<(deviceId: string) => void>(),
         updateBacteriaMeters: vi.fn(),
         beforeUnloadSpy: vi.spyOn(window, 'addEventListener'),
     };
@@ -206,6 +211,7 @@ type RuntimeSinkUnderTest = {
     ) => void;
     updateCrustMeters: (deviceId: string, meters: Record<string, unknown>) => void;
     deleteCrustMeters: (deviceId: string) => void;
+    deleteGlutenMeters: (deviceId: string) => void;
     updateBacteriaMeters: (
         deviceId: string,
         meters: { inputDb: number; outputDb: number; bandLevels: number[]; latency: number }
@@ -503,6 +509,8 @@ const {
     };
 });
 
+vi.mock('../initHostedPluginTouchRecording', () => ({ initHostedPluginTouchRecording: vi.fn() }));
+
 vi.mock('#/infra/logger/runtimeLogger', () => ({ setRuntimeLogger: noop }));
 
 vi.mock('#/modules/AgentAdapters/useCases', () => ({
@@ -529,6 +537,7 @@ vi.mock('#/modules/AiRuntime/useCases', () => ({
     getProjectContext: noop,
     getAiOrganizationHandlers: sentinelHandlers('AiOrganization'),
     initializeVoiceInputAvailability: noop,
+    initDiscardedUndoTracking: noop,
     setVoiceToggleEventBus: noop,
 }));
 
@@ -591,6 +600,9 @@ vi.mock('#/modules/AudioAnalysis/useCases', () => ({
 }));
 
 vi.mock('#/modules/AudioEngine/useCases', () => ({
+    engineParameterAdmissionRegistry: {
+        resolveAutomation: (device: { parameterValues: Readonly<Record<string, number>> }) => device.parameterValues,
+    },
     buildLevainZoneTables: buildLevainZoneTablesMock,
     captureDeviceParameterRuntimeWriteAuthority: vi.fn(() => {
         throw new Error('bootstrap wiring fixture does not capture device parameter write authority');
@@ -768,6 +780,7 @@ vi.mock('#/modules/CrdtDocument/useCases', () => ({
 }));
 
 vi.mock('#/modules/ElasticAudio/useCases', () => ({
+    getElasticAudioHandlers: sentinelHandlers('ElasticAudio'),
     setElasticRootIdentityProvider: elasticRootMocks.install,
     setElasticSensitivityRootIdentityCapture: setElasticSensitivityRootIdentityCaptureMock,
     initElasticEditorSelectionFollow: initElasticEditorSelectionFollowMock,
@@ -817,6 +830,7 @@ vi.mock('#/modules/Crust/useCases', async (importOriginal) => ({
 
 vi.mock('#/modules/Gluten/useCases', () => ({
     getGlutenHandlers: sentinelHandlers('Gluten'),
+    clearGlutenDevicePreviews: callbackWiring.clearGlutenDevicePreviews,
 }));
 
 vi.mock('#/modules/Grinder/useCases', () => ({
@@ -829,7 +843,7 @@ vi.mock('#/modules/Grinder/useCases', () => ({
 
 vi.mock('#/modules/Gluten/stores', () => ({
     updateGlutenMeters: noop,
-    deleteGlutenMeters: noop,
+    deleteGlutenMeters: callbackWiring.deleteGlutenMeters,
 }));
 
 vi.mock('#/modules/GrandBoule/useCases', () => ({
@@ -1273,6 +1287,7 @@ describe('bootstrap', () => {
         'Project',
         'VersionControl',
         'DawProject',
+        'ElasticAudio',
         'FinalFeature',
         'CvGate',
         'Bacteria',
@@ -2174,6 +2189,12 @@ describe('bootstrap', () => {
             return call[0];
         }
 
+        it('wires automation value resolution into modulation', () => {
+            expect(getModulationDependencies().resolveAutomationValues).toBe(
+                engineParameterAdmissionRegistry.resolveAutomation
+            );
+        });
+
         function getMidiLearnDependencies() {
             const call = setMidiLearnDependenciesMock.mock.calls[0];
             if (!call) {
@@ -2460,6 +2481,16 @@ describe('bootstrap', () => {
             getSink().deleteCrustMeters('crust-2');
 
             expect(callbackWiring.deleteCrustMeters).toHaveBeenCalledExactlyOnceWith('crust-2');
+        });
+
+        it('drops a torn-down Gluten device’s meters and clears its previews', () => {
+            callbackWiring.deleteGlutenMeters.mockClear();
+            callbackWiring.clearGlutenDevicePreviews.mockClear();
+
+            getSink().deleteGlutenMeters('device-id');
+
+            expect(callbackWiring.deleteGlutenMeters).toHaveBeenCalledExactlyOnceWith('device-id');
+            expect(callbackWiring.clearGlutenDevicePreviews).toHaveBeenCalledExactlyOnceWith('device-id');
         });
 
         it('spreads a Bacteria meter frame into the store’s positional arguments', () => {

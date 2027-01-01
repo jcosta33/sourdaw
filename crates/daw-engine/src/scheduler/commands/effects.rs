@@ -46,7 +46,7 @@ impl GraphCommand {
     ///
     /// Exhaustiveness forces an author to write an arm, not to write the right
     /// one, so it is not what keeps this classification honest. That is
-    /// `crate::tests::the_ledger_matches_the_scheduler_effect_table_it_counts`,
+    /// `crate::engine_handle::tests::effects_table::the_ledger_matches_the_scheduler_effect_table_it_counts`,
     /// which drives a mixed stream through a real scheduler and asserts the
     /// table's length against the ledger.
     pub(crate) fn effect_table_delta(&self) -> isize {
@@ -126,6 +126,7 @@ impl GraphCommand {
             | Self::SetMasterGain { .. }
             | Self::AutomateDeviceParam { .. }
             | Self::HoldDeviceParam { .. }
+            | Self::HostedParameterTouch { .. }
             // The input bus addresses effects the table already holds; it
             // takes no slot of its own.
             | Self::RegisterCaptureConsumer(..)
@@ -233,6 +234,7 @@ impl GraphCommand {
             | Self::SetMasterGain { .. }
             | Self::AutomateDeviceParam { .. }
             | Self::HoldDeviceParam { .. }
+            | Self::HostedParameterTouch { .. }
             | Self::RegisterCaptureConsumer(..)
             | Self::UnregisterCaptureConsumer(..) => false,
         }

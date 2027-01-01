@@ -6,7 +6,7 @@ export async function selectNativeAudioExportDirectory(): SelectNativeAudioExpor
     const selected = await desktopOpenDialog({
         directory: true,
         multiple: false,
-        title: 'Select Output Folder for Slices (Stems)',
+        title: 'Select Output Folder for Stems',
     });
 
     if (typeof selected !== 'string') {

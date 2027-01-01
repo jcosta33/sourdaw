@@ -71,7 +71,6 @@ import { closeCommandPalette } from '../closeCommandPalette';
 import { closeUndoHistory } from '../closeUndoHistory';
 import { openInspector } from '../openInspector';
 import { openMixer } from '../openMixer';
-import { openVirtualKeyboard } from '../openVirtualKeyboard';
 import { setTrackListWidth } from '../setTrackListWidth';
 import { setVirtualKeyboardOctave } from '../setVirtualKeyboardOctave';
 import { setVirtualKeyboardVelocity } from '../setVirtualKeyboardVelocity';
@@ -169,11 +168,6 @@ describe('panel toggle functions', () => {
         it('openMixer sets true', () => {
             openMixer();
             expect(mocks.updateState).toHaveBeenCalledWith({ mixerOpen: true });
-        });
-
-        it('openVirtualKeyboard sets true', () => {
-            openVirtualKeyboard();
-            expect(mocks.updateState).toHaveBeenCalledWith({ virtualKeyboardOpen: true });
         });
     });
 

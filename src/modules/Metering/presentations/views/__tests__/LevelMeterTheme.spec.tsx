@@ -34,8 +34,7 @@ const toHex = (color: Rgba): string =>
         )
         .join('')}`;
 
-/** The two ends of a selected strip's wash for one track colour, as `main.css` mixes it. */
-function selectedGrounds(theme: Theme, trackColor: string): string[] {
+function selectedStripWashEnds(theme: Theme, trackColor: string): string[] {
     const shown = limitChroma(parse(trackColor), Number.parseFloat(readThemeToken(theme, '--track-color-max-chroma')));
     const washStart = mixOklab(
         shown,
@@ -67,7 +66,7 @@ describe('LevelMeter theme', () => {
 
         expect(contrastRatio(mark, readThemeToken(theme, '--color-surface-base'))).toBeGreaterThanOrEqual(3);
         for (const trackColor of TRACK_COLORS) {
-            for (const ground of selectedGrounds(theme, trackColor)) {
+            for (const ground of selectedStripWashEnds(theme, trackColor)) {
                 expect(contrastRatio(mark, ground), `${trackColor} on ${ground}`).toBeGreaterThanOrEqual(3);
             }
         }

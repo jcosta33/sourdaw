@@ -17,12 +17,11 @@ use crate::timeline::TimelineTrack;
 /// at another rate is a different device declaring a different figure.
 pub(in crate::scheduler) const PROOF_RATE: f32 = 48_000.0;
 
-/// `MasteringEq`'s `LowShelf` band type (`crates/daw-dsp/src/proof/eq.rs`).
+/// `MasteringEq`'s `LowShelf` band type.
 pub(in crate::scheduler) const PROOF_LOW_SHELF: f32 = 1.0;
 
 /// Frames the limiter's look-ahead line holds at a look-ahead of `ms`
-/// milliseconds — `lookahead_samples_for`
-/// (`crates/daw-dsp/src/proof/limiter.rs`), which truncates rather than
+/// milliseconds — `lookahead_samples_for`, which truncates rather than
 /// rounds. Written as the arithmetic rather than as literals so a spec's
 /// pinned figure cannot drift from the line the limiter really delays
 /// through.
@@ -85,8 +84,8 @@ pub(in crate::scheduler) fn proof_render(body: &mut ProofBody, material: &[f32])
 /// [`ProofBody::latency_samples`] — a zero prefix of that length, then
 /// `material`, truncated back to `material`'s length.
 ///
-/// `2016c9002` moved the compare from returning the undelayed input to
-/// returning it at the delay the chain reports, so a forwarded compare no
+/// The compare returns the input at the delay the chain reports rather than
+/// the undelayed input, so a forwarded compare no
 /// longer equals the raw input either — comparing against this delayed
 /// line rather than `material` is what still tells a forwarded compare
 /// from a refused one. `PROOF_SHELF_INTO_CEILING` engages the limiter, so
@@ -119,7 +118,7 @@ pub(in crate::scheduler) fn proof_write(name: &str) -> DeviceParam {
     DeviceParam::BuiltinNamed(proof_name(name))
 }
 
-/// A Proof placed the way `commands/graph.rs` places one: registered
+/// A Proof placed the way the graph places one: registered
 /// detached, its opening figure declared with no dry line, then spliced at
 /// the head of a track's chain.
 ///

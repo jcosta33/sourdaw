@@ -237,7 +237,8 @@ fn a_removed_track_leaves_the_audio_thread_over_the_retirement_channel_with_its_
         .pop()
         .expect("the removed track should be handed off, never freed on the callback");
     // Every sample buffer the track and its clips own has to leave with
-    // it: dropping them here is exactly the free ADR 0020 forbids.
+    // it: dropping them here is exactly the free the audio thread may not
+    // perform.
     match &retired.timeline_object {
         Some(RetiredTimelineObject::Track { _track: track }) => {
             assert_eq!(track.id(), 1);

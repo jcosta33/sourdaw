@@ -124,7 +124,16 @@ fn set_device_parameters_routes_a_fermenter_batch_through_active_layer_first() {
 #[test]
 fn send_midi_note_at_a_fermenter_emits_one_immediate_note_op() {
     let mut registry = registry_with_builtin_device("t1", "d-ferm", BuiltinEffectType::Fermenter);
-    let batch = send_midi_note_batch("t1", "d-ferm", 48, 0, 0, false);
+    let batch = midi_batch(json!([{
+        "kind": "send-midi-note",
+        "trackId": "t1",
+        "deviceId": "d-ferm",
+        "note": 48,
+        "velocity": 0,
+        "channel": 0,
+        "isNoteOn": false,
+        "voiceId": 73,
+    }]));
 
     let mapped = map_unbound_batch(
         &batch,
@@ -140,6 +149,7 @@ fn send_midi_note_at_a_fermenter_emits_one_immediate_note_op() {
     assert_eq!(event.velocity, 0);
     assert_eq!(event.channel, 0);
     assert!(!event.is_note_on, "the release travels as itself");
+    assert_eq!(event.voice_id, Some(73));
     assert_eq!(event.frame_offset, 0);
     assert_eq!(event.probability_cutoff, PROBABILITY_CUTOFF_RANGE);
 }

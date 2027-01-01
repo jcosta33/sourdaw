@@ -52,13 +52,12 @@ pub(in crate::commands::graph) fn map_schedule_clip(
     if rate <= 0.0 {
         return Err(GraphRefusal::ClipRateNotPositive { rate });
     }
-    // `ClipPlayback::playback_rate` is varispeed, not pitch-preserving stretch
-    // (crates/daw-engine/src/timeline.rs, `ClipPlayback` doc): rate and pitch
-    // move together, exactly what an `AudioBufferSourceNode` does on the Web
-    // Audio legs (`scheduleAudioClips.ts`, `scheduleOfflineClipSource.ts`).
-    // The user's rate and the material's own sample-rate conversion both read
-    // as "source frames per rendered frame", so they compose by
-    // multiplication into one field the engine already knows how to play.
+    // `ClipPlayback::playback_rate` is varispeed, not pitch-preserving stretch:
+    // rate and pitch move together, exactly what an `AudioBufferSourceNode`
+    // does on the Web Audio legs. The user's rate and the material's own
+    // sample-rate conversion both read as "source frames per rendered frame",
+    // so they compose by multiplication into one field the engine already
+    // knows how to play.
     let effective_rate = (rate * f64::from(sample.sample_rate / sample_rate)) as f32;
     if !effective_rate.is_finite() || effective_rate <= 0.0 {
         return Err(GraphRefusal::ClipRateUnrenderable);
@@ -210,9 +209,9 @@ pub(in crate::commands::graph) fn whole_window_frame(
     Ok(value as u64)
 }
 
-/// Where a window of `parent` sounds and which stretch of it that is (#7610).
-/// The parent keeps its own source entry, so the source, the fades and the
-/// gain are all read at the window's position inside it.
+/// Where a window of `parent` sounds and which stretch of it that is. The
+/// parent keeps its own source entry, so the source, the fades and the gain
+/// are all read at the window's position inside it.
 pub(in crate::commands::graph) fn windowed_placement(
     window: &ClipWindowPayload,
     parent: ClipPlacement,
@@ -356,5 +355,3 @@ pub(in crate::commands::graph) fn elide_unchanged_clip_replacement(
     working.rewind_node_allocator_to(installed);
     mapped.ops.clear();
 }
-
-// ── Command bodies ──────────────────────────────────────────────────────────

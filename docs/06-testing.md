@@ -971,11 +971,10 @@ enforce it (ADR 0038). Pull-request CI runs no hosted quantum measurement.
 
 ## 9. Running tests
 
-Checking is CI-owned. Push the lane and let the exact-head required `Health gates` run decide the
-result; Nightly runs the complete unit suite, end-to-end train and coverage. Do not run local test,
-lint, typecheck, format, build, preflight or resource-guard checks, and do not reproduce a CI
-failure locally. Fix the named cause and push the lane for fresh CI. Optional human verification may
-be recorded in the PR as context and is never a delivery gate.
+PR CI owns automated checking; Nightly runs the complete unit suite, end-to-end train and coverage.
+Follow the [delivery workflow](../.agents/skills/delivery-orchestration/SKILL.md) for local-check and
+manual-testing guidance. Optional human verification may be recorded in the PR as context and is
+never a delivery gate.
 
 [Required artifact generation](../.agents/skills/delivery-orchestration/references/delivery-checks.md#generated-artifacts-before-publication)
 is scoped to affected packages.
@@ -1031,16 +1030,22 @@ merge. The PR secret scan and dependency review remain in required validation.
 
 ### Required PR lint
 
-The lint job reads the plan for the tested GitHub merge commit and checks it against its own
-checkout. It can record that the JavaScript and TypeScript lint engines are skipped for deltas
-confined to regular Rust files under crate source or test directories, and for a change that passes
-the body-eligibility proof (up to 20 existing regular files) it runs all lint engines on the exact
-changed files. The
-[body-eligibility proof](guard-reference.md#required-pr-lint-body-eligibility-proof) is in the
-reference.
+The lint job reads the plan for the tested GitHub merge commit and re-verifies it against its own
+checkout. A focused plan carries the checkout, its source diff evidence, the canonical change
+records and the selected files or declared skips. Changed and added lint-target files are
+selected regardless of Oxlint and ESLint ignore configuration, and the engines decide what to
+ignore; an edit does not need to be isolated to a function body. Selection is not a claim that
+an engine linted a file, so a file every engine ignores can be selected and passed, and the
+check still passes if no engine processes it. Only deletions and declared non-targets are
+skipped.
 
-Structural edits, unrecognized file paths, lint configuration and ledger changes, and unavailable
-or unrecognized lint plans take the full lint route. Nightly always runs full lint.
+The only ordinary full-lint exception is a lint rule, configuration or baseline change. It
+requires an explicit full lint whose result decides the check. The runner refuses a focused plan
+that differs from its diff evidence, is stale or malformed, cannot be verified, or contains such a
+change, and runs full lint instead. The
+[lint scope contract](guard-reference.md#required-pr-lint-scope) is in the reference.
+
+Nightly always runs full lint.
 
 ### Nightly unit coverage
 

@@ -10,7 +10,6 @@
 import { describe, expect, it } from 'vitest';
 
 import { type AudioGraphCommandBatch } from '../../../models/AudioGraphBackend';
-import { collectBufferedClipSources } from '../collectBufferedClipSources';
 import { serializeAudioGraphCommandBatch } from '../serializeAudioGraphCommandBatch';
 
 /** The smallest thing that reads as decoded material for this seam. */
@@ -451,6 +450,54 @@ describe('serializeAudioGraphCommandBatch', () => {
         });
         // Flattened, not nested: the mirror has no `target` field to read.
         expect(Object.keys(sent)).toEqual(['kind', 'trackId', 'deviceId', 'note', 'velocity', 'channel', 'isNoteOn']);
+    });
+
+    it('carries a live note source voice identity only when one is supplied', () => {
+        const wire = serializeAudioGraphCommandBatch({
+            schemaVersion: 1,
+            commands: [
+                {
+                    kind: 'send-midi-note',
+                    target: { trackId: 'track-1', deviceId: 'dev-plugin' },
+                    note: 60,
+                    velocity: 100,
+                    channel: 5,
+                    voiceId: 77,
+                    isNoteOn: true,
+                },
+                {
+                    kind: 'send-midi-note',
+                    target: { trackId: 'track-1', deviceId: 'dev-plugin' },
+                    note: 60,
+                    velocity: 0,
+                    channel: 5,
+                    isNoteOn: false,
+                },
+            ],
+        });
+
+        expect(wire.commands).toEqual([
+            {
+                kind: 'send-midi-note',
+                trackId: 'track-1',
+                deviceId: 'dev-plugin',
+                note: 60,
+                velocity: 100,
+                channel: 5,
+                voiceId: 77,
+                isNoteOn: true,
+            },
+            {
+                kind: 'send-midi-note',
+                trackId: 'track-1',
+                deviceId: 'dev-plugin',
+                note: 60,
+                velocity: 0,
+                channel: 5,
+                isNoteOn: false,
+            },
+        ]);
+        expect(wire.commands[1]).not.toHaveProperty('voiceId');
     });
 
     /**
@@ -1034,37 +1081,6 @@ describe('serializeAudioGraphCommandBatch', () => {
                 ],
             })
         ).toThrow('gain envelope cannot cross the native wire');
-    });
-});
-
-describe('collectBufferedClipSources', () => {
-    it('collects each buffered source once, first appearance winning', () => {
-        const first = fakeAudioBuffer(8);
-        const again = fakeAudioBuffer(4);
-        const playbackOf = (sourceId: string, buffer?: AudioBuffer) =>
-            ({
-                kind: 'schedule-clip',
-                playback: {
-                    trackId: 'track-1',
-                    source: buffer ? { sourceId, buffer } : { sourceId },
-                    startTime: 0,
-                    sourceOffsetSeconds: 0,
-                    durationSeconds: 0.1,
-                    playbackRate: 1,
-                    gain: 1,
-                    fade: { microFadeSeconds: 0 },
-                },
-            }) as const;
-
-        const sources = collectBufferedClipSources([
-            playbackOf('take-1', first),
-            playbackOf('take-1', again),
-            // Identity only: the pool may already hold it, so nothing to send.
-            playbackOf('take-2'),
-            { kind: 'set-transport', playing: true, positionSeconds: 0 },
-        ]);
-
-        expect(sources).toEqual([{ sourceId: 'take-1', buffer: first }]);
     });
 
     it('carries the native lease without turning it into project correlation', () => {

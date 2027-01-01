@@ -3,6 +3,29 @@
 /** The unlit part of the sweep. */
 const UNLIT_ARC = 'var(--color-knob-track)';
 
+export type KnobScale = {
+    min: number;
+    max: number;
+    scale: 'linear' | 'log';
+};
+
+/** The fraction of the sweep at which a value stands, held to the ends of the range. */
+export function knobFraction(value: number, { min, max, scale }: KnobScale): number {
+    let fraction = (value - min) / (max - min);
+    if (scale === 'log' && min > 0) {
+        fraction = (Math.log(value) - Math.log(min)) / (Math.log(max) - Math.log(min));
+    }
+
+    return Math.max(0, Math.min(1, fraction));
+}
+
+/** A ring lit between two places on the sweep, given in either order, and clear everywhere else. */
+export function buildReachArc(first: number, second: number, color: string): string {
+    const litFrom = Math.min(first, second) * 270;
+    const litTo = Math.max(first, second) * 270;
+    return `conic-gradient(from 225deg, transparent ${litFrom}deg, ${color} ${litFrom}deg, ${color} ${litTo}deg, transparent ${litTo}deg)`;
+}
+
 /** A ring lit from the start of the sweep up to the value. */
 export function buildUnipolarArc(normalized: number, color: string): string {
     const valueDeg = normalized * 270;

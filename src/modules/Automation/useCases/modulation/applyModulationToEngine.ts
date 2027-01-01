@@ -16,6 +16,7 @@ import {
     modulationSlewEpoch,
     visitedModulationValues,
 } from './modulationSlewState';
+import { readAutomationValues } from './readAutomationValues';
 import { resolveModulationBinding } from './resolveModulationBinding';
 
 const SLEW_ALPHA = 0.4;
@@ -57,10 +58,10 @@ const automationVisited = new Set<string>();
  * is unconstrained, as before.
  */
 function deviceAcceptsAutomationParameter(
-    device: { type: string; parameterValues: Record<string, number> },
+    device: { type: string; parameterValues: Record<string, number>; deviceState?: unknown },
     parameterId: string
 ): boolean {
-    if (device.parameterValues[parameterId] === undefined) {
+    if (readAutomationValues(device)?.[parameterId] === undefined) {
         return false;
     }
 

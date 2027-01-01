@@ -90,7 +90,7 @@ function object(value: JsonValue, label: string): RulesetDocument {
     return value;
 }
 function list(value: JsonValue, label: string): JsonValue[] {
-    if (!Array.isArray(value) || value.some((item) => item === null)) {
+    if (!Array.isArray(value) || value.includes(null)) {
         throw new Error(`${label} is malformed`);
     }
     return value;

@@ -335,9 +335,9 @@ fn a_generator_behind_a_latent_generator_waits_for_that_latency_too() {
 }
 
 /// A splice the graph refuses still arrived carrying a line, and the line
-/// is heap: freeing it on the callback is exactly the drop ADR 0020
-/// forbids, so it leaves over the retirement channel like every other
-/// buffer the graph gives up.
+/// is heap: freeing it on the callback is exactly the drop the audio
+/// thread may not perform, so it leaves over the retirement channel like
+/// every other buffer the graph gives up.
 #[test]
 fn a_refused_generator_insert_retires_the_shipped_hold() {
     let mut harness = Harness::new(32);

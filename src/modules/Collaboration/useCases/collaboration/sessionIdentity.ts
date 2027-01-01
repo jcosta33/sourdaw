@@ -1,5 +1,3 @@
-import { bytesToBase64 } from '#/utils/base64';
-
 import { type CollaborationState, type PeerId, PEER_COLORS, peerColorForIndex } from '../../models/CollaborationTypes';
 import { collaborationStore } from '../../stores/collaborationStore';
 import { type CollaborationPeer } from '../collaborationQueries';
@@ -8,21 +6,9 @@ function generatePeerId(): PeerId {
     return crypto.randomUUID();
 }
 
-/**
- * The whole UUID, not a prefix of it. A session id names a relay room, and an
- * 8-hex-character one leaves only 32 bits between a stranger and a room that
- * exists — small enough to walk through.
- */
+/** Keep the full UUID rather than a prefix so session ids stay unguessable. */
 function generateSessionId(): string {
     return crypto.randomUUID();
-}
-
-const SESSION_SECRET_BYTES = 16;
-
-/** 128 random bits, base64url so the secret survives a URL-shaped invite. */
-function generateSessionSecret(): string {
-    const bytes = crypto.getRandomValues(new Uint8Array(SESSION_SECRET_BYTES));
-    return bytesToBase64(bytes).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
 }
 
 /**
@@ -65,7 +51,6 @@ function getLocalPeerInfo(): CollaborationPeer {
 export const sessionIdentity = {
     generatePeerId,
     generateSessionId,
-    generateSessionSecret,
     pickPeerColor,
     getLocalPeerInfo,
 };

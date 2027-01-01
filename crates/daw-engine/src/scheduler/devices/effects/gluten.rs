@@ -7,7 +7,7 @@ use daw_dsp::gluten::engine::GlutenEngine;
 use daw_dsp::primitives::sanitize::sanitize_block;
 
 /// Frames one run of the Gluten body renders, which is the render quantum
-/// the web runtime hands its own instance (`glutenProcessor.ts`, an
+/// the web runtime hands its own instance (an
 /// `AudioWorkletProcessor` whose `process` is called with 128 frames).
 ///
 /// [`GlutenEngine::process_block`] keeps block-scoped state — the
@@ -30,13 +30,13 @@ pub(in crate::scheduler::devices) const GLUTEN_RUN_FRAMES: usize = 128;
 /// write also selects a topology: landing first, it lets an explicit
 /// `topology` entry behind it win, so the engine runs the topology the patch
 /// stores — reversed, every replay would resurrect the style's own topology
-/// and a stored `topology` could never disagree with it (#4709). `amount`
+/// and a stored `topology` could never disagree with it. `amount`
 /// follows `topology` so its threshold and ratio beat the style's, and
 /// `vca_type` lands last of the four so an explicit `vca_character` behind it
 /// wins on every host (a Color turned after the type).
-/// `devicePatchPrecedence.ts` names the same order for the web host, which
-/// replays a device's record through `orderDeviceParametersForReplay`
-/// (`NativeDspDeviceStrategy.ts`). Matching that order here is what lets the
+/// The web host names the same order, which
+/// replays a device's record through `orderDeviceParametersForReplay`.
+/// Matching that order here is what lets the
 /// native body build the same compressor from the same record the worklet
 /// would.
 pub(in crate::scheduler::devices) const GLUTEN_MACRO_KEYS: &[&str] =
@@ -60,7 +60,7 @@ pub struct GlutenBody {
 impl GlutenBody {
     /// Build the compressor on the control thread — it allocates its
     /// sidechain buffers and its lookahead lines, neither of which the audio
-    /// thread may do (ADR 0020).
+    /// thread may do.
     pub(in crate::scheduler::devices) fn new(sample_rate: f32) -> Self {
         Self {
             engine: GlutenEngine::new(sample_rate),

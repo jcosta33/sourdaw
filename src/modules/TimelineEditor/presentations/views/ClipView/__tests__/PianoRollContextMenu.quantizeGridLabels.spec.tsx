@@ -182,6 +182,8 @@ vi.mock('#/modules/AiRuntime/useCases', () => {
         }),
         injectPromptDraft: vi.fn(),
         getPendingMidiClipPreviewSource: () => emptyPreviewSource,
+        getPendingAudioClipPreviewSource: () => emptyPreviewSource,
+        getPendingGainAutomationPreviewSource: () => emptyPreviewSource,
     };
 });
 
@@ -277,10 +279,14 @@ describe('quantize grid labels', () => {
         });
     });
 
-    it('labels the piano-roll toolbar snap pills with the same note values for the same gridSizes (#4801)', () => {
+    it('labels the piano-roll toolbar snap values with the same note values for the same gridSizes (#4801)', () => {
         const onGridSnapChange = vi.fn();
         renderWithTooltip(
             <PianoRollToolbar
+                clipSlot={null}
+                optionsRef={{ current: null }}
+                tool="select"
+                onChooseTool={vi.fn()}
                 gridSnap={0.25}
                 onGridSnapChange={onGridSnapChange}
                 scaleRoot={0}
@@ -291,29 +297,29 @@ describe('quantize grid labels', () => {
                 onToggleFolded={vi.fn()}
                 constrainToScale={false}
                 onToggleConstrainToScale={vi.fn()}
-                stepInput={false}
-                onToggleStepInput={vi.fn()}
                 showGhostNotes={false}
                 onToggleGhostNotes={vi.fn()}
-                chordMode={false}
-                onToggleChordMode={vi.fn()}
                 chordType="major"
                 onChordTypeChange={vi.fn()}
-                paintMode={false}
-                onTogglePaintMode={vi.fn()}
-                lassoMode={false}
-                onToggleLassoMode={vi.fn()}
                 notePreviewEnabled={false}
                 onToggleNotePreview={vi.fn()}
                 zoom={1}
                 onZoomChange={vi.fn()}
                 rowHeight={ROW_HEIGHT}
                 onRowHeightChange={vi.fn()}
+                firstLane={{ shown: true, name: 'Velocity', onToggle: vi.fn() }}
+                showExpressionView={false}
+                onToggleExpressionView={vi.fn()}
+                activeExpressionLane="velocity"
+                onActiveExpressionLaneChange={vi.fn()}
+                mpeExpressionLanes={[]}
+                onOpenNavigator={vi.fn()}
             />
         );
 
         for (const gridSize of QUANTIZE_GRID_SIZES) {
-            fireEvent.click(screen.getByRole('button', { name: QUANTIZE_GRID_LABELS[gridSize] }));
+            fireEvent.keyDown(screen.getByTestId('toolbar-snap'), { key: 'Enter' });
+            fireEvent.click(screen.getByRole('menuitemradio', { name: QUANTIZE_GRID_LABELS[gridSize] }));
             expect(onGridSnapChange).toHaveBeenCalledWith(gridSize);
         }
     });

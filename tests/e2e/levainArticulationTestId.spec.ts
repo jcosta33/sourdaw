@@ -12,7 +12,7 @@ async function openLevain(page: Page): Promise<void> {
     });
 }
 
-test.describe('Levain Articulations section', () => {
+test.describe('Levain Articulation section', () => {
     test.beforeEach(async ({ page }) => {
         test.setTimeout(120000);
         await setupWorkspace(page);
@@ -23,13 +23,9 @@ test.describe('Levain Articulations section', () => {
     test('Staccato takes the Long latch exclusively, then Close Levain unmounts the panel', async ({ page }) => {
         await expect(page.getByRole('status', { name: 'Engine ready' })).toBeVisible({ timeout: 30_000 });
 
-        const sections = page.getByRole('combobox', { name: 'Levain section' });
-        await sections.selectOption('Articulations');
-        await expect(sections).toHaveValue('Articulations');
-
-        const rail = page.getByRole('region', { name: 'Articulations' });
-        const long = rail.getByRole('button', { name: 'Long C1' });
-        const staccato = rail.getByRole('button', { name: 'Staccato F1' });
+        const rail = page.getByRole('region', { name: 'Articulation', exact: true });
+        const long = rail.getByRole('button', { name: 'Long', exact: true });
+        const staccato = rail.getByRole('button', { name: 'Staccato', exact: true });
 
         await expect(long).toHaveAttribute('aria-pressed', 'true');
         await expect(staccato).not.toHaveAttribute('aria-pressed', 'true');

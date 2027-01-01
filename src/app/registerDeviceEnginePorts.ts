@@ -10,8 +10,13 @@ import {
     neuralModelContent,
     registerAudioEngine,
 } from '#/modules/AudioEngine/useCases';
+import { automationDeviceBaseValuePort } from '#/modules/Automation/ports';
 import { readAppliedModulationValue } from '#/modules/Automation/useCases';
-import { bacteriaParameterPersistencePort, resolveNativeBacteriaModAssignments } from '#/modules/Bacteria/useCases';
+import {
+    bacteriaParameterPersistencePort,
+    readBacteriaEngineParameterValues,
+    resolveNativeBacteriaModAssignments,
+} from '#/modules/Bacteria/useCases';
 import { readAttachedCrumbsInstanceIds } from '#/modules/Crumbs/stores';
 import { markCrumbsEngineAttached, panicCrumbs, retractEveryCrumbsEngineAttachment } from '#/modules/Crumbs/useCases';
 import { crustParameterPersistencePort } from '#/modules/Crust/useCases';
@@ -21,6 +26,7 @@ import {
     getFermenterFactoryPresets,
     mapFermenterParamToDspParam,
     mapFermenterPatchToDspPatch,
+    readFermenterAutomationParameterValues,
     readFermenterEngineParameterValues,
 } from '#/modules/Fermenter/useCases';
 import { glutenParameterPersistencePort } from '#/modules/Gluten/useCases';
@@ -128,6 +134,7 @@ function buildProductionPorts(): DeviceEnginePorts {
         },
         engineParameterAdmissions: {
             fermenter: readFermenterEngineParameterValues,
+            bacteria: readBacteriaEngineParameterValues,
         },
         runtimeParameterWriters: {
             fermenter: {
@@ -205,7 +212,12 @@ export function registerDeviceEnginePorts(): void {
     registerAudioEngine(productionEngine);
     productionPorts ??= buildProductionPorts();
     nativeBodyVocabularyRegistry.configure(productionPorts.nativeBodyVocabularies);
-    engineParameterAdmissionRegistry.configure(productionPorts.engineParameterAdmissions);
+    engineParameterAdmissionRegistry.configure(productionPorts.engineParameterAdmissions, {
+        fermenter: readFermenterAutomationParameterValues,
+    });
+    automationDeviceBaseValuePort.configure(
+        (device, paramId) => engineParameterAdmissionRegistry.resolveAutomation(device)?.[paramId]
+    );
     deviceRuntimeParameterWriters.configure(productionPorts.runtimeParameterWriters);
     deviceFactoryPresetSources.configure(productionPorts.factoryPresetSources);
     liveMidiProcessor.configure(productionPorts.liveMidiProcessor);

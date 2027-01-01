@@ -6,6 +6,7 @@ use crate::scheduler::device_chain::TrackDeviceChain;
 use crate::scheduler::devices::parameters::DeviceParamWrite;
 use crate::scheduler::effects::effect::ReleaseScope;
 use crate::scheduler::engine::AudioScheduler;
+use crate::timeline::DeviceParamTarget;
 use crate::timeline::LoopPass;
 use crate::timeline::MonitorInput;
 
@@ -88,6 +89,11 @@ impl AudioScheduler {
             let stamp_base = effect.stamp_base(span_offset);
             let mut wrote_builtin = false;
             while let Some(event) = effect.pending_params.pop_due(last_frame) {
+                if let DeviceParamTarget::Hosted { id } = event.param {
+                    if self.hosted_touches.holds(effect.id, id) {
+                        continue;
+                    }
+                }
                 let frame_offset = event.at_frame.saturating_sub(block_start) as u32;
                 let sample_offset = stamp_base + frame_offset;
                 match effect.instance.write_device_param(

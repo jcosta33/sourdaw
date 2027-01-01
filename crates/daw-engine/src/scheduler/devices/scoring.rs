@@ -16,8 +16,8 @@ use std::sync::Arc;
 ///
 /// `instrument` allocates when it lands. Its arm calls
 /// `PolyStringTracker::set_guitar_standard` or `set_bass_4`, and both go
-/// through `set_strings` (`crates/scoring/src/poly.rs`), which builds a fresh
-/// `Vec` of targets, of band-pass filters and of detectors, one analysis
+/// through `set_strings`, which builds a fresh `Vec` of targets, of band-pass
+/// filters and of detectors, one analysis
 /// buffer per string, a position table and a scratch window — plus a
 /// `YinDetector` per string, each of which allocates five `Vec`s of its own.
 ///
@@ -26,21 +26,18 @@ use std::sync::Arc;
 /// `process`: `set_strings` sizes every per-string buffer for the lowest
 /// string's band, so at 88.2 and 96 kHz the A1, D2 and G2 detectors are each
 /// handed a window twice the length their own FFT scratch was built for and
-/// `YinDetector::detect` resizes it on the audio thread
-/// (`crates/scoring/src/yin.rs`, issue #4209). Arming the tracker is therefore
-/// the same hazard one hop later rather than a safe write.
+/// `YinDetector::detect` resizes it on the audio thread. Arming the tracker is
+/// therefore the same hazard one hop later rather than a safe write.
 ///
 /// Unlike [`BACTERIA_CONTROL_THREAD_ONLY`], whose name is *allowed* on the
 /// control thread and lands through [`BacteriaBody::load_patch`], these two
 /// are refused on BOTH doors. The reason is not which thread may run the
 /// allocation but that neither name belongs to this device: the Tuner's
-/// descriptor (`native-scoring`,
-/// `src/modules/Arrangement/models/PluginDescriptors/NativeDspDescriptors.ts`)
-/// declares `a4_hz`, `mute` and `tone` and nothing else, no producer spells
-/// either name, and the native Tuner is the monophonic analyser. A record or a
-/// live write carrying one is a producer that lost track of the device, and
-/// admitting it on the record door would arm a tracker the very next callback
-/// allocates for.
+/// descriptor declares `a4_hz`, `mute` and `tone` and nothing else, no
+/// producer spells either name, and the native Tuner is the monophonic
+/// analyser. A record or a live write carrying one is a producer that lost
+/// track of the device, and admitting it on the record door would arm a
+/// tracker the very next callback allocates for.
 pub(in crate::scheduler::devices) const SCORING_NATIVE_REFUSED: &[&str] = &["poly", "instrument"];
 /// One coherent-enough reading of what the Tuner heard, in plain numbers.
 ///
@@ -63,10 +60,9 @@ pub struct ScoringReading {
 /// This is the real-time-to-control seam for a body whose whole product is a
 /// reading rather than a signal. One writer — [`ScoringBody::process`], on the
 /// audio thread, once per block — and any number of readers on the command
-/// thread ([`GraphRegistry::scoring_readings`],
-/// `crates/sourdaw-native/src/commands/graph.rs`). Atomics only: no lock a
+/// thread ([`GraphRegistry::scoring_readings`]). Atomics only: no lock a
 /// callback could be made to wait on, and no allocation, because a publish
-/// happens inside the render callback (ADR 0020).
+/// happens inside the render callback.
 ///
 /// A read may tear across fields — a frequency from one block beside a note
 /// index from the next. That is accepted rather than fenced, because this is a
@@ -142,8 +138,8 @@ impl ScoringTelemetry {
 /// leaves the audio thread through atomics rather than over a port: the native
 /// session has no worklet `MessagePort`, and the renderer already polls the
 /// engine's transport once an animation frame
-/// (`engine_transport_position`, `crates/sourdaw-native/src/commands/engine_transport.rs`),
-/// so the reading rides that poll rather than waking the renderer per block.
+/// (`engine_transport_position`), so the reading rides that poll rather than
+/// waking the renderer per block.
 pub struct ScoringBody {
     engine: scoring::ScoringEngine,
     telemetry: Arc<ScoringTelemetry>,
@@ -153,7 +149,7 @@ impl ScoringBody {
     /// Build the analyser on the control thread — `ScoringEngine::new`
     /// allocates the analysis ring, the extraction window, YIN's and MPM's
     /// autocorrelation buffers and the poly tracker's per-string state, none of
-    /// which the audio thread may do (ADR 0020).
+    /// which the audio thread may do.
     pub(in crate::scheduler::devices) fn new(sample_rate: f32) -> Self {
         Self {
             engine: scoring::ScoringEngine::new(sample_rate),

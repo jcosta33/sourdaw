@@ -424,6 +424,7 @@ mod tests {
         MidiNoteEvent {
             note,
             is_note_on,
+            voice_id: None,
             ..MidiNoteEvent::channel_message(0, MidiChannelMessage::Note)
         }
     }

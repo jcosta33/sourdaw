@@ -63,7 +63,7 @@ pub(in crate::scheduler) struct ActiveEffect {
     /// The user's MIDI FX chain. An inline fixed-capacity slot table, so
     /// installing or taking an instance neither allocates nor frees on the
     /// audio thread; the instances themselves are built on the control thread
-    /// and cross the ring already boxed (ADR 0020). See
+    /// and cross the ring already boxed. See
     /// [`crate::midi_fx::MIDI_FX_CHAIN_CAPACITY`] for the capacity contract.
     pub(in crate::scheduler) midi_fx: MidiFxChain,
     /// Pending MIDI events for this block (drained each process_block call).
@@ -81,7 +81,7 @@ pub(in crate::scheduler) struct ActiveEffect {
     /// Built control-side and carried in by the command that registered the
     /// device ([`GraphCommand::AddHostedPlugin`],
     /// [`GraphCommand::AddPlugin`]), because the audio thread may neither
-    /// allocate one nor free one (ADR 0020). Unlike `pending_midi`, which is
+    /// allocate one nor free one. Unlike `pending_midi`, which is
     /// this block's delivery and is emptied by it, the store outlives every
     /// block: delivery reads from it and leaves it alone, so a loop pass
     /// sounds the same note again and a locate away from it sounds nothing.
@@ -287,5 +287,6 @@ pub(in crate::scheduler) fn release_note(
         // A release addresses a key; nothing about it selects a sound.
         articulation_id: None,
         message: MidiChannelMessage::Note,
+        voice_id: None,
     }
 }

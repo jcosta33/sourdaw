@@ -360,10 +360,9 @@ fn grinder_model_preset_bounds_validates_and_orders_the_maximum_capture() {
     assert!(map(&command).err().unwrap().contains("ceiling of 128"));
 }
 
-/// Mirrors [`crust_write`] for the grinder fixtures below, for the reason
-/// given there: the wrapper is the same for any built-in that answers to
-/// [`BuiltinParamName`], and a grinder spec asserting through a wrapper
-/// named after another device would misname what it asserts.
+/// The wrapper is the same for any built-in that answers to
+/// [`BuiltinParamName`], and an assertion made through a wrapper named after
+/// another device would misname what it asserts.
 fn grinder_write(key: &str, value: f32) -> (usize, DeviceParam, f32) {
     let name = BuiltinParamName::parse(key).expect("the fixture keys are well-shaped names");
     (
@@ -374,12 +373,9 @@ fn grinder_write(key: &str, value: f32) -> (usize, DeviceParam, f32) {
 }
 
 /// A grinder batch routes `neuralEnabled` first, whatever order the wire
-/// record draws — the same law
-/// [`set_device_parameters_routes_a_crust_batch_style_first`] proves for
-/// crust's aliasing pair, applied to grinder's: `neuralEnabled` and
-/// `engineMode` both write the amp's single engine-mode slot, so
-/// `neuralEnabled` leading is what leaves `engineMode` — the exact pick —
-/// to land last of the two.
+/// record draws — the same aliasing law: `neuralEnabled` and `engineMode`
+/// both write the amp's single engine-mode slot, so `neuralEnabled` leading
+/// is what leaves `engineMode` — the exact pick — to land last of the two.
 #[test]
 fn set_device_parameters_routes_a_grinder_batch_neural_enabled_first() {
     /// Fresh draws of the same record. A `HashMap` seeds its iteration
@@ -419,10 +415,9 @@ fn set_device_parameters_routes_a_grinder_batch_neural_enabled_first() {
 /// A grinder device is registered as an insert: no note store, and an
 /// `Effect` splice.
 ///
-/// The same law [`a_crust_device_registers_as_an_effect_without_a_note_store`]
-/// proves for the limiter, applied to the amp: `BuiltinEffectType::sounds_notes`
-/// is the one registry either decision reads, and a guitar amp sounds
-/// nothing of its own.
+/// The same law holds for the limiter and the amp:
+/// `BuiltinEffectType::sounds_notes` is the one registry either decision
+/// reads, and a guitar amp sounds nothing of its own.
 #[test]
 fn a_grinder_device_registers_as_an_effect_without_a_note_store() {
     let mapped = map_unbound_batch(
@@ -447,10 +442,9 @@ fn a_grinder_device_registers_as_an_effect_without_a_note_store() {
     );
 }
 
-/// [`render_builtin_clip`] for a grinder over a sustained input — an amp
-/// waveshapes and filters whatever level it is handed, so a constant
-/// input is enough to separate two patches by more than measurement
-/// noise, the same fixture shape the gluten and crust clips above use.
+/// A render of a grinder over a sustained input — an amp waveshapes and
+/// filters whatever level it is handed, so a constant input is enough to
+/// separate two patches by more than measurement noise.
 fn render_grinder_clip(parameter_values: Value) -> Vec<f32> {
     render_builtin_clip("grinder", "d-gri", parameter_values, vec![0.9; 48_000])
 }
@@ -458,8 +452,7 @@ fn render_grinder_clip(parameter_values: Value) -> Vec<f32> {
 /// A grinder's patch is written into the instance on the mapping thread
 /// and no `SetParam` command carries any of it.
 ///
-/// The same law the instruments and crust are held to above, and for the
-/// same reason: the command ring is finite. The render is what says the
+/// The command ring is finite. The render is what says the
 /// patch was applied rather than merely not sent — an amp on a step is
 /// not a limiter, so the oracle is the largest sample-by-sample
 /// difference between two whole renders rather than a settled peak: a
@@ -507,9 +500,9 @@ fn a_grinder_patch_is_applied_control_side_and_carries_no_set_param_op() {
 ///
 /// `neuralEnabled` and `engineMode` both write the amp's single
 /// engine-mode slot — `neuralEnabled` through a boolean Circuit/Hybrid
-/// choice and `engineMode` through `EngineMode::from_index`
-/// (`crates/daw-dsp/src/grinder/neural.rs`) — so a record carrying both
-/// settles on whichever landed last. `BuiltinEffectType::patch_precedence`
+/// choice and `engineMode` through `EngineMode::from_index` — so a record
+/// carrying both settles on whichever landed last.
+/// `BuiltinEffectType::patch_precedence`
 /// puts `neuralEnabled` first, so the render is `engineMode`'s: index 1
 /// is Capture, which replaces the circuit preamp and tone stack outright,
 /// and is audible against Circuit on any material — no neural model is
@@ -562,8 +555,7 @@ fn a_grinder_patch_builds_one_amp_whatever_order_the_record_draws() {
 /// shape check must translate — it is admitted exactly like any
 /// well-shaped name, whether the engine has it as a fixed automatable
 /// slot (`inputGain`) or as one of the dynamically named neural
-/// convolution weights (`neuralCustomConvWeight3_2`,
-/// `crates/daw-dsp/src/grinder/neural.rs`).
+/// convolution weights (`neuralCustomConvWeight3_2`).
 #[test]
 fn a_camel_case_grinder_key_is_admitted_by_shape() {
     let mapped = map_unbound_batch(

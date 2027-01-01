@@ -28,6 +28,7 @@ import { GlutenInstance, initSync } from '../../../../../../public/wasm/daw-dsp/
 import { DEFAULT_PATCH } from '../../../models/GlutenPatch';
 import { glutenStore } from '../../../stores/glutenStore';
 import { getGlutenHandlers } from '../../getGlutenHandlers';
+import { resetGlutenForProject } from '../../resetGlutenForProject';
 import { hydrateGlutenPatchFromProject } from '../hydrateGlutenPatchFromProject';
 import { setGlutenParamWithAudio } from '../setGlutenParamWithAudio';
 
@@ -165,6 +166,7 @@ function placeSaved(parameterValues: Record<string, number>): void {
 
 describe('Gluten VCA type and Color survive save and reopen', () => {
     beforeEach(() => {
+        resetGlutenForProject();
         engineWrites.length = 0;
         fillCommandRegisteredPorts();
         configureAutomergeStoragePort(null);
@@ -188,6 +190,7 @@ describe('Gluten VCA type and Color survive save and reopen', () => {
     });
 
     afterEach(() => {
+        resetGlutenForProject();
         clearUndoHistory();
         clearHandlerRegistry();
         trackStore.set({ ...defaultTrackState, tracks: [] });

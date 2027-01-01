@@ -8,24 +8,23 @@ import { choose_view_entry, launch_new_project, setupWorkspace } from './e2eUtil
 //
 // Realism note: unlike the AI sub-tab (which needs a downloaded on-device
 // model), the Patterns sub-tab generates notes from `PATTERN_TEMPLATES` — a set
-// of pure, deterministic JS generators (see PatternBrowser.tsx →
-// `template.generate(genParams)`). No model download, WebGPU, or desktop IPC
-// is involved, so the insert flow runs identically in the headless browser.
+// of pure, deterministic JS generators (`template.generate(genParams)`). No
+// model download, WebGPU, or desktop IPC is involved, so the insert flow runs
+// identically in the headless browser.
 
 test.describe('AiGeneration — pattern insert', () => {
     test('inserting a pattern card raises a success toast and creates a clip', async ({ page }) => {
         await setupWorkspace(page);
         await launch_new_project(page);
 
-        // Open the Generate panel from the View menu, as the aiAndCollabFinal.spec.ts
-        // and aiFeatures.spec.ts covers do.
+        // Open the Generate panel from the View menu.
         await choose_view_entry(page, 'toggle-generate');
 
         // The panel opens on the MIDI tab → Patterns sub-tab by default
-        // (GenerativeAiPanel.tsx: activeTab='midi', midiSubTab='patterns'), so
-        // PatternBrowser is already mounted — no tab navigation needed. Wait on
-        // an Insert control directly: it is present only once PatternBrowser
-        // has rendered its pattern cards.
+        // (`activeTab='midi'`, `midiSubTab='patterns'`), so PatternBrowser is
+        // already mounted — no tab navigation needed. Wait on an Insert control
+        // directly: it is present only once PatternBrowser has rendered its
+        // pattern cards.
         const insertButton = page.getByRole('button', { name: /Insert 4-on-the-Floor at playhead/i });
         await expect(insertButton).toBeVisible({ timeout: 10_000 });
 

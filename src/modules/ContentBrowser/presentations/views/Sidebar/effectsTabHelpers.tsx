@@ -3,7 +3,7 @@
  *
  * Extracted to keep EffectsTab focused on routing/view logic.
  */
-import { type ReactElement, useId } from 'react';
+import { type DragEvent, Fragment, type ReactElement } from 'react';
 
 import {
     Waves,
@@ -21,13 +21,10 @@ import {
     type LucideIcon,
 } from 'lucide-react';
 
+import { DawBrowserRow } from '#/components/daw/DawBrowserRow';
 import { DawMicroBadge } from '#/components/daw/DawMicroBadge';
-import { FOCUS_ROW_CLASS_NAME } from '#/components/daw/rowState';
-import { Row, Stack } from '#/components/layout';
 import { executeAddDeviceAction } from '#/modules/Arrangement/useCases';
 import { PLUGIN_DRAG_MIME_TYPE } from '#/utils/dragMimeTypes';
-import { cn } from '#/utils/Styles/cn';
-import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
 
 import { type PluginDescriptorView as PluginDescriptor } from '../../../models/PluginDescriptorViewTypes';
 
@@ -113,6 +110,20 @@ export const EFFECT_GROUPS: EffectGroup[] = [
     },
 ];
 
+export const OTHER_EFFECTS_ICON: LucideIcon = Settings2;
+
+export function findEffectGroup(pluginId: string): EffectGroup | undefined {
+    const fullId = pluginId.toLowerCase();
+    const idKey = fullId.replace(/^builtin-/, '').replace(/^native-/, '');
+
+    // A category key may name the full catalog id (`native-scoring`), so
+    // the unstripped id joins the comparison; `builtin-` ids keep
+    // classifying by their stripped key.
+    return EFFECT_GROUPS.find((group) =>
+        group.categories.some((key) => fullId === key || fullId.includes(key) || idKey === key || idKey.includes(key))
+    );
+}
+
 // ── Modulator source → icon/color ────────────────────────────────────────────
 
 export const MODULATOR_SOURCE_META: Record<string, { icon: LucideIcon; color: string; label: string }> = {
@@ -143,74 +154,16 @@ export const MODULATOR_SOURCE_META: Record<string, { icon: LucideIcon; color: st
     },
 };
 
-// ── NavCard ──────────────────────────────────────────────────────────────────
-
-/**
- * A category row: a recessed 42px button with the category glyph, its name and
- * count on the first line, and its description on the second. The full
- * description stays in the button's text; the line truncates only visually.
- */
-export const NavCard = ({
-    icon: Icon,
-    label,
-    description,
-    count,
-    routeId,
-    onClick,
-}: {
-    icon: LucideIcon;
-    label: string;
-    description: string;
-    count?: number;
-    /** The route this row opens; focus returns here when Back pops to the list. */
-    routeId?: string;
-    onClick: () => void;
-}): ReactElement => {
-    const labelId = useId();
-    const countId = useId();
-    const descriptionId = useId();
-    const labelledBy = count === undefined ? labelId : `${labelId} ${countId}`;
-
-    return (
-        <button
-            type="button"
-            title={description}
-            data-route-id={routeId}
-            aria-labelledby={labelledBy}
-            aria-describedby={descriptionId}
-            className={cn(
-                'group flex h-[42px] w-full min-w-0 items-center gap-2.5 rounded-[4px] py-0 pr-2.5 pl-2 text-left daw-recess hover:bg-[var(--color-browser-row-hover)] transition-colors',
-                FOCUS_ROW_CLASS_NAME,
-                FORCED_EDGE_CLASS_NAME
-            )}
-            onClick={onClick}
-        >
-            <span className="flex size-7 shrink-0 items-center justify-center text-[var(--color-browser-row-glyph)] group-hover:text-[var(--color-browser-row-glyph-hover)]">
-                <Icon className="size-4" strokeWidth={1.2} aria-hidden="true" />
-            </span>
-            <span className="grid min-w-0 flex-1 gap-0.5 leading-[1.3]">
-                <span className="flex min-w-0 items-baseline justify-between gap-2">
-                    <span id={labelId} className="truncate text-[13px] text-foreground">
-                        {label}
-                    </span>
-                    {count === undefined ? null : (
-                        <span
-                            id={countId}
-                            className="shrink-0 text-[11px] text-[var(--color-browser-row-meta)] tabular-nums"
-                        >
-                            {count}
-                        </span>
-                    )}
-                </span>
-                <span id={descriptionId} className="truncate text-[11px] text-[var(--color-browser-row-meta)]">
-                    {description}
-                </span>
-            </span>
-        </button>
-    );
-};
-
 // ── EffectItem ───────────────────────────────────────────────────────────────
+
+function describeDevice(plugin: EffectPlugin, selectedTrackId: string | null): string {
+    const category = `${plugin.category.charAt(0).toUpperCase()}${plugin.category.slice(1)}`;
+    const facts = `${category} · ${plugin.parameters.length} params`;
+    if (selectedTrackId) {
+        return `${facts}. Add "${plugin.name}" to selected track`;
+    }
+    return `${facts}. Drag to a track or select a track first`;
+}
 
 /**
  * Adds by `plugin.id`: the id is the key a device is stored under. Catalog names
@@ -237,51 +190,81 @@ export const EffectItem = ({
         });
     };
 
+    const startDrag = (event: DragEvent<HTMLButtonElement>): void => {
+        event.dataTransfer.setData(PLUGIN_DRAG_MIME_TYPE, JSON.stringify({ name: plugin.name, id: plugin.id }));
+        event.dataTransfer.effectAllowed = 'copy';
+    };
+
     return (
-        <Stack
-            justify="center"
-            className="group rounded-md px-3 py-2.5 bg-gradient-to-br from-surface-raised to-surface-base border border-border/20 hover:border-border/40 hover:from-surface-overlay transition-all cursor-grab active:cursor-grabbing relative overflow-hidden shadow-sm"
-            draggable
-            onDragStart={(event) => {
-                event.dataTransfer.setData(PLUGIN_DRAG_MIME_TYPE, JSON.stringify({ name: plugin.name, id: plugin.id }));
-                event.dataTransfer.effectAllowed = 'copy';
-            }}
+        <DawBrowserRow
+            icon={findEffectGroup(plugin.id)?.icon ?? OTHER_EFFECTS_ICON}
+            label={plugin.name}
+            description={describeDevice(plugin, selectedTrackId)}
+            hoverMark={selectedTrackId ? Plus : undefined}
+            onDragStart={startDrag}
+            isSinglePress
             onClick={addPlugin}
-            title={
-                selectedTrackId ? `Add "${plugin.name}" to selected track` : 'Drag to a track or select a track first'
-            }
-            role="button"
-            tabIndex={0}
-            onKeyDown={(event) => {
-                if (event.key === 'Enter' || event.key === ' ') {
-                    addPlugin();
-                }
-            }}
-        >
-            <Row justify="between">
-                <Stack className="min-w-0">
-                    <span className="text-[12px] font-semibold text-foreground/90 leading-tight block truncate drop-shadow-sm">
-                        {plugin.name}
-                    </span>
-                    <span className="text-[10px] text-muted-foreground/70 mt-0.5 capitalize">
-                        {plugin.category || 'Effect'}
-                    </span>
-                </Stack>
-                <Stack align="end" gap={1} shrink={false} className="ml-2">
-                    {selectedTrackId ? (
-                        <Plus
-                            className="size-3.5 text-muted-foreground opacity-0 group-hover:opacity-100 transition-opacity"
-                            aria-hidden="true"
-                        />
-                    ) : null}
-                    <span className="text-[9px] font-medium text-muted-foreground/60 tabular-nums bg-surface-base/50 px-1 rounded">
-                        {plugin.parameters.length} params
-                    </span>
-                </Stack>
-            </Row>
-        </Stack>
+        />
     );
 };
+
+// ── EffectDeviceList ─────────────────────────────────────────────────────────
+
+type EffectBlock =
+    { kind: 'card'; id: string; card: ReactElement } | { kind: 'rows'; id: string; plugins: EffectPlugin[] };
+
+/** The premium cards and the unbroken runs of plain devices between them, in the order the devices came. */
+function splitIntoBlocks(
+    plugins: readonly EffectPlugin[],
+    renderCard: (id: string) => ReactElement | null
+): EffectBlock[] {
+    const blocks: EffectBlock[] = [];
+    for (const plugin of plugins) {
+        const card = renderCard(plugin.id);
+        const previous = blocks.at(-1);
+        if (card) {
+            blocks.push({ kind: 'card', id: plugin.id, card });
+        } else if (previous?.kind === 'rows') {
+            previous.plugins.push(plugin);
+        } else {
+            blocks.push({ kind: 'rows', id: plugin.id, plugins: [plugin] });
+        }
+    }
+    return blocks;
+}
+
+/** A category's or a search's devices. Cards keep the route's card gap; plain rows lie against each other. */
+export const EffectDeviceList = ({
+    plugins,
+    renderCard,
+    selectedTrackId,
+    panelActions,
+}: {
+    plugins: readonly EffectPlugin[];
+    renderCard: (id: string) => ReactElement | null;
+    selectedTrackId: string | null;
+    panelActions?: SidebarPanelActions;
+}): ReactElement => (
+    <>
+        {splitIntoBlocks(plugins, renderCard).map((block) => {
+            if (block.kind === 'card') {
+                return <Fragment key={block.id}>{block.card}</Fragment>;
+            }
+            return (
+                <div key={block.id} className="flex flex-col">
+                    {block.plugins.map((plugin) => (
+                        <EffectItem
+                            key={plugin.id}
+                            plugin={plugin}
+                            selectedTrackId={selectedTrackId}
+                            panelActions={panelActions}
+                        />
+                    ))}
+                </div>
+            );
+        })}
+    </>
+);
 
 // ── UnimplementedBadge ───────────────────────────────────────────────────────
 

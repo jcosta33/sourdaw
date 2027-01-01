@@ -5,19 +5,16 @@ use daw_engine::timeline::{AutomationEvent, AutomationTarget, AutomationWrite, R
 
 pub(in crate::commands::graph) use super::super::values::{finite, seconds_to_frames};
 
-/// Headroom the fader allows above unity, in decibels — the mirror of
-/// `FADER_HEADROOM_DB` in `src/utils/audioLevelLaw.ts`, the definition of
-/// record. Ableton Live and Logic stop at +6 dB; change this only in
-/// lockstep with that constant.
+/// Headroom the fader allows above unity, in decibels: +6 dB, matching
+/// Ableton Live and Logic's ceiling.
 pub(in crate::commands::graph) const FADER_HEADROOM_DB: f32 = 6.0;
 
-/// The fader ceiling, as a linear amplitude — the same product invariant as
-/// `FADER_MAX_GAIN` in `src/utils/audioLevelLaw.ts`: `10^(FADER_HEADROOM_DB /
-/// 20)` ≈ 1.9953, `+6 dB` of headroom above unity, not unity itself — a
-/// track fader can produce make-up gain, the same as the reference DAWs
-/// above. A stored gain in that headroom band must render the same live and
-/// offline, or an export drifts quieter than what the fader played back
-/// (#789's class of bug, and the reason this native path exists at all).
+/// The fader ceiling as a linear amplitude: `10^(FADER_HEADROOM_DB / 20)`
+/// ≈ 1.9953, `+6 dB` of headroom above unity rather than unity itself, so a
+/// track fader can provide make-up gain like established DAWs. A stored gain
+/// in that headroom band must render the same live and offline, or an export
+/// drifts quieter than what the fader played back — the reason this native
+/// path exists at all.
 /// `f32::powf` is not a `const fn` on stable Rust, so this is a function
 /// rather than a `const`.
 pub(in crate::commands::graph) fn fader_max_gain() -> f32 {
@@ -26,8 +23,7 @@ pub(in crate::commands::graph) fn fader_max_gain() -> f32 {
 
 /// The time constant the master fader approaches a new level on.
 ///
-/// The law is the Web Audio fader's own: `setMasterGain` in
-/// `src/modules/AudioEngine/repositories/createWebAudioEngine.ts` smooths with
+/// The law is the Web Audio fader's own: it smooths with
 /// `setTargetAtTime(value, now, 0.01)`, a one-pole approach that covers the
 /// same fraction of the distance left every sample. Both carriers of one mix
 /// answer one gesture by one law, so a strip the native engine carries arrives

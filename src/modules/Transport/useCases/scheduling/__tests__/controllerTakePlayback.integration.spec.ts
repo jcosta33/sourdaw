@@ -20,6 +20,7 @@ const engineStub = vi.hoisted(() => ({
     nodes: [] as unknown[],
     sustain: [] as string[],
     noteOns: 0,
+    noteCalls: [] as { owner: string; kind: 'on' | 'off'; note: number }[],
     /** The per-note expression the scheduler asked the instrument for, as pitch, bend, depth and frame. */
     expressions: [] as {
         note: number;
@@ -45,7 +46,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
         });
         return true;
     },
-    getAudioContext: () => ({ sampleRate: 48_000, createGain: () => ({ connect: () => undefined }) }),
+    getAudioContext: () => ({ sampleRate: 48_000, currentTime: 0, createGain: () => ({ connect: () => undefined }) }),
     getCurrentTime: () => 0,
     getCompensationDelay: () => 0,
     ensureTrackStrip: () => ({
@@ -54,6 +55,8 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
         deviceNodes: engineStub.nodes,
     }),
     getTrackStrip: () => ({ deviceNodes: engineStub.nodes }),
+    stopAllScheduled: () => undefined,
+    cancelTrackAutomationRamps: () => undefined,
 }));
 
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
@@ -116,6 +119,7 @@ import {
 import { playheadClockRef } from '../../../stores/playheadClockRef';
 import { playheadWrapCountRef } from '../../../stores/playheadWrapCountRef';
 import { transportStore } from '../../../stores/transportStore';
+import { stopPlayheadScheduler } from '../../playheadScheduler/stopPlayheadScheduler';
 import { forgetHeldNoteExpression } from '../forgetHeldNoteExpression';
 import { scheduleMidiNotes } from '../scheduleMidiNotes';
 
@@ -161,6 +165,7 @@ describe('a recorded controller-only take, played by the window scheduler', () =
         forgetHeldNoteExpression();
         engineStub.sustain = [];
         engineStub.noteOns = 0;
+        engineStub.noteCalls = [];
         engineStub.expressions = [];
         engineStub.nodes = [
             {
@@ -168,10 +173,13 @@ describe('a recorded controller-only take, played by the window scheduler', () =
                 deviceId: DEVICE_ID,
                 grandBouleControls: {
                     ready: true,
-                    noteOn: () => {
+                    noteOn: (note: number) => {
                         engineStub.noteOns += 1;
+                        engineStub.noteCalls.push({ owner: 'grand-boule', kind: 'on', note });
                     },
-                    noteOff: () => undefined,
+                    noteOff: (note: number) => {
+                        engineStub.noteCalls.push({ owner: 'grand-boule', kind: 'off', note });
+                    },
                     noteExpression: () => undefined,
                     setSustain: (position: number, frame?: number) => {
                         engineStub.sustain.push(`sustain ${position} @${frame}`);
@@ -239,8 +247,8 @@ describe('a recorded controller-only take, played by the window scheduler', () =
         removeCrdtDoc('root');
     });
 
-    /** Record a sustain press at beat 4.5 and release at 5.5 on the live input into a clip spanning beats 4 to 8. */
-    async function recordPedalOnlyTake(): Promise<string> {
+    /** Record a sustain press at beat 4.5 and optionally release at 5.5 into a clip spanning beats 4 to 8. */
+    async function recordPedalOnlyTake(includeRelease = true): Promise<string> {
         setWebMidiRuntimeEventBus({ eventBus: { emit: () => Promise.resolve(), on: () => () => {} } });
         await initWebMidi();
         setMidiInputTrack(TRACK_ID);
@@ -254,7 +262,9 @@ describe('a recorded controller-only take, played by the window scheduler', () =
             liveMidi.input.dispatchEvent(Object.assign(new Event('midimessage'), { data: Uint8Array.from(bytes) }));
         };
         send(4.5, 0xb0, 64, 127);
-        send(5.5, 0xb0, 64, 0);
+        if (includeRelease) {
+            send(5.5, 0xb0, 64, 0);
+        }
         await stopRecording(8);
         transportStore.set({ ...transportStore.value!, isRecording: false });
         flushAutomergeStorageWrites();
@@ -297,6 +307,56 @@ describe('a recorded controller-only take, played by the window scheduler', () =
 
     const playWindow = (fromBeat: number, toBeat: number) =>
         scheduleMidiNotes(fromBeat, toBeat, 0, new Set<string>(), [], defaultTransportState, 120);
+
+    it.each([true, false])(
+        'routes stored sustain to the governing receiver with Grand Boule first = %s',
+        async (grandBouleFirst) => {
+            const grandBoule = trackStore.value!.tracks[0]!.devices[0]!;
+            const fermenter = {
+                id: 'ferm-1',
+                name: 'Fermenter',
+                type: 'fermenter' as const,
+                bypassed: false,
+                parameterValues: {},
+            };
+            const track = trackStore.value!.tracks[0]!;
+            trackStore.set({
+                ...trackStore.value!,
+                tracks: [{ ...track, devices: grandBouleFirst ? [grandBoule, fermenter] : [fermenter, grandBoule] }],
+            });
+            engineStub.nodes.push({
+                type: 'fermenter',
+                deviceId: fermenter.id,
+                fermenterControls: {
+                    ready: true,
+                    noteOn: (note: number) => engineStub.noteCalls.push({ owner: 'fermenter', kind: 'on', note }),
+                    noteOff: (note: number) => engineStub.noteCalls.push({ owner: 'fermenter', kind: 'off', note }),
+                    noteExpression: () => undefined,
+                },
+            });
+
+            const clipId = await recordPedalOnlyTake(false);
+            midiStore.set({
+                ...midiStore.value!,
+                notesByClipId: {
+                    ...midiStore.value!.notesByClipId,
+                    [clipId]: [{ id: 'receiver-note', pitch: 60, startBeat: 0, duration: 1, velocity: 100 }],
+                },
+            });
+            await playWindow(0, 6);
+            const owner = grandBouleFirst ? 'grand-boule' : 'fermenter';
+            expect(engineStub.noteCalls).toEqual([
+                { owner, kind: 'on', note: 60 },
+                { owner, kind: 'off', note: 60 },
+            ]);
+            expect(engineStub.sustain).toEqual(grandBouleFirst ? [`sustain 1 @${4.5 * BEAT_FRAMES}`] : []);
+
+            stopPlayheadScheduler();
+            expect(engineStub.sustain).toEqual(
+                grandBouleFirst ? [`sustain 1 @${4.5 * BEAT_FRAMES}`, 'sustain 0 @undefined'] : []
+            );
+        }
+    );
 
     it('plays the stored pedal in the live window without a note list, and undo and redo take it away and give it back', async () => {
         const clipId = await recordPedalOnlyTake();

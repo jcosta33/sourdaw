@@ -333,6 +333,7 @@ export const plannedDeviceWriteStepByActionType: {
     thinAutomation: commandStep,
     quantizeAutomation: commandStep,
     restoreAutomationLanePoints: commandStep,
+    recordHostedParameterTouch: commandStep,
     restoreAutomationPointPresence: commandStep,
     loadPreset: commandStep,
     restorePresetDeviceChain: commandStep,
@@ -460,6 +461,7 @@ export const plannedDeviceWriteStepByActionType: {
     searchSamples: commandStep,
     createCompGroup: commandStep,
     togglePunchRecording: commandStep,
+    editLoopStationSlot: commandStep,
     toggleLoopRecord: commandStep,
     triggerScene: commandStep,
     nextSetlistItem: commandStep,
@@ -545,7 +547,7 @@ function adaptPriorSiblingActions(
 /** Plan only prior siblings from the initial projection; execution checks its actual midpoint separately. */
 export function getPlannedDevicePatchState(input: Input): Extract<PlannedDevicePresence, { kind: 'device' }> | null {
     const source = (getTrackStoreState()?.tracks ?? []).map(readPlannedDeviceOwnerSource);
-    if (source.some((owner) => owner === null)) {
+    if (source.includes(null)) {
         return null;
     }
     const owners = source.filter((owner) => owner !== null);

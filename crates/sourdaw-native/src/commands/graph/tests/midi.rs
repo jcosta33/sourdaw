@@ -107,17 +107,14 @@ fn schedule_midi_carries_a_stated_articulation_and_nothing_for_an_unstated_one()
     );
 }
 
-/// The web carrier's twin is `matches the fixed cross-runtime tuple corpus`
-/// in `src/modules/MIDI/useCases/__tests__/shouldPlayMidiEvent.spec.ts`, and
-/// `daw_engine::midi_fx`'s `matches_the_cross_runtime_tuple_corpus` holds
-/// the same rows as bare rolls. The pair below is that corpus's
-/// `0xdecafbad` pair, which differs in the event identity alone.
+/// The same two rows the browser's probability roll uses decide the same way
+/// here, differing in event identity alone.
 ///
 /// Here the tuple travels the wire instead of being called directly: the
 /// seed, the two hashes and the occurrence reach the store through
 /// `schedule-midi`, and the stated chance becomes the cutoff — so a note
-/// this command schedules sounds exactly when `shouldPlayMidiEvent` says
-/// the same note sounds in the browser.
+/// this command schedules sounds exactly when the web carrier says the same
+/// note sounds in the browser.
 #[test]
 fn a_scheduled_chance_note_is_decided_as_the_web_carrier_decides_it() {
     use daw_engine::midi_fx::{deterministic_probability_roll, hash_probability_id};
@@ -211,10 +208,9 @@ fn schedule_midi_maps_a_stated_probability_onto_the_shared_cutoff() {
     }
 }
 
-/// A built-in device is registered the way the topology fixtures register a
-/// Knead — through the `create-track-strip` that carries it — which is what
-/// puts it in the registry as a device the engine does not own, and so
-/// holding no note store.
+/// A built-in device is registered through the `create-track-strip` that
+/// carries it, which is what puts it in the registry as a device the engine
+/// does not own, and so holding no note store.
 #[test]
 fn schedule_midi_refuses_a_device_holding_no_note_store() {
     let samples = sample_pool();

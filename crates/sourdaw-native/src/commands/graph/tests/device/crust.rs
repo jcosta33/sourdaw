@@ -12,10 +12,9 @@ use daw_engine::timeline::{BuiltinParamName, DeviceKind, DeviceParam};
 use serde_json::json;
 use serde_json::Value;
 
-/// Mirrors [`gluten_write`] for the crust fixtures below, for the reason
-/// given there: the wrapper is the same for any built-in that answers to
-/// [`BuiltinParamName`], and a crust spec asserting through a wrapper
-/// named after another device would misname what it asserts.
+/// The wrapper is the same for any built-in that answers to
+/// [`BuiltinParamName`], and an assertion made through a wrapper named after
+/// another device would misname what it asserts.
 fn crust_write(key: &str, value: f32) -> (usize, DeviceParam, f32) {
     let name = BuiltinParamName::parse(key).expect("the fixture keys are well-shaped names");
     (
@@ -25,11 +24,9 @@ fn crust_write(key: &str, value: f32) -> (usize, DeviceParam, f32) {
     )
 }
 
-/// A crust batch routes `style` first, whatever order the wire record
-/// draws — the same law
-/// [`set_device_parameters_routes_a_fermenter_batch_through_active_layer_first`]
-/// proves for the fermenter's own routing key, applied to the one name
-/// that aliases another of crust's.
+/// A crust batch routes `style` first, whatever order the wire record draws
+/// — the same active-layer routing law, here for the one name that aliases
+/// another of crust's.
 ///
 /// `style` and `algorithm` both write the limiter's single algorithm
 /// slot, so `style` leading is what leaves `algorithm` — the exact pick —
@@ -102,8 +99,8 @@ fn a_crust_device_registers_as_an_effect_without_a_note_store() {
     );
 }
 
-/// [`render_builtin_clip`] for a crust over sustained material 12 dB of
-/// input gain puts far above any ceiling the patches below name — a
+/// A render of a crust over sustained material 12 dB of input gain puts far
+/// above any ceiling the patches name — a
 /// limiter handed a signal under its ceiling renders its input whatever it
 /// is set to.
 fn render_crust_clip(parameter_values: Value) -> Vec<f32> {
@@ -126,9 +123,8 @@ fn crust_step_material() -> Vec<f32> {
 /// A crust's patch is written into the instance on the mapping thread and
 /// no `SetParam` command carries any of it.
 ///
-/// The same law the instruments are held to above, and for the same
-/// reason: a patch is some thirty of the limiter's own parameters per
-/// strip and the command ring is finite. The render is what says the patch
+/// A patch is some thirty of the limiter's own parameters per strip and the
+/// command ring is finite. The render is what says the patch
 /// was applied rather than merely not sent — the ceiling is the level
 /// everything settles at, so two ceilings over the same material are two
 /// settled levels, and a patch that reached nothing would give one.
@@ -173,12 +169,12 @@ fn a_crust_patch_is_applied_control_side_and_carries_no_set_param_op() {
 ///
 /// `style` and `algorithm` both write the limiter's one algorithm slot —
 /// `style` through `Algorithm::from_style_index` and `algorithm` through
-/// `Algorithm::from_index` (`crates/daw-dsp/src/crust/params.rs`) — so a
-/// record carrying both settles on whichever landed last.
+/// `Algorithm::from_index` — so a record carrying both settles on whichever
+/// landed last.
 /// `BuiltinEffectType::patch_precedence` puts `style` first, so the render
 /// is `algorithm`'s: style 2 is `Wall` and algorithm 5 is `Bus`, and the
-/// two release over 12 ms and 260 ms respectively, which is what the
-/// quiet half of [`crust_step_material`] is long enough to show.
+/// two release over 12 ms and 260 ms respectively, which is what the quiet
+/// half of the material is long enough to show.
 ///
 /// The oracle is the whole render rather than a settled peak: both
 /// algorithms hold the same ceiling over the hot half, and it is the

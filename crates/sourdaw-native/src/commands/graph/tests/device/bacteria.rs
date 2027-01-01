@@ -23,8 +23,7 @@ use std::collections::HashMap;
 /// A bacteria device is registered as an insert: no note store, and an
 /// `Effect` splice.
 ///
-/// The same law [`a_crust_device_registers_as_an_effect_without_a_note_store`]
-/// proves for the limiter, applied to the multi-effect:
+/// The same law holds for the limiter and the multi-effect:
 /// `BuiltinEffectType::sounds_notes` is the one registry either decision
 /// reads, and a creative multi-effect sounds nothing of its own.
 #[test]
@@ -54,11 +53,11 @@ fn a_bacteria_device_registers_as_an_effect_without_a_note_store() {
 /// A bacteria's patch is written into the instance on the mapping thread
 /// and no `SetParam` command carries any of it.
 ///
-/// The same law the instruments, crust and grinder are held to above, and
-/// for the same reason: the command ring is finite, and a multi-effect's
-/// record is its globals plus six bands' worth of band-prefixed names. It
-/// carries one more reason of its own — one of the engine's names allocates
-/// when it lands, and this thread is the only one allowed to run it
+/// The same law the instruments and other effects follow, for the same
+/// reason: the command ring is finite, and a multi-effect's record is its
+/// globals plus six bands' worth of band-prefixed names. It carries one more
+/// reason of its own — one of the engine's names allocates when it lands, and
+/// this thread is the only one allowed to run it
 /// (`BACTERIA_CONTROL_THREAD_ONLY`).
 ///
 /// The render is what says the patch was applied rather than merely not
@@ -215,10 +214,8 @@ fn a_bacteria_device_naming_past_the_ceiling_of_mod_assignments_at_construction_
 
 /// A bacteria device naming a mod-assignment row whose `source_id`
 /// addresses no engine modulation source refuses whole at construction —
-/// `BacteriaEngine::add_mod_assignment`
-/// (`crates/daw-dsp/src/bacteria/engine.rs`) would otherwise drop just
-/// that row with a bare `return` and silently admit the rest of the
-/// table.
+/// `BacteriaEngine::add_mod_assignment` would otherwise drop just that row
+/// with a bare `return` and silently admit the rest of the table.
 #[test]
 fn a_bacteria_device_naming_a_mod_assignment_source_id_past_the_ceiling_at_construction_refuses() {
     let refusal = map_unbound_batch(
@@ -251,7 +248,7 @@ fn a_bacteria_device_naming_a_mod_assignment_source_id_past_the_ceiling_at_const
 
 /// A bacteria device naming a mod-assignment row whose `target_param`
 /// addresses no engine modulation target refuses whole at construction,
-/// for the same reason the `source_id` case above does.
+/// for the same reason a `source_id` naming no engine source does.
 #[test]
 fn a_bacteria_device_naming_a_mod_assignment_target_param_past_the_ceiling_at_construction_refuses()
 {
@@ -287,11 +284,9 @@ fn a_bacteria_device_naming_a_mod_assignment_target_param_past_the_ceiling_at_co
 /// batch can ever spell this field non-finite directly that way. A finite
 /// JSON double past `f32`'s range is a different story: it decodes to a
 /// finite `f64` and only becomes an infinite `f32` once serde narrows it
-/// into [`ModAssignmentPayload::amount`], which is exactly the wire path
-/// [`a_bacteria_device_naming_a_mod_assignment_amount_past_f32_range_at_construction_refuses`]
-/// exercises below with a literal `1e39`. This test instead constructs
-/// the `f32::NAN` payload directly — the one non-finite value no JSON
-/// literal can produce — to prove the type-level guard still refuses it.
+/// into [`ModAssignmentPayload::amount`]. This test instead constructs the
+/// `f32::NAN` payload directly — the one non-finite value no JSON literal can
+/// produce — to prove the type-level guard still refuses it.
 #[test]
 fn a_non_finite_mod_assignment_amount_refuses_at_the_type_level() {
     assert!(
@@ -342,15 +337,9 @@ fn a_non_finite_mod_assignment_amount_refuses_at_the_type_level() {
 
 /// A finite JSON double past `f32`'s range reaches this door on the wire:
 /// `1e39` decodes cleanly into [`ModAssignmentPayload::amount`]'s `f64`
-/// intermediate and only becomes `f32::INFINITY` once serde narrows the
-/// field, so this refusal — unlike the type-level one above — is one a
-/// real batch can actually trigger. The shared TypeScript helper
-/// (`resolveMappedBacteriaModAssignments`/`mapBacteriaModAssignments`,
-/// `src/modules/Bacteria/models/BacteriaModulationIds.ts`) is what keeps
-/// a well-behaved caller from ever sending one — refusing the whole table
-/// itself once a scaled amount is not finite as `f32` — so this door's
-/// own refusal is defence in depth for untrusted IPC, not the mechanism a
-/// product caller relies on (#4685 slice 2).
+/// intermediate and becomes `f32::INFINITY` once serde narrows the field. This
+/// refusal is defence in depth for untrusted IPC, not the mechanism a product
+/// caller relies on.
 #[test]
 fn a_bacteria_device_naming_a_mod_assignment_amount_past_f32_range_at_construction_refuses() {
     let refusal = map_unbound_batch(
@@ -383,9 +372,8 @@ fn a_bacteria_device_naming_a_mod_assignment_amount_past_f32_range_at_constructi
 /// The declaration has to follow the registration: the graph refuses a
 /// latency for an id its effect table does not hold, and the ring applies
 /// commands in the order they are pushed. The spectral stage is what makes
-/// the figure worth reading — a whole 2048-sample overlap-add window
-/// (`crates/daw-dsp/src/bacteria/stft.rs`) over the engine's own
-/// unoversampled default.
+/// the figure worth reading — a whole 2048-sample overlap-add window over the
+/// engine's own unoversampled default.
 ///
 /// The declaration carries no dry line, and that is read here rather than
 /// left to the engine: a line is read on the bypassed pass alone, where
@@ -517,9 +505,8 @@ fn a_bypassed_bacteria_record_declares_zero_and_ships_no_line() {
 }
 
 /// A band-prefixed key is a bacteria's own spelling, not an address the
-/// mapper has to decode — it is admitted exactly like any well-shaped
-/// name, and the engine strips the prefix itself
-/// (`BacteriaEngine::apply_param`, `crates/daw-dsp/src/bacteria/engine.rs`).
+/// mapper has to decode — it is admitted exactly like any well-shaped name,
+/// and the engine strips the prefix itself (`BacteriaEngine::apply_param`).
 ///
 /// `band0_convolutionSeparation` is the longest name this vocabulary can
 /// spell at 27 bytes, 13 under `BUILTIN_PARAM_NAME_CAPACITY`, and
@@ -527,10 +514,9 @@ fn a_bypassed_bacteria_record_declares_zero_and_ships_no_line() {
 /// named family — the step sequencer's 32 steps. Both parse, so the
 /// carrier needs no shape change to hold this body's vocabulary.
 ///
-/// There is no precedence-draw spec beside this one, unlike crust's and
-/// grinder's: `BACTERIA_PATCH_PRECEDENCE` is empty because no name in the
-/// vocabulary rewrites another the same record may carry, so there is no
-/// draw order for a spec to tell apart.
+/// `BACTERIA_PATCH_PRECEDENCE` is empty because no name in the vocabulary
+/// rewrites another the same record may carry, so there is no draw order to
+/// tell apart.
 #[test]
 fn a_band_prefixed_bacteria_key_is_admitted_by_shape() {
     let mapped = map_unbound_batch(

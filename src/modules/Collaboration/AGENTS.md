@@ -9,7 +9,6 @@ Public surface: `useCases/index.ts`, `stores/index.ts`, `presentations/views/ind
 ## Key Subsystems
 
 - **Serverless WebRTC (browser)**: Manual offer/answer exchange with QR-code invites via `repositories/peerConnection.ts` (raw `RTCPeerConnection`), `useCases/collaboration/generateInvite.ts` / `acceptAnswer.ts`. No signaling server required; `qrcode` dependency belongs here.
-- **WebSocket Relay (optional signaling)**: Standalone package at repo-root `server/` (`sourdaw-collab-server`, `ws`-based, port 8787). Wire protocol lives in server package.
 - **Native LAN**: Handled by `daw-collab` crate — Automerge `DocumentStore`, `.sdaw` binary bundles (magic `SDAW`), mDNS discovery (`_sourdaw._tcp.local.`), exposed via `collab_*` native IPC commands.
 - **Asset Streaming & Sync Framing**: `models/SyncChannelFraming.ts` and `useCases/assetTransfer.ts` chunk and multiplex binary sample payloads alongside Automerge sync messages over `RTCDataChannel`.
 

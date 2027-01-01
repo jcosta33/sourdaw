@@ -204,6 +204,15 @@ describe('RecentProjectsMenu', () => {
         );
     });
 
+    it('keeps the open Recent submenu within the height Radix gives it', () => {
+        render(projectMenu);
+        openRecent();
+
+        const submenu = screen.getByRole('menu', { name: 'Recent' });
+        expect(submenu).toHaveClass('max-h-(--radix-dropdown-menu-content-available-height)', 'overflow-y-auto');
+        expect(submenu).not.toHaveClass('max-h-[calc(100vh-3rem)]');
+    });
+
     it('left-aligns menu rows that do not carry a trailing shortcut', () => {
         render(projectMenu);
         openProjectMenu();
@@ -376,7 +385,7 @@ describe('RecentProjectsMenu', () => {
         choose();
 
         await waitFor(() =>
-            expect(confirmUser).toHaveBeenCalledWith(expect.objectContaining({ confirmLabel: 'Delete Branch' }))
+            expect(confirmUser).toHaveBeenCalledWith(expect.objectContaining({ confirmLabel: 'Delete branch' }))
         );
         await act(async () => {
             answer.resolve(false);

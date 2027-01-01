@@ -178,3 +178,111 @@ describe('TrackListView row selection through the track header', () => {
         expectSelectedOnceBy(track.name, track.id);
     });
 });
+
+const rowOf = (track: Track): HTMLElement => {
+    const row = document.querySelector<HTMLElement>(`[data-track-id="${track.id}"]`);
+    if (!row) {
+        throw new Error(`no row for ${track.id}`);
+    }
+    return row;
+};
+
+/** A list whose selection follows the arrow keys, so each press acts on what the last one selected. */
+const renderSelectableList = (): {
+    scroller: HTMLElement;
+    press: (target: Element, key: 'ArrowDown' | 'ArrowUp') => void;
+    pressFocused: (key: 'ArrowDown' | 'ArrowUp') => void;
+} => {
+    let selectedTrackId: string | null = 'selected';
+    vi.mocked(useTracks).mockImplementation(() => ({
+        tracks: [selectedTrack, audioTrack, folderTrack],
+        selectedTrackId,
+    }));
+    vi.mocked(selectTrack).mockImplementation((trackId) => {
+        selectedTrackId = trackId;
+    });
+    const ui = () => (
+        <TooltipProvider>
+            <TrackListView />
+            <button type="button">Outside control</button>
+        </TooltipProvider>
+    );
+    const view = render(ui());
+    const grid = screen.getByRole('grid', { name: 'Track list' });
+    const press = (target: Element, key: 'ArrowDown' | 'ArrowUp'): void => {
+        fireEvent.keyDown(target, { key });
+        view.rerender(ui());
+    };
+
+    return {
+        scroller: grid.parentElement ?? grid,
+        press,
+        pressFocused: (key) => press(document.activeElement ?? document.body, key),
+    };
+};
+
+describe('TrackListView focus as the arrow keys move the selection', () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+    });
+
+    it('takes focus along on ArrowDown and ArrowUp, and keeps it on the last row at the end', () => {
+        const { pressFocused } = renderSelectableList();
+        act(() => rowOf(selectedTrack).focus());
+
+        pressFocused('ArrowDown');
+        expect(rowOf(audioTrack)).toHaveFocus();
+
+        pressFocused('ArrowDown');
+        expect(rowOf(folderTrack)).toHaveFocus();
+
+        pressFocused('ArrowDown');
+        expect(rowOf(folderTrack)).toHaveFocus();
+        expect(selectTrack).toHaveBeenCalledTimes(2);
+
+        pressFocused('ArrowUp');
+        expect(rowOf(audioTrack)).toHaveFocus();
+    });
+
+    it('takes focus to the newly selected row from a control inside a row', () => {
+        const { pressFocused } = renderSelectableList();
+        act(() => screen.getByRole('button', { name: 'Mute Audio One' }).focus());
+
+        pressFocused('ArrowDown');
+
+        expect(rowOf(audioTrack)).toHaveFocus();
+    });
+
+    it('leaves focus alone when the key comes from outside a row', () => {
+        const { press } = renderSelectableList();
+        const outside = screen.getByRole('button', { name: 'Outside control' });
+        act(() => outside.focus());
+
+        press(screen.getByRole('grid', { name: 'Track list' }), 'ArrowDown');
+
+        expect(selectTrack).toHaveBeenCalledWith('audio1');
+        expect(outside).toHaveFocus();
+    });
+
+    it.each([
+        { edge: 'below', rowTop: 80, from: 0, to: 44 },
+        { edge: 'above', rowTop: -30, from: 100, to: 70 },
+    ])('scrolls the list to a row that lies $edge it', ({ rowTop, from, to }) => {
+        const { scroller, pressFocused } = renderSelectableList();
+        let offset = from;
+        Object.defineProperty(scroller, 'scrollTop', {
+            configurable: true,
+            get: () => offset,
+            set: (next: number) => {
+                offset = next;
+            },
+        });
+        vi.spyOn(scroller, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 200, 100));
+        vi.spyOn(rowOf(audioTrack), 'getBoundingClientRect').mockReturnValue(new DOMRect(0, rowTop, 200, 64));
+        act(() => rowOf(selectedTrack).focus());
+
+        pressFocused('ArrowDown');
+
+        expect(offset).toBe(to);
+    });
+});

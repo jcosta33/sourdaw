@@ -80,12 +80,42 @@ describe('ADSREnvelope', () => {
         spyOnGetContext(ctx);
 
         const { rerender, container } = render(<ADSREnvelope {...defaultProps} />);
-        expect(fillTextSpy).not.toHaveBeenCalledWith('drag to adjust', expect.any(Number), expect.any(Number));
+        expect(fillTextSpy).not.toHaveBeenCalledWith('Drag to adjust', expect.any(Number), expect.any(Number));
 
         rerender(<ADSREnvelope {...defaultProps} onParamChange={vi.fn()} />);
-        expect(fillTextSpy).toHaveBeenCalledWith('drag to adjust', expect.any(Number), expect.any(Number));
+        expect(fillTextSpy).toHaveBeenCalledWith('Drag to adjust', expect.any(Number), expect.any(Number));
 
         expect(container.querySelector('canvas')).toHaveAttribute('aria-label', 'ADSR envelope shape');
+        vi.restoreAllMocks();
+    });
+
+    it('writes "A" clear to the right of the attack line at a very short attack', () => {
+        const ctx = document.createElement('canvas').getContext('2d')!;
+        const fillTextSpy = vi.spyOn(ctx, 'fillText');
+        spyOnGetContext(ctx);
+
+        render(<ADSREnvelope attack={0.01} decay={0.2} sustain={0.5} release={0.3} />);
+
+        // At the letter's top the attack line is at x 6.5; the line adds 1px and the letter reaches 4px left.
+        const attackLetter = fillTextSpy.mock.calls.find(([text]) => text === 'A');
+        expect(attackLetter?.[1]).toBeGreaterThan(11.5);
+        vi.restoreAllMocks();
+    });
+
+    it('keeps the phase letters in order, apart and on the canvas when the last phases are squeezed', () => {
+        const ctx = document.createElement('canvas').getContext('2d')!;
+        const fillTextSpy = vi.spyOn(ctx, 'fillText');
+        spyOnGetContext(ctx);
+
+        render(<ADSREnvelope attack={2} decay={2} sustain={0.5} release={0.001} width={100} />);
+
+        const letters = fillTextSpy.mock.calls.filter(([text]) => ['A', 'D', 'S', 'R'].includes(text));
+        expect(letters.map(([text, x]) => [text, Math.round(x)])).toEqual([
+            ['A', 26],
+            ['D', 66],
+            ['S', 87],
+            ['R', 96],
+        ]);
         vi.restoreAllMocks();
     });
 

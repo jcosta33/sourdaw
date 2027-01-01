@@ -18,7 +18,7 @@ pub struct GrinderModelUpdate {
     pub reset_parameter_ids: Box<[BuiltinParamName]>,
 }
 /// Frames one run of the Grinder body renders, which is the render quantum
-/// the web runtime hands its own instance (`grinderProcessor.ts`, an
+/// the web runtime hands its own instance (an
 /// `AudioWorkletProcessor` whose `process` is called with 128 frames).
 ///
 /// [`GrinderEngine::process_block`] is a per-sample loop with no internal
@@ -26,7 +26,7 @@ pub struct GrinderModelUpdate {
 /// advances differently for a callback split into runs versus one call over
 /// the whole buffer — so the split is inaudible in the samples this body
 /// produces. The run exists so the sanitize boundary lands exactly where
-/// `GrinderInstance::process` (`crates/daw-dsp/src/grinder/mod.rs`) puts its
+/// `GrinderInstance::process` puts its
 /// own, rather than for any state the engine itself carries in blocks.
 pub(in crate::scheduler::devices) const GRINDER_RUN_FRAMES: usize = 128;
 
@@ -35,7 +35,7 @@ pub(in crate::scheduler::devices) const GRINDER_RUN_FRAMES: usize = 128;
 ///
 /// `neuralEnabled` and `engineMode` are two names for one thing: both arms of
 /// [`NeuralCapture::set_param`](daw_dsp::grinder) write the neural stage's
-/// single `engine_mode` field (`neural.rs`), `neuralEnabled` through a
+/// single `engine_mode` field, `neuralEnabled` through a
 /// boolean simplification — Hybrid above 0.5, Circuit at or below it — and
 /// `engineMode` through the exact three-way index (Circuit, Capture, Hybrid).
 /// Leading with `neuralEnabled` leaves the exact pick, `engineMode`, to land
@@ -43,7 +43,7 @@ pub(in crate::scheduler::devices) const GRINDER_RUN_FRAMES: usize = 128;
 /// names outright rather than the simplification of it.
 ///
 /// This law governs the build from a persisted record: the mapper
-/// (`name_ordered_keys`, `crates/sourdaw-native/src/commands/graph.rs`) sorts
+/// (`name_ordered_keys`) sorts
 /// a record's keys by name before applying it, which would put `engineMode`
 /// before `neuralEnabled` and let the simplification win, so `neuralEnabled`
 /// leads and the exact pick lands last.
@@ -52,9 +52,8 @@ pub(in crate::scheduler::devices) const GRINDER_RUN_FRAMES: usize = 128;
 /// bridge's own order and are outside this law — every live door
 /// (`updateDeviceParam`, `sendNativeDeviceParameters`) delivers one key per
 /// command in bridge order, engineMode first, so live writes never meet this
-/// precedence (filed as the live-write defect #4141; not fixed here). The web
-/// host's replay of a record has no ordering law of its own either (filed as
-/// #4135; not fixed here).
+/// precedence. The web host's replay of a record has no ordering law of its
+/// own either.
 pub(in crate::scheduler::devices) const GRINDER_PATCH_PRECEDENCE: &[&str] = &["neuralEnabled"];
 
 /// Grinder, the guitar-amp modeller, hosted as a built-in effect body.
@@ -72,21 +71,20 @@ pub(in crate::scheduler::devices) const GRINDER_PATCH_PRECEDENCE: &[&str] = &["n
 /// ## Why this body declares no latency
 ///
 /// Grinder's DSP reports delay from its circuit stages. A native-carried
-/// strip's Web Audio chain is built and gated shut rather than torn down (`startNativeLiveGraphSession.ts`), so its
-/// `GrinderNode` goes on receiving `latency-changed` from the worklet and
-/// reporting the figure into `externalLatencyRegistry`
-/// (`wasmDeviceRegistry.ts` calls `reportLatency` on ready and on every
-/// change). `getTrackLatency` and `getCompensationDelay` turn that into the
-/// strip's `compensationDelaySeconds`, which `projectLiveGraphProgramme.ts`
-/// and `projectLiveAutomationWrites.ts` fold into what the native engine is
-/// told to play.
+/// strip's Web Audio chain is built and gated shut rather than torn down, so
+/// its `GrinderNode` goes on receiving `latency-changed` from the worklet and
+/// `grinderDescriptor` goes on reporting the figure through `reportLatency`
+/// into `externalLatencyRegistry` on ready and on every change.
+/// `getTrackLatency` and `getCompensationDelay` turn that into the strip's
+/// `compensationDelaySeconds`, which `projectLiveGraphProgramme` and
+/// `projectLiveAutomationWrites` fold into what the native engine is told to
+/// play.
 ///
 /// Declaring a figure through [`GraphCommand::SetEffectLatency`] as well would
 /// therefore compensate one delay twice and push every other device on the
 /// strip late by exactly that figure. That command is not reserved for hosted
-/// plugins — [`BacteriaBody`] declares through it too, paired with the
-/// TypeScript exclusion that keeps its figure out of the registry sum — but
-/// nothing here is on that footing, so this body declares nothing.
+/// plugins — [`BacteriaBody`] declares through it too — but Grinder's figure
+/// still travels the registry, so this body declares nothing.
 pub struct GrinderBody {
     engine: GrinderEngine,
 }
@@ -94,7 +92,7 @@ pub struct GrinderBody {
 impl GrinderBody {
     /// Build the amp on the control thread — it allocates its cabinet
     /// convolution rings, its neural-capture buffers and its pedal state,
-    /// none of which the audio thread may do (ADR 0020).
+    /// none of which the audio thread may do.
     pub(in crate::scheduler::devices) fn new(sample_rate: f32) -> Self {
         Self {
             engine: GrinderEngine::new(sample_rate),

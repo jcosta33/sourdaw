@@ -1,4 +1,4 @@
-import { trackStore } from '#/modules/Arrangement/stores';
+import { readDeviceOnStrip } from '../../stores/readDeviceOnStrip';
 
 /**
  * The type project truth records for one device on one strip, or `null` when
@@ -10,6 +10,5 @@ import { trackStore } from '#/modules/Arrangement/stores';
  * route two writes to the same parameter down different doors.
  */
 export function deviceTypeOnStrip(trackId: string, deviceId: string): string | null {
-    const track = trackStore.value?.tracks.find((candidate) => candidate.id === trackId);
-    return track?.devices.find((device) => device.id === deviceId)?.type ?? null;
+    return readDeviceOnStrip(trackId, deviceId)?.type ?? null;
 }

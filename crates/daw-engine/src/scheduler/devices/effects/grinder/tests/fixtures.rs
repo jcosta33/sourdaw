@@ -19,10 +19,10 @@ pub(in crate::scheduler) const GRINDER_RATE: f32 = 48_000.0;
 ///
 /// `neuralEnabled` is 0.0 (Circuit) and `engineMode` is 1.0 (Capture), and
 /// the two name different signal paths: Capture mode skips the circuit
-/// preamp and tone stack outright (`engine.rs`), audible on any material,
+/// preamp and tone stack outright, audible on any material,
 /// unlike the Hybrid/Circuit pair the mode selector can also produce,
 /// where Hybrid with no model loaded is neural-bypassed and sounds
-/// identical to Circuit (`neural.rs`) — not a discriminating pair. A body
+/// identical to Circuit — not a discriminating pair. A body
 /// that applies `engineMode` before `neuralEnabled` renders through the
 /// circuit preamp and tone stack where the reference bypasses them
 /// outright, so the two renders separate on every sample the preamp
@@ -79,7 +79,7 @@ pub(in crate::scheduler) fn grinder_patch() -> Vec<(BuiltinParamName, f32)> {
 }
 
 /// A track carrying a clip through a Grinder insert, placed the way
-/// `commands/graph.rs` places a built-in effect: registered detached with
+/// the graph places a built-in effect: registered detached with
 /// no note store, then spliced at the head of the chain.
 pub(in crate::scheduler) fn track_with_grinder(
     harness: &mut Harness,

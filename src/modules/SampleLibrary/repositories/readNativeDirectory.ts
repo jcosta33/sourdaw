@@ -3,6 +3,8 @@ import { desktopInvoke } from '#/utils/desktopBridge';
 type NativeDirectoryEntry = {
     name: string;
     isDirectory: boolean;
+    /** Absent when the listing reports none. */
+    sizeBytes?: number;
 };
 
 type ReadNativeDirectoryInput = {
@@ -14,6 +16,7 @@ type ReadNativeDirectoryOutput = Promise<NativeDirectoryEntry[]>;
 type NativeDirectoryEntryCandidate = {
     name?: unknown;
     is_directory?: unknown;
+    size_bytes?: unknown;
 };
 
 function parseNativeDirectoryEntry(rawEntry: unknown): NativeDirectoryEntry {
@@ -26,10 +29,11 @@ function parseNativeDirectoryEntry(rawEntry: unknown): NativeDirectoryEntry {
         throw new TypeError('list_directory returned an invalid entry payload');
     }
 
-    return {
-        name: entry.name,
-        isDirectory: entry.is_directory,
-    };
+    const parsed = { name: entry.name, isDirectory: entry.is_directory };
+    if (typeof entry.size_bytes !== 'number') {
+        return parsed;
+    }
+    return { ...parsed, sizeBytes: entry.size_bytes };
 }
 
 export async function readNativeDirectory({ path }: ReadNativeDirectoryInput): ReadNativeDirectoryOutput {

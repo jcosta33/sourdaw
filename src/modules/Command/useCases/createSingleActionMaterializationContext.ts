@@ -1,5 +1,7 @@
 import { type AppAction, type HandlerMaterializationContext } from '#/utils/handlerContract';
 
+import { recordedHistoryExecutionContext } from './recordedHistoryExecutionContext';
+
 export function createSingleActionMaterializationContext({
     action,
     undoEntryId,
@@ -18,12 +20,10 @@ export function createSingleActionMaterializationContext({
     const context: { -readonly [K in keyof HandlerMaterializationContext]: HandlerMaterializationContext[K] } = {
         actions: [action],
         actionIndex: 0,
+        ...recordedHistoryExecutionContext(undoEntryId, recordedRedo),
     };
     if (undoEntryId !== undefined) {
         context.undoEntryId = undoEntryId;
-    }
-    if (recordedRedo !== undefined) {
-        context.recordedRedo = recordedRedo;
     }
     context.hasCommandEnvelope = hasCommandEnvelope;
     if (replaysRecordedAction) {

@@ -1,28 +1,6 @@
 [
   {
     "type": "module",
-    "from": "src/modules/AiRuntime/models/CommittedBatch.ts",
-    "to": "src/modules/AiRuntime/models/CommittedBatch.ts",
-    "rule": {
-      "severity": "warn",
-      "name": "no-orphans"
-    },
-    "classification": "truly-absent",
-    "evidence": []
-  },
-  {
-    "type": "module",
-    "from": "src/modules/AiRuntime/models/LastCommitRefusal.ts",
-    "to": "src/modules/AiRuntime/models/LastCommitRefusal.ts",
-    "rule": {
-      "severity": "warn",
-      "name": "no-orphans"
-    },
-    "classification": "truly-absent",
-    "evidence": []
-  },
-  {
-    "type": "module",
     "from": "src/modules/AiRuntime/repositories/webLlm/webLlmModelAdmissions.ts",
     "to": "src/modules/AiRuntime/repositories/webLlm/webLlmModelAdmissions.ts",
     "rule": {
@@ -33,49 +11,6 @@
     "evidence": [
       {
         "file": "src/modules/AiRuntime/repositories/__tests__/webLlmProviderAdapter.spec.ts",
-        "reference": "import"
-      }
-    ]
-  },
-  {
-    "type": "module",
-    "from": "src/modules/AiRuntime/services/answerSourceFormat.ts",
-    "to": "src/modules/AiRuntime/services/answerSourceFormat.ts",
-    "rule": {
-      "severity": "warn",
-      "name": "no-orphans"
-    },
-    "classification": "test-only",
-    "evidence": [
-      {
-        "file": "src/modules/AiRuntime/__tests__/agentSystemAcceptance.spec.ts",
-        "reference": "import"
-      }
-    ]
-  },
-  {
-    "type": "module",
-    "from": "src/modules/AiRuntime/transformers/readLastCommitRequest.ts",
-    "to": "src/modules/AiRuntime/transformers/readLastCommitRequest.ts",
-    "rule": {
-      "severity": "warn",
-      "name": "no-orphans"
-    },
-    "classification": "truly-absent",
-    "evidence": []
-  },
-  {
-    "type": "module",
-    "from": "src/modules/AiRuntime/useCases/createThinkBlockParser.ts",
-    "to": "src/modules/AiRuntime/useCases/createThinkBlockParser.ts",
-    "rule": {
-      "severity": "warn",
-      "name": "no-orphans"
-    },
-    "classification": "test-only",
-    "evidence": [
-      {
-        "file": "src/modules/AiRuntime/useCases/__tests__/createThinkBlockParser.spec.ts",
         "reference": "import"
       }
     ]
@@ -159,38 +94,6 @@
   },
   {
     "type": "module",
-    "from": "src/modules/BrowserAi/repositories/isNotFoundError.ts",
-    "to": "src/modules/BrowserAi/repositories/isNotFoundError.ts",
-    "rule": {
-      "severity": "warn",
-      "name": "no-orphans"
-    },
-    "classification": "test-only",
-    "evidence": [
-      {
-        "file": "src/modules/BrowserAi/repositories/__tests__/browserAiPathHelpers.spec.ts",
-        "reference": "import"
-      }
-    ]
-  },
-  {
-    "type": "module",
-    "from": "src/modules/BrowserAi/repositories/toOpfsPath.ts",
-    "to": "src/modules/BrowserAi/repositories/toOpfsPath.ts",
-    "rule": {
-      "severity": "warn",
-      "name": "no-orphans"
-    },
-    "classification": "test-only",
-    "evidence": [
-      {
-        "file": "src/modules/BrowserAi/repositories/__tests__/browserAiPathHelpers.spec.ts",
-        "reference": "import"
-      }
-    ]
-  },
-  {
-    "type": "module",
     "from": "src/modules/Collaboration/events/collaborationAppActions.ts",
     "to": "src/modules/Collaboration/events/collaborationAppActions.ts",
     "rule": {
@@ -246,17 +149,6 @@
   },
   {
     "type": "module",
-    "from": "src/modules/MIDI/models/TrackViewTypes.ts",
-    "to": "src/modules/MIDI/models/TrackViewTypes.ts",
-    "rule": {
-      "severity": "warn",
-      "name": "no-orphans"
-    },
-    "classification": "truly-absent",
-    "evidence": []
-  },
-  {
-    "type": "module",
     "from": "src/modules/PluginHost/events/pluginHostAppActions.ts",
     "to": "src/modules/PluginHost/events/pluginHostAppActions.ts",
     "rule": {
@@ -303,17 +195,6 @@
     "type": "module",
     "from": "src/modules/SampleLibrary/events/sampleLibraryAppActions.ts",
     "to": "src/modules/SampleLibrary/events/sampleLibraryAppActions.ts",
-    "rule": {
-      "severity": "warn",
-      "name": "no-orphans"
-    },
-    "classification": "truly-absent",
-    "evidence": []
-  },
-  {
-    "type": "module",
-    "from": "src/modules/SessionLauncher/events/sessionLauncherAppActions.ts",
-    "to": "src/modules/SessionLauncher/events/sessionLauncherAppActions.ts",
     "rule": {
       "severity": "warn",
       "name": "no-orphans"

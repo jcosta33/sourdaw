@@ -16,46 +16,40 @@ use std::collections::HashMap;
 /// at construction ([`DevicePayload::mod_assignments`]) or on the immediate
 /// door ([`GraphCommandPayload::SetDeviceModAssignments`]).
 ///
-/// Mirrors `daw_dsp::bacteria::engine::MAX_MOD_ASSIGNMENTS`, restated here
-/// rather than made `pub` on that crate for this alone: `daw-dsp` also builds
-/// to wasm, and widening its public surface for a constant this crate can
-/// otherwise just restate would cost a wasm rebuild and manifest restamp for
-/// no behavioural change. The mirror could still drift from the real ceiling
-/// unnoticed; `a_bacteria_mod_assignment_table_past_the_mirrored_ceiling_is_refused_by_the_engine_too`
-/// proves against the real engine that it does not.
+/// Mirrors the engine's own ceiling, restated here rather than exported from
+/// the DSP crate: that crate also builds to wasm, and widening its public
+/// surface for a constant this crate can otherwise just restate would cost a
+/// wasm rebuild and manifest restamp for no behavioural change. The mirror
+/// must stay equal to the engine's, or a door here would admit a table the
+/// engine only partly honours.
 pub(in crate::commands) const MAX_BACTERIA_MOD_ASSIGNMENTS: usize = 64;
 
 /// Modulation sources the bacteria engine's per-sample table addresses.
 ///
-/// Mirrors `daw_dsp::bacteria::engine::MOD_SOURCE_COUNT`, restated here for
-/// the same reason [`MAX_BACTERIA_MOD_ASSIGNMENTS`] is: `daw-dsp` also builds
-/// to wasm, and widening its public surface for a constant this crate can
-/// otherwise just restate would cost a wasm rebuild and manifest restamp for
-/// no behavioural change. `BacteriaEngine::add_mod_assignment` drops a row
+/// Mirrors the engine's own count, restated here for the same reason
+/// [`MAX_BACTERIA_MOD_ASSIGNMENTS`] is: the DSP crate also builds to wasm,
+/// and widening its public surface for a constant this crate can otherwise
+/// just restate would cost a wasm rebuild and manifest restamp for no
+/// behavioural change. `BacteriaEngine::add_mod_assignment` drops a row
 /// naming a source at or past this ceiling with a bare `return` rather than
 /// refusing it, so a door that let one through would admit a batch the engine
-/// only partly honours;
-/// `a_bacteria_mod_assignment_source_id_past_the_mirrored_ceiling_is_refused_by_the_engine_too`
-/// proves this mirror does not drift from the real ceiling unnoticed.
+/// only partly honours. The mirror must stay equal to the engine's.
 pub(in crate::commands) const BACTERIA_MOD_SOURCE_COUNT: usize = 16;
 
 /// Modulation targets the bacteria engine's per-sample table addresses.
 ///
-/// Mirrors `daw_dsp::bacteria::engine::PARAM_TARGET_COUNT`, restated here for
-/// the same reason [`BACTERIA_MOD_SOURCE_COUNT`] is. That constant is itself
-/// `BAND_MODULE_BASE + MAX_BANDS * BAND_MODULE_STRIDE` on the engine side —
-/// 16 globals plus 6 bands of 16 per-band slots each, 112 in total — an
-/// arithmetic this crate has no reason to reproduce beyond the flat count.
-/// `a_bacteria_mod_assignment_target_param_past_the_mirrored_ceiling_is_refused_by_the_engine_too`
-/// proves this mirror does not drift from the real ceiling unnoticed.
+/// Mirrors the engine's own count, restated here for the same reason
+/// [`BACTERIA_MOD_SOURCE_COUNT`] is. The engine's count is sixteen globals
+/// plus six bands of sixteen per-band slots each, 112 in total; this crate
+/// has no reason to reproduce that arithmetic beyond the flat count. The
+/// mirror must stay equal to the engine's.
 pub(in crate::commands) const BACTERIA_MOD_TARGET_COUNT: usize = 112;
 
 /// Refuses one modulation-assignment row whose `source_id` or `target_param`
 /// names no engine source or target, so a validating door catches exactly
-/// what `BacteriaEngine::add_mod_assignment`
-/// (`crates/daw-dsp/src/bacteria/engine.rs`) would otherwise drop with a bare
-/// `return` — the module contract (module docs above, `graph.rs:32-35`)
-/// requires the batch refuse rather than let the engine play a partial table.
+/// what `BacteriaEngine::add_mod_assignment` would otherwise drop with a bare
+/// `return`. The batch must refuse rather than let the engine play a partial
+/// table.
 pub(in crate::commands::graph) fn bacteria_mod_assignment_route_refusal(
     source_id: u8,
     target_param: u16,
@@ -229,9 +223,9 @@ pub(in crate::commands::graph) fn name_ordered_keys(values: &HashMap<String, f64
 /// ([`name_ordered_keys`]) rather than the `HashMap`'s own draw, and the
 /// body's precedence law ([`BuiltinEffectType::patch_precedence`]) then leads
 /// the names it defines. Gluten's `vca_type` and `vca_character` both write
-/// the VCA's own `vca_k2` (`vca.rs:159-169`); `vca_type` leads the
-/// name-ordered remainder, so the explicit Color the patch saves after it
-/// wins here as it does on the web host.
+/// the VCA's own `vca_k2`; `vca_type` leads the name-ordered remainder, so
+/// the explicit Color the patch saves after it wins here as it does on the
+/// web host.
 pub(in crate::commands::graph) fn resolved_param_writes<T>(
     device: &DevicePayload,
     resolve: impl Fn(&str) -> Result<T, GraphRefusal>,

@@ -61,15 +61,15 @@ pub const CRUMBS_CAPTURE_RESERVE: usize = 2;
 ///
 /// The table is built once with this capacity and never grown: a push past it
 /// is refused and counted — growing the vector inside the audio deadline is
-/// the allocation ADR 0020 forbids — and `ActiveEffect` is large enough (its
-/// plugin core, MIDI buffer, and parameter queue all live inline) that the
-/// reservation itself scales with the ceiling, which is why the ceiling stops
-/// at what the product permits rather than somewhere beyond it. Every
-/// per-id operation over a table this size is O(1) by construction: the
-/// [`IdSlotIndex`] resolves ids to slots, and `remove_effect` swaps the
-/// table's tail into the vacated slot instead of moving the inline entries
-/// behind it, so no memmove of `ActiveEffect`s ever runs on the callback at
-/// any population this ceiling admits.
+/// the allocation the audio thread may not perform — and `ActiveEffect` is
+/// large enough (its plugin core, MIDI buffer, and parameter queue all live
+/// inline) that the reservation itself scales with the ceiling, which is why
+/// the ceiling stops at what the product permits rather than somewhere beyond
+/// it. Every per-id operation over a table this size is O(1) by
+/// construction: the [`IdSlotIndex`] resolves ids to slots, and
+/// `remove_effect` swaps the table's tail into the vacated slot instead of
+/// moving the inline entries behind it, so no memmove of `ActiveEffect`s
+/// ever runs on the callback at any population this ceiling admits.
 ///
 /// The audio thread's refusal is the last line, not the reported one: it is a
 /// counter, and a device refused there is a device the user never sees in the

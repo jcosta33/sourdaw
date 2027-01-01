@@ -81,8 +81,8 @@ fn the_capture_bus_registers_delivers_and_prunes_without_allocating() {
 
 /// The discard pass runs inside the deadline, so its scratch is
 /// reserved at construction and only sliced per block: a pair
-/// allocated per callback would be exactly the heap traffic ADR 0020
-/// keeps off the callback. The reservation is `MAX_CALLBACK_FRAMES`,
+/// allocated per callback would be exactly the heap traffic the audio
+/// thread may not perform. The reservation is `MAX_CALLBACK_FRAMES`,
 /// the ceiling the callback clamps its ask to, so a full-size block
 /// slices the same buffer and never grows it. This renders 8 frames;
 /// what it proves is that neither the pass nor the bypass edge that
@@ -332,6 +332,7 @@ fn swap_removed_tail_relocates_both_work_sets_before_they_process_without_alloca
                 frame_offset: 0,
                 articulation_id: None,
                 message: MidiChannelMessage::Note,
+                voice_id: None,
             },
         ))
         .unwrap();
@@ -374,7 +375,7 @@ fn swap_removed_tail_relocates_both_work_sets_before_they_process_without_alloca
 fn add_effect_and_add_detached_effect_install_the_carried_instance_without_allocating() {
     let (mut command_tx, mut scheduler, _retired_rx) = create_scheduler();
     // Built and pushed control-side: these allocations are the ones
-    // the issue moved off the callback.
+    // that must stay off the callback.
     command_tx
         .push(GraphCommand::AddEffect(7, knead_instance(), None))
         .unwrap();

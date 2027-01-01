@@ -11,26 +11,26 @@
       "crate": "crates/daw-dsp",
       "schemaHash": "4c88d8bf264fd984",
       "artifacts": {
-        "public/wasm/daw-dsp/daw_dsp.js": "sha256:fa3415d68270ea73022ed4dddbdca4f6f734ceb0984d844fef3ffb54381e1adf",
-        "public/wasm/daw-dsp/daw_dsp_bg.wasm": "sha256:ab43c6c5294b5934563a6cc3589f87b78deba4015ba0471d926bd31c446261fc",
-        "public/wasm/daw-dsp/daw_dsp.d.ts": "sha256:9efcb0262168f26404d2c63b6a43da59e43affee95250abcd4af1bd9d0bbd65a",
-        "public/wasm/daw-dsp/daw_dsp_bg.wasm.d.ts": "sha256:5d78722d84e596e8bed499a13bbc564a5a4cf0788fa6349be5b45d89c1bb3297",
+        "public/wasm/daw-dsp/daw_dsp.js": "sha256:15410a1f507026932eddb77df7ae4a2dafb118723e4757db21b562ae6d1fdabd",
+        "public/wasm/daw-dsp/daw_dsp_bg.wasm": "sha256:ddeb3e4251dcfee14ce7bca77611d2100a4f358cd93b5e1d4a46a074024e7c4e",
+        "public/wasm/daw-dsp/daw_dsp.d.ts": "sha256:0c03e35db63095523904fb26c8f18b2ff21d55e9e2a635a7b26b01de3c37731f",
+        "public/wasm/daw-dsp/daw_dsp_bg.wasm.d.ts": "sha256:b79455c5fe4d385a4cca1849e09ef4b89fd3097c13803602ee6ae9b83c10cde5",
         "public/wasm/daw-dsp/package.json": "sha256:5df9d10b0daf51d4985be434196e5155efb7343d9103cd60726c44020bd9749b",
-        "src/modules/AudioEngine/wasm/daw_dsp.js": "sha256:73cbffccfd4a60b1587c60fd427d159c74d61e603c2237d4f098f7139363a3d8",
-        "src/modules/AudioEngine/wasm/daw_dsp.d.ts": "sha256:9efcb0262168f26404d2c63b6a43da59e43affee95250abcd4af1bd9d0bbd65a"
+        "src/modules/AudioEngine/wasm/daw_dsp.js": "sha256:cf60fbf09b5e4f5a99b9a72ec2efd97d0f143306890fbb1f1ce3599b9fdd4e5c",
+        "src/modules/AudioEngine/wasm/daw_dsp.d.ts": "sha256:0c03e35db63095523904fb26c8f18b2ff21d55e9e2a635a7b26b01de3c37731f"
       }
     },
     "proof-chamber": {
       "crate": "crates/proof-chamber",
       "schemaHash": "4c88d8bf264fd984",
       "artifacts": {
-        "public/wasm/proof-chamber/proof_chamber.js": "sha256:1dedc400a05daeb642f580fc7792be27a4110fecd8aeb3cb0e6e087db81adbb2",
-        "public/wasm/proof-chamber/proof_chamber_bg.wasm": "sha256:f29115ccda117c27b778fe555462c867e4490646f62e50bdebc410e81f99e908",
-        "public/wasm/proof-chamber/proof_chamber.d.ts": "sha256:491fd2f56c0489144dc92a3adb83e97bfe89fc0a9df5f2c2ab172ee6527489c4",
+        "public/wasm/proof-chamber/proof_chamber.js": "sha256:634fe62145515081fd2d4ab1dfd5e23212a8c999f081c3719ea6c97c7ae29e73",
+        "public/wasm/proof-chamber/proof_chamber_bg.wasm": "sha256:ad976b73cef9d7ed6f103617d77076be187945ea5b7b855c32d84e30c1c77a00",
+        "public/wasm/proof-chamber/proof_chamber.d.ts": "sha256:056717e9983d333ddc079c9d19bd2eb1816537466f207e5caf68be9e543ce86a",
         "public/wasm/proof-chamber/proof_chamber_bg.wasm.d.ts": "sha256:a874f6c0d8bf4aee245df38dcffd44d5dba3cca7427a8e31d725f7c15448a869",
         "public/wasm/proof-chamber/package.json": "sha256:471aaa2241867add74165e63ee00ba9b88f50747255948b6957fd8201680e565",
-        "src/modules/AudioEngine/wasm/proof_chamber.js": "sha256:2cd37245f03dc721bebd9692436bc890561dabc35b2bc7138c8be0a4d10d54f0",
-        "src/modules/AudioEngine/wasm/proof_chamber.d.ts": "sha256:491fd2f56c0489144dc92a3adb83e97bfe89fc0a9df5f2c2ab172ee6527489c4"
+        "src/modules/AudioEngine/wasm/proof_chamber.js": "sha256:c4da205f3ce570c6252df99b609a8fe2d0e104521751c7b4d75a1c5a0038e2da",
+        "src/modules/AudioEngine/wasm/proof_chamber.d.ts": "sha256:056717e9983d333ddc079c9d19bd2eb1816537466f207e5caf68be9e543ce86a"
       }
     },
     "scoring": {
@@ -50,7 +50,7 @@
       "crate": "crates/daw-wasm-decoder",
       "schemaHash": "4c88d8bf264fd984",
       "artifacts": {
-        "public/wasm/daw-wasm-decoder/daw_wasm_decoder.js": "sha256:d4d91ddb74c518bce08c31d86342b25048dee6bec39aa79321c4229a31c74342",
+        "public/wasm/daw-wasm-decoder/daw_wasm_decoder.js": "sha256:7d242adf551b038dd5118cf083f2b76e330c55daf6349978c2ec435ab8e940dd",
         "public/wasm/daw-wasm-decoder/daw_wasm_decoder_bg.wasm": "sha256:c29cdd146b047b669654012a2655962329df2cdefd94adea7c97e0b262f71e65",
         "public/wasm/daw-wasm-decoder/package.json": "sha256:5bf650d9099e150c37833850de4d4451cc438e1acbb0efae7a9c36db0209d2e3"
       }

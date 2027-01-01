@@ -15,20 +15,18 @@ use proof_chamber::PROOF_CHAMBER_BLOCK_FRAMES;
 /// `algorithm` puts the engine it selects back to its constructor state, which
 /// does discard what an earlier write left on it — and then replays the
 /// instance's own parameter cache into it (`ProofChamberInstance::set_param`,
-/// `replay_cached_parameters`, `crates/proof-chamber/src/lib.rs`). Every
+/// `replay_cached_parameters`). Every
 /// forwarded name is cached at the moment it is written, so a value written
 /// before the selection reaches the selected engine as surely as one written
 /// after it. `fdn_damping_version` acts on the current engine at once
 /// (`apply_fdn_damping_version`) *and* is re-applied on every later selection,
 /// so it is not lost by arriving first either — and the FDN arms it and `decay`
 /// both touch each recompute the whole absorptive filter set from the current
-/// state (`FdnReverb::update_absorptive_filters`, `crates/proof-chamber/src/fdn.rs`)
+/// state (`FdnReverb::update_absorptive_filters`)
 /// rather than from the state at their own write time.
 ///
-/// So a record builds the same device whatever order it is drawn in, which is
-/// what `a_dutch_oven_patch_renders_the_same_in_either_order` renders both ways
-/// to prove, and [`precedence_first`] with this empty law is the identity over
-/// it.
+/// So a record builds the same device whatever order it is drawn in, and
+/// [`precedence_first`] with this empty law is the identity over it.
 ///
 /// Kept as a law rather than special-cased at the call site so the record build
 /// stays one code path with the other bodies': a reverb name that does come to
@@ -58,14 +56,13 @@ pub(in crate::scheduler::devices) const DUTCH_OVEN_PATCH_PRECEDENCE: &[&str] = &
 /// None. Every name reaches the instance. The device's bypass arrives as the
 /// record's own `bypassed` field and travels as [`GraphCommand::SetBypass`],
 /// never as a parameter — the `dutch-oven` descriptor
-/// (`src/modules/Arrangement/models/PluginDescriptors/NativeDspDescriptors.ts`)
 /// declares no `bypass` row, and `ProofChamberInstance::set_param` has no arm
 /// for one — so there is no graph-owned name to withhold. Nor is
 /// there a record-door refusal like [`PROOF_RECORD_REFUSED`]: no wire name
 /// engages a session-only audition here, and the one internal name the record
 /// carries beyond the descriptor's automatable rows,
 /// `fdn_damping_version`, is exactly the one a record *must* carry — `addDevice`
-/// (`src/modules/Arrangement/useCases/device/addDevice.ts`) merges the
+/// merges the
 /// descriptor's `internalParameterValues` into `parameterValues` at creation, so
 /// a project that never sees the name in a panel still persists it, and
 /// withholding it would open every saved FDN patch on the legacy damping curve.
@@ -99,7 +96,7 @@ impl DutchOvenBody {
     /// sized for their longest reachable delay, the spring's chirp allpasses,
     /// the reverse buffer, each engine's decay-rate EQ and output stage, the
     /// vintage processor and the two 1024-frame output buffers. Those are
-    /// allocations the audio thread may not perform (ADR 0020), which is why
+    /// allocations the audio thread may not perform, which is why
     /// every engine is built here and a later `algorithm` write selects and
     /// resets one rather than constructing it.
     pub(in crate::scheduler::devices) fn new(sample_rate: f32) -> Self {

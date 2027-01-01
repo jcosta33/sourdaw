@@ -1,5 +1,6 @@
 export type { ArrangementStoreState } from './arrangementStore';
 export { arrangementStore, defaultArrangementId } from './arrangementStore';
+export { hasLiveTrackReference } from './hasLiveTrackReference';
 
 export type { MissingMediaItem, MissingMediaKind, MissingMediaStoreState } from './missingMediaStore';
 export { defaultMissingMediaStoreState, missingMediaStore } from './missingMediaStore';

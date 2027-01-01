@@ -1,20 +1,18 @@
 /**
  * The pure half of the play-start probe: turning the in-page capture
- * described in `scripts/desktopLatencyConnect.ts`'s `installPlayStartProbe`
- * into a bracketed measurement of how long the native engine took to roll
- * after the play gesture.
+ * installed by `installPlayStartProbe` into a bracketed measurement of how
+ * long the native engine took to roll after the play gesture.
  *
- * `startPlayback.ts` (`src/modules/Transport/useCases/transportControls/
- * startPlayback.ts`) fires the native session start without awaiting it and
+ * `startPlayback` fires the native session start without awaiting it and
  * starts the Web Audio scheduler in the same tick, so Web Audio's first
  * grain is anchored at the gesture while the native engine rolls only after
  * several awaited IPC round trips. Nothing before this recorded how long
  * that roll actually took on the packaged app.
  *
- * Kept apart from the driver for the same reason `desktopLatencyReadings.ts`
- * is: the driver speaks CDP and drives a live `Page`, which drags Playwright
- * into any spec that imports it; this file is a total function of the
- * probe's own readings, so a spec can pin it without a packaged app.
+ * Kept apart from the driver because the driver speaks CDP and drives a live
+ * `Page`, which drags Playwright into any spec that imports it; this file is
+ * a total function of the probe's own readings, so a spec can pin it without
+ * a packaged app.
  */
 
 /**
@@ -84,7 +82,7 @@ export type PlayStartProbe = Readonly<{
  *
  * The true transition lies inside `[rollLagLowerMs, rollLagUpperMs]` under
  * that law. `pollIntervalMedianMs` is the poll loop's own cadence — how often
- * the harness happened to ask — and is reported only so a reader can tell the
+ * the probe happened to ask — and is reported only so a reader can tell the
  * *instrument's loop* apart from the *instrument's resolution*: the loop
  * cadence bears on nothing in the bracket's math, while `callbackPeriodMs`,
  * the engine's own publication period, is what actually sets how tight the

@@ -78,7 +78,7 @@ fn render_frames(harness: &mut Harness, frames: usize) {
     }
 }
 
-fn tempo_maps(segments: &[TempoSegment]) -> Box<TransportMaps> {
+pub(super) fn tempo_maps(segments: &[TempoSegment]) -> Box<TransportMaps> {
     Box::new(TransportMaps {
         tempo: TempoMap::new(segments, 48_000.0).expect("the test map is well formed"),
         time_signature: TimeSignatureMap::flat(4, 4).expect("4/4 is well formed"),
@@ -297,9 +297,6 @@ fn the_position_channel_carries_the_batch_count_the_ledger_reports() {
     assert_eq!(position.playhead_frame, 256);
 }
 
-/// The maps arrive built and leave through the retirement channel, exactly
-/// as every other owning payload does: the callback never builds one and
-/// never frees one (ADR 0020).
 #[test]
 fn installing_new_maps_retires_the_pair_they_replaced() {
     let mut harness = Harness::new(16);

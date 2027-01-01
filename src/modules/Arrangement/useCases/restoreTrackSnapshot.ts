@@ -1,3 +1,4 @@
+import { clearInvalidMidiOutputRoutes } from '#/utils/midiOutputRouting';
 import { settleFreezingSnapshot } from '#/utils/settleFreezingSnapshot';
 
 import { sanitizeTrackSnapshot } from '../stores/trackSnapshotDecode';
@@ -21,6 +22,7 @@ export function restoreTrackSnapshot(
             return { ...base, ...settled };
         });
     }
+    tracks = clearInvalidMidiOutputRoutes(tracks);
 
     trackStore.set({
         tracks,

@@ -152,7 +152,7 @@ test('Mixer separator grows and shrinks with real keyboard and pointer input in 
 test('Mixer fader travel and meter height follow the dock height', async ({ page }) => {
     const separator = await openMixer(page, 1440, 900, 1);
     const app = page.frameLocator('iframe[title="Sourdaw"]');
-    const grid = app.getByRole('grid', { name: 'Mixer channels', exact: true });
+    const grid = app.getByRole('grid', { name: /^Mixer channels, \d+ channels$/ });
     const faderTrack = grid
         .getByRole('slider', { name: 'Audio 1 gain', exact: true })
         .locator('[data-role="fader-track"]');

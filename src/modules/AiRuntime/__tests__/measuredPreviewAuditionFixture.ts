@@ -55,6 +55,25 @@ export function rewriteAuditionRange(
         }
         return { ...receipt, data: { ...receipt.data, range } };
     });
+    const proofRanges = new Set(goals.proofs.map((proof) => JSON.stringify(proof.preview.range)));
+    const authorities = goals.authorities.map((authority) => ({
+        ...authority,
+        goals: authority.goals.map((goal) =>
+            goal.range !== null && proofRanges.has(JSON.stringify(goal.range)) ? { ...goal, range } : goal
+        ),
+    }));
+    const updated = {
+        ...goals,
+        authorities,
+        proofs: goals.proofs.map((proof) => {
+            const receipt = receipts.find((entry) => entry.callId === proof.preview.provenance?.callId);
+            if (receipt === undefined) {
+                throw new Error('Missing canonical receipt for the admitted proof.');
+            }
+            return { ...proof, preview: { ...proof.preview, range }, receiptDigest: digest(receipt) };
+        }),
+    };
+    const serialized = JSON.stringify(updated);
     agentRunStore.update((state) => {
         if (state === null) {
             throw new Error('Missing admitted run store.');
@@ -65,20 +84,13 @@ export function rewriteAuditionRange(
                 if (entry.runId !== run.runId) {
                     return entry;
                 }
-                return { ...entry, plan: { ...plan, applicationToolReceipts: receipts } };
+                return {
+                    ...entry,
+                    plan: { ...plan, applicationToolReceipts: receipts, metricGoalState: serialized },
+                };
             }),
         };
     });
-    const updated = {
-        ...goals,
-        proofs: goals.proofs.map((proof) => {
-            const receipt = receipts.find((entry) => entry.callId === proof.preview.provenance?.callId);
-            if (receipt === undefined) {
-                throw new Error('Missing canonical receipt for the admitted proof.');
-            }
-            return { ...proof, preview: { ...proof.preview, range }, receiptDigest: digest(receipt) };
-        }),
-    };
     pendingActionConfirmationStore.update((state) => {
         if (state === null) {
             throw new Error('Missing admitted confirmation store.');
@@ -89,9 +101,19 @@ export function rewriteAuditionRange(
                 if (entry.id !== confirmation.id) {
                     return entry;
                 }
+                if (entry.approvalSnapshot.agentApproval === undefined) {
+                    throw new Error('Missing admitted agent approval.');
+                }
                 return {
                     ...entry,
-                    approvalSnapshot: { ...entry.approvalSnapshot, metricGoalState: JSON.stringify(updated) },
+                    approvalSnapshot: {
+                        ...entry.approvalSnapshot,
+                        metricGoalState: serialized,
+                        agentApproval: {
+                            ...entry.approvalSnapshot.agentApproval,
+                            metricGoalState: serialized,
+                        },
+                    },
                 };
             }),
         };
