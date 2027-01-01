@@ -139,6 +139,7 @@ type SourdawDesktopBridge = {
             readonly title: string;
             readonly dirty: boolean;
             readonly durabilityPending: boolean;
+            readonly recording?: boolean;
             readonly projectKey: string;
             readonly revision: string;
             readonly rendererReady?: boolean;

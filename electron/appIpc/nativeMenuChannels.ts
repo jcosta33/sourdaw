@@ -13,6 +13,7 @@ export type NativeMenuProjectState = {
     readonly title: string;
     readonly dirty: boolean;
     readonly durabilityPending: boolean;
+    readonly recording?: boolean;
     readonly projectKey: string;
     readonly revision: string;
     /** A recovering renderer may publish its provisional shell state before Project hydration completes. */
@@ -60,10 +61,15 @@ const nativeMenuProjectState = (value: unknown): NativeMenuProjectState => {
     if (rendererReady !== undefined && typeof rendererReady !== 'boolean') {
         throw new TypeError('native menu renderer readiness is invalid');
     }
+    const recording = state.recording;
+    if (recording !== undefined && typeof recording !== 'boolean') {
+        throw new TypeError('native menu recording state is invalid');
+    }
     return {
         title: state.title,
         dirty: state.dirty,
         durabilityPending: state.durabilityPending,
+        ...(recording !== undefined ? { recording } : {}),
         projectKey: state.projectKey,
         revision: state.revision,
         rendererReady,

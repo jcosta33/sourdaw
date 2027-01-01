@@ -172,7 +172,7 @@ const rebuildMacApplicationMenu = (
 };
 
 const windowCloseCoordinator = createWindowCloseCoordinator({
-    ask: (title) => askToSaveBeforeClose({ window: mainWindow, dialog, title }),
+    ask: (title, context) => askToSaveBeforeClose({ window: mainWindow, dialog, title, recording: context?.recording }),
     send: (operation, requestId, expected) =>
         nativeMenuAction({
             action: operation === 'save' ? 'project:save' : 'project:discard',

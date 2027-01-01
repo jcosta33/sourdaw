@@ -617,4 +617,53 @@ describe('window close coordinator', () => {
         await expect(reset).resolves.toBe(false);
         expect(timers.cancels[1]).toHaveBeenCalledTimes(1);
     });
+
+    it('prompts with recording context when an otherwise clean project is recording and approves after save commits', async () => {
+        const ask = vi.fn(async () => 'save' as const);
+        const send = vi.fn();
+        const coordinator = createWindowCloseCoordinator({ ask, send });
+        coordinator.updateProject({
+            title: 'Live take',
+            dirty: false,
+            durabilityPending: false,
+            recording: true,
+            projectKey: 'project-a',
+            revision: 'revision-1',
+        });
+
+        const close = coordinator.requestClose();
+        await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+        expect(ask).toHaveBeenCalledWith('Live take', { recording: true });
+        expect(send).toHaveBeenCalledWith(
+            'save',
+            1,
+            expect.objectContaining({
+                title: 'Live take',
+                dirty: false,
+                recording: true,
+                projectKey: 'project-a',
+                revision: 'revision-1',
+            })
+        );
+
+        // Stopping the recording commits the take and moves the revision on the same projectKey.
+        coordinator.updateProject({
+            title: 'Live take',
+            dirty: true,
+            durabilityPending: false,
+            recording: false,
+            projectKey: 'project-a',
+            revision: 'revision-2',
+        });
+        coordinator.resolveSave({
+            requestId: 1,
+            saved: true,
+            dirty: false,
+            projectKey: 'project-a',
+            revision: 'revision-2',
+        });
+
+        await expect(close).resolves.toBe(true);
+        expect(coordinator.permitsClose()).toBe(true);
+    });
 });

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { crdtAutoSavePendingStore } from '../../stores/crdtAutoSavePendingStore';
 import { startCrdtAutoSave } from '../startCrdtAutoSave';
 
 const { compactProject, logger, onChange, persistCrdtProject, unsubscribe } = vi.hoisted(() => ({
@@ -20,6 +21,7 @@ vi.mock('#/infra/logger/appLogger', () => ({ logger }));
 describe('startCrdtAutoSave', () => {
     beforeEach(() => {
         vi.useFakeTimers();
+        crdtAutoSavePendingStore.set(false);
         compactProject.mockReset().mockResolvedValue(undefined);
         persistCrdtProject.mockReset().mockResolvedValue(undefined);
         onChange.mockReset().mockReturnValue(unsubscribe);
@@ -509,6 +511,92 @@ describe('startCrdtAutoSave', () => {
         } finally {
             stop();
         }
+        expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it('tracks pending state across debounced edits, in-flight persistence, and settlement', async () => {
+        let resolvePersist: (() => void) | undefined;
+        persistCrdtProject.mockImplementationOnce(
+            () =>
+                new Promise<void>((resolve) => {
+                    resolvePersist = resolve;
+                })
+        );
+
+        const stop = startCrdtAutoSave();
+        expect(crdtAutoSavePendingStore.value).toBe(true);
+
+        await vi.advanceTimersByTimeAsync(0);
+        expect(crdtAutoSavePendingStore.value).toBe(false);
+
+        const listener = onChange.mock.calls[0]?.[0];
+        if (!listener) {
+            throw new Error('Expected a repository change listener');
+        }
+
+        listener();
+        expect(crdtAutoSavePendingStore.value).toBe(true);
+
+        await vi.advanceTimersByTimeAsync(2_000);
+        expect(persistCrdtProject).toHaveBeenCalledOnce();
+        expect(crdtAutoSavePendingStore.value).toBe(true);
+
+        resolvePersist?.();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(crdtAutoSavePendingStore.value).toBe(false);
+
+        stop();
+    });
+
+    it('keeps pending state true while a failed incremental persist awaits retry until the retry succeeds', async () => {
+        persistCrdtProject.mockRejectedValueOnce(new Error('transient persist failure'));
+
+        const stop = startCrdtAutoSave();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(crdtAutoSavePendingStore.value).toBe(false);
+
+        const listener = onChange.mock.calls[0]?.[0];
+        if (!listener) {
+            throw new Error('Expected a repository change listener');
+        }
+
+        listener();
+        expect(crdtAutoSavePendingStore.value).toBe(true);
+
+        await vi.advanceTimersByTimeAsync(2_000);
+        const failedPersist = persistCrdtProject.mock.results[0]?.value;
+        if (!failedPersist) {
+            throw new Error('Expected the incremental persist');
+        }
+        await failedPersist.catch(() => undefined);
+        expect(crdtAutoSavePendingStore.value).toBe(true);
+
+        await vi.advanceTimersByTimeAsync(250);
+        const retriedPersist = persistCrdtProject.mock.results[1]?.value;
+        if (!retriedPersist) {
+            throw new Error('Expected the retry persist');
+        }
+        await retriedPersist;
+        expect(crdtAutoSavePendingStore.value).toBe(false);
+
+        stop();
+    });
+
+    it('clears pending state when the auto-save lifecycle stops with pending timers or work', async () => {
+        const stop = startCrdtAutoSave();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(crdtAutoSavePendingStore.value).toBe(false);
+
+        const listener = onChange.mock.calls[0]?.[0];
+        if (!listener) {
+            throw new Error('Expected a repository change listener');
+        }
+
+        listener();
+        expect(crdtAutoSavePendingStore.value).toBe(true);
+
+        stop();
+        expect(crdtAutoSavePendingStore.value).toBe(false);
         expect(vi.getTimerCount()).toBe(0);
     });
 });

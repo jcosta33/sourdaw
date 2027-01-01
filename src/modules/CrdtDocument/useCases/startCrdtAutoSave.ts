@@ -6,6 +6,7 @@
 import { logger } from '#/infra/logger/appLogger';
 
 import { automergeRepository } from '../repositories/automergeRepository';
+import { crdtAutoSavePendingStore } from '../stores/crdtAutoSavePendingStore';
 
 import { compactProject } from './compactProject';
 import { persistCrdtProject } from './persistCrdtProject';
@@ -43,6 +44,20 @@ export function startCrdtAutoSave(): () => void {
         return stopped;
     }
 
+    function syncPendingState(): void {
+        const pending =
+            !isStopped() &&
+            (incrementalTimer !== null ||
+                incrementalRetryTimer !== null ||
+                incrementalPersistRunning ||
+                incrementalPersistQueued ||
+                durabilityTimer !== null ||
+                durabilityAttemptRunning);
+        if (crdtAutoSavePendingStore.value !== pending) {
+            crdtAutoSavePendingStore.set(pending);
+        }
+    }
+
     function scheduleDurabilityAttempt(delay: number): void {
         if (isStopped() || durabilityTimer !== null) {
             return;
@@ -50,7 +65,9 @@ export function startCrdtAutoSave(): () => void {
         durabilityTimer = setTimeout(() => {
             durabilityTimer = null;
             void establishProjectDurability();
+            syncPendingState();
         }, delay);
+        syncPendingState();
     }
 
     async function establishProjectDurability(): Promise<void> {
@@ -58,6 +75,7 @@ export function startCrdtAutoSave(): () => void {
             return;
         }
         durabilityAttemptRunning = true;
+        syncPendingState();
         let retryRequired = false;
         try {
             try {
@@ -105,6 +123,7 @@ export function startCrdtAutoSave(): () => void {
                 durabilityRetryMs = Math.min(durabilityRetryMs * 2, MAX_DURABILITY_RETRY_MS);
                 scheduleDurabilityAttempt(delay);
             }
+            syncPendingState();
         }
     }
 
@@ -112,6 +131,7 @@ export function startCrdtAutoSave(): () => void {
         if (incrementalRetryTimer !== null) {
             clearTimeout(incrementalRetryTimer);
             incrementalRetryTimer = null;
+            syncPendingState();
         }
     }
 
@@ -122,7 +142,9 @@ export function startCrdtAutoSave(): () => void {
         incrementalRetryTimer = setTimeout(() => {
             incrementalRetryTimer = null;
             runIncrementalPersist('retry');
+            syncPendingState();
         }, incrementalRetryMs);
+        syncPendingState();
     }
 
     function runIncrementalPersist(attempt: 'edit' | 'retry' = 'edit'): void {
@@ -131,9 +153,11 @@ export function startCrdtAutoSave(): () => void {
         }
         if (incrementalPersistRunning) {
             incrementalPersistQueued = true;
+            syncPendingState();
             return;
         }
         incrementalPersistRunning = true;
+        syncPendingState();
         persistCrdtProject()
             .then(() => {
                 autoSaveHealth.consecutiveFailures = 0;
@@ -166,16 +190,20 @@ export function startCrdtAutoSave(): () => void {
                 incrementalPersistRunning = false;
                 if (isStopped()) {
                     incrementalPersistQueued = false;
+                    syncPendingState();
                     return;
                 }
                 if (!incrementalPersistQueued) {
+                    syncPendingState();
                     return;
                 }
                 incrementalPersistQueued = false;
                 if (incrementalTimer !== null || incrementalRetryTimer !== null) {
+                    syncPendingState();
                     return;
                 }
                 runIncrementalPersist();
+                syncPendingState();
             })
             .catch((error: unknown) => {
                 logger.error(new Error('[CrdtAutoSave] Incremental persist settlement failed', { cause: error }));
@@ -203,9 +231,11 @@ export function startCrdtAutoSave(): () => void {
                 incrementalTimer = null;
                 burstStartMs = null;
                 runIncrementalPersist();
+                syncPendingState();
             },
             Math.max(0, delay)
         );
+        syncPendingState();
     }
 
     /**
@@ -228,6 +258,7 @@ export function startCrdtAutoSave(): () => void {
         }
         cancelIncrementalRetry();
         runIncrementalPersist();
+        syncPendingState();
     }
 
     function onPageHide(): void {
@@ -276,6 +307,7 @@ export function startCrdtAutoSave(): () => void {
                 clearTimeout(durabilityTimer);
                 durabilityTimer = null;
             }
+            syncPendingState();
         }
     };
 }

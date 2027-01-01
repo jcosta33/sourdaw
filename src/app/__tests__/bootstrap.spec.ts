@@ -70,6 +70,7 @@ const callbackWiring = vi.hoisted(() => {
         disposeWebMidiRealtimeProcessor,
         disposeGlobalErrorHandlers,
         setWebMidiRealtimeProcessor: vi.fn(() => disposeWebMidiRealtimeProcessor),
+        initWebMidi: vi.fn<() => Promise<void>>(() => Promise.resolve()),
         destroyWebMidi: vi.fn<() => void>(),
         teardownYeastRuntime: vi.fn<() => void>(),
         configureYeastRuntime: vi.fn<(input: { panicOutputNotes: () => void }) => void>(),
@@ -745,6 +746,7 @@ vi.mock('#/modules/CrdtDocument/stores', () => ({
     actionHistoryStore: actionHistoryStoreMock,
     agentProjectRepairStateStore: { value: null, subscribe: vi.fn() },
     captureProjectRootIdentity: captureProjectRootIdentityMock,
+    crdtAutoSavePendingStore: { value: false, subscribe: vi.fn(() => noop) },
 }));
 
 vi.mock('#/modules/CrdtDocument/useCases', () => ({
@@ -904,6 +906,7 @@ vi.mock('#/modules/MIDI/useCases', () => ({
     setWebMidiRealtimeProcessor: callbackWiring.setWebMidiRealtimeProcessor,
     setWebMidiRuntimeEventBus: noop,
     getWebMidiInputHandlers: sentinelHandlers('WebMidiInput'),
+    initWebMidi: callbackWiring.initWebMidi,
     destroyWebMidi: callbackWiring.destroyWebMidi,
 }));
 
@@ -2124,26 +2127,44 @@ describe('bootstrap', () => {
     });
 
     describe('page lifecycle teardown', () => {
-        function getBeforeUnloadHandler(): () => void {
+        function getWindowListener(eventType: 'pagehide' | 'pageshow'): (event: Event) => void {
             const registrations: readonly (readonly unknown[])[] = callbackWiring.beforeUnloadSpy.mock.calls;
-            const listener = registrations.find(([type]) => type === 'beforeunload')?.[1];
+            const listener = registrations.find(([type]) => type === eventType)?.[1];
             if (typeof listener !== 'function') {
-                throw new TypeError('bootstrap never registered a beforeunload handler');
+                throw new TypeError(`bootstrap never registered a ${eventType} handler`);
             }
-            return () => {
-                listener.call(window, new Event('beforeunload'));
+            return (event: Event) => {
+                listener.call(window, event);
             };
         }
 
+        function dispatchPageHide(): void {
+            getWindowListener('pagehide')(new Event('pagehide'));
+        }
+
         beforeEach(() => {
+            getWindowListener('pageshow')(Object.assign(new Event('pageshow'), { persisted: true }));
             callbackWiring.destroyWebMidi.mockClear();
             callbackWiring.disposeWebMidiRealtimeProcessor.mockClear();
             callbackWiring.teardownYeastRuntime.mockClear();
             callbackWiring.cleanupUnusedFreezeFiles.mockClear();
+            callbackWiring.initWebMidi.mockClear();
         });
 
-        it('releases WebMIDI before the Yeast bridge it routes through is retired', () => {
-            getBeforeUnloadHandler()();
+        it('does not register a beforeunload listener when clean and does not tear down on beforeunload', () => {
+            const registrations: readonly (readonly unknown[])[] = callbackWiring.beforeUnloadSpy.mock.calls;
+            expect(registrations.some(([type]) => type === 'beforeunload')).toBe(false);
+
+            window.dispatchEvent(new Event('beforeunload'));
+
+            expect(callbackWiring.destroyWebMidi).not.toHaveBeenCalled();
+            expect(callbackWiring.disposeWebMidiRealtimeProcessor).not.toHaveBeenCalled();
+            expect(callbackWiring.teardownYeastRuntime).not.toHaveBeenCalled();
+            expect(callbackWiring.cleanupUnusedFreezeFiles).not.toHaveBeenCalled();
+        });
+
+        it('releases WebMIDI before the Yeast bridge it routes through is retired on pagehide', () => {
+            dispatchPageHide();
 
             expect(callbackWiring.destroyWebMidi).toHaveBeenCalledOnce();
             expect(callbackWiring.disposeWebMidiRealtimeProcessor).toHaveBeenCalledOnce();
@@ -2155,10 +2176,10 @@ describe('bootstrap', () => {
             expect(disposeOrder).toBeLessThan(teardownOrder ?? Number.NEGATIVE_INFINITY);
         });
 
-        it('attempts to collect unused freeze files and tolerates that attempt failing', () => {
+        it('attempts to collect unused freeze files on pagehide and tolerates that attempt failing', () => {
             callbackWiring.cleanupUnusedFreezeFiles.mockReturnValueOnce(Promise.reject(new Error('disk gone')));
 
-            expect(getBeforeUnloadHandler()).not.toThrow();
+            expect(dispatchPageHide).not.toThrow();
             expect(callbackWiring.cleanupUnusedFreezeFiles).toHaveBeenCalledOnce();
         });
     });
