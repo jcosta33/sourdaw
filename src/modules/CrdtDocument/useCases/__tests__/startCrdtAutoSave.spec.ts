@@ -516,11 +516,6 @@ describe('startCrdtAutoSave', () => {
         expect(vi.getTimerCount()).toBe(0);
     });
 
-        stopSecond();
-        expect(crdtAutoSavePendingStore.value).toBe(false);
-        expect(vi.getTimerCount()).toBe(0);
-    });
-
     it('publishes failing health after 4 consecutive incremental failures and clears on the next success', async () => {
         vi.setSystemTime(1_000_000);
         const stop = startCrdtAutoSave();
