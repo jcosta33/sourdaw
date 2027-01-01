@@ -438,13 +438,15 @@ describe('a press outside the slider while its box is open', () => {
 });
 
 describe('a slider disabled while its box is open', () => {
-    it('takes no typed value on a cap slider', () => {
+    it.each(EVERY_LOOK)('closes its box and takes no typed value when disabled on a %s slider', (look) => {
+        const onValueChange = vi.fn();
         const onValueCommit = vi.fn();
         const slider = (disabled: boolean) => (
             <Slider
+                look={look}
                 disabled={disabled}
                 value={[30]}
-                onValueChange={vi.fn()}
+                onValueChange={onValueChange}
                 onValueCommit={onValueCommit}
                 aria-label="Level"
             />
@@ -454,10 +456,50 @@ describe('a slider disabled while its box is open', () => {
         typeOver(box, '80');
 
         view.rerender(slider(true));
-        fireEvent.keyDown(box, { key: 'Enter' });
+        expect(screen.queryByRole('textbox')).toBeNull();
 
+        fireEvent.keyDown(box, { key: 'Enter' });
+        fireEvent.blur(box);
+
+        expect(onValueChange).not.toHaveBeenCalled();
         expect(onValueCommit).not.toHaveBeenCalled();
+
+        view.rerender(slider(false));
+        expect(screen.queryByRole('textbox')).toBeNull();
     });
+
+    it.each(EVERY_LOOK)(
+        'closes its box and takes no typed value when a %s slider enters a disabled fieldset',
+        async (look) => {
+            const onValueChange = vi.fn();
+            const onValueCommit = vi.fn();
+            const slider = (disabled: boolean) => (
+                <fieldset disabled={disabled}>
+                    <Slider
+                        look={look}
+                        value={[30]}
+                        onValueChange={onValueChange}
+                        onValueCommit={onValueCommit}
+                        aria-label="Level"
+                    />
+                </fieldset>
+            );
+            const view = render(slider(false));
+            const box = openBox();
+            typeOver(box, '80');
+
+            view.rerender(slider(true));
+            await vi.waitFor(() => expect(screen.queryByRole('textbox')).toBeNull());
+
+            fireEvent.keyDown(box, { key: 'Enter' });
+
+            expect(onValueChange).not.toHaveBeenCalled();
+            expect(onValueCommit).not.toHaveBeenCalled();
+
+            view.rerender(slider(false));
+            expect(screen.queryByRole('textbox')).toBeNull();
+        }
+    );
 });
 
 describe('a disabled lying fader cap', () => {

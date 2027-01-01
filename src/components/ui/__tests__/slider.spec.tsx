@@ -342,6 +342,62 @@ describe('Slider', () => {
         return root;
     };
 
+    it('refuses a press, keys, a double click and a modified click when disabled', () => {
+        const onValueChange = vi.fn();
+        const onValueCommit = vi.fn();
+        const { container } = render(
+            <Slider
+                disabled
+                value={[30]}
+                defaultValue={[25]}
+                onValueChange={onValueChange}
+                onValueCommit={onValueCommit}
+                aria-label="Level"
+            />
+        );
+        const root = layOut(container);
+        const thumb = screen.getByRole('slider', { name: 'Level' });
+
+        fireEvent.pointerDown(root, { pointerId: 1, button: 0, clientX: 80, clientY: 2 });
+        fireEvent.pointerMove(root, { pointerId: 1, clientX: 90, clientY: 2 });
+        fireEvent.pointerUp(root, { pointerId: 1 });
+        fireEvent.keyDown(thumb, { key: 'ArrowRight' });
+        fireEvent.keyDown(thumb, { key: 'End' });
+        fireEvent.doubleClick(thumb);
+        fireEvent.pointerDown(thumb, { pointerId: 2, metaKey: true });
+        fireEvent.pointerDown(thumb, { pointerId: 3, ctrlKey: true });
+
+        expect(screen.queryByRole('textbox')).toBeNull();
+        expect(onValueChange).not.toHaveBeenCalled();
+        expect(onValueCommit).not.toHaveBeenCalled();
+    });
+
+    it('refuses a double click and a modified press inside a disabled fieldset', () => {
+        const onValueChange = vi.fn();
+        const onValueCommit = vi.fn();
+        render(
+            <fieldset disabled>
+                <Slider
+                    value={[30]}
+                    defaultValue={[25]}
+                    onValueChange={onValueChange}
+                    onValueCommit={onValueCommit}
+                    aria-label="Level"
+                />
+            </fieldset>
+        );
+        const thumb = screen.getByRole('slider', { name: 'Level' });
+
+        fireEvent.doubleClick(thumb);
+        fireEvent.pointerDown(thumb, { pointerId: 1, metaKey: true });
+        fireEvent.pointerDown(thumb, { pointerId: 2, ctrlKey: true });
+
+        expect(thumb).toHaveAttribute('data-disabled');
+        expect(screen.queryByRole('textbox')).toBeNull();
+        expect(onValueChange).not.toHaveBeenCalled();
+        expect(onValueCommit).not.toHaveBeenCalled();
+    });
+
     describe('the bar form', () => {
         it('is a named slider with no cap, on a thumb 24px high and 16px wide', () => {
             render(<Slider look="bar" defaultValue={[50]} aria-label="Send" />);
@@ -876,10 +932,12 @@ describe('Slider', () => {
             );
             const view = render(fader(false));
             fireEvent.doubleClick(screen.getByRole('slider', { name: 'Level' }));
-            fireEvent.change(screen.getByRole('textbox'), { target: { value: '80' } });
+            const box = screen.getByRole('textbox');
+            fireEvent.change(box, { target: { value: '80' } });
 
             view.rerender(fader(true));
-            fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter' });
+            expect(screen.queryByRole('textbox')).toBeNull();
+            fireEvent.keyDown(box, { key: 'Enter' });
 
             expect(onValueCommit).not.toHaveBeenCalled();
         });

@@ -86,11 +86,14 @@ describe('a bar slider under a menu press or a typed value', () => {
             <Slider look="bar" value={[30]} typedText={typedText} onValueChange={vi.fn()} aria-label="Send" />
         );
         fireEvent.doubleClick(screen.getByRole('slider', { name: 'Send' }));
+        const box = screen.getByRole('textbox');
+        fireEvent.change(box, { target: { value: 'forty' } });
 
         view.rerender(
             <Slider look="bar" disabled value={[30]} typedText={typedText} onValueChange={vi.fn()} aria-label="Send" />
         );
-        fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter' });
+        expect(screen.queryByRole('textbox')).toBeNull();
+        fireEvent.keyDown(box, { key: 'Enter' });
 
         expect(write).not.toHaveBeenCalled();
     });
