@@ -19,8 +19,18 @@ function renderDiagram(overrides: Partial<ProofChamberEngineState> = {}) {
     return render(<SignalFlowDiagram params={params} />);
 }
 
+function directText(node: Element): string {
+    let text = '';
+    for (const child of node.childNodes) {
+        if (child.nodeType === Node.TEXT_NODE) {
+            text += child.textContent ?? '';
+        }
+    }
+    return text;
+}
+
 function labelsOf(container: HTMLElement): string[] {
-    return Array.from(container.querySelectorAll('svg text'), (node) => node.textContent ?? '');
+    return Array.from(container.querySelectorAll('svg text'), directText);
 }
 
 describe('SignalFlowDiagram', () => {

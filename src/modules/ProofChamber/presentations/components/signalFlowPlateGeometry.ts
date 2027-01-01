@@ -160,7 +160,7 @@ function addPlatePassShimmer(acc: SceneAccumulator, params: ProofChamberEngineSt
     }
     const y = PLATE_LANES[pass.side];
     const x0 = acc.xOf(at3);
-    const x1 = acc.xOf(Math.min(acc.maxMs, at4)) - 14;
+    const x1 = Math.max(x0 + 12, acc.xOf(Math.min(acc.maxMs, at4)) - 14);
     const w = Number(((5 * pass.lo * params.shimmerAmount) / (1 + params.shimmerAmount) + 0.8).toFixed(1));
     if (info.passIndex === 0 && info.strandIndex === pass.side) {
         pushLabels(acc, {

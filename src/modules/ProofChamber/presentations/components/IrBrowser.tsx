@@ -75,6 +75,9 @@ function statusMessage(status: IrLoadStatus): string {
     if (status === 'error') {
         return 'This file could not be read';
     }
+    if (status === 'loaded') {
+        return 'No waveform data';
+    }
     return 'Drop a WAV, AIFF or FLAC file here';
 }
 
@@ -254,7 +257,9 @@ export const IrBrowser = ({ onFileDrop, onIrLoaded }: IrBrowserProps): ReactElem
                 fileInputRef={fileInputRef}
                 irName={irName}
                 metadata={metadata}
-                onFileSelect={(file) => void loadFile(file)}
+                onFileSelect={(file) => {
+                    void loadFile(file);
+                }}
             />
         </section>
     );

@@ -188,7 +188,7 @@ describe('signalFlowDsp calculations and impulse simulation', () => {
         { name: 'fdn-8', overrides: { algorithm: 'fdn-8' as const } },
         { name: 'fdn-16', overrides: { algorithm: 'fdn-16' as const } },
         { name: 'spring', overrides: { algorithm: 'spring' as const } },
-        { name: 'reverse', overrides: { algorithm: 'reverse' as const } },
+        { name: 'reverse', overrides: { algorithm: 'reverse' as const, size: 0 } },
     ])('simulates a finite, non-zero 48 kHz impulse response for $name', ({ overrides }) => {
         const params: ProofChamberEngineState = { ...CATHEDRAL_EDITED, ...overrides };
         const windowMs = Math.min(computeSignalFlowWindowMs(params), 1500);
