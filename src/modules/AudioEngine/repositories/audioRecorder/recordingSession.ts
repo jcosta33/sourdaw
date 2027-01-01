@@ -11,11 +11,7 @@ export const SAB_BYTES = RECORDING_RING_CONTROL_BYTES + RING_FLOATS * Float32Arr
 export const STOP_FLUSH_TIMEOUT_MS = 5_000;
 
 export type RecordingPartialReason =
-    | 'storage-write-failed'
-    | 'ring-overrun'
-    | 'worker-crash'
-    | 'worker-error'
-    | 'flush-timeout';
+    'storage-write-failed' | 'ring-overrun' | 'worker-crash' | 'worker-error' | 'flush-timeout';
 
 export type RecordingResult =
     | { kind: 'completed'; buffer: AudioBuffer; sampleZeroContextFrame: number; sampleRate: number }

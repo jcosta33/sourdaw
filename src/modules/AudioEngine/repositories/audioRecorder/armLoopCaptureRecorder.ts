@@ -3,10 +3,11 @@ import { logger } from '#/infra/logger/appLogger';
 import { readRecordingPublication } from '../../models/RecordingRingProtocol';
 import { MAX_MONO_FLOAT32_RIFF_SAMPLES } from '../../models/RecordingWavLimits';
 
-import { cleanupNodesForRecordingSession } from './cleanupNodesForRecordingSession';
 import { deliverPartialLoopCapture } from './deliverPartialLoopCapture';
 import { readRecordingPcm } from './readRecordingPcm';
 import { type RecordingPartialReason, type RecordingSession } from './recordingSession';
+
+import type { cleanupNodesForRecordingSession } from './cleanupNodesForRecordingSession';
 
 type CaptureFrame = { sampleZeroContextFrame: number; sampleRate: number };
 type StoppedCapture = CaptureFrame & { sampleCount: number; correctedQuanta: number };

@@ -1,21 +1,18 @@
 import { logger } from '#/infra/logger/appLogger';
 import { trackStore } from '#/modules/Arrangement/stores';
-import { commitRecording, discardRecording, startRecording } from '#/modules/Arrangement/useCases';
-import {
-    cacheAudioBuffer,
-    openCachedAudioBufferHold,
-    type startAudioRecording,
-} from '#/modules/AudioEngine/useCases';
+import { commitRecording, discardRecording, type startRecording } from '#/modules/Arrangement/useCases';
+import { cacheAudioBuffer, openCachedAudioBufferHold, type startAudioRecording } from '#/modules/AudioEngine/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { beatAtSecondsFromAnchor, type TempoChange } from '../../models/TempoMap';
 import { recoveredRecordingsScanState } from '../../stores/recoveredRecordingsStore';
 import { commitRecoveredAudioRecording } from '../transportControls/commitRecoveredAudioRecording';
-import { createRecordingCaptureClocks } from '../transportControls/createRecordingCaptureClocks';
 import { formatPartialRecordingNotice } from '../transportControls/formatPartialRecordingNotice';
 import { recordingLifecycle } from '../transportControls/recordingLifecycle';
 
 import { commitPartialPunchedTake } from './commitPartialPunchedTake';
+
+import type { createRecordingCaptureClocks } from '../transportControls/createRecordingCaptureClocks';
 
 type RecordingClip = ReturnType<typeof startRecording>[number];
 type CaptureClocks = ReturnType<typeof createRecordingCaptureClocks>;
@@ -199,14 +196,12 @@ function preserveMissingClipPartial(
     );
     void partial.finalizeTempFile('preserve-for-recovery').then(() => {
         void recoveredRecordingsScanState.requestSilentScan?.();
+        return undefined;
     });
 }
 
 function requiresUndatedNativeRecovery(captureClock: PunchAudioTrackAdmission['captureClock']): boolean {
-    return (
-        captureClock.nativeOwned &&
-        (!captureClock.nativeHistory.isProjectionKnown() || !captureClock.relocation)
-    );
+    return captureClock.nativeOwned && (!captureClock.nativeHistory.isProjectionKnown() || !captureClock.relocation);
 }
 
 function cacheAndDeliverCapturedPunch(input: {

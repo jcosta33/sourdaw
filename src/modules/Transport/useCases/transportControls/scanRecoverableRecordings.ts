@@ -8,6 +8,17 @@ import {
     type RecoverableRecordingTakeItem,
 } from '../../stores/recoveredRecordingsStore';
 
+function notifyFoundRecoverableTakes(takesCount: number, hadTakesForProject: boolean, silent: boolean): void {
+    if (silent || takesCount === 0 || hadTakesForProject) {
+        return;
+    }
+    let countLabel = `${String(takesCount)} unfinished recordings were found from a previous session.`;
+    if (takesCount === 1) {
+        countLabel = '1 unfinished recording was found from a previous session.';
+    }
+    notifyUser(`${countLabel} Recover or discard it from the project bar.`, 'warning');
+}
+
 /**
  * Scan OPFS for unlocked crash-recovered takes belonging to `projectId` and
  * publish them to `recoveredRecordingsStore` if the scan is still current.
@@ -29,12 +40,6 @@ export async function scanRecoverableRecordings(
         return [];
     }
     recoveredRecordingsStore.set({ projectId, takes });
-    if (!options?.silent && takes.length > 0 && !hadTakesForProject) {
-        const countLabel =
-            takes.length === 1
-                ? '1 unfinished recording was found from a previous session.'
-                : `${String(takes.length)} unfinished recordings were found from a previous session.`;
-        notifyUser(`${countLabel} Recover or discard it from the project bar.`, 'warning');
-    }
+    notifyFoundRecoverableTakes(takes.length, hadTakesForProject, options?.silent === true);
     return takes;
 }

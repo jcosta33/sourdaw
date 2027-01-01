@@ -21,7 +21,10 @@ import { isTakeTargetTrack } from '../transportControls/isTakeTargetTrack';
 import { recordingLifecycle } from '../transportControls/recordingLifecycle';
 
 import { closeAutomaticPunch } from './closeAutomaticPunch';
-import { handlePunchAudioTerminal, type PunchAudioTrackAdmission as AudioTrackAdmission } from './handlePunchAudioTerminal';
+import {
+    handlePunchAudioTerminal,
+    type PunchAudioTrackAdmission as AudioTrackAdmission,
+} from './handlePunchAudioTerminal';
 import { initialEmissionRetirements } from './initialEmissionRetirements';
 import { nativeRecordingEntry } from './nativeRecordingEntry';
 import { opensPunchIn } from './opensPunchIn';

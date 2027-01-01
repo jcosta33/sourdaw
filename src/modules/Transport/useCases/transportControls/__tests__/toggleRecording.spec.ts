@@ -12,8 +12,8 @@ import { getTransportState } from '../../../repositories/transport/getTransportS
 import { updateTransportState } from '../../../repositories/transport/updateTransportState';
 import { playheadClockRef } from '../../../stores/playheadClockRef';
 import { playheadPositionRef } from '../../../stores/playheadPositionRef';
-import { recoveredRecordingsScanState } from '../../../stores/recoveredRecordingsStore';
 import { recordingStartStore } from '../../../stores/recordingStartStore';
+import { recoveredRecordingsScanState } from '../../../stores/recoveredRecordingsStore';
 import { executePlayheadSeek } from '../executePlayheadSeek';
 import { recordingLifecycle } from '../recordingLifecycle';
 import { resolveRollStartBeat } from '../resolveRollStartBeat';
@@ -53,11 +53,7 @@ type TestTrackState = {
 const armedAudioTrack = (): TestTrack[] => [{ id: 'track-audio', kind: 'audio', armed: true }];
 
 type TestRecordingPartialReason =
-    | 'storage-write-failed'
-    | 'ring-overrun'
-    | 'worker-crash'
-    | 'worker-error'
-    | 'flush-timeout';
+    'storage-write-failed' | 'ring-overrun' | 'worker-crash' | 'worker-error' | 'flush-timeout';
 
 type TestRecordingResult =
     | { kind: 'completed'; buffer: TestRecordingBuffer; sampleZeroContextFrame: number; sampleRate: number }

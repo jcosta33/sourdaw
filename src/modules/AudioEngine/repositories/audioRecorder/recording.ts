@@ -241,13 +241,7 @@ export const startAudioRecording: StartAudioRecording = inject({ audioEngine: Au
                 });
 
                 readyRecordingNode.port.onmessage = ({ data }: MessageEvent): void => {
-                    const msg = data as {
-                        type?: string;
-                        publishedSampleCount?: number;
-                        prefixEndFrame?: unknown;
-                        prefixFrameCount?: unknown;
-                        sampleZeroContextFrame?: unknown;
-                    };
+                    const msg = data as RecordingProducerStoppedMessage;
                     if (
                         msg.type !== 'stopped' ||
                         activeSessions.get(trackId) !== session ||
@@ -256,31 +250,7 @@ export const startAudioRecording: StartAudioRecording = inject({ audioEngine: Au
                     ) {
                         return;
                     }
-                    const { publishedSampleCount } = msg;
-                    if (typeof publishedSampleCount !== 'number' || !isRecordingSampleCount(publishedSampleCount)) {
-                        settleRecordingSession(session, { kind: 'failed', reason: 'invalid-capture-metadata' });
-                        return;
-                    }
-                    const manualStop = session.manualStop;
-                    const publication = readRecordingPublication(control);
-                    if (publication.status === 'protocol-error') {
-                        settleRecordingSession(session, { kind: 'failed', reason: 'invalid-capture-metadata' });
-                        return;
-                    }
-                    if (manualStop?.requestedFrame !== undefined) {
-                        if (!recordStopPrefix(manualStop, msg, publication, publishedSampleCount)) {
-                            settleRecordingSession(session, { kind: 'failed', reason: 'invalid-capture-metadata' });
-                            return;
-                        }
-                    }
-                    session.producerStopFrameCount = publishedSampleCount;
-                    if (publication.status === 'stable' && publication.correctedQuanta > 0) {
-                        logger.info(
-                            `Recording on track ${trackId} dated ${publication.correctedQuanta} render quanta past a stale worklet currentFrame`
-                        );
-                    }
-                    readyRecordingWorker.postMessage({ type: 'stop', expectedFinalSampleCount: publishedSampleCount });
-                    cleanupNodesForRecordingSession(session);
+                    handleRecordingProducerStoppedMessage({ session, msg, control, readyRecordingWorker });
                 };
 
                 // Wire up the PCM-complete handler before sending 'start'.
@@ -522,6 +492,53 @@ async function deliverValidatedRecording(
     }
 }
 
+type RecordingProducerStoppedMessage = {
+    type?: string;
+    publishedSampleCount?: number;
+    prefixEndFrame?: unknown;
+    prefixFrameCount?: unknown;
+    sampleZeroContextFrame?: unknown;
+};
+
+function handleRecordingProducerStoppedMessage({
+    session,
+    msg,
+    control,
+    readyRecordingWorker,
+}: {
+    session: RecordingSession;
+    msg: RecordingProducerStoppedMessage;
+    control: Int32Array;
+    readyRecordingWorker: Worker;
+}): void {
+    const { publishedSampleCount } = msg;
+    if (typeof publishedSampleCount !== 'number' || !isRecordingSampleCount(publishedSampleCount)) {
+        settleRecordingSession(session, { kind: 'failed', reason: 'invalid-capture-metadata' });
+        return;
+    }
+    const publication = readRecordingPublication(control);
+    if (publication.status === 'protocol-error') {
+        settleRecordingSession(session, { kind: 'failed', reason: 'invalid-capture-metadata' });
+        return;
+    }
+    const manualStop = session.manualStop;
+    if (
+        manualStop?.requestedFrame !== undefined &&
+        !recordStopPrefix(manualStop, msg, publication, publishedSampleCount)
+    ) {
+        settleRecordingSession(session, { kind: 'failed', reason: 'invalid-capture-metadata' });
+        return;
+    }
+    session.producerStopFrameCount = publishedSampleCount;
+    if (publication.status === 'stable' && publication.correctedQuanta > 0) {
+        logger.info(
+            `Recording on track ${session.trackId} dated ${publication.correctedQuanta} render quanta past a stale worklet currentFrame`
+        );
+    }
+    readyRecordingWorker.postMessage({ type: 'stop', expectedFinalSampleCount: publishedSampleCount });
+    cleanupNodesForRecordingSession(session);
+}
+
 type PartialRecordingReceipt = {
     frameCount?: unknown;
     channelCount?: unknown;
@@ -547,10 +564,7 @@ function isWorkerPartialReason(reason: unknown): reason is 'storage-write-failed
 
 function isPositivePartialFrameCount(value: unknown): value is number {
     return (
-        typeof value === 'number' &&
-        Number.isSafeInteger(value) &&
-        value > 0 &&
-        value <= MAX_MONO_FLOAT32_RIFF_SAMPLES
+        typeof value === 'number' && Number.isSafeInteger(value) && value > 0 && value <= MAX_MONO_FLOAT32_RIFF_SAMPLES
     );
 }
 
@@ -754,7 +768,7 @@ function recoverPartialRecordingFromDisk(
     )
         .then((decoded) => {
             if (!ownsSession()) {
-                return;
+                return undefined;
             }
             if (decoded && decoded.frameCount > 0) {
                 const finalizeTempFile = createPartialTempFileFinalizer(session);
@@ -767,9 +781,10 @@ function recoverPartialRecordingFromDisk(
                     reason,
                     finalizeTempFile,
                 });
-                return;
+                return undefined;
             }
             settleRecordingSession(session, { kind: 'failed', reason });
+            return undefined;
         })
         .catch((error: unknown) => {
             if (ownsSession()) {

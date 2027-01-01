@@ -224,6 +224,7 @@ export function commitRecoveredAudioRecording(
             );
             return partial.finalizeTempFile('preserve-for-recovery').then(() => {
                 void recoveredRecordingsScanState.requestSilentScan?.();
+                return undefined;
             });
         }
         return Promise.resolve();

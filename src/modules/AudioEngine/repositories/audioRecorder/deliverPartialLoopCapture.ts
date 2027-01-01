@@ -50,8 +50,7 @@ type DeliverPartialLoopInput = {
     settlePartial: (terminal: PartialLoopTerminal) => void;
     fail: (reason: string, cause?: unknown) => void;
     source:
-        | { kind: 'worker'; reply: PartialWorkerReply }
-        | { kind: 'crash' | 'flush-timeout'; fallbackMessage: string };
+        { kind: 'worker'; reply: PartialWorkerReply } | { kind: 'crash' | 'flush-timeout'; fallbackMessage: string };
 };
 
 function isWorkerPartialReason(reason: unknown): reason is 'storage-write-failed' | 'ring-overrun' | 'worker-error' {
@@ -60,10 +59,7 @@ function isWorkerPartialReason(reason: unknown): reason is 'storage-write-failed
 
 function isValidWorkerPartialFrameCount(value: unknown): value is number {
     return (
-        typeof value === 'number' &&
-        Number.isSafeInteger(value) &&
-        value > 0 &&
-        value <= MAX_MONO_FLOAT32_RIFF_SAMPLES
+        typeof value === 'number' && Number.isSafeInteger(value) && value > 0 && value <= MAX_MONO_FLOAT32_RIFF_SAMPLES
     );
 }
 

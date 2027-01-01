@@ -1,5 +1,5 @@
 import { logger } from '#/infra/logger/appLogger';
-import { getTrackStoreState, discardRecording, startRecording } from '#/modules/Arrangement/useCases';
+import { getTrackStoreState, discardRecording, type startRecording } from '#/modules/Arrangement/useCases';
 import {
     cacheAudioBuffer,
     getAudioContext,
@@ -17,10 +17,11 @@ import { DEFAULT_TEMPO_BPM } from '../../stores/transportStore';
 import { commitManualTake } from './commitManualTake';
 import { commitPartialManualTake } from './commitPartialManualTake';
 import { commitRecoveredAudioRecording } from './commitRecoveredAudioRecording';
-import { createRecordingCaptureClocks } from './createRecordingCaptureClocks';
 import { formatPartialRecordingNotice } from './formatPartialRecordingNotice';
 import { prepareManualCapture } from './prepareManualCapture';
 import { recordingLifecycle } from './recordingLifecycle';
+
+import type { createRecordingCaptureClocks } from './createRecordingCaptureClocks';
 
 type CaptureClock = ReturnType<ReturnType<typeof createRecordingCaptureClocks>['create']>;
 
@@ -74,6 +75,7 @@ function preserveMissingManualClipPartial(
     );
     void result.finalizeTempFile('preserve-for-recovery').then(() => {
         void recoveredRecordingsScanState.requestSilentScan?.();
+        return undefined;
     });
 }
 

@@ -44,12 +44,7 @@ function clampRecoverableFrames(
     return Number.isSafeInteger(frameCount) && frameCount > 0 ? frameCount : 0;
 }
 
-async function readRawPartialFrames(
-    tempFile: string,
-    format: PartialRecordingFormat,
-    context: AudioContext,
-    ownsSession: () => boolean
-): Promise<{ buffer: AudioBuffer; frameCount: number } | null> {
+async function openPartialTempFile(tempFile: string, ownsSession: () => boolean): Promise<File | null> {
     const storage: Partial<StorageManager> | undefined =
         typeof navigator === 'undefined' ? undefined : navigator.storage;
     if (!storage || typeof storage.getDirectory !== 'function') {
@@ -59,20 +54,29 @@ async function readRawPartialFrames(
     if (!ownsSession()) {
         return null;
     }
-    let file: File;
     try {
         const handle = await root.getFileHandle(tempFile);
         if (!ownsSession()) {
             return null;
         }
-        file = await handle.getFile();
+        const file = await handle.getFile();
+        return ownsSession() ? file : null;
     } catch (error) {
         if (isNotFoundError(error)) {
             return null;
         }
         throw error;
     }
-    if (!ownsSession()) {
+}
+
+async function readRawPartialFrames(
+    tempFile: string,
+    format: PartialRecordingFormat,
+    context: AudioContext,
+    ownsSession: () => boolean
+): Promise<{ buffer: AudioBuffer; frameCount: number } | null> {
+    const file = await openPartialTempFile(tempFile, ownsSession);
+    if (!file) {
         return null;
     }
     const frameCount = clampRecoverableFrames(file.size, format);

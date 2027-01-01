@@ -1390,10 +1390,12 @@ describe('recordingWorker partial take preservation', () => {
             if (this.closed) {
                 throw new Error('SyncAccessHandle already closed');
             }
-            const bytes =
-                input instanceof ArrayBuffer
-                    ? new Uint8Array(input)
-                    : new Uint8Array(input.buffer, input.byteOffset, input.byteLength);
+            let bytes: Uint8Array;
+            if (input instanceof ArrayBuffer) {
+                bytes = new Uint8Array(input);
+            } else {
+                bytes = new Uint8Array(input.buffer, input.byteOffset, input.byteLength);
+            }
             const at = options?.at ?? 0;
             const end = at + bytes.byteLength;
             if (end > this.stagedBytes.byteLength) {
@@ -1548,7 +1550,9 @@ describe('recordingWorker partial take preservation', () => {
         const { sab, control, ring } = makeRing(64);
         ring.set([0.25, -0.5]);
         publishCount(control, 2, 17);
-        onmessageHolder.fn?.({ data: { type: 'init', sab, sampleRate: 48_000, tempFile: 'rec-tmp-full.pcm' } } as MessageEvent);
+        onmessageHolder.fn?.({
+            data: { type: 'init', sab, sampleRate: 48_000, tempFile: 'rec-tmp-full.pcm' },
+        } as MessageEvent);
         await vi.waitFor(() => expect(events.some((e) => e.type === 'ready')).toBe(true));
 
         onmessageHolder.fn?.({ data: { type: 'start' } } as MessageEvent);

@@ -166,6 +166,46 @@ function completeOwnerRecording(
     });
 }
 
+async function settleAudioRecordingStarts({
+    recordingStarts,
+    startToken,
+    disposeClocks,
+    stillOwnsCaptureRoot,
+}: {
+    recordingStarts: Array<Promise<boolean>>;
+    startToken: number;
+    disposeClocks: () => void;
+    stillOwnsCaptureRoot: () => boolean;
+}): Promise<boolean> {
+    if (recordingStarts.length === 0) {
+        return true;
+    }
+    const starts = await Promise.allSettled(recordingStarts);
+    for (const start of starts) {
+        if (start.status === 'rejected') {
+            logger.error(new Error('Audio recording failed to start', { cause: start.reason }));
+        }
+    }
+    if (!recordingLifecycle.ownsPendingRecordingStart(startToken)) {
+        disposeClocks();
+        return false;
+    }
+    const failedInput = starts.some((start) => start.status === 'rejected' || !start.value);
+    // Hardware admission can resolve after a fork installed a successor.
+    if (failedInput || !stillOwnsCaptureRoot()) {
+        disposeClocks();
+        recordingLifecycle.completePendingRecordingStart(startToken);
+        await stopAudioRecording();
+        let reason = 'Recording was not started — the project moved to another branch. Try again.';
+        if (failedInput) {
+            reason = 'Unable to start recording. Check the selected audio input.';
+        }
+        notifyUser(reason, 'error');
+        return false;
+    }
+    return true;
+}
+
 async function beginActualRecording(
     startToken: number,
     anchorBeat: number | undefined,
@@ -200,29 +240,14 @@ async function beginActualRecording(
         })
     );
 
-    if (recordingStarts.length > 0) {
-        const starts = await Promise.allSettled(recordingStarts);
-        for (const start of starts) {
-            if (start.status === 'rejected') {
-                logger.error(new Error('Audio recording failed to start', { cause: start.reason }));
-            }
-        }
-        if (!recordingLifecycle.ownsPendingRecordingStart(startToken)) {
-            captureClocks.dispose();
-            return false;
-        }
-        const failedInput = starts.some((start) => start.status === 'rejected' || !start.value);
-        // Hardware admission can resolve after a fork installed a successor.
-        if (failedInput || !stillOwnsCaptureRoot()) {
-            captureClocks.dispose();
-            recordingLifecycle.completePendingRecordingStart(startToken);
-            await stopAudioRecording();
-            const reason = failedInput
-                ? 'Unable to start recording. Check the selected audio input.'
-                : 'Recording was not started — the project moved to another branch. Try again.';
-            notifyUser(reason, 'error');
-            return false;
-        }
+    const started = await settleAudioRecordingStarts({
+        recordingStarts,
+        startToken,
+        disposeClocks: captureClocks.dispose,
+        stillOwnsCaptureRoot,
+    });
+    if (!started) {
+        return false;
     }
 
     if (!recordingLifecycle.ownsPendingRecordingStart(startToken)) {
