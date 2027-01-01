@@ -6,9 +6,8 @@
  */
 
 import { execFileSync } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { posix, resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
 
 import {
     expectedSizeCeiling,
@@ -578,7 +577,7 @@ function runCli(argv: readonly string[]): number {
     return 0;
 }
 
-if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
+if (import.meta.main) {
     try {
         process.exitCode = runCli(process.argv.slice(2));
     } catch (error) {
