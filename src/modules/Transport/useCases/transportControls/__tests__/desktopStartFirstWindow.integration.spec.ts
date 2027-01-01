@@ -844,8 +844,10 @@ describe('desktop start first window synchronization (#9048)', () => {
             const commands = (batch.commands as Array<Record<string, unknown>> | undefined) ?? [];
             const maps = commands.some((command) => command.kind === 'set-transport-maps');
             const roll = commands.some((command) => command.kind === 'set-transport' && command.playing === true);
-            if (batch.replaceTopology || roll) {
-                modelSubmission(batch.replaceTopology ? (maps ? 'topology+maps' : 'topology') : 'roll', maps);
+            if (batch.replaceTopology) {
+                modelSubmission(maps ? 'topology+maps' : 'topology', maps);
+            } else if (roll) {
+                modelSubmission('roll', maps);
             }
         };
         desktop.onSetMaps = () => modelSubmission('maps', true);
@@ -947,7 +949,8 @@ describe('desktop start first window synchronization (#9048)', () => {
         desktop.onApply = (batch) => {
             const commands = (batch.commands as Array<Record<string, unknown>> | undefined) ?? [];
             if (batch.replaceTopology) {
-                requests.push(commands.some((c) => c.kind === 'set-transport-maps') ? 'combined' : 'topology');
+                const hasMaps = commands.some((c) => c.kind === 'set-transport-maps');
+                requests.push(hasMaps ? 'combined' : 'topology');
             }
         };
         desktop.onSetMaps = () => {
