@@ -10,9 +10,9 @@ import { Grid, Row, Stack } from '#/components/layout';
 import { Slider } from '#/components/ui/slider';
 import { cn } from '#/utils/Styles/cn';
 
+import { getCrustPatchEffectiveAttackMs } from '../../models/CrustEffectiveAttackMs';
 import { CRUST_PARAM_IDS } from '../../models/CrustParamIds';
 import { CRUST_OVERSAMPLE_FACTORS, type CrustPatch } from '../../models/CrustPatch';
-import { getCrustPatchEffectiveAttackMs } from '../../models/CrustEffectiveAttackMs';
 
 import { CrustSatCurve } from './CrustSatCurve';
 
