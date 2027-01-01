@@ -118,6 +118,7 @@
 }
 
 .proof-whole-big {
+    display: block;
     font-size: 56px;
     font-weight: 300;
     line-height: 56px;

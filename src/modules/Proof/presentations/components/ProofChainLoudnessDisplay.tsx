@@ -1,4 +1,4 @@
-import { type KeyboardEvent, type ReactElement, useEffect, useId, useRef, useState } from 'react';
+import { type KeyboardEvent, type ReactElement, type RefObject, useEffect, useId, useRef, useState } from 'react';
 
 import { Button } from '#/components/ui/button';
 import { cn } from '#/utils/Styles/cn';
@@ -43,11 +43,30 @@ type ProofLoudnessSvgProps = {
     hasIntegrated: boolean;
 };
 
+type ProofLoudnessAnnotationsProps = {
+    plotLeft: number;
+    plotRight: number;
+    plotWidth: number;
+    plotHeight: number;
+    target: ProofTarget;
+    targetLufs: number;
+};
+
 type ProofWholeStatusProps = {
     alertText: string | null;
     hasIntegrated: boolean;
     integratedLufs: number;
     targetLufs: number;
+};
+
+type ProofWholeReadoutProps = {
+    alertText: string | null;
+    hasIntegrated: boolean;
+    integratedLufs: number;
+    targetLufs: number;
+    shortTermLufs: number;
+    lra: number;
+    onResetLoudness: () => void;
 };
 
 function getNextTargetIndex(key: string, currentIndex: number, count: number): number | null {
@@ -68,23 +87,46 @@ function getNextTargetIndex(key: string, currentIndex: number, count: number): n
 
 const atPlotY = (lufs: number): number => Math.round(lufsToPlotY(lufs)) + 0.5;
 
-const ProofLoudnessSvg = ({
-    screenWidth,
-    samples,
+function useLoudnessScreenWidth(): {
+    screenRef: RefObject<HTMLElement | null>;
+    screenWidth: number;
+} {
+    const screenRef = useRef<HTMLElement | null>(null);
+    const [screenWidth, setScreenWidth] = useState(PROOF_LOUDNESS_DEFAULT_WIDTH);
+
+    useEffect(() => {
+        const element = screenRef.current;
+        if (!element || typeof ResizeObserver === 'undefined') {
+            return undefined;
+        }
+
+        const observer = new ResizeObserver((entries) => {
+            const entry = entries[0];
+            if (!entry) {
+                return;
+            }
+            const rounded = Math.round(entry.contentRect.width);
+            if (rounded >= 320) {
+                setScreenWidth((current) => (current === rounded ? current : rounded));
+            }
+        });
+        observer.observe(element);
+        return () => {
+            observer.disconnect();
+        };
+    }, []);
+
+    return { screenRef, screenWidth };
+}
+
+const ProofLoudnessAnnotations = ({
+    plotLeft,
+    plotRight,
+    plotWidth,
+    plotHeight,
     target,
     targetLufs,
-    integratedLufs,
-    hasIntegrated,
-}: ProofLoudnessSvgProps): ReactElement => {
-    const gradientId = useId();
-    const plotLeft = PROOF_LOUDNESS_PLOT_LEFT;
-    const plotWidth = Math.max(100, screenWidth - plotLeft - PROOF_LOUDNESS_RIGHT_GUTTER);
-    const plotRight = plotLeft + plotWidth;
-    const plotHeight = PROOF_LOUDNESS_PLOT_HEIGHT;
-    const targetY = atPlotY(targetLufs);
-    const gridPath = PROOF_LOUDNESS_TICKS.map((tick) => `M${plotLeft} ${atPlotY(tick)}H${plotRight}`).join('');
-    const { body, cap, hot, hotCap } = buildLoudnessBarPaths({ samples, targetLufs, plotLeft, plotWidth });
-    const integratedY = lufsToPlotY(integratedLufs);
+}: ProofLoudnessAnnotationsProps): ReactElement => {
     const legendX = plotRight + 40;
     const headingRightX = plotRight + 150;
     let headingLabel = 'Target';
@@ -95,39 +137,7 @@ const ProofLoudnessSvg = ({
     }
 
     return (
-        <svg
-            width={screenWidth}
-            height={PROOF_LOUDNESS_SCREEN_HEIGHT}
-            role="img"
-            aria-label="Output loudness, last 30 seconds, against the delivery target"
-        >
-            <defs>
-                <linearGradient id={gradientId} gradientUnits="userSpaceOnUse" x1="0" y1="40" x2="0" y2={plotHeight}>
-                    <stop stopColor="var(--proof-dev)" stopOpacity="var(--proof-body)" />
-                    <stop offset="1" stopColor="var(--proof-dev)" stopOpacity="var(--proof-foot)" />
-                </linearGradient>
-            </defs>
-            <path d={gridPath} stroke="var(--proof-grid)" />
-            <path d={body} fill={`url(#${gradientId})`} />
-            <path d={cap} fill="var(--proof-dev)" />
-            <path d={hot} fill="var(--proof-over)" opacity="var(--proof-hot)" />
-            <path d={hotCap} fill="var(--proof-over)" />
-            <path d={`M${plotLeft} ${targetY}H${plotRight + 4}`} stroke="var(--proof-mark)" />
-            {PROOF_LOUDNESS_TARGETS.map((item, index) => (
-                <path
-                    key={item.id}
-                    d={`M${plotRight + 4} ${atPlotY(item.lufs)}h5L${plotRight + 20} ${40.5 + index * 28}h7`}
-                    fill="none"
-                    stroke={item.id === target ? 'var(--proof-mark)' : 'var(--proof-lead)'}
-                />
-            ))}
-            {hasIntegrated ? (
-                <path
-                    data-testid="integrated-marker"
-                    d={`M${plotRight + 1} ${integratedY}l8 -4v8z`}
-                    fill="var(--proof-mark)"
-                />
-            ) : null}
+        <>
             <path d={`M${plotLeft} ${plotHeight + 0.5}H${plotRight}`} stroke="var(--proof-axis)" />
             {PROOF_LOUDNESS_TICKS.map((tick) => (
                 <text key={tick} x={25} y={atPlotY(tick) + 3.5} textAnchor="end">
@@ -163,6 +173,70 @@ const ProofLoudnessSvg = ({
                 <path d="M0 -4l8 -4v8z" fill="var(--proof-mark)" />
                 <text x={15}>Integrated</text>
             </g>
+        </>
+    );
+};
+
+const ProofLoudnessSvg = ({
+    screenWidth,
+    samples,
+    target,
+    targetLufs,
+    integratedLufs,
+    hasIntegrated,
+}: ProofLoudnessSvgProps): ReactElement => {
+    const gradientId = useId();
+    const plotLeft = PROOF_LOUDNESS_PLOT_LEFT;
+    const plotWidth = Math.max(100, screenWidth - plotLeft - PROOF_LOUDNESS_RIGHT_GUTTER);
+    const plotRight = plotLeft + plotWidth;
+    const plotHeight = PROOF_LOUDNESS_PLOT_HEIGHT;
+    const targetY = atPlotY(targetLufs);
+    const gridPath = PROOF_LOUDNESS_TICKS.map((tick) => `M${plotLeft} ${atPlotY(tick)}H${plotRight}`).join('');
+    const { body, cap, hot, hotCap } = buildLoudnessBarPaths({ samples, targetLufs, plotLeft, plotWidth });
+    const integratedY = lufsToPlotY(integratedLufs);
+
+    return (
+        <svg
+            width={screenWidth}
+            height={PROOF_LOUDNESS_SCREEN_HEIGHT}
+            role="img"
+            aria-label="Output loudness, last 30 seconds, against the delivery target"
+        >
+            <defs>
+                <linearGradient id={gradientId} gradientUnits="userSpaceOnUse" x1="0" y1="40" x2="0" y2={plotHeight}>
+                    <stop stopColor="var(--proof-dev)" stopOpacity="var(--proof-body)" />
+                    <stop offset="1" stopColor="var(--proof-dev)" stopOpacity="var(--proof-foot)" />
+                </linearGradient>
+            </defs>
+            <path d={gridPath} stroke="var(--proof-grid)" />
+            <path d={body} fill={`url(#${gradientId})`} />
+            <path d={cap} fill="var(--proof-dev)" />
+            <path d={hot} fill="var(--proof-over)" opacity="var(--proof-hot)" />
+            <path d={hotCap} fill="var(--proof-over)" />
+            <path d={`M${plotLeft} ${targetY}H${plotRight + 4}`} stroke="var(--proof-mark)" />
+            {PROOF_LOUDNESS_TARGETS.map((item, index) => (
+                <path
+                    key={item.id}
+                    d={`M${plotRight + 4} ${atPlotY(item.lufs)}h5L${plotRight + 20} ${40.5 + index * 28}h7`}
+                    fill="none"
+                    stroke={item.id === target ? 'var(--proof-mark)' : 'var(--proof-lead)'}
+                />
+            ))}
+            {hasIntegrated ? (
+                <path
+                    data-testid="integrated-marker"
+                    d={`M${plotRight + 1} ${integratedY}l8 -4v8z`}
+                    fill="var(--proof-mark)"
+                />
+            ) : null}
+            <ProofLoudnessAnnotations
+                plotLeft={plotLeft}
+                plotRight={plotRight}
+                plotWidth={plotWidth}
+                plotHeight={plotHeight}
+                target={target}
+                targetLufs={targetLufs}
+            />
         </svg>
     );
 };
@@ -190,6 +264,55 @@ const ProofWholeStatus = ({
     );
 };
 
+const ProofWholeReadout = ({
+    alertText,
+    hasIntegrated,
+    integratedLufs,
+    targetLufs,
+    shortTermLufs,
+    lra,
+    onResetLoudness,
+}: ProofWholeReadoutProps): ReactElement => {
+    const wholeClassName = cn('proof-whole', alertText !== null && 'proof-whole-has-alert');
+
+    return (
+        <section className={wholeClassName} aria-label="Whole song">
+            <div className="proof-whole-header">
+                <h2 className="proof-whole-title">Integrated</h2>
+                <Button
+                    type="button"
+                    size="panel"
+                    lamp={false}
+                    title="Reset integrated loudness, true peak and loudness range"
+                    onClick={onResetLoudness}
+                >
+                    Reset loudness
+                </Button>
+            </div>
+            <output className="proof-whole-big" aria-label="Integrated loudness">
+                {formatLoudnessValue(integratedLufs)}
+                <small>LUFS</small>
+            </output>
+            <ProofWholeStatus
+                alertText={alertText}
+                hasIntegrated={hasIntegrated}
+                integratedLufs={integratedLufs}
+                targetLufs={targetLufs}
+            />
+            <dl className="proof-whole-dl">
+                <div className="proof-whole-row">
+                    <dt>Short-term</dt>
+                    <dd>{`${formatLoudnessValue(shortTermLufs)} LUFS`}</dd>
+                </div>
+                <div className="proof-whole-row">
+                    <dt>Loudness range</dt>
+                    <dd>{`${formatLoudnessRange(lra)} LU`}</dd>
+                </div>
+            </dl>
+        </section>
+    );
+};
+
 /** Pure presentation leaf for Proof's Chain loudness screen, delivery target list, and integrated readout. */
 export const ProofChainLoudnessDisplay = ({
     samples,
@@ -202,35 +325,8 @@ export const ProofChainLoudnessDisplay = ({
     onSelectTarget,
     onResetLoudness,
 }: ProofChainLoudnessDisplayProps): ReactElement => {
-    const screenRef = useRef<HTMLElement>(null);
+    const { screenRef, screenWidth } = useLoudnessScreenWidth();
     const targetRefs = useRef<Array<HTMLButtonElement | null>>([]);
-    const [screenWidth, setScreenWidth] = useState(PROOF_LOUDNESS_DEFAULT_WIDTH);
-
-    useEffect(() => {
-        const element = screenRef.current;
-        if (!element || typeof ResizeObserver === 'undefined') {
-            return undefined;
-        }
-
-        const updateWidth = (width: number): void => {
-            const rounded = Math.round(width);
-            if (rounded >= 320) {
-                setScreenWidth((current) => (current === rounded ? current : rounded));
-            }
-        };
-
-        updateWidth(element.getBoundingClientRect().width);
-        const observer = new ResizeObserver((entries) => {
-            const entry = entries[0];
-            if (entry) {
-                updateWidth(entry.contentRect.width);
-            }
-        });
-        observer.observe(element);
-        return () => {
-            observer.disconnect();
-        };
-    }, []);
 
     const handleTargetKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number): void => {
         const nextIndex = getNextTargetIndex(event.key, index, PROOF_LOUDNESS_TARGETS.length);
@@ -279,40 +375,15 @@ export const ProofChainLoudnessDisplay = ({
                     ))}
                 </div>
             </section>
-            <section className={cn('proof-whole', alertText !== null && 'proof-whole-has-alert')} aria-label="Whole song">
-                <div className="proof-whole-header">
-                    <h2 className="proof-whole-title">Integrated</h2>
-                    <Button
-                        type="button"
-                        size="panel"
-                        lamp={false}
-                        title="Reset integrated loudness, true peak and loudness range"
-                        onClick={onResetLoudness}
-                    >
-                        Reset loudness
-                    </Button>
-                </div>
-                <div className="proof-whole-big" aria-label="Integrated loudness">
-                    {formatLoudnessValue(integratedLufs)}
-                    <small>LUFS</small>
-                </div>
-                <ProofWholeStatus
-                    alertText={alertText}
-                    hasIntegrated={hasIntegrated}
-                    integratedLufs={integratedLufs}
-                    targetLufs={targetLufs}
-                />
-                <dl className="proof-whole-dl">
-                    <div className="proof-whole-row">
-                        <dt>Short-term</dt>
-                        <dd>{`${formatLoudnessValue(shortTermLufs)} LUFS`}</dd>
-                    </div>
-                    <div className="proof-whole-row">
-                        <dt>Loudness range</dt>
-                        <dd>{`${formatLoudnessRange(lra)} LU`}</dd>
-                    </div>
-                </dl>
-            </section>
+            <ProofWholeReadout
+                alertText={alertText}
+                hasIntegrated={hasIntegrated}
+                integratedLufs={integratedLufs}
+                targetLufs={targetLufs}
+                shortTermLufs={shortTermLufs}
+                lra={lra}
+                onResetLoudness={onResetLoudness}
+            />
         </div>
     );
 };
