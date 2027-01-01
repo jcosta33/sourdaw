@@ -41,13 +41,15 @@ function commitWhenChanged(trackId: string, busId: string, level: number): Promi
 export function commitSendLevel(trackId: string, busId: string, level: number): Promise<void> {
     const key = sendCommitKey(trackId, busId);
     const previous = pendingCommits.get(key) ?? Promise.resolve();
-    const run = (): Promise<void> => commitWhenChanged(trackId, busId, level);
+    function run(): Promise<void> {
+        return commitWhenChanged(trackId, busId, level);
+    }
     const commit = previous.then(run, run);
-    const clearPending = (): void => {
+    function clearPending(): void {
         if (pendingCommits.get(key) === commit) {
             pendingCommits.delete(key);
         }
-    };
+    }
     pendingCommits.set(key, commit);
     void commit.then(clearPending, clearPending);
     return commit;

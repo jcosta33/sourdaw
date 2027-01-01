@@ -114,6 +114,7 @@ describe('SendsSection', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         mocks.previewSend.mockReset();
+        mocks.executeAppAction.mockReset();
         mocks.executeAppAction.mockResolvedValue(undefined);
         mocks.tracks = [];
         trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
@@ -280,8 +281,16 @@ describe('SendsSection', () => {
     it('logs a rejected send-level commit, reverts to project truth, and still commits later changes', async () => {
         const restoreError = new Error('engine restore failed');
         const errorSpy = vi.spyOn(logger, 'error').mockImplementation(() => undefined);
+        let rejectFirst: (reason: Error) => void = () => undefined;
         mocks.tracks = [makeBus({ id: 'bus-1', name: 'Reverb' })];
-        mocks.executeAppAction.mockRejectedValueOnce(new Error('conflict')).mockResolvedValueOnce(undefined);
+        mocks.executeAppAction
+            .mockImplementationOnce(
+                () =>
+                    new Promise<void>((_resolve, reject) => {
+                        rejectFirst = reject;
+                    })
+            )
+            .mockResolvedValueOnce(undefined);
         mocks.previewSend.mockImplementationOnce(() => undefined).mockImplementationOnce(() => {
             throw restoreError;
         });
@@ -294,6 +303,19 @@ describe('SendsSection', () => {
             });
 
             await typeLevel('Reverb', '-10');
+
+            expect(sendSlider('Reverb')).toHaveAttribute(
+                'aria-valuenow',
+                String(Math.round(levelToSendPosition(dbToGain(-10))))
+            );
+            expect(screen.getByText('−10.0')).toBeInTheDocument();
+            await vi.waitFor(() => {
+                expect(mocks.executeAppAction).toHaveBeenCalledOnce();
+            });
+
+            await act(async () => {
+                rejectFirst(new Error('conflict'));
+            });
 
             await vi.waitFor(() => {
                 const sendLevelErrors = errorSpy.mock.calls
@@ -325,6 +347,7 @@ describe('SendsSection', () => {
             });
         } finally {
             mocks.previewSend.mockReset();
+            mocks.executeAppAction.mockReset();
             errorSpy.mockRestore();
         }
     });
