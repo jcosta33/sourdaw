@@ -142,7 +142,16 @@ function enginePlays(deviceId: string, paramId: string): number | undefined {
 }
 
 function historyLength(): number {
-    return captureUndoHistory().past.length;
+    let steps = 0;
+    let activeGroupId: string | undefined;
+    for (const entry of captureUndoHistory().past) {
+        if (entry.groupId !== undefined && entry.groupId === activeGroupId) {
+            continue;
+        }
+        activeGroupId = entry.groupId;
+        steps += 1;
+    }
+    return steps;
 }
 
 async function addProofDevice(deviceId: string): Promise<void> {
@@ -901,93 +910,98 @@ describe('Proof parameter undoable edits through real Command and CRDT', () => {
     });
 
     it('refuses a held commit when a peer changes the baseline and restores preview, preserves preview across unrelated commit and target replay, and serializes rapid clicks', async () => {
-        await addProofDevice('a');
-        render(<ProofPanel deviceId="a" />);
-        selectSection('Signal Chain');
-        const inputGainKnob = screen.getByRole('slider', { name: 'Input gain' });
-        const baseHistory = historyLength();
-
-        // 1. Peer changing baseline during held drag refuses commit and restores preview.
-        beginPointerDrag(inputGainKnob, 100, 1);
-        fireEvent.pointerMove(inputGainKnob, { pointerId: 1, clientY: 80 });
-        const heldPreview = Number(inputGainKnob.getAttribute('aria-valuenow'));
-        expect(heldPreview).toBeGreaterThan(0);
-
-        act(() => {
-            mutateCrdtDoc<{ tracks: TrackStoreState }>({
-                id: 'root',
-                changeFn: (doc) => {
-                    const device = doc.tracks.tracks[0]?.devices[0];
-                    if (device) {
-                        device.parameterValues.input_gain = -3;
-                    }
-                },
-            });
-            trackStore.hydrate();
-        });
-
-        fireEvent.pointerUp(inputGainKnob, { pointerId: 1 });
-        await waitFor(() => expect(inputGainKnob).toHaveAttribute('aria-valuenow', '-3'));
-        expect(rawParameter('a', 'input_gain')).toBe(-3);
-        expect(enginePlays('a', 'input_gain')).toBe(-3);
-        expect(historyLength()).toBe(baseHistory);
-
-        // 2. Active drag preview on one control survives an unrelated committed edit and target replay.
-        beginPointerDrag(inputGainKnob, 100, 2);
-        fireEvent.pointerMove(inputGainKnob, { pointerId: 2, clientY: 75 });
-        const survivingPreview = Number(inputGainKnob.getAttribute('aria-valuenow'));
-        expect(survivingPreview).toBeGreaterThan(-3);
-
-        await act(async () => {
-            await executeUserAppAction({
-                type: 'setDeviceParameter',
-                payload: { deviceId: 'a', paramId: 'output_gain', value: -2 },
-            });
-            await selectProofPatch('a', { kind: 'target', target: 'broadcast' });
-        });
-
-        expect(getProofState('a').patch.outputGain).toBe(-2);
-        expect(getProofState('a').patch.target).toBe('broadcast');
-        expect(getProofState('a').patch.inputGain).toBe(survivingPreview);
-        expect(inputGainKnob).toHaveAttribute('aria-valuenow', String(survivingPreview));
-
-        fireEvent.pointerUp(inputGainKnob, { pointerId: 2 });
-        await waitFor(() => expect(rawParameter('a', 'input_gain')).toBe(survivingPreview));
-        expect(historyLength()).toBe(baseHistory + 3);
-
-        // 3. Rapid consecutive clicks on the same device serialize into separate undo steps in order.
-        selectSection('Macros');
-        const originalWait = automergeStorage.waitForAutomergeSnapshotTransaction;
-        const firstStarted = Promise.withResolvers<void>();
-        const releaseFirst = Promise.withResolvers<void>();
-        const waitSpy = vi
-            .spyOn(automergeStorage, 'waitForAutomergeSnapshotTransaction')
-            .mockImplementationOnce(async (transaction) => {
-                firstStarted.resolve();
-                await releaseFirst.promise;
-                return originalWait(transaction);
-            });
+        const restoreRuntimeTracker = installRuntimeAuthorityTracker();
         try {
-            fireEvent.click(screen.getByRole('button', { name: 'EQ module' }));
-            await firstStarted.promise;
-            fireEvent.click(screen.getByRole('button', { name: 'Dynamics module' }));
-            releaseFirst.resolve();
+            await addProofDevice('a');
+            render(<ProofPanel deviceId="a" />);
+            selectSection('Signal Chain');
+            const inputGainKnob = screen.getByRole('slider', { name: 'Input gain' });
+            const baseHistory = historyLength();
 
-            await waitFor(() => expect(historyLength()).toBe(baseHistory + 5));
-            expect(rawParameter('a', 'eq_bypass')).toBe(1);
-            expect(rawParameter('a', 'dyn_bypass')).toBe(1);
+            // 1. Peer changing baseline during held drag refuses commit and restores preview.
+            beginPointerDrag(inputGainKnob, 100, 1);
+            fireEvent.pointerMove(inputGainKnob, { pointerId: 1, clientY: 80 });
+            const heldPreview = Number(inputGainKnob.getAttribute('aria-valuenow'));
+            expect(heldPreview).toBeGreaterThan(0);
 
-            await act(() => undo());
-            expect(rawParameter('a', 'dyn_bypass')).toBeUndefined();
-            expect(rawParameter('a', 'eq_bypass')).toBe(1);
+            act(() => {
+                mutateCrdtDoc<{ tracks: TrackStoreState }>({
+                    id: 'root',
+                    changeFn: (doc) => {
+                        const device = doc.tracks.tracks[0]?.devices[0];
+                        if (device) {
+                            device.parameterValues.input_gain = -3;
+                        }
+                    },
+                });
+                trackStore.hydrate();
+            });
 
-            await act(() => undo());
-            expect(rawParameter('a', 'eq_bypass')).toBeUndefined();
+            fireEvent.pointerUp(inputGainKnob, { pointerId: 1 });
+            await waitFor(() => expect(inputGainKnob).toHaveAttribute('aria-valuenow', '-3'));
+            expect(rawParameter('a', 'input_gain')).toBe(-3);
+            expect(enginePlays('a', 'input_gain')).toBe(-3);
+            expect(historyLength()).toBe(baseHistory);
+
+            // 2. Active drag preview on one control survives an unrelated committed edit and target replay.
+            beginPointerDrag(inputGainKnob, 100, 2);
+            fireEvent.pointerMove(inputGainKnob, { pointerId: 2, clientY: 75 });
+            const survivingPreview = Number(inputGainKnob.getAttribute('aria-valuenow'));
+            expect(survivingPreview).toBeGreaterThan(-3);
+
+            await act(async () => {
+                await executeUserAppAction({
+                    type: 'setDeviceParameter',
+                    payload: { deviceId: 'a', paramId: 'output_gain', value: -2 },
+                });
+                await selectProofPatch('a', { kind: 'target', target: 'broadcast' });
+            });
+
+            expect(getProofState('a').patch.outputGain).toBe(-2);
+            expect(getProofState('a').patch.target).toBe('broadcast');
+            expect(getProofState('a').patch.inputGain).toBe(survivingPreview);
+            expect(inputGainKnob).toHaveAttribute('aria-valuenow', String(survivingPreview));
+
+            fireEvent.pointerUp(inputGainKnob, { pointerId: 2 });
+            await waitFor(() => expect(rawParameter('a', 'input_gain')).toBe(survivingPreview));
+            expect(historyLength()).toBe(baseHistory + 3);
+
+            // 3. Rapid consecutive clicks on the same device serialize into separate undo steps in order.
+            selectSection('Macros');
+            const originalWait = automergeStorage.waitForAutomergeSnapshotTransaction;
+            const firstStarted = Promise.withResolvers<void>();
+            const releaseFirst = Promise.withResolvers<void>();
+            const waitSpy = vi
+                .spyOn(automergeStorage, 'waitForAutomergeSnapshotTransaction')
+                .mockImplementationOnce(async (transaction) => {
+                    firstStarted.resolve();
+                    await releaseFirst.promise;
+                    return originalWait(transaction);
+                });
+            try {
+                fireEvent.click(screen.getByRole('button', { name: 'EQ module' }));
+                await firstStarted.promise;
+                fireEvent.click(screen.getByRole('button', { name: 'Dynamics module' }));
+                releaseFirst.resolve();
+
+                await waitFor(() => expect(historyLength()).toBe(baseHistory + 5));
+                expect(rawParameter('a', 'eq_bypass')).toBe(1);
+                expect(rawParameter('a', 'dyn_bypass')).toBe(1);
+
+                await act(() => undo());
+                expect(rawParameter('a', 'dyn_bypass')).toBeUndefined();
+                expect(rawParameter('a', 'eq_bypass')).toBe(1);
+
+                await act(() => undo());
+                expect(rawParameter('a', 'eq_bypass')).toBeUndefined();
+            } finally {
+                releaseFirst.resolve();
+                waitSpy.mockRestore();
+            }
+            expect(notices).not.toContainEqual(expect.objectContaining({ level: 'error' }));
         } finally {
-            releaseFirst.resolve();
-            waitSpy.mockRestore();
+            restoreRuntimeTracker();
         }
-        expect(notices).not.toContainEqual(expect.objectContaining({ level: 'error' }));
     });
 
     it('preserves a new drag preview on the same parameter while an earlier commit settles', async () => {
@@ -1232,12 +1246,6 @@ describe('Proof parameter undoable edits through real Command and CRDT', () => {
                 ],
             });
             trackStore.set({ ...defaultTrackState, tracks: projectBTracks.tracks });
-            mutateCrdtDoc<{ tracks: Pick<TrackStoreState, 'tracks'> }>({
-                id: 'root',
-                changeFn: (doc) => {
-                    doc.tracks = { tracks: projectBTracks.tracks };
-                },
-            });
             flushAutomergeStorageWrites();
             updateProofPatch({ deviceId: 'a', patch: { inputGain: -4 } });
             proofPatchProjection.ensure('a');

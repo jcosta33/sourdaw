@@ -39,6 +39,21 @@ function matchesOrReconciled(next: number, prev: number, reconciledAndUnheld: bo
     return Object.is(next, prev) || reconciledAndUnheld;
 }
 
+function hasOnlyTargetChanged(patch: ProofPatch, previousPatch: { patch: ProofPatch; snapshot: string }): boolean {
+    if (patch.target === previousPatch.patch.target && patch.targetLufs === previousPatch.patch.targetLufs) {
+        return false;
+    }
+    return (
+        getProofPatchSnapshot({
+            ...patch,
+            name: previousPatch.patch.name,
+            presetId: previousPatch.patch.presetId,
+            target: previousPatch.patch.target,
+            targetLufs: previousPatch.patch.targetLufs,
+        }) === previousPatch.snapshot
+    );
+}
+
 function shouldPreserveActivePreview(input: {
     hasPreview: boolean;
     reconciledPatch: boolean;
@@ -61,15 +76,7 @@ function shouldPreserveActivePreview(input: {
         ceilingHeld,
         lookaheadHeld,
     } = input;
-    const onlyTargetChanged =
-        getProofPatchSnapshot({
-            ...patch,
-            name: previousPatch.patch.name,
-            presetId: previousPatch.patch.presetId,
-            target: previousPatch.patch.target,
-            targetLufs: previousPatch.patch.targetLufs,
-        }) === previousPatch.snapshot;
-    if (onlyTargetChanged) {
+    if (hasOnlyTargetChanged(patch, previousPatch)) {
         return true;
     }
     const ceilingOk = matchesOrReconciled(

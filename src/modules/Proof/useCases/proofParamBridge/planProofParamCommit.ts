@@ -56,7 +56,8 @@ function evaluateCandidateWrite(input: {
     const { origin, liveDevice, paramId, value, forceWriteAllKeys } = input;
     const baseline = proofParamOrigin.readBaseline(liveDevice.parameterValues, paramId);
     const effectiveBaseline = baseline.present ? baseline.value : proofParamOrigin.readAbsentValue(liveDevice, paramId);
-    if (!Object.is(effectiveBaseline, value)) {
+    const sameValue = effectiveBaseline === value || Object.is(effectiveBaseline, value);
+    if (!sameValue) {
         return {
             present: baseline.present,
             effectiveChange: true,

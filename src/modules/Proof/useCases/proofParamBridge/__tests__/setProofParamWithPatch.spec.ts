@@ -40,16 +40,20 @@ vi.mock('#/modules/Arrangement/stores', () => ({
 // The door every live Proof write reaches the DSP through, and the only one a
 // natively carried body is behind. Asserting on it rather than on the worklet
 // bridge is what says a panel gesture is heard by whichever carrier is sounding.
-vi.mock('#/modules/AudioEngine/useCases', () => ({
-    updateDeviceParam: vi.fn(),
-    updateDevicePatch: vi.fn(),
-    captureDeviceParameterRuntimeWriteAuthority: () => ({
-        owner: Symbol(),
-        canCommit: () => true,
-        isCurrent: () => true,
-        release: () => undefined,
-    }),
-}));
+vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
+    return {
+        ...actual,
+        updateDeviceParam: vi.fn(),
+        updateDevicePatch: vi.fn(),
+        captureDeviceParameterRuntimeWriteAuthority: () => ({
+            owner: Symbol(),
+            canCommit: () => true,
+            isCurrent: () => true,
+            release: () => undefined,
+        }),
+    };
+});
 
 vi.mock('#/modules/Command/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/Command/useCases')>();
