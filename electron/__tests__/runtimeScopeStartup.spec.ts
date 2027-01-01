@@ -197,7 +197,7 @@ describe('actual main entry scoped startup', () => {
         expect(state.windows).toHaveLength(0);
     });
 
-    it.each([false, true])('checks native directory identity at startup (foreign root: %s)', async (foreign) => {
+    const startWithNativeReceipt = async (foreign: boolean) => {
         const root = fixture();
         const otherRoot = foreign ? fixture() : root;
         vi.stubEnv('SOURDAW_DESKTOP_RUNTIME_SCOPE_ROOT', root);
@@ -238,18 +238,24 @@ describe('actual main entry scoped startup', () => {
         await import('../main.js');
         state.ready.resolve();
         await vi.waitFor(() => expect(state.exit).toHaveBeenCalledWith(1));
-        if (foreign) {
-            expect(state.fork).not.toHaveBeenCalled();
-            expect(console.error).toHaveBeenCalledWith(
-                '[shell] private runtime startup refused: Error: The native runtime scope receipt mismatches root'
-            );
-        } else {
-            expect(state.fork).toHaveBeenCalledOnce();
-            expect(Host.withRuntimeScopeV1).toHaveBeenCalledExactlyOnceWith(expect.any(Function), root);
-        }
+        return { root, Host };
+    };
+
+    it('admits the selected directory through the native resolver', async () => {
+        const { root, Host } = await startWithNativeReceipt(false);
+        expect(Host.withRuntimeScopeV1).toHaveBeenCalledExactlyOnceWith(expect.any(Function), root);
+        expect(state.fork).toHaveBeenCalledOnce();
         expect(state.windows).toHaveLength(0);
     });
 
+    it('refuses a foreign native directory before the scan fork', async () => {
+        await startWithNativeReceipt(true);
+        expect(state.fork).not.toHaveBeenCalled();
+        expect(console.error).toHaveBeenCalledWith(
+            '[shell] private runtime startup refused: Error: The native runtime scope receipt mismatches root'
+        );
+        expect(state.windows).toHaveLength(0);
+    });
     it('passes the frozen canonical selection to the production scan fork adapter', async () => {
         const root = fixture();
         vi.stubEnv('SOURDAW_DESKTOP_RUNTIME_SCOPE_ROOT', root);
