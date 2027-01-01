@@ -64,10 +64,8 @@ export function useClipAudioPreview(audioBufferId: string | undefined): {
     peaks: number[] | null;
     sourceDurationSeconds: number | null;
 } {
-    const buffer = useSyncExternalStore(
-        audioBufferId ? subscribeToAudioBufferCache : subscribeNoop,
-        () => readCachedBufferOrNull(audioBufferId)
-    );
+    const subscribe = audioBufferId ? subscribeToAudioBufferCache : subscribeNoop;
+    const buffer = useSyncExternalStore(subscribe, () => readCachedBufferOrNull(audioBufferId));
     const peaks = readPreviewPeaks(audioBufferId, buffer);
     const sourceDurationSeconds = buffer ? buffer.duration : null;
 
@@ -109,6 +107,40 @@ function formatAudioSourceSummary(buffer: AudioBuffer | null): string {
     return `${duration}, ${sampleRate}, ${channels}`;
 }
 
+function AudioSourceDetails({
+    buffer,
+    audioBufferId,
+}: {
+    buffer: AudioBuffer | null;
+    audioBufferId?: string;
+}): ReactElement {
+    if (buffer === null) {
+        return <p className="text-[11px] leading-[15px] text-text-tertiary">No audio buffer loaded.</p>;
+    }
+    const duration = formatDurationClock(buffer.duration);
+    const sampleRate = formatSampleRate(buffer.sampleRate);
+    const channels = formatChannelLayout(buffer.numberOfChannels);
+
+    return (
+        <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[11px] leading-[15px]">
+            <dt className="text-text-tertiary">Duration</dt>
+            <dd className="text-right tabular-nums text-text-secondary">{duration}</dd>
+            <dt className="text-text-tertiary">Sample rate</dt>
+            <dd className="text-right tabular-nums text-text-secondary">{sampleRate}</dd>
+            <dt className="text-text-tertiary">Channels</dt>
+            <dd className="text-right text-text-secondary">{channels}</dd>
+            {audioBufferId ? (
+                <>
+                    <dt className="text-text-tertiary">Buffer ID</dt>
+                    <dd className="truncate text-right tabular-nums text-text-tertiary" title={audioBufferId}>
+                        {audioBufferId}
+                    </dd>
+                </>
+            ) : null}
+        </dl>
+    );
+}
+
 type ClipAudioSourceRowProps = {
     audioBufferId?: string;
 };
@@ -119,30 +151,7 @@ export const ClipAudioSourceRow = ({ audioBufferId }: ClipAudioSourceRowProps): 
 
     return (
         <InspectorFoldRow name="Audio source" value={summary}>
-            {buffer ? (
-                <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[11px] leading-[15px]">
-                    <dt className="text-text-tertiary">Duration</dt>
-                    <dd className="text-right tabular-nums text-text-secondary">
-                        {formatDurationClock(buffer.duration)}
-                    </dd>
-                    <dt className="text-text-tertiary">Sample rate</dt>
-                    <dd className="text-right tabular-nums text-text-secondary">
-                        {formatSampleRate(buffer.sampleRate)}
-                    </dd>
-                    <dt className="text-text-tertiary">Channels</dt>
-                    <dd className="text-right text-text-secondary">{formatChannelLayout(buffer.numberOfChannels)}</dd>
-                    {audioBufferId ? (
-                        <>
-                            <dt className="text-text-tertiary">Buffer ID</dt>
-                            <dd className="truncate text-right tabular-nums text-text-tertiary" title={audioBufferId}>
-                                {audioBufferId}
-                            </dd>
-                        </>
-                    ) : null}
-                </dl>
-            ) : (
-                <p className="text-[11px] leading-[15px] text-text-tertiary">No audio buffer loaded.</p>
-            )}
+            <AudioSourceDetails buffer={buffer} audioBufferId={audioBufferId} />
         </InspectorFoldRow>
     );
 };

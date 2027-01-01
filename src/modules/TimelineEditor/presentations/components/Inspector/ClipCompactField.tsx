@@ -43,17 +43,7 @@ const INTERACTIVE_FIELD_CLASS_NAME = [
 const DRAG_THRESHOLD_PX = 3;
 const PX_PER_STEP = 6;
 
-function snapAndClamp({
-    raw,
-    min,
-    max,
-    step,
-}: {
-    raw: number;
-    min: number;
-    max: number;
-    step: number;
-}): number {
+function snapAndClamp({ raw, min, max, step }: { raw: number; min: number; max: number; step: number }): number {
     if (!(step > 0)) {
         return Math.max(min, Math.min(max, raw));
     }

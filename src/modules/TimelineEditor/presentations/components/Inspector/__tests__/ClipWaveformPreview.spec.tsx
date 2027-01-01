@@ -43,11 +43,7 @@ describe('ClipWaveformPreview', () => {
         const onFadeInPreview = vi.fn();
         const onFadeInCommit = vi.fn();
         const { container } = render(
-            <ClipWaveformPreview
-                {...baseProps}
-                onFadeInPreview={onFadeInPreview}
-                onFadeInCommit={onFadeInCommit}
-            />
+            <ClipWaveformPreview {...baseProps} onFadeInPreview={onFadeInPreview} onFadeInCommit={onFadeInCommit} />
         );
 
         const svg = screen.getByRole('img', { name: baseProps.ariaLabel });
@@ -115,11 +111,7 @@ describe('ClipWaveformPreview', () => {
         const onFadeInCommit = vi.fn();
         const onPreviewCancel = vi.fn();
         const { container } = render(
-            <ClipWaveformPreview
-                {...baseProps}
-                onFadeInCommit={onFadeInCommit}
-                onPreviewCancel={onPreviewCancel}
-            />
+            <ClipWaveformPreview {...baseProps} onFadeInCommit={onFadeInCommit} onPreviewCancel={onPreviewCancel} />
         );
 
         const svg = screen.getByRole('img', { name: baseProps.ariaLabel });

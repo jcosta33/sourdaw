@@ -51,13 +51,7 @@ vi.mock('#/components/ui/button', () => ({
         'aria-label'?: string;
         'aria-expanded'?: boolean;
     }) => (
-        <button
-            type="button"
-            onClick={onClick}
-            disabled={disabled}
-            aria-label={ariaLabel}
-            aria-expanded={ariaExpanded}
-        >
+        <button type="button" onClick={onClick} disabled={disabled} aria-label={ariaLabel} aria-expanded={ariaExpanded}>
             {children}
         </button>
     ),
@@ -69,9 +63,7 @@ vi.mock('#/components/ui/slider', () => ({
     ),
 }));
 
-vi.mock('#/modules/AiGeneration/useCases', () => ({
-    handleAiDenoiseClip: vi.fn(),
-}));
+vi.mock('#/modules/AiGeneration/useCases', () => ({ handleAiDenoiseClip: vi.fn() }));
 
 vi.mock('#/modules/AiRuntime/useCases', () => ({ notifyAiChange: vi.fn() }));
 vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: vi.fn() }));

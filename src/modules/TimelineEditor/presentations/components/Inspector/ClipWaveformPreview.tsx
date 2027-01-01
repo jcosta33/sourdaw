@@ -153,6 +153,19 @@ function releaseSvgCapture(svg: SVGSVGElement | null, pointerId: number): void {
     }
 }
 
+function startValueFor(kind: HandleKind, props: ClipWaveformPreviewProps): number {
+    if (kind === 'fadeIn') {
+        return props.fadeInBeats;
+    }
+    if (kind === 'fadeOut') {
+        return props.fadeOutBeats;
+    }
+    if (kind === 'trimStart') {
+        return props.startBeat;
+    }
+    return props.endBeat;
+}
+
 function computeHandleTarget({
     kind,
     startValue,
@@ -214,19 +227,6 @@ function useWaveformHandleDrag(props: ClipWaveformPreviewProps, geometry: Wavefo
     const svgRef = useRef<SVGSVGElement>(null);
     const dragRef = useRef<HandleDragState | null>(null);
 
-    const startValueFor = (kind: HandleKind): number => {
-        if (kind === 'fadeIn') {
-            return props.fadeInBeats;
-        }
-        if (kind === 'fadeOut') {
-            return props.fadeOutBeats;
-        }
-        if (kind === 'trimStart') {
-            return props.startBeat;
-        }
-        return props.endBeat;
-    };
-
     const beginDrag = (kind: HandleKind, event: PointerEvent<SVGGElement>): void => {
         if (event.button !== 0 || dragRef.current !== null) {
             return;
@@ -234,7 +234,7 @@ function useWaveformHandleDrag(props: ClipWaveformPreviewProps, geometry: Wavefo
         event.stopPropagation();
         const rectWidth = svgRef.current?.getBoundingClientRect().width ?? 0;
         const svgScale = rectWidth > 0 ? PREVIEW_WIDTH / rectWidth : 1;
-        const startValue = startValueFor(kind);
+        const startValue = startValueFor(kind, props);
         dragRef.current = {
             kind,
             pointerId: event.pointerId,
@@ -301,6 +301,56 @@ function useWaveformHandleDrag(props: ClipWaveformPreviewProps, geometry: Wavefo
     };
 }
 
+function FadeHandle({
+    kind,
+    x,
+    beginDrag,
+}: {
+    kind: 'fadeIn' | 'fadeOut';
+    x: number;
+    beginDrag: (kind: HandleKind, event: PointerEvent<SVGGElement>) => void;
+}): ReactElement {
+    return (
+        <g data-handle={kind} className="cursor-ew-resize" onPointerDown={(event) => beginDrag(kind, event)}>
+            <rect x={x - 8} y={0} width={16} height={16} fill="transparent" />
+            <rect
+                x={x - FADE_GRIP_SIZE / 2}
+                y={FADE_TOP_Y - FADE_GRIP_SIZE / 2}
+                width={FADE_GRIP_SIZE}
+                height={FADE_GRIP_SIZE}
+                fill="var(--color-text-primary)"
+            />
+        </g>
+    );
+}
+
+function TrimHandle({
+    kind,
+    x,
+    beginDrag,
+}: {
+    kind: 'trimStart' | 'trimEnd';
+    x: number;
+    beginDrag: (kind: HandleKind, event: PointerEvent<SVGGElement>) => void;
+}): ReactElement {
+    const hitX = Math.min(PREVIEW_WIDTH - 12, Math.max(0, x - 6));
+    const gripX = Math.max(0, Math.min(PREVIEW_WIDTH - TRIM_GRIP_WIDTH, x - TRIM_GRIP_WIDTH / 2));
+
+    return (
+        <g data-handle={kind} className="cursor-ew-resize" onPointerDown={(event) => beginDrag(kind, event)}>
+            <rect x={hitX} y={0} width={12} height={PREVIEW_HEIGHT} fill="transparent" />
+            <line x1={x} y1={0} x2={x} y2={PREVIEW_HEIGHT} stroke="var(--color-text-secondary)" />
+            <rect
+                x={gripX}
+                y={MID_Y - TRIM_GRIP_HEIGHT / 2}
+                width={TRIM_GRIP_WIDTH}
+                height={TRIM_GRIP_HEIGHT}
+                fill="var(--color-text-secondary)"
+            />
+        </g>
+    );
+}
+
 function WaveformHandles({
     geometry,
     beginDrag,
@@ -311,77 +361,17 @@ function WaveformHandles({
     const { trimStartX, trimEndX, fadeInPx, fadeOutPx } = geometry;
     const fadeInX = trimStartX + fadeInPx;
     const fadeOutX = trimEndX - fadeOutPx;
-    const startGripX = Math.max(0, Math.min(PREVIEW_WIDTH - TRIM_GRIP_WIDTH, trimStartX - TRIM_GRIP_WIDTH / 2));
-    const endGripX = Math.max(0, Math.min(PREVIEW_WIDTH - TRIM_GRIP_WIDTH, trimEndX - TRIM_GRIP_WIDTH / 2));
+    const fadeInLine = `M${trimStartX} ${MID_Y}L${fadeInX} ${FADE_TOP_Y}`;
+    const fadeOutLine = `M${fadeOutX} ${FADE_TOP_Y}L${trimEndX} ${MID_Y}`;
+    const fadeLinePath = `${fadeInLine}${fadeOutLine}`;
 
     return (
         <>
-            <path
-                d={`M${trimStartX} ${MID_Y}L${fadeInX} ${FADE_TOP_Y}M${fadeOutX} ${FADE_TOP_Y}L${trimEndX} ${MID_Y}`}
-                stroke="var(--color-text-primary)"
-                strokeWidth="1"
-                fill="none"
-            />
-            <g data-handle="fadeIn" className="cursor-ew-resize" onPointerDown={(event) => beginDrag('fadeIn', event)}>
-                <rect x={fadeInX - 8} y={0} width={16} height={16} fill="transparent" />
-                <rect
-                    x={fadeInX - FADE_GRIP_SIZE / 2}
-                    y={FADE_TOP_Y - FADE_GRIP_SIZE / 2}
-                    width={FADE_GRIP_SIZE}
-                    height={FADE_GRIP_SIZE}
-                    fill="var(--color-text-primary)"
-                />
-            </g>
-            <g
-                data-handle="fadeOut"
-                className="cursor-ew-resize"
-                onPointerDown={(event) => beginDrag('fadeOut', event)}
-            >
-                <rect x={fadeOutX - 8} y={0} width={16} height={16} fill="transparent" />
-                <rect
-                    x={fadeOutX - FADE_GRIP_SIZE / 2}
-                    y={FADE_TOP_Y - FADE_GRIP_SIZE / 2}
-                    width={FADE_GRIP_SIZE}
-                    height={FADE_GRIP_SIZE}
-                    fill="var(--color-text-primary)"
-                />
-            </g>
-            <g
-                data-handle="trimStart"
-                className="cursor-ew-resize"
-                onPointerDown={(event) => beginDrag('trimStart', event)}
-            >
-                <rect x={Math.max(0, trimStartX - 6)} y={0} width={12} height={PREVIEW_HEIGHT} fill="transparent" />
-                <line x1={trimStartX} y1={0} x2={trimStartX} y2={PREVIEW_HEIGHT} stroke="var(--color-text-secondary)" />
-                <rect
-                    x={startGripX}
-                    y={MID_Y - TRIM_GRIP_HEIGHT / 2}
-                    width={TRIM_GRIP_WIDTH}
-                    height={TRIM_GRIP_HEIGHT}
-                    fill="var(--color-text-secondary)"
-                />
-            </g>
-            <g
-                data-handle="trimEnd"
-                className="cursor-ew-resize"
-                onPointerDown={(event) => beginDrag('trimEnd', event)}
-            >
-                <rect
-                    x={Math.min(PREVIEW_WIDTH - 12, Math.max(0, trimEndX - 6))}
-                    y={0}
-                    width={12}
-                    height={PREVIEW_HEIGHT}
-                    fill="transparent"
-                />
-                <line x1={trimEndX} y1={0} x2={trimEndX} y2={PREVIEW_HEIGHT} stroke="var(--color-text-secondary)" />
-                <rect
-                    x={endGripX}
-                    y={MID_Y - TRIM_GRIP_HEIGHT / 2}
-                    width={TRIM_GRIP_WIDTH}
-                    height={TRIM_GRIP_HEIGHT}
-                    fill="var(--color-text-secondary)"
-                />
-            </g>
+            <path d={fadeLinePath} stroke="var(--color-text-primary)" strokeWidth="1" fill="none" />
+            <FadeHandle kind="fadeIn" x={fadeInX} beginDrag={beginDrag} />
+            <FadeHandle kind="fadeOut" x={fadeOutX} beginDrag={beginDrag} />
+            <TrimHandle kind="trimStart" x={trimStartX} beginDrag={beginDrag} />
+            <TrimHandle kind="trimEnd" x={trimEndX} beginDrag={beginDrag} />
         </>
     );
 }
@@ -411,6 +401,7 @@ export const ClipWaveformPreview = (props: ClipWaveformPreviewProps): ReactEleme
     });
     const drag = useWaveformHandleDrag(props, geometry);
     const paths = buildWaveformPaths(props.peaks, geometry);
+    const activeWidth = Math.max(0, geometry.trimEndX - geometry.trimStartX);
 
     return (
         <div
@@ -427,19 +418,14 @@ export const ClipWaveformPreview = (props: ClipWaveformPreviewProps): ReactEleme
             >
                 <defs>
                     <clipPath id={clipPathId}>
-                        <rect
-                            x={geometry.trimStartX}
-                            y={0}
-                            width={Math.max(0, geometry.trimEndX - geometry.trimStartX)}
-                            height={PREVIEW_HEIGHT}
-                        />
+                        <rect x={geometry.trimStartX} y={0} width={activeWidth} height={PREVIEW_HEIGHT} />
                     </clipPath>
                 </defs>
                 {paths ? <path d={paths.allPath} fill="var(--color-screen-label)" opacity="0.35" /> : null}
                 <rect
                     x={geometry.trimStartX}
                     y={0}
-                    width={Math.max(0, geometry.trimEndX - geometry.trimStartX)}
+                    width={activeWidth}
                     height={PREVIEW_HEIGHT}
                     fill="color-mix(in oklab, var(--clip-wave-color) 20%, var(--color-screen))"
                 />

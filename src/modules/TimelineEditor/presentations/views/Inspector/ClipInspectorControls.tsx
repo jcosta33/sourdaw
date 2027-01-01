@@ -31,8 +31,7 @@ const FOLLOW_ACTION_VALUES: readonly FollowAction[] = [
     'play_last',
 ];
 
-const SELECTED_SWATCH_SHADOW =
-    'inset 0 0 0 1.5px var(--color-text-primary), inset 0 0 0 4px var(--color-bg-panel)';
+const SELECTED_SWATCH_SHADOW = 'inset 0 0 0 1.5px var(--color-text-primary), inset 0 0 0 4px var(--color-bg-panel)';
 
 function parseFollowAction(value: string): FollowAction | null {
     for (const candidate of FOLLOW_ACTION_VALUES) {
@@ -110,6 +109,18 @@ function useShiftFineStep(): boolean {
     return fineGainStep;
 }
 
+function ClipLengthReadout({ text, unit }: { text: string; unit?: string }): ReactElement {
+    return (
+        <div className="flex flex-col items-end gap-1">
+            <span className="text-caption leading-[15px] text-text-tertiary">Length</span>
+            <span className="flex items-baseline gap-0.5 whitespace-nowrap text-[19px] leading-6 [font-weight:var(--weight-large)] tabular-nums text-text-primary">
+                <span>{text}</span>
+                {unit ? <span className="text-caption leading-none text-text-tertiary">{unit}</span> : null}
+            </span>
+        </div>
+    );
+}
+
 export function ClipGainSection({
     clip,
     meter,
@@ -157,15 +168,7 @@ export function ClipGainSection({
                     dragBasis={`${clip.id}:${clip.gain}`}
                     resetValue={0}
                 />
-                <div className="flex flex-col items-end gap-1">
-                    <span className="text-caption leading-[15px] text-text-tertiary">Length</span>
-                    <span className="flex items-baseline gap-0.5 whitespace-nowrap text-[19px] leading-6 [font-weight:var(--weight-large)] tabular-nums text-text-primary">
-                        <span>{lengthDisplay.text}</span>
-                        {lengthDisplay.unit ? (
-                            <span className="text-caption leading-none text-text-tertiary">{lengthDisplay.unit}</span>
-                        ) : null}
-                    </span>
-                </div>
+                <ClipLengthReadout text={lengthDisplay.text} unit={lengthDisplay.unit} />
             </div>
             <div role="presentation" onKeyDown={claimRemoveKey}>
                 <Slider
@@ -209,34 +212,17 @@ export function ClipFollowActionRow({ clip }: { clip: Clip }): ReactElement {
                 onChange={(event) => {
                     void executeUserAppAction({
                         type: 'setClipFollowAction',
-                        payload: {
-                            clipId: clip.id,
-                            followAction: parseFollowAction(event.target.value),
-                        },
+                        payload: { clipId: clip.id, followAction: parseFollowAction(event.target.value) },
                     });
                 }}
             >
-                <option className="bg-bg-overlay" value="none">
-                    None
-                </option>
-                <option className="bg-bg-overlay" value="stop">
-                    Stop
-                </option>
-                <option className="bg-bg-overlay" value="play_next">
-                    Play Next
-                </option>
-                <option className="bg-bg-overlay" value="play_previous">
-                    Play Previous
-                </option>
-                <option className="bg-bg-overlay" value="play_first">
-                    Play First
-                </option>
-                <option className="bg-bg-overlay" value="play_last">
-                    Play Last
-                </option>
-                <option className="bg-bg-overlay" value="play_random">
-                    Play Random
-                </option>
+                <option className="bg-bg-overlay" value="none">None</option>
+                <option className="bg-bg-overlay" value="stop">Stop</option>
+                <option className="bg-bg-overlay" value="play_next">Play Next</option>
+                <option className="bg-bg-overlay" value="play_previous">Play Previous</option>
+                <option className="bg-bg-overlay" value="play_first">Play First</option>
+                <option className="bg-bg-overlay" value="play_last">Play Last</option>
+                <option className="bg-bg-overlay" value="play_random">Play Random</option>
             </DawCompactSelect>
         </div>
     );
@@ -256,22 +242,13 @@ export function ClipStretchModeRow({ clip }: { clip: Clip }): ReactElement {
                 onChange={(event) => {
                     void executeUserAppAction({
                         type: 'setClipStretchMode',
-                        payload: {
-                            clipId: clip.id,
-                            mode: parseStretchMode(event.target.value),
-                        },
+                        payload: { clipId: clip.id, mode: parseStretchMode(event.target.value) },
                     });
                 }}
             >
-                <option className="bg-bg-overlay" value="off">
-                    Off
-                </option>
-                <option className="bg-bg-overlay" value="repitch">
-                    Repitch
-                </option>
-                <option className="bg-bg-overlay" value="timestretch">
-                    Timestretch
-                </option>
+                <option className="bg-bg-overlay" value="off">Off</option>
+                <option className="bg-bg-overlay" value="repitch">Repitch</option>
+                <option className="bg-bg-overlay" value="timestretch">Timestretch</option>
             </DawCompactSelect>
         </div>
     );
@@ -290,10 +267,7 @@ export function ClipStatusButtons({ clip }: { clip: Clip }): ReactElement {
                 onClick={() => {
                     void executeUserAppAction({
                         type: 'muteClip',
-                        payload: {
-                            clipId: clip.id,
-                            muted: !(clip.muted ?? false),
-                        },
+                        payload: { clipId: clip.id, muted: !(clip.muted ?? false) },
                     });
                 }}
             >
@@ -309,10 +283,7 @@ export function ClipStatusButtons({ clip }: { clip: Clip }): ReactElement {
                 onClick={() => {
                     void executeUserAppAction({
                         type: 'lockClip',
-                        payload: {
-                            clipId: clip.id,
-                            locked: !(clip.locked ?? false),
-                        },
+                        payload: { clipId: clip.id, locked: !(clip.locked ?? false) },
                     });
                 }}
             >
