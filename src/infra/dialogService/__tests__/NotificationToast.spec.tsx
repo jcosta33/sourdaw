@@ -12,9 +12,14 @@ import { onNotification } from '../onNotification';
 
 const notifyHandlerRef: { current: null | ((payload: NotifyPayload) => void) } = { current: null };
 
-function notify(message: string, level: NotifyPayload['level'], action?: NotificationAction): void {
+function notify(
+    message: string,
+    level: NotifyPayload['level'],
+    action?: NotificationAction,
+    secondaryActions?: readonly NotificationAction[]
+): void {
     act(() => {
-        notifyHandlerRef.current!({ message, level, action });
+        notifyHandlerRef.current!({ message, level, action, secondaryActions });
     });
 }
 
@@ -338,6 +343,84 @@ describe('NotificationToast', () => {
         const toast = await showNotice();
 
         expect(within(toast).getAllByRole('button')).toEqual([getDismiss()]);
+    });
+
+    it('renders primary and secondary action buttons and runs the clicked secondary action', async () => {
+        render(<NotificationToast />);
+        const retry = vi.fn(() => true);
+        const chooseAnother = vi.fn(() => true);
+        const downloadCopy = vi.fn(() => true);
+        notify(
+            'Could not save to folder "Tracks".',
+            'error',
+            { label: 'Try again', isValid: () => true, execute: retry },
+            [
+                {
+                    label: 'Choose another folder',
+                    isValid: () => true,
+                    execute: chooseAnother,
+                    successMessage: 'Saved to the project folder.',
+                },
+                { label: 'Download copy', isValid: () => true, execute: downloadCopy },
+            ]
+        );
+
+        const toast = getToast();
+        const primaryButton = within(toast).getByRole('button', { name: 'Try again' });
+        const chooseButton = within(toast).getByRole('button', { name: 'Choose another folder' });
+        const downloadButton = within(toast).getByRole('button', { name: 'Download copy' });
+
+        expect(primaryButton).toHaveAttribute('data-variant', 'default');
+        expect(chooseButton).toHaveAttribute('data-variant', 'ghost');
+        expect(downloadButton).toHaveAttribute('data-variant', 'ghost');
+
+        await act(async () => {
+            fireEvent.click(chooseButton);
+        });
+
+        expect(chooseAnother).toHaveBeenCalledOnce();
+        expect(retry).not.toHaveBeenCalled();
+        expect(downloadCopy).not.toHaveBeenCalled();
+        expect(within(toast).getByRole('status')).toHaveTextContent('Saved to the project folder.');
+        expect(within(toast).queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+    });
+
+    it('shows the running indicator only on the active secondary action while disabling all action buttons', async () => {
+        let finish: (result: boolean) => void = () => {};
+        const primaryExecute = vi.fn(() => true);
+        const secondaryExecute = vi.fn(
+            () =>
+                new Promise<boolean>((resolve) => {
+                    finish = resolve;
+                })
+        );
+        render(<NotificationToast />);
+        notify(
+            'Saved in the browser.',
+            'warning',
+            { label: 'Choose folder', isValid: () => true, execute: primaryExecute },
+            [{ label: 'Download copy', isValid: () => true, execute: secondaryExecute, successMessage: 'Downloaded.' }]
+        );
+
+        const toast = getToast();
+        const primaryButton = within(toast).getByRole('button', { name: 'Choose folder' });
+        const secondaryButton = within(toast).getByRole('button', { name: 'Download copy' });
+
+        fireEvent.click(secondaryButton);
+        fireEvent.click(primaryButton);
+
+        expect(secondaryExecute).toHaveBeenCalledOnce();
+        expect(primaryExecute).not.toHaveBeenCalled();
+        expect(secondaryButton).toHaveAccessibleName('Download copy…');
+        expect(secondaryButton).toHaveAttribute('aria-disabled', 'true');
+        expect(primaryButton).toHaveAccessibleName('Choose folder');
+        expect(primaryButton).toHaveAttribute('aria-disabled', 'true');
+
+        await act(async () => {
+            finish(true);
+        });
+
+        expect(within(toast).getByRole('status')).toHaveTextContent('Downloaded.');
     });
 });
 

@@ -19,6 +19,7 @@ export type NotifyPayload = {
     message: string;
     level: 'info' | 'success' | 'warning' | 'error';
     action?: NotificationAction;
+    secondaryActions?: readonly NotificationAction[];
 };
 
 /** One of several things that go. Two may bear one name, so the id tells them apart. */

@@ -15,7 +15,9 @@ export type AppNotification = {
     timestamp: number;
     read: boolean;
     action?: NotificationAction;
+    secondaryActions?: readonly NotificationAction[];
     actionStatus: NotificationActionStatus;
+    runningActionIndex?: number;
     actionFeedback?: string;
     /** Counts the times the same queued notice was raised, so that each one is announced. */
     told: number;
@@ -41,9 +43,15 @@ export const EMPTY_NOTIFICATION_STATE: NotificationState = { items: [], history:
 
 export const notificationStore = createStore<NotificationState>({ initialData: EMPTY_NOTIFICATION_STATE });
 
+function hasAnyAction(notification: Pick<AppNotification, 'action' | 'secondaryActions'>): boolean {
+    return notification.action !== undefined || (notification.secondaryActions?.length ?? 0) > 0;
+}
+
 /** Whether the notice still has an action that can be taken. */
-export function isActionOffered({ action, actionStatus }: AppNotification): boolean {
-    return action !== undefined && actionStatus !== 'success' && actionStatus !== 'stale';
+export function isActionOffered(notification: AppNotification): boolean {
+    return (
+        hasAnyAction(notification) && notification.actionStatus !== 'success' && notification.actionStatus !== 'stale'
+    );
 }
 
 /** An error, or a notice whose action can still be taken, waits for the musician to dismiss it. */
@@ -115,14 +123,14 @@ function enqueueNotification(state: NotificationState, notification: AppNotifica
         return { ...state, items: [...state.items, notification], history };
     }
     // A repeat that has an action replaces the queued copy, whose action belongs to the earlier notice.
-    if (notification.action) {
+    if (hasAnyAction(notification)) {
         return replaceQueued(state, queued, notification, history);
     }
     if (isActionOffered(queued)) {
         return state;
     }
     // A finished offer stays in the history as it ended.
-    if (queued.action) {
+    if (hasAnyAction(queued)) {
         return replaceQueued(state, queued, notification, history);
     }
     if (notification.timestamp - queued.timestamp < RETELL_AFTER_MS) {
@@ -201,7 +209,7 @@ function commit(transition: (state: NotificationState) => NotificationState): vo
     notificationStore.update((state) => transition(state ?? EMPTY_NOTIFICATION_STATE));
 }
 
-export function receiveNotification({ message, level, action }: NotifyPayload): void {
+export function receiveNotification({ message, level, action, secondaryActions }: NotifyPayload): void {
     const notification: AppNotification = {
         id: `notif-${crypto.randomUUID()}`,
         message,
@@ -209,6 +217,7 @@ export function receiveNotification({ message, level, action }: NotifyPayload): 
         timestamp: Date.now(),
         read: false,
         action,
+        secondaryActions,
         actionStatus: 'idle',
         told: 1,
     };
@@ -272,15 +281,31 @@ function requeueUnread(state: NotificationState, id: string): NotificationState 
 function recordActionStatus(
     id: string,
     actionStatus: NotificationActionStatus,
-    actionFeedback: string | undefined
+    actionFeedback: string | undefined,
+    runningActionIndex?: number
 ): void {
     commit((state) => {
-        const recorded = updateNotification(state, id, (entry) => ({ ...entry, actionStatus, actionFeedback }));
+        const recorded = updateNotification(state, id, (entry) => ({
+            ...entry,
+            actionStatus,
+            actionFeedback,
+            runningActionIndex,
+        }));
         if (actionStatus === 'failed' || actionStatus === 'refused') {
             return requeueUnread(recorded, id);
         }
         return recorded;
     });
+}
+
+function resolveActionAt(notification: AppNotification, actionIndex: number): NotificationAction | undefined {
+    if (actionIndex === 0) {
+        return notification.action;
+    }
+    if (actionIndex >= 1) {
+        return notification.secondaryActions?.[actionIndex - 1];
+    }
+    return undefined;
 }
 
 function isStillValid(action: NotificationAction): boolean {
@@ -304,16 +329,16 @@ async function executeAction(id: string, action: NotificationAction): Promise<vo
     }
 }
 
-export async function runNotificationAction(id: string): Promise<void> {
+export async function runNotificationAction(id: string, actionIndex = 0): Promise<void> {
     const state = notificationStore.value ?? EMPTY_NOTIFICATION_STATE;
     // A queued notice can outlive its history entry, which the history limit drops.
     const notification = [...state.history, ...state.items].find((candidate) => candidate.id === id);
-    const action = notification?.action;
+    const action = notification ? resolveActionAt(notification, actionIndex) : undefined;
     if (!notification || !action || notification.actionStatus === 'running') {
         return;
     }
 
-    recordActionStatus(id, 'running', undefined);
+    recordActionStatus(id, 'running', undefined, actionIndex);
 
     if (!isStillValid(action)) {
         recordActionStatus(id, 'stale', action.staleMessage ?? 'This action is no longer available.');
