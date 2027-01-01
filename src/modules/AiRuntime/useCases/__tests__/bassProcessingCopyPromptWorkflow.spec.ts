@@ -913,12 +913,8 @@ describe('bass-processing section copy workflow', () => {
         expect(regionActions[1]?.payload.regionId).toMatch(/^adjr-/u);
         expect(new Set(regionActions.map((action) => action.payload.regionId)).size).toBe(2);
         expect(confirmation?.actionLabels).toEqual([
-            expect.stringContaining(
-                'Copy eq layer "Bass Chorus EQ" on "Bass" from "Chorus One"'
-            ),
-            expect.stringContaining(
-                'Copy compressor layer "Bass Chorus Compression" on "Bass" from "Chorus One"'
-            ),
+            expect.stringContaining('Copy eq layer "Bass Chorus EQ" on "Bass" from "Chorus One"'),
+            expect.stringContaining('Copy compressor layer "Bass Chorus Compression" on "Bass" from "Chorus One"'),
         ]);
         expect(confirmation?.approvalSnapshot.actionLabels).toEqual(confirmation?.actionLabels);
         expect(confirmation?.risk).toEqual({
@@ -1017,9 +1013,7 @@ describe('bass-processing section copy workflow', () => {
             (message) => message.pendingActionConfirmationId === confirmationId
         );
         expect(receipt?.content).toContain('Protected unchanged:');
-        expect(receipt?.content).toContain(
-            'Bass Distortion Drive: 48→0.4 (linear), 56→0.85 (linear), 64→0.4 (linear)'
-        );
+        expect(receipt?.content).toContain('Bass Distortion Drive: 48→0.4 (linear), 56→0.85 (linear), 64→0.4 (linear)');
         expect(receipt?.content).not.toContain('Affected IDs:');
         expect(receipt?.content).not.toContain('auto-bass-distortion-drive');
         expect(receipt?.content).not.toContain(regionActions[0]?.payload.regionId);

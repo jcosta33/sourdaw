@@ -446,13 +446,14 @@ describe('drum bus prompt workflow', () => {
         expect(receipt?.content).not.toContain('Affected IDs:');
         expect(receipt?.content).toContain('Outcome: committed');
         expect(receipt?.content).toContain('Protected unchanged: "Parallel Compression Return"');
-        expect(getPendingActionConfirmation(confirmation?.id ?? '')?.executedActions.map((e) => e.affectedIds)).toEqual([
+        const executedActions = getPendingActionConfirmation(confirmation?.id ?? '')?.executedActions ?? [];
+        expect(executedActions.map((e) => e.affectedIds)).toEqual([
             ['bus-drums', 'track-kick'],
             ['bus-drums', 'track-snare'],
             ['bus-drums', 'track-hats'],
             ['bus-drums', 'track-room'],
         ]);
-        expect(getPendingActionConfirmation(confirmation?.id ?? '')?.executedActions).toHaveLength(4);
+        expect(executedActions).toHaveLength(4);
         expect(undoStore.value?.past).toHaveLength(4);
 
         await undo();

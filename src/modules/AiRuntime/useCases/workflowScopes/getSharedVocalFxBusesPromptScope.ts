@@ -220,6 +220,13 @@ function buildEffectGroup(kind: EffectKind, allSources: readonly EffectSource[])
     };
 }
 
+function resolveTrackOutputName(outputId: string | undefined, context: ProjectContext): string {
+    if (!outputId || outputId === 'master') {
+        return 'master';
+    }
+    return formatContextTrackName(outputId, context) ?? 'output';
+}
+
 function collectTrackProtections(
     track: ProjectContextTrack,
     context: ProjectContext,
@@ -227,10 +234,7 @@ function collectTrackProtections(
     removedDeviceIds: ReadonlySet<string>
 ): Array<{ id: string; name: string }> {
     const trackName = formatContextTrackName(track.id, context) ?? track.name;
-    const outputName =
-        !track.outputId || track.outputId === 'master'
-            ? 'master'
-            : (formatContextTrackName(track.outputId, context) ?? 'output');
+    const outputName = resolveTrackOutputName(track.outputId, context);
     let entries: Array<{ id: string; name: string }>;
     if (isVocal) {
         entries = [

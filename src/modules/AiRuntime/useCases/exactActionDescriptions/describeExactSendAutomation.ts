@@ -21,8 +21,7 @@ export function describeExactSendAutomation(
         .join(', ');
     const ranges = action.payload.ranges
         .map(
-            (range) =>
-                `"${range.sectionName}" ramp beats ${String(range.automationStartBeat)}–${String(range.endBeat)}`
+            (range) => `"${range.sectionName}" ramp beats ${String(range.automationStartBeat)}–${String(range.endBeat)}`
         )
         .join(', ');
     const busName = formatContextTrackName(action.payload.busId, context) ?? action.payload.busName ?? 'bus';

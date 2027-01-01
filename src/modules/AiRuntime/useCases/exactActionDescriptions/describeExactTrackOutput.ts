@@ -16,8 +16,7 @@ export function describeExactTrackOutput(
     const createdTarget = actions.find(
         (candidate) => candidate.type === 'createBus' && candidate.payload.busId === action.payload.outputId
     );
-    const targetName =
-        existingTargetName ?? (createdTarget?.type === 'createBus' ? createdTarget.payload.name : null);
+    const targetName = existingTargetName ?? (createdTarget?.type === 'createBus' ? createdTarget.payload.name : null);
     if (!source || !targetName) {
         return null;
     }

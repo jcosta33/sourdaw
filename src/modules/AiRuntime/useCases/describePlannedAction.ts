@@ -275,7 +275,8 @@ const describerByActionType: { readonly [Type in AppActionType]: PlannedActionDe
             (clip) => `Quantize notes in "${clip.name}" to a ${String(action.payload.gridSize)}-beat grid`
         ),
     editMidiNotes: describeMidiNoteEdit,
-    removeShortMidiOverlaps: (action, context) => describeShortOverlapRemoval(action, context) ?? describeAction(action),
+    removeShortMidiOverlaps: (action, context) =>
+        describeShortOverlapRemoval(action, context) ?? describeAction(action),
     createDrumPreviewBranches: describeDrumPreviewBranches,
     deleteDrumPreviewBranches: describeFromRegistry,
     pruneUnreachableYeastRacks: describeFromRegistry,

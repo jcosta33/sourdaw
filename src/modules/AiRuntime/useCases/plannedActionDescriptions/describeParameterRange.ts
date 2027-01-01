@@ -45,36 +45,60 @@ function describeRamps(payload: ParameterRangePayload): string {
     return `ramping in over ${String(rampIn)} and out over ${String(rampOut)} beats`;
 }
 
+function resolveExistingDeviceParameter(
+    deviceId: string,
+    paramId: string,
+    context: ProjectContext
+): string | null {
+    const existingDevice = context.tracks.flatMap((track) => track.devices).find((device) => device.id === deviceId);
+    if (!existingDevice) {
+        return null;
+    }
+    const descriptor = getPluginById(existingDevice.type);
+    const deviceName = existingDevice.name ?? descriptor?.name ?? existingDevice.type;
+    const paramName =
+        existingDevice.parameters?.find((parameter) => parameter.id === paramId)?.name ??
+        descriptor?.parameters.find((parameter) => parameter.id === paramId)?.name ??
+        paramId;
+    return `device "${deviceName}" parameter "${paramName}"`;
+}
+
+function resolveCreatedDeviceParameter(
+    deviceId: string,
+    paramId: string,
+    actions: readonly AppAction[] | undefined
+): string | null {
+    const createdDevice = actions?.find(
+        (candidate) => candidate.type === 'addDevice' && candidate.payload.deviceId === deviceId
+    );
+    if (createdDevice?.type !== 'addDevice') {
+        return null;
+    }
+    const descriptor = getPluginById(createdDevice.payload.deviceType);
+    const deviceName = descriptor?.name ?? createdDevice.payload.deviceType;
+    const paramName = descriptor?.parameters.find((parameter) => parameter.id === paramId)?.name ?? paramId;
+    return `device "${deviceName}" parameter "${paramName}"`;
+}
+
 function formatDeviceParameterName(
     parameterId: string,
     context: ProjectContext,
     actions: readonly AppAction[] | undefined
 ): string {
     const separatorIndex = parameterId.indexOf(':');
-    const deviceId = separatorIndex > 0 ? parameterId.slice(0, separatorIndex) : '';
-    const paramId = separatorIndex > 0 ? parameterId.slice(separatorIndex + 1) : '';
-    if (!deviceId || !paramId) {
+    if (separatorIndex <= 0) {
         return 'device parameter';
     }
-    const existingDevice = context.tracks.flatMap((track) => track.devices).find((device) => device.id === deviceId);
-    if (existingDevice) {
-        const deviceName = existingDevice.name ?? getPluginById(existingDevice.type)?.name ?? existingDevice.type;
-        const paramName =
-            existingDevice.parameters?.find((parameter) => parameter.id === paramId)?.name ??
-            getPluginById(existingDevice.type)?.parameters.find((parameter) => parameter.id === paramId)?.name ??
-            paramId;
-        return `device "${deviceName}" parameter "${paramName}"`;
+    const deviceId = parameterId.slice(0, separatorIndex);
+    const paramId = parameterId.slice(separatorIndex + 1);
+    if (!paramId) {
+        return 'device parameter';
     }
-    const createdDevice = actions?.find(
-        (candidate) => candidate.type === 'addDevice' && candidate.payload.deviceId === deviceId
+    return (
+        resolveExistingDeviceParameter(deviceId, paramId, context) ??
+        resolveCreatedDeviceParameter(deviceId, paramId, actions) ??
+        'device parameter'
     );
-    if (createdDevice?.type === 'addDevice') {
-        const descriptor = getPluginById(createdDevice.payload.deviceType);
-        const deviceName = descriptor?.name ?? createdDevice.payload.deviceType;
-        const paramName = descriptor?.parameters.find((parameter) => parameter.id === paramId)?.name ?? paramId;
-        return `device "${deviceName}" parameter "${paramName}"`;
-    }
-    return 'device parameter';
 }
 
 function formatParameterName(

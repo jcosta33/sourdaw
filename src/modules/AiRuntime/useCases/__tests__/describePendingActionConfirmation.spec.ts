@@ -150,7 +150,10 @@ describe('describePendingActionConfirmation', () => {
         const result = describePendingActionConfirmation({
             actions: [
                 { type: 'setTrackGain', payload: { trackId: 'track-drums', gainDb: -3 } },
-                { type: 'addDevice', payload: { trackId: 'track-drums', deviceId: 'dev-eq-1', deviceType: 'builtin-eq' } },
+                {
+                    type: 'addDevice',
+                    payload: { trackId: 'track-drums', deviceId: 'dev-eq-1', deviceType: 'builtin-eq' },
+                },
                 { type: 'removeDevice', payload: { deviceId: 'dev-old-reverb' } },
                 { type: 'quantizeNotes', payload: { clipId: 'clip-hook', gridSize: 0.25 } },
             ],
@@ -180,7 +183,7 @@ describe('describePendingActionConfirmation', () => {
         expect(result.protectedUnchanged).toContainEqual({ id: 'track-parallel', name: 'Parallel Compression' });
     });
 
-    it('disambiguates duplicate track names with their track position in labels, content, and protected targets', () => {
+    it('disambiguates duplicate track names in labels, content, and protected targets', () => {
         const duplicateContext: ProjectContext = {
             ...context,
             tracks: [

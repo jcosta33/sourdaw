@@ -485,9 +485,7 @@ describe('describePlannedAction', () => {
                 action: { type: 'glueClips', payload: { clipIds: ['clip-verse', 'clip-chorus'] } },
                 context: midiContext,
             })
-        ).toBe(
-            'Glue MIDI clips "Verse Lead" (beats 0–8) and "Verse Lead" (beats 0–8) on MIDI track "Drums"'
-        );
+        ).toBe('Glue MIDI clips "Verse Lead" (beats 0–8) and "Verse Lead" (beats 0–8) on MIDI track "Drums"');
     });
 
     it('names both sidechain endpoints and direction for confirmation', () => {

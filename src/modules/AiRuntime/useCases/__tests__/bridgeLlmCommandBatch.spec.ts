@@ -1012,13 +1012,14 @@ describe('bridgeLlmCommandBatch', () => {
             });
             const scopeWithSends = getSharedVocalFxBusesPromptScope(contextWithSends, 'rev-1');
             expect(scopeWithSends.status).toBe('request');
-            if (scopeWithSends.status === 'request') {
-                const sendProtection = scopeWithSends.protectedObjects.find(
-                    (item) => item.id === 'track-drums:send:bus-fx-parallel'
-                );
-                expect(sendProtection?.name).toBe('Drums send Parallel Bus level 0.5 post-fader');
-                expect(sendProtection?.name).not.toContain('bus-fx-parallel');
+            if (scopeWithSends.status !== 'request') {
+                throw new Error('Expected request scope');
             }
+            const sendProtection = scopeWithSends.protectedObjects.find(
+                (item) => item.id === 'track-drums:send:bus-fx-parallel'
+            );
+            expect(sendProtection?.name).toBe('Drums send Parallel Bus level 0.5 post-fader');
+            expect(sendProtection?.name).not.toContain('bus-fx-parallel');
 
             const blockedByReadOnly = bridgeLlmCommandBatch({
                 context: sharedFxContext,

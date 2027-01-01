@@ -14,9 +14,7 @@ export function describeAddedDevice(
     const anchor = track?.devices.find((candidate) => candidate.id === action.payload.afterDeviceId);
     if (track && deviceType && action.payload.deviceId) {
         const trackName = formatContextTrackName(track.id, context) ?? track.name;
-        const anchorDescription = anchor
-            ? ` after "${anchor.name ?? anchor.type}"`
-            : ' at the end of the chain';
+        const anchorDescription = anchor ? ` after "${anchor.name ?? anchor.type}"` : ' at the end of the chain';
         return `Insert "${deviceType.name}" on track "${trackName}"${anchorDescription}`;
     }
     return null;
