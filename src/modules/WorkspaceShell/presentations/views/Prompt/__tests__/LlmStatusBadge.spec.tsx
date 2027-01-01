@@ -264,15 +264,15 @@ describe('LlmStatusBadge', () => {
             const onLoad = vi.fn();
             render(<LlmStatusBadge status={{ state: 'idle' }} onLoad={onLoad} />);
             fireEvent.click(screen.getByRole('button', { name: 'Load AI' }));
-            const standard = screen.getByRole('button', { name: /^Standard/ });
+            const pro = screen.getByRole('button', { name: /^Pro/ });
 
             // A native button turns Enter and Space into this click.
-            expect(standard.tagName).toBe('BUTTON');
-            standard.focus();
-            expect(standard).toHaveFocus();
-            fireEvent.click(standard);
+            expect(pro.tagName).toBe('BUTTON');
+            pro.focus();
+            expect(pro).toHaveFocus();
+            fireEvent.click(pro);
 
-            expect(chosenRow()).toBe(standard);
+            expect(chosenRow()).toBe(pro);
             expect(onLoad).not.toHaveBeenCalled();
         });
 
@@ -599,13 +599,13 @@ describe('LlmStatusBadge', () => {
 
         it('selects the largest offered model, not the unoffered default, and loads that one', async () => {
             const onLoad = vi.fn();
-            await openPicker({ state: 'known', totalBytes: 8_000_000_000, gpuBudgetBytes: null }, onLoad);
+            await openPicker({ state: 'known', totalBytes: 3_000_000_000, gpuBudgetBytes: null }, onLoad);
 
             const downloadButton = screen.getByRole('button', { name: /^Download and load/ });
-            expect(downloadButton).toHaveTextContent('Download and load Standard');
+            expect(downloadButton).toHaveTextContent('Download and load Light');
 
             fireEvent.click(downloadButton);
-            expect(onLoad).toHaveBeenCalledWith('Qwen3-4B-q4f16_1-MLC');
+            expect(onLoad).toHaveBeenCalledWith('Qwen3-1.7B-q4f16_1-MLC');
         });
 
         it('states the machine memory and offers no download when no local model fits', async () => {
@@ -634,16 +634,16 @@ describe('LlmStatusBadge', () => {
             hostedLlmProviderStatusStore.set(null);
         });
 
-        // The engine's active model id is the Pro default, which is not what the
-        // picker selects on an 8 GB machine.
-        it('retries with the largest offered model, not the unoffered active default, on an 8 GB machine', () => {
-            machineMemoryStore.set({ state: 'known', totalBytes: 8_000_000_000, gpuBudgetBytes: null });
+        // The engine's active model id is the Standard default, which is not what the
+        // picker selects on a 3 GB machine.
+        it('retries with the largest offered model, not the unoffered active default, on a 3 GB machine', () => {
+            machineMemoryStore.set({ state: 'known', totalBytes: 3_000_000_000, gpuBudgetBytes: null });
             const onLoad = vi.fn();
             render(<LlmStatusBadge status={errorStatus} onLoad={onLoad} />);
 
             fireEvent.click(screen.getByRole('button', { name: 'Retry Model Download' }));
 
-            expect(onLoad).toHaveBeenCalledWith('Qwen3-4B-q4f16_1-MLC');
+            expect(onLoad).toHaveBeenCalledWith('Qwen3-1.7B-q4f16_1-MLC');
         });
 
         it('retries a Qwen model directly on a 64 GB machine, as it always did', () => {

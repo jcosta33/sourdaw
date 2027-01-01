@@ -17,7 +17,7 @@ export type ToolPlanningOutcome =
           /** The provider's own record of the turn that produced these calls; hosted backends only. */
           providerTurn?: HostedProviderTurn;
       }
-    | { status: 'rejected'; reason: string };
+    | { status: 'rejected'; reason: string; userFacingRefusal?: true };
 
 function completeOutcome(toolCalls: ToolCallResult[]): ToolPlanningOutcome {
     return { status: 'complete', toolCalls, proposal: extractAgentPlanProposal(toolCalls) };

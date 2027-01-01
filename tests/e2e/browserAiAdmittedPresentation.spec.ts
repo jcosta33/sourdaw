@@ -58,11 +58,15 @@ test('offers browser model onboarding once a WebGPU device is admitted', async (
     // The download key's label is the per-model contract: it names the
     // selected model, so selecting a row retitles it.
     const downloadButton = page.getByRole('button', { name: /Download and load /i });
-    await expect(downloadButton).toHaveText(/Download and load Pro/);
+    await expect(downloadButton).toHaveText(/Download and load Standard/);
 
     // A row is picked by its name alone: the name is the only element whose whole text is the
     // display name, while a use line may contain it as a substring ("project" holds "Pro").
     // Strict mode makes a second match fail rather than pick a row silently.
+    const pro = rows.filter({ has: page.getByText('Pro', { exact: true }) });
+    await pro.click();
+    await expect(downloadButton).toHaveText(/Download and load Pro/);
+
     const standard = rows.filter({ has: page.getByText('Standard', { exact: true }) });
     await standard.click();
     await expect(downloadButton).toHaveText(/Download and load Standard/);

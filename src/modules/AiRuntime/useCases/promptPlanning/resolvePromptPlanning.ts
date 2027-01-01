@@ -174,6 +174,17 @@ function resolveEarlyOutcome(
         creativeAuthorityFields = readCreativeAuthorityFields(authorityState.creativeAuthority);
     }
     if (planningOutcome.status === 'rejected') {
+        if (planningOutcome.userFacingRefusal === true) {
+            return {
+                kind: 'result',
+                result: createResolutionRejection({
+                    prompt,
+                    applicationToolReceiptFields,
+                    creativeAuthorityFields,
+                    planningOutcome: { kind: 'denied', reason: planningOutcome.reason },
+                }),
+            };
+        }
         return {
             kind: 'result',
             result: createResolutionRejection({

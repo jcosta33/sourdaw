@@ -779,7 +779,8 @@ it('refuses Explain for a 40-track local project that exceeds the local window',
         code: LOCAL_CONTEXT_WINDOW_EXCEEDED_FAILURE_CODE,
         retryable: false,
     });
-    expect(result.planningOutcome).toMatchObject({ kind: 'denied' });
+    expect(result.rejectionReason).toBeUndefined();
+    expect(result.planningOutcome).toEqual({ kind: 'denied', reason: providerResults[0]!.failure!.safeMessage });
     expect(result.actions).toEqual([]);
     expect(result.requiresConfirmation).toBe(false);
     expect(initEngine).not.toHaveBeenCalled();

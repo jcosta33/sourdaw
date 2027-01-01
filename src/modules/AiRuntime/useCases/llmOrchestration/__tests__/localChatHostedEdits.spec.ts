@@ -4,10 +4,23 @@ import { fillCommandPaletteLabelsPort } from '#/app/__tests__/fillCommandPalette
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
+import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
+import { trackStore } from '#/modules/Arrangement/stores';
+import { createTrack } from '#/modules/Arrangement/useCases';
 import { capabilityStore } from '#/modules/BrowserAi/stores';
 import { clearHandlerRegistry } from '#/modules/Command/stores';
+import { clearUndoHistory, resetActionReplayAuthority } from '#/modules/Command/useCases';
+import {
+    createCrdtDoc,
+    registerCrdtStorageRuntime,
+    removeCrdtDoc,
+    resetCrdtProjectAuthority,
+} from '#/modules/CrdtDocument/useCases';
+import { defaultProjectStoreState, projectStore } from '#/modules/Project/stores';
+import { defaultTransportState, transportStore } from '#/modules/Transport/stores';
 
 import { LocalModelDownloadRequiredError } from '../../../errors/LocalModelDownloadRequiredError';
+import { DEFAULT_AGENT_RESOURCE_LIMITS } from '../../../models/AgentResourceLimits';
 import {
     LOCAL_CONTEXT_WINDOW_EXCEEDED_FAILURE_CODE,
     LOCAL_PLANNER_REQUIRED_FAILURE_CODE,
@@ -19,15 +32,24 @@ import { cloudSession } from '../../../repositories/cloudLlm/cloudSession';
 import { engineState } from '../../../repositories/webLlm/engineLifecycleState';
 import { generateWebLlmCompletion } from '../../../repositories/webLlm/generateWebLlmCompletion';
 import { initWebLlmEngine } from '../../../repositories/webLlm/initWebLlmEngine';
+import { agentResourceLimitsStore } from '../../../stores/agentResourceLimitsStore';
+import { clearAiHistory } from '../../../stores/aiActionHistoryStore';
 import { aiBackendPreferenceStore } from '../../../stores/aiBackendPreferenceStore';
+import { chatStore, clearChatMessages } from '../../../stores/chatStore';
 import { hostedLlmProviderStatusStore } from '../../../stores/hostedLlmProviderStatusStore';
 import { llmStatusStore } from '../../../stores/llmStatusStore';
 import { machineMemoryStore } from '../../../stores/machineMemoryStore';
+import { clearPendingActionConfirmations } from '../../../stores/pendingActionConfirmationStore';
 import { HOSTED_PROJECT_EDIT_REMEDY } from '../../../transformers/localContextWindowRefusal';
+import { agentRunLifecycle } from '../../agentRunLifecycle';
+import { type AiChangeNotification } from '../../aiChangeNotificationState';
 import { chooseLocalModel } from '../../aiRuntimeQueries/chooseLocalModel';
 import { resolveLocalModelToAutoLoad } from '../../aiRuntimeQueries/resolveLocalModelToAutoLoad';
 import { describeNoAiBackendRemedy } from '../../describeNoAiBackendRemedy';
 import { parsePromptToActions } from '../../parsePromptToActions';
+import { sendChatMessage } from '../../sendChatMessage';
+import { submitAdmittedPromptRequest } from '../../submitAdmittedPromptRequest';
+import { subscribeAiChangeNotification } from '../../subscribeAiChangeNotification';
 
 registerDeviceEnginePorts();
 fillCommandPaletteLabelsPort();
@@ -178,9 +200,10 @@ describe('local chat and hosted edits', () => {
             expect(initWebLlmEngine).not.toHaveBeenCalled();
             expect(generateWebLlmCompletion).not.toHaveBeenCalled();
             expect(result.actions).toEqual([]);
+            expect(result.rejectionReason).toBeUndefined();
             expect(result.planningOutcome).toEqual({
                 kind: 'denied',
-                reason: `Provider planning rejected: ${HOSTED_PROJECT_EDIT_REMEDY}`,
+                reason: HOSTED_PROJECT_EDIT_REMEDY,
             });
             expect(providerResults).toHaveLength(1);
             expect(providerResults[0]?.failure).toMatchObject({
@@ -230,7 +253,11 @@ describe('local chat and hosted edits', () => {
         expect(generateWebLlmCompletion).not.toHaveBeenCalled();
         expect(providerResults[0]?.failure?.code).toBe(LOCAL_CONTEXT_WINDOW_EXCEEDED_FAILURE_CODE);
         expect(providerResults[0]?.failure?.safeMessage).toContain('Switch to the Pro local model');
-        expect(result.planningOutcome.kind).toBe('denied');
+        expect(result.rejectionReason).toBeUndefined();
+        expect(result.planningOutcome).toEqual({
+            kind: 'denied',
+            reason: providerResults[0]!.failure!.safeMessage,
+        });
     });
 
     it('refuses an oversized Explain request on Standard without suggesting Pro when the machine only offers up to Standard', async () => {
@@ -251,7 +278,11 @@ describe('local chat and hosted edits', () => {
         expect(providerResults[0]?.failure?.code).toBe(LOCAL_CONTEXT_WINDOW_EXCEEDED_FAILURE_CODE);
         expect(providerResults[0]?.failure?.safeMessage).toContain('Use a hosted model for a request this large.');
         expect(providerResults[0]?.failure?.safeMessage).not.toContain('Pro');
-        expect(result.planningOutcome.kind).toBe('denied');
+        expect(result.rejectionReason).toBeUndefined();
+        expect(result.planningOutcome).toEqual({
+            kind: 'denied',
+            reason: providerResults[0]!.failure!.safeMessage,
+        });
     });
 
     it('refuses an Explain request that exceeds Pro 32k context window and points to a hosted model', async () => {
@@ -270,7 +301,11 @@ describe('local chat and hosted edits', () => {
         expect(generateWebLlmCompletion).not.toHaveBeenCalled();
         expect(providerResults[0]?.failure?.code).toBe(LOCAL_CONTEXT_WINDOW_EXCEEDED_FAILURE_CODE);
         expect(providerResults[0]?.failure?.safeMessage).toContain('Use a hosted model for a request this large.');
-        expect(result.planningOutcome.kind).toBe('denied');
+        expect(result.rejectionReason).toBeUndefined();
+        expect(result.planningOutcome).toEqual({
+            kind: 'denied',
+            reason: providerResults[0]!.failure!.safeMessage,
+        });
     });
 
     it('still executes deterministic no-model preset commands with a local model selected and no hosted provider', async () => {
@@ -308,9 +343,10 @@ describe('local chat and hosted edits', () => {
         });
 
         expect(mocks.generateCloudToolCalls).not.toHaveBeenCalled();
+        expect(editResult.rejectionReason).toBeUndefined();
         expect(editResult.planningOutcome).toEqual({
             kind: 'denied',
-            reason: `Provider planning rejected: ${HOSTED_PROJECT_EDIT_REMEDY}`,
+            reason: HOSTED_PROJECT_EDIT_REMEDY,
         });
     });
 
@@ -370,5 +406,103 @@ describe('local chat and hosted edits', () => {
 
         aiBackendPreferenceStore.set('cloud');
         expect(describeNoAiBackendRemedy()).toBe(HOSTED_PROJECT_EDIT_REMEDY);
+    });
+
+    describe('surface delivery of unmasked local refusals', () => {
+        const notifications: AiChangeNotification[] = [];
+        let unsubscribeAiChange: () => void = () => undefined;
+
+        beforeEach(() => {
+            vi.stubGlobal('navigator', {
+                ...navigator,
+                locks: {
+                    request: (_name: string, _options: LockOptions, task: () => unknown) => Promise.resolve(task()),
+                },
+            });
+            configureAutomergeStoragePort(null);
+            resetCrdtProjectAuthority('local chat hosted edits surface test');
+            removeCrdtDoc('root');
+            createCrdtDoc('root');
+            registerCrdtStorageRuntime();
+            trackStore.set({
+                tracks: [createTrack({ id: 'track-bass', name: 'Bass', kind: 'audio' })],
+                selectedTrackId: null,
+                ghostClips: [],
+            });
+            projectStore.set({
+                ...structuredClone(defaultProjectStoreState),
+                loading: false,
+                initialized: true,
+            });
+            transportStore.set({ ...defaultTransportState });
+            clearUndoHistory();
+            resetActionReplayAuthority();
+            clearAiHistory();
+            clearPendingActionConfirmations();
+            clearChatMessages();
+            chatStore.set({ messages: [], isGenerating: false, enableReasoning: false, chatMode: 'prompt' });
+            agentRunLifecycle.clear();
+            agentResourceLimitsStore.set(DEFAULT_AGENT_RESOURCE_LIMITS);
+            notifications.length = 0;
+            unsubscribeAiChange = subscribeAiChangeNotification((notification) => {
+                notifications.push(notification);
+            });
+        });
+
+        afterEach(() => {
+            unsubscribeAiChange();
+            engineState.engine = null;
+            clearChatMessages();
+            clearPendingActionConfirmations();
+            clearAiHistory();
+            clearUndoHistory();
+            resetActionReplayAuthority();
+            agentRunLifecycle.clear();
+            trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
+            configureAutomergeStoragePort(null);
+            removeCrdtDoc('root');
+            vi.unstubAllGlobals();
+        });
+
+        it('renders the hosted-edit remedy verbatim in Chat instead of the generic planning rejection', async () => {
+            await sendChatMessage('turn down the bass track');
+
+            const reply = chatStore.value?.messages.at(-1);
+            expect(reply).toMatchObject({
+                role: 'assistant',
+                content: HOSTED_PROJECT_EDIT_REMEDY,
+                error: HOSTED_PROJECT_EDIT_REMEDY,
+            });
+            expect(reply?.content).not.toContain('could not complete this request');
+        });
+
+        it('renders the Explain context-window shortfall verbatim in Chat instead of the generic planning rejection', async () => {
+            engineState.activeModelId = 'Qwen3-4B-q4f16_1-MLC';
+            engineState.engine = { interruptGenerate: vi.fn(), chat: { completions: { create: vi.fn() } } };
+            mocks.isWebLlmLoaded.mockReturnValue(true);
+
+            await sendChatMessage(STANDARD_OVERFLOW_PROMPT, { mode: 'explain' });
+
+            const reply = chatStore.value?.messages.at(-1);
+            expect(reply?.role).toBe('assistant');
+            expect(reply?.content).toContain('Switch to the Pro local model');
+            expect(reply?.error).toBe(reply?.content);
+            expect(reply?.content).not.toContain('could not complete this request');
+        });
+
+        it('notifies the hosted-edit remedy verbatim on the Prompt Bar instead of the generic planning rejection', async () => {
+            const result = await submitAdmittedPromptRequest({
+                prompt: 'turn down the bass track',
+                source: 'prompt-bar',
+            });
+
+            expect(result.status).toBe('no-op');
+            expect(notifications).toHaveLength(1);
+            expect(notifications[0]).toMatchObject({
+                kind: 'notice',
+                summary: HOSTED_PROJECT_EDIT_REMEDY,
+            });
+            expect(notifications[0]?.summary).not.toContain('could not complete this request');
+        });
     });
 });
