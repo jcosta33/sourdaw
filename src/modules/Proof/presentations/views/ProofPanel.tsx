@@ -9,6 +9,8 @@ import { getProofPatchSnapshot, TARGET_LABELS, type ProofPatch, type ProofTarget
 import { getProofState } from '../../stores/proofStore';
 import { prepareProofPatchSelection } from '../../useCases/prepareProofPatchSelection';
 import { proofLimiterCeiling, proofLimiterLookahead } from '../../useCases/proofParamBridge/proofLimiterCeiling';
+import { proofParamCommit } from '../../useCases/proofParamBridge/proofParamCommit';
+import { proofPatchProjection } from '../../useCases/proofParamBridge/reconcileProofPatch';
 import { reorderChain } from '../../useCases/proofParamBridge/reorderChain';
 import { resetIntegratedMeters } from '../../useCases/proofParamBridge/resetIntegratedMeters';
 import { setProofParamWithPatch } from '../../useCases/proofParamBridge/setProofParamWithPatch';
@@ -28,6 +30,36 @@ import { useProofPanelPatch } from './useProofPanelPatch';
 const TARGET_OPTIONS: { value: ProofTarget; label: string }[] = (
     ['streaming', 'cd', 'club', 'broadcast', 'podcast'] as const
 ).map((value) => ({ value, label: TARGET_LABELS[value] }));
+
+function shouldPreserveActivePreview(input: {
+    hasPreview: boolean;
+    reconciledPatch: boolean;
+    patch: ProofPatch;
+    previousPatch: { patch: ProofPatch; snapshot: string };
+}): boolean {
+    if (!input.hasPreview) {
+        return false;
+    }
+    const { patch, previousPatch, reconciledPatch } = input;
+    const onlyTargetChanged =
+        getProofPatchSnapshot({
+            ...patch,
+            name: previousPatch.patch.name,
+            presetId: previousPatch.patch.presetId,
+            target: previousPatch.patch.target,
+            targetLufs: previousPatch.patch.targetLufs,
+        }) === previousPatch.snapshot;
+    if (onlyTargetChanged) {
+        return true;
+    }
+    return (
+        reconciledPatch &&
+        patch.name === previousPatch.patch.name &&
+        (patch.presetId === undefined || patch.presetId === previousPatch.patch.presetId) &&
+        Object.is(patch.limCeiling, previousPatch.patch.limCeiling) &&
+        Object.is(patch.limLookahead, previousPatch.patch.limLookahead)
+    );
+}
 
 // ── Component ────────────────────────────────────────────────────────────────
 
@@ -53,6 +85,7 @@ export const ProofPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
     const invalidateGesture = (): void => {
         proofLimiterCeiling.cancelHeld(deviceId);
         proofLimiterLookahead.cancelHeld(deviceId);
+        proofParamCommit.cancelHeld(deviceId);
         acceptedPatchSnapshotRef.current = null;
         activeGestureFinalizerRef.current = null;
         advanceGestureOwner();
@@ -93,6 +126,7 @@ export const ProofPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
         if (previousDeviceId !== deviceId) {
             proofLimiterCeiling.cancelHeld(previousDeviceId);
             proofLimiterLookahead.cancelHeld(previousDeviceId);
+            proofParamCommit.cancelHeld(previousDeviceId);
             limiterPreviewTokenRef.current = null;
             acceptedPatchSnapshotRef.current = null;
             activeGestureFinalizerRef.current = null;
@@ -102,17 +136,12 @@ export const ProofPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
         const acceptedPatch = acceptedPatchSnapshotRef.current === patchSnapshot;
         acceptedPatchSnapshotRef.current = null;
         if (previousPatch.snapshot !== patchSnapshot && !acceptedPatch) {
-            // A target-only history replay leaves a held ceiling's processing state intact.
-            if (
-                limiterPreviewTokenRef.current === activeGestureTokenRef.current &&
-                getProofPatchSnapshot({
-                    ...patch,
-                    name: previousPatch.patch.name,
-                    presetId: previousPatch.patch.presetId,
-                    target: previousPatch.patch.target,
-                    targetLufs: previousPatch.patch.targetLufs,
-                }) === previousPatch.snapshot
-            ) {
+            const reconciledPatch = proofPatchProjection.consumeReconciledFlag(deviceId);
+            const hasPreview =
+                limiterPreviewTokenRef.current === activeGestureTokenRef.current ||
+                proofPatchProjection.hasHeldPreview(deviceId);
+            // Target-only replays and unrelated parameter reconciliations leave active previews intact.
+            if (shouldPreserveActivePreview({ hasPreview, reconciledPatch, patch, previousPatch })) {
                 return;
             }
             if (!proofLimiterCeiling.settlement(deviceId)) {
@@ -120,6 +149,9 @@ export const ProofPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
             }
             if (!proofLimiterLookahead.settlement(deviceId)) {
                 proofLimiterLookahead.discard(deviceId);
+            }
+            if (!proofParamCommit.settlement(deviceId)) {
+                proofParamCommit.discardHeld(deviceId);
             }
             activeGestureFinalizerRef.current = null;
             advanceGestureOwner();
@@ -156,7 +188,7 @@ export const ProofPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
                     onCommitted: acceptPatch,
                 });
             } else {
-                setProofParamWithPatch({ deviceId, ...edit });
+                setProofParamWithPatch({ deviceId, ...edit, onCommitted: acceptPatch });
             }
             if (edit.isTransient === true) {
                 acceptPatch();

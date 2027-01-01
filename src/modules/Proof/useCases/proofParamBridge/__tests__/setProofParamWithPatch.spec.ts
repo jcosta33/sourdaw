@@ -3,23 +3,29 @@ import { describe, it, expect, beforeEach, vi, type Mock } from 'vitest';
 import { resolveEligibleDeviceWriteTarget, type TrackStoreState } from '#/modules/Arrangement/stores';
 import { getTrackStoreState, persistDevicePatch } from '#/modules/Arrangement/useCases';
 import { updateDeviceParam, updateDevicePatch } from '#/modules/AudioEngine/useCases';
-import { executeUserAppAction } from '#/modules/Command/useCases';
+import { executeUserAppAction, executeUserAppActionBatch } from '#/modules/Command/useCases';
 
 import { DEFAULT_PATCH } from '../../../models/ProofPatch';
 import { getProofState, loadProofPatch, proofStore } from '../../../stores/proofStore';
 import { bridges, type ProofAudioBridge } from '../helpers';
 import { proofLimiterCeiling } from '../proofLimiterCeiling';
+import { proofParamCommit } from '../proofParamCommit';
 import { proofLimiterCeilingProjection } from '../reconcileProofLimiterCeiling';
+import { proofPatchProjection } from '../reconcileProofPatch';
 import { setProofParamWithPatch } from '../setProofParamWithPatch';
 
 const readTrackState = vi.hoisted(() => vi.fn<() => TrackStoreState | null>(() => null));
 
-vi.mock('#/modules/Arrangement/useCases', () => ({
-    // The mounted integration spec exercises the raw owner; this fixture only has a synthetic track.
-    captureDevicePatchCommitValidation: () => ({ matchesCommittedParameters: () => true }),
-    getTrackStoreState: readTrackState,
-    persistDevicePatch: vi.fn(),
-}));
+vi.mock('#/modules/Arrangement/useCases', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('#/modules/Arrangement/useCases')>();
+    return {
+        ...actual,
+        // The mounted integration spec exercises the raw owner; this fixture only has a synthetic track.
+        captureDevicePatchCommitValidation: () => ({ matchesCommittedParameters: () => true }),
+        getTrackStoreState: readTrackState,
+        persistDevicePatch: vi.fn(),
+    };
+});
 
 vi.mock('#/modules/Arrangement/stores', () => ({
     resolveEligibleDeviceWriteTarget: vi.fn(),
@@ -45,7 +51,14 @@ vi.mock('#/modules/AudioEngine/useCases', () => ({
     }),
 }));
 
-vi.mock('#/modules/Command/useCases', () => ({ executeUserAppAction: vi.fn() }));
+vi.mock('#/modules/Command/useCases', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('#/modules/Command/useCases')>();
+    return {
+        ...actual,
+        executeUserAppAction: vi.fn(),
+        executeUserAppActionBatch: vi.fn(),
+    };
+});
 
 type MockedProofBridge = {
     [K in keyof ProofAudioBridge]: Mock<ProofAudioBridge[K]>;
@@ -112,23 +125,63 @@ function makeTrackState(
     };
 }
 
+function installDefaultCommandMocks(): void {
+    vi.mocked(executeUserAppAction).mockImplementation(async (action, options) => {
+        if (options?.shouldExecute?.() === false || options?.shouldCommit?.() === false) {
+            return;
+        }
+        if (action.type === 'setDeviceParameter') {
+            const state = readTrackState();
+            const device = state?.tracks[0]?.devices.find((candidate) => candidate.id === action.payload.deviceId);
+            if (device) {
+                device.parameterValues = {
+                    ...device.parameterValues,
+                    [action.payload.paramId]: action.payload.value,
+                };
+            }
+        }
+        options?.onCommitted?.();
+    });
+    vi.mocked(executeUserAppActionBatch).mockImplementation(async (actions, options) => {
+        if (options?.shouldExecute?.() === false || options?.shouldCommit?.() === false) {
+            return;
+        }
+        const state = readTrackState();
+        for (const action of actions) {
+            if (action.type === 'setDeviceParameter') {
+                const device = state?.tracks[0]?.devices.find((candidate) => candidate.id === action.payload.deviceId);
+                if (device) {
+                    device.parameterValues = {
+                        ...device.parameterValues,
+                        [action.payload.paramId]: action.payload.value,
+                    };
+                }
+            }
+        }
+        options?.onCommitted?.(actions);
+    });
+}
+
 describe('setProofParamWithPatch', () => {
     beforeEach(() => {
         proofLimiterCeilingProjection.reset();
+        proofPatchProjection.reset();
+        proofParamCommit.reset();
         bridges.clear();
         proofStore.set({});
         vi.clearAllMocks();
-        vi.mocked(getTrackStoreState).mockReturnValue(null);
+        readTrackState.mockReturnValue(makeTrackState('dev-1', {}));
         vi.mocked(resolveEligibleDeviceWriteTarget).mockImplementation((deviceId) => ({
             status: 'eligible',
             trackId: 'track-1',
             deviceId,
         }));
+        installDefaultCommandMocks();
     });
 
     it('previews the ceiling and releases through one owning action', async () => {
         bridges.set('dev-1', makeBridge());
-        vi.mocked(getTrackStoreState).mockReturnValue(makeTrackState('dev-1', { lim_ceiling: -1 }));
+        readTrackState.mockReturnValue(makeTrackState('dev-1', { lim_ceiling: -1 }));
         vi.mocked(executeUserAppAction).mockImplementationOnce(async (_action, options) => {
             expect(options?.shouldExecute?.()).toBe(true);
             options?.onCommitted?.();
@@ -174,57 +227,108 @@ describe('setProofParamWithPatch', () => {
         bridges.set('dev-1', bridge);
 
         proofLimiterCeiling.change('dev-1', 1, false);
+        setProofParamWithPatch({ deviceId: 'dev-1', key: 'inputGain', value: 100 });
 
         expect(getProofState('dev-1').patch.limCeiling).toBe(DEFAULT_PATCH.limCeiling);
+        expect(getProofState('dev-1').patch.inputGain).toBe(DEFAULT_PATCH.inputGain);
         expect(updateDeviceParam).not.toHaveBeenCalled();
+        expect(executeUserAppAction).not.toHaveBeenCalled();
         expect(persistDevicePatch).not.toHaveBeenCalled();
     });
 
-    it('persists a boolean bypass field with the same 0/1 engine convention', () => {
+    it('persists a boolean bypass field with the same 0/1 engine convention via setDeviceParameter', async () => {
         const bridge = makeBridge();
         bridges.set('dev-1', bridge);
 
         setProofParamWithPatch({ deviceId: 'dev-1', key: 'eqBypassed', value: true });
+        await proofParamCommit.settlement('dev-1')?.done;
 
         expect(getProofState('dev-1').patch.eqBypassed).toBe(true);
-        expect(updateDeviceParam).toHaveBeenCalledWith('track-1', 'dev-1', 'eq_bypass', 1);
-        expect(persistDevicePatch).toHaveBeenCalledWith('dev-1', { eq_bypass: 1 });
+        expect(executeUserAppAction).toHaveBeenCalledExactlyOnceWith(
+            {
+                type: 'setDeviceParameter',
+                payload: {
+                    deviceId: 'dev-1',
+                    paramId: 'eq_bypass',
+                    value: 1,
+                    expectedTrackId: 'track-1',
+                    expectedDeviceType: 'proof',
+                    expectedDeviceIds: ['dev-1'],
+                    expectedTrackFrozen: false,
+                    expectedValuePresent: false,
+                    automationRecordingPolicy: 'suppressed',
+                },
+            },
+            expect.objectContaining({ onCommitted: expect.any(Function) })
+        );
+        expect(persistDevicePatch).not.toHaveBeenCalled();
 
         vi.clearAllMocks();
+        installDefaultCommandMocks();
 
         setProofParamWithPatch({ deviceId: 'dev-1', key: 'eqBypassed', value: false });
+        await proofParamCommit.settlement('dev-1')?.done;
 
         expect(getProofState('dev-1').patch.eqBypassed).toBe(false);
-        expect(updateDeviceParam).toHaveBeenCalledWith('track-1', 'dev-1', 'eq_bypass', 0);
-        expect(persistDevicePatch).toHaveBeenCalledWith('dev-1', { eq_bypass: 0 });
+        expect(executeUserAppAction).toHaveBeenCalledExactlyOnceWith(
+            {
+                type: 'setDeviceParameter',
+                payload: {
+                    deviceId: 'dev-1',
+                    paramId: 'eq_bypass',
+                    value: 0,
+                    expectedTrackId: 'track-1',
+                    expectedDeviceType: 'proof',
+                    expectedDeviceIds: ['dev-1'],
+                    expectedTrackFrozen: false,
+                    expectedValuePresent: true,
+                    expectedValue: 1,
+                    automationRecordingPolicy: 'suppressed',
+                },
+            },
+            expect.objectContaining({ onCommitted: expect.any(Function) })
+        );
+        expect(persistDevicePatch).not.toHaveBeenCalled();
     });
 
-    it('persists dither mode with the shared engine integer mapping', () => {
+    it('persists dither mode with the shared engine integer mapping via setDeviceParameter', async () => {
         const bridge = makeBridge();
         bridges.set('dev-1', bridge);
 
         setProofParamWithPatch({ deviceId: 'dev-1', key: 'ditherMode', value: 'noise_shaped' });
+        await proofParamCommit.settlement('dev-1')?.done;
 
         expect(getProofState('dev-1').patch.ditherMode).toBe('noise_shaped');
-        expect(updateDeviceParam).toHaveBeenCalledWith('track-1', 'dev-1', 'dither_mode', 2);
-        expect(persistDevicePatch).toHaveBeenCalledWith('dev-1', { dither_mode: 2 });
+        expect(executeUserAppAction).toHaveBeenCalledWith(
+            expect.objectContaining({
+                type: 'setDeviceParameter',
+                payload: expect.objectContaining({ deviceId: 'dev-1', paramId: 'dither_mode', value: 2 }),
+            }),
+            expect.any(Object)
+        );
+        expect(persistDevicePatch).not.toHaveBeenCalled();
     });
 
-    it('forwards a chain-order change through reorderModules', () => {
+    it('forwards a chain-order change through executeUserAppActionBatch and reorderModules', async () => {
         const bridge = makeBridge();
         bridges.set('dev-1', bridge);
 
         setProofParamWithPatch({ deviceId: 'dev-1', key: 'chainOrder', value: [4, 3, 2, 1, 0] });
+        await proofParamCommit.settlement('dev-1')?.done;
 
         expect(getProofState('dev-1').patch.chainOrder).toEqual([4, 3, 2, 1, 0]);
         expect(bridge.reorderModules).toHaveBeenCalledWith([4, 3, 2, 1, 0]);
-        expect(persistDevicePatch).toHaveBeenCalledWith('dev-1', {
-            chain_order_0: 4,
-            chain_order_1: 3,
-            chain_order_2: 2,
-            chain_order_3: 1,
-            chain_order_4: 0,
-        });
+        expect(executeUserAppActionBatch).toHaveBeenCalledExactlyOnceWith(
+            [
+                expect.objectContaining({ payload: expect.objectContaining({ paramId: 'chain_order_0', value: 4 }) }),
+                expect.objectContaining({ payload: expect.objectContaining({ paramId: 'chain_order_1', value: 3 }) }),
+                expect.objectContaining({ payload: expect.objectContaining({ paramId: 'chain_order_2', value: 2 }) }),
+                expect.objectContaining({ payload: expect.objectContaining({ paramId: 'chain_order_3', value: 1 }) }),
+                expect.objectContaining({ payload: expect.objectContaining({ paramId: 'chain_order_4', value: 0 }) }),
+            ],
+            expect.objectContaining({ groupLabel: 'Reorder Proof signal chain' })
+        );
+        expect(persistDevicePatch).not.toHaveBeenCalled();
     });
 
     it('rejects a chain order that is not a permutation before any write', () => {
@@ -235,36 +339,40 @@ describe('setProofParamWithPatch', () => {
 
         expect(getProofState('dev-1').patch.chainOrder).toEqual(DEFAULT_PATCH.chainOrder);
         expect(bridge.reorderModules).not.toHaveBeenCalled();
+        expect(executeUserAppAction).not.toHaveBeenCalled();
+        expect(executeUserAppActionBatch).not.toHaveBeenCalled();
         expect(persistDevicePatch).not.toHaveBeenCalled();
     });
 
-    // A scalar reaches the device door and nothing else. The worklet bridge is
-    // registered here precisely so its silence is readable: a write that went
-    // to it instead would be heard by the web twin alone, and a natively
-    // carried Proof would stay on the value it was mapped with.
-    it('sends a scalar through the device door and not through the worklet bridge', () => {
+    it('sends a scalar through the device door on preview and not through the worklet bridge', async () => {
         const bridge = makeBridge();
         bridges.set('dev-1', bridge);
 
-        setProofParamWithPatch({ deviceId: 'dev-1', key: 'limLookahead', value: 7 });
-
+        setProofParamWithPatch({ deviceId: 'dev-1', key: 'limLookahead', value: 7, isTransient: true });
         expect(updateDeviceParam).toHaveBeenCalledTimes(1);
-        expect(updateDeviceParam).toHaveBeenCalledWith('track-1', 'dev-1', 'lim_lookahead', 7);
+        expect(updateDeviceParam).toHaveBeenCalledWith('track-1', 'dev-1', 'lim_lookahead', 7, expect.any(Symbol));
         expect(updateDevicePatch).not.toHaveBeenCalled();
         expect(bridge.reorderModules).not.toHaveBeenCalled();
         expect(bridge.resetIntegrated).not.toHaveBeenCalled();
+
+        setProofParamWithPatch({ deviceId: 'dev-1', key: 'limLookahead', value: 7 });
+        await proofParamCommit.settlement('dev-1')?.done;
+        expect(executeUserAppAction).toHaveBeenCalledTimes(1);
+        expect(executeUserAppAction).toHaveBeenCalledWith(
+            expect.objectContaining({
+                type: 'setDeviceParameter',
+                payload: expect.objectContaining({ deviceId: 'dev-1', paramId: 'lim_lookahead', value: 7 }),
+            }),
+            expect.any(Object)
+        );
     });
 
-    // The order is the one gesture both carriers take differently: the native
-    // body reads the five keys off a patch send, and the web twin's controller
-    // has no `setPatch` at all, so it takes the same order through its own
-    // bridge message. Both halves are asserted because dropping either leaves
-    // one carrier running the previous chain order.
-    it('sends a chain order as one patch of five keys and as one bridge message', () => {
+    it('sends a chain order as one patch of five keys and as one bridge message', async () => {
         const bridge = makeBridge();
         bridges.set('dev-1', bridge);
 
         setProofParamWithPatch({ deviceId: 'dev-1', key: 'chainOrder', value: [4, 0, 1, 2, 3] });
+        await proofParamCommit.settlement('dev-1')?.done;
 
         expect(updateDevicePatch).toHaveBeenCalledTimes(1);
         expect(updateDevicePatch).toHaveBeenCalledWith('track-1', 'dev-1', {
@@ -285,23 +393,30 @@ describe('setProofParamWithPatch', () => {
         setProofParamWithPatch({ deviceId: 'dev-1', key: 'limLookahead', value: 7 });
         setProofParamWithPatch({ deviceId: 'dev-1', key: 'chainOrder', value: [4, 0, 1, 2, 3] });
 
+        expect(executeUserAppAction).not.toHaveBeenCalled();
+        expect(executeUserAppActionBatch).not.toHaveBeenCalled();
         expect(updateDeviceParam).not.toHaveBeenCalled();
         expect(updateDevicePatch).not.toHaveBeenCalled();
+        expect(persistDevicePatch).not.toHaveBeenCalled();
     });
 
-    it('persists aggregate section edits with the same parameter names used by the bridge', () => {
+    it('persists aggregate section edits with the same parameter names used by the bridge', async () => {
         const bridge = makeBridge();
         bridges.set('dev-1', bridge);
 
         setProofParamWithPatch({ deviceId: 'dev-1', key: 'imgBandWidth', value: [0.1, 0.2, 0.3, 0.4] });
+        await proofParamCommit.settlement('dev-1')?.done;
 
-        expect(persistDevicePatch).toHaveBeenCalledWith('dev-1', {
-            img_width0: 0.1,
-            img_width1: 0.2,
-            img_width2: 0.3,
-            img_width3: 0.4,
-        });
-        expect(updateDeviceParam).toHaveBeenCalledWith('track-1', 'dev-1', 'img_width2', 0.3);
+        expect(executeUserAppActionBatch).toHaveBeenCalledExactlyOnceWith(
+            [
+                expect.objectContaining({ payload: expect.objectContaining({ paramId: 'img_width0', value: 0.1 }) }),
+                expect.objectContaining({ payload: expect.objectContaining({ paramId: 'img_width1', value: 0.2 }) }),
+                expect.objectContaining({ payload: expect.objectContaining({ paramId: 'img_width2', value: 0.3 }) }),
+                expect.objectContaining({ payload: expect.objectContaining({ paramId: 'img_width3', value: 0.4 }) }),
+            ],
+            expect.objectContaining({ groupLabel: 'Edit Proof imager width' })
+        );
+        expect(persistDevicePatch).not.toHaveBeenCalled();
     });
 
     it('rejects an out-of-range changed band member before any write', () => {
@@ -318,10 +433,12 @@ describe('setProofParamWithPatch', () => {
 
         expect(getProofState('dev-1').patch.eqBands).toEqual(DEFAULT_PATCH.eqBands);
         expect(updateDeviceParam).not.toHaveBeenCalled();
+        expect(executeUserAppAction).not.toHaveBeenCalled();
+        expect(executeUserAppActionBatch).not.toHaveBeenCalled();
         expect(persistDevicePatch).not.toHaveBeenCalled();
     });
 
-    it('previews only changed aggregate params and persists once when the gesture commits', () => {
+    it('previews only changed aggregate params and commits once when the gesture commits', async () => {
         const bridge = makeBridge();
         bridges.set('dev-1', bridge);
         const bands = getProofState('dev-1').patch.eqBands.map((band, index) =>
@@ -338,7 +455,8 @@ describe('setProofParamWithPatch', () => {
 
         expect(getProofState('dev-1').patch.eqBands[1]?.freq).toBe(1_200);
         expect(updateDeviceParam).toHaveBeenCalledTimes(1);
-        expect(updateDeviceParam).toHaveBeenCalledWith('track-1', 'dev-1', 'eq_band1_freq', 1_200);
+        expect(updateDeviceParam).toHaveBeenCalledWith('track-1', 'dev-1', 'eq_band1_freq', 1_200, expect.any(Symbol));
+        expect(executeUserAppAction).not.toHaveBeenCalled();
         expect(persistDevicePatch).not.toHaveBeenCalled();
 
         vi.mocked(updateDeviceParam).mockClear();
@@ -349,19 +467,29 @@ describe('setProofParamWithPatch', () => {
             changedParams: [],
             isTransient: false,
         });
+        await proofParamCommit.settlement('dev-1')?.done;
 
         expect(updateDeviceParam).not.toHaveBeenCalled();
-        expect(persistDevicePatch).toHaveBeenCalledTimes(1);
-        expect(persistDevicePatch).toHaveBeenCalledWith('dev-1', expect.objectContaining({ eq_band1_freq: 1_200 }));
+        expect(executeUserAppAction).toHaveBeenCalledTimes(1);
+        expect(executeUserAppAction).toHaveBeenCalledWith(
+            expect.objectContaining({
+                type: 'setDeviceParameter',
+                payload: expect.objectContaining({ deviceId: 'dev-1', paramId: 'eq_band1_freq', value: 1_200 }),
+            }),
+            expect.any(Object)
+        );
+        expect(persistDevicePatch).not.toHaveBeenCalled();
     });
 
-    it('merges a declared aggregate delta into the latest patch', () => {
+    it('merges a declared aggregate delta into the latest patch', async () => {
         const bridge = makeBridge();
         bridges.set('dev-1', bridge);
         const staleBands = getProofState('dev-1').patch.dynBands.map((band) => ({ ...band }));
         const concurrentBands = staleBands.map((band, index) => (index === 1 ? { ...band, ratio: 4 } : band));
         setProofParamWithPatch({ deviceId: 'dev-1', key: 'dynBands', value: concurrentBands });
+        await proofParamCommit.settlement('dev-1')?.done;
         vi.clearAllMocks();
+        installDefaultCommandMocks();
 
         const staleEdit = staleBands.map((band, index) => (index === 0 ? { ...band, threshold: -30 } : band));
         setProofParamWithPatch({
@@ -370,14 +498,21 @@ describe('setProofParamWithPatch', () => {
             value: staleEdit,
             changedParams: [{ bandIndex: 0, field: 'threshold' }],
         });
+        await proofParamCommit.settlement('dev-1')?.done;
 
         expect(getProofState('dev-1').patch.dynBands[1]?.ratio).toBe(4);
-        expect(persistDevicePatch).toHaveBeenCalledWith('dev-1', expect.objectContaining({ dyn_band1_ratio: 4 }));
-        expect(updateDeviceParam).toHaveBeenCalledTimes(1);
-        expect(updateDeviceParam).toHaveBeenCalledWith('track-1', 'dev-1', 'dyn_band0_threshold', -30);
+        expect(getProofState('dev-1').patch.dynBands[0]?.threshold).toBe(-30);
+        expect(executeUserAppAction).toHaveBeenCalledExactlyOnceWith(
+            expect.objectContaining({
+                type: 'setDeviceParameter',
+                payload: expect.objectContaining({ deviceId: 'dev-1', paramId: 'dyn_band0_threshold', value: -30 }),
+            }),
+            expect.any(Object)
+        );
+        expect(persistDevicePatch).not.toHaveBeenCalled();
     });
 
-    it('persists an aggregate gesture commit without repeating its final engine preview', () => {
+    it('commits an aggregate gesture without repeating its final engine preview', async () => {
         const bridge = makeBridge();
         bridges.set('dev-1', bridge);
         const bands = getProofState('dev-1').patch.eqBands.map((band, index) =>
@@ -401,16 +536,17 @@ describe('setProofParamWithPatch', () => {
             changedParams,
             isTransient: false,
         });
+        await proofParamCommit.settlement('dev-1')?.done;
 
         expect(updateDeviceParam).not.toHaveBeenCalled();
-        expect(persistDevicePatch).toHaveBeenCalledTimes(1);
+        expect(executeUserAppAction).toHaveBeenCalledTimes(1);
     });
 
     it('preserves preset identity during preview and clears it on commit', async () => {
         const bridge = makeBridge();
         bridges.set('dev-1', bridge);
         loadProofPatch({ deviceId: 'dev-1', patch: { ...DEFAULT_PATCH, presetId: 'streaming' } });
-        vi.mocked(getTrackStoreState).mockReturnValue(makeTrackState('dev-1', { lim_ceiling: -1 }));
+        readTrackState.mockReturnValue(makeTrackState('dev-1', { lim_ceiling: -1 }));
         vi.mocked(executeUserAppAction).mockImplementationOnce(async (_action, options) => options?.onCommitted?.());
 
         proofLimiterCeiling.change('dev-1', -2, true);
@@ -436,30 +572,42 @@ describe('setProofParamWithPatch', () => {
 
         expect(getProofState('dev-1').patch.dynCrossoverFreqs).toEqual([120, 1_000, 8_000]);
         expect(updateDeviceParam).not.toHaveBeenCalled();
+        expect(executeUserAppAction).not.toHaveBeenCalled();
+        expect(executeUserAppActionBatch).not.toHaveBeenCalled();
         expect(persistDevicePatch).not.toHaveBeenCalled();
     });
 
-    // A device the native session carries has no worklet bridge of its own to
-    // register, so gating the engine write on one would be exactly the case
-    // that must not be gated.
-    it('still writes the device, the store and the project when no bridge is registered', () => {
+    it('still commits to the device and store when no bridge is registered', async () => {
+        readTrackState.mockReturnValue(makeTrackState('no-bridge', {}));
+
         setProofParamWithPatch({ deviceId: 'no-bridge', key: 'outputGain', value: 5 });
+        await proofParamCommit.settlement('no-bridge')?.done;
+
         expect(getProofState('no-bridge').patch.outputGain).toBe(5);
-        expect(persistDevicePatch).toHaveBeenCalledWith('no-bridge', { output_gain: 5 });
-        expect(updateDeviceParam).toHaveBeenCalledWith('track-1', 'no-bridge', 'output_gain', 5);
+        expect(executeUserAppAction).toHaveBeenCalledWith(
+            expect.objectContaining({
+                type: 'setDeviceParameter',
+                payload: expect.objectContaining({ deviceId: 'no-bridge', paramId: 'output_gain', value: 5 }),
+            }),
+            expect.any(Object)
+        );
+        expect(persistDevicePatch).not.toHaveBeenCalled();
     });
 
-    // Before registration a natively carried body already holds the persisted
-    // record; the store must still hydrate from it, but the engine may hear
-    // only this edit, not the ~118-write full sync a restorable row used to
-    // trigger on every gesture ahead of the worklet's own registration.
-    it('hydrates the store from a restorable row without a full sync before bridge registration', () => {
-        vi.mocked(getTrackStoreState).mockReturnValue(makeTrackState('dev-1', { input_gain: 3.5 }));
+    it('hydrates the store from a restorable row without a full sync before bridge registration', async () => {
+        readTrackState.mockReturnValue(makeTrackState('dev-1', { input_gain: 3.5 }));
 
         setProofParamWithPatch({ deviceId: 'dev-1', key: 'outputGain', value: 5 });
+        await proofParamCommit.settlement('dev-1')?.done;
 
-        expect(updateDeviceParam).toHaveBeenCalledTimes(1);
-        expect(updateDeviceParam).toHaveBeenCalledWith('track-1', 'dev-1', 'output_gain', 5);
+        expect(executeUserAppAction).toHaveBeenCalledTimes(1);
+        expect(executeUserAppAction).toHaveBeenCalledWith(
+            expect.objectContaining({
+                type: 'setDeviceParameter',
+                payload: expect.objectContaining({ deviceId: 'dev-1', paramId: 'output_gain', value: 5 }),
+            }),
+            expect.any(Object)
+        );
         expect(getProofState('dev-1').patch.inputGain).toBe(3.5);
         expect(getProofState('dev-1').patch.outputGain).toBe(5);
     });
@@ -472,102 +620,44 @@ describe('setProofParamWithPatch', () => {
             vi.mocked(resolveEligibleDeviceWriteTarget).mockReturnValue({ status });
 
             proofLimiterCeiling.change('dev-1', -2, false);
+            setProofParamWithPatch({ deviceId: 'dev-1', key: 'outputGain', value: 5 });
 
             expect(getProofState('dev-1').patch.limCeiling).toBe(DEFAULT_PATCH.limCeiling);
+            expect(getProofState('dev-1').patch.outputGain).toBe(DEFAULT_PATCH.outputGain);
+            expect(executeUserAppAction).not.toHaveBeenCalled();
             expect(persistDevicePatch).not.toHaveBeenCalled();
             expect(updateDeviceParam).not.toHaveBeenCalled();
         }
     );
 
-    it('maps dynBypassed to the shared dyn_bypass engine convention', () => {
+    it.each([
+        { key: 'dynBypassed', value: true, paramId: 'dyn_bypass', encoded: 1 },
+        { key: 'imgBypassed', value: true, paramId: 'img_bypass', encoded: 1 },
+        { key: 'excBypassed', value: false, paramId: 'exc_bypass', encoded: 0 },
+        { key: 'imgAutoMonoBass', value: false, paramId: 'img_auto_mono_bass', encoded: 0 },
+        { key: 'limRelease', value: 250, paramId: 'lim_release', encoded: 250 },
+        { key: 'limLookahead', value: 3, paramId: 'lim_lookahead', encoded: 3 },
+        { key: 'imgMonoBassFreq', value: 150, paramId: 'img_mono_bass_freq', encoded: 150 },
+        { key: 'ditherBits', value: 24, paramId: 'dither_bits', encoded: 24 },
+    ] as const)('commits $key to $paramId via setDeviceParameter', async ({ key, value, paramId, encoded }) => {
         const bridge = makeBridge();
         bridges.set('dev-1', bridge);
 
-        setProofParamWithPatch({ deviceId: 'dev-1', key: 'dynBypassed', value: true });
+        setProofParamWithPatch({ deviceId: 'dev-1', key, value } as Parameters<typeof setProofParamWithPatch>[0]);
+        await proofParamCommit.settlement('dev-1')?.done;
 
-        expect(getProofState('dev-1').patch.dynBypassed).toBe(true);
-        expect(updateDeviceParam).toHaveBeenCalledWith('track-1', 'dev-1', 'dyn_bypass', 1);
-        expect(persistDevicePatch).toHaveBeenCalledWith('dev-1', { dyn_bypass: 1 });
+        expect(getProofState('dev-1').patch[key]).toBe(value);
+        expect(executeUserAppAction).toHaveBeenCalledWith(
+            expect.objectContaining({
+                type: 'setDeviceParameter',
+                payload: expect.objectContaining({ deviceId: 'dev-1', paramId, value: encoded }),
+            }),
+            expect.any(Object)
+        );
+        expect(persistDevicePatch).not.toHaveBeenCalled();
     });
 
-    it('maps imgBypassed to the shared img_bypass engine convention', () => {
-        const bridge = makeBridge();
-        bridges.set('dev-1', bridge);
-
-        setProofParamWithPatch({ deviceId: 'dev-1', key: 'imgBypassed', value: true });
-
-        expect(getProofState('dev-1').patch.imgBypassed).toBe(true);
-        expect(updateDeviceParam).toHaveBeenCalledWith('track-1', 'dev-1', 'img_bypass', 1);
-        expect(persistDevicePatch).toHaveBeenCalledWith('dev-1', { img_bypass: 1 });
-    });
-
-    it('maps excBypassed to the shared exc_bypass engine convention', () => {
-        const bridge = makeBridge();
-        bridges.set('dev-1', bridge);
-
-        setProofParamWithPatch({ deviceId: 'dev-1', key: 'excBypassed', value: false });
-
-        expect(getProofState('dev-1').patch.excBypassed).toBe(false);
-        expect(updateDeviceParam).toHaveBeenCalledWith('track-1', 'dev-1', 'exc_bypass', 0);
-        expect(persistDevicePatch).toHaveBeenCalledWith('dev-1', { exc_bypass: 0 });
-    });
-
-    it('maps imgAutoMonoBass to the shared img_auto_mono_bass engine convention', () => {
-        const bridge = makeBridge();
-        bridges.set('dev-1', bridge);
-
-        setProofParamWithPatch({ deviceId: 'dev-1', key: 'imgAutoMonoBass', value: false });
-
-        expect(getProofState('dev-1').patch.imgAutoMonoBass).toBe(false);
-        expect(updateDeviceParam).toHaveBeenCalledWith('track-1', 'dev-1', 'img_auto_mono_bass', 0);
-        expect(persistDevicePatch).toHaveBeenCalledWith('dev-1', { img_auto_mono_bass: 0 });
-    });
-
-    it('passes limRelease through to lim_release unscaled', () => {
-        const bridge = makeBridge();
-        bridges.set('dev-1', bridge);
-
-        setProofParamWithPatch({ deviceId: 'dev-1', key: 'limRelease', value: 250 });
-
-        expect(getProofState('dev-1').patch.limRelease).toBe(250);
-        expect(updateDeviceParam).toHaveBeenCalledWith('track-1', 'dev-1', 'lim_release', 250);
-        expect(persistDevicePatch).toHaveBeenCalledWith('dev-1', { lim_release: 250 });
-    });
-
-    it('passes limLookahead through to lim_lookahead unscaled', () => {
-        const bridge = makeBridge();
-        bridges.set('dev-1', bridge);
-
-        setProofParamWithPatch({ deviceId: 'dev-1', key: 'limLookahead', value: 3 });
-
-        expect(getProofState('dev-1').patch.limLookahead).toBe(3);
-        expect(updateDeviceParam).toHaveBeenCalledWith('track-1', 'dev-1', 'lim_lookahead', 3);
-        expect(persistDevicePatch).toHaveBeenCalledWith('dev-1', { lim_lookahead: 3 });
-    });
-
-    it('passes imgMonoBassFreq through to img_mono_bass_freq unscaled', () => {
-        const bridge = makeBridge();
-        bridges.set('dev-1', bridge);
-
-        setProofParamWithPatch({ deviceId: 'dev-1', key: 'imgMonoBassFreq', value: 150 });
-
-        expect(getProofState('dev-1').patch.imgMonoBassFreq).toBe(150);
-        expect(updateDeviceParam).toHaveBeenCalledWith('track-1', 'dev-1', 'img_mono_bass_freq', 150);
-        expect(persistDevicePatch).toHaveBeenCalledWith('dev-1', { img_mono_bass_freq: 150 });
-    });
-
-    it('passes ditherBits through to dither_bits unscaled', () => {
-        const bridge = makeBridge();
-        bridges.set('dev-1', bridge);
-
-        setProofParamWithPatch({ deviceId: 'dev-1', key: 'ditherBits', value: 24 });
-
-        expect(getProofState('dev-1').patch.ditherBits).toBe(24);
-        expect(updateDeviceParam).toHaveBeenCalledWith('track-1', 'dev-1', 'dither_bits', 24);
-        expect(persistDevicePatch).toHaveBeenCalledWith('dev-1', { dither_bits: 24 });
-    });
-
-    it('resyncs every EQ band to the engine on a full-array replacement with no changedParams', () => {
+    it('commits only changed EQ bands on a full-array replacement with no changedParams', async () => {
         const bridge = makeBridge();
         bridges.set('dev-1', bridge);
         const bands = DEFAULT_PATCH.eqBands.map((band, index) =>
@@ -575,21 +665,19 @@ describe('setProofParamWithPatch', () => {
         );
 
         setProofParamWithPatch({ deviceId: 'dev-1', key: 'eqBands', value: bands });
+        await proofParamCommit.settlement('dev-1')?.done;
 
         expect(getProofState('dev-1').patch.eqBands[3]).toEqual({ ...DEFAULT_PATCH.eqBands[3], freq: 900, gain: 2 });
-        expect(updateDeviceParam).toHaveBeenCalledWith('track-1', 'dev-1', 'eq_band3_freq', 900);
-        expect(updateDeviceParam).toHaveBeenCalledWith('track-1', 'dev-1', 'eq_band3_gain', 2);
-        // The full sync walks every band, not only the one that changed.
-        expect(updateDeviceParam).toHaveBeenCalledWith(
-            'track-1',
-            'dev-1',
-            'eq_band0_freq',
-            DEFAULT_PATCH.eqBands[0]!.freq
+        expect(executeUserAppActionBatch).toHaveBeenCalledExactlyOnceWith(
+            [
+                expect.objectContaining({ payload: expect.objectContaining({ paramId: 'eq_band3_freq', value: 900 }) }),
+                expect.objectContaining({ payload: expect.objectContaining({ paramId: 'eq_band3_gain', value: 2 }) }),
+            ],
+            expect.objectContaining({ groupLabel: 'Edit Proof EQ' })
         );
-        expect(updateDeviceParam).toHaveBeenCalledWith('track-1', 'dev-1', 'eq_band7_q', DEFAULT_PATCH.eqBands[7]!.q);
     });
 
-    it('resyncs every exciter band to the engine on a full-array replacement with no changedParams', () => {
+    it('commits only changed exciter bands on a full-array replacement with no changedParams', async () => {
         const bridge = makeBridge();
         bridges.set('dev-1', bridge);
         const bands = DEFAULT_PATCH.excBands.map((band, index) =>
@@ -597,30 +685,23 @@ describe('setProofParamWithPatch', () => {
         );
 
         setProofParamWithPatch({ deviceId: 'dev-1', key: 'excBands', value: bands });
+        await proofParamCommit.settlement('dev-1')?.done;
 
         expect(getProofState('dev-1').patch.excBands[1]).toEqual({
             ...DEFAULT_PATCH.excBands[1],
             drive: 0.9,
             enabled: true,
         });
-        expect(updateDeviceParam).toHaveBeenCalledWith('track-1', 'dev-1', 'exc_band1_drive', 0.9);
-        expect(updateDeviceParam).toHaveBeenCalledWith('track-1', 'dev-1', 'exc_band1_enabled', 1);
-        // The full sync walks every band, not only the one that changed.
-        expect(updateDeviceParam).toHaveBeenCalledWith(
-            'track-1',
-            'dev-1',
-            'exc_band0_type',
-            DEFAULT_PATCH.excBands[0]!.type
-        );
-        expect(updateDeviceParam).toHaveBeenCalledWith(
-            'track-1',
-            'dev-1',
-            'exc_band3_blend',
-            DEFAULT_PATCH.excBands[3]!.blend
+        expect(executeUserAppActionBatch).toHaveBeenCalledExactlyOnceWith(
+            [
+                expect.objectContaining({ payload: expect.objectContaining({ paramId: 'exc_band1_drive', value: 0.9 }) }),
+                expect.objectContaining({ payload: expect.objectContaining({ paramId: 'exc_band1_enabled', value: 1 }) }),
+            ],
+            expect.objectContaining({ groupLabel: 'Edit Proof exciter' })
         );
     });
 
-    it('merges a changed imager band width and drops an unchanged sibling from the delta', () => {
+    it('merges a changed imager band width and drops an unchanged sibling from the delta', async () => {
         const bridge = makeBridge();
         bridges.set('dev-1', bridge);
         const widths = getProofState('dev-1').patch.imgBandWidth.map((width, index) =>
@@ -633,6 +714,7 @@ describe('setProofParamWithPatch', () => {
             value: widths,
             changedParams: [{ bandIndex: 2 }, { bandIndex: 0 }],
         });
+        await proofParamCommit.settlement('dev-1')?.done;
 
         expect(getProofState('dev-1').patch.imgBandWidth).toEqual([
             DEFAULT_PATCH.imgBandWidth[0],
@@ -640,13 +722,17 @@ describe('setProofParamWithPatch', () => {
             1.9,
             DEFAULT_PATCH.imgBandWidth[3],
         ]);
-        // bandIndex 0 requested the same value it already had — filtered out of the delta.
-        expect(updateDeviceParam).toHaveBeenCalledTimes(1);
-        expect(updateDeviceParam).toHaveBeenCalledWith('track-1', 'dev-1', 'img_width2', 1.9);
-        expect(persistDevicePatch).toHaveBeenCalledWith('dev-1', expect.objectContaining({ img_width2: 1.9 }));
+        expect(executeUserAppAction).toHaveBeenCalledExactlyOnceWith(
+            expect.objectContaining({
+                type: 'setDeviceParameter',
+                payload: expect.objectContaining({ deviceId: 'dev-1', paramId: 'img_width2', value: 1.9 }),
+            }),
+            expect.any(Object)
+        );
+        expect(executeUserAppActionBatch).not.toHaveBeenCalled();
     });
 
-    it('translates dynBands autoMakeup and bypassed changed-fields to their engine param names', () => {
+    it('translates dynBands autoMakeup and bypassed changed-fields to their engine param names', async () => {
         const bridge = makeBridge();
         bridges.set('dev-1', bridge);
         const bands = getProofState('dev-1').patch.dynBands.map((band, index) => {
@@ -668,19 +754,32 @@ describe('setProofParamWithPatch', () => {
                 { bandIndex: 1, field: 'bypassed' },
             ],
         });
+        await proofParamCommit.settlement('dev-1')?.done;
 
         expect(getProofState('dev-1').patch.dynBands[0]?.autoMakeup).toBe(false);
         expect(getProofState('dev-1').patch.dynBands[1]?.bypassed).toBe(true);
-        expect(updateDeviceParam).toHaveBeenCalledWith('track-1', 'dev-1', 'dyn_band0_auto_makeup', 0);
-        expect(updateDeviceParam).toHaveBeenCalledWith('track-1', 'dev-1', 'dyn_band1_bypass', 1);
+        expect(executeUserAppActionBatch).toHaveBeenCalledExactlyOnceWith(
+            [
+                expect.objectContaining({
+                    payload: expect.objectContaining({ paramId: 'dyn_band0_auto_makeup', value: 0 }),
+                }),
+                expect.objectContaining({
+                    payload: expect.objectContaining({ paramId: 'dyn_band1_bypass', value: 1 }),
+                }),
+            ],
+            expect.objectContaining({ groupLabel: 'Edit Proof dynamics' })
+        );
     });
 
-    it('sends nothing through the device door when a scalar edit repeats the current value', () => {
+    it('sends nothing when a scalar edit repeats the current value', async () => {
         const bridge = makeBridge();
         bridges.set('dev-1', bridge);
 
         setProofParamWithPatch({ deviceId: 'dev-1', key: 'outputGain', value: DEFAULT_PATCH.outputGain });
+        await proofParamCommit.settlement('dev-1')?.done;
 
+        expect(executeUserAppAction).not.toHaveBeenCalled();
+        expect(executeUserAppActionBatch).not.toHaveBeenCalled();
         expect(updateDeviceParam).not.toHaveBeenCalled();
     });
 });
