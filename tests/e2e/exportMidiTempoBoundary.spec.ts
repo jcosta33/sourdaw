@@ -309,10 +309,7 @@ test('WAV export places MIDI notes across an instant tempo-map step at exact int
         expect(island.peak, `channel ${island.channel}, beat ${island.startBeat} peak`).toBeLessThanOrEqual(1);
     }
 
-    for (const silenceWindow of silenceWindows) {
-        expect(
-            silenceWindow.peak,
-            `channel ${silenceWindow.channel}, ${silenceWindow.label} silence [${silenceWindow.start}, ${silenceWindow.end})`
-        ).toBeLessThan(SILENCE_PEAK_MAX);
+    for (const { channel, label, peak, start, end } of silenceWindows) {
+        expect(peak, `channel ${channel}, ${label} silence [${start}, ${end})`).toBeLessThan(SILENCE_PEAK_MAX);
     }
 });
