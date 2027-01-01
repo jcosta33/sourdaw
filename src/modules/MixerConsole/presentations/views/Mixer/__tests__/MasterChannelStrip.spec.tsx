@@ -12,7 +12,7 @@ import { MasterChannelStrip } from '../MasterChannelStrip';
 import type { AppAction } from '#/utils/handlerContract';
 
 function render(ui: React.ReactElement) {
-    return renderComponent(<TooltipProvider>{ui}</TooltipProvider>);
+    return renderComponent(ui, { wrapper: TooltipProvider });
 }
 
 it('explains the master output and track gain from the stereo output heading', async () => {

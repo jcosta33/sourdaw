@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { TooltipProvider } from '#/components/ui/tooltip';
 import { trackStore } from '#/modules/Arrangement/stores';
 import { createTrack } from '#/modules/Arrangement/useCases';
 import { defaultWorkspaceState, workspaceStore } from '#/modules/WorkspaceShell/stores';
@@ -19,7 +20,8 @@ const renderMixerWithMenu = (): void => {
         <>
             <MixerDockActions />
             <MixerPanel />
-        </>
+        </>,
+        { wrapper: TooltipProvider }
     );
     fireEvent.pointerDown(screen.getByRole('button', { name: 'Mixer options' }), { pointerId: 1 });
 };
@@ -81,7 +83,7 @@ describe('Mixer strip keyboard navigation', () => {
         const channel = createTrack({ id: 'keys', name: 'Keys', kind: 'audio', withoutDefaultDevice: true });
         const master = createTrack({ id: 'master', name: 'Master', kind: 'master' });
         trackStore.set({ tracks: [channel, master], selectedTrackId: null, ghostClips: [] });
-        render(<MixerPanel />);
+        render(<MixerPanel />, { wrapper: TooltipProvider });
         const channelStrip = screen.getByRole('row', { name: 'Keys channel' });
         const masterStrip = screen.getByRole('row', { name: 'Master channel' });
 
