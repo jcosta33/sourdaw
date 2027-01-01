@@ -2,10 +2,10 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { mergeBranch } from '../mergeBranch';
 
-const SOURCE_DOC = { tag: 'source' };
-const TARGET_DOC = { tag: 'target' };
+const SOURCE_DOC = { tag: 'source', tracks: { tracks: [{ id: 't1' }, { id: 't2' }] } };
+const TARGET_DOC = { tag: 'target', tracks: { tracks: [{ id: 't1' }] } };
 const ACTIVE_SNAPSHOT = { tag: 'active-snapshot' };
-const MERGED_DOC = { tag: 'merged' };
+const MERGED_DOC = { tag: 'merged', tracks: { tracks: [{ id: 't1' }, { id: 't2' }] } };
 
 const docs: Record<string, unknown> = {};
 
@@ -30,6 +30,7 @@ const mocks = vi.hoisted(() => ({
     loadCrdtProject: vi.fn(() => Promise.resolve(true)),
     runCrdtPersistenceOperation: vi.fn(() => Promise.resolve()),
     projectCrdtToStores: vi.fn(),
+    getHeads: vi.fn((doc: { tag?: string }) => (doc.tag === 'merged' ? ['head-merged'] : ['head-target'])),
     merge: vi.fn(() => MERGED_DOC),
     change: vi.fn((doc: unknown) => doc),
     clone: vi.fn((doc: unknown) => structuredClone(doc)),
@@ -40,7 +41,12 @@ const mocks = vi.hoisted(() => ({
     }),
 }));
 
-vi.mock('@automerge/automerge', () => ({ merge: mocks.merge, change: mocks.change, clone: mocks.clone }));
+vi.mock('@automerge/automerge', () => ({
+    getHeads: mocks.getHeads,
+    merge: mocks.merge,
+    change: mocks.change,
+    clone: mocks.clone,
+}));
 vi.mock('#/infra/store/storage/createAutomergeStorage', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/infra/store/storage/createAutomergeStorage')>()),
     flushAutomergeStorageWrites: mocks.flushAutomergeStorageWrites,
@@ -100,6 +106,9 @@ describe('mergeBranch', () => {
         mocks.removeDoc.mockImplementation((id: string) => {
             delete docs[id];
         });
+        mocks.getHeads.mockImplementation((doc: { tag?: string }) =>
+            doc.tag === 'merged' ? ['head-merged'] : ['head-target']
+        );
         mocks.merge.mockReturnValue(MERGED_DOC);
         mocks.flushAutomergeStorageWrites.mockImplementation(() => undefined);
         mocks.storeValue.activeBranchId = 'feat';
@@ -110,15 +119,16 @@ describe('mergeBranch', () => {
         mocks.commit.mockResolvedValue({ status: 'committed', revision: 5 });
     });
 
-    it('merges the source into the active branch (root slot) and refreshes its snapshot', async () => {
+    it('merges the source into the active branch, refreshes its snapshot, and returns outcome', async () => {
         const rootIdentity = mocks.rootIdentityEpoch;
-        await mergeBranch('src');
+        const outcome = await mergeBranch('src');
 
         // Regression: merge resolves the active branch (feat) and merges source
         // into the root slot, then mirrors the result back to branch_feat so the
         // merge survives a later switch away.
         expect(mocks.merge).toHaveBeenCalledWith(TARGET_DOC, SOURCE_DOC);
         expect(mocks.replaceRootContentPreservingIdentity).toHaveBeenCalledWith(MERGED_DOC);
+        expect(outcome).toEqual({ tracksAdded: 1, documentsMerged: 1, documentsNew: 0 });
         const snapshot = mocks.replaceDoc.mock.calls.find((c) => c[0] === 'branch_feat');
         expect(snapshot).toBeDefined();
         expect(mocks.compactProject).toHaveBeenCalledOnce();
@@ -126,6 +136,16 @@ describe('mergeBranch', () => {
         // A merge changes documents, not the branch list: it must not consume a
         // durable revision, or a concurrent fork would be refused for nothing.
         expect(mocks.commit).not.toHaveBeenCalled();
+    });
+
+    it('reports zero documentsMerged and zero tracksAdded when projects are already in sync', async () => {
+        const syncedDoc = { tag: 'synced', tracks: { tracks: [{ id: 't1' }] } };
+        mocks.merge.mockReturnValueOnce(syncedDoc);
+        mocks.getHeads.mockReturnValue(['head-same']);
+
+        const outcome = await mergeBranch('src');
+
+        expect(outcome).toEqual({ tracksAdded: 0, documentsMerged: 0, documentsNew: 0 });
     });
 
     it('flushes deferred root writes before reading the active branch', async () => {

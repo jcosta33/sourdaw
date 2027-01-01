@@ -9643,11 +9643,6 @@
             "count": 1
         }
     },
-    "src/modules/CrdtDocument/presentations/views/BranchManagerDialog.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
     "src/modules/CrdtDocument/presentations/views/MergeResultDialog.tsx": {
         "eslint/max-lines-per-function": {
             "count": 1

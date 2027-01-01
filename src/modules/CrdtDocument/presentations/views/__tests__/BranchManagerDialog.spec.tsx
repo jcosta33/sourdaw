@@ -1,18 +1,21 @@
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+import { collaborationStore } from '#/modules/Collaboration/stores';
+import { type ConfirmUserOptions } from '#/utils/Notification/confirmUser';
+
 import { branchStore } from '../../../stores/branchStore';
 import { unreadableStoredDocumentsStore } from '../../../stores/unreadableStoredDocumentsStore';
+import { type MergeBranchOutcome } from '../../../useCases/crdtBranching/mergeBranch';
 import { BranchManagerDialog } from '../BranchManagerDialog';
-
-import type { ConfirmUserOptions } from '#/utils/Notification/confirmUser';
 
 const mocks = vi.hoisted(() => ({
     useStore: vi.fn(),
     confirmUser: vi.fn<(options: ConfirmUserOptions) => Promise<boolean>>(),
+    notifyUser: vi.fn<(message: string, level?: string) => void>(),
     deleteBranch: vi.fn(),
     switchBranch: vi.fn(() => Promise.resolve()),
-    mergeBranch: vi.fn(() => Promise.resolve()),
+    mergeBranch: vi.fn<() => Promise<MergeBranchOutcome | undefined>>(() => Promise.resolve(undefined)),
     forkProjectBranch: vi.fn(() => Promise.resolve()),
 }));
 
@@ -20,6 +23,7 @@ vi.mock('#/infra/store/useStore', () => ({
     useStore: mocks.useStore,
 }));
 vi.mock('#/utils/Notification/confirmUser', () => ({ confirmUser: mocks.confirmUser }));
+vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: mocks.notifyUser }));
 vi.mock('../../../useCases/crdtBranching/deleteBranch', () => ({ deleteBranch: mocks.deleteBranch }));
 vi.mock('../../../useCases/crdtBranching/switchBranch', () => ({ switchBranch: mocks.switchBranch }));
 vi.mock('../../../useCases/crdtBranching/mergeBranch', () => ({ mergeBranch: mocks.mergeBranch }));
@@ -59,9 +63,13 @@ describe('BranchManagerDialog', () => {
             if (store === unreadableStoredDocumentsStore) {
                 return [];
             }
+            if (store === collaborationStore) {
+                return { isEnabled: false, isHost: false };
+            }
             return fallback;
         });
         mocks.confirmUser.mockReset().mockResolvedValue(true);
+        mocks.notifyUser.mockReset();
         mocks.deleteBranch.mockReset();
         mocks.switchBranch.mockReset().mockResolvedValue(undefined);
         mocks.mergeBranch.mockReset().mockResolvedValue(undefined);
@@ -94,14 +102,128 @@ describe('BranchManagerDialog', () => {
         expect(onClose).not.toHaveBeenCalled();
     });
 
-    it('gives the icon-only branch controls accessible names', () => {
+    it('renders active branch indicator and accessible names on branch controls', () => {
         render(<BranchManagerDialog onClose={vi.fn()} />);
 
-        // Non-active branch "Feature X" has merge + delete; main has neither.
-        expect(screen.getByRole('button', { name: 'Merge branch Feature X into current branch' })).toBeTruthy();
-        expect(screen.getByRole('button', { name: 'Delete branch Feature X' })).toBeTruthy();
-        expect(screen.getByRole('button', { name: 'Switch to branch Feature X' })).toBeTruthy();
+        const activeLane = screen.getByText('You hear this one').closest('[aria-current="true"]');
+        expect(activeLane).toHaveTextContent('Main');
+        expect(screen.getByRole('button', { name: 'Switch to Feature X' })).toBeTruthy();
+        expect(screen.getByRole('button', { name: 'Merge Feature X into Main' })).toBeTruthy();
+        expect(screen.getByRole('button', { name: 'Delete Feature X' })).toBeTruthy();
         expect(screen.getByRole('button', { name: 'Close branch manager' })).toBeTruthy();
+        expect(screen.getByRole('button', { name: 'Create branch' })).toBeTruthy();
+    });
+
+    it('focuses the first switchable branch Switch button on open', () => {
+        render(<BranchManagerDialog onClose={vi.fn()} />);
+
+        expect(screen.getByRole('button', { name: 'Switch to Feature X' })).toHaveFocus();
+    });
+
+    it('focuses the New branch name input on open and hides switching caption when only Main exists', () => {
+        mocks.useStore.mockImplementation((store: unknown, fallback: unknown) => {
+            if (store === branchStore) {
+                return { activeBranchId: 'main', branches: [branchState.branches[0]] };
+            }
+            if (store === unreadableStoredDocumentsStore) {
+                return [];
+            }
+            return fallback;
+        });
+
+        render(<BranchManagerDialog onClose={vi.fn()} />);
+
+        expect(screen.getByRole('textbox', { name: 'New branch name' })).toHaveFocus();
+        expect(screen.queryByText(/Switching stops playback/)).toBeNull();
+    });
+
+    it('stops Delete and Backspace keyDown events from propagating past the dialog', () => {
+        const parentKeyDown = vi.fn();
+        render(
+            <div onKeyDown={parentKeyDown}>
+                <BranchManagerDialog onClose={vi.fn()} />
+            </div>
+        );
+
+        const dialog = screen.getByRole('dialog', { name: 'Branches' });
+        fireEvent.keyDown(dialog, { key: 'Delete' });
+        fireEvent.keyDown(dialog, { key: 'Backspace' });
+
+        expect(parentKeyDown).not.toHaveBeenCalled();
+    });
+
+    it('emits a success merge notice when documents are merged', async () => {
+        mocks.mergeBranch.mockResolvedValueOnce({ tracksAdded: 2, documentsMerged: 1, documentsNew: 0 });
+        render(<BranchManagerDialog onClose={vi.fn()} />);
+
+        fireEvent.click(screen.getByRole('button', { name: 'Merge Feature X into Main' }));
+
+        await waitFor(() =>
+            expect(mocks.notifyUser).toHaveBeenCalledWith(
+                'Merged “Feature X” into Main: 2 new tracks added, 1 document merged.',
+                'success'
+            )
+        );
+    });
+
+    it('emits an info merge notice when projects are already in sync', async () => {
+        mocks.mergeBranch.mockResolvedValueOnce({ tracksAdded: 0, documentsMerged: 0, documentsNew: 0 });
+        render(<BranchManagerDialog onClose={vi.fn()} />);
+
+        fireEvent.click(screen.getByRole('button', { name: 'Merge Feature X into Main' }));
+
+        await waitFor(() =>
+            expect(mocks.notifyUser).toHaveBeenCalledWith(
+                'No changes detected. The projects are already in sync.',
+                'info'
+            )
+        );
+    });
+
+    it('shows Switching… and disables controls while a branch switch is pending', async () => {
+        const deferred = Promise.withResolvers<void>();
+        mocks.switchBranch.mockReturnValueOnce(deferred.promise);
+        render(<BranchManagerDialog onClose={vi.fn()} />);
+
+        fireEvent.click(screen.getByRole('button', { name: 'Switch to Feature X' }));
+
+        const switchingButton = screen.getByRole('button', { name: 'Switch to Feature X' });
+        expect(switchingButton).toHaveTextContent('Switching…');
+        expect(switchingButton).toBeDisabled();
+        expect(screen.getByRole('button', { name: 'Merge Feature X into Main' })).toBeDisabled();
+        expect(screen.getByRole('button', { name: 'Delete Feature X' })).toBeDisabled();
+        expect(screen.getByRole('textbox', { name: 'New branch name' })).toBeDisabled();
+
+        deferred.resolve();
+        await waitFor(() =>
+            expect(screen.getByRole('button', { name: 'Switch to Feature X' })).toHaveTextContent('Switch')
+        );
+    });
+
+    it('hides mutation controls and explains host-only branch control in guest mode', () => {
+        mocks.useStore.mockImplementation((store: unknown, fallback: unknown) => {
+            if (store === branchStore) {
+                return branchState;
+            }
+            if (store === unreadableStoredDocumentsStore) {
+                return [];
+            }
+            if (store === collaborationStore) {
+                return { isEnabled: true, isHost: false };
+            }
+            return fallback;
+        });
+
+        render(<BranchManagerDialog onClose={vi.fn()} />);
+
+        expect(screen.getByText('Only the host can change branches.')).toBeTruthy();
+        expect(screen.getByText('You hear this one')).toBeTruthy();
+        expect(screen.queryByRole('button', { name: /Switch to/ })).toBeNull();
+        expect(screen.queryByRole('button', { name: /Merge/ })).toBeNull();
+        expect(screen.queryByRole('button', { name: /Delete/ })).toBeNull();
+        expect(screen.queryByRole('textbox', { name: 'New branch name' })).toBeNull();
+        expect(screen.queryByRole('button', { name: 'Create branch' })).toBeNull();
+        expect(screen.getByRole('button', { name: 'Close branch manager' })).toHaveFocus();
     });
 
     /**
@@ -123,18 +245,18 @@ describe('BranchManagerDialog', () => {
             });
             render(<BranchManagerDialog onClose={vi.fn()} />);
 
-            fireEvent.click(screen.getByRole('button', { name: 'Delete branch Feature X' }));
+            fireEvent.click(screen.getByRole('button', { name: 'Delete Feature X' }));
 
             expect((await screen.findByRole('alert')).textContent).toContain('Could not delete branch "Feature X"');
             // The row is still there — which is exactly why the message matters.
-            expect(screen.getByRole('button', { name: 'Switch to branch Feature X' })).toBeTruthy();
+            expect(screen.getByRole('button', { name: 'Switch to Feature X' })).toBeTruthy();
         });
 
         it('surfaces a failed merge', async () => {
             mocks.mergeBranch.mockRejectedValueOnce(new Error('merge failed'));
             render(<BranchManagerDialog onClose={vi.fn()} />);
 
-            fireEvent.click(screen.getByRole('button', { name: 'Merge branch Feature X into current branch' }));
+            fireEvent.click(screen.getByRole('button', { name: 'Merge Feature X into Main' }));
 
             expect((await screen.findByRole('alert')).textContent).toContain('Could not merge branch "Feature X"');
         });
@@ -143,7 +265,7 @@ describe('BranchManagerDialog', () => {
             mocks.switchBranch.mockRejectedValueOnce(new Error('switch failed'));
             render(<BranchManagerDialog onClose={vi.fn()} />);
 
-            fireEvent.click(screen.getByRole('button', { name: 'Switch to branch Feature X' }));
+            fireEvent.click(screen.getByRole('button', { name: 'Switch to Feature X' }));
 
             expect((await screen.findByRole('alert')).textContent).toContain('Could not switch to branch "Feature X"');
         });
@@ -153,7 +275,7 @@ describe('BranchManagerDialog', () => {
             render(<BranchManagerDialog onClose={vi.fn()} />);
 
             fireEvent.change(screen.getByRole('textbox', { name: 'New branch name' }), { target: { value: 'next' } });
-            fireEvent.click(screen.getByRole('button', { name: /Fork/ }));
+            fireEvent.click(screen.getByRole('button', { name: 'Create branch' }));
 
             expect((await screen.findByRole('alert')).textContent).toContain('Could not create branch "next"');
         });
@@ -182,7 +304,7 @@ describe('BranchManagerDialog', () => {
                 throw new Error('Could not save the branch list');
             });
             render(<BranchManagerDialog onClose={vi.fn()} />);
-            const deleteButton = screen.getByRole('button', { name: 'Delete branch Feature X' });
+            const deleteButton = screen.getByRole('button', { name: 'Delete Feature X' });
 
             fireEvent.click(deleteButton);
             const firstAlert = await screen.findByRole('alert');
@@ -215,7 +337,7 @@ describe('BranchManagerDialog', () => {
             });
             render(<BranchManagerDialog onClose={vi.fn()} />);
 
-            fireEvent.click(screen.getByRole('button', { name: 'Delete branch Feature X' }));
+            fireEvent.click(screen.getByRole('button', { name: 'Delete Feature X' }));
 
             const message = (await screen.findByRole('alert')).textContent;
             expect(message).toContain('"Feature X"');
@@ -229,10 +351,10 @@ describe('BranchManagerDialog', () => {
             });
             render(<BranchManagerDialog onClose={vi.fn()} />);
 
-            fireEvent.click(screen.getByRole('button', { name: 'Delete branch Feature X' }));
+            fireEvent.click(screen.getByRole('button', { name: 'Delete Feature X' }));
             expect((await screen.findByRole('alert')).textContent).toContain('Could not delete branch "Feature X"');
 
-            fireEvent.click(screen.getByRole('button', { name: 'Delete branch Feature X' }));
+            fireEvent.click(screen.getByRole('button', { name: 'Delete Feature X' }));
 
             await waitFor(() => expect(mocks.deleteBranch).toHaveBeenCalledTimes(2));
             expect(screen.queryByRole('alert')).toBeNull();
@@ -245,7 +367,7 @@ describe('BranchManagerDialog', () => {
             mocks.confirmUser.mockReturnValueOnce(confirmation.promise);
             render(<BranchManagerDialog onClose={vi.fn()} />);
 
-            fireEvent.click(screen.getByRole('button', { name: 'Delete branch Feature X' }));
+            fireEvent.click(screen.getByRole('button', { name: 'Delete Feature X' }));
 
             expect(mocks.confirmUser).toHaveBeenCalledWith({
                 title: 'Delete the branch “Feature X”?',
@@ -268,7 +390,7 @@ describe('BranchManagerDialog', () => {
             mocks.confirmUser.mockReturnValueOnce(confirmation.promise);
             render(<BranchManagerDialog onClose={vi.fn()} />);
 
-            fireEvent.click(screen.getByRole('button', { name: 'Delete branch Feature X' }));
+            fireEvent.click(screen.getByRole('button', { name: 'Delete Feature X' }));
 
             expect(mocks.deleteBranch).not.toHaveBeenCalled();
             expect(mocks.confirmUser).toHaveBeenCalledTimes(1);
@@ -282,15 +404,15 @@ describe('BranchManagerDialog', () => {
             mocks.confirmUser.mockReturnValueOnce(confirmation.promise);
             render(<BranchManagerDialog onClose={vi.fn()} />);
 
-            fireEvent.click(screen.getByRole('button', { name: 'Delete branch Feature X' }));
+            fireEvent.click(screen.getByRole('button', { name: 'Delete Feature X' }));
 
             expect(mocks.confirmUser).toHaveBeenCalledTimes(1);
             confirmation.resolve(false);
             await confirmation.promise;
 
             expect(mocks.deleteBranch).not.toHaveBeenCalled();
-            expect(screen.getByRole('button', { name: 'Switch to branch Feature X' })).toBeTruthy();
-            expect(screen.getByRole('button', { name: 'Delete branch Feature X' })).toBeTruthy();
+            expect(screen.getByRole('button', { name: 'Switch to Feature X' })).toBeTruthy();
+            expect(screen.getByRole('button', { name: 'Delete Feature X' })).toBeTruthy();
             expect(screen.queryByRole('alert')).toBeNull();
         });
 
@@ -303,10 +425,10 @@ describe('BranchManagerDialog', () => {
             });
             render(<BranchManagerDialog onClose={vi.fn()} />);
 
-            fireEvent.click(screen.getByRole('button', { name: 'Delete branch Feature X' }));
+            fireEvent.click(screen.getByRole('button', { name: 'Delete Feature X' }));
             expect((await screen.findByRole('alert')).textContent).toContain('Could not delete branch "Feature X"');
 
-            fireEvent.click(screen.getByRole('button', { name: 'Delete branch Feature X' }));
+            fireEvent.click(screen.getByRole('button', { name: 'Delete Feature X' }));
 
             expect(mocks.confirmUser).toHaveBeenCalledTimes(2);
             expect(screen.getByRole('alert').textContent).toContain('Could not delete branch "Feature X"');
@@ -331,8 +453,8 @@ describe('BranchManagerDialog', () => {
             });
             render(<BranchManagerDialog onClose={vi.fn()} />);
 
-            expect(screen.queryByRole('button', { name: 'Delete branch Main' })).toBeNull();
-            expect(screen.queryByRole('button', { name: 'Delete branch Feature X' })).toBeNull();
+            expect(screen.queryByRole('button', { name: 'Delete Main' })).toBeNull();
+            expect(screen.queryByRole('button', { name: 'Delete Feature X' })).toBeNull();
         });
     });
 
@@ -357,11 +479,9 @@ describe('BranchManagerDialog', () => {
             expect(screen.getByRole('status').textContent).toContain('"Feature X"');
             expect(screen.getByRole('status').textContent).toContain('1 unlisted');
             expect(screen.getByText('Unreadable')).toBeTruthy();
-            expect(screen.getByRole('button', { name: 'Switch to branch Feature X (unreadable)' })).toBeDisabled();
-            expect(
-                screen.getByRole('button', { name: 'Merge branch Feature X into current branch (unreadable)' })
-            ).toBeDisabled();
-            const deleteBtn = screen.getByRole('button', { name: 'Delete branch Feature X' });
+            expect(screen.getByRole('button', { name: 'Switch to Feature X (unreadable)' })).toBeDisabled();
+            expect(screen.getByRole('button', { name: 'Merge Feature X into Main (unreadable)' })).toBeDisabled();
+            const deleteBtn = screen.getByRole('button', { name: 'Delete Feature X' });
             expect(deleteBtn).not.toBeDisabled();
             fireEvent.click(deleteBtn);
             await vi.waitFor(() => expect(mocks.deleteBranch).toHaveBeenCalledWith('feat'));
