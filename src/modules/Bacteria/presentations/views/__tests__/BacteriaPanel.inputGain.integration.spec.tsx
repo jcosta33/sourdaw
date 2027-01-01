@@ -847,4 +847,54 @@ describe('Bacteria panel parameter writes', () => {
             expect(undoDepth()).toBe(0);
         }
     );
+
+    it.each([
+        { name: 'Mix', param: 'mix', start: 0.5, before: '50%', after: '50.1%', next: 0.501 },
+        { name: 'Input', param: 'inputGain', start: 0, before: '0.0 dB', after: '+0.05 dB', next: 0.05 },
+        { name: 'Output', param: 'outputGain', start: 0, before: '0.0 dB', after: '+0.05 dB', next: 0.05 },
+    ])(
+        'shows fine steps visibly and in aria-valuetext for $name',
+        async ({ name, param, start, before, after, next }) => {
+            trackStore.set({
+                tracks: [bacteriaTrack({ [param]: start })],
+                selectedTrackId: TRACK_ID,
+                ghostClips: [],
+            });
+            render(<BacteriaPanel deviceId={DEVICE_ID} />);
+            const knob = screen.getByRole('slider', { name });
+            const valueLine = knob.parentElement?.lastElementChild as HTMLElement;
+
+            expect(knob).toHaveAttribute('aria-valuetext', before);
+            expect(valueLine.textContent).toBe(before);
+
+            fireEvent.keyDown(knob, { key: 'ArrowUp', shiftKey: true });
+            fireEvent.keyUp(knob, { key: 'ArrowUp', shiftKey: true });
+
+            expect(knob).toHaveAttribute('aria-valuetext', after);
+            expect(valueLine.textContent).toBe(after);
+            await waitFor(() => expect(rawParameterValues()).toHaveProperty(param, next));
+        }
+    );
+
+    it('shows fine steps visibly and in aria-valuetext for Band 1 gain', async () => {
+        trackStore.set({
+            tracks: [bacteriaTrack({ band0_gain: 0 })],
+            selectedTrackId: TRACK_ID,
+            ghostClips: [],
+        });
+        render(<BacteriaPanel deviceId={DEVICE_ID} />);
+        const knob = screen.getByRole('slider', { name: 'Band 1 gain' });
+        const stripGroup = screen.getByRole('group', { name: 'Band 1 level' });
+        const valueLine = stripGroup.lastElementChild?.lastElementChild as HTMLElement;
+
+        expect(knob).toHaveAttribute('aria-valuetext', '0.0 dB');
+        expect(valueLine.textContent).toBe('0.0 dB');
+
+        fireEvent.keyDown(knob, { key: 'ArrowUp', shiftKey: true });
+        fireEvent.keyUp(knob, { key: 'ArrowUp', shiftKey: true });
+
+        expect(knob).toHaveAttribute('aria-valuetext', '+0.05 dB');
+        expect(valueLine.textContent).toBe('+0.05 dB');
+        await waitFor(() => expect(rawParameterValues()).toHaveProperty('band0_gain', 0.05));
+    });
 });

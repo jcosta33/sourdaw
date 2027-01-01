@@ -1,6 +1,7 @@
 import { type ReactElement, useLayoutEffect, useState } from 'react';
 
 import { DeviceControlReason } from '#/components/daw/DeviceControlReason';
+import { knobFineDecimals, resolveKnobSteps } from '#/components/daw/knobMath';
 import { LatchButton } from '#/components/daw/LatchButton';
 import { RotaryKnob } from '#/components/daw/RotaryKnob';
 import { cn } from '#/utils/Styles/cn';
@@ -66,7 +67,8 @@ function BandGain({ deviceId, bandIndex, committedValue, reason }: BandGainProps
     );
     useLayoutEffect(() => control.connect(), [control]);
     const value = preview ?? committedValue;
-    const reading = formatLevel(value);
+    const { fineStep } = resolveKnobSteps({ min: -24, max: 24, step: 0.5 });
+    const reading = formatLevel(value, knobFineDecimals(fineStep));
 
     return (
         <div

@@ -4,10 +4,7 @@ import { DeviceKnob } from '#/components/daw/DeviceKnob';
 
 import { DEFAULT_PATCH } from '../../models/BacteriaPatch';
 import { createBacteriaParameterControl } from '../../useCases/bacteriaParamBridge/createBacteriaParameterControl';
-
-function formatMixPercent(value: number): string {
-    return `${Math.round(value * 100)}%`;
-}
+import { formatBacteriaKnobReading } from '../helpers/formatBacteriaReading';
 
 export function BacteriaMixKnob({
     deviceId,
@@ -32,7 +29,7 @@ export function BacteriaMixKnob({
                 size="panel"
                 name="Mix"
                 value={value}
-                valueText={formatMixPercent(value)}
+                formatValue={(current, fineDecimals) => formatBacteriaKnobReading(current, 'share', fineDecimals)}
                 onChange={control.change}
                 gestureAuthority={control.gestureAuthority}
                 min={0}

@@ -6,19 +6,21 @@ import { clampToRange, glutenRatioRange } from './glutenControlRanges';
 import { gateFor } from './glutenPanelGates';
 import { TOPOLOGY_META } from './glutenTypeAndStyle';
 
-export type GlutenKnobUnit = 'dB' | 'dB-width' | ':1' | '%' | 'mix' | 'link' | 'ms' | 'Hz' | 'thousandths';
+type GlutenKnobUnit = 'dB' | 'dB-width' | ':1' | '%' | 'mix' | 'link' | 'ms' | 'Hz' | 'thousandths';
 
 function formatKnobMilliseconds(value: number, fineDecimals: number): string {
     if (value < 1) {
-        return `${formatStepDecimals(value * 1000, 0, Math.max(0, fineDecimals - 3))} µs`;
+        const micro = formatStepDecimals(value * 1000, 0, Math.max(0, fineDecimals - 3));
+        if (Number(micro) >= 1000) {
+            return '1 ms';
+        }
+        return `${micro} µs`;
     }
-    if (value >= 1000) {
+    const ms = value < 2 ? Number(value.toFixed(Math.max(2, fineDecimals))) : Number(value.toFixed(fineDecimals));
+    if (ms >= 1000) {
         return `${formatStepDecimals(value / 1000, 2, fineDecimals + 3)} s`;
     }
-    if (value < 2) {
-        return `${Number(value.toFixed(Math.max(2, fineDecimals)))} ms`;
-    }
-    return `${Number(value.toFixed(fineDecimals))} ms`;
+    return `${ms} ms`;
 }
 
 function formatKnobHertz(value: number, fineDecimals: number): string {
@@ -158,7 +160,7 @@ export function formatLatency(samples: number, sampleRate: number): string {
 }
 
 /** What the Ratio knob and the preset list both read for a patch. */
-export function formatRatio(patch: GlutenPatch): string {
+function formatRatio(patch: GlutenPatch): string {
     // Opto sets its own ratio from the level, so there is no number of this setting to show.
     if (gateFor(patch, 'ratio', 'Ratio').isInert) {
         return 'Auto';

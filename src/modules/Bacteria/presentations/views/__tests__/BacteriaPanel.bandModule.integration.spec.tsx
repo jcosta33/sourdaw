@@ -854,4 +854,29 @@ describe('Bacteria chosen module', () => {
         expect(Number.isInteger(dragged)).toBe(true);
         await waitFor(() => expect(undoDepth()).toBe(1));
     });
+
+    it('shows fine-step precision visibly and in aria-valuetext across Shift+Arrow and Shift+drag', async () => {
+        seed({ band0_chorusMix: 0.25 });
+        setBacteriaActiveModule(DEVICE_ID, 'chorus');
+        render(<BacteriaPanel deviceId={DEVICE_ID} />, { wrapper: TooltipProvider });
+        const mix = moduleKnob('Band 1 Chorus', 'Mix');
+        const valueLine = mix.parentElement?.lastElementChild as HTMLElement;
+
+        expect(mix).toHaveAttribute('aria-valuetext', '25%');
+        expect(valueLine.textContent).toBe('25%');
+
+        fireEvent.keyDown(mix, { key: 'ArrowUp', shiftKey: true });
+        fireEvent.keyUp(mix, { key: 'ArrowUp', shiftKey: true });
+
+        expect(mix).toHaveAttribute('aria-valuetext', '25.1%');
+        expect(valueLine.textContent).toBe('25.1%');
+
+        fireEvent.pointerDown(mix, { button: 0, pointerId: 1, clientY: 100 });
+        fireEvent.pointerMove(mix, { pointerId: 1, clientY: 97, shiftKey: true });
+        fireEvent.pointerUp(mix, { pointerId: 1 });
+
+        expect(mix).toHaveAttribute('aria-valuetext', '25.3%');
+        expect(valueLine.textContent).toBe('25.3%');
+        await waitFor(() => expect(savedValues()).toHaveProperty('band0_chorusMix', 0.253));
+    });
 });

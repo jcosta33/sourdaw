@@ -378,4 +378,50 @@ describe('DeviceKnob', () => {
         expect(knob()).toHaveAttribute('aria-valuetext', '40%');
         expect(knob().parentElement?.lastElementChild?.textContent).toBe('40%');
     });
+
+    it('reserves width from max - fineStep even when starting at a shorter unit-switched value', () => {
+        const formatTime = (v: number, fineDecimals: number) =>
+            v < 0.1
+                ? `${formatStepDecimals(v * 1000, 0, Math.max(0, fineDecimals - 3))} ms`
+                : `${formatStepDecimals(v, 2, fineDecimals)} s`;
+
+        render(
+            <DeviceKnob
+                size="panel"
+                name="Ratio"
+                value={0.05}
+                min={0.001}
+                max={5}
+                step={0.001}
+                formatValue={formatTime}
+                onChange={vi.fn()}
+            />
+        );
+
+        const valueLine = knob().parentElement?.lastElementChild as HTMLElement;
+        expect(valueLine.textContent).toBe('50 ms');
+        expect(knob()).toHaveAttribute('aria-valuetext', '50 ms');
+        expect(valueLine.style.minWidth).toBe('8ch');
+    });
+
+    it('renders valueControl without minWidth while still using formatValue for aria-valuetext', () => {
+        render(
+            <DeviceKnob
+                size="panel"
+                name="Ratio"
+                value={0.3001}
+                min={0}
+                max={5}
+                step={0.001}
+                formatValue={(v, fineDecimals) => `${formatStepDecimals(v, 2, fineDecimals)} s`}
+                valueControl={<button type="button">Type it</button>}
+                onChange={vi.fn()}
+            />
+        );
+
+        const line = screen.getByRole('button', { name: 'Type it' }).parentElement as HTMLElement;
+        expect(knob()).toHaveAttribute('aria-valuetext', '0.3001 s');
+        expect(line).not.toHaveAttribute('aria-hidden');
+        expect(line.style.minWidth).toBe('');
+    });
 });

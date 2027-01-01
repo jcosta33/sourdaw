@@ -1,3 +1,5 @@
+import { formatStepDecimals } from '#/components/daw/knobMath';
+
 import { type BacteriaBand, type BacteriaRoutingMode } from '../../models/BacteriaPatch';
 
 import { type BacteriaModuleId } from './drawModulePicture';
@@ -121,12 +123,12 @@ export const laneStrands = (states: readonly LaneState[], { levels, inputLevel, 
 /** A meter reads this low for silence. */
 const SILENCE_DB = -100;
 
-export function formatLevel(level: number): string {
+export function formatLevel(level: number, fineDecimals = 1): string {
     // Judged as printed, so a reading a hair above the floor is not spelled as the floor.
-    if (Number(level.toFixed(1)) <= SILENCE_DB) {
+    if (Number(level.toFixed(Math.max(1, fineDecimals))) <= SILENCE_DB) {
         return '−∞ dB';
     }
-    const text = Math.abs(level).toFixed(1);
+    const text = formatStepDecimals(Math.abs(level), 1, fineDecimals);
     if (Number(text) === 0) {
         return `${text} dB`;
     }

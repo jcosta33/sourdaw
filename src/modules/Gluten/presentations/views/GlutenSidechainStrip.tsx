@@ -87,7 +87,7 @@ const SidechainEqGroup = ({ deviceId, patch }: SidechainGroupProps): ReactElemen
                 onToggle={() => setGlutenParamWithAudio(deviceId, GLUTEN_PARAM_IDS.scEqEnabled, !patch.scEqEnabled)}
             />
         </GlutenKeyPlace>
-        <div className="flex gap-2">
+        <div className="flex gap-3">
             <GlutenKnobCell>
                 <GlutenKnob
                     deviceId={deviceId}

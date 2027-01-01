@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 
@@ -282,17 +283,46 @@ describe('CrumbsControls — strip', () => {
         }
     );
 
-    it('steps Voices by whole counts on Shift+ArrowUp without emitting fractions', () => {
+    it('steps Voices by whole counts on Shift+ArrowUp and Shift+drag without emitting fractions', () => {
         const onStackChange = vi.fn();
-        render(<CrumbsControls {...defaultProps({ onStackChange })} />);
+        function ControlledVoices(): React.JSX.Element {
+            const [voiceStack, setVoiceStack] = useState(STACKED);
+            return (
+                <CrumbsControls
+                    {...defaultProps({
+                        voiceStack,
+                        onStackChange: (updates, isTransient) => {
+                            onStackChange(updates, isTransient);
+                            setVoiceStack((prev) => ({ ...prev, ...updates }));
+                        },
+                    })}
+                />
+            );
+        }
+        render(<ControlledVoices />);
 
         const voices = knob('Voices');
+        Object.assign(voices, { setPointerCapture: vi.fn(), releasePointerCapture: vi.fn() });
+
         fireEvent.keyDown(voices, { key: 'ArrowUp', shiftKey: true });
         fireEvent.keyUp(voices, { key: 'ArrowUp', shiftKey: true });
 
+        expect(voices).toHaveAttribute('aria-valuenow', '4');
+        expect(voices).toHaveAttribute('aria-valuetext', '4');
+        expect(voices.parentElement?.lastElementChild?.textContent).toBe('4');
+
+        fireEvent.pointerDown(voices, { button: 0, pointerId: 1, clientY: 100 });
+        fireEvent.pointerMove(voices, { pointerId: 1, clientY: -20, shiftKey: true });
+        fireEvent.pointerUp(voices, { pointerId: 1 });
+
+        expect(voices).toHaveAttribute('aria-valuenow', '5');
+        expect(voices).toHaveAttribute('aria-valuetext', '5');
+        expect(voices.parentElement?.lastElementChild?.textContent).toBe('5');
         expect(onStackChange.mock.calls).toEqual([
             [{ stackCount: 4 }, true],
             [{ stackCount: 4 }, false],
+            [{ stackCount: 5 }, true],
+            [{ stackCount: 5 }, false],
         ]);
     });
 });

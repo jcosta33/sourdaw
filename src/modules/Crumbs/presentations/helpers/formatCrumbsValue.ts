@@ -34,7 +34,7 @@ export function formatSeconds(seconds: number, fineDecimals = 3): string {
 
 export function formatCutoff(hertz: number, fineDecimals = 0): string {
     const roundedHz = Number(hertz.toFixed(fineDecimals));
-    if (hertz >= 1000 && Math.abs(roundedHz - Math.round(roundedHz / 100) * 100) < 1e-9) {
+    if (roundedHz >= 1000 && Math.abs(roundedHz - Math.round(roundedHz / 100) * 100) < 1e-9) {
         return `${(roundedHz / 1000).toFixed(1)} kHz`;
     }
     return `${formatStepDecimals(hertz, 0, fineDecimals)} Hz`;

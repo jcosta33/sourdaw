@@ -60,6 +60,7 @@ describe('formatCutoff', () => {
     it.each([
         { hertz: 20, text: '20 Hz' },
         { hertz: 850, text: '850 Hz' },
+        { hertz: 999.6, text: '1.0 kHz' },
         { hertz: 1000, text: '1.0 kHz' },
         { hertz: 8000, text: '8.0 kHz' },
         { hertz: 8001, text: '8001 Hz' },

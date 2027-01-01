@@ -38,7 +38,9 @@ export const ChamberGroup = ({
     );
 };
 
-type ChamberKnobProps = Omit<
+type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
+
+type ChamberKnobProps = DistributiveOmit<
     ComponentProps<typeof DeviceKnob>,
     'arcColor' | 'disabled' | 'dimmed' | 'aria-describedby'
 > & {
