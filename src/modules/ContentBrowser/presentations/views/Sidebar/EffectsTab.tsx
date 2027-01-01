@@ -4,9 +4,13 @@ import { Sparkles } from 'lucide-react';
 
 import { DawBrowserRow } from '#/components/daw/DawBrowserRow';
 import { logger } from '#/infra/logger/appLogger';
+import { useStore } from '#/infra/store/useStore';
 import { compileLoadPresetActions, getFactoryPresets } from '#/modules/Arrangement/useCases';
 import { PluginBrowser } from '#/modules/AudioEngine/presentations/views';
+import { defaultPluginScanState, pluginScanStore, type PluginScanState } from '#/modules/PluginHost/stores';
+import { isSupportedPluginFormat } from '#/modules/PluginHost/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
+import { getPlatformCapabilities } from '#/utils/platformCapabilities';
 
 import { type PluginDescriptorView as PluginDescriptor } from '../../../models/PluginDescriptorViewTypes';
 import { type SoundPresetView as SoundPreset } from '../../../models/SoundPresetViewTypes';
@@ -35,6 +39,46 @@ const YEAST_DESCRIPTION = 'Arpeggiator · Chord Generator · Scale Quantizer';
 const FX_PRESET_CATEGORIES = new Set(['fx', 'vocal']);
 const PLAY_DOUGH_DEVICE_IDS = ['dutch-oven', 'gluten', 'grinder', 'bacteria', 'crust', 'proof'];
 
+type ScannedPlugin = PluginScanState['scannedPlugins'][number];
+
+function matchesScannedPlugin(plugin: ScannedPlugin, query: string): boolean {
+    return (
+        plugin.name.toLowerCase().includes(query) ||
+        plugin.vendor.toLowerCase().includes(query) ||
+        plugin.category.toLowerCase().includes(query)
+    );
+}
+
+function countMatchingExternalPlugins(scannedPlugins: readonly ScannedPlugin[], query: string): number {
+    if (!getPlatformCapabilities().hasNativePlugins) {
+        return 0;
+    }
+    let count = 0;
+    for (const plugin of scannedPlugins) {
+        if (isSupportedPluginFormat(plugin.format) && matchesScannedPlugin(plugin, query)) {
+            count += 1;
+        }
+    }
+    return count;
+}
+
+function sortEffectsWithPremiumFirst(
+    effects: readonly EffectPlugin[],
+    renderCard: (id: string) => ReactElement | null
+): EffectPlugin[] {
+    return [...effects].sort((alpha, beta) => {
+        const alphaIsPremium = renderCard(alpha.id) !== null;
+        const betaIsPremium = renderCard(beta.id) !== null;
+        if (alphaIsPremium && !betaIsPremium) {
+            return -1;
+        }
+        if (!alphaIsPremium && betaIsPremium) {
+            return 1;
+        }
+        return 0;
+    });
+}
+
 type EffectsTabProps = {
     plugins: readonly PluginDescriptor[];
     selectedTrackId: string | null;
@@ -61,6 +105,7 @@ export const EffectsTab = ({
     preview,
     panelActions,
 }: EffectsTabProps): ReactElement => {
+    const pluginScanState = useStore(pluginScanStore, defaultPluginScanState);
     const openRoute = useRouteReturnFocus(currentRoute, 'effects', pushRoute, openedBy);
     const isEffectPlugin = (param: EffectPlugin) => param.category !== 'instrument' && param.id !== 'yeast';
 
@@ -254,10 +299,15 @@ export const EffectsTab = ({
                 preset.name.toLowerCase().includes(query) ||
                 preset.tags.some((tag) => tag.toLowerCase().includes(query))
         );
-        const filteredEffects = effects.filter(
-            (param) => param.name.toLowerCase().includes(query) || param.category.toLowerCase().includes(query)
+        const filteredEffects = sortEffectsWithPremiumFirst(
+            effects.filter(
+                (param) => param.name.toLowerCase().includes(query) || param.category.toLowerCase().includes(query)
+            ),
+            renderPremiumCard
         );
-        const total = filteredEffects.length + filteredFxPresets.length + midiCards.length;
+        const matchingExternalPluginsCount = countMatchingExternalPlugins(pluginScanState.scannedPlugins, query);
+        const total =
+            filteredEffects.length + filteredFxPresets.length + midiCards.length + matchingExternalPluginsCount;
 
         return (
             <BrowserRouteBody>
