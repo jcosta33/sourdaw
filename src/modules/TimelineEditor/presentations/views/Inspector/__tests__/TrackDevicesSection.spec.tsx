@@ -1433,4 +1433,132 @@ describe('TrackDevicesSection', () => {
         expect(mockShowDevicePanelForType).not.toHaveBeenCalled();
         expect(mockExecuteUserAppAction).not.toHaveBeenCalled();
     });
+
+    it('disambiguates duplicate devices by chain position across card controls and keeps unique cards plain', () => {
+        const devices: Device[] = [
+            { id: 'device-1', name: 'Gate', type: 'builtin-gate', bypassed: false, parameterValues: {} },
+            { id: 'device-2', name: 'Compressor', type: 'builtin-compressor', bypassed: false, parameterValues: {} },
+            { id: 'device-3', name: 'EQ', type: 'builtin-eq', bypassed: false, parameterValues: {} },
+            { id: 'device-4', name: 'Compressor', type: 'builtin-compressor', bypassed: true, parameterValues: {} },
+        ];
+        render(<TrackDevicesSection track={{ ...mockTrack, devices }} onSelectDevice={mockOnSelectDevice} />);
+
+        expect(screen.getByRole('group', { name: 'Gate device' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Bypass Gate' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Open Gate' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Remove Gate' })).toBeInTheDocument();
+
+        expect(screen.getByRole('group', { name: 'Compressor, insert 2 device' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Bypass Compressor, insert 2' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Open Compressor, insert 2' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Remove Compressor, insert 2' })).toBeInTheDocument();
+
+        expect(screen.getByRole('group', { name: 'Compressor, insert 4 device' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Enable Compressor, insert 4' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Open Compressor, insert 4' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Remove Compressor, insert 4' })).toBeInTheDocument();
+
+        expect(screen.getAllByText('Compressor')).toHaveLength(2);
+
+        fireEvent.contextMenu(screen.getByTestId('device-card-device-4'));
+        expect(screen.getByRole('menu', { name: 'Compressor, insert 4 actions' })).toBeInTheDocument();
+    });
+
+    it('targets the specific duplicate device when clicking Bypass and Remove', () => {
+        const devices: Device[] = [
+            { id: 'device-1', name: 'Gate', type: 'builtin-gate', bypassed: false, parameterValues: {} },
+            { id: 'device-2', name: 'Compressor', type: 'builtin-compressor', bypassed: false, parameterValues: {} },
+            { id: 'device-3', name: 'EQ', type: 'builtin-eq', bypassed: false, parameterValues: {} },
+            { id: 'device-4', name: 'Compressor', type: 'builtin-compressor', bypassed: false, parameterValues: {} },
+        ];
+        render(<TrackDevicesSection track={{ ...mockTrack, devices }} onSelectDevice={mockOnSelectDevice} />);
+
+        fireEvent.click(screen.getByRole('button', { name: 'Bypass Compressor, insert 4' }));
+        expect(mockExecuteUserAppAction).toHaveBeenLastCalledWith({
+            type: 'bypassDevice',
+            payload: { deviceId: 'device-4', bypassed: true },
+        });
+
+        fireEvent.click(screen.getByRole('button', { name: 'Remove Compressor, insert 4' }));
+        expect(mockExecuteRemoveDeviceAction).toHaveBeenLastCalledWith('device-4');
+    });
+
+    it('keeps renamed devices plain without insert numbers', () => {
+        const devices: Device[] = [
+            {
+                id: 'device-1',
+                name: 'Glue Compressor',
+                type: 'builtin-compressor',
+                bypassed: false,
+                parameterValues: {},
+            },
+            { id: 'device-2', name: 'Compressor', type: 'builtin-compressor', bypassed: false, parameterValues: {} },
+        ];
+        render(<TrackDevicesSection track={{ ...mockTrack, devices }} onSelectDevice={mockOnSelectDevice} />);
+
+        expect(screen.getByRole('group', { name: 'Glue Compressor device' })).toBeInTheDocument();
+        expect(screen.getByRole('group', { name: 'Compressor device' })).toBeInTheDocument();
+    });
+
+    it('updates duplicate device accessible names automatically when reordered', () => {
+        const initial: Device[] = [
+            { id: 'device-1', name: 'Gate', type: 'builtin-gate', bypassed: false, parameterValues: {} },
+            { id: 'device-2', name: 'Compressor', type: 'builtin-compressor', bypassed: false, parameterValues: {} },
+            { id: 'device-3', name: 'EQ', type: 'builtin-eq', bypassed: false, parameterValues: {} },
+            { id: 'device-4', name: 'Compressor', type: 'builtin-compressor', bypassed: false, parameterValues: {} },
+        ];
+        const reordered: Device[] = [initial[1]!, initial[0]!, initial[3]!, initial[2]!];
+        const { rerender } = render(rackWith(initial));
+
+        expect(screen.getByRole('button', { name: 'Open Compressor, insert 2' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Open Compressor, insert 4' })).toBeInTheDocument();
+
+        rerender(rackWith(reordered));
+
+        expect(screen.getByRole('button', { name: 'Open Compressor, insert 1' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Open Compressor, insert 3' })).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Open Compressor, insert 2' })).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Open Compressor, insert 4' })).not.toBeInTheDocument();
+    });
+
+    it('disambiguates editor, unavailable, retry, and replace-state controls for duplicate external plugins', () => {
+        mockGetPlatformCapabilities.mockReturnValue({ hasNativePlugins: true });
+        mockScanState.mockReturnValue({
+            scannedPlugins: [{ id: 'path-hash', name: 'Twin CLAP', format: 'clap', has_custom_ui: true }],
+        });
+        mockActivationState.mockReturnValue({
+            byInstanceId: {
+                'inst-1': { status: 'active' },
+                'inst-2': { status: 'error', message: 'the plugin rejected its chunk' },
+            },
+        });
+        mockHasRestoreFailure.mockImplementation((instanceId) => instanceId === 'inst-2');
+
+        const devices: Device[] = [
+            {
+                id: 'ext-1',
+                name: 'Twin CLAP',
+                type: 'external-plugin',
+                bypassed: false,
+                parameterValues: {},
+                externalPluginId: 'path-hash',
+                externalInstanceId: 'inst-1',
+            },
+            {
+                id: 'ext-2',
+                name: 'Twin CLAP',
+                type: 'external-plugin',
+                bypassed: false,
+                parameterValues: {},
+                externalPluginId: 'path-hash',
+                externalInstanceId: 'inst-2',
+            },
+        ];
+        render(rackWith(devices));
+
+        expect(screen.getByRole('button', { name: 'Open editor for Twin CLAP, insert 1' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Twin CLAP, insert 2 unavailable' })).toBeDisabled();
+        expect(screen.getByRole('button', { name: 'Retry Twin CLAP, insert 2' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Replace saved state for Twin CLAP, insert 2' })).toBeInTheDocument();
+    });
 });

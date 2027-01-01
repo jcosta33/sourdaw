@@ -6,6 +6,7 @@ import { trackStore } from '#/modules/Arrangement/stores';
 import { previewMidiFxParam } from '#/modules/Arrangement/useCases';
 import { executeUserAppAction } from '#/modules/Command/useCases';
 import { readTrackMidiFxCommittedValue } from '#/utils/trackMidiFx/trackMidiFxDevice';
+import { labelChainItems } from '#/utils/UI/labelChainItems';
 
 import { type MidiFx, type Track } from '../../../models/TrackViewTypes';
 import { MidiFxEditorContent } from '../../components/Mixer/MidiFxEditorContent';
@@ -356,24 +357,20 @@ const MidiFxRowList = ({
     onParamCancel,
 }: MidiFxRowListProps): ReactElement => (
     <>
-        {midiFx.map((fx, index) => {
-            const hasDuplicateName = midiFx.filter((candidate) => candidate.name === fx.name).length > 1;
-            const labelPrefix = hasDuplicateName ? `${fx.name} ${index + 1}` : fx.name;
-            return (
-                <MidiFxRow
-                    key={fx.id}
-                    trackId={trackId}
-                    fx={fx}
-                    index={index}
-                    labelPrefix={labelPrefix}
-                    draftValues={draftValues}
-                    onToggleBypass={onToggleBypass}
-                    onRemove={onRemove}
-                    onParamChange={onParamChange}
-                    onParamCancel={onParamCancel}
-                />
-            );
-        })}
+        {labelChainItems(midiFx, 'MIDI effect').map(({ item: fx, accessibleName: labelPrefix }, index) => (
+            <MidiFxRow
+                key={fx.id}
+                trackId={trackId}
+                fx={fx}
+                index={index}
+                labelPrefix={labelPrefix}
+                draftValues={draftValues}
+                onToggleBypass={onToggleBypass}
+                onRemove={onRemove}
+                onParamChange={onParamChange}
+                onParamCancel={onParamCancel}
+            />
+        ))}
     </>
 );
 
