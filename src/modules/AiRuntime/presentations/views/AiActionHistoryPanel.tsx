@@ -11,12 +11,14 @@ import { Button } from '#/components/ui/button';
 import { ScrollArea } from '#/components/ui/scroll-area';
 import { useStore } from '#/infra/store/useStore';
 import { useStoreSelector } from '#/infra/store/useStoreSelector';
-import { actionReplayRevisionStore } from '#/modules/Command/stores';
+import { type UndoHistoryStoreState, actionReplayRevisionStore, undoHistoryStore } from '#/modules/Command/stores';
 import { clearActionHistory, getActionReplayStatus, revertAction } from '#/modules/Command/useCases';
 import { actionHistoryStore } from '#/modules/CrdtDocument/stores';
 
+import { agentChangeComparisonStore } from '../../stores/agentChangeComparisonStore';
 import { aiActionHistoryStore, toggleAiHistoryPanel, clearAiHistory } from '../../stores/aiActionHistoryStore';
 import { revertAiActionGroup } from '../../useCases/aiHistoryActions';
+import { readAiActionGroupStanding } from '../../useCases/readAiActionGroupStanding';
 
 type AiActionEntryView = { kind: 'appAction'; actionType: string; label: string };
 
@@ -41,8 +43,11 @@ type ActionHistoryEntryView = {
     groupLabel?: string;
 };
 
+type AiActionGroupStanding = ReturnType<typeof readAiActionGroupStanding>;
+
 const defaultAiState = { groups: [] as AiActionGroupView[], panelOpen: false };
 const defaultHistoryState = { entries: [] as ActionHistoryEntryView[] };
+const defaultUndoHistoryState: UndoHistoryStoreState = { past: [], future: [] };
 
 type HistoryItem = { kind: 'ai'; group: AiActionGroupView } | { kind: 'action'; entry: ActionHistoryEntryView };
 
@@ -67,6 +72,11 @@ const AiActionHistoryList = (): ReactElement => {
     const aiState = useStore(aiActionHistoryStore, defaultAiState);
     const historyState = useStore(actionHistoryStore, defaultHistoryState);
     const replay_revision = useStore(actionReplayRevisionStore, 0);
+    const undoHistory = useStore(undoHistoryStore, defaultUndoHistoryState);
+    const activeComparisonGroupId = useStoreSelector(
+        agentChangeComparisonStore,
+        (state) => state?.active?.groupId ?? null
+    );
     const [clear_error, setClearError] = useState<string | null>(null);
 
     const items: HistoryItem[] = [];
@@ -155,7 +165,11 @@ const AiActionHistoryList = (): ReactElement => {
                 ) : (
                     visibleItems.map((item, idx) =>
                         item.kind === 'ai' ? (
-                            <AiGroupItem key={`ai-${item.group.id}`} group={item.group} />
+                            <AiGroupItem
+                                key={`ai-${item.group.id}`}
+                                group={item.group}
+                                standing={readAiActionGroupStanding(item.group, undoHistory, activeComparisonGroupId)}
+                            />
                         ) : (
                             <ActionItem
                                 key={`action-${getActionHistoryEntryIdentity(item.entry)}-${replay_revision}-${idx}`}
@@ -169,16 +183,23 @@ const AiActionHistoryList = (): ReactElement => {
     );
 };
 
-const AiGroupItem = ({ group }: { group: AiActionGroupView }): ReactElement => {
+const AiGroupItem = ({
+    group,
+    standing,
+}: {
+    group: AiActionGroupView;
+    standing: AiActionGroupStanding;
+}): ReactElement => {
     const [expanded, setExpanded] = useState(false);
-    const isRuntimeExecution = group.executionKind === 'runtime';
+    const isRuntimeExecution = standing === 'runtime';
+    const isUndone = standing === 'undone';
 
-    let endSlot: ReactElement | null;
+    let endSlot: ReactElement | null = null;
     if (isRuntimeExecution) {
         endSlot = <span className="text-[8px] italic text-muted-foreground">runtime</span>;
-    } else if (group.reverted) {
+    } else if (isUndone) {
         endSlot = <span className="text-[8px] italic text-muted-foreground">undone</span>;
-    } else {
+    } else if (standing === 'applied') {
         endSlot = (
             <Button
                 variant="ghost"
@@ -193,9 +214,9 @@ const AiGroupItem = ({ group }: { group: AiActionGroupView }): ReactElement => {
     }
 
     return (
-        <div className={`border-b border-border/50 last:border-0 ${group.reverted ? 'opacity-40' : ''}`}>
+        <div className={`border-b border-border/50 last:border-0 ${isUndone ? 'opacity-40' : ''}`}>
             <DawUtilityListRow
-                dimmed={group.reverted}
+                dimmed={isUndone}
                 startSlot={
                     <Row gap={1.5}>
                         <Button
