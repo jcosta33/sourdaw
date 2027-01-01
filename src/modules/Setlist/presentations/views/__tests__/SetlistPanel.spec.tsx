@@ -903,6 +903,52 @@ describe('SetlistPanel', () => {
             }
         );
 
+        it('moves from the Now card to the empty state’s Add when an undo empties the set under a key’s focus', () => {
+            seed({ items: [threeSongs[0]!] });
+            render(<SetlistPanel />);
+            const now = screen.getByRole('group', { name: 'Now' });
+            now.tabIndex = 0;
+            act(() => now.focus());
+            undoTo([]);
+            expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Add setlist item' }));
+        });
+
+        it('does not move to the empty state’s Add when the pointer focused the Now card', () => {
+            seed({ items: [threeSongs[0]!] });
+            render(<SetlistPanel />);
+            const now = screen.getByRole('group', { name: 'Now' });
+            now.tabIndex = 0;
+            fireEvent.pointerDown(now);
+            act(() => now.focus());
+            undoTo([]);
+            expect(document.activeElement).toBe(document.body);
+        });
+
+        it('does not move to the empty state’s Add when the pointer pressed a keyboard-focused Now card', () => {
+            seed({ items: [threeSongs[0]!] });
+            render(<SetlistPanel />);
+            const now = screen.getByRole('group', { name: 'Now' });
+            now.tabIndex = 0;
+            act(() => now.focus());
+            fireEvent.pointerDown(now);
+            undoTo([]);
+            expect(document.activeElement).toBe(document.body);
+        });
+
+        it('does not follow the Now card when the window comes back to it after the pointer', () => {
+            seed({ items: [threeSongs[0]!] });
+            render(<SetlistPanel />);
+            const now = screen.getByRole('group', { name: 'Now' });
+            now.tabIndex = 0;
+            fireEvent.pointerDown(now);
+            act(() => now.focus());
+            fireEvent.focusOut(now);
+            fireEvent.keyDown(document.body, { key: 'Meta' });
+            fireEvent.focusIn(now);
+            undoTo([]);
+            expect(document.activeElement).toBe(document.body);
+        });
+
         it('moves on from an undone row that a key had focused', () => {
             seed({ items: threeSongs });
             render(<SetlistPanel />);

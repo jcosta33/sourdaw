@@ -30,6 +30,7 @@ describe('SetlistNowDisplay', () => {
                 autoAdvance={false}
                 endPassed={false}
                 blockedByLoop={false}
+                nowFocusHandlers={{}}
                 keyFocusHandlers={{}}
             />,
             {
@@ -42,5 +43,39 @@ describe('SetlistNowDisplay', () => {
         expect(next).toHaveAttribute('aria-disabled', 'true');
         expect(within(next).getByText('End of the set')).toHaveClass('text-text-secondary!');
         expect(next).not.toHaveClass('text-text-secondary!');
+    });
+
+    it('keeps step keys pinned outside the scrolling Now card and lets the card shrink below 98px', () => {
+        const { container } = render(
+            <SetlistNowDisplay
+                items={[onlySong]}
+                currentIndex={0}
+                autoAdvance={false}
+                endPassed={false}
+                blockedByLoop={false}
+                nowFocusHandlers={{}}
+                keyFocusHandlers={{}}
+            />,
+            {
+                wrapper: TooltipProvider,
+            }
+        );
+
+        const nowCard = screen.getByTestId('setlist-now');
+        const column = nowCard.parentElement;
+        const previousButton = screen.getByRole('button', { name: 'Previous song' });
+        const nextButton = screen.getByRole('button', { name: 'Next, end of the set' });
+
+        expect(nowCard).toHaveClass('overflow-y-auto', 'min-h-0');
+        expect(nowCard).not.toHaveClass('min-h-[98px]');
+        expect(column).not.toBeNull();
+        expect(column).not.toHaveClass('overflow-y-auto');
+        expect(nowCard).not.toContainElement(previousButton);
+        expect(nowCard).not.toContainElement(nextButton);
+
+        for (const scrollable of container.querySelectorAll('.overflow-y-auto')) {
+            expect(scrollable).not.toContainElement(previousButton);
+            expect(scrollable).not.toContainElement(nextButton);
+        }
     });
 });

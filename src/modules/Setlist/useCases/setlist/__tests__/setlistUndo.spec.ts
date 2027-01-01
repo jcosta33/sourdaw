@@ -285,4 +285,61 @@ describe('setlist command undo/redo and CRDT persistence', () => {
         expect(setlistStore.value?.currentIndex).toBe(1);
         expect(setlistStore.value?.items[setlistStore.value.currentIndex]?.id).toBe('setlist-new');
     });
+
+    it('keeps the active song after removeSetlistItem when stepping away and back before undo and redo', async () => {
+        seed({
+            items: [baseItem('a'), baseItem('b'), baseItem('c')],
+            currentIndex: 1,
+        });
+
+        removeSetlistItem('b');
+        await vi.waitFor(() => expect(undoHistoryStore.value?.past).toHaveLength(1));
+
+        expect(setlistStore.value?.items.map((item) => item.id)).toEqual(['a', 'c']);
+        expect(setlistStore.value?.currentIndex).toBe(1);
+        expect(setlistStore.value?.items[setlistStore.value.currentIndex]?.id).toBe('c');
+
+        await previousItem();
+        expect(setlistStore.value?.currentIndex).toBe(0);
+        expect(setlistStore.value?.items[setlistStore.value.currentIndex]?.id).toBe('a');
+
+        await nextItem();
+        expect(setlistStore.value?.currentIndex).toBe(1);
+        expect(setlistStore.value?.items[setlistStore.value.currentIndex]?.id).toBe('c');
+
+        expect((await undo()).headConsumed).toBe(true);
+        expect(setlistStore.value?.items.map((item) => item.id)).toEqual(['a', 'b', 'c']);
+        expect(getCrdtDoc<{ setlist?: { items: SetlistItem[] } }>('root')?.setlist?.items.map((i) => i.id)).toEqual([
+            'a',
+            'b',
+            'c',
+        ]);
+        expect(setlistStore.value?.currentIndex).toBe(2);
+        expect(setlistStore.value?.items[setlistStore.value.currentIndex]?.id).toBe('c');
+
+        await redo();
+        expect(setlistStore.value?.items.map((item) => item.id)).toEqual(['a', 'c']);
+        expect(setlistStore.value?.currentIndex).toBe(1);
+        expect(setlistStore.value?.items[setlistStore.value.currentIndex]?.id).toBe('c');
+    });
+
+    it('keeps the active song when undoing removeSetlistItem without stepping away', async () => {
+        seed({
+            items: [baseItem('a'), baseItem('b'), baseItem('c')],
+            currentIndex: 1,
+        });
+
+        removeSetlistItem('b');
+        await vi.waitFor(() => expect(undoHistoryStore.value?.past).toHaveLength(1));
+
+        expect((await undo()).headConsumed).toBe(true);
+        expect(setlistStore.value?.items.map((item) => item.id)).toEqual(['a', 'b', 'c']);
+        expect(getCrdtDoc<{ setlist?: { items: SetlistItem[] } }>('root')?.setlist?.items.map((i) => i.id)).toEqual([
+            'a',
+            'b',
+            'c',
+        ]);
+        expect(setlistStore.value?.currentIndex).toBe(2);
+        expect(setlistStore.value?.items[setlistStore.value.currentIndex]?.id).toBe('c');
+    });
 });

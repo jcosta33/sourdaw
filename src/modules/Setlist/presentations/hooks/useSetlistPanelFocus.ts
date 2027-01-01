@@ -7,8 +7,8 @@ import { focusSetlistRow } from '../helpers/focusSetlistRow';
 
 import { useLastInputWasPointer, useSetlistFocusOrigin } from './useSetlistRowFocus';
 
-// Each is the `data-setlist-control` of a button that can leave the panel while it holds the focus.
-const FILLED_SET_CONTROLS = ['header-add', 'previous', 'next'];
+// Each is the `data-setlist-control` of a control or scrollable Now card that can leave the panel while it holds the focus.
+const FILLED_SET_CONTROLS = ['header-add', 'now', 'previous', 'next'];
 const EMPTY_SET_CONTROLS = ['empty-add'];
 
 /**
@@ -34,10 +34,10 @@ export const useSetlistPanelFocus = ({ items, currentIndex }: Pick<SetlistState,
         },
     });
 
-    const control = useSetlistFocusOrigin<HTMLButtonElement>({
+    const control = useSetlistFocusOrigin<HTMLElement>({
         lastInputWasPointer,
-        onKeyboardFocus: (button) => ownFocus(button.dataset.setlistControl ?? ''),
-        onPointerTakeover: (button) => releaseFocusOf(button.dataset.setlistControl ?? ''),
+        onKeyboardFocus: (element) => ownFocus(element.dataset.setlistControl ?? ''),
+        onPointerTakeover: (element) => releaseFocusOf(element.dataset.setlistControl ?? ''),
         onBlur: releaseFocusOnBlur,
     });
 
