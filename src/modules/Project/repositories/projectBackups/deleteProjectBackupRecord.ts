@@ -13,13 +13,13 @@ export async function deleteProjectBackupRecord(backupId: string): Promise<void>
         let settled = false;
         let requestError: DOMException | null = null;
 
-        const rejectOnce = (error: unknown): void => {
+        function rejectOnce(error: unknown): void {
             if (settled) {
                 return;
             }
             settled = true;
             reject(error);
-        };
+        }
 
         tx.oncomplete = () => {
             if (!settled) {

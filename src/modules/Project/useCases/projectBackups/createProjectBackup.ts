@@ -33,18 +33,10 @@ type CreateProjectBackupOptions = {
 };
 
 type CreateProjectBackupSkipReason =
-    | 'load-failed'
-    | 'no-project'
-    | 'loading'
-    | 'recording'
-    | 'unchanged'
-    | 'superseded';
+    'load-failed' | 'no-project' | 'loading' | 'recording' | 'unchanged' | 'superseded';
 
 type CreateProjectBackupFailureReason =
-    | 'audio-durability-failed'
-    | 'quota-exceeded'
-    | 'verification-failed'
-    | 'write-failed';
+    'audio-durability-failed' | 'quota-exceeded' | 'verification-failed' | 'write-failed';
 
 type CreateProjectBackupResult =
     | { status: 'created'; backup: ProjectBackupMetadata }

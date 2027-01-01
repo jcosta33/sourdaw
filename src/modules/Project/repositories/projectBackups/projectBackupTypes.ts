@@ -25,9 +25,7 @@ export type WriteProjectFolderBackupInput = {
     encodeSdaw: () => Uint8Array;
 };
 
-export type WriteProjectFolderBackupResult =
-    | { written: false }
-    | { written: true; fileName: string };
+export type WriteProjectFolderBackupResult = { written: false } | { written: true; fileName: string };
 
 export type DeleteProjectFolderBackupInput = {
     projectId: string;
