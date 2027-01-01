@@ -265,6 +265,18 @@ describe('useChannelStripActions', () => {
         expect(result.current.displayGain).toBe(0.42);
     });
 
+    it('setGain drives the engine unsuppressed on a discrete settle', async () => {
+        const { result } = renderHook(() => useChannelStripActions(makeTrack({ id: 'track-1', gain: 0.8 })));
+
+        await act(async () => {
+            result.current.setGain(0.5, false);
+            await Promise.resolve();
+            await Promise.resolve();
+        });
+
+        expect(mocks.setTrackGain).toHaveBeenCalledWith('track-1', 0.5, true);
+    });
+
     it('setGain commits the settled value as one action and keeps drawing it until the write lands', async () => {
         let settleCommit = (): void => undefined;
         mocks.executeAppAction.mockReturnValueOnce(
@@ -651,6 +663,18 @@ describe('useChannelStripActions', () => {
         expect(result.current.displayPan).toBe(-25);
     });
 
+    it('setPan drives the engine unsuppressed on a discrete settle', async () => {
+        const { result } = renderHook(() => useChannelStripActions(makeTrack({ id: 'track-1', pan: 0 })));
+
+        await act(async () => {
+            result.current.setPan(-15, false);
+            await Promise.resolve();
+            await Promise.resolve();
+        });
+
+        expect(mocks.setTrackPan).toHaveBeenCalledWith('track-1', -15, true);
+    });
+
     it('setPan commits the settled value as one action and keeps drawing it until the write lands', async () => {
         let settleCommit = (): void => undefined;
         mocks.executeAppAction.mockReturnValueOnce(
@@ -993,6 +1017,53 @@ describe('useChannelStripActions', () => {
         expect(mocks.logger.error).toHaveBeenCalledTimes(1);
         const logged = mocks.logger.error.mock.calls[0]![0] as Error;
         expect(logged.message).toBe('Channel strip commit failed for action: setTrackGain');
+        expect(logged.cause).toBe(commitError);
+    });
+
+    it('does not restore pan engine to pre-gesture truth if an earlier commit rejects while a newer gesture is live', async () => {
+        seedProjectTruth({ id: 'track-1', pan: 12 });
+        let rejectCommit1: ((error: Error) => void) | undefined;
+        mocks.executeAppAction.mockImplementationOnce(
+            () =>
+                new Promise<void>((_resolve, reject) => {
+                    rejectCommit1 = reject;
+                })
+        );
+
+        const { result } = renderHook(() => useChannelStripActions(makeTrack({ id: 'track-1', pan: 12 })));
+
+        // Gesture 1: drag to -10, release.
+        await act(async () => {
+            result.current.setPan(-10, true);
+            result.current.setPan(-10, false);
+        });
+        expect(mocks.executeAppAction).toHaveBeenCalledTimes(1);
+
+        // Gesture 2: drag to 25 (transient).
+        act(() => {
+            result.current.setPan(25, true);
+        });
+        expect(result.current.displayPan).toBe(25);
+
+        mocks.setTrackPan.mockClear();
+
+        // Commit 1 rejects with error.
+        const commitError = new Error('commit 1 failed');
+        await act(async () => {
+            rejectCommit1?.(commitError);
+            await Promise.resolve();
+            await Promise.resolve();
+        });
+
+        // displayPan remains 25.
+        expect(result.current.displayPan).toBe(25);
+        // Engine is NOT restored to pre-gesture 12.
+        expect(mocks.setTrackPan.mock.calls.every(([, value]) => value !== 12)).toBe(true);
+        expect(mocks.setTrackPan).toHaveBeenCalledWith('track-1', 25, true, SUPPRESSED);
+        // And mocks.logger.error logs the failure.
+        expect(mocks.logger.error).toHaveBeenCalledTimes(1);
+        const logged = mocks.logger.error.mock.calls[0]![0] as Error;
+        expect(logged.message).toBe('Channel strip commit failed for action: setTrackPan');
         expect(logged.cause).toBe(commitError);
     });
 
