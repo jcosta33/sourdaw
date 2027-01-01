@@ -28,10 +28,13 @@ windows = "0.62.2"
 
 # Workspace lint policy. Every crate opts in with `[lints] workspace = true`.
 # A lint with zero violations is denied. PR clippy enforces it per target:
-# Linux host code for every crate but sourdaw-native, and wasm32 library code
-# for the wasm packages; macOS for sourdaw-native; cfg(windows) code in
-# daw-engine, daw-plugin-host and sourdaw-harness-fx. No entry sits at
-# `warn`: a lint either fails the build or is not in the table.
+# Linux host code for the workspace (excluding sourdaw-native), wasm32 library
+# code for the wasm packages, and Linux host code for sourdaw-native
+# (`--features napi-addon`) when sourdaw-native or its dependency closure
+# changes; Nightly covers macOS (sourdaw-native and the audio crates) and
+# Windows (daw-engine, daw-plugin-host, sourdaw-harness-fx, and
+# sourdaw-native). No entry sits at `warn`: a lint either fails the build or
+# is not in the table.
 [workspace.lints.rust]
 unused = { level = "deny", priority = -1 }
 nonstandard_style = { level = "deny", priority = -1 }

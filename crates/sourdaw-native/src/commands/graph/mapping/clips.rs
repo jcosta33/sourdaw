@@ -1,4 +1,4 @@
-use super::super::registry::{GraphRegistry, RealizedClip, StripKind};
+use super::super::registry::{GraphRegistry, RealizedClip, RealizedClipSpec, StripKind};
 use super::super::wire::{
     ClipPlaybackPayload, ClipWindowPayload, FadeInPayload, FadeOutPayload, FractionalFadeInterval,
     GraphBatchPayload, GraphCommandPayload,
@@ -188,16 +188,16 @@ pub(in crate::commands::graph) fn map_schedule_clip(
         playback_rate: effective_rate,
     };
     let clip_id = registry.allocate_node_id();
-    let realized = RealizedClip::new(
-        clip_id,
-        material_identity.cloned(),
+    let realized = RealizedClip::new(RealizedClipSpec {
+        id: clip_id,
+        material: material_identity.cloned(),
         placement,
         window,
-        actual_playback,
+        playback: actual_playback,
         fade_in_interval,
         fade_out_interval,
         scope,
-    );
+    });
     let clip = TimelineClip::new(
         clip_id,
         // Shared, never copied: a take comped into forty regions, or looped
