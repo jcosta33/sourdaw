@@ -76,7 +76,11 @@ export const FirstReflectionsPicture = (props: FirstReflectionsPictureProps): Re
                     strokeWidth={1.6}
                     className="stroke-text-primary forced-colors:stroke-[CanvasText]"
                 />
-                {scene.showDryLabel ? <text x={scene.dryLabelX} y={scene.dryLabelY}>Dry</text> : null}
+                {scene.showDryLabel ? (
+                    <text x={scene.dryLabelX} y={scene.dryLabelY}>
+                        Dry
+                    </text>
+                ) : null}
                 {scene.ticks.map((tick) => (
                     <text key={tick.ms} x={tick.x} y={105} textAnchor={tick.anchor}>
                         {tick.label}
