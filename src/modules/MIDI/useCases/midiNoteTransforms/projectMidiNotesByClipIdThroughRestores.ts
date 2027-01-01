@@ -25,6 +25,7 @@ import { projectArpeggiateNotes } from './projectArpeggiateNotes';
 import { projectMidiNoteWrite } from './projectMidiNoteWrite';
 import { projectShortMidiOverlapRemoval } from './projectShortMidiOverlapRemoval';
 import { sessionLauncherNotesProjectionByActionType } from './sessionLauncherNotesProjectionByActionType';
+import { yeastNotesProjectionByActionType } from './yeastNotesProjectionByActionType';
 
 type ActionOf<Type extends AppActionType> = Extract<AppAction, { type: Type }>;
 
@@ -606,12 +607,7 @@ const notesProjectionByActionType: {
     setClipWarpState: noNotesProjection,
     setWarpAlgorithm: noNotesProjection,
     setWarpPitchShift: noNotesProjection,
-    setYeastProcessorParam: noNotesProjection,
-    setYeastArpPattern: noNotesProjection,
-    setYeastProcessorBypass: noNotesProjection,
-    addYeastProcessor: noNotesProjection,
-    removeYeastProcessor: noNotesProjection,
-    reorderYeastProcessor: noNotesProjection,
+    ...yeastNotesProjectionByActionType,
     commitRecording: noNotesProjection,
     discardRecording: noNotesProjection,
     restoreRecording: noNotesProjection,

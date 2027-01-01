@@ -31,17 +31,11 @@ describe('projectClipFields', () => {
         const bystander = ClipDummy.create({ id: 'c2', followAction: 'play_next' });
         const projected = trackWith(target, bystander);
 
-        projectClipFields(
-            { type: 'setClipFollowAction', payload: { clipId: 'c1', followAction: 'stop' } },
-            projected
-        );
+        projectClipFields({ type: 'setClipFollowAction', payload: { clipId: 'c1', followAction: 'stop' } }, projected);
         expect(target.followAction).toBe('stop');
         expect(bystander.followAction).toBe('play_next');
 
-        projectClipFields(
-            { type: 'setClipFollowAction', payload: { clipId: 'c1', followAction: null } },
-            projected
-        );
+        projectClipFields({ type: 'setClipFollowAction', payload: { clipId: 'c1', followAction: null } }, projected);
         expect(target.followAction).toBeUndefined();
         expect(Object.hasOwn(target, 'followAction')).toBe(false);
         expect(bystander.followAction).toBe('play_next');

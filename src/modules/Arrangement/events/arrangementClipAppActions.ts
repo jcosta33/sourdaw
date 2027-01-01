@@ -681,23 +681,10 @@ export type ArrangementClipAppAction =
           type: 'setClipFollowAction';
           payload: {
               clipId: string;
-              followAction:
-                  | 'stop'
-                  | 'play_next'
-                  | 'play_previous'
-                  | 'play_random'
-                  | 'play_first'
-                  | 'play_last'
-                  | null;
+              followAction: 'stop' | 'play_next' | 'play_previous' | 'play_random' | 'play_first' | 'play_last' | null;
               /** Internal replay guard. External envelopes reject this field. */
               expectedFollowAction?:
-                  | 'stop'
-                  | 'play_next'
-                  | 'play_previous'
-                  | 'play_random'
-                  | 'play_first'
-                  | 'play_last'
-                  | null;
+                  'stop' | 'play_next' | 'play_previous' | 'play_random' | 'play_first' | 'play_last' | null;
           };
       }
     | { type: 'lockClip'; payload: { clipId: string; locked: boolean; expectedLocked?: boolean } }

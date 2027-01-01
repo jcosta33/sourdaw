@@ -434,8 +434,7 @@ export const ClipInspector = ({ clip, trackId, trackName, trackColor, onBack }: 
                             className="text-[10px]"
                             value={clip.followAction ?? 'none'}
                             onChange={(event) => {
-                                const val =
-                                    event.target.value === 'none' ? null : (event.target.value as FollowAction);
+                                const val = event.target.value === 'none' ? null : (event.target.value as FollowAction);
                                 void executeUserAppAction({
                                     type: 'setClipFollowAction',
                                     payload: {
