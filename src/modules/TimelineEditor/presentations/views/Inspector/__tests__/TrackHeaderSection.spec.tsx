@@ -345,7 +345,10 @@ describe('TrackHeaderSection', () => {
     it('marks zero track color chips pressed when track.color is a custom color', () => {
         render(<TrackColorSection track={{ ...mockTrack, color: '#123456' }} />);
         const chips = screen.getAllByRole('button', { name: /^Set color / });
-        expect(chips.filter((chip) => chip.getAttribute('aria-pressed') === 'true')).toHaveLength(0);
+        expect(chips).toHaveLength(TRACK_COLOR_SWATCHES.length);
+        for (const chip of chips) {
+            expect(chip).toHaveAttribute('aria-pressed', 'false');
+        }
     });
 
     it('dispatches renameTrack through executeUserAppAction when name is committed', () => {

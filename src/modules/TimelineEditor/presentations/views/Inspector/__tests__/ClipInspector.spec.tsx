@@ -819,12 +819,25 @@ describe('ClipInspector', () => {
         });
     });
 
-    it('renders every clip color chip with outline none when clip.color is a custom color', () => {
+    it('renders every clip color chip with no outline style when clip.color is a custom color', () => {
         render(<ClipInspector {...defaultProps} clip={{ ...defaultProps.clip, color: '#123456' }} />);
         const chips = screen.getAllByRole('button', { name: /^Set color / });
         expect(chips).toHaveLength(CLIP_COLOR_SWATCHES.length);
         for (const chip of chips) {
-            expect(chip.style.outline).toBe('none');
+            expect(chip.style.outlineStyle).toBe('none');
+        }
+    });
+
+    it('marks only the matching clip color chip with a white outline', () => {
+        render(<ClipInspector {...defaultProps} clip={{ ...defaultProps.clip, color: 'oklch(0.40 0.07 20)' }} />);
+        const selected = screen.getByRole('button', { name: 'Set color muted coral' });
+        expect(selected.style.outline).toBe('2px solid white');
+        expect(selected.style.outlineStyle).toBe('solid');
+
+        const otherChips = screen.getAllByRole('button', { name: /^Set color / }).filter((chip) => chip !== selected);
+        expect(otherChips).toHaveLength(CLIP_COLOR_SWATCHES.length - 1);
+        for (const chip of otherChips) {
+            expect(chip.style.outlineStyle).toBe('none');
         }
     });
 });
