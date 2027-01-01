@@ -162,7 +162,7 @@ const TemperamentCorner = ({ panel }: TunerPanelSectionProps): ReactElement => {
             {importError ? (
                 <p
                     role="alert"
-                    className="mt-[7px] ml-auto max-w-[220px] line-clamp-2 text-[11px] leading-[14px] text-state-danger"
+                    className="mt-[7px] ml-auto max-w-[216px] line-clamp-2 text-[11px] leading-[14px] text-state-danger"
                 >
                     {importError}
                 </p>
