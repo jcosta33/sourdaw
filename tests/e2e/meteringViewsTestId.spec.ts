@@ -57,8 +57,8 @@ test.describe('Metering views — analysis tab + meter readout state', () => {
         const dockToggle = page.getByTestId('toggle-bottom-dock');
         if ((await dockToggle.getAttribute('aria-pressed')) === 'false') {
             await dockToggle.click();
-            await expect(dockToggle).toHaveAttribute('aria-pressed', 'true');
         }
+        await expect(dockToggle).toHaveAttribute('aria-pressed', 'true');
 
         const tabpanel = page.locator('#bottom-dock-tabpanel');
         const mixerTab = page.locator('#bottom-dock-tab-mixer');

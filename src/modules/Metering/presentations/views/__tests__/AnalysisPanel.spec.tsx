@@ -113,7 +113,7 @@ describe('AnalysisPanel', () => {
         );
     });
 
-    it('renders the five analysis columns in order with Stereo stacking Goniometer and Phase Correlation', () => {
+    it('renders the five analysis columns in order with two stacked recesses in Stereo', () => {
         render(<AnalysisPanel />);
         const headings = screen.getAllByRole('heading').map((heading) => heading.textContent);
         expect(headings).toEqual(['Spectrum', 'Oscilloscope', 'Spectrogram', 'Stereo', 'LUFS']);
@@ -129,8 +129,6 @@ describe('AnalysisPanel', () => {
         expect(recesses).toHaveLength(2);
         expect(recesses[0]).toHaveClass('flex-1');
         expect(recesses[1]).toHaveClass('h-7', 'shrink-0');
-        expect(within(stereoCard).getByTestId('goniometer')).toBeInTheDocument();
-        expect(within(stereoCard).getByTestId('phase-correlation')).toBeInTheDocument();
     });
 
     it('does not render old titles, subtitles, or removed cards', () => {
@@ -227,11 +225,19 @@ describe('AnalysisPanel', () => {
         globalThis.ResizeObserver = MeasuringResizeObserver;
         try {
             render(<AnalysisPanel />);
+            const stereoCard = screen.getByTestId('analysis-card-stereo');
+            const recesses = stereoCard.querySelectorAll<HTMLElement>('[data-slot="analysis-recess"]');
+            expect(recesses).toHaveLength(2);
+            const goniometer = within(stereoCard).getByTestId('goniometer');
+            const phaseCorrelation = within(stereoCard).getByTestId('phase-correlation');
+            expect(recesses.item(0)).toContainElement(goniometer);
+            expect(recesses.item(1)).toContainElement(phaseCorrelation);
+
             expect(screen.getByTestId('spectrum-analyzer')).toHaveStyle({ width: '100px', height: '80px' });
             expect(screen.getByTestId('oscilloscope')).toHaveStyle({ width: '100px', height: '80px' });
             expect(screen.getByTestId('spectrogram')).toHaveStyle({ width: '100px', height: '80px' });
-            expect(screen.getByTestId('goniometer')).toHaveStyle({ width: '80px', height: '80px' });
-            expect(screen.getByTestId('phase-correlation')).toHaveStyle({ width: '100px', height: '80px' });
+            expect(goniometer).toHaveStyle({ width: '80px', height: '80px' });
+            expect(phaseCorrelation).toHaveStyle({ width: '100px', height: '80px' });
             expect(screen.getByTestId('lufs-meter')).toHaveStyle({ width: '60px', height: '80px' });
             expect(screen.getByTestId('lufs-meter')).toHaveAttribute('data-readout', 'beside');
         } finally {
