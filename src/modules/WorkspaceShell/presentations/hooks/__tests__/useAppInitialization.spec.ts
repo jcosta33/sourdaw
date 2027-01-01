@@ -535,8 +535,10 @@ describe('useAppInitialization — autosave governed by preferences', () => {
         vi.mocked(requestMicPermission).mockResolvedValue(false);
         vi.mocked(saveProject).mockResolvedValue(true);
         mockPreferencesValueHolder.current = { uiScale: 1, autoSave: true, autoSaveIntervalMs: 30_000 };
-        if (typeof localStorage !== 'undefined') {
+        try {
             localStorage.setItem('wd:first-load-hint-shown', '1');
+        } catch {
+            // ignore: localStorage may be unavailable
         }
     });
 
