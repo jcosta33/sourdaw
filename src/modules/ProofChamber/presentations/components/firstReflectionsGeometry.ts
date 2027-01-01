@@ -99,7 +99,10 @@ function tailEndLevel(options: {
 
 function formatTickLabel(ms: number, maxMs: number, index: number): string {
     const isSeconds = maxMs > 1000;
-    const value = isSeconds ? ms / 1000 : ms;
+    let value = ms;
+    if (isSeconds) {
+        value = ms / 1000;
+    }
     if (index === 4) {
         const unit = isSeconds ? 's' : 'ms';
         return `${value} ${unit}`;
