@@ -37,12 +37,7 @@ function loadCommandError(bytes: Buffer): string | undefined {
 }
 
 function openRegularPayload(path: string): { descriptor: number; size: number } | undefined {
-    if (
-        typeof constants.O_NOFOLLOW !== 'number' ||
-        constants.O_NOFOLLOW === 0 ||
-        typeof constants.O_NONBLOCK !== 'number' ||
-        constants.O_NONBLOCK === 0
-    ) {
+    if (!(constants.O_NOFOLLOW > 0) || !(constants.O_NONBLOCK > 0)) {
         throw new Error('Mac payload verification requires no-follow nonblocking file admission');
     }
     let descriptor: number;

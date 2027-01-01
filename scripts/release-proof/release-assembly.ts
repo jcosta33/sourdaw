@@ -473,6 +473,35 @@ function cleanupFailedAssembly(
     throw error;
 }
 
+function buildAssemblyArtifacts(
+    root: string,
+    electronSource: string,
+    ffmpegSource: string,
+    context: AssemblyContext,
+    runtimeContract: ElectronRuntimeContract,
+    buildRunner: ReleaseBuildRunner,
+    dmgMount: ReleaseProofDmgMount
+): void {
+    const directories = createCandidateDirectories(context.candidate);
+    const web = buildWebArtifacts(root, context.revision, directories, buildRunner);
+    const desktop = buildDesktopArtifacts(root, context.revision, directories, runtimeContract, buildRunner, dmgMount);
+    const source = createSourceArtifacts(root, context.revision, directories.sourceDir, context.sourceIdentity);
+    const material = createBuildMaterialArtifacts(
+        electronSource,
+        ffmpegSource,
+        runtimeContract,
+        directories,
+        context.electronIdentity,
+        context.ffmpegIdentity
+    );
+    writeReleaseProofDocument(context.candidate, context.revision, runtimeContract, {
+        desktop,
+        material,
+        source,
+        web,
+    });
+}
+
 export async function assembleReleaseProof(
     root: string,
     output: string,
@@ -500,31 +529,7 @@ export async function assembleReleaseProof(
     let publicationCandidateIdentity: DirectoryIdentity | undefined;
     let publisher: ReleaseProofPublisher | undefined;
     try {
-        const directories = createCandidateDirectories(context.candidate);
-        const web = buildWebArtifacts(root, context.revision, directories, buildRunner);
-        const desktop = buildDesktopArtifacts(
-            root,
-            context.revision,
-            directories,
-            runtimeContract,
-            buildRunner,
-            dmgMount
-        );
-        const source = createSourceArtifacts(root, context.revision, directories.sourceDir, context.sourceIdentity);
-        const material = createBuildMaterialArtifacts(
-            electronSource,
-            ffmpegSource,
-            runtimeContract,
-            directories,
-            context.electronIdentity,
-            context.ffmpegIdentity
-        );
-        writeReleaseProofDocument(context.candidate, context.revision, runtimeContract, {
-            desktop,
-            material,
-            source,
-            web,
-        });
+        buildAssemblyArtifacts(root, electronSource, ffmpegSource, context, runtimeContract, buildRunner, dmgMount);
         const stagingOptions: StagingOptions = {
             dmgMount,
             root,
