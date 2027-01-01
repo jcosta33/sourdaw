@@ -10,14 +10,14 @@ import {
     type Clip,
 } from '#/modules/Arrangement/stores';
 import {
-    clearClipSelection,
     createTrack,
-    deleteClips,
-    deleteTimeRange,
-    setMarqueeSelection,
+    type clearClipSelection,
+    type deleteClips,
+    type deleteTimeRange,
+    type setMarqueeSelection,
 } from '#/modules/Arrangement/useCases';
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
-import { executeUserAppAction, setCommandEventBus } from '#/modules/Command/useCases';
+import { type executeUserAppAction, setCommandEventBus } from '#/modules/Command/useCases';
 import { defaultProjectStoreState, projectLoadFailureStore, projectStore } from '#/modules/Project/stores';
 import { type ActionHandler } from '#/utils/handlerContract';
 
