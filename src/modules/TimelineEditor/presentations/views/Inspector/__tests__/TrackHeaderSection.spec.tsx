@@ -1,6 +1,7 @@
 import { screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+import { TRACK_COLOR_SWATCHES } from '#/components/daw/colorPresets';
 import { executeUserAppAction } from '#/modules/Command/useCases';
 
 import { renderWithOpenRows as render } from '../../../../__tests__/foldRows';
@@ -83,10 +84,6 @@ vi.mock('#/components/ui/button', () => ({
     ),
 }));
 
-vi.mock('#/utils/UI/colorPresets', () => ({
-    TRACK_COLOR_PRESETS: ['#ff0000', '#00ff00', '#0000ff'],
-}));
-
 // The title row with the two rows that hold the freeze key and the colours.
 const TrackHeaderSection = ({ track }: { track: Track }) => (
     <>
@@ -97,6 +94,11 @@ const TrackHeaderSection = ({ track }: { track: Track }) => (
 );
 
 describe('TrackHeaderSection', () => {
+    const [firstSwatch, secondSwatch] = TRACK_COLOR_SWATCHES;
+    if (!firstSwatch || !secondSwatch) {
+        throw new Error('expected at least two track color swatches');
+    }
+
     const mockTrack: Track = {
         id: 'track-1',
         name: 'Test Track',
@@ -106,7 +108,7 @@ describe('TrackHeaderSection', () => {
         armed: false,
         gain: 1,
         pan: 0,
-        color: '#ff0000',
+        color: firstSwatch.value,
         clips: [],
         devices: [],
         sends: [],
@@ -166,14 +168,14 @@ describe('TrackHeaderSection', () => {
         const content = document.getElementById(row.getAttribute('aria-controls') ?? '');
 
         expect(content).toContainElement(screen.getByRole('button', { name: 'Freeze' }));
-        expect(screen.getAllByLabelText(/Set color/i)).toHaveLength(3);
+        expect(screen.getAllByLabelText(/Set color/i)).toHaveLength(TRACK_COLOR_SWATCHES.length);
     });
 
     it.each(['folder', 'vca', 'bus'] as const)('gives a %s track colours and no Freeze row', (kind) => {
         render(<TrackHeaderSection track={{ ...mockTrack, kind }} />);
 
         expect(screen.queryByRole('button', { name: /Freeze/ })).not.toBeInTheDocument();
-        expect(screen.getAllByLabelText(/Set color/i)).toHaveLength(3);
+        expect(screen.getAllByLabelText(/Set color/i)).toHaveLength(TRACK_COLOR_SWATCHES.length);
     });
 
     it.each(['frozen', 'stale'] as const)('unfreezes a legacy %s bus', (status) => {
@@ -293,7 +295,7 @@ describe('TrackHeaderSection', () => {
     it('should render color preset buttons', () => {
         render(<TrackHeaderSection track={mockTrack} />);
         const colorButtons = screen.getAllByLabelText(/Set color/i);
-        expect(colorButtons.length).toBe(3);
+        expect(colorButtons).toHaveLength(TRACK_COLOR_SWATCHES.length);
     });
 
     it('should call setTrackColor when color is selected', () => {
@@ -306,16 +308,44 @@ describe('TrackHeaderSection', () => {
         fireEvent.click(secondColorButton);
         expect(executeUserAppAction).toHaveBeenCalledWith({
             type: 'setTrackColor',
-            payload: { trackId: 'track-1', color: '#00ff00' },
+            payload: { trackId: 'track-1', color: secondSwatch.value },
         });
     });
 
     it('marks the active color preset aria-pressed true and others false', () => {
         render(<TrackHeaderSection track={mockTrack} />);
-        // mockTrack.color is '#ff0000' — the first preset.
+        // mockTrack.color is firstSwatch.value — the first preset.
         const colorButtons = screen.getAllByLabelText(/Set color/i);
         expect(colorButtons[0]).toHaveAttribute('aria-pressed', 'true');
         expect(colorButtons[1]).toHaveAttribute('aria-pressed', 'false');
+    });
+
+    it('gives every track color chip a distinct spoken label matching TRACK_COLOR_SWATCHES', () => {
+        render(<TrackColorSection track={mockTrack} />);
+        const chips = screen.getAllByRole('button', { name: /^Set color / });
+        const labels = chips.map((chip) => chip.getAttribute('aria-label'));
+
+        expect(labels).toEqual(TRACK_COLOR_SWATCHES.map((swatch) => swatch.label));
+        expect(new Set(labels).size).toBe(TRACK_COLOR_SWATCHES.length);
+        for (const label of labels) {
+            expect(label).not.toContain('oklch');
+            expect(label).not.toMatch(/\d/);
+        }
+    });
+
+    it('dispatches setTrackColor with muted coral oklch value when "Set color muted coral" is clicked', () => {
+        render(<TrackColorSection track={mockTrack} />);
+        fireEvent.click(screen.getByRole('button', { name: 'Set color muted coral' }));
+        expect(executeUserAppAction).toHaveBeenCalledWith({
+            type: 'setTrackColor',
+            payload: { trackId: 'track-1', color: 'oklch(0.40 0.07 20)' },
+        });
+    });
+
+    it('marks zero track color chips pressed when track.color is a custom color', () => {
+        render(<TrackColorSection track={{ ...mockTrack, color: '#123456' }} />);
+        const chips = screen.getAllByRole('button', { name: /^Set color / });
+        expect(chips.filter((chip) => chip.getAttribute('aria-pressed') === 'true')).toHaveLength(0);
     });
 
     it('dispatches renameTrack through executeUserAppAction when name is committed', () => {
