@@ -464,7 +464,6 @@ const exactDescriberByActionType: { readonly [Type in AppActionType]: ExactActio
     elasticRemoveMarker: describeAsPlanned,
     elasticToggleMarkerLock: describeAsPlanned,
     elasticSetTool: describeAsPlanned,
-    toggleNodeView: describeAsPlanned,
     setClapAuxReturn: describeAsPlanned,
     setControlSurface: describeAsPlanned,
     addCvOutput: describeAsPlanned,

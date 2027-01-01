@@ -414,7 +414,6 @@ export const masterGainProjectionByActionType: {
     elasticRemoveMarker: keepMasterPercent,
     elasticToggleMarkerLock: keepMasterPercent,
     elasticSetTool: keepMasterPercent,
-    toggleNodeView: keepMasterPercent,
     setClapAuxReturn: keepMasterPercent,
     setControlSurface: keepMasterPercent,
     addCvOutput: keepMasterPercent,

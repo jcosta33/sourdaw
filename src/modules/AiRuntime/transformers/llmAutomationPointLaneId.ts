@@ -194,7 +194,6 @@ export const automationPointLaneIdByActionType: AutomationPointLaneLookup = {
     toggleControlRoomDim: noAutomationPointLane,
     toggleControlRoomMono: noAutomationPointLane,
     toggleLoopRecord: noAutomationPointLane,
-    toggleNodeView: noAutomationPointLane,
     togglePunchRecording: noAutomationPointLane,
     toggleScratchPad: noAutomationPointLane,
     toggleUndoTree: noAutomationPointLane,

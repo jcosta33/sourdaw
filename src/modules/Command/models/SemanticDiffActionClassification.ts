@@ -405,7 +405,6 @@ export const semanticDiffClassificationByActionType: {
     elasticRemoveMarker: NONE,
     elasticToggleMarkerLock: NONE,
     elasticSetTool: NONE,
-    toggleNodeView: NONE,
     setClapAuxReturn: { routed: true, structuralAudio: true },
     setControlSurface: NONE,
     addCvOutput: NONE,

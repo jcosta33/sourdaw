@@ -545,7 +545,6 @@ const plannedSendByActionType: {
     elasticRemoveMarker: unchangedSend,
     elasticToggleMarkerLock: unchangedSend,
     elasticSetTool: unchangedSend,
-    toggleNodeView: unchangedSend,
     setClapAuxReturn: unchangedSend,
     setControlSurface: unchangedSend,
     addCvOutput: unchangedSend,

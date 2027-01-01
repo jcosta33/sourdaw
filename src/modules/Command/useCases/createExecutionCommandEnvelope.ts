@@ -424,7 +424,6 @@ const seedMaterializerByActionType: {
     elasticRemoveMarker: leaveSeedUnminted,
     elasticToggleMarkerLock: leaveSeedUnminted,
     elasticSetTool: leaveSeedUnminted,
-    toggleNodeView: leaveSeedUnminted,
     setClapAuxReturn: leaveSeedUnminted,
     setControlSurface: leaveSeedUnminted,
     addCvOutput: leaveSeedUnminted,
